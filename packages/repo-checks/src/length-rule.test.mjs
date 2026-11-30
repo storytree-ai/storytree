@@ -52,18 +52,18 @@ test("8.39 · the length rule's limits are 80 lines for a function and 600 for a
 
 test("8.39 · a function a change adds past 80 non-blank, non-comment lines is warned on with its path, line, name, length and limit and the decompose-or-justify advice; one at 80 is not", async (t) => {
   const fresh = text(fn("big", 81), fn("edge", 80), spaced("roomy", 80), spaced("crowded", 81));
-  const root = tree(t, { "src/fresh.mjs": fresh });
-  const warnings = await lengthWarnings(root, { changed: ["src/fresh.mjs", "src/deleted.mjs"], base: () => undefined, exceptions: none });
+  const root = tree(t, { "packages/x/src/fresh.mjs": fresh });
+  const warnings = await lengthWarnings(root, { changed: ["packages/x/src/fresh.mjs", "packages/x/src/deleted.mjs"], base: () => undefined, exceptions: none });
 
   assert.equal(warnings.length, 2, warnings.join("\n"));
   const big = warnings.find((warning) => /\bbig\b/.test(warning));
   const crowded = warnings.find((warning) => /\bcrowded\b/.test(warning));
   assert.ok(big && crowded, warnings.join("\n"));
-  assert.match(big, new RegExp(`src/fresh\\.mjs:${lineOf(fresh, "export function big() {")} big\\b`), big);
+  assert.match(big, new RegExp(`packages/x/src/fresh\\.mjs:${lineOf(fresh, "export function big() {")} big\\b`), big);
   assert.match(big, /\b81\b/, big);
   assert.match(big, /\b80\b/, big);
   assertAdvice(big);
-  assert.match(crowded, new RegExp(`src/fresh\\.mjs:${lineOf(fresh, "export function crowded() {")} crowded\\b`), crowded);
+  assert.match(crowded, new RegExp(`packages/x/src/fresh\\.mjs:${lineOf(fresh, "export function crowded() {")} crowded\\b`), crowded);
   assert.match(crowded, /\b81\b/, crowded);
   assertAdvice(crowded);
   assert.ok(!warnings.some((warning) => /\b(?:edge|roomy)\b/.test(warning)), warnings.join("\n"));
@@ -72,11 +72,11 @@ test("8.39 · a function a change adds past 80 non-blank, non-comment lines is w
 test("8.39 · a function already past 80 is warned on only when the change grows it, pairing the k-th function of a name in head with the k-th on base; one the change leaves or shrinks is not", async (t) => {
   const before = text(fn("grown", 81), fn("steady", 85), fn("shrunk", 90), fn("crossed", 70), objectOf("first", method("dup", 90)));
   const after = text(fn("inserted", 5), fn("grown", 82), fn("steady", 85), fn("shrunk", 84), fn("crossed", 81), objectOf("first", method("dup", 90)), objectOf("second", method("dup", 85)));
-  const root = tree(t, { "src/grow.mjs": after });
-  const warnings = await lengthWarnings(root, { changed: ["src/grow.mjs"], base: (file) => (file === "src/grow.mjs" ? before : undefined), exceptions: none });
+  const root = tree(t, { "packages/x/src/grow.mjs": after });
+  const warnings = await lengthWarnings(root, { changed: ["packages/x/src/grow.mjs"], base: (file) => (file === "packages/x/src/grow.mjs" ? before : undefined), exceptions: none });
 
   assert.equal(warnings.length, 3, warnings.join("\n"));
-  const named = (name, line) => warnings.find((warning) => warning.includes(`src/grow.mjs:${line} ${name}`));
+  const named = (name, line) => warnings.find((warning) => warning.includes(`packages/x/src/grow.mjs:${line} ${name}`));
   const grown = named("grown", lineOf(after, "export function grown() {"));
   const crossed = named("crossed", lineOf(after, "export function crossed() {"));
   const dup = named("dup", lineOf(after, "  dup() {", 2));
@@ -90,31 +90,31 @@ test("8.39 · a function already past 80 is warned on only when the change grows
 test("8.39 · with three same-named functions on base of different lengths, the k-th in head pairs with the k-th on base: only the third, grown from 90 to 91, is warned on", async (t) => {
   const before = text(objectOf("first", method("dup", 85)), objectOf("second", method("dup", 95)), objectOf("third", method("dup", 90)));
   const after = text(objectOf("first", method("dup", 85)), objectOf("second", method("dup", 95)), objectOf("third", method("dup", 91)));
-  const root = tree(t, { "src/dups.mjs": after });
-  const warnings = await lengthWarnings(root, { changed: ["src/dups.mjs"], base: () => before, exceptions: none });
+  const root = tree(t, { "packages/x/src/dups.mjs": after });
+  const warnings = await lengthWarnings(root, { changed: ["packages/x/src/dups.mjs"], base: () => before, exceptions: none });
 
   assert.equal(warnings.length, 1, warnings.join("\n"));
-  assert.ok(warnings[0].includes(`src/dups.mjs:${lineOf(after, "  dup() {", 3)} dup`), warnings[0]);
+  assert.ok(warnings[0].includes(`packages/x/src/dups.mjs:${lineOf(after, "  dup() {", 3)} dup`), warnings[0]);
   assert.match(warnings[0], /\b91\b/, warnings[0]);
 });
 
 test("8.39 · a source or test file a change adds past 600 lines, or grows while past it, is warned on with its path, length and limit; a file at 600, left or shrunk past it, or one code measures does not read is not", async (t) => {
   const root = tree(t, {
-    "src/long.mjs": text(consts(601)),
-    "src/full.mjs": text(consts(300), Array(40).fill(""), consts(300, 300)),
-    "src/kept.mjs": text(consts(649), "export const changed = 1;"),
-    "src/grew.mjs": text(consts(611)),
-    "src/cut.mjs": text(consts(640)),
-    "src/big.test.mjs": text(consts(601)),
-    "src/types.d.ts": text(Array.from({ length: 700 }, (_, i) => `export declare const d${i}: number;`)),
+    "packages/x/src/long.mjs": text(consts(601)),
+    "packages/x/src/full.mjs": text(consts(300), Array(40).fill(""), consts(300, 300)),
+    "packages/x/src/kept.mjs": text(consts(649), "export const changed = 1;"),
+    "packages/x/src/grew.mjs": text(consts(611)),
+    "packages/x/src/cut.mjs": text(consts(640)),
+    "packages/x/src/big.test.mjs": text(consts(601)),
+    "packages/x/src/types.d.ts": text(Array.from({ length: 700 }, (_, i) => `export declare const d${i}: number;`)),
     "docs/notes.md": text(Array.from({ length: 700 }, (_, i) => `line ${i}`)),
   });
-  const before = { "src/kept.mjs": text(consts(650)), "src/grew.mjs": text(consts(610)), "src/cut.mjs": text(consts(700)) };
-  const changed = ["src/long.mjs", "src/full.mjs", "src/kept.mjs", "src/grew.mjs", "src/cut.mjs", "src/big.test.mjs", "src/types.d.ts", "docs/notes.md"];
+  const before = { "packages/x/src/kept.mjs": text(consts(650)), "packages/x/src/grew.mjs": text(consts(610)), "packages/x/src/cut.mjs": text(consts(700)) };
+  const changed = ["packages/x/src/long.mjs", "packages/x/src/full.mjs", "packages/x/src/kept.mjs", "packages/x/src/grew.mjs", "packages/x/src/cut.mjs", "packages/x/src/big.test.mjs", "packages/x/src/types.d.ts", "docs/notes.md"];
   const warnings = await lengthWarnings(root, { changed, base: (file) => before[file], exceptions: none });
 
   assert.equal(warnings.length, 3, warnings.join("\n"));
-  for (const [file, length] of [["src/long.mjs", 601], ["src/grew.mjs", 611], ["src/big.test.mjs", 601]]) {
+  for (const [file, length] of [["packages/x/src/long.mjs", 601], ["packages/x/src/grew.mjs", 611], ["packages/x/src/big.test.mjs", 601]]) {
     const warning = warnings.find((one) => one.includes(file));
     assert.ok(warning, `${file} not warned on:\n${warnings.join("\n")}`);
     assert.ok(!/^:\d/.test(warning.slice(warning.indexOf(file) + file.length)), warning);
@@ -144,16 +144,16 @@ test("8.40 · parseExceptions reads each '- <path>: <why>' and '- <path>#<functi
 
 function listedTree(t) {
   return tree(t, {
-    "src/listed.mjs": text(consts(601)),
-    "src/plain.mjs": text(consts(601)),
-    "src/fns.mjs": text(fn("big", 81), fn("huge", 85)),
-    "src/other.mjs": text(fn("big", 81)),
+    "packages/x/src/listed.mjs": text(consts(601)),
+    "packages/x/src/plain.mjs": text(consts(601)),
+    "packages/x/src/fns.mjs": text(fn("big", 81), fn("huge", 85)),
+    "packages/x/src/other.mjs": text(fn("big", 81)),
   });
 }
-const listedChanged = ["src/listed.mjs", "src/plain.mjs", "src/fns.mjs", "src/other.mjs"];
+const listedChanged = ["packages/x/src/listed.mjs", "packages/x/src/plain.mjs", "packages/x/src/fns.mjs", "packages/x/src/other.mjs"];
 const listedEntries = [
-  { path: "src/listed.mjs", name: undefined, justification: "one table of constants, read top to bottom" },
-  { path: "src/fns.mjs", name: "big", justification: "a single dispatch over every kind" },
+  { path: "packages/x/src/listed.mjs", name: undefined, justification: "one table of constants, read top to bottom" },
+  { path: "packages/x/src/fns.mjs", name: "big", justification: "a single dispatch over every kind" },
 ];
 
 test("8.40 · a file or function the exceptions list names is not warned on, while an unlisted piece, even one of the same name in another file, still is", async (t) => {
@@ -161,10 +161,10 @@ test("8.40 · a file or function the exceptions list names is not warned on, whi
   const warnings = await lengthWarnings(root, { changed: listedChanged, base: () => undefined, exceptions: async () => ({ entries: listedEntries }) });
 
   assert.equal(warnings.length, 3, warnings.join("\n"));
-  assert.ok(warnings.some((warning) => warning.includes("src/plain.mjs")), warnings.join("\n"));
-  assert.ok(warnings.some((warning) => /src\/fns\.mjs:\d+ huge\b/.test(warning)), warnings.join("\n"));
-  assert.ok(warnings.some((warning) => /src\/other\.mjs:1 big\b/.test(warning)), warnings.join("\n"));
-  assert.ok(!warnings.some((warning) => warning.includes("src/listed.mjs") || /src\/fns\.mjs:1 big\b/.test(warning)), warnings.join("\n"));
+  assert.ok(warnings.some((warning) => warning.includes("packages/x/src/plain.mjs")), warnings.join("\n"));
+  assert.ok(warnings.some((warning) => /packages\/x\/src\/fns\.mjs:\d+ huge\b/.test(warning)), warnings.join("\n"));
+  assert.ok(warnings.some((warning) => /packages\/x\/src\/other\.mjs:1 big\b/.test(warning)), warnings.join("\n"));
+  assert.ok(!warnings.some((warning) => warning.includes("packages/x/src/listed.mjs") || /packages\/x\/src\/fns\.mjs:1 big\b/.test(warning)), warnings.join("\n"));
 });
 
 test("8.40 · where the exceptions list cannot be read the rule says so once, with why, and warns on every piece as if none were listed", async (t) => {
@@ -177,27 +177,85 @@ test("8.40 · where the exceptions list cannot be read the rule says so once, wi
   assert.match(unread[0], /exceptions list/i, unread[0]);
   assert.match(unread[0], /could not/i, unread[0]);
   assert.equal(warnings.length, 6, warnings.join("\n"));
-  for (const piece of [/src\/listed\.mjs/, /src\/plain\.mjs/, /src\/fns\.mjs:1 big\b/, /src\/fns\.mjs:\d+ huge\b/, /src\/other\.mjs:1 big\b/]) {
+  for (const piece of [/packages\/x\/src\/listed\.mjs/, /packages\/x\/src\/plain\.mjs/, /packages\/x\/src\/fns\.mjs:1 big\b/, /packages\/x\/src\/fns\.mjs:\d+ huge\b/, /packages\/x\/src\/other\.mjs:1 big\b/]) {
     assert.ok(warnings.some((warning) => piece.test(warning)), `${piece} not warned on:\n${warnings.join("\n")}`);
   }
 });
 
 test("8.41 · every exceptions-list entry whose file is gone, whose function is gone, or whose piece is at or under its limit is reported stale, to be dropped, even with no file changed", async (t) => {
   const root = tree(t, {
-    "src/a.mjs": text(fn("big", 81), fn("small", 80)),
-    "src/long.mjs": text(consts(601)),
-    "src/full.mjs": text(consts(600)),
+    "packages/x/src/a.mjs": text(fn("big", 81), fn("small", 80)),
+    "packages/x/src/long.mjs": text(consts(601)),
+    "packages/x/src/full.mjs": text(consts(600)),
   });
   const entry = (file, name) => ({ path: file, name, justification: "kept on purpose" });
-  const entries = [entry("src/gone.mjs"), entry("src/a.mjs", "missing"), entry("src/full.mjs"), entry("src/a.mjs", "small"), entry("src/a.mjs", "big"), entry("src/long.mjs")];
+  const entries = [entry("packages/x/src/gone.mjs"), entry("packages/x/src/a.mjs", "missing"), entry("packages/x/src/full.mjs"), entry("packages/x/src/a.mjs", "small"), entry("packages/x/src/a.mjs", "big"), entry("packages/x/src/long.mjs")];
   const warnings = await lengthWarnings(root, { changed: [], base: () => undefined, exceptions: async () => ({ entries }) });
 
   assert.equal(warnings.length, 4, warnings.join("\n"));
-  for (const named of ["src/gone.mjs", "src/a.mjs#missing", "src/full.mjs", "src/a.mjs#small"]) {
+  for (const named of ["packages/x/src/gone.mjs", "packages/x/src/a.mjs#missing", "packages/x/src/full.mjs", "packages/x/src/a.mjs#small"]) {
     const warning = warnings.find((one) => one.includes(named));
     assert.ok(warning, `${named} not reported stale:\n${warnings.join("\n")}`);
     assert.match(warning, /stale/i, warning);
     assert.match(warning, /drop/i, warning);
   }
-  assert.ok(!warnings.some((warning) => warning.includes("src/a.mjs#big") || warning.includes("src/long.mjs")), warnings.join("\n"));
+  assert.ok(!warnings.some((warning) => warning.includes("packages/x/src/a.mjs#big") || warning.includes("packages/x/src/long.mjs")), warnings.join("\n"));
+});
+
+test("8.39 · only story code under packages/ and apps/ is measured: the same long file and function under docs/, docs/design, scripts/, the root, docs/packages/ or apps-old/ gets no length warning", async (t) => {
+  const long = text(fn("big", 81), consts(520));
+  const story = ["packages/p/src/long.mjs", "apps/desktop/src/long.mjs"];
+  const elsewhere = ["docs/long.mjs", "docs/design/capability-tree-3d/a-stone/main.js", "scripts/long.mjs", "build.mjs", "docs/packages/long.mjs", "apps-old/long.mjs"];
+  const root = tree(t, Object.fromEntries([...story, ...elsewhere].map((file) => [file, long])));
+  const warnings = await lengthWarnings(root, { changed: [...elsewhere, ...story], base: () => undefined, exceptions: none });
+
+  assert.deepEqual(
+    warnings.map((warning) => warning.split(": decompose")[0]),
+    [
+      "packages/p/src/long.mjs is 601 lines, past the 600-line limit for a file",
+      "packages/p/src/long.mjs:1 big is 81 lines, past the 80-line limit for a function",
+      "apps/desktop/src/long.mjs is 601 lines, past the 600-line limit for a file",
+      "apps/desktop/src/long.mjs:1 big is 81 lines, past the 80-line limit for a function",
+    ],
+    warnings.join("\n"),
+  );
+});
+
+const callbacks = (callee, length) => [`${callee}("case", () => {`, ...steps(length - 2, "  "), "});"];
+const anonymous = (length) => ["export default function () {", ...steps(length - 2, "  "), "}"];
+
+test("8.40 · parseExceptions reads a function entry's name as everything between '#' and the first ': ', so '<callback of test>' and '<anonymous>' are names, spaces and all", () => {
+  const rule = [
+    "- packages/x/src/a.test.mjs#<callback of test>: one scenario per step",
+    "- packages/x/src/b.mjs#<anonymous>: a single dispatch: read top to bottom",
+    "- packages/x/src/c.mjs#<callback of withProject>: kept whole",
+  ].join("\n");
+  const entries = parseExceptions(rule).map(({ path: file, name, justification }) => [file, name, justification]);
+  assert.deepEqual(entries, [
+    ["packages/x/src/a.test.mjs", "<callback of test>", "one scenario per step"],
+    ["packages/x/src/b.mjs", "<anonymous>", "a single dispatch: read top to bottom"],
+    ["packages/x/src/c.mjs", "<callback of withProject>", "kept whole"],
+  ]);
+});
+
+test("8.40 · an exceptions-list line naming '<callback of test>' or '<anonymous>' silences that long anonymous function, while an unlisted '<callback of describe>' in the same file is still warned on", async (t) => {
+  const testFile = text(callbacks("test", 85), callbacks("describe", 82));
+  const root = tree(t, { "packages/x/src/a.test.mjs": testFile, "packages/x/src/b.mjs": text(anonymous(90)) });
+  const rule = ["- packages/x/src/a.test.mjs#<callback of test>: one scenario per step", "- packages/x/src/b.mjs#<anonymous>: a single dispatch"].join("\n");
+  const warnings = await lengthWarnings(root, {
+    changed: ["packages/x/src/a.test.mjs", "packages/x/src/b.mjs"],
+    base: () => undefined,
+    exceptions: async () => ({ entries: parseExceptions(rule) }),
+  });
+
+  assert.equal(warnings.length, 1, warnings.join("\n"));
+  assert.ok(warnings[0].startsWith(`packages/x/src/a.test.mjs:${lineOf(testFile, 'describe("case", () => {')} <callback of describe> is 82 lines, past the 80-line limit for a function`), warnings[0]);
+});
+
+test("8.41 · an exceptions-list entry for '<callback of test>' whose callback is at 80 lines is reported stale, to be dropped, while one for '<anonymous>' still past 80 is not", async (t) => {
+  const root = tree(t, { "packages/x/src/a.test.mjs": text(callbacks("test", 80)), "packages/x/src/b.mjs": text(anonymous(81)) });
+  const rule = ["- packages/x/src/a.test.mjs#<callback of test>: one scenario per step", "- packages/x/src/b.mjs#<anonymous>: a single dispatch"].join("\n");
+  const warnings = await lengthWarnings(root, { changed: [], base: () => undefined, exceptions: async () => ({ entries: parseExceptions(rule) }) });
+
+  assert.deepEqual(warnings, [`exceptions list entry packages/x/src/a.test.mjs#<callback of test> is stale (80 lines, at or under 80): drop it from ${EXCEPTIONS_RECORD}`]);
 });

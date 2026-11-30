@@ -1,5 +1,6 @@
 // Capability 3 · Measure readings recorded on the box
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import path from "node:path";
@@ -12,11 +13,17 @@ import type { MutationPart, Sampled } from "./measures.js";
 import { pairMeasures, pairingText, type MeasureReader, type MeasureRecord } from "./pair.js";
 import { commitOf, readStoryMeasures } from "./read.js";
 import { writeReadings, type MeasureReadingRow, type MeasureReadingsDb } from "./readings.js";
-import { scorecardGroundAt, storyScorecardOf } from "./scorecard.js";
+import { scorecardGroundAt, storyScorecardOf, type Scorecard } from "./scorecard.js";
 
 type Stories = Parameters<typeof readStoryMeasures>[0]["stories"];
 
 const run = promisify(execFile);
+
+export const SIBLING_CYCLES = "measure_95b08bc74a9e";
+
+type RecordLibrary = Pick<Library, "projectTree" | "createArc" | "addIncrement" | "editIncrement" | "arcView">;
+
+type Cards = ReadonlyMap<string, { readonly title: string; readonly card: Scorecard }>;
 
 export interface MachineLoad {
   readonly load: number;
@@ -32,7 +39,7 @@ export async function recordMeasures({ folder, project, machine, stories, record
   readonly readers: readonly MeasureReader[];
   readonly db: MeasureReadingsDb;
   readonly plan: () => Promise<unknown>;
-  readonly library?: Pick<Library, "projectTree">;
+  readonly library?: RecordLibrary;
   readonly server?: unknown;
   readonly load?: () => MachineLoad;
 }): Promise<string> {
@@ -116,20 +123,22 @@ async function treeRowsOf({ folder, project, machine, tree, readers, library, co
   readonly machine: string;
   readonly tree: readonly MeasureRecord[];
   readonly readers: readonly MeasureReader[];
-  readonly library: Pick<Library, "projectTree"> | undefined;
+  readonly library: RecordLibrary | undefined;
   readonly commit: string;
   readonly short: string;
   readonly committed: string;
   readonly readAt: string;
-}): Promise<{ rows: MeasureReadingRow[]; unread?: string }> {
-  if (tree.length === 0) return { rows: [] };
+}): Promise<{ rows: MeasureReadingRow[]; cards: Cards; unread?: string }> {
+  if (tree.length === 0) return { rows: [], cards: new Map() };
   const head = (await run("git", ["rev-parse", "HEAD"], { cwd: folder })).stdout.trim();
-  if (head !== commit) return { rows: [], unread: `Tree readings not read: HEAD ${head.slice(0, 12)} is not origin/main ${short}, and each story's tree is read from the checked-out files.` };
-  if (library === undefined) return { rows: [], unread: "Tree readings not read: no library was given to read each story's plan tree from." };
+  if (head !== commit) return { rows: [], cards: new Map(), unread: `Tree readings not read: HEAD ${head.slice(0, 12)} is not origin/main ${short}, and each story's tree is read from the checked-out files.` };
+  if (library === undefined) return { rows: [], cards: new Map(), unread: "Tree readings not read: no library was given to read each story's plan tree from." };
   const ground = await scorecardGroundAt({ folder, library });
   const rows: MeasureReadingRow[] = [];
+  const cards = new Map<string, { title: string; card: Scorecard }>();
   for (const story of ground.plan.stories) {
     const card = await storyScorecardOf(ground, story);
+    cards.set(story.id, { title: story.title, card });
     for (const { id, fields } of tree) {
       const value = readers.find(({ measure }) => measure === id)!.tree!(card);
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
@@ -139,7 +148,75 @@ async function treeRowsOf({ folder, project, machine, tree, readers, library, co
       });
     }
   }
-  return { rows };
+  return { rows, cards };
+}
+
+const shapeArcOf = (story: string): string => `arc_${createHash("sha256").update(`shape\n${story}`).digest("hex").slice(0, 12)}`;
+
+function loopReading({ title, card }: { readonly title: string; readonly card: Scorecard }, from: number, to: number, short: string): string {
+  const titles = new Map(card.nodes.map(({ id, title: named }) => [id, named]));
+  const named = (id: string | null): string => (id === null ? "the top level" : titles.get(id) ?? id);
+  return [
+    `- ${title} at origin/main ${short}: sibling loops rose from ${from} to ${to}.`,
+    ...card.readings.cycles.map(({ parent, members }) => `  Loop under ${named(parent)}: ${members.map(named).join(", ")}.`),
+    ...card.readings.inversions.map(({ parent, from: cut, to: into }) => `  Edge to cut, under ${named(parent)}: ${named(cut)} → ${named(into)}.`),
+  ].join("\n");
+}
+
+async function parkLoopRises({ project, machine, rows, cards, db, library, short }: {
+  readonly project: string;
+  readonly machine: string;
+  readonly rows: readonly MeasureReadingRow[];
+  readonly cards: Cards;
+  readonly db: MeasureReadingsDb;
+  readonly library: RecordLibrary | undefined;
+  readonly short: string;
+}): Promise<string | undefined> {
+  const loops = rows.filter(({ measure }) => measure === SIBLING_CYCLES);
+  if (loops.length === 0 || library === undefined) return undefined;
+  const parked: string[] = [];
+  for (const { story, value } of loops) {
+    const { rows: [last] } = await db.query<{ value: number }>(
+      `SELECT value FROM measure_readings WHERE project = $1 AND story = $2 AND measure = $3 AND machine = $4 ORDER BY read_at DESC LIMIT 1`,
+      [project, story, SIBLING_CYCLES, machine],
+    );
+    const found = cards.get(story);
+    if (last === undefined || value <= last.value || found === undefined) continue;
+    const reading = loopReading(found, last.value, value, short);
+    const arc = shapeArcOf(story);
+    const view = await library.arcView(arc);
+    if (view === null) {
+      await library.createArc({
+        title: `${found.title}'s shape is kept free of new sibling loops`,
+        intent: `Each rise in ${found.title}'s sibling-loop reading on a machine parks one increment here for a lane to judge; a later rise while it is open adds its reading to that increment.`,
+        endState: "Every increment on it is closed: landed, or withdrawn with a reason.",
+        stories: [story],
+      }, { id: arc, onlyIfNew: true });
+    }
+    const open = view?.increments.find(({ fields }) => fields.status !== "closed");
+    if (open !== undefined) {
+      await library.editIncrement(open.id, { body: `${open.fields.body}\n${reading}` });
+      parked.push(`added the new reading to ${open.id} (${found.title})`);
+      continue;
+    }
+    const added = await library.addIncrement({
+      arc,
+      title: `Judge the new sibling loop in ${found.title}`,
+      objective: `Judge the rise in ${found.title}'s sibling-loop reading, and cut the edge it names when the loop should go.`,
+      body: [
+        `Parked by the daily measure recording: ${found.title}'s sibling-loop reading rose from its last one on ${machine}.`,
+        "",
+        "What to do: a lane judges it. Never refactor a loop that stood before this rise. A fix that swaps a live part goes back to the owner (ADR-1413 D2, ADR-1354 D4).",
+        "",
+        "Readings:",
+        reading,
+      ].join("\n"),
+    });
+    parked.push(`parked ${added.id} (${found.title})`);
+  }
+  return parked.length === 0
+    ? `Parked no increment: no story's sibling-loop reading rose from its last one on ${machine}.`
+    : `Parked for rising sibling loops: ${parked.join("; ")}.`;
 }
 
 async function recordBase({ folder, project, machine, stories, records, readers, db, commit, short, library }: {
@@ -152,7 +229,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
   readonly db: MeasureReadingsDb;
   readonly commit: string;
   readonly short: string;
-  readonly library: Pick<Library, "projectTree"> | undefined;
+  readonly library: RecordLibrary | undefined;
 }): Promise<string> {
   const { rows: [last] } = await db.query<{ recorded: boolean | null; at: Date | null; recent: boolean | null }>(
     `SELECT bool_or(commit = $3) AS recorded, max(recorded_at) AS at, max(recorded_at) > now() - interval '1 day' AS recent
@@ -167,7 +244,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
   const plain = base.filter(({ id }) => !treeRead(id));
   const reading = await readStoryMeasures({ folder, commit, stories });
   const readAt = new Date().toISOString();
-  const { rows, unread } = await treeRowsOf({ folder, project, machine, tree: base.filter(({ id }) => treeRead(id)), readers, library, commit, short, committed: reading.committed, readAt });
+  const { rows, cards, unread } = await treeRowsOf({ folder, project, machine, tree: base.filter(({ id }) => treeRead(id)), readers, library, commit, short, committed: reading.committed, readAt });
   for (const { id, fields } of plain) {
     const reader = readers.find(({ measure }) => measure === id);
     if (reader?.read === undefined) throw new Error(`${reader?.package ?? "no package"} declares a reader of ${id} with no read`);
@@ -180,6 +257,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
       });
     }
   }
+  const parked = await parkLoopRises({ project, machine, rows, cards, db, library, short });
   await writeReadings(db, rows);
   await db.query(
     `INSERT INTO measure_recordings (project, machine, commit, recorded_at) VALUES ($1, $2, $3, now())
@@ -187,7 +265,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
     [project, machine, commit],
   );
   const recorded = `Recorded ${rows.length} reading${s(rows.length)} of ${base.length} base measure${s(base.length)} read on ${machine}, for ${reading.stories.length} stor${reading.stories.length === 1 ? "y" : "ies"} at origin/main ${short} (${reading.committed.slice(0, 10)}).`;
-  return unread === undefined ? recorded : `${recorded}\n${unread}`;
+  return [recorded, unread, parked].filter((line) => line !== undefined).join("\n");
 }
 
 async function recordDedicated({ folder, project, machine, records, readers, db, commit, short, plan, server, load }: {

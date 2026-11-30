@@ -34,6 +34,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/packages/session-management/src/hooks/cold-blind-entry.mjs\" claude-code",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }

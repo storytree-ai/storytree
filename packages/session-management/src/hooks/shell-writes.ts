@@ -8,7 +8,7 @@ const OPS = ["&>>", "<<<", "<<-", ">>", ">|", ">&", "&>", "<<", "<>", "<&", "||"
 const WRITES = new Set([">", ">>", ">|", "&>", "&>>", ">&"]);
 const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 
-function tokens(command: string): Token[] {
+export function tokens(command: string): Token[] {
   const found: Token[] = [];
   const pending: { end: string; tabs: boolean }[] = [];
   let word: string | undefined;
@@ -120,7 +120,7 @@ function oneLiner(name: string, args: readonly string[]): boolean {
   return args.some((arg, i) => flags.includes(arg) && writes.test(args[i + 1] ?? ""));
 }
 
-function script(args: readonly string[]): string | undefined {
+export function script(args: readonly string[]): string | undefined {
   const flag = args.findIndex((arg) => /^-[A-Za-z]+$/.test(arg) && arg.includes("c"));
   return flag < 0 ? undefined : args.slice(flag + 1).find((arg) => !arg.startsWith("-"));
 }

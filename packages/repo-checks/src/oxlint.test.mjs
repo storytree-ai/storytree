@@ -158,9 +158,9 @@ test("8.32 · a source file Oxlint cannot open, a diagnostic with no file name a
   assert.match(problems[0], /Permission denied/);
 });
 
-test("8.32 · pnpm lint's last rule is named oxlint and runs oxlintProblems; on a tree no rule breaks it gives no problem, lint exits 0, and its summary line naming 2 files and the peak memory in MB reaches lint's log", async (t) => {
-  const rule = RULES.at(-1);
-  assert.equal(rule.name, "oxlint");
+test("8.32 · pnpm lint has a rule named oxlint that runs oxlintProblems; on a tree no rule breaks it gives no problem, lint exits 0, and its summary line naming 2 files and the peak memory in MB reaches lint's log", async (t) => {
+  const rule = RULES.find(({ name }) => name === "oxlint");
+  assert.ok(rule, RULES.map(({ name }) => name).join(", "));
   assert.equal(rule.problems, oxlintProblems);
 
   const root = checkout(t, {

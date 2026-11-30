@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import { isDeepStrictEqual } from "node:util";
 
 import { ProjectGoneError, type Library, type NewKnowledge, type Storytree } from "@storytree/library";

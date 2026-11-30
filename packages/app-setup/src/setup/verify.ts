@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { tmpdir } from "node:os";
 import path from "node:path";
 

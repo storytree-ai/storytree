@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 

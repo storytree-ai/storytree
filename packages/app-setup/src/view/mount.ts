@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import type { FeedbackAccount, SetupHelpBridge } from "../help/bridge.js";
 import type { JourneyBridge } from "../journey-events/bridge.js";
 import { draftSaid, feedbackText } from "../journey-events/feedback.js";

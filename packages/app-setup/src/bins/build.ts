@@ -1,4 +1,3 @@
-// Capability 18 · Built commands.
 import path from "node:path";
 import { writeFileSync, writeSync } from "node:fs";
 import { cp, mkdir, rm } from "node:fs/promises";

@@ -1,4 +1,3 @@
-// Capability 12 · Import an existing project, with capability 11 · Pipeline wiring and capability 6 · Make a folder a project.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

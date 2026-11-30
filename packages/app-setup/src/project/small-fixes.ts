@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import type { Library } from "@storytree/library";
 
 export const SMALL_FIXES_ARC = "small-fixes";

@@ -1,4 +1,3 @@
-// Capability 1 · Get storytree
 import { locateApp, locateStorytree, readLibrary, storytreeHome } from "@storytree/project-and-caller";
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";

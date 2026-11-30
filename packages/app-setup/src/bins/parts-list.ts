@@ -1,4 +1,3 @@
-// Capability 18 · Built commands.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

@@ -1,5 +1,3 @@
-// Capability 6 · Make a folder a project.
-
 export const STORYTREE_FOLDER = ".storytree";
 
 export const IGNORE_FILE = ".storytree/.gitignore";

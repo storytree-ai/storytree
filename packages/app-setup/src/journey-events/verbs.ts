@@ -1,4 +1,3 @@
-// Capability 15 · Sharing controls.
 import { verb, type Verb, type VerbFamily, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 
 import type { JourneyBridge } from "./bridge.js";

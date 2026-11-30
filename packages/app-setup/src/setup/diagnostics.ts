@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { NODE_FLOOR, type AgentCliState, type MachineState, type ToolState } from "./machine.js";
 import { CODEX_TRUST_STEP } from "../connect/codex.js";
 import type { RootMarker, ServerEntry, SetupReport } from "./setup.js";

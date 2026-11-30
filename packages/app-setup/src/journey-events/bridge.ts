@@ -1,4 +1,3 @@
-// Capability 15 · Sharing controls.
 export interface JourneyState {
   consent: "pending" | "on" | "off";
   available: boolean;

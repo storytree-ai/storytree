@@ -1,4 +1,3 @@
-// Capability 14 · PostHog delivery.
 import { PostHog } from "posthog-node";
 
 export interface DeliveryEvent {

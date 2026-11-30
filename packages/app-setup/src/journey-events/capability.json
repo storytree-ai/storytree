@@ -1,0 +1,12 @@
+{
+  "capability": "15 · Sharing controls",
+  "exceptions": {
+    "aggregate.ts": "17 · Aggregate journey reading",
+    "deletion.ts": "16 · Requested event deletion",
+    "feedback.ts": "5 · Send feedback",
+    "index.ts": "13 · Consent and allowed milestones",
+    "posthog.ts": "14 · PostHog delivery",
+    "release.ts": "14 · PostHog delivery",
+    "runtime.ts": "14 · PostHog delivery"
+  }
+}

@@ -169,6 +169,10 @@ export function strandedLine(stranded) {
   const total = stranded.reduce((sum, { bytes }) => sum + bytes, 0);
   return `Not uploaded, still on the box: ${stranded.length} backup(s), ${(total / 1e9).toFixed(1)} GB (${stranded.map(({ name }) => name).join(', ')})`;
 }
+export async function uploadOrStrand(upload, logs) {
+  try { return await upload(); }
+  catch (error) { throw new Error(`${error.message}; ${strandedLine(await strandedBackups(logs))}`); }
+}
 function pgEnv(server, database, role) {
   return { PGHOST: server.host, PGPORT: String(server.port), PGUSER: server.user, PGDATABASE: database,
     PGCONNECT_TIMEOUT: '15', ...(server.password ? { PGPASSWORD: server.password } : {}),
@@ -289,7 +293,7 @@ async function backup() {
   checkedManifest(manifest);
   await exclusive(path.join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2));
   const prefix = `${bucketOf(await cloudProject())}/backups/${path.basename(directory)}`;
-  try {
+  await uploadOrStrand(async () => {
     for (const entry of manifest.databases) await storage(['cp', path.join(directory, entry.file), `${prefix}/${entry.file}`, '--if-generation-match=0']);
     await storage(['cp', path.join(directory, 'manifest.json'), `${prefix}/manifest.json`, '--if-generation-match=0']);
     const digest = nextDigest(await lastDigest(DIGESTS), path.basename(directory), await sha256(path.join(directory, 'manifest.json')));
@@ -298,9 +302,7 @@ async function backup() {
     await saveDigest(DIGESTS, digest);
     console.log(await storage(['ls', prefix + '/']));
     await exclusive(path.join(directory, 'uploaded.json'), JSON.stringify({ prefix, at: new Date().toISOString() }));
-  } catch (error) {
-    throw new Error(`${error.message}; ${strandedLine(await strandedBackups(LOGS))}`);
-  }
+  }, LOGS);
   for (const entry of manifest.databases) await unlink(path.join(directory, entry.file));
   const stranded = strandedLine(await strandedBackups(LOGS));
   if (stranded) console.log(stranded);

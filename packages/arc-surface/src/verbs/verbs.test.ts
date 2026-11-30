@@ -121,3 +121,61 @@ test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clea
   await verbOf(increment, "edit").act({ increment: fix.id, remedies: "" }, context, WORDS);
   assert.deepEqual(await remedies(), [], "an empty --remedies clears them");
 });
+
+test("3.45 · `arc new` and `arc edit`, `arc increment new` and `arc increment edit` declare --rules as optional text, as --body is, and record it, `--rules none` clears it, an edit naming other fields keeps it, and `arc show` prints `Rules: <text>` right after the End state line only while the arc has rules", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const library = await storytree.openProject(project);
+  const log = await openActivityLog(storytree);
+  t.after(async () => {
+    try {
+      await log.close();
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const arcs = ARC_FAMILIES.find((family) => family.name === "arc")!;
+  const increment = arcs.families!.find((family) => family.name === "increment")!;
+  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const rulesOf = async (id: string) => (await library.get(id))?.fields as { rules?: string; title?: string; body?: string };
+  const shown = async (id: string) => (await verbOf(arcs, "show").act({ arc: id }, context, WORDS)).text.split("\n");
+
+  for (const [family, name] of [[arcs, "new"], [arcs, "edit"], [increment, "new"], [increment, "edit"]] as const) {
+    const declared = verbOf(family, name).inputs.rules as { kind?: string; optional?: true; word?: number; many?: true } | undefined;
+    assert.deepEqual([declared?.kind, declared?.optional, declared?.word, declared?.many], ["text", true, undefined, undefined], `${name} declares --rules as optional text, read from @file like --body`);
+  }
+
+  const created = await verbOf(arcs, "new").act({ title: "Rebuild", intent: "Rebuild sign-up cold", "end-state": "Sign-up works again", rules: "Cold rebuild: read nothing of 0.2's code." }, context, WORDS);
+  const arc = /^Created arc (\S+)\.$/.exec(created.text)![1]!;
+  assert.equal((await rulesOf(arc)).rules, "Cold rebuild: read nothing of 0.2's code.");
+  const lines = await shown(arc);
+  const endAt = lines.indexOf("End state: Sign-up works again");
+  assert.notEqual(endAt, -1, lines.join("\n"));
+  assert.equal(lines[endAt + 1], "Rules: Cold rebuild: read nothing of 0.2's code.", lines.join("\n"));
+
+  await verbOf(arcs, "edit").act({ arc, rules: "Cold rebuild, and no new dependencies." }, context, WORDS);
+  assert.equal((await rulesOf(arc)).rules, "Cold rebuild, and no new dependencies.");
+  await verbOf(arcs, "edit").act({ arc, title: "Rebuild sign-up" }, context, WORDS);
+  assert.deepEqual([(await rulesOf(arc)).title, (await rulesOf(arc)).rules], ["Rebuild sign-up", "Cold rebuild, and no new dependencies."], "an edit naming other fields keeps the rules");
+  assert.equal((await shown(arc))[endAt + 1], "Rules: Cold rebuild, and no new dependencies.");
+
+  await verbOf(arcs, "edit").act({ arc, rules: "none" }, context, WORDS);
+  assert.equal("rules" in (await rulesOf(arc)), false, "--rules none clears the arc's rules");
+  const bare = await shown(arc);
+  assert.deepEqual(bare.filter((line) => line.startsWith("Rules")), [], bare.join("\n"));
+
+  const parked = await verbOf(increment, "new").act({ arc, title: "Mailer", objective: "Send mail", body: "The steps.", rules: "Mail goes through the outbox only." }, context, WORDS);
+  const work = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  assert.equal((await rulesOf(work)).rules, "Mail goes through the outbox only.");
+
+  await verbOf(increment, "edit").act({ increment: work, rules: "Mail goes through the outbox, retried twice." }, context, WORDS);
+  assert.deepEqual([(await rulesOf(work)).rules, (await rulesOf(work)).body], ["Mail goes through the outbox, retried twice.", "The steps."]);
+  await verbOf(increment, "edit").act({ increment: work, objective: "Send every mail" }, context, WORDS);
+  assert.equal((await rulesOf(work)).rules, "Mail goes through the outbox, retried twice.", "an edit naming other fields keeps the rules");
+
+  await verbOf(increment, "edit").act({ increment: work, rules: "none" }, context, WORDS);
+  assert.equal("rules" in (await rulesOf(work)), false, "--rules none clears the increment's rules");
+});

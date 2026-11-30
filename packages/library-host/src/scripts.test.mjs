@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTemp } from '@storytree/test-waits';
 
 const scripts = [
   {
@@ -23,7 +24,7 @@ const scripts = [
 
 async function runIn(t, script, args) {
   const home = await mkdtemp(path.join(tmpdir(), 'library-host-script-home-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const file = fileURLToPath(new URL(`./${script.name}`, import.meta.url));
   const run = spawnSync(process.execPath, [...script.loader, file, ...args],
     { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });

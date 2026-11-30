@@ -333,7 +333,7 @@ interface Reuse {
   readonly share: number | null;
 }
 
-test("5.12 · each consumer and dependency node pair reads the share of the dependency's own exported names the consumer imports, a namespace import or export * counting all of a file's names and a default import counting default; a pair under a quarter is named a split candidate", () => {
+test("5.12 · each consumer and dependency node pair reads the share of the dependency's own exported names the consumer imports, a namespace import or export * counting all of a file's names and a default import counting default, and names no split candidate", () => {
   const files = [
     source("d/one.ts", ["export const a = 1;", "export const b = 2;", "export function c(): number { return 3; }"]),
     source("d/two.ts", ['import { a } from "./one.js";', "export const e = a;", "export interface F { readonly f: number }", "export default 6;"]),
@@ -346,7 +346,7 @@ test("5.12 · each consumer and dependency node pair reads the share of the depe
     source("c5/qualified.ts", ['export type G = import("../d/two.js").F;']),
   ];
   const tree = flat({ D: ["d/one.ts", "d/two.ts"], E: ["e/four.ts"], C1: ["c1/one.ts", "c1/two.ts"], C2: ["c2/use.ts"], C3: ["c3/barrel.ts"], C4: ["c4/rename.ts"], C5: ["c5/qualified.ts"] });
-  const structure = treeStructureOf(tree, importsOf(files)) as TreeStructure & { reuse?: readonly Reuse[]; splitCandidates?: readonly { consumer: string; dependency: string }[] };
+  const structure = treeStructureOf(tree, importsOf(files)) as TreeStructure & { reuse?: readonly Reuse[] };
   assert.deepEqual(structure.reuse, [
     { consumer: "C1", dependency: "D", used: 1, exported: 6, share: 1 / 6 },
     { consumer: "C1", dependency: "E", used: 1, exported: 4, share: 0.25 },
@@ -355,8 +355,8 @@ test("5.12 · each consumer and dependency node pair reads the share of the depe
     { consumer: "C4", dependency: "D", used: 1, exported: 6, share: 1 / 6 },
     { consumer: "C5", dependency: "D", used: 1, exported: 6, share: 1 / 6 },
   ], "a renamed re-export uses the dependency's name, and a qualified import type the one name it qualifies");
-  assert.equal((treeStructure as Record<string, unknown>).SPLIT_SHARE, 0.25);
-  assert.deepEqual((structure.splitCandidates ?? []).map(({ consumer, dependency }) => [consumer, dependency]), [["C1", "D"], ["C4", "D"], ["C5", "D"]], "C1, C4 and C5 each use one of D's six names; C1's one of E's four is a quarter, not under it");
+  assert.equal("splitCandidates" in structure, false, "the reuse shares carry no split candidate flag");
+  assert.equal("SPLIT_SHARE" in treeStructure, false, "no split threshold is exported");
 });
 
 const GATED: Tree = {

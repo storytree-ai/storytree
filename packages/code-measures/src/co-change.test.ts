@@ -247,16 +247,14 @@ const GROUPED: Tree = {
   unplaced: [],
 };
 
-test("5.3 · the top-level grouping reads Bunch TurboMQ and the share of co-change inside groups, counted between files, each beside its mean and 95th percentile over 500 random groupings of the files into groups of the same sizes from a fixed seed, the same on every run", () => {
+test("5.3 · the top-level grouping reads only the share of co-change inside groups and its run count, counted between files, beside its mean and 95th percentile over 500 random groupings of the files into groups of the same sizes from a fixed seed, the same on every run, and no TurboMQ", () => {
   const units = [...times(3, unit("a.ts", "b.ts")), ...times(3, unit("c.ts", "d.ts")), unit("a.ts", "c.ts")];
   const read = groupingOf(units, GROUPED);
 
+  assert.deepEqual(Object.keys(read).sort(), ["inside", "runs"], "the inside share and its run count, no TurboMQ");
   assert.equal(read.runs, 500);
-  near(read.mq.value, 6 / 7 + 6 / 7, "TurboMQ: P and Q each 2·3/(2·3 + 1)");
   near(read.inside.value, 6 / 7, "six of seven co-changes inside a group");
-  near(read.mq.p95, 12 / 7, "the best of the three same-size groupings, drawn a third of the time");
   near(read.inside.p95, 6 / 7, "the best grouping's inside share");
-  near(read.mq.mean, (12 / 7 + 1 / 4 + 0) / 3, "near the mean of {A,B}{C,D} 12/7, {A,C}{B,D} 1/4 and {A,D}{B,C} 0", 0.15);
   near(read.inside.mean, (6 / 7 + 1 / 7 + 0) / 3, "near the mean of 6/7, 1/7 and 0", 0.08);
 
   assert.deepEqual(groupingOf(units, GROUPED), read, "a fixed seed reads the same history the same on every run");
@@ -265,7 +263,7 @@ test("5.3 · the top-level grouping reads Bunch TurboMQ and the share of co-chan
 const nodes = (...pairs: [string, string?][]) => pairs.map(([id, parent]) => ({ id, title: id, ...(parent === undefined ? {} : { parent }) }));
 const owned = (...pairs: [string, string][]) => Object.fromEntries(pairs.map(([file, id]) => [`${SRC}/${file}`, id]));
 
-test("5.3 · merging two capabilities that change together, moving one's files under the other, keeps their co-change inside the group: a pair of files under one node counts inside, so the merge lowers neither TurboMQ nor the inside share, and its random groupings shuffle the files, not the nodes", () => {
+test("5.3 · merging two capabilities that change together, moving one's files under the other, keeps their co-change inside the group: a pair of files under one node counts inside, so the merge does not lower the inside share, the grouping's only reading, and its random groupings shuffle the files, not the nodes", () => {
   const units = [...times(4, unit("a.ts", "b.ts")), ...times(2, unit("a.ts", "c.ts")), ...times(2, unit("c.ts", "d.ts"))];
   const split: Tree = { nodes: nodes(["P"], ["Q"], ["A", "P"], ["B", "P"], ["C", "P"], ["D", "Q"]), ownerOf: owned(["a.ts", "A"], ["b.ts", "B"], ["c.ts", "C"], ["d.ts", "D"]), unplaced: [] };
   const merged: Tree = { nodes: nodes(["P"], ["Q"], ["A", "P"], ["C", "P"], ["D", "Q"]), ownerOf: owned(["a.ts", "A"], ["b.ts", "A"], ["c.ts", "C"], ["d.ts", "D"]), unplaced: [] };
@@ -273,13 +271,11 @@ test("5.3 · merging two capabilities that change together, moving one's files u
   const before = groupingOf(units, split);
   const after = groupingOf(units, merged);
 
-  near(before.inside.value, 6 / 8, "before: a–b 4 and a–c 2 of the 8 file pairs sit inside P");
-  near(before.mq.value, 12 / 14, "before: P 2·6/(2·6 + 2), Q nothing inside");
-  near(after.inside.value, 6 / 8, "after: a.ts and b.ts both under A still count inside P");
-  near(after.mq.value, 12 / 14, "after: the merge keeps P's TurboMQ");
+  assert.deepEqual([Object.keys(before).sort(), Object.keys(after).sort()], [["inside", "runs"], ["inside", "runs"]], "no TurboMQ before or after the merge");
 
-  near(after.mq.p95, 12 / 14, "the best of the four ways to put one file in Q, drawn a quarter of the time");
+  near(before.inside.value, 6 / 8, "before: a–b 4 and a–c 2 of the 8 file pairs sit inside P");
+  near(after.inside.value, 6 / 8, "after: a.ts and b.ts both under A still count inside P");
+
   near(after.inside.p95, 6 / 8, "the best way's inside share");
-  near(after.mq.mean, (6 / 7 + 2 / 5 + 2 / 3 + 2 / 3) / 4, "near the mean of d, a, b or c alone in Q: 6/7, 2/5, 2/3, 2/3; shuffling the nodes A, C, D would give about 1.0", 0.05);
   near(after.inside.mean, (6 / 8 + 2 / 8 + 4 / 8 + 4 / 8) / 4, "near the mean of 6/8, 2/8, 4/8, 4/8; shuffling the nodes would give about 0.67", 0.05);
 });

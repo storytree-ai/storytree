@@ -105,12 +105,10 @@ export async function checkQuestion(records: SchemaRecords, id: string, at: Date
 }
 
 export async function renewQuestion(records: SchemaRecords, id: string, options: WriteOptions = {}): Promise<SchemaRecord<"question"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     if (question.fields.lifecycle !== "open") throw new RangeError(`${id} is settled: only an open question is renewed`);
     return (await records.edit(id, { verifiedAt: new Date().toISOString() }, options)) as SchemaRecord<"question">;
-  }, options.signal);
+  });
 }
 
 export async function lapsedQuestions(records: SchemaRecords, at: Date = new Date()): Promise<SchemaRecord<"question">[]> {
@@ -120,9 +118,7 @@ export async function lapsedQuestions(records: SchemaRecords, at: Date = new Dat
 }
 
 export async function editQuestion(records: SchemaRecords, id: string, edit: QuestionEdit, options: WriteOptions = {}): Promise<SchemaRecord<"question"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     const keys = Object.keys(edit);
     const other = keys.filter((key) => !EDITABLE.has(key));
     if (other.length > 0) throw new RangeError(`${other.join(", ")} of ${id} is not edited this way: only its wording, links, unbuilt capabilities and who is presenting it`);
@@ -138,43 +134,37 @@ export async function editQuestion(records: SchemaRecords, id: string, edit: Que
     if (edit.links !== undefined) await checkLinks(records, edit.links);
     for (const capability of edit.unbuilt ?? []) await referTo(records, "unbuilt", capability, "capability");
     return (await records.edit(id, fields, options)) as SchemaRecord<"question">;
-  }, options.signal);
+  });
 }
 
 export async function linkNamedEvidence(records: SchemaRecords, id: string, options: WriteOptions = {}): Promise<SchemaRecord<"question"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     const had = question.fields.links ?? [];
     const found = (await namedEvidence(records, question.fields, id)).filter((link) => !had.includes(link));
     if (found.length === 0) return question;
     return (await records.edit(id, { links: [...had, ...found] }, options)) as SchemaRecord<"question">;
-  }, options.signal);
+  });
 }
 
 export async function moveQuestion(records: SchemaRecords, id: string, arc: string, reason: string, options: WriteOptions, arcState: (arc: string) => Promise<string | undefined>): Promise<SchemaRecord<"question"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     if (question.fields.lifecycle !== "open") throw new RangeError(`${id} is settled: only an open question moves`);
     await referTo(records, "arc", arc, "arc");
     if (question.fields.arc === arc) throw new RangeError(`${id} is already on ${arc}`);
     if ((await arcState(arc)) === "closed") throw new RangeError(`${arc} is closed: an open question does not move onto it`);
     return (await records.edit(id, { arc }, { ...options, reason })) as SchemaRecord<"question">;
-  }, options.signal);
+  });
 }
 
 export async function predictQuestion(records: SchemaRecords, id: string, answer: WouldBeAnswer, options: WriteOptions = {}): Promise<SchemaRecord<"prediction"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     if (question.fields.lifecycle !== "open") throw new RangeError(`${id} is settled: a would-be answer is recorded only while it is open`);
     const fields = { question: id, pick: answer.pick, confidence: answer.confidence, why: answer.why, at: new Date().toISOString() };
     records.check("prediction", fields);
     const existing = await questionPrediction(records, id);
     if (existing === null) return await records.create("prediction", fields, options);
     return (await records.edit(existing.id, fields, options)) as SchemaRecord<"prediction">;
-  }, options.signal);
+  });
 }
 
 export async function questionPrediction(records: SchemaRecords, id: string): Promise<SchemaRecord<"prediction"> | null> {
@@ -182,9 +172,7 @@ export async function questionPrediction(records: SchemaRecords, id: string): Pr
 }
 
 export async function scoreQuestion(records: SchemaRecords, id: string, score: Score, options: WriteOptions = {}): Promise<SchemaRecord<"question"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     if (question.fields.lifecycle === "open") throw new RangeError(`${id} is open: a question is scored once it is settled`);
     if (question.fields.score !== undefined) throw new RangeError(`${id} is already scored: it takes one score`);
     const predicted = (await questionPrediction(records, id)) !== null;
@@ -201,18 +189,16 @@ export async function scoreQuestion(records: SchemaRecords, id: string, score: S
     };
     records.check("question", { ...question.fields, ...fields });
     return (await records.edit(id, fields, options)) as SchemaRecord<"question">;
-  }, options.signal);
+  });
 }
 
 export async function prepQuestion(records: SchemaRecords, id: string, prep: Prep, options: WriteOptions = {}): Promise<SchemaRecord<"question"> | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     if (question.fields.lifecycle !== "open") throw new RangeError(`${id} is settled: only an open question is prepped`);
     const fields = { prep: { at: new Date().toISOString(), stance: prep.stance, ...(prep.reason === undefined ? {} : { reason: prep.reason }) } };
     records.check("question", { ...question.fields, ...fields });
     return (await records.edit(id, fields, options)) as SchemaRecord<"question">;
-  }, options.signal);
+  });
 }
 
 export async function questionDeviation(records: SchemaRecords, since: Date): Promise<QuestionDeviation> {
@@ -230,9 +216,7 @@ export async function questionDeviation(records: SchemaRecords, since: Date): Pr
 }
 
 export async function settleQuestion(records: SchemaRecords, id: string, settlement: Settlement, options: WriteOptions = {}): Promise<SettledQuestion | null> {
-  return await records.inOneWrite(async () => {
-    const question = await liveQuestion(records, id);
-    if (question === null) return null;
+  return await onLiveQuestion(records, id, options, async (question) => {
     if (question.fields.lifecycle !== "open") throw new RangeError(`${id} is settled already: its answer stands`);
     if (typeof settlement.answer !== "string" || settlement.answer.trim() === "") throw new SchemaError("question", [{ field: "answer", problem: `settling ${id} needs an answer` }]);
     if (settlement.decision !== undefined) await referTo(records, "decision", settlement.decision, "decision");
@@ -240,16 +224,15 @@ export async function settleQuestion(records: SchemaRecords, id: string, settlem
     const settled = (await records.edit(id, fields, options)) as SchemaRecord<"question">;
     const released = (await unhold(records, id, `${id} was settled`, options)).filter(({ fields: held }) => held.status !== "closed");
     return { ...settled, released: released.map(({ id: held, fields: { title } }) => ({ id: held, title })) };
-  }, options.signal);
+  });
 }
 
 export async function retireQuestion(records: SchemaRecords, id: string, reason: string, options: WriteOptions = {}): Promise<string[] | null> {
-  return await records.inOneWrite(async () => {
-    if ((await liveQuestion(records, id)) === null) return null;
+  return await onLiveQuestion(records, id, options, async () => {
     const released = await unhold(records, id, `${id} was retired: ${reason}`, options);
     await records.retire(id, reason, options);
     return released.map(({ id: held }) => held);
-  }, options.signal);
+  });
 }
 
 export async function retireUnheld(records: SchemaRecords, id: string, reason: string, options: WriteOptions = {}): Promise<void> {
@@ -310,6 +293,13 @@ function present(fields: Record<string, unknown>): Record<string, unknown> {
 async function liveQuestion(records: SchemaRecords, id: string): Promise<SchemaRecord<"question"> | null> {
   const record = await records.get(id);
   return record?.type === "question" ? record : null;
+}
+
+async function onLiveQuestion<T>(records: SchemaRecords, id: string, options: WriteOptions, work: (question: SchemaRecord<"question">) => Promise<T>): Promise<T | null> {
+  return await records.inOneWrite(async () => {
+    const question = await liveQuestion(records, id);
+    return question === null ? null : await work(question);
+  }, options.signal);
 }
 
 async function unhold(records: SchemaRecords, question: string, reason: string, options: WriteOptions): Promise<SchemaRecord<"increment">[]> {

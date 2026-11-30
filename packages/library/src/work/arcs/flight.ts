@@ -246,21 +246,17 @@ export class WorkInFlight {
   }
 
   async advanceIncrement(id: string, to: "active", options: WriteOptions = {}): Promise<SchemaRecord<"increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const increment = await this.#increment(id);
-      if (increment === null) return null;
+    return await this.#onLive("increment", id, options, async (increment) => {
       if (to !== "active" || increment.fields.status !== "proposal") throw new LifecycleError(id, increment.fields.status, to as IncrementStatus);
       return (await this.#records.edit(id, { status: "active" }, options)) as SchemaRecord<"increment">;
-    }, options.signal);
+    });
   }
 
   async returnIncrement(id: string, options: WriteOptions = {}): Promise<SchemaRecord<"increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const increment = await this.#increment(id);
-      if (increment === null) return null;
+    return await this.#onLive("increment", id, options, async (increment) => {
       if (increment.fields.status !== "active") throw new LifecycleError(id, increment.fields.status, "proposal");
       return (await this.#records.edit(id, { status: "proposal" }, options)) as SchemaRecord<"increment">;
-    }, options.signal);
+    });
   }
 
   async closeIncrement(id: string, close: CloseInput, options: WriteOptions = {}): Promise<SchemaRecord<"increment"> | null> {
@@ -314,13 +310,11 @@ export class WorkInFlight {
   }
 
   async editIncrement(id: string, fields: IncrementEdit, options: WriteOptions = {}): Promise<SchemaRecord<"increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const increment = await this.#increment(id);
-      if (increment === null) return null;
+    return await this.#onLive("increment", id, options, async (increment) => {
       this.#records.check("increment", present({ ...increment.fields, ...fields }));
       await this.#checkReferences(fields, increment.fields);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"increment">;
-    }, options.signal);
+    });
   }
 
   async pendChange(id: string, change: PlanChange, options: WriteOptions = {}): Promise<Pended | null> {
@@ -348,28 +342,24 @@ export class WorkInFlight {
   }
 
   async addWait(waiter: string, blocker: string, reason: string, options: WriteOptions = {}): Promise<SchemaRecord<"arc" | "increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const record = await this.#records.get(waiter);
-      if (record === null || (record.type !== "arc" && record.type !== "increment")) return null;
+    return await this.#onWaiter(waiter, options, async (record) => {
       const target = await this.#blocker(record.type, blocker);
       if (target.type !== "capability") {
-        const loop = await this.#loop(record as SchemaRecord<"arc" | "increment">, blocker);
+        const loop = await this.#loop(record, blocker);
         if (loop !== undefined) throw new WaitLoopError(loop);
       }
       const waits = record.fields.waits ?? [];
       const at = waits.findIndex(({ on }) => on === blocker);
       const next = at < 0 ? [...waits, { on: blocker, reason }] : waits.map((wait, index) => (index === at ? { on: blocker, reason } : wait));
       return (await this.#records.edit(waiter, { waits: next }, options)) as SchemaRecord<"arc" | "increment">;
-    }, options.signal);
+    });
   }
 
   async removeWait(waiter: string, blocker: string, options: ClearOptions = {}): Promise<SchemaRecord<"arc" | "increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const record = await this.#records.get(waiter);
-      if (record === null || (record.type !== "arc" && record.type !== "increment")) return null;
+    return await this.#onWaiter(waiter, options, async (record) => {
       const left = (record.fields.waits ?? []).filter(({ on }) => on !== blocker);
       return (await this.#records.edit(waiter, { waits: left.length === 0 ? undefined : left }, options)) as SchemaRecord<"arc" | "increment">;
-    }, options.signal);
+    });
   }
 
   async releaseOnVerdict(contract: string, capability: string | undefined, verdict: string, options: WriteOptions = {}, asOf?: number): Promise<string[]> {
@@ -392,26 +382,22 @@ export class WorkInFlight {
   }
 
   async addWaitFor(id: string, wait: WaitWrite, options: WriteOptions = {}): Promise<SchemaRecord<"increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const increment = await this.#increment(id);
-      if (increment === null) return null;
+    return await this.#onLive("increment", id, options, async (increment) => {
       if (increment.fields.status === "closed") throw new RangeError(`${id} is closed: a closed increment waits for nothing`);
       const waits = increment.fields.waitsFor ?? [];
       const at = waits.findIndex(({ releaser }) => releaser === wait.releaser);
       const next = shapeWait(wait, at < 0 ? undefined : waits[at]);
       const list = at < 0 ? [...waits, next] : waits.map((one, index) => (index === at ? next : one));
       return (await this.#records.edit(id, { waitsFor: list }, options)) as SchemaRecord<"increment">;
-    }, options.signal);
+    });
   }
 
   async removeWaitFor(id: string, releaser: WaitFor["releaser"], options: ClearOptions = {}, cleared: { readonly merged?: number } = {}): Promise<SchemaRecord<"increment"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      const increment = await this.#increment(id);
-      if (increment === null) return null;
+    return await this.#onLive("increment", id, options, async (increment) => {
       let left = (increment.fields.waitsFor ?? []).filter((wait) => wait.releaser !== releaser);
       if (releaser === "event" && cleared.merged !== undefined) left = left.map((wait) => (wait.releaser === "owner" ? { ...wait, merged: cleared.merged! } : wait));
       return (await this.#records.edit(id, { waitsFor: left.length === 0 ? undefined : left }, options)) as SchemaRecord<"increment">;
-    }, options.signal);
+    });
   }
 
   async waitsFor(id: string, at: Date = new Date()): Promise<NoteWait[]> {
@@ -530,11 +516,10 @@ export class WorkInFlight {
   }
 
   async editArc(id: string, fields: ArcEdit, options: WriteOptions = {}): Promise<SchemaRecord<"arc"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      if ((await liveOf(this.#records, "arc", id)) === null) return null;
+    return await this.#onLive("arc", id, options, async () => {
       if ("stories" in fields) await this.#refuseStories(fields.stories);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc">;
-    }, options.signal);
+    });
   }
 
   async arcsFor(storyId: string): Promise<SchemaRecord<"arc">[]> {
@@ -542,17 +527,15 @@ export class WorkInFlight {
   }
 
   async parkArc(id: string, { until, ...options }: ParkOptions = {}): Promise<SchemaRecord<"arc"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      if ((await liveOf(this.#records, "arc", id)) === null) return null;
+    return await this.#onLive("arc", id, options, async () => {
       return (await this.#records.edit(id, { parked: true, parkedUntil: until }, options)) as SchemaRecord<"arc">;
-    }, options.signal);
+    });
   }
 
   async unparkArc(id: string, options: WriteOptions = {}): Promise<SchemaRecord<"arc"> | null> {
-    return await this.#records.inOneWrite(async () => {
-      if ((await liveOf(this.#records, "arc", id)) === null) return null;
+    return await this.#onLive("arc", id, options, async () => {
       return (await this.#records.edit(id, { parked: undefined, parkedUntil: undefined }, options)) as SchemaRecord<"arc">;
-    }, options.signal);
+    });
   }
 
   async arcView(id: string, at: Date = new Date()): Promise<ArcView | null> {
@@ -827,6 +810,20 @@ export class WorkInFlight {
 
   async #increment(id: string): Promise<SchemaRecord<"increment"> | null> {
     return await liveOf(this.#records, "increment", id);
+  }
+
+  async #onWaiter<T>(waiter: string, options: WriteOptions, work: (record: SchemaRecord<"arc" | "increment">) => Promise<T>): Promise<T | null> {
+    return await this.#records.inOneWrite(async () => {
+      const record = await this.#records.get(waiter);
+      return record === null || (record.type !== "arc" && record.type !== "increment") ? null : await work(record as SchemaRecord<"arc" | "increment">);
+    }, options.signal);
+  }
+
+  async #onLive<K extends "arc" | "increment", T>(type: K, id: string, options: WriteOptions, work: (record: SchemaRecord<K>) => Promise<T>): Promise<T | null> {
+    return await this.#records.inOneWrite(async () => {
+      const record = await liveOf(this.#records, type, id);
+      return record === null ? null : await work(record);
+    }, options.signal);
   }
 }
 

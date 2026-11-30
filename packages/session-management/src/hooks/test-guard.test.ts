@@ -1,8 +1,10 @@
 // Capability 3 · Hooks
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { runHook, TEST_GUARD } from "./index.js";
 import { isTestCode } from "./test-guard.js";
 
@@ -140,6 +142,58 @@ test("3.65 with --test-guard by-agent a test-writer's shell write is resolved ag
       assert.match(reason, /\bEdit\b/, `${harness}: ${command}`);
       assert.match(reason, /\bWrite\b/, `${harness}: ${command}`);
       assert.match(reason, /\bbuilder\b/, `${harness}: ${command}`);
+    }
+  }
+});
+
+function writeAt(harness: "claude-code" | "codex", agent: string | undefined, cwd: string, file: string): Promise<string | undefined> {
+  const who = agent === undefined ? {} : { agent_id: "a1", agent_type: agent };
+  const tool = harness === "codex"
+    ? { tool_name: "apply_patch", tool_input: { command: ["*** Begin Patch", `*** Add File: ${file}`, "+b", "*** End Patch"].join("\n") } }
+    : { tool_name: "Write", tool_input: { file_path: file, content: "b" } };
+  return runHook({ argv: [harness, TEST_GUARD, "by-agent"], input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd, ...who, ...tool }) });
+}
+
+test("3.71 · A path outside every checkout is neither test code nor code to the test-code hook", async () => {
+  await withTempDir(async (dir) => {
+    const main = path.join(dir, "main");
+    const other = path.join(dir, "other");
+    const outside = path.join(dir, "storytree-lanes");
+    mkdirSync(main);
+    mkdirSync(outside);
+    git(main, "init", "-q", "-b", "main");
+    git(main, "commit", "-q", "--allow-empty", "-m", "start");
+    git(main, "worktree", "add", "-q", "-b", "lane", other);
+
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const [cwd, peer] of [[main, other], [other, main]] as const) {
+        for (const agent of ["test-writer", "builder", undefined]) {
+          for (const file of [path.join(outside, "pool-increment_x.spec.md"), path.join(outside, "notes.md")]) {
+            assert.equal(await writeAt(harness, agent, cwd, file), undefined, `${harness} in ${path.basename(cwd)}: ${agent ?? "the session"} writes ${file}`);
+          }
+        }
+        const toWriter = refused(await writeAt(harness, "builder", cwd, path.join(peer, "src", "cart.test.ts")));
+        assert.match(toWriter, /src[\\/]cart\.test\.ts/);
+        assert.match(toWriter, /test-writer/);
+        const toBuilder = refused(await writeAt(harness, "test-writer", cwd, path.join(peer, "src", "cart.ts")));
+        assert.match(toBuilder, /src[\\/]cart\.ts/);
+        assert.match(toBuilder, /\bbuilder\b/);
+      }
+    }
+  });
+});
+
+test("3.72 · A test-changes folder holds test code, written only by the test writer", async () => {
+  const ledger = "docs/design/library-rebuild/test-changes/increment_x.md";
+  assert.equal(isTestCode(ledger), true);
+  assert.equal(isTestCode("docs/design/my-test-changes/increment_x.md"), false);
+  assert.equal(isTestCode("docs/design/test-changes.md"), false);
+  for (const harness of ["claude-code", "codex"] as const) {
+    assert.equal(await byAgent(harness, "test-writer", [ledger]), undefined, `${harness}: the test writer writes the ledger`);
+    for (const agent of ["builder", undefined]) {
+      const toWriter = refused(await byAgent(harness, agent, [ledger]));
+      assert.match(toWriter, /test-changes[\\/]increment_x\.md/);
+      assert.match(toWriter, /test-writer/);
     }
   }
 });

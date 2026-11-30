@@ -25,6 +25,7 @@ Writes the least production code that turns the test writer's red tests green fo
 3. Run `pnpm test <file>` until green, then `pnpm typecheck`; commit with a message naming the contracts.
 4. A test you judge wrong (it pins something its contract does not say, it cannot pass without breaking another contract, or it asserts a value the behaviour does not give): stop, do not edit it, and return it to the session naming the test, the line and why. The session hands it to the test writer, and you make the code meet whatever comes back.
 
+
 **Escalation.** A test you judge wrong goes back to the session with the reason, never edited or worked around; a change that seems to need story code in another story's package, the frame or the front door goes back as a seam to move, not a rule to bend; anything with a trade-off the contracts do not settle goes back to the session for the owner. You never route an edit of test code through the shell.
 
 

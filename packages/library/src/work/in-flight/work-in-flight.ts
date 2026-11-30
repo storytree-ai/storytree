@@ -33,6 +33,7 @@ export interface NewIncrement {
   readonly title: string;
   readonly objective: string;
   readonly body: string;
+  readonly rules?: string;
   readonly capabilities?: string[];
   readonly links?: string[];
   readonly remedies?: string[];
@@ -48,6 +49,7 @@ export interface IncrementEdit {
   readonly title?: string;
   readonly objective?: string;
   readonly body?: string;
+  readonly rules?: string | undefined;
   readonly capabilities?: string[] | undefined;
   readonly links?: string[] | undefined;
   readonly remedies?: string[] | undefined;
@@ -145,7 +147,7 @@ export class LifecycleError extends Error {
   }
 }
 
-const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "capabilities", "links", "remedies", "heldOn", "machine", "escape", "risk"]);
+const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "capabilities", "links", "remedies", "heldOn", "machine", "escape", "risk"]);
 
 export interface OpenListing {
   readonly increment: string;

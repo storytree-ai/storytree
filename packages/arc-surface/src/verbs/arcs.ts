@@ -25,6 +25,11 @@ function priorityOf(value: string | undefined): { priority?: number | undefined 
   return { priority: Number(value) };
 }
 
+function rulesOf(value: string | undefined): { rules?: string | undefined } {
+  if (value === undefined) return {};
+  return { rules: value === "none" ? undefined : value };
+}
+
 function actionRankOf(flag: string, value: string | undefined): { rank?: number } {
   if (value === undefined) return {};
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) throw new VerbRefusal(`--${flag} is a whole number of 1 or more (1 first); not "${value}"`, { misuse: true });
@@ -68,6 +73,7 @@ const show = verb({
     if (view === null) throw new VerbRefusal(`no arc "${id}" in this project`);
     const { arc, state, increments, questions } = view;
     const lines = [`${arc.fields.title}  [${arc.id}]  ${stateOf(view)}`, "", `Intent: ${arc.fields.intent}`, `End state: ${arc.fields.endState}`];
+    if (arc.fields.rules !== undefined) lines.push(`Rules: ${arc.fields.rules}`);
     if (arc.fields.priority !== undefined) lines.push(`Priority: ${arc.fields.priority}`);
     const oversized = oversizedSaid(increments.length);
     if (oversized !== undefined) lines.push(oversized);
@@ -108,16 +114,17 @@ const ARC_INPUTS = {
   "end-state": { kind: "text", optional: true, describe: "what closed looks like" },
   description: { kind: "text", optional: true, describe: "more about it" },
   stories: { kind: "text", optional: true, describe: "the stories it serves, comma-separated" },
+  rules: { kind: "text", optional: true, describe: "the rules every agent on its work keeps, or none to clear them" },
 } as const;
 
 const create = verb({
-  command: { family: "arc", name: "new", summary: "a new arc, whole: its intent and end state", usage: "arc new --title <t> --intent <text|@file> --end-state <text|@file> [--stories a,b]" },
+  command: { family: "arc", name: "new", summary: "a new arc, whole: its intent and end state", usage: "arc new --title <t> --intent <text|@file> --end-state <text|@file> [--stories a,b] [--rules <text|@file>]" },
   tool: { absent: NO_TOOL },
   inputs: ARC_INPUTS,
   writes: true,
-  async act({ stories: given, ...rest }, context: ArcVerbContext) {
+  async act({ stories: given, rules, ...rest }, context: ArcVerbContext) {
     const stories = listOf(given, "stories");
-    const arc = await context.library.createArc({ ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }) } as never, context.writer);
+    const arc = await context.library.createArc({ ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...rulesOf(rules) } as never, context.writer);
     return { text: `Created arc ${arc.id}.`, next: [{ command: `arc show ${arc.id}`, why: "see it whole" }] };
   },
 });
@@ -127,14 +134,14 @@ const edit = verb({
     family: "arc",
     name: "edit",
     summary: "change only the named fields; --priority ranks the arc, 1 first, and none clears it",
-    usage: "arc edit <arc> [--title …] [--intent …] [--end-state …] [--stories a,b] [--priority <n|none>]",
+    usage: "arc edit <arc> [--title …] [--intent …] [--end-state …] [--stories a,b] [--rules <text|@file|none>] [--priority <n|none>]",
   },
   tool: { absent: NO_TOOL },
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" }, ...ARC_INPUTS, priority: { kind: "text", optional: true, blank: true, describe: "its rank, 1 first, or none to clear it" } },
   writes: true,
-  async act({ arc: id, stories: given, priority, ...rest }, context: ArcVerbContext) {
+  async act({ arc: id, stories: given, priority, rules, ...rest }, context: ArcVerbContext) {
     const stories = listOf(given, "stories");
-    const edited = await context.library.editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority) } as never, context.writer);
+    const edited = await context.library.editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority), ...rulesOf(rules) } as never, context.writer);
     if (edited === null) throw new VerbRefusal(`no arc "${id}" in this project`);
     return { text: `Edited arc ${id}.`, next: [{ command: `arc show ${id}`, why: "see it whole" }] };
   },
@@ -297,6 +304,7 @@ const PLAN_INPUTS = {
   title: { kind: "text", optional: true, describe: "its title" },
   objective: { kind: "text", optional: true, describe: "what it delivers" },
   body: { kind: "text", optional: true, describe: "its breakdown" },
+  rules: { kind: "text", optional: true, describe: "the rules every agent on it keeps, beside its arc's, or none to clear them" },
   capabilities: { kind: "text", optional: true, blank: true, describe: "the capabilities its contracts' paths cross, comma-separated, or none to empty the list" },
   links: { kind: "text", optional: true, describe: "what it cites, comma-separated" },
   remedies: { kind: "text", optional: true, blank: true, describe: "the friction it remedies, comma-separated, or none to clear" },
@@ -310,11 +318,11 @@ const PLAN_INPUTS = {
 
 type PlanGiven = { readonly [K in keyof typeof PLAN_INPUTS]?: string | undefined };
 
-function incrementOf({ capabilities, links, remedies, "held-on": heldOn, machine: _machine, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
+function incrementOf({ capabilities, links, remedies, rules, "held-on": heldOn, machine: _machine, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
   if (touches !== undefined) {
     throw new VerbRefusal("--touches is retired (ADR-0949 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
   }
-  const fields: Record<string, unknown> = fieldsOf(rest);
+  const fields: Record<string, unknown> = { ...fieldsOf(rest), ...rulesOf(rules) };
   for (const [flag, field, value] of [["capabilities", "capabilities", capabilities], ["links", "links", links], ["remedies", "remedies", remedies], ["held-on", "heldOn", heldOn]] as const) {
     const list = listOf(value, flag);
     if (list !== undefined) fields[field] = list;
@@ -343,7 +351,7 @@ async function machineGiven(name: string | undefined, context: ArcVerbContext): 
   }
 }
 
-const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
+const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
 
 const CLOSE_INPUTS = {
   disposition: { kind: "text", optional: true, describe: "landed, failed or withdrawn" },
@@ -452,7 +460,7 @@ const incrementEdit = verb({
     family: "arc increment",
     name: "edit",
     summary: "change only the named fields; --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --escape-of, --escape-commit and --escape-story the escape it fixes",
-    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--capabilities a,b, or none to empty] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
+    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--rules <text|@file>, or none to clear] [--capabilities a,b, or none to empty] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
   },
   tool: { absent: "the MCP server's own edit_plan edits an increment" },
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...PLAN_INPUTS },

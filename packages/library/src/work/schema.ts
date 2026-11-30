@@ -47,6 +47,7 @@ export const WORK_RECORD_SCHEMAS = {
       stories: ids.optional(),
       intent: nonEmpty,
       endState: nonEmpty,
+      rules: nonEmpty.optional(),
       parked: z.literal(true).optional(),
       parkedUntil: z
         .string()
@@ -63,6 +64,7 @@ export const WORK_RECORD_SCHEMAS = {
       title: nonEmpty,
       objective: nonEmpty,
       body: nonEmpty,
+      rules: nonEmpty.optional(),
       status: z.enum(INCREMENT_STATUSES),
       parked: nonEmpty.optional(),
       capabilities: ids.optional(),

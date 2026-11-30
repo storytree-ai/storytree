@@ -666,3 +666,35 @@ test("3.7 · storytree code-measures record --machine mint also records, for eve
   assert.match(unread, /\bnot read\b/i, `it says they were not read: ${away.text}`);
   assert.ok(unread.includes(first.slice(0, 7)) && unread.includes(second.slice(0, 7)) && /origin\/main/.test(unread), `and why: HEAD at ${first.slice(0, 7)} is not origin/main ${second.slice(0, 7)}: ${away.text}`);
 });
+
+test("3.7 · recordMeasures given no library records no tree reading, still records the plain base readings, and says the tree readings were not read for want of a library to read each story's plan tree from", async (t) => {
+  const { storytree, library } = await project(t);
+  const alpha = await library.addStory({ title: "Alpha tools" });
+  const beta = await library.addStory({ title: "Beta kit" });
+  const lines = await library.writeKnowledge("measure", measure("Source lines", alpha.id, "mint", true) as never);
+  const unplaced = await library.writeKnowledge("measure", { ...measure("Unplaced files", alpha.id, "mint", true), unit: "files" } as never);
+
+  const repo = repository(t);
+  declareSamplers(repo, alpha.id, `unplanned-${randomBytes(4).toString("hex")}.mjs`, `__unplannedAsked_${randomBytes(4).toString("hex")}`, [
+    { measure: lines.id, member: "read(story) { return story.size?.sourceLines ?? null; }" },
+    { measure: unplaced.id, member: "tree(card) { return card.readings.unplaced.length; }" },
+  ]);
+  const head = repo.commitAsOrigin("2026-11-10T12:00:00Z");
+
+  const db = await codeMeasures.measureReadingsPool(storytree);
+  const answer = await codeMeasures.recordMeasures({
+    folder: repo.folder, project: library.name, machine: "mint", stories: [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }],
+    records: (await library.measures()).map(({ id, fields }) => ({ id, fields })), readers: await codeMeasures.measureReadersOf(repo.folder), db,
+    plan: async () => ({ arcs: [], stories: [] }),
+    load: () => ({ load: 0.5, cpus: 4 }),
+  });
+
+  const series = (story: string, id: string) => seam.measureSeries(db, { project: library.name, story, measure: id, version: 1 });
+  assert.deepEqual((await series(alpha.id, lines.id)).map(({ value, commit }) => [value, commit]), [[4, head]], `the plain base reading is recorded: ${answer}`);
+  assert.deepEqual((await series(beta.id, lines.id)).map(({ value, commit }) => [value, commit]), [[2, head]]);
+  assert.deepEqual([...(await series(alpha.id, unplaced.id)), ...(await series(beta.id, unplaced.id))], [], "no tree reading without a library");
+  const unread = answer.split("\n").find((line) => /\btree\b/i.test(line));
+  assert.ok(unread !== undefined, `the answer has a line on the tree readings: ${answer}`);
+  assert.match(unread, /\bnot read\b/i, `it says they were not read: ${answer}`);
+  assert.match(unread, /\bno library\b/i, `and why: no library to read the plan tree from: ${answer}`);
+});

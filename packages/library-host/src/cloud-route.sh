@@ -45,7 +45,7 @@ ALLOW_ADDR_REGEX='^127[.]0[.]0[.]1:5432$' # bracketed dots: no backslashes for s
 
 wsproxy_unit() {
   cat <<EOF
-# Installed by packages/library-host/src/cloud-route.sh (ADR-1093 D3). Edit the script, not this file.
+# Installed by infra/library-host/cloud-route.sh (ADR-1093 D3). Edit the script, not this file.
 [Unit]
 Description=storytree: Neon wsproxy, Postgres over WebSocket for the cloud sessions' tunnel
 After=network.target postgresql.service
@@ -84,7 +84,7 @@ EOF
 
 cloudflared_unit() {
   cat <<EOF
-# Installed by packages/library-host/src/cloud-route.sh (ADR-1093 D3). Edit the script, not this file.
+# Installed by infra/library-host/cloud-route.sh (ADR-1093 D3). Edit the script, not this file.
 [Unit]
 Description=storytree: cloudflared running tunnel mint-library to wsproxy on $WSPROXY_LISTEN
 After=network-online.target $WSPROXY_UNIT
@@ -296,7 +296,7 @@ apply() {
     v=$(token_state)
     if [ "$v" = ok ]; then say "$TOKEN_FILE is in place (root:root, 600)"
     elif [ $DRY -eq 1 ]; then say "$TOKEN_FILE is $v: the real run will stop unless --install-token FILE is given"
-    else fail "$TOKEN_FILE is $v; give --install-token FILE (see packages/library-host/README.md)"; fi
+    else fail "$TOKEN_FILE is $v; give --install-token FILE (see infra/library-host/README.md)"; fi
   fi
 
   if [ $DRY -eq 0 ]; then TMP=$(mktemp -d /root/cloud-route.XXXXXX); trap 'rm -rf "$TMP"' EXIT; fi

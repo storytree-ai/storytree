@@ -347,6 +347,9 @@ ssh -t mint 'sudo bash /root/cloud-route.sh --review'
 If the `grep` prints nothing, the copy is not the reviewed script, and nothing runs. The review is
 run from root's checked copy too, so nothing on the box can fake its report.
 
+`cloud-route.sh` still names its old path, `infra/library-host`, in the text it installs, kept so
+its approved hash holds; the next reviewed change to it updates that.
+
 `--review` changes nothing and needs no sudo (sudo only lets it read root's copy): it reports the installed versions against the
 pins, the services and the user they run as, every listener on 8080, 2112 and 20241, wsproxy's
 allow-list and what it answers for 127.0.0.1:5432 and for 127.0.0.1:22, what

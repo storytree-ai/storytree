@@ -597,3 +597,72 @@ test("3.6 · recordMeasures leaves a paired dedicated measure whose reader names
   assert.deepEqual(asks(), [wall.id, wall.id, wall.id], "and no sample is asked");
   assert.deepEqual(await commits(lagA.id), [second, third], "the routine's own rows are left as it wrote them");
 });
+
+test("3.7 · storytree code-measures record --machine mint also records, for every story, each paired base measure read by a tree read from the story's scorecard on its plan tree at origin/main, none where it gives none, on the base set's once-a-head, once-a-day gate; with HEAD away from origin/main it records the plain base readings, no tree reading, and says the tree readings were not read and why", async (t) => {
+  const family = CODE_MEASURES_FAMILIES.find((one) => one.name === "code-measures");
+  const record = family?.verbs.find((one) => mounted(one.command) && one.command.name === "record") as Verb<VerbInputs, VerbContext> | undefined;
+  assert.ok(record !== undefined, "the code-measures family has a record verb");
+
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const name = `t-${randomBytes(4).toString("hex")}`;
+  t.after(async () => {
+    try {
+      await storytree.dropProject(name);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library: Library = await storytree.openProject(name);
+  const alpha = await library.addStory({ title: "Alpha tools" });
+  const beta = await library.addStory({ title: "Beta kit" });
+  const lines = await library.writeKnowledge("measure", measure("Source lines", alpha.id, "mint", true) as never);
+  const unplaced = await library.writeKnowledge("measure", { ...measure("Unplaced files", alpha.id, "mint", true), unit: "files" } as never);
+  const shapeless = await library.writeKnowledge("measure", { ...measure("Shape nothing", alpha.id, "mint", true), unit: "files" } as never);
+
+  const repo = repository(t);
+  repo.write("packages/beta-kit/src/c.ts", "export const c2 = 3;\n");
+  repo.write("packages/beta-kit/src/d.ts", "export const d = 4;\n");
+  declareSamplers(repo, alpha.id, `tree-${randomBytes(4).toString("hex")}.mjs`, `__treeAsked_${randomBytes(4).toString("hex")}`, [
+    { measure: lines.id, member: "read(story) { return story.size?.sourceLines ?? null; }" },
+    { measure: unplaced.id, member: 'tree(card) { return card.readings.unplaced.filter((file) => file.endsWith(".ts")).length; }' },
+    { measure: shapeless.id, member: "tree(card) { return null; }" },
+  ]);
+  const first = repo.commitAsOrigin("2026-11-10T12:00:00Z");
+
+  const context: VerbContext = { folder: repo.folder, project: library.name, session: "s", library, server: storytree };
+  const db = await seam.measureReadingsPool(storytree);
+  const series = (story: string, id: string) => seam.measureSeries(db, { project: library.name, story, measure: id, version: 1 });
+  const kept = (rows: readonly Record<string, unknown>[]) => rows.map(({ story, measure: id, version, value, unit, commit, committed, machine, runs }) => ({ story, measure: id, version, value, unit, commit, committed, machine, runs }));
+  const placedAt = (value: number, story: string) => ({ story, measure: unplaced.id, version: 1, value, unit: "files", commit: first, committed: "2026-11-10T12:00:00.000Z", machine: "mint", runs: 1 });
+  const recorded = async () => (await Promise.all([alpha.id, beta.id].flatMap((story) => [lines.id, unplaced.id, shapeless.id].map((id) => series(story, id))))).flat().length;
+
+  const answer = await record.act({ machine: "mint" }, context, WORDS);
+  assert.deepEqual(kept(await series(alpha.id, unplaced.id)), [placedAt(1, alpha.id)], `Alpha's one source file sits in no node of its plan tree, read at origin/main: ${answer.text}`);
+  assert.deepEqual(kept(await series(beta.id, unplaced.id)), [placedAt(3, beta.id)], "a tree measure is read for every story, from that story's own tree");
+  assert.deepEqual([...await series(alpha.id, shapeless.id), ...await series(beta.id, shapeless.id)], [], "no row where the scorecard gives no value");
+  assert.deepEqual((await series(alpha.id, lines.id)).map(({ commit }) => commit), [first], "the plain base reading is recorded beside them");
+  assert.equal(await recorded(), 5);
+
+  const same = await record.act({ machine: "mint" }, context, WORDS);
+  assert.match(same.text, /already recorded/i, same.text);
+  assert.equal(await recorded(), 5, "nothing written again at the same head");
+
+  repo.write("packages/alpha-tools/src/z.ts", "export const z = 26;\n");
+  const second = repo.commitAsOrigin("2026-11-11T12:00:00Z");
+  const soon = await record.act({ machine: "mint" }, context, WORDS);
+  assert.match(soon.text, /\bday\b/i, soon.text);
+  assert.equal(await recorded(), 5, "nothing written at a new head within the day");
+
+  repo.git("checkout", "-q", "--detach", first);
+  await db.query("UPDATE measure_recordings SET recorded_at = recorded_at - interval '25 hours' WHERE project = $1 AND machine = 'mint'", [library.name]);
+  const away = await record.act({ machine: "mint" }, context, WORDS);
+  assert.deepEqual((await series(alpha.id, lines.id)).map(({ commit }) => commit), [first, second], `the plain base readings are still recorded at origin/main: ${away.text}`);
+  assert.deepEqual(kept(await series(alpha.id, unplaced.id)), [placedAt(1, alpha.id)], "no tree reading with HEAD away from origin/main");
+  assert.deepEqual(kept(await series(beta.id, unplaced.id)), [placedAt(3, beta.id)]);
+  const unread = away.text.split("\n").find((line) => /\btree\b/i.test(line));
+  assert.ok(unread !== undefined, `the answer has a line on the tree readings: ${away.text}`);
+  assert.match(unread, /\bnot read\b/i, `it says they were not read: ${away.text}`);
+  assert.ok(unread.includes(first.slice(0, 7)) && unread.includes(second.slice(0, 7)) && /origin\/main/.test(unread), `and why: HEAD at ${first.slice(0, 7)} is not origin/main ${second.slice(0, 7)}: ${away.text}`);
+});

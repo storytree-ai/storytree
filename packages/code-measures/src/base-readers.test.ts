@@ -26,6 +26,19 @@ const BASE = {
   erosionShare: "measure_306a55834a6b",
 } as const;
 
+const TREE = [
+  "measure_95b08bc74a9e",
+  "measure_6988ced57cee",
+  "measure_048f67f6e8f6",
+  "measure_70e1595e839b",
+  "measure_3d6922f6a75e",
+  "measure_a216d14fe632",
+  "measure_3445136672c9",
+  "measure_382535f300e6",
+  "measure_024ca17b9ba2",
+  "measure_b28c95d60a90",
+] as const;
+
 const TEST_COUNT = "measure_1081d3e0c297";
 const MUTATION_SCORE = "measure_7ceaf1a4061a";
 
@@ -80,11 +93,11 @@ const MEASURED: StoryMeasures = {
   churn: { added: 500, deleted: 220, relative: 0.6, top: [] },
 };
 
-test("2.3 · code measures' package declares under storytree.measures one reader at version 1 for each of the seventeen base measure records, the fifteen read from structure, Test count and Mutation score, and no other", async () => {
+test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at version 1 for each of the twenty-seven base measure records, the fifteen read from structure, the ten read from the plan tree, Test count and Mutation score, and no other", async () => {
   const declared = (await measureReadersOf(REPOSITORY)).filter(({ package: pkg }) => pkg === "packages/code-measures");
   assert.deepEqual(
     declared.map(({ story, measure, version }) => ({ story, measure, version })).sort((a, b) => a.measure.localeCompare(b.measure)),
-    [...Object.values(BASE), TEST_COUNT, MUTATION_SCORE].map((measure) => ({ story: CODE_MEASURES, measure, version: 1 })).sort((a, b) => a.measure.localeCompare(b.measure)),
+    [...Object.values(BASE), ...TREE, TEST_COUNT, MUTATION_SCORE].map((measure) => ({ story: CODE_MEASURES, measure, version: 1 })).sort((a, b) => a.measure.localeCompare(b.measure)),
   );
 });
 

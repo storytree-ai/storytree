@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { verb, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SetupVerbContext } from "../verbs.js";

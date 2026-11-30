@@ -1,4 +1,3 @@
-// Capability 14 · PostHog delivery.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";

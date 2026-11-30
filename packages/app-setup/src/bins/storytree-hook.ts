@@ -1,4 +1,3 @@
-// Capability 18 · Built commands.
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 

@@ -1,0 +1,10 @@
+{
+  "capability": "8 · Setup check",
+  "exceptions": {
+    "builder-agents.ts": "2 · Connect an agent",
+    "built-from-main.ts": "18 · Built commands",
+    "command.ts": "18 · Built commands",
+    "hooks-config.ts": "2 · Connect an agent",
+    "pi-extension.ts": "2 · Connect an agent"
+  }
+}

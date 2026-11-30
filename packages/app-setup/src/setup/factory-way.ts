@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { ProjectGoneError, type Library, type Storytree } from "@storytree/library";
 
 export const SESSION_ROLE_TITLES: readonly string[] = ["session-orchestrator", "orchestrator"];

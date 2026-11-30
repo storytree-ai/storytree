@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import type { FactoryFolder, SetupHelpBridge } from "../help/bridge.js";
 
 type FactoryBridge = Pick<SetupHelpBridge, "factoryFolder" | "chooseFactory">;

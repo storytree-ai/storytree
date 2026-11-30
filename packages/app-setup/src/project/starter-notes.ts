@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import type { NewKnowledge } from "@storytree/library";
 
 export type Principle = NewKnowledge<"principle">;

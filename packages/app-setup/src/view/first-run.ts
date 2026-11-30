@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 const SEEN = "storytree:setup:guide-seen:v1";
 
 export type GuideMemory = () => Pick<Storage, "getItem" | "setItem">;

@@ -1,4 +1,3 @@
-// Capability 12 · Import an existing project.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";

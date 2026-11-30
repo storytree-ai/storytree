@@ -1,0 +1,9 @@
+{
+  "capability": "3 · First-run guide",
+  "exceptions": {
+    "help/license.ts": "4 · Read the license",
+    "pipeline/pipeline.ts": "11 · Pipeline wiring",
+    "tools.ts": "12 · Import an existing project",
+    "verbs.ts": "8 · Setup check"
+  }
+}

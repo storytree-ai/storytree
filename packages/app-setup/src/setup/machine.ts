@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { ask, pathEnv, type Answer } from "@storytree/session-management";
 
 import { desktopCodex, runsElevated, type CodexOptions } from "../connect/codex.js";

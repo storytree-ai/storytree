@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";

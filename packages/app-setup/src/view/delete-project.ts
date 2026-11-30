@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import type { SetupHelpBridge } from "../help/bridge.js";
 import { sayProjectGone } from "./add-project.js";
 

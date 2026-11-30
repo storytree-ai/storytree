@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import type { Library, Storytree } from "@storytree/library";
 
 import { FACTORY_NAME, userFactory } from "./making.js";

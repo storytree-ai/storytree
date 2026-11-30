@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";

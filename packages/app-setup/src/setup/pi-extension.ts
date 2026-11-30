@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { CLOSE_OUT_REMINDER, EDIT_GATE, PI_EXTENSION_SCRIPT, STORYTREE_TOOLS } from "@storytree/session-management";
 
 import type { HookCommand } from "./hooks-config.js";

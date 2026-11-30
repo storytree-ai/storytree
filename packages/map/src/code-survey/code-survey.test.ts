@@ -393,6 +393,7 @@ test("8.71 while no capability.json covers a source file, its opening \"Capabili
     { path: "src/hooks/hooks.ts", lines: 3, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a line comment after a shebang declares");
   assert.deepEqual(surveyedHooks("/** Capability 5 · Merges */"),
     { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, reachedBy: [3, 4] }, "a header no test of it reaches is inferred instead");
+  assert.equal(surveyedHooks("/** Capability 5 · Merges */", [{ path: "src/merges.test.ts", text: 'import "./hooks/hooks.js";\ntest("5.1 merges", () => {});\n' }])?.capability, "cap-merges", "reached, a header holds");
   assert.equal(surveyedHooks("const x = 1;\n/** Capability 4 · Hooks */")?.declared, undefined, "only the opening comment declares");
   assert.equal(surveyedHooks("/** See Capability 4 · Hooks */")?.declared, undefined, "the comment must begin with it");
   assert.deepEqual(surveyedHooks("// Capability 4 · Hooks", [capabilityJson("src/capability.json", { capability: "3 · Claims" })]),

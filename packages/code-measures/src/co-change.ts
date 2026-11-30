@@ -34,7 +34,6 @@ export interface Spread {
 }
 
 export interface Grouping {
-  readonly mq: Spread;
   readonly inside: Spread;
   readonly runs: number;
 }
@@ -143,9 +142,7 @@ function seeded(seed: number): () => number {
   };
 }
 
-function scoreOf(weights: ReadonlyMap<string, number>, groupOf: ReadonlyMap<string, string>): { mq: number; inside: number } {
-  const intra = new Map<string, number>();
-  const inter = new Map<string, number>();
+function scoreOf(weights: ReadonlyMap<string, number>, groupOf: ReadonlyMap<string, string>): { inside: number } {
   let total = 0;
   let within = 0;
   for (const [key, weight] of weights) {
@@ -153,20 +150,9 @@ function scoreOf(weights: ReadonlyMap<string, number>, groupOf: ReadonlyMap<stri
     const ga = groupOf.get(a)!;
     const gb = groupOf.get(b)!;
     total += weight;
-    if (ga === gb) {
-      within += weight;
-      intra.set(ga, (intra.get(ga) ?? 0) + weight);
-    } else {
-      inter.set(ga, (inter.get(ga) ?? 0) + weight);
-      inter.set(gb, (inter.get(gb) ?? 0) + weight);
-    }
+    if (ga === gb) within += weight;
   }
-  let mq = 0;
-  for (const group of new Set(groupOf.values())) {
-    const mu = intra.get(group) ?? 0;
-    if (mu > 0) mq += (2 * mu) / (2 * mu + (inter.get(group) ?? 0));
-  }
-  return { mq, inside: total === 0 ? 0 : within / total };
+  return { inside: total === 0 ? 0 : within / total };
 }
 
 const p95 = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[Math.ceil(0.95 * values.length) - 1] ?? 0;
@@ -185,7 +171,6 @@ export function groupingOf(units: readonly { files: readonly string[] }[], tree:
   const value = scoreOf(together, groupOf);
   const slots = files.map((file) => groupOf.get(file)!);
   const random = seeded(SEED);
-  const mqs: number[] = [];
   const insides: number[] = [];
   for (let at = 0; at < RUNS; at++) {
     const shuffled = [...slots];
@@ -194,8 +179,7 @@ export function groupingOf(units: readonly { files: readonly string[] }[], tree:
       [shuffled[last], shuffled[pick]] = [shuffled[pick]!, shuffled[last]!];
     }
     const drawn = scoreOf(together, new Map(files.map((file, which) => [file, shuffled[which]!])));
-    mqs.push(drawn.mq);
     insides.push(drawn.inside);
   }
-  return { mq: { value: value.mq, mean: mean(mqs), p95: p95(mqs) }, inside: { value: value.inside, mean: mean(insides), p95: p95(insides) }, runs: RUNS };
+  return { inside: { value: value.inside, mean: mean(insides), p95: p95(insides) }, runs: RUNS };
 }

@@ -36,11 +36,9 @@ export { NumberTakenError, SEED_CONNECTION } from "./storage/store/index.js";
 export { LifecycleError, listedNotice, listedSaid, WaitLoopError } from "./work/arcs/index.js";
 export { RetireRefusedError } from "./work/inbox/index.js";
 
-export type { AttachedMedia, MediaEntry, MediaFile, NewMedia } from "./commands/index.js";
 export type {
   AnnotatedCapability,
   AnnotatedContract,
-  AnnotatedEdge,
   AnnotatedStory,
   AnnotatedTree,
   CapabilityStatus,
@@ -49,87 +47,54 @@ export type {
   EarlierVerdict,
   FlakeSeen,
   HealthColumn,
-  HealthColumnName,
-  HealthEntry,
-  HealthOptions,
-  HealthReason,
   HealthSource,
   HealthState,
   HealthWorkItem,
   NamedOnMain,
   NodeHealth,
   OpenWait,
-  PendingRun,
   SkipKind,
-  VerifiedVerdict,
 } from "./health/index.js";
-export type { ClauseSupersession, DecisionNumberPlan, DecisionStatus, DecisionView, NewDecision } from "./knowledge/decisions/index.js";
-export type { KnowledgeKind, NewDefinition, NewKnowledge, Note, NoteEdit, NoteType, Precheck, Related, RelatedHit, RelatedOptions, ScheduleRule } from "./knowledge/notes/index.js";
-export type { Change, Changes, ChangesFilter, Counts, DormantKind, FyiNote, KindCount, Library, PluginRecords, RecentChange, TitleHit } from "./library.js";
-export type { NarrowingDecision, PhraseKind, PhraseOptions, PhrasePage, Ranked, RankOptions } from "./knowledge/search/index.js";
+export type { DecisionView } from "./knowledge/decisions/index.js";
+export type { NewKnowledge, Note, Precheck, ScheduleRule } from "./knowledge/notes/index.js";
+export type { Change, Changes, ChangesFilter, Counts, Library, PluginRecords } from "./library.js";
+export type { Ranked } from "./knowledge/search/index.js";
 export type {
   Anchor,
-  AnchorEdit,
-  AnchorGaps,
-  ArcNode,
-  CapabilityEdit,
   CodeEdge,
-  ContractEdit,
-  ContractWriteOptions,
-  EdgeEdit,
   EdgeFile,
   EdgeNode,
   FileImport,
-  ImportedPluginPlan,
   MappedPackage,
-  MappedStories,
-  MovedToEdges,
-  NewCapability,
-  NewContract,
-  NewEdge,
-  NewStory,
   PartClash,
-  PinNote,
   PluginPlan,
-  PluginPlanCapability,
   PluginPlanHeld,
   PrCutover,
   SharedStore,
   StoreLink,
   StoreTable,
-  StoryEdit,
   StorySurvey,
   SurveyedFile,
   SurveyedPart,
   SurveyedParts,
   SurveyedTest,
 } from "./plan/index.js";
-export type { ConnectOptions, ConnectionProblem, FactoryLink, OpenOptions, OwnDatabaseOptions, ProjectSnapshot, Reached, SnapshotEvent, SnapshotMedia, SnapshotRecord } from "./projects/open/index.js";
-export type { FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, RecordType, SchemaRecord, WriteOptions } from "./storage/rules/index.js";
+export type { ConnectOptions, FactoryLink, OpenOptions, ProjectSnapshot, Reached } from "./projects/open/index.js";
+export type { FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, RecordType, SchemaRecord, WriteOptions } from "./storage/rules/index.js";
 export type { HistoryEntry, HistoryFilter, RecordEnvelope } from "./storage/store/index.js";
 export type {
-  ArcEdit,
   ArcState,
   ArcView,
   BoardArcView,
   BoardIncrement,
-  CloseInput,
   DayWindow,
-  Disposition,
   Hold,
   Holds,
-  IncrementEdit,
   IncrementStatus,
-  NewArc,
-  NewIncrement,
   NoteWait,
-  OpenListing,
-  ParkedOn,
-  Pended,
-  PlanChange,
   WaitFor,
 } from "./work/arcs/index.js";
-export type { FeedbackNote, FeedbackRoute, NewQuestion, QuestionLease, Settlement } from "./work/inbox/index.js";
+export type { FeedbackNote, FeedbackRoute, Settlement } from "./work/inbox/index.js";
 
 export type Agent = Extract<NewLine, { kind: "tool-requested" }>["agent"];
 

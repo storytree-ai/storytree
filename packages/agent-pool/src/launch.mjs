@@ -1,4 +1,3 @@
-// Capability 3 · The pool's dispatcher (ADR-0955 D2), which the machine's launcher execs.
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";

@@ -1,4 +1,3 @@
-// Capability 4 · The watcher also tells the owner when the secret-check exemptions list changes.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 

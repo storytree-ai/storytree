@@ -1,4 +1,3 @@
-// Capability 3 · The pool switch (3.23), which a cut-over to a new repository drains and resumes the pool with (process_761459dc626c B1, B9).
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";

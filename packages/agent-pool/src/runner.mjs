@@ -1,4 +1,3 @@
-// Capability 1 · A lane runs on the engine its allowance allows.
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants, homedir, hostname } from "node:os";

@@ -1,4 +1,3 @@
-// Capability 3 · The pool's dispatcher runs its lanes under the machine's cap.
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { availableParallelism, homedir, totalmem } from "node:os";

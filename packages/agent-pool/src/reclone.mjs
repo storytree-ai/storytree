@@ -1,4 +1,3 @@
-// Capability 9 · A machine moves onto a fresh clone of the repository, keeping its old checkout (9.1).
 import { execFile, spawn } from "node:child_process";
 import { existsSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename } from "node:fs/promises";

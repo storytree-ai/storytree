@@ -1,4 +1,3 @@
-// Capability 2 · The pool keeps its lanes fed (ADR-0955 D2).
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 

@@ -23,7 +23,7 @@ export interface MachineLoad {
   readonly cpus: number;
 }
 
-export async function recordMeasures({ folder, project, machine, stories, records, readers, db, plan, server, load = defaultLoad }: {
+export async function recordMeasures({ folder, project, machine, stories, records, readers, db, plan, library, server, load = defaultLoad }: {
   readonly folder: string;
   readonly project: string;
   readonly machine: string;
@@ -32,6 +32,7 @@ export async function recordMeasures({ folder, project, machine, stories, record
   readonly readers: readonly MeasureReader[];
   readonly db: MeasureReadingsDb;
   readonly plan: () => Promise<unknown>;
+  readonly library?: Pick<Library, "projectTree">;
   readonly server?: unknown;
   readonly load?: () => MachineLoad;
 }): Promise<string> {
@@ -44,7 +45,7 @@ export async function recordMeasures({ folder, project, machine, stories, record
   const commit = await commitOf(folder, undefined);
   const short = commit.slice(0, 12);
   const lines = [
-    await recordBase({ folder, project, machine, stories, records: pairedRecords, readers, db, commit, short, plan }),
+    await recordBase({ folder, project, machine, stories, records: pairedRecords, readers, db, commit, short, library }),
     await recordDedicated({ folder, project, machine, records: pairedRecords, readers, db, commit, short, plan, server, load }),
     unpaired.length === 0 ? undefined : pairingText(unpaired, titles),
   ];
@@ -109,13 +110,13 @@ export async function recordSampled({ folder, project, machine, stories, records
   return `Recorded ${rows.length} reading${s(rows.length)} of ${sampled.length} sampled base measure${s(sampled.length)} read on ${machine}, for ${present.length} stor${present.length === 1 ? "y" : "ies"} at origin/main ${short}.`;
 }
 
-async function treeRowsOf({ folder, project, machine, tree, readers, plan, commit, short, committed, readAt }: {
+async function treeRowsOf({ folder, project, machine, tree, readers, library, commit, short, committed, readAt }: {
   readonly folder: string;
   readonly project: string;
   readonly machine: string;
   readonly tree: readonly MeasureRecord[];
   readonly readers: readonly MeasureReader[];
-  readonly plan: () => Promise<unknown>;
+  readonly library: Pick<Library, "projectTree"> | undefined;
   readonly commit: string;
   readonly short: string;
   readonly committed: string;
@@ -124,7 +125,8 @@ async function treeRowsOf({ folder, project, machine, tree, readers, plan, commi
   if (tree.length === 0) return { rows: [] };
   const head = (await run("git", ["rev-parse", "HEAD"], { cwd: folder })).stdout.trim();
   if (head !== commit) return { rows: [], unread: `Tree readings not read: HEAD ${head.slice(0, 12)} is not origin/main ${short}, and each story's tree is read from the checked-out files.` };
-  const ground = await scorecardGroundAt({ folder, library: { projectTree: plan } as Pick<Library, "projectTree"> });
+  if (library === undefined) return { rows: [], unread: "Tree readings not read: no library was given to read each story's plan tree from." };
+  const ground = await scorecardGroundAt({ folder, library });
   const rows: MeasureReadingRow[] = [];
   for (const story of ground.plan.stories) {
     const card = await storyScorecardOf(ground, story);
@@ -140,7 +142,7 @@ async function treeRowsOf({ folder, project, machine, tree, readers, plan, commi
   return { rows };
 }
 
-async function recordBase({ folder, project, machine, stories, records, readers, db, commit, short, plan }: {
+async function recordBase({ folder, project, machine, stories, records, readers, db, commit, short, library }: {
   readonly folder: string;
   readonly project: string;
   readonly machine: string;
@@ -150,7 +152,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
   readonly db: MeasureReadingsDb;
   readonly commit: string;
   readonly short: string;
-  readonly plan: () => Promise<unknown>;
+  readonly library: Pick<Library, "projectTree"> | undefined;
 }): Promise<string> {
   const { rows: [last] } = await db.query<{ recorded: boolean | null; at: Date | null; recent: boolean | null }>(
     `SELECT bool_or(commit = $3) AS recorded, max(recorded_at) AS at, max(recorded_at) > now() - interval '1 day' AS recent
@@ -165,7 +167,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
   const plain = base.filter(({ id }) => !treeRead(id));
   const reading = await readStoryMeasures({ folder, commit, stories });
   const readAt = new Date().toISOString();
-  const { rows, unread } = await treeRowsOf({ folder, project, machine, tree: base.filter(({ id }) => treeRead(id)), readers, plan, commit, short, committed: reading.committed, readAt });
+  const { rows, unread } = await treeRowsOf({ folder, project, machine, tree: base.filter(({ id }) => treeRead(id)), readers, library, commit, short, committed: reading.committed, readAt });
   for (const { id, fields } of plain) {
     const reader = readers.find(({ measure }) => measure === id);
     if (reader?.read === undefined) throw new Error(`${reader?.package ?? "no package"} declares a reader of ${id} with no read`);

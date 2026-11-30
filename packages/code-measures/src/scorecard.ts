@@ -74,13 +74,12 @@ export function scorecardText(card: Scorecard): string {
   const titles = new Map(card.nodes.map(({ id, title }) => [id, title]));
   const title = (id: string | null): string => (id === null ? "the top level" : titles.get(id) ?? id);
   const top = topOf(card.nodes);
-  const { nodes, cycles, inversions, cycleGate, depths, meetDepths, boundaries, entries, deepModules, reuse, splitCandidates, technicalNames, pairs, grouping, unplaced } = card.readings;
+  const { nodes, cycles, inversions, cycleGate, depths, meetDepths, boundaries, entries, deepModules, reuse, technicalNames, pairs, grouping, unplaced } = card.readings;
   const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
-  const spread = (name: string, read: Grouping["mq"], shown: (value: number) => string) => `${name} ${shown(read.value)} (mean ${shown(read.mean)}, 95th percentile ${shown(read.p95)} over ${RUNS} random groupings of the same sizes)`;
+  const spread = (name: string, read: Grouping["inside"], shown: (value: number) => string) => `${name} ${shown(read.value)} (mean ${shown(read.mean)}, 95th percentile ${shown(read.p95)} over ${RUNS} random groupings of the same sizes)`;
   const lines = [
     "Readings",
-    `  grouping    ${spread("TurboMQ", grouping.mq, two)}`,
-    `              ${spread("co-change inside groups", grouping.inside, percent)}`,
+    `  grouping    ${spread("co-change inside groups", grouping.inside, percent)}`,
     `  pairs       ${pairs.length === 0 ? "none at support 5 or more" : "node pairs changing together at support 5 or more, by lift:"}`,
     ...pairs.map(({ a, b, support, lift, jaccard }) => `    ${title(a)} and ${title(b)}: support ${support}, lift ${two(lift)}, Jaccard ${two(jaccard)}`),
     "  nodes       level among siblings, instability, common reuse:",
@@ -97,7 +96,6 @@ export function scorecardText(card: Scorecard): string {
     ...entries.nodes.map(({ id, entry, exported, behind }) => `    ${title(id)}: entry ${entry ?? "none"}, ${plural(exported, "exported name")} against ${behind} behind it`),
     `  reuse       ${reuse.length === 0 ? "none" : "share of each dependency's exported names its consumer imports:"}`,
     ...reuse.map(({ consumer, dependency, used, exported, share }) => `    ${title(consumer)} → ${title(dependency)}: ${used} of ${exported} (${orNone(share, percent)})`),
-    `  split       ${splitCandidates.length === 0 ? "no consumer imports under a quarter of a dependency's names" : `candidates, a consumer importing under a quarter of a dependency's names: ${splitCandidates.map(({ consumer, dependency, share }) => `${title(consumer)} of ${title(dependency)} (${orNone(share, percent)})`).join("; ")}`}`,
     `  technical   ${technicalNames.length === 0 ? "no top-level node named for a technical layer" : `top-level nodes named for a technical layer: ${technicalNames.map(({ id, word }) => `${title(id)} (${word})`).join(", ")}`}`,
     `  inverted    ${inversions.length === 0 ? "none: no edge in a sibling cycle runs from the more widely imported sibling" : `edges in a sibling cycle from the more widely imported sibling, by fan-in: ${inversions.map(({ parent, from, to, fanIn, imports }) => `under ${title(parent)}, ${title(from)} (fan-in ${fanIn.from}) → ${title(to)} (fan-in ${fanIn.to}) [${imports.map((one) => `${title(one.from)} → ${title(one.to)}: ${one.types.length === 0 ? "no types" : one.types.join(", ")}`).join("; ")}]`).join("; ")}`}`,
     `  deep modules  each node's entry, its exported names and code lines against the code lines behind it: ${deepModules.summary.withEntry} of ${plural(deepModules.summary.nodes, "node")} with an entry, ${plural(deepModules.summary.exported, "exported name")} in ${plural(deepModules.summary.entryLines, "line")} against ${plural(deepModules.summary.behindLines, "line")} behind them`,

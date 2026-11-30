@@ -85,11 +85,8 @@ export interface TreeStructure {
   readonly entries: Entries;
   readonly deepModules: DeepModules;
   readonly reuse: readonly Reuse[];
-  readonly splitCandidates: readonly Reuse[];
   readonly technicalNames: readonly { readonly id: string; readonly word: string }[];
 }
-
-export const SPLIT_SHARE = 0.25;
 
 const TECHNICAL = /\b(schemas?|types?|utils?|utilit(?:y|ies)|helpers?|shared|common|misc|constants?)\b/i;
 
@@ -433,7 +430,6 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
       },
     },
     reuse,
-    splitCandidates: reuse.filter(({ share }) => share !== null && share < SPLIT_SHARE),
     technicalNames: tree.nodes.flatMap(({ id, title }) => {
       const word = parentOf.has(id) ? null : TECHNICAL.exec(title.replace(/^\s*\d+\s*·\s*/, ""));
       return word === null ? [] : [{ id, word: word[1]!.toLowerCase() }];

@@ -136,9 +136,38 @@ async function run(command, args, { env = {}, input, quiet = false } = {}) {
     child.stderr.on('data', chunk => { errors += chunk; });
     child.on('error', reject);
     child.on('close', code => code === 0 ? resolve(output.trim()) : reject(new Error(
-      `${path.basename(command)} failed (${code})${quiet ? '; details suppressed' : ': ' + errors.slice(-3000)}`)));
+      `${path.basename(command)} failed (${code})${quiet ? `; cause: ${failureCause(errors)}; details suppressed` : ': ' + errors.slice(-3000)}`)));
     child.stdin.end(input);
   });
+}
+const CAUSES = [
+  [/HTTPError 401\b|invalid authentication|RefreshError|invalid_grant/, 'credentials refused'],
+  [/HTTPError 403\b/, 'permission denied'],
+  [/HTTPError 404\b/, 'not found'],
+  [/HTTPError 412\b/, 'object already exists'],
+  [/HTTPError 429\b/, 'rate limited'],
+  [/HTTPError 5\d\d\b/, 'server error'],
+  [/ConnectionError|Connection reset|name resolution/, 'network'],
+  [/No space left on device/, 'disk full'],
+];
+export function failureCause(stderr) {
+  return CAUSES.find(([pattern]) => pattern.test(stderr ?? ''))?.[1] ?? 'unrecognised';
+}
+export async function strandedBackups(logs) {
+  const stranded = [];
+  for (const entry of (await readdir(logs, { withFileTypes: true })).filter(e => e.isDirectory() && /^\d{8}T\d{9}Z-[a-f0-9]{8}$/.test(e.name))) {
+    const files = await readdir(path.join(logs, entry.name));
+    if (files.includes('uploaded.json')) continue;
+    let bytes = 0;
+    for (const file of files) bytes += (await stat(path.join(logs, entry.name, file))).size;
+    if (bytes > 0) stranded.push({ name: entry.name, bytes });
+  }
+  return stranded.sort((a, b) => a.name.localeCompare(b.name));
+}
+export function strandedLine(stranded) {
+  if (!stranded.length) return '';
+  const total = stranded.reduce((sum, { bytes }) => sum + bytes, 0);
+  return `Not uploaded, still on the box: ${stranded.length} backup(s), ${(total / 1e9).toFixed(1)} GB (${stranded.map(({ name }) => name).join(', ')})`;
 }
 function pgEnv(server, database, role) {
   return { PGHOST: server.host, PGPORT: String(server.port), PGUSER: server.user, PGDATABASE: database,
@@ -260,15 +289,21 @@ async function backup() {
   checkedManifest(manifest);
   await exclusive(path.join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2));
   const prefix = `${bucketOf(await cloudProject())}/backups/${path.basename(directory)}`;
-  for (const entry of manifest.databases) await storage(['cp', path.join(directory, entry.file), `${prefix}/${entry.file}`, '--if-generation-match=0']);
-  await storage(['cp', path.join(directory, 'manifest.json'), `${prefix}/manifest.json`, '--if-generation-match=0']);
-  const digest = nextDigest(await lastDigest(DIGESTS), path.basename(directory), await sha256(path.join(directory, 'manifest.json')));
-  await exclusive(path.join(directory, 'digest.json'), JSON.stringify(digest));
-  await storage(['cp', path.join(directory, 'digest.json'), `${prefix}/digest.json`, '--if-generation-match=0']);
-  await saveDigest(DIGESTS, digest);
-  console.log(await storage(['ls', prefix + '/']));
-  await exclusive(path.join(directory, 'uploaded.json'), JSON.stringify({ prefix, at: new Date().toISOString() }));
+  try {
+    for (const entry of manifest.databases) await storage(['cp', path.join(directory, entry.file), `${prefix}/${entry.file}`, '--if-generation-match=0']);
+    await storage(['cp', path.join(directory, 'manifest.json'), `${prefix}/manifest.json`, '--if-generation-match=0']);
+    const digest = nextDigest(await lastDigest(DIGESTS), path.basename(directory), await sha256(path.join(directory, 'manifest.json')));
+    await exclusive(path.join(directory, 'digest.json'), JSON.stringify(digest));
+    await storage(['cp', path.join(directory, 'digest.json'), `${prefix}/digest.json`, '--if-generation-match=0']);
+    await saveDigest(DIGESTS, digest);
+    console.log(await storage(['ls', prefix + '/']));
+    await exclusive(path.join(directory, 'uploaded.json'), JSON.stringify({ prefix, at: new Date().toISOString() }));
+  } catch (error) {
+    throw new Error(`${error.message}; ${strandedLine(await strandedBackups(LOGS))}`);
+  }
   for (const entry of manifest.databases) await unlink(path.join(directory, entry.file));
+  const stranded = strandedLine(await strandedBackups(LOGS));
+  if (stranded) console.log(stranded);
   console.log(`Verified backup: ${prefix}`);
   return { directory, manifest, prefix };
 }

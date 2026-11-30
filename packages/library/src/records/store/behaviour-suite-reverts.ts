@@ -195,7 +195,9 @@ async function inOneWriteIsAtomic(store: Transactions): Promise<void> {
 
   const retiring = await store.get("o-2");
   const ids = async () => (await store.list("note")).map((record) => record.id);
+  const entries = await store.history();
   const unseen = async (when: string) => {
+    assert.deepEqual(await store.history(), entries, `${when}: history read outside the work has no entry it wrote`);
     assert.equal(await store.get("o-4"), null, `${when}: a reader outside the work does not see a record it saved`);
     assert.deepEqual(await store.get("o-2"), retiring, `${when}: a reader outside the work still gets a record it retired`);
     assert.deepEqual(await ids(), ["o-1", "o-2"], `${when}: a list outside the work shows neither write`);
@@ -214,6 +216,11 @@ async function inOneWriteIsAtomic(store: Transactions): Promise<void> {
   assert.equal((await store.get("o-4"))?.fields.v, 1, "once it commits, a reader outside sees the saved record");
   assert.equal(await store.get("o-2"), null, "and not the retired one");
   assert.deepEqual(await ids(), ["o-1", "o-4"]);
+  assert.deepEqual(
+    changesOf(await store.history({ since: entries.at(-1)!.seq })).map(({ recordId, action, reason }) => [recordId, action, reason]),
+    [["o-4", "created", undefined], ["o-2", "retired", "held"]],
+    "and history outside shows the work's entries, in the order written, once it commits",
+  );
 }
 
 function holdOpen(store: Transactions, throws: boolean): { written: Promise<void>; release: () => void; settled: Promise<void> } {

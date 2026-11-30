@@ -749,13 +749,13 @@ async function loopFixture(t: TestContext, looped: boolean) {
   };
   const loops = async () => (await seam.measureSeries(db, { project: library.name, story: alpha.id, measure: SIBLING_LOOPS, version: 1 })).map(({ value }) => value);
   const parked = async (story: string) => (await library.arcView(shapeArcOf(story)))?.increments ?? [];
-  return { library, alpha, beta, caps, repo, db, record, nextDay, loops, parked };
+  return { library, alpha, beta, caps, repo, record, nextDay, loops, parked };
 }
 
 const parkLine = (answer: string) => answer.split("\n").find((line) => /\bpark/i.test(line));
 
 test("3.8 · recordMeasures parks exactly one open increment on the story's shape arc, the arc linking the story, when its sibling-loop reading rises from its last one on the machine: none at the first reading, its body naming the story, the old and new counts, the loop's members and the edge the inversions reading says to cut; a second run the same day parks none, and a later rise adds its reading to that open increment rather than park a second", async (t) => {
-  const { library, alpha, beta, caps, db, record, nextDay, loops, parked } = await loopFixture(t, false);
+  const { library, alpha, beta, caps, repo, record, nextDay, loops, parked } = await loopFixture(t, false);
 
   const first = await record();
   assert.deepEqual(await loops(), [0], `the first reading records no loop: ${first}`);
@@ -780,9 +780,10 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   assert.doesNotMatch(body, /2 · Gamma[^\n→]*→[^\n]*1 · Alpha/, `never the other way: ${body}`);
   assert.ok(rose.split("\n").some((line) => /\bpark/i.test(line) && line.includes(one.id)), `the answer names the increment parked: ${rose}`);
 
-  await db.query("UPDATE measure_recordings SET recorded_at = recorded_at + interval '1 hour' WHERE project = $1 AND machine = 'mint'", [library.name]);
+  repo.write("packages/alpha-tools/src/a.ts", "export function a(x: number): number {\n  return x;\n}\n");
+  repo.commitAsOrigin("2026-11-11T13:00:00Z");
   const again = await record();
-  assert.match(again, /\bday\b/i, again);
+  assert.match(again, /\bday\b/i, `a new head the same day reaches the once-a-day check: ${again}`);
   assert.deepEqual((await parked(alpha.id)).map(({ id }) => id), [one.id], `a second run the same day parks no second increment: ${again}`);
 
   await nextDay("p.ts", P_LOOPED, "2026-11-12T12:00:00Z");

@@ -172,7 +172,7 @@ test('stranded backups are the stamped folders with no upload record whose files
     await folder('20261121T000031433Z-aaaabbbb', { 'storytree-lag.dump': 500, 'uploaded.json': 2 });
     await folder('20261122T000031433Z-ccccdddd', {});
     await folder('20261123T000031433Z-eeeeffff', { 'manifest.json': 0 });
-    await folder('20261114T120004902Z-1A2B3C4D', { 'storytree-lag.dump': 40 });
+    await folder('20261115T120004902Z-ABCDEF12', { 'storytree-lag.dump': 40 });
     await folder('digests', { '000001.json': 50 });
     await folder('download-20261114T120004902Z-1a2b3c4d', { 'storytree-lag.dump': 60 });
     await writeFile(path.join(logs, '20261124T000000000Z-12345678'), Buffer.alloc(80));

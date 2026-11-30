@@ -2,8 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-if (process.env.STORYTREE_LANE_INCREMENT) {
-  const harness = process.argv[2] ?? "claude-code";
+async function fenceCall(harness) {
   try {
     const input = readFileSync(0, "utf8");
     const { register } = await import("tsx/esm/api");
@@ -17,3 +16,5 @@ if (process.env.STORYTREE_LANE_INCREMENT) {
     process.exit(2);
   }
 }
+
+if (process.env.STORYTREE_LANE_INCREMENT) await fenceCall(process.argv[2] ?? "claude-code");

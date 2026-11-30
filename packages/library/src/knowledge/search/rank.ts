@@ -13,6 +13,7 @@ const KNOWLEDGE_KINDS = [
 const NOTE_KINDS = ["decision", "definition", ...KNOWLEDGE_KINDS] as const;
 const PLAN_KINDS = ["story", "capability", "contract", "arc", "increment"] as const;
 const HISTORY_KINDS: readonly string[] = ["resteer", "friction"];
+const EMBED_BATCH = 32;
 
 export type KnowledgeKind = Extract<RecordType, (typeof KNOWLEDGE_KINDS)[number]>;
 export type NoteType = Extract<RecordType, (typeof NOTE_KINDS)[number]>;
@@ -134,9 +135,10 @@ export class RankedSearch {
     const texts = new Map(chunked.flat().map(({ key, text }) => [key, text]));
     const vectors = await this.#ranking.vectors.get(embedder.model, [...texts.keys()]);
     const missing = [...texts].filter(([key]) => !vectors.has(key));
-    if (missing.length > 0) {
-      const made = await embedder.embed(missing.map(([, text]) => text));
-      const fresh = new Map(missing.map(([key], index) => [key, made[index]!]));
+    for (let start = 0; start < missing.length; start += EMBED_BATCH) {
+      const batch = missing.slice(start, start + EMBED_BATCH);
+      const made = await embedder.embed(batch.map(([, text]) => text));
+      const fresh = new Map(batch.map(([key], index) => [key, made[index]!]));
       await this.#ranking.vectors.put(embedder.model, fresh);
       for (const [key, vector] of fresh) vectors.set(key, vector);
     }

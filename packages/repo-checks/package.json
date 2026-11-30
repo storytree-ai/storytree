@@ -7,6 +7,7 @@
   "dependencies": {
     "@storytree/base-dev-loop": "workspace:*",
     "@storytree/ci-health": "workspace:*",
+    "@storytree/code-measures": "workspace:*",
     "@storytree/forest": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/local-postgres": "workspace:*",

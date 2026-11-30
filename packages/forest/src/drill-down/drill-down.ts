@@ -135,7 +135,7 @@ export function drillDown(tree: AnnotatedTree, story: string, states: PartStates
   const scope = capabilities.length === 0 ? undefined : microscope({
     story: found.id,
     title: found.title,
-    capabilities: capabilities.map(({ id, title, status, parkedOn }) => ({ id, title, status, ...(parkedOn === undefined ? {} : { parked: true }) })),
+    capabilities: capabilities.map(({ id, title, status, parkedOn, parent }) => ({ id, title, status, ...(parent === undefined ? {} : { parent }), ...(parkedOn === undefined ? {} : { parked: true }) })),
     edges: edges.map(({ from, to }) => ({ from, to })),
     names,
   }, survey);

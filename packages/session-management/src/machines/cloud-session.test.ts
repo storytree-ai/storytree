@@ -30,7 +30,7 @@ test("11.8 · The cloud sessions' account joins as an unnamed machine: it reads 
     await nameThisMachine(onBox, boxName, { home: box.home, host: `${boxName}-host` });
     await nameThisMachine(onBox, laptopName, { home: laptop.home, host: `${laptopName}-host` });
     assert.ok(await registerTrunk(onBox, { project, machine: box.id, machineName: box.name, folder: `/srv/${project}` }, "setup"));
-    const grants = readFileSync(new URL("../../../../infra/library-host/cloud-session-trunks-grants.sql", import.meta.url), "utf8")
+    const grants = readFileSync(new URL("../../../library-host/src/cloud-session-trunks-grants.sql", import.meta.url), "utf8")
       .replaceAll(':"cloud_role"', `"${cloud}"`).replaceAll(":'cloud_role'", `'${cloud}'`).replaceAll(":'cloud_project'", `'${project}'`);
     await changeSharedTables(TRUNKS_DATABASE, (client) => client.query(grants));
 

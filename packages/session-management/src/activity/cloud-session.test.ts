@@ -19,7 +19,7 @@ test("2.14 · The cloud sessions' account adds and reads back its project's line
     await createTestRole(cloud, { createdb: false });
     const ownerLog = await openActivityLog(onBox, { machine: "mint" });
     await ownerLog.append(other, { session: "box-lane", harness: "codex", source: "hook", kind: "session-named", title: "On the box" });
-    const grants = readFileSync(new URL("../../../../infra/library-host/cloud-session-activity-grants.sql", import.meta.url), "utf8")
+    const grants = readFileSync(new URL("../../../library-host/src/cloud-session-activity-grants.sql", import.meta.url), "utf8")
       .replaceAll(':"cloud_role"', `"${cloud}"`).replaceAll(":'cloud_role'", `'${cloud}'`).replaceAll(":'cloud_project'", `'${project}'`);
     await changeSharedTables(ACTIVITY_DATABASE, (client) => client.query(grants));
 

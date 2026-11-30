@@ -145,7 +145,7 @@ async function query(url, sql, database) {
   }
 }
 
-test("4.3 CI's plan-read account, granted exactly infra/library-host/plan-read-grants.sql, reaches the check's verdict, stale pending changes included, as the owner does, and writes nothing", async (t) => {
+test("4.3 CI's plan-read account, granted exactly packages/library-host/src/plan-read-grants.sql, reaches the check's verdict, stale pending changes included, as the owner does, and writes nothing", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
   const admin = process.env.STORYTREE_TEST_PG_ADMIN_URL || url;
@@ -169,7 +169,7 @@ test("4.3 CI's plan-read account, granted exactly infra/library-host/plan-read-g
     await library.editCapability(drawer.id, { title: "1 · The till drawer" });
 
     await query(admin, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-    const grants = readFileSync(new URL("../../../infra/library-host/plan-read-grants.sql", import.meta.url), "utf8")
+    const grants = readFileSync(new URL("../../library-host/src/plan-read-grants.sql", import.meta.url), "utf8")
       .replaceAll("storytree_storytree", database).replaceAll("ci_plan_read", role);
     await query(url, grants, database);
 

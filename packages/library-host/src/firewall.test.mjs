@@ -40,7 +40,7 @@ const rules = [
   'ufw --force enable',
 ];
 
-test('the dry run prints every rule the real run would set, IPv6 included, and changes nothing', linuxOnly, () => {
+test('3.1 · the dry run prints every rule the real run would set, IPv6 included, and changes nothing', linuxOnly, () => {
   const r = run(['--dry-run', '--lan-ssh', '192.168.1.0/24']);
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(r.ufw, [], 'the dry run ran ufw');
@@ -50,7 +50,7 @@ test('the dry run prints every rule the real run would set, IPv6 included, and c
   assert.ok(r.stdout.includes('(dry run: nothing changed)'), r.stdout);
 });
 
-test('the real run sets those rules with IPv6 on, and a rerun leaves the defaults file as it is', linuxOnly, () => {
+test('3.1 · the real run sets those rules with IPv6 on, and a rerun leaves the defaults file as it is', linuxOnly, () => {
   const r = run([], { uid: '0' });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(r.ufw, [...rules.filter(c => !c.includes('192.168')), 'ufw status verbose']);
@@ -60,14 +60,14 @@ test('the real run sets those rules with IPv6 on, and a rerun leaves the default
   assert.equal(again.defaults, 'IPV6=yes\n');
 });
 
-test('with no Tailscale interface it refuses and changes nothing, so the box is not locked out', linuxOnly, () => {
+test('3.2 · with no Tailscale interface it refuses and changes nothing, so the box is not locked out', linuxOnly, () => {
   const r = run([], { tailscale: false, uid: '0' });
   assert.notEqual(r.status, 0);
   assert.deepEqual(r.ufw, []);
   assert.equal(r.defaults, 'IPV6=no\n');
 });
 
-test('a real run without root, or a malformed --lan-ssh range, is refused before anything changes', linuxOnly, () => {
+test('3.2 · a real run without root, or a malformed --lan-ssh range, is refused before anything changes', linuxOnly, () => {
   for (const [args, uid] of [[[], '1000'], [['--lan-ssh', '192.168.1.0'], '0'], [['--lan-ssh', 'any'], '0']]) {
     const r = run(args, { uid });
     assert.notEqual(r.status, 0, args.join(' '));
@@ -76,7 +76,7 @@ test('a real run without root, or a malformed --lan-ssh range, is refused before
   }
 });
 
-test('a defaults file with no IPV6 line gets IPV6=yes added', linuxOnly, () => {
+test('3.1 · a defaults file with no IPV6 line gets IPV6=yes added', linuxOnly, () => {
   const r = run([], { uid: '0', defaults: 'DEFAULT_INPUT_POLICY="DROP"\n' });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(r.defaults, 'DEFAULT_INPUT_POLICY="DROP"\nIPV6=yes\n');

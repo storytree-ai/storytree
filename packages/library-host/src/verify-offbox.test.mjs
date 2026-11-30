@@ -51,7 +51,7 @@ async function stateDir(t) {
 }
 const noRestore = async () => { throw new Error('no restore was due'); };
 
-test('the newest backup is verified off the box: its digest is the chain\'s tip, its manifest hash is recorded in the list a restore takes, and the chain anchors the next run', async (t) => {
+test('2.1 · the newest backup is verified off the box: its digest is the chain\'s tip, its manifest hash is recorded in the list a restore takes, and the chain anchors the next run', async (t) => {
   const objects = {};
   const a = backup(objects, undefined, T0, 'aaaaaaaa');
   const b = backup(objects, a.digest, T0 + DAY / 4, 'bbbbbbbb');
@@ -125,7 +125,7 @@ const refusals = [
   }, /creation/],
 ];
 for (const [what, make, error] of refusals) {
-  test(`verification refuses ${what}, and records nothing`, async (t) => {
+  test(`2.1 · verification refuses ${what}, and records nothing`, async (t) => {
     const objects = {};
     make(objects);
     const state = await stateDir(t);
@@ -134,7 +134,7 @@ for (const [what, make, error] of refusals) {
   });
 }
 
-test('verification refuses a chain that no longer passes through the digest the last run verified', async (t) => {
+test('2.1 · verification refuses a chain that no longer passes through the digest the last run verified', async (t) => {
   const objects = {};
   const a = backup(objects, undefined, T0, 'aaaaaaaa');
   const state = await stateDir(t);
@@ -147,7 +147,7 @@ test('verification refuses a chain that no longer passes through the digest the 
   assert.equal(await readFile(path.join(state, 'verified.txt'), 'utf8'), before);
 });
 
-test('a restore proof is due weekly: it restores every dump checked against its manifest, records the proof, and is not repeated within the week', async (t) => {
+test('2.2 · a restore proof is due weekly: it restores every dump checked against its manifest, records the proof, and is not repeated within the week', async (t) => {
   const objects = {};
   const a = backup(objects, undefined, T0, 'aaaaaaaa');
   const state = await stateDir(t);
@@ -185,7 +185,7 @@ const pgBin = (() => {
   } catch { return undefined; }
 })();
 
-test('the weekly restore puts each dump into a throwaway local server and checks its row counts against the manifest', { skip: process.platform === 'win32' ? 'platform:linux: the source server\'s socket option takes no Windows path' : !pgBin && 'other: no PostgreSQL install with a server and pg_dump on this machine' }, async (t) => {
+test('2.2 · the weekly restore puts each dump into a throwaway local server and checks its row counts against the manifest', { skip: process.platform === 'win32' ? 'platform:linux: the source server\'s socket option takes no Windows path' : !pgBin && 'other: no PostgreSQL install with a server and pg_dump on this machine' }, async (t) => {
   const work = await mkdtemp(path.join(tmpdir(), 'verify-offbox-restore-'));
   t.after(() => rm(work, { recursive: true, force: true }));
   const tool = name => path.join(pgBin, name);
@@ -214,7 +214,7 @@ test('the weekly restore puts each dump into a throwaway local server and checks
   await assert.rejects(localRestore(work, { databases: [{ ...entry, rows: { 'public.record': '8' } }] }, { pgRestore }), /row counts/);
 });
 
-test('run from the command line, it reads the cloud project and the state folder it is given, and records nothing from an empty bucket', { skip: process.platform === 'win32' && 'platform:linux: the stand-in gcloud is a shell script' }, async (t) => {
+test('2.3 · run from the command line, it reads the cloud project and the state folder it is given, and records nothing from an empty bucket', { skip: process.platform === 'win32' && 'platform:linux: the stand-in gcloud is a shell script' }, async (t) => {
   const folder = await stateDir(t);
   const calls = path.join(folder, 'calls');
   await writeFile(path.join(folder, 'gcloud'), `#!/bin/sh\necho "$*" >> '${calls}'\necho '[]'\n`);

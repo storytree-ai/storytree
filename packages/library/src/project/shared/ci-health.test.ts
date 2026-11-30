@@ -10,9 +10,9 @@ import { connect as connectProjects } from "../index.js";
 import { NumberTakenError } from "../../records/index.js";
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl as as, uniqueProjectName, withTestClient, withTestClientAs } from "../../testing/pg.js";
 
-const GRANTS_FILES = ["ci-health", "library-host"];
+const GRANTS_FILES = ["infra/ci-health/grants.sql", "packages/library-host/src/grants.sql"];
 
-for (const source of GRANTS_FILES) test(`28.16 CI's health account (${source}/grants.sql) writes health without controlling storytree decision numbers`, async () => {
+for (const source of GRANTS_FILES) test(`28.16 CI's health account (${source}) writes health without controlling storytree decision numbers`, async () => {
   const run = uniqueProjectName();
   const [owner, ci, creator] = [`${run}-owner@storytree.test`, `${run}-ci-health@storytree.test`, `${run}-creator`];
   const database = `storytree_${run}`;
@@ -30,7 +30,7 @@ for (const source of GRANTS_FILES) test(`28.16 CI's health account (${source}/gr
     const capability = await onLaptop.addCapability({ title: "1 · Card payment", story: story.id });
     const contract = await onLaptop.addContract({ title: "1.1 · A declined card is refused", capability: capability.id });
 
-    const grants = readFileSync(new URL(`../../../../../infra/${source}/grants.sql`, import.meta.url), "utf8")
+    const grants = readFileSync(new URL(`../../../../../${source}`, import.meta.url), "utf8")
       .replaceAll("storytree_storytree", database).replaceAll(':"ci_role"', `"${ci}"`).replaceAll(":'ci_role'", `'${ci}'`);
     await withTestClientAs(owner, (client) => client.query(grants), database);
 
@@ -108,7 +108,7 @@ for (const source of GRANTS_FILES) test(`28.16 CI's health account (${source}/gr
   }
 });
 
-for (const source of GRANTS_FILES) test(`28.16 Granted (${source}/grants.sql) before the floor is set, CI's health at the floor's id neither sets nor blocks it`, async () => {
+for (const source of GRANTS_FILES) test(`28.16 Granted (${source}) before the floor is set, CI's health at the floor's id neither sets nor blocks it`, async () => {
   const run = uniqueProjectName();
   const [owner, ci, creator] = [`${run}-owner@storytree.test`, `${run}-ci-health@storytree.test`, `${run}-creator`];
   const database = `storytree_${run}`;
@@ -122,7 +122,7 @@ for (const source of GRANTS_FILES) test(`28.16 Granted (${source}/grants.sql) be
     opened.push(ownerProjects);
     const ownerProject = await ownerProjects.openProject(run);
     const decisions = new Knowledge(ownerProject.records, "storytree");
-    const grants = readFileSync(new URL(`../../../../../infra/${source}/grants.sql`, import.meta.url), "utf8")
+    const grants = readFileSync(new URL(`../../../../../${source}`, import.meta.url), "utf8")
       .replaceAll("storytree_storytree", database).replaceAll(':"ci_role"', `"${ci}"`).replaceAll(":'ci_role'", `'${ci}'`);
     await withTestClientAs(owner, (client) => client.query(grants), database);
 

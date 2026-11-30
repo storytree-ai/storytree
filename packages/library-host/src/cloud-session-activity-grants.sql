@@ -8,7 +8,7 @@
 -- as the role that owns that database (the box's own account over the local socket), with the
 -- account's name as the psql variable cloud_role and the project its lanes work on as cloud_project:
 --   psql -X -v ON_ERROR_STOP=1 -d storytree-activity -v cloud_role=storytree_cloud \
---     -v cloud_project=storytree -f infra/library-host/cloud-session-activity-grants.sql
+--     -v cloud_project=storytree -f packages/library-host/src/cloud-session-activity-grants.sql
 -- Without either variable, the first statement fails and nothing is changed. The first statement after
 -- it takes the owner on, so everything below is granted by the owner itself.
 --

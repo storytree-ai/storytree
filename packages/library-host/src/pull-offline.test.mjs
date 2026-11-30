@@ -41,7 +41,7 @@ function fakeEncrypt(seen) {
   };
 }
 
-test('pull-offline encrypts the newest backup by creation time whose manifest checks out, with the archive', async () => {
+test('2.4 · pull-offline encrypts the newest backup by creation time whose manifest checks out, with the archive', async () => {
   const objects = { 'archive/storytree-pg-0.2.sql.gz': { body: 'frozen 0.2', created: 1 } };
   backup(objects, 'z-oldest-name', 100);
   backup(objects, 'b-older-name', 300);
@@ -65,7 +65,7 @@ test('pull-offline encrypts the newest backup by creation time whose manifest ch
   await assert.rejects(pullOffline({ out, bucket, encrypt: fakeEncrypt({}), log: () => {} }), /already exists/);
 });
 
-test('pull-offline stops, leaving nothing unencrypted, when a dump does not match its manifest hash', async () => {
+test('2.4 · pull-offline stops, leaving nothing unencrypted, when a dump does not match its manifest hash', async () => {
   const objects = { 'archive/a.sql.gz': { body: 'frozen', created: 1 } };
   backup(objects, 'only', 100, { dump: name => `ONLY ${name}` });
   const out = await mkdtemp(path.join(tmpdir(), 'offline-disk-'));
@@ -78,7 +78,7 @@ test('pull-offline stops, leaving nothing unencrypted, when a dump does not matc
   await assert.rejects(readdir(staged), /ENOENT/);
 });
 
-test('the encrypted file opens, with the owner\'s key, to exactly the staged files', { skip: roundTripSkip }, async (t) => {
+test('2.4 · the encrypted file opens, with the owner\'s key, to exactly the staged files', { skip: roundTripSkip }, async (t) => {
   const home = await mkdtemp(path.join(tmpdir(), 'gnupg-'));
   const previous = process.env.GNUPGHOME;
   process.env.GNUPGHOME = home;
@@ -96,7 +96,7 @@ test('the encrypted file opens, with the owner\'s key, to exactly the staged fil
   assert.deepEqual(listed.stdout.split('\n').filter(Boolean).map(n => n.replace(/^\.\//, '')).filter(n => n && n !== '.' && !n.endsWith('/')), ['archive/a.sql.gz']);
 });
 
-test('the real bucket is the cloud project\'s backups bucket: the project given, else the gcloud login\'s, and none is refused', { skip: process.platform === 'win32' && 'platform:linux: the stand-in gcloud is a shell script' }, async (t) => {
+test('2.5 · the real bucket is the cloud project\'s backups bucket: the project given, else the gcloud login\'s, and none is refused', { skip: process.platform === 'win32' && 'platform:linux: the stand-in gcloud is a shell script' }, async (t) => {
   const folder = await mkdtemp(path.join(tmpdir(), 'pull-offline-gcloud-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const gcloud = path.join(folder, 'gcloud');

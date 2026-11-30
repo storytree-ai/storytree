@@ -10,7 +10,7 @@
 -- password is the secret PLAN_PG_PASSWORD in the GitHub environment plan-read.
 --
 -- How much of the server the role may hold (connections, query time, temporary files) is set apart,
--- by a superuser: infra/library-host/ci-role-limits.sql.
+-- by a superuser: packages/library-host/src/ci-role-limits.sql.
 --
 -- WHAT IT GRANTS. The database lets the role in (CONNECT), the schema lets it name the tables
 -- (USAGE), and then it reads, never writes:

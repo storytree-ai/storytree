@@ -9,9 +9,9 @@
 -- account that may act as the role that owns that database (the box's own account over the local
 -- socket), with the account's name as the psql variable cloud_role:
 --   psql -X -v ON_ERROR_STOP=1 -d storytree_storytree -v cloud_role=storytree_cloud \
---     -f infra/library-host/cloud-session-grants.sql
+--     -f packages/library-host/src/cloud-session-grants.sql
 -- The account itself (LOGIN, its password) is made apart from this file, by a superuser, and its
--- password goes into the cloud environment as PGPASSWORD, its name as PGUSER (infra/library-host/
+-- password goes into the cloud environment as PGPASSWORD, its name as PGUSER (packages/library-host/
 -- README.md, "A cloud session on the route"). Without cloud_role, the first statement fails and
 -- nothing is changed. The first statement after it takes the owner on, so everything below is granted
 -- by the owner itself; an account that may not is refused at once, with nothing changed.

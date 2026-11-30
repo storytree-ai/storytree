@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { bundleRuntime, checkedCounts, checkedManifest, checkedPrefix, dumpCommand, dumpRole, lastDigest, mintProject, nextDigest, restoreCommand, restorer, saveDigest, timerUnits } from './host.mjs';
 import * as host from './host.mjs';
 
-test('a backup is refused when a restore loses rows, adds tables, or omits tables', () => {
+test('1.1 · a backup is refused when a restore loses rows, adds tables, or omits tables', () => {
   const source = { 'public.record': '17', 'public.record_event': '43' };
   assert.doesNotThrow(() => checkedCounts(source, { ...source }));
   for (const restored of [{ ...source, 'public.record': '16' }, { ...source, extra: '0' }, { 'public.record': '17' }]) {
@@ -16,7 +16,7 @@ test('a backup is refused when a restore loses rows, adds tables, or omits table
   }
 });
 
-test('a restore accepts only a complete manifest with safe dump names and hashes', () => {
+test('1.1 · a restore accepts only a complete manifest with safe dump names and hashes', () => {
   const databases = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
   const good = { format: 1, databases: databases.map(name => ({ name, file: `${name}.dump`, sha256: 'a'.repeat(64), bytes: 123, rows: { 'public.record': '1' } })) };
   assert.doesNotThrow(() => checkedManifest(good));
@@ -32,7 +32,7 @@ test('a restore accepts only a complete manifest with safe dump names and hashes
   assert.throws(() => checkedManifest({ ...good, databases: good.databases.map(d => ({ ...d, sha256: 'wrong' })) }), /manifest/);
 });
 
-test('a restore runs PostgreSQL 16 pg_restore as storytree_library over 127.0.0.1, never as the superuser', () => {
+test('1.2 · a restore runs PostgreSQL 16 pg_restore as storytree_library over 127.0.0.1, never as the superuser', () => {
   const server = restorer('secret');
   assert.deepEqual({ host: server.host, port: server.port, user: server.user }, { host: '127.0.0.1', port: 5432, user: 'storytree_library' });
   const { command, args, env } = restoreCommand(server, 'st_verify_1', '/backups/x/storytree-lag.dump');
@@ -43,12 +43,12 @@ test('a restore runs PostgreSQL 16 pg_restore as storytree_library over 127.0.0.
   assert.ok(!args.some(arg => arg.includes('secret')), 'the password is never on the command line');
 });
 
-test('a backup dumps with PostgreSQL 16 pg_dump by its absolute path', () => {
+test('1.2 · a backup dumps with PostgreSQL 16 pg_dump by its absolute path', () => {
   const { command } = dumpCommand({ host: '/var/run/postgresql', port: 5432, user: 'operator' }, 'storytree-lag', 'snap', 'storytree_library', '/d/storytree-lag.dump');
   assert.equal(command, '/usr/lib/postgresql/16/bin/pg_dump');
 });
 
-test('a backup acts as the owner unless it connected as a superuser, and is refused when it may not act as the owner', () => {
+test('1.2 · a backup acts as the owner unless it connected as a superuser, and is refused when it may not act as the owner', () => {
   assert.equal(dumpRole('storytree_storytree', { name: 'storytree_library', may: true, superuser: true }), undefined);
   assert.equal(dumpRole('storytree_storytree', { name: 'storytree_library', may: false, superuser: true }), undefined, 'a superuser needs no owner rights');
   assert.equal(dumpRole('storytree_storytree', { name: 'storytree_library', may: true, superuser: false }), 'storytree_library');
@@ -58,7 +58,7 @@ test('a backup acts as the owner unless it connected as a superuser, and is refu
   assert.ok(!dumpCommand(server, 'storytree-lag', 'snap', undefined, '/d/x.dump').args.some(arg => arg.startsWith('--role')));
 });
 
-test('a backup\'s cloud project is read from the Mint service account\'s own credentials, and other credentials or a malformed project are refused', () => {
+test('1.3 · a backup\'s cloud project is read from the Mint service account\'s own credentials, and other credentials or a malformed project are refused', () => {
   const adc = { type: 'service_account', project_id: 'example-project', client_email: 'storytree-mint@example-project.iam.gserviceaccount.com' };
   assert.equal(mintProject(adc), 'example-project');
   for (const other of [{ ...adc, type: 'authorized_user' }, { ...adc, client_email: 'someone@example-project.iam.gserviceaccount.com' },
@@ -68,7 +68,7 @@ test('a backup\'s cloud project is read from the Mint service account\'s own cre
   }
 });
 
-test('a restore refuses a backup the off-box check never verified, one stamped in the future, or one whose objects were not made when its name says', () => {
+test('1.1 · a restore refuses a backup the off-box check never verified, one stamped in the future, or one whose objects were not made when its name says', () => {
   const prefix = 'gs://example-project-library-backups/backups/20261023T180036163Z-9995f059';
   const hash = 'b'.repeat(64);
   const objects = [
@@ -86,7 +86,7 @@ test('a restore refuses a backup the off-box check never verified, one stamped i
   assert.throws(() => checkedPrefix({ ...good, prefix: 'gs://example-project-library-backups/backups/latest' }), /timestamp/);
 });
 
-test('the backup timer runs on a PATH of /usr/bin and /bin alone, from a runtime that needs no node_modules', async () => {
+test('1.4 · the backup timer runs on a PATH of /usr/bin and /bin alone, from a runtime that needs no node_modules', async () => {
   const { service } = timerUnits('/home/u/.storytree/library-host/runtime-x', '/home/u/code/storytree03', '/opt/node/bin/node');
   assert.match(service, /^Environment=PATH=\/usr\/bin:\/bin$/m);
   assert.match(service, /^ExecStart=\/opt\/node\/bin\/node \/home\/u\/\.storytree\/library-host\/runtime-x\/host\.mjs backup$/m);
@@ -102,7 +102,7 @@ test('the backup timer runs on a PATH of /usr/bin and /bin alone, from a runtime
   } finally { await rm(runtime, { recursive: true, force: true }); await rm(`${runtime}-link`, { force: true }); }
 });
 
-test('each backup\'s digest carries the next sequence number and a SHA-256 chained from the one before', () => {
+test('1.5 · each backup\'s digest carries the next sequence number and a SHA-256 chained from the one before', () => {
   const first = nextDigest(undefined, '20261023T180036163Z-9995f059', 'a'.repeat(64));
   assert.equal(first.seq, 1);
   assert.equal(first.previous, '0'.repeat(64));
@@ -115,7 +115,7 @@ test('each backup\'s digest carries the next sequence number and a SHA-256 chain
   assert.notEqual(nextDigest(first, '20261024T000041000Z-ffffffff', 'b'.repeat(64)).chain, second.chain);
 });
 
-test('the digests folder is create-only: the last digest is the highest sequence, and a sequence is never written twice', async () => {
+test('1.5 · the digests folder is create-only: the last digest is the highest sequence, and a sequence is never written twice', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'library-host-digests-'));
   const folder = path.join(root, 'digests');
   try {
@@ -129,7 +129,7 @@ test('the digests folder is create-only: the last digest is the highest sequence
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('a failed upload\'s cause is one fixed class read from gcloud\'s stderr, and unrecognised when no class matches', () => {
+test('1.6 · a failed upload\'s cause is one fixed class read from gcloud\'s stderr, and unrecognised when no class matches', () => {
   const cases = [
     ['ERROR: (gcloud.storage.cp) HTTPError 401: Request had invalid authentication credentials.', 'credentials refused'],
     ['google.auth.exceptions.RefreshError: (\'invalid_grant: Invalid JWT Signature.\', {\'error\': \'invalid_grant\'})', 'credentials refused'],
@@ -148,7 +148,7 @@ test('a failed upload\'s cause is one fixed class read from gcloud\'s stderr, an
   assert.deepEqual(cases.map(([stderr]) => [stderr, host.failureCause(stderr)]), cases);
 });
 
-test('a quiet command that fails rejects with its exit code and cause class, and nothing of its stderr', async () => {
+test('1.6 · a quiet command that fails rejects with its exit code and cause class, and nothing of its stderr', async () => {
   const forbidden = host.operator.run('sh', ['-c', 'echo "ya29.a0SECRETTOKEN HTTPError 403 Forbidden" >&2; exit 1'], { quiet: true });
   const refused = await forbidden.then(() => assert.fail('the command succeeded'), error => error);
   assert.equal(refused.message, 'sh failed (1); cause: permission denied; details suppressed');
@@ -159,7 +159,7 @@ test('a quiet command that fails rejects with its exit code and cause class, and
     { message: 'sh failed (2): HTTPError 403 boom\n' });
 });
 
-test('stranded backups are the stamped folders with no upload record whose files hold bytes, sorted by name with their total size', async () => {
+test('1.6 · stranded backups are the stamped folders with no upload record whose files hold bytes, sorted by name with their total size', async () => {
   const logs = await mkdtemp(path.join(tmpdir(), 'library-host-logs-'));
   const folder = async (name, files) => {
     await mkdir(path.join(logs, name));
@@ -185,7 +185,7 @@ test('stranded backups are the stamped folders with no upload record whose files
   } finally { await rm(logs, { recursive: true, force: true }); }
 });
 
-test('the stranded line is empty when nothing is stranded, and otherwise counts the backups, totals their gigabytes to one decimal and names them', () => {
+test('1.6 · the stranded line is empty when nothing is stranded, and otherwise counts the backups, totals their gigabytes to one decimal and names them', () => {
   assert.equal(host.strandedLine([]), '');
   const stranded = [
     { name: '20261114T120004902Z-1a2b3c4d', bytes: 3_200_000_000 },
@@ -199,7 +199,7 @@ test('the stranded line is empty when nothing is stranded, and otherwise counts 
     'Not uploaded, still on the box: 1 backup(s), 1.0 GB (20261114T120004902Z-1a2b3c4d)');
 });
 
-test('a failed upload rejects with its own message followed by the stranded line, and a successful upload resolves with its value and writes nothing', async () => {
+test('1.6 · a failed upload rejects with its own message followed by the stranded line, and a successful upload resolves with its value and writes nothing', async () => {
   const logs = await mkdtemp(path.join(tmpdir(), 'library-host-upload-'));
   try {
     const stamped = path.join(logs, '20261130T020004902Z-5e6f7a8b');

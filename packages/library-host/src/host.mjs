@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = process.env.LIBRARY_HOST_REPO ?? path.resolve(HERE, '../..');
+const REPO = process.env.LIBRARY_HOST_REPO ?? path.resolve(HERE, '../../..');
 const ROOT = path.join(homedir(), '.storytree/library-host');
 const LOGS = path.join(homedir(), 'storytree-lanes/library-backups');
 const DIGESTS = path.join(LOGS, 'digests');

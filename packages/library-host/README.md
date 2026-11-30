@@ -33,7 +33,7 @@ Over the tailnet (the box's machine name, its Tailscale names or its tailnet add
 library answers only over TLS, and storytree trusts its certificate only where the
 address names it (ADR-0997 D1): no build of storytree trusts it, and an address
 with no `sslrootcert` trusts Node's authorities alone, so it is refused
-`untrusted-server`. `mint-library.crt` here is that certificate's public half,
+`untrusted-server`. `src/mint-library.crt` is that certificate's public half,
 committed because it is not a secret (ADR-0943 D3). It is a certificate that
 cannot sign for other hosts (ADR-0997 D4): issued CA:FALSE, SHA-256
 4F:4E:25:4E:…:A8:AA:AD. Its predecessor (90:B0:79:84:…:D3:F1:71, CA:TRUE) was retired
@@ -46,7 +46,7 @@ on 2026-10-12 and its key destroyed, so no build that pinned it trusts anything 
   Nothing that tidies the storytree home may remove that file.
 - CI's two jobs that read the library (`capability-list.yml`, `own-health.yml`)
   name this file in the checkout:
-  `?sslrootcert=$GITHUB_WORKSPACE/infra/library-host/mint-library.crt`.
+  `?sslrootcert=$GITHUB_WORKSPACE/packages/library-host/src/mint-library.crt`.
 - A new development machine copies `mint-library.crt` somewhere it keeps, then sets
   its library to the box's address with `?sslrootcert=<that absolute path>`.
 - The box itself reaches the library at `127.0.0.1`: loopback, no TLS, no file.
@@ -56,8 +56,8 @@ on 2026-10-12 and its key destroyed, so no build that pinned it trusts anything 
 Owner-only, on an unprepared Mint host:
 
 ```sh
-sudo bash infra/library-host/setup.sh --dry-run
-sudo bash infra/library-host/setup.sh
+sudo bash packages/library-host/src/setup.sh --dry-run
+sudo bash packages/library-host/src/setup.sh
 ```
 
 The service must be active and `psql -X -d postgres -c 'select 1'` must work as
@@ -76,7 +76,7 @@ backup in between still uploads. `PROJECT` is the cloud project's id, which
 
 ```sh
 PROJECT="$(gcloud config get-value project)"
-sed "s/<project>/$PROJECT/" infra/library-host/backups-only.yaml > backups-only.applied.yaml
+sed "s/<project>/$PROJECT/" packages/library-host/src/backups-only.yaml > backups-only.applied.yaml
 gcloud storage buckets describe gs://$PROJECT-library-backups --format="value(uniform_bucket_level_access)"
 gcloud storage buckets add-iam-policy-binding gs://$PROJECT-library-backups --member=serviceAccount:storytree-mint@$PROJECT.iam.gserviceaccount.com --role=roles/storage.objectCreator --condition-from-file=backups-only.applied.yaml
 gcloud storage buckets add-iam-policy-binding gs://$PROJECT-library-backups --member=serviceAccount:storytree-mint@$PROJECT.iam.gserviceaccount.com --role=roles/storage.objectViewer --condition-from-file=backups-only.applied.yaml
@@ -96,7 +96,7 @@ The owner keeps a copy off every cloud: on the laptop, with his own gcloud login
 `gpg` (Gpg4win on Windows) and `tar`, from the repository root:
 
 ```sh
-node infra/library-host/pull-offline.mjs --out E:\ --recipient <his gpg key> [--project <cloud project id>]
+node packages/library-host/src/pull-offline.mjs --out E:\ --recipient <his gpg key> [--project <cloud project id>]
 ```
 
 It takes the newest backup whose manifest checks out and whose every dump is in
@@ -111,10 +111,10 @@ never overwritten. `gpg --decrypt <file> | tar -xf -` opens it; each dump is
 `pg_dump -Fc` and restores with `pg_restore`, as the restore proof below does.
 
 ```sh
-node infra/library-host/host.mjs provision --dry-run
-node infra/library-host/host.mjs provision
-node --import tsx infra/library-host/smoke.mjs --dry-run
-node --import tsx infra/library-host/smoke.mjs
+node packages/library-host/src/host.mjs provision --dry-run
+node packages/library-host/src/host.mjs provision
+node --import tsx packages/library-host/src/smoke.mjs --dry-run
+node --import tsx packages/library-host/src/smoke.mjs
 ```
 
 Provisioning creates `storytree_library` (LOGIN, CREATEDB, no superuser or role
@@ -184,14 +184,14 @@ activity database; it writes no project `storytree` records.
 ## Backup and restore proof
 
 For a local fixture check independent of the live library (after provisioning), run
-`node infra/library-host/verify-local.mjs --dry-run`, then the same command without
+`node packages/library-host/src/verify-local.mjs --dry-run`, then the same command without
 `--dry-run`. It creates and drops only two uniquely named local databases.
 
 ```sh
-node infra/library-host/host.mjs backup --dry-run
-node infra/library-host/host.mjs backup
+node packages/library-host/src/host.mjs backup --dry-run
+node packages/library-host/src/host.mjs backup
 # Repeat once for the second independent verified backup.
-node infra/library-host/host.mjs backup
+node packages/library-host/src/host.mjs backup
 ```
 
 All five dumps (the three 0.3 databases, `storytree-lag` and `storytree-quality`) must restore into new scratch databases and match their source
@@ -219,8 +219,8 @@ the off-box check writes, one manifest SHA-256 opening each line (`#` lines are
 comments).
 
 ```sh
-node infra/library-host/host.mjs restore-backup gs://<project>-library-backups/backups/TIMESTAMP --verified VERIFIED-LIST --dry-run
-node infra/library-host/host.mjs restore-backup gs://<project>-library-backups/backups/TIMESTAMP --verified VERIFIED-LIST
+node packages/library-host/src/host.mjs restore-backup gs://<project>-library-backups/backups/TIMESTAMP --verified VERIFIED-LIST --dry-run
+node packages/library-host/src/host.mjs restore-backup gs://<project>-library-backups/backups/TIMESTAMP --verified VERIFIED-LIST
 ```
 
 Before it downloads any dump it refuses the prefix when its manifest's SHA-256 is not
@@ -246,7 +246,7 @@ The session manager's process "Verifying the library backups from off the box" r
 check on the laptop, with the owner's own gcloud login, from the repository root:
 
 ```sh
-node --import tsx infra/library-host/verify-offbox.mjs [--project <cloud project id>] [--state <folder>] [--pg-restore <path>] [--restore]
+node --import tsx packages/library-host/src/verify-offbox.mjs [--project <cloud project id>] [--state <folder>] [--pg-restore <path>] [--restore]
 ```
 
 It checks the chain from the last digest it verified (refusing a break, a gap, two digests
@@ -269,8 +269,8 @@ digest has expired) is the owner's to judge: deleting `state.json` starts a new 
 
 ```sh
 loginctl show-user "$USER" -p Linger
-node infra/library-host/host.mjs install-timer --dry-run
-node infra/library-host/host.mjs install-timer
+node packages/library-host/src/host.mjs install-timer --dry-run
+node packages/library-host/src/host.mjs install-timer
 systemctl --user list-timers storytree-library-backup.timer
 ```
 
@@ -292,7 +292,7 @@ before the bundling keeps running its old copy until this is done:
 ```sh
 systemctl --user disable --now storytree-library-backup.timer
 rm ~/.config/systemd/user/storytree-library-backup.service ~/.config/systemd/user/storytree-library-backup.timer
-node infra/library-host/host.mjs install-timer
+node packages/library-host/src/host.mjs install-timer
 grep ExecStart ~/.config/systemd/user/storytree-library-backup.service
 ```
 
@@ -338,7 +338,7 @@ first copies the script into root's own folder and checks that copy against the 
 what root runs; the run moves the token into place and deletes the temporary file:
 
 ```powershell
-ssh mint 'git -C ~/code/storytree03 fetch -q origin main && git -C ~/code/storytree03 show origin/main:infra/library-host/cloud-route.sh > ~/cloud-route.sh'
+ssh mint 'git -C ~/code/storytree03 fetch -q origin main && git -C ~/code/storytree03 show origin/main:packages/library-host/src/cloud-route.sh > ~/cloud-route.sh'
 ssh mint 'bash ~/cloud-route.sh --dry-run --install-token ~/cloudflared-token.tmp'
 ssh -t mint 'sudo install -m 700 ~/cloud-route.sh /root/cloud-route.sh && sudo sha256sum /root/cloud-route.sh | grep ^6be3b0305c4161c2ad27307eca89ec63f014c34231dd2c7b96863e18a17cdfef && sudo bash /root/cloud-route.sh --install-token ~/cloudflared-token.tmp'
 ssh -t mint 'sudo bash /root/cloud-route.sh --review'
@@ -346,6 +346,9 @@ ssh -t mint 'sudo bash /root/cloud-route.sh --review'
 
 If the `grep` prints nothing, the copy is not the reviewed script, and nothing runs. The review is
 run from root's checked copy too, so nothing on the box can fake its report.
+
+`cloud-route.sh` still names its old path, `infra/library-host`, in the text it installs, kept so
+its approved hash holds; the next reviewed change to it updates that.
 
 `--review` changes nothing and needs no sudo (sudo only lets it read root's copy): it reports the installed versions against the
 pins, the services and the user they run as, every listener on 8080, 2112 and 20241, wsproxy's
@@ -433,7 +436,7 @@ The owner runs it (no lane does), over Tailscale (`ssh mint`), from `main`. Firs
 needs no sudo and prints every rule it would set:
 
 ```sh
-ssh mint 'git -C ~/code/storytree03 fetch -q origin main && git -C ~/code/storytree03 show origin/main:infra/library-host/firewall.sh > ~/firewall.sh'
+ssh mint 'git -C ~/code/storytree03 fetch -q origin main && git -C ~/code/storytree03 show origin/main:packages/library-host/src/firewall.sh > ~/firewall.sh'
 ssh mint 'bash ~/firewall.sh --dry-run'
 ```
 

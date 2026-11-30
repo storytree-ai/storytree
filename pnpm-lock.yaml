@@ -741,6 +741,31 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
 
+  packages/library-host:
+    dependencies:
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
+      '@storytree/local-postgres':
+        specifier: workspace:*
+        version: link:../local-postgres
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../session-management
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      pg:
+        specifier: ^8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   packages/local-postgres:
     dependencies:
       pg:

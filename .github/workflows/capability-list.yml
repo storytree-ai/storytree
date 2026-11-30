@@ -11,7 +11,7 @@ name: Capability list
 # variables TS_WIF_CLIENT_ID and TS_WIF_AUDIENCE as the environment plan-read sets them (its own
 # federated credential, whose subject names that environment), and connects as ci_plan_read, which
 # may SELECT library_meta and the plan's story, capability, contract, arc and increment records and
-# their history, and nothing else: infra/library-host/plan-read-grants.sql, which the repository checks' contract 4.3 runs
+# their history, and nothing else: packages/library-host/src/plan-read-grants.sql, which the repository checks' contract 4.3 runs
 # the check's reads under. Its password is the secret PLAN_PG_PASSWORD in the environment plan-read. A pull
 # request from this repository or a merge queue run without that secret fails, saying so; a pull
 # request from a fork, which GitHub gives no secrets, says "not checked" and passes.
@@ -92,7 +92,7 @@ jobs:
           ping: ${{ steps.box.outputs.host }}
       # A throwaway storytree home whose library setting is the Mint box as the read-only role; its
       # password reaches storytree as PGPASSWORD, since that home saves no key. The address trusts the
-      # box's certificate from this checkout's infra/library-host/mint-library.crt (ADR-0997 D1).
+      # box's certificate from this checkout's packages/library-host/src/mint-library.crt (ADR-0997 D1).
       - name: Check every changed capability is on the increment's list
         if: steps.settings.outputs.ready == 'true'
         env:
@@ -101,5 +101,5 @@ jobs:
         run: |
           export STORYTREE_HOME="$RUNNER_TEMP/storytree-home"
           mkdir -p "$STORYTREE_HOME"
-          echo "{\"library\":{\"location\":\"postgres\",\"address\":\"postgres://ci_plan_read@$BOX:5432/postgres?sslrootcert=$GITHUB_WORKSPACE/infra/library-host/mint-library.crt\"}}" > "$STORYTREE_HOME/settings.json"
+          echo "{\"library\":{\"location\":\"postgres\",\"address\":\"postgres://ci_plan_read@$BOX:5432/postgres?sslrootcert=$GITHUB_WORKSPACE/packages/library-host/src/mint-library.crt\"}}" > "$STORYTREE_HOME/settings.json"
           node --import tsx packages/repo-checks/src/capability-list.mjs

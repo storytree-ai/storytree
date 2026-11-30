@@ -304,7 +304,7 @@ export function connectCloud({
       if (madeFolder) rmSync(path.join(root, ".storytree"), { recursive: true, force: true });
     }
     if (!result.ok) {
-      log(`provision-worktree: storytree ${args.join(" ")} failed (exit ${result.code}); set it by hand (infra/library-host/README.md)`);
+      log(`provision-worktree: storytree ${args.join(" ")} failed (exit ${result.code}); set it by hand (packages/library-host/README.md)`);
       return { ok: false, done: false };
     }
   }

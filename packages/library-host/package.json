@@ -1,0 +1,18 @@
+{
+  "name": "@storytree/library-host",
+  "story": "story_e26d66633819",
+  "private": true,
+  "type": "module",
+  "description": "Library host (story_e26d66633819): the Mint box's Postgres library, its verified backups and their off-box copies (ADR-0928), and the box's access (its firewall and the cloud sessions' route), run by hand and by the box's backup timer.",
+  "dependencies": {
+    "@storytree/library": "workspace:*",
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/session-management": "workspace:*",
+    "esbuild": "^0.28.2",
+    "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "@storytree/test-waits": "workspace:*",
+    "tsx": "^4.23.15"
+  }
+}

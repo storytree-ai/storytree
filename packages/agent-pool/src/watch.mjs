@@ -1,4 +1,3 @@
-// Capability 4 · A watcher lands a handed-over pull request (ADR-0955 D3).
 import { execFile, spawn as spawnChild } from "node:child_process";
 import { existsSync, openSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";

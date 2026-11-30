@@ -1,4 +1,3 @@
-// Capability 3 · The pool runs its lanes under the machine's cap (ADR-0955 D2).
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";

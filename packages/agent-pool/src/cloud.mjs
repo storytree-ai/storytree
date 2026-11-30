@@ -1,4 +1,3 @@
-// Capability 3 · The pool's dispatcher overflows into Claude Code cloud sessions while the box is saturated (ADR-1264).
 import { readFile, writeFile } from "node:fs/promises";
 
 import { blind, HANDED, pickPool, readOnly } from "./feed.mjs";

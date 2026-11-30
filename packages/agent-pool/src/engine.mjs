@@ -1,4 +1,3 @@
-// Capability 1 · A lane runs on the engine its allowance allows.
 import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";

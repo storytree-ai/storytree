@@ -1,4 +1,3 @@
-// Capability 8 · Reports the pool's health, concerns first.
 import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";

@@ -1,4 +1,3 @@
-// Capability 4 · The watcher also owns a stopped release (ADR-1032 D2).
 import { existsSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";

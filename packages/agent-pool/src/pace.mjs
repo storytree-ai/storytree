@@ -1,4 +1,3 @@
-// Capability 3 · The dispatcher's pace (ADR-1139, which replaces ADR-1056 D3's rate-limit pacing).
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";

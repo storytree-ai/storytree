@@ -1,4 +1,3 @@
-// Capability 3 · The pool's dispatcher and watcher as services (ADR-1216 D3, ADR-1180).
 import { spawn } from "node:child_process";
 import { existsSync, openSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";

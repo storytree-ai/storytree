@@ -1,4 +1,3 @@
-// Capability 3 · The agent runner's declared interface (ADR-1216 D3, ADR-1112).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

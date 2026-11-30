@@ -40,7 +40,7 @@ const at = (p: Point) => `${fixed(p.x)} ${fixed(p.z)}`;
 
 function chooses(level: ScopeLevel, child: ScopeLevel["children"][number]): string {
   if (child.opens === undefined) return "";
-  return level.path.length === 1 ? ` data-pick-capability="${attribute(child.id)}" role="button" tabindex="0"` : ` data-scope-to="${attribute(child.opens)}" role="button" tabindex="0"`;
+  return level.path.length === 1 || child.opens === child.id ? ` data-pick-capability="${attribute(child.id)}" role="button" tabindex="0"` : ` data-scope-to="${attribute(child.opens)}" role="button" tabindex="0"`;
 }
 
 const GATE_NAME = 24;
@@ -50,7 +50,7 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
   if (later === "bare" || (later && !laidOutYet(level))) return `<svg class="scope-land" viewBox="${-(SCOPE_RADIUS + 90)} ${-(SCOPE_RADIUS + 16)} ${2 * (SCOPE_RADIUS + 90)} ${2 * (SCOPE_RADIUS + 16)}" role="img" aria-label="${attribute(level.titles.at(-1)!)}" aria-busy="true" data-scope-pending><circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/></svg>`;
   const layout = scopeLayout(level);
   const own = level.parked === true ? PARKED_FILL : WORD_FILL[level.word ?? "untested"];
-  const fillOf = (child: ScopeLevel["children"][number]) => level.path.length > 1 ? own : child.parked === true ? PARKED_FILL : WORD_FILL[child.word ?? "untested"];
+  const fillOf = (child: ScopeLevel["children"][number]) => child.word === undefined && child.parked !== true ? own : child.parked === true ? PARKED_FILL : WORD_FILL[child.word ?? "untested"];
   const places = layout === undefined ? new Map<string, Point>() : anchors(layout);
   const territories = layout === undefined ? `<circle class="scope-territory" r="${SCOPE_RADIUS}" fill="${own.colour}" fill-opacity="${own.opacity}"/>` : level.children.map((child) => {
     const t = layout.map.territories.findIndex(({ capability }) => capability === child.id);
@@ -98,12 +98,13 @@ function shown(scope: Microscope, level: ScopeLevel | undefined): ScopeLevel | u
   return level === undefined || level.path.length === 1 || only?.length !== 1 || only[0]!.opens === undefined ? level : shown(scope, scope.levels[only[0]!.opens]);
 }
 
-function trail(scope: Microscope, level: ScopeLevel): string {
+function trail(scope: Microscope, level: ScopeLevel, base: string): string {
   if (level.path.length === 1) return "";
   return `<nav class="scope-trail" aria-label="Where the microscope is">${level.path.map((id, k) => {
     const name = text(level.titles[k]!);
     if (k === level.path.length - 1) return `<span class="scope-here" aria-current="location">${name}</span>`;
     if (k > 0 && shown(scope, scope.levels[id]) === level) return `<span class="scope-through">${name}</span>`;
+    if (k > 0 && k < level.path.indexOf(base)) return `<button type="button" class="scope-up" data-pick-capability="${attribute(id)}">${name}</button>`;
     return k === 0 ? `<button type="button" class="scope-up" data-pick-story>${name}</button>` : `<button type="button" class="scope-up" data-scope-to="${attribute(id)}">${name}</button>`;
   }).join(`<span class="scope-step" aria-hidden="true">›</span>`)}</nav>`;
 }
@@ -112,7 +113,7 @@ export function scopeSection(scope: Microscope, base: string, root: string = bas
   const level = shown(scope, scope.levels[root] ?? scope.levels[base]);
   if (level === undefined) return "";
   return `<section class="panel-microscope" aria-label="Microscope" data-scope-story="${attribute(scope.story)}" data-scope-base="${attribute(base)}" data-scope-root="${attribute(level.id)}" data-scope-levels="${attribute(JSON.stringify(scope))}">
-    ${trail(scope, level)}${scopeDrawing(level, later)}</section>`;
+    ${trail(scope, level, base)}${scopeDrawing(level, later)}</section>`;
 }
 
 export interface PanelScope {

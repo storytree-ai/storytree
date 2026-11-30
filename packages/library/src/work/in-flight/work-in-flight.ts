@@ -34,6 +34,7 @@ export interface NewIncrement {
   readonly objective: string;
   readonly body: string;
   readonly rules?: string;
+  readonly leavesOut?: string[];
   readonly capabilities?: string[];
   readonly links?: string[];
   readonly remedies?: string[];
@@ -50,6 +51,7 @@ export interface IncrementEdit {
   readonly objective?: string;
   readonly body?: string;
   readonly rules?: string | undefined;
+  readonly leavesOut?: string[] | undefined;
   readonly capabilities?: string[] | undefined;
   readonly links?: string[] | undefined;
   readonly remedies?: string[] | undefined;
@@ -147,7 +149,7 @@ export class LifecycleError extends Error {
   }
 }
 
-const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "capabilities", "links", "remedies", "heldOn", "machine", "escape", "risk"]);
+const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "leavesOut", "capabilities", "links", "remedies", "heldOn", "machine", "escape", "risk"]);
 
 export interface OpenListing {
   readonly increment: string;
@@ -184,6 +186,7 @@ export class WorkInFlight {
       const { outcome, ...fields } = increment;
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
+      await this.#checkLeftOut(fields.leavesOut);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
       if (outcome === undefined) {
         const follows = new Set((fields.waits ?? []).map(({ on }) => on));
@@ -308,6 +311,7 @@ export class WorkInFlight {
       if (increment === null) return null;
       const recorded = increment.fields.escape === "none" ? undefined : increment.fields.escape?.story;
       await this.#checkNames(fields, recorded);
+      await this.#checkLeftOut(fields.leavesOut);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"increment"> | null;
     });
   }
@@ -716,6 +720,16 @@ export class WorkInFlight {
     }
     if (escape?.story !== recordedStory) await checkReference(this.#records, "escape.story", escape?.story, "story");
     await checkReferences(this.#records, "risk.stories", fields.risk?.stories, "story");
+  }
+
+  async #checkLeftOut(leavesOut: readonly string[] | undefined): Promise<void> {
+    if (leavesOut === undefined || leavesOut.length === 0) return;
+    const roles = await this.#records.select("agent", ["rules"]);
+    const named = new Set(roles.flatMap(({ fields }) => fields.rules ?? []));
+    const unnamed = leavesOut.find((id) => !named.has(id));
+    if (unnamed !== undefined) {
+      throw new SchemaError("increment", [{ field: "leavesOut", problem: `field "leavesOut" names ${unnamed}, which no agent role's rules name: an increment leaves out only a default rule some agent role carries` }]);
+    }
   }
 
   #serially<T>(write: () => Promise<T>): Promise<T> {

@@ -23,7 +23,10 @@ export async function lint({ root, rules = RULES, log = console.log }) {
   let count = 0;
   for (const rule of rules) {
     if (rule.warnings !== undefined) {
-      for (const warning of await rule.warnings(root)) log(`${rule.name} (warning): ${warning}`);
+      const warnings = await Promise.resolve()
+        .then(() => rule.warnings(root))
+        .catch((error) => [`could not run (${error.message})`]);
+      for (const warning of warnings) log(`${rule.name} (warning): ${warning}`);
       continue;
     }
     for (const problem of await rule.problems(root, { log })) {

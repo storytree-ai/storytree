@@ -153,6 +153,12 @@
   "4": 27,
   "9": 9
  },
+ "src/hooks/cold-blind-entry.mjs": {
+  "3": 2
+ },
+ "src/hooks/cold-blind.ts": {
+  "3": 215
+ },
  "src/hooks/context-nudge.ts": {
   "3": 25,
   "4": 3,

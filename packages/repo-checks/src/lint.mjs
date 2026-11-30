@@ -2,6 +2,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { allocationProblems } from "./allocation.mjs";
+import { lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 import { boundaryProblems } from "./package-boundaries.mjs";
 import { processMatchProblems } from "./process-match.mjs";
@@ -15,11 +16,16 @@ export const RULES = [
   { name: "process-match", problems: processMatchProblems },
   { name: "workflow-env", problems: workflowEnvProblems },
   { name: "oxlint", problems: oxlintProblems },
+  { name: "length", warnings: lengthWarnings },
 ];
 
 export async function lint({ root, rules = RULES, log = console.log }) {
   let count = 0;
   for (const rule of rules) {
+    if (rule.warnings !== undefined) {
+      for (const warning of await rule.warnings(root)) log(`${rule.name} (warning): ${warning}`);
+      continue;
+    }
     for (const problem of await rule.problems(root, { log })) {
       log(`${rule.name}: ${problem}`);
       count += 1;

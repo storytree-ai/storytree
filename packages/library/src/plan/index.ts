@@ -2,32 +2,22 @@
 export { CONTRACT_PROOFS, FRESHNESS, STORE_LINK_DIRECTIONS } from "./schema.js";
 export { beforeCutover, PR_CUTOVER_ID, pullRepository, pullSaid } from "./pr-cutover.js";
 export type { PrCutover } from "./pr-cutover.js";
-export { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, WorkModel } from "./work-model.js";
+export { CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance } from "./plan-guidance.js";
+export { ANCHOR_ID, anchorGaps } from "./plan-tree.js";
+export type { Anchor, AnchorEdit, AnchorGaps, ArcNode, CapabilityNode, ContractNode, EdgeNode, ProjectTree, StoreLink, StoryNode } from "./plan-tree.js";
+export type { ImportedPluginPlan, PluginPlan, PluginPlanCapability, PluginPlanHeld } from "./plugin-plan.js";
+export { WorkModel } from "./work-model.js";
 export type {
-  Anchor,
-  AnchorEdit,
-  AnchorGaps,
-  ArcNode,
   CapabilityEdit,
-  CapabilityNode,
   ContractEdit,
   ContractWriteOptions,
-  ContractNode,
   EdgeEdit,
-  EdgeNode,
+  MappedPackage,
+  MappedStories,
   MovedToEdges,
-  NewEdge,
   NewCapability,
   NewContract,
-  MappedPackage,
-  PluginPlan,
-  PluginPlanCapability,
-  ImportedPluginPlan,
-  PluginPlanHeld,
-  MappedStories,
+  NewEdge,
   NewStory,
-  ProjectTree,
-  StoreLink,
   StoryEdit,
-  StoryNode,
 } from "./work-model.js";

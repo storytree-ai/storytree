@@ -1043,10 +1043,10 @@ test("8.17 a changed file is placed by its own declaration, else by the survey's
     ]);
     const read: string[] = [];
     const surveyed = await capabilitiesOfFiles(folder, ["packages/shop/src/claim.ts"], plan, {
-      readText: (file) => (read.push(file), "export const claim = 1;\n"),
+      readText: (file) => (read.push(file), file.endsWith(".ts") ? "export const claim = 1;\n" : undefined),
       survey: async () => ({ "story-shop": { files: [{ path: "src/claim.ts", lines: 1, capability: "cap-cart" }] } }) as never,
     });
-    assert.deepEqual(read, ["packages/shop/src/claim.ts"]);
+    assert.deepEqual([...read].sort(), ["packages/shop/src/capability.json", "packages/shop/src/claim.ts"]);
     assert.deepEqual([...surveyed], [["packages/shop/src/claim.ts", { capability: "cap-cart", inferred: true }]]);
   } finally {
     await removeTemp(folder);

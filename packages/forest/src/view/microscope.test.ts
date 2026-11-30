@@ -4,13 +4,16 @@ import { test } from "node:test";
 import { Window } from "happy-dom";
 import { waitUntil } from "@storytree/test-waits";
 
-import type { CapabilityLine, StoryPanel } from "@storytree/forest";
+import type { AnnotatedCapability, AnnotatedTree } from "@storytree/library";
+import { workStates } from "@storytree/arc-surface";
+import type { CapabilityLine, ScopeLevel, StoryPanel } from "@storytree/forest";
 
+import { drillDown } from "../drill-down/drill-down.js";
 import { microscope } from "../drill-down/microscope.js";
 import { namesShown, scopeDrawing, scopeSection } from "./microscope.js";
 import { panelFolds } from "./panel-folds.js";
 import { renderStoryPanel } from "./story-panel.js";
-import { PARKED_FILL } from "./territory-land.js";
+import { PARKED_FILL, WORD_FILL } from "./territory-land.js";
 
 const capability = (id: string): CapabilityLine => ({ id, title: `The ${id}`, description: `What ${id} does.`, reported: "passing", status: "healthy", contracts: [] });
 
@@ -172,4 +175,130 @@ test("4.55 · a capability whose code is one part opens on that part's parts, th
   const busy = (level: typeof roads) => scopeDrawing({ id: "m", path: ["s", "m"], titles: ["S", "M"], children: many, roads: level, gates: [] }).includes('class="scope-roads busy"');
   assert.equal(busy(roads), true, "sixty-six roads drawn fine");
   assert.equal(busy(roads.slice(0, 3)), false, "three drawn full");
+});
+
+const LIB = "packages/library/src";
+const OPENING: readonly (readonly [string, number])[] = [["factory.ts", 249], ["names.ts", 35], ["record-cache.ts", 240], ["record-schemas.ts", 110], ["schema-merged.ts", 44], ["schema.ts", 128], ["snapshot.ts", 240], ["storytree.ts", 610], ["switches.ts", 86], ["upgrades.ts", 64]];
+const SHARED: readonly (readonly [string, number])[] = [["address.ts", 228], ["connection-error.ts", 105], ["outside-writer.ts", 139], ["reads.ts", 102], ["server.ts", 205], ["websocket.ts", 139], ["where.ts", 77]];
+const SHARED_IMPORTS: readonly (readonly [string, string])[] = [
+  ["address.ts", "connection-error.ts"], ["address.ts", "server.ts"], ["address.ts", "websocket.ts"],
+  ["outside-writer.ts", "address.ts"], ["outside-writer.ts", "connection-error.ts"], ["outside-writer.ts", "server.ts"],
+  ["server.ts", "connection-error.ts"], ["server.ts", "reads.ts"],
+  ["websocket.ts", "connection-error.ts"], ["websocket.ts", "server.ts"],
+  ["where.ts", "connection-error.ts"],
+];
+const nested = (() => {
+  const planned = (id: string, title: string, status: AnnotatedCapability["status"], more: Partial<AnnotatedCapability> = {}): AnnotatedCapability => ({
+    id, title, dependsOn: [], proposed: false, contracts: [], health: { reported: { state: "not-checked" }, verified: { state: "not-checked" } }, status, ...more,
+  });
+  const entry = `${LIB}/project/index.ts`;
+  const open = OPENING.map(([name, lines]) => ({ path: `${LIB}/project/open/${name}`, lines, capability: "opening" }));
+  const shared = SHARED.map(([name, lines]) => ({ path: `${LIB}/project/shared/${name}`, lines, capability: "shared" }));
+  const records = [{ path: `${LIB}/records/index.ts`, lines: 24, capability: "records" }, { path: `${LIB}/records/store.ts`, lines: 318, capability: "records" }];
+  const edge = (from: string, to: string, files: readonly (readonly [string, string])[]) => ({ story: "library", from, to, typeOnly: false, files: files.map(([a, b]) => ({ from: a, to: b, typeOnly: false })) });
+  const storytree = `${LIB}/project/open/storytree.ts`, server = `${LIB}/project/shared/server.ts`, store = `${LIB}/records/store.ts`;
+  const tree: AnnotatedTree = {
+    stories: [
+      {
+        id: "library", title: "Library", description: "The library.", health: { reported: { state: "not-checked" }, verified: { state: "not-checked" } },
+        capabilities: [
+          planned("projects", "Projects", "healthy"),
+          planned("opening", "Opening a project", "healthy", { parent: "projects", parkedOn: [{ arc: "arc-1", title: "Projects" }] }),
+          planned("shared", "Shared library", "unhealthy", { parent: "projects" }),
+          planned("records", "Records", "healthy"),
+        ],
+        edges: [{ id: "edge-1", from: "opening", to: "shared", contracts: [] }],
+      },
+      { id: "desktop", title: "Desktop", description: "The desktop.", health: { reported: { state: "not-checked" }, verified: { state: "not-checked" } }, capabilities: [planned("window", "Window", "healthy")] },
+    ],
+    arcs: [],
+  };
+  const surveys = {
+    library: {
+      files: [{ path: entry, lines: 17, capability: "projects" }, ...open, ...shared, ...records],
+      imports: [
+        ...SHARED_IMPORTS.map(([a, b]) => ({ from: `${LIB}/project/shared/${a}`, to: `${LIB}/project/shared/${b}` })),
+        { from: entry, to: storytree }, { from: entry, to: server }, { from: entry, to: `${LIB}/records/index.ts` }, { from: storytree, to: server }, { from: storytree, to: store },
+      ],
+      edges: [
+        edge("projects", "opening", [[entry, storytree]]),
+        edge("projects", "shared", [[entry, server]]),
+        edge("projects", "records", [[entry, `${LIB}/records/index.ts`]]),
+        edge("opening", "shared", [[storytree, server]]),
+        edge("opening", "records", [[storytree, store]]),
+      ],
+      parts: {
+        capabilities: {
+          opening: [{ folder: `${LIB}/project`, entry, files: open.map(({ path }) => path), parts: [] }],
+          projects: [{ folder: `${LIB}/project`, entry, files: [entry], parts: [] }],
+          records: [{ folder: `${LIB}/records`, entry: `${LIB}/records/index.ts`, files: records.map(({ path }) => path), parts: [] }],
+          shared: [{ folder: `${LIB}/project`, entry, files: shared.map(({ path }) => path), parts: [] }],
+        },
+      },
+    },
+    desktop: {
+      files: [{ path: "packages/desktop/src/window.ts", lines: 180, capability: "window" }],
+      edges: [{ story: "library", from: "window", to: "shared", typeOnly: false, files: [{ from: "packages/desktop/src/window.ts", to: server, typeOnly: false }] }],
+    },
+  };
+  return drillDown(tree, "library", workStates([]), [], surveys)!;
+})();
+const byName = (a: readonly unknown[], b: readonly unknown[]) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0);
+const filesOf = (level: ScopeLevel) => level.children.map(({ title, lines, opens }) => [title, lines, opens]).sort(byName);
+
+test("4.55 · a story whose capabilities nest reaches the microscope from drillDown with its parent links: the story level holds only its top capabilities, each sized by its family's lines, with roads and gates counted at the top capability holding each end; a parent's level holds its child capabilities and no folder node or entry file of theirs; a child's level runs story › parent › child and holds its files, not its parent's folder", () => {
+  const levels = nested.microscope!.levels;
+  assert.deepEqual(levels["library"]!.children, [
+    { id: "projects", title: "Projects", lines: 17 + 1806 + 995, opens: "projects", word: "healthy" },
+    { id: "records", title: "Records", lines: 342, opens: "records", word: "healthy" },
+  ]);
+  assert.deepEqual(levels["library"]!.roads, [{ from: "projects", to: "records" }], "a road inside one family is not drawn at the story level, and one leaving it starts at its top capability");
+  assert.deepEqual(levels["library"]!.gates, [{ name: "Desktop", reaches: ["projects"] }]);
+
+  assert.deepEqual(levels["projects"]!.children, [
+    { id: "opening", title: "Opening a project", lines: 1806, opens: "opening", word: "healthy", parked: true },
+    { id: "shared", title: "Shared library", lines: 995, opens: "shared", word: "unhealthy" },
+  ]);
+
+  const shared = levels["shared"]!;
+  assert.deepEqual(shared.path, ["library", "projects", "shared"]);
+  assert.deepEqual(shared.titles, ["Library", "Projects", "Shared library"]);
+  assert.deepEqual(filesOf(shared), SHARED.map(([name, lines]) => [name, lines, undefined]).sort(byName));
+  const named = new Map(shared.children.map(({ id, title }) => [id, title]));
+  assert.deepEqual(shared.roads.map(({ from, to }) => `${named.get(from)} > ${named.get(to)}`).sort(), SHARED_IMPORTS.map(([a, b]) => `${a} > ${b}`).sort());
+  assert.deepEqual(levels["opening"]!.path, ["library", "projects", "opening"]);
+  assert.deepEqual(filesOf(levels["opening"]!), OPENING.map(([name, lines]) => [name, lines, undefined]).sort(byName));
+});
+
+test("4.55 · a part with no parts of its own and two or more files opens to one child per file, named and sized by it", () => {
+  const levels = nested.microscope!.levels;
+  const [part] = levels["records"]!.children;
+  assert.equal(part?.title, "records");
+  assert.ok(part?.opens !== undefined, "the records folder opens");
+  assert.deepEqual(filesOf(levels[part.opens]!), [["index.ts", 24, undefined], ["store.ts", 318, undefined]]);
+});
+
+test("4.55 · in the panel, a parent capability's microscope offers its child capabilities to pick, each coloured by its own word; a child's crumbs pick the capabilities above it; a child whose files sit in its parent's entry folder shows its files", async () => {
+  const { draw, section, shown, trail } = page(nested);
+  const titled = () => [...section().querySelectorAll("[data-scope-child]")].map((child) => child.querySelector("title")?.textContent).sort();
+
+  await draw(undefined);
+  assert.deepEqual(shown(), ["projects", "records"]);
+
+  await draw("projects");
+  assert.deepEqual(shown(), ["opening", "shared"]);
+  assert.deepEqual(trail(), ["Library", "Projects"]);
+  const child = (id: string) => section().querySelector(`[data-scope-child="${id}"]`)!;
+  assert.equal(child("opening").getAttribute("data-pick-capability"), "opening");
+  assert.equal(child("shared").getAttribute("data-pick-capability"), "shared");
+  assert.equal(child("opening").getAttribute("fill"), PARKED_FILL.colour);
+  assert.equal(child("shared").getAttribute("fill"), WORD_FILL.unhealthy.colour);
+
+  await draw("shared");
+  assert.deepEqual(trail(), ["Library", "Projects", "Shared library"]);
+  assert.equal(section().querySelector('.scope-trail [data-pick-capability="projects"]')?.textContent, "Projects");
+  assert.deepEqual(titled(), SHARED.map(([name]) => name).sort());
+
+  await draw("records");
+  assert.deepEqual(titled(), ["index.ts", "store.ts"]);
 });

@@ -10,7 +10,8 @@
     "#parts/surfaces": "./src/parts/surfaces.ts",
     "#parts/verbs": "./src/parts/verbs.ts",
     "#parts/projectRecords": "./src/parts/project-records.ts",
-    "#parts/armChecks": "./src/parts/arm-checks.ts"
+    "#parts/armChecks": "./src/parts/arm-checks.ts",
+    "#parts/storyKinds": "./src/parts/story-kinds.ts"
   },
   "bin": {
     "storytree": "./dist/storytree.mjs"

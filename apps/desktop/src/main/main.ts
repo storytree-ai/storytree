@@ -9,6 +9,7 @@ import SURFACES from "#parts/surfaces";
 import PAGE_ANSWERS from "#parts/pageAnswers";
 import PAGE_CHANNELS from "#parts/pageChannels";
 import PROJECT_RECORDS from "#parts/projectRecords";
+import STORY_KINDS from "#parts/storyKinds";
 import { mount } from "@storytree/plugin-loader/switch";
 import { readPartsOff, readStandIns } from "@storytree/project-and-caller";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, safeStorage, shell, Tray } from "electron";
@@ -55,7 +56,7 @@ import { restartAllowed } from "@storytree/app/updates/restart-allowed";
 import { PROJECTS_CHANNELS } from "@storytree/app/projects/bridge";
 import { UPDATES_CHANNELS } from "@storytree/app/updates/bridge";
 import { appVersion as runningVersion } from "@storytree/app/version";
-import { connect, type AnnotatedTree, type Storytree } from "@storytree/library";
+import { connect, useStoryKinds, type AnnotatedTree, type Storytree } from "@storytree/library";
 import { asReader, nameReader } from "@storytree/library/reads";
 import { findBinaries, start, type LocalPostgres } from "@storytree/local-postgres";
 import {
@@ -103,6 +104,7 @@ import { START_MARK } from "../bridge.js";
 
 declare const STORYTREE_WORKOS_CLIENT_ID: string | undefined;
 
+useStoryKinds(STORY_KINDS.parts);
 let build = app.isPackaged ? packagedBuild(app.getVersion()) : "";
 const args = parseArgs(process.argv, { packaged: app.isPackaged, env: process.env });
 nameReader("app");

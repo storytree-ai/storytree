@@ -84,10 +84,8 @@ export class SchemaRecords {
   }
 
   async list<T extends RecordType>(type: T | readonly T[], filter?: Omit<ListFilter, "projection">): Promise<SchemaRecord<T>[]> {
-    const kinds = (typeof type === "string" ? [type] : type).filter((kind) => !this.isDormant(kind));
-    for (const kind of kinds) {
-      if (!this.#isRecordType(kind)) throw new UnknownTypeError(kind, this.#known());
-    }
+    const kinds: T[] = [];
+    for (const kind of typeof type === "string" ? [type] : type) if (await this.#live(kind)) kinds.push(kind);
     if (kinds.length === 0) return [];
     const records = await this.#transactions.list(typeof type === "string" ? kinds[0]! : kinds, filter);
     return records.map((record) => this.current(record) as SchemaRecord<T>);
@@ -96,8 +94,7 @@ export class SchemaRecords {
   async select<T extends RecordType, K extends keyof FieldsOf<T> & string>(
     type: T, fields: readonly K[], filter: Omit<ListFilter, "projection"> = {},
   ): Promise<(Omit<SchemaRecord<T>, "fields"> & { fields: Pick<FieldsOf<T>, K> })[]> {
-    if (this.isDormant(type)) return [];
-    if (!this.#isRecordType(type)) throw new UnknownTypeError(type, this.#known());
+    if (!(await this.#live(type))) return [];
     const records = await this.#transactions.list(type, { ...filter, projection: { version: this.#version(type), fields, older: this.#olderProjections(type, fields) } });
     return records.map((record) => {
       const current = this.current(record) as SchemaRecord<T>;
@@ -177,8 +174,7 @@ export class SchemaRecords {
 
   readonly current = (record: RecordEnvelope): SchemaRecord => {
     const { id, type } = record;
-    if (this.isDormant(type)) return { ...record, dormant: true } as SchemaRecord;
-    if (!this.#isRecordType(type)) throw new UnknownTypeError(type, this.#known(), id);
+    if (!this.#isRecordType(type)) return { ...record, dormant: true } as SchemaRecord;
     const known = this.#version(type);
     if (record.version > known) throw new NewerSchemaError(id, type, record.version, known);
     let { version, fields } = record;
@@ -193,7 +189,7 @@ export class SchemaRecords {
   };
 
   readonly #check = (candidate: RecordEnvelope): void => {
-    if (this.isDormant(candidate.type)) throw new UnknownTypeError(candidate.type, this.#known(), candidate.id || undefined);
+    if (!this.#isRecordType(candidate.type)) throw new UnknownTypeError(candidate.type, this.#known(), candidate.id || undefined);
     const { type, fields } = this.current(candidate);
     const problems = [...this.#shapeProblems(type, fields), ...unstorableText(fields)];
     if (problems.length > 0) throw new SchemaError(type, problems);
@@ -218,6 +214,12 @@ export class SchemaRecords {
 
   #isRecordType(type: string): type is RecordType {
     return Object.hasOwn(this.#schema.versions, type);
+  }
+
+  async #live(type: string): Promise<boolean> {
+    if (this.#isRecordType(type)) return true;
+    if (this.isDormant(type) || (await this.#transactions.list(type, { limit: 1 })).length > 0) return false;
+    throw new UnknownTypeError(type, this.#known());
   }
 
   isDormant(type: string): boolean {

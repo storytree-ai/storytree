@@ -8,7 +8,7 @@ import type { Pool, PoolClient } from "pg";
 import { HealthRecord } from "../../health/index.js";
 import { Knowledge, modelsFolder, PgVectors, pendingMemories, upgradeMemories, vectorServerIdentity, type EmbedderSource, type VectorDomain } from "../../knowledge/index.js";
 import { PgTransactions, type PluginRecordKind, SchemaRecords, takeWriteLock, type Transactions } from "../../records/index.js";
-import { pluginSchema } from "./record-schemas.js";
+import { pluginSchema, storySchema } from "./record-schemas.js";
 import { WorkModel } from "../../plan/index.js";
 import { WorkInFlight } from "../../work/index.js";
 import { addressServer, type ConnectOptions } from "../shared/address.js";
@@ -396,7 +396,7 @@ class ProjectLibrary implements Project {
     this.pool = pool;
     this.#cache = recordCache === null ? undefined : new CachedTransactions(new PgTransactions(pool), pool, recordCache, domain);
     this.transactions = this.#cache ?? new PgTransactions(pool);
-    const schema = pluginSchema(kinds);
+    const schema = pluginSchema(kinds, storySchema());
     const records = factory === undefined ? new SchemaRecords(this.transactions, schema) : new InheritedRecords(this.transactions, factory.records, schema);
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);
     this.factory = factory;

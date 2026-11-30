@@ -119,6 +119,7 @@ export class PgTransactions implements Transactions {
   }
 
   async get(id: string): Promise<RecordEnvelope | null> {
+    if (id.includes("\u0000")) return null;
     const { rows } = await this.#reader().query<RecordRow>(`SELECT ${RECORD_COLUMNS} FROM record WHERE id = $1`, [id]);
     const row = rows[0];
     return row === undefined ? null : recordOf(row);
@@ -304,6 +305,7 @@ export class PgTransactions implements Transactions {
 }
 
 async function lockCurrent(client: PoolClient, id: string): Promise<RecordEnvelope | undefined> {
+  if (id.includes("\u0000")) return undefined;
   const { rows } = await client.query<RecordRow>(`SELECT ${RECORD_COLUMNS} FROM record WHERE id = $1 FOR UPDATE`, [id]);
   const row = rows[0];
   return row === undefined ? undefined : recordOf(row);

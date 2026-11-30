@@ -17,7 +17,7 @@ He runs /owner-actions, or asks for his actions only: "what do I need to do", "o
 
 ### 1. Read what waits on him
 
-Read `storytree arc waits`, and re-read it just before you write the table: other sessions add and clear waits all the time. `storytree arc waits --audit` names any action of his that needs attention. Owner questions are not actions: leave `storytree question list` alone, apart from a question that is really a step only he can take, with no choice in it (ADR-0938 D1). Treat that as an action and say it should become a wait.
+Read `storytree arc waits --project all`, and re-read it just before you write the table: other sessions add and clear waits all the time. Read every project, never only the folder's: his actions sit in every project the factory builds, and voice's catch_up reads them all, so a plain `arc waits` misses some. `storytree arc waits --audit --project all` names any action of his that needs attention. Owner questions are not actions: leave `storytree question list` alone, apart from a question that is really a step only he can take, with no choice in it (ADR-0938 D1). Treat that as an action and say it should become a wait.
 
 ### 2. Check each action is live
 
@@ -25,11 +25,13 @@ Before an action reaches him, check two things. First, he can do it now: what it
 
 ### 3. One message: the table, the event line, the ask
 
-Answer first: "N things wait on you to do." Then one table in rank order (1 first, the unranked after, as `arc waits` lists them). Its columns are # · Arc · What to do, in plain words · Why (what it protects or unblocks) · Ready now, or not yet and why. Below it goes one line for the event waits: how many, and each overdue one (past its check-back day) with its note. Then ask which he has done, and stop. No question, landing or FYI goes in this message (ADR-1412). With none waiting, say so in one line, give the event line, and end.
+Answer first: "N things wait on you to do." Then one table in rank order (1 first, the unranked after, as `arc waits` lists them). Its columns are # · Arc (with its project when it is not storytree) · What to do, in plain words · Why (what it protects or unblocks) · Ready now, or not yet and why. Below it goes one line for the event waits, across every project: how many, and each overdue one (past its check-back day) with its note. Then ask which he has done, and stop. No question, landing or FYI goes in this message (ADR-1412). With none waiting, say so in one line, give the event line, and end.
 
 When he asks what one means, explain it from its increment and arc: what to do, the exact command where there is one, and why. An owner-only step is given complete, once (`/open-questions` section 7: every requirement found first, commands for Windows PowerShell 5.1, a secret file passed by redirection).
 
 ### 4. Record what he says
+
+A write on another project's record names that project (`--project <project>`).
 
 - **Done:** clear it with his words, `storytree arc increment unwait <increment> --for owner --reason "<what he said he did, in his words, and when>"`, or settle its question with his words. Never clear one on your own reading. When the action is the increment's whole work, close the increment instead, with his words in the note (`storytree arc increment close <increment> --disposition landed|withdrawn --note …`).
 - **Not needed** ("close this", "it isn't needed"): close the increment withdrawn, with his words in the note, after checking the arc's end state and other increments for anything that waits on it. Then say in one line what the closure means for the arc.
@@ -40,19 +42,20 @@ After each write, give a one or two line receipt. Then send the work it unblocks
 
 ### 5. End
 
-End once he has said what he has done, or "move on". Re-read `storytree arc waits` and name anything new since the table. Point him to `/open-questions` when questions are open, with how many, and show none of them. Close out per the session role.
+End once he has said what he has done, or "move on". Re-read `storytree arc waits --project all` and name anything new since the table. Point him to `/open-questions` when questions are open, with how many, and show none of them. Close out per the session role.
+
 
 ## Surfaces
 
-Command line: `storytree arc waits` (`--audit`), `storytree arc show <arc>`, `storytree library read <increment>`, `storytree arc increment unwait | close`, `storytree question settle`. MCP server: `clear_wait`, `close_increment`, `settle_question`.
+Command line: `storytree arc waits --project all` (`--audit`), `storytree arc show <arc>`, `storytree library read <increment>`, `storytree arc increment unwait | close`, `storytree question settle`, each naming `--project <project>` for another project's record. MCP server: `clear_wait`, `close_increment`, `settle_question`.
 
 ## Failure modes
 
-Mixing questions into the actions message (2026-11-29: he had to ask for "owner actions only" on top of a grill-me round). Showing an action that was already done, or not yet doable. Clearing an action on your own reading rather than his word. A table read once and stale by the time he answered: another session had added an action minutes later (2026-11-29).
+Mixing questions into the actions message (2026-11-29: he had to ask for "owner actions only" on top of a grill-me round). Showing an action that was already done, or not yet doable. Clearing an action on your own reading rather than his word. A table read once and stale by the time he answered: another session had added an action minutes later (2026-11-29). Reading only the folder's project: plain `arc waits` said nothing waited on him while voice named reward-access-website's action (2026-12-01).
 
 ## Verification
 
-The first message held only his actions table and the event line. Each action he said was done or not needed is cleared or closed, with his words. The waits, re-read at the end, hold nothing he was not shown. No question was put to him.
+The first message held only his actions table and the event line, read across every project. Each action he said was done or not needed is cleared or closed, with his words. The waits, re-read at the end across every project, hold nothing he was not shown. No question was put to him.
 
 ## Stands on
 

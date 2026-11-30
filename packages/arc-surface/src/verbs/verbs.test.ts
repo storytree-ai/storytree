@@ -179,3 +179,46 @@ test("3.45 · `arc new` and `arc edit`, `arc increment new` and `arc increment e
   await verbOf(increment, "edit").act({ increment: work, rules: "none" }, context, WORDS);
   assert.equal("rules" in (await rulesOf(work)), false, "--rules none clears the increment's rules");
 });
+
+test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out as optional text; `arc increment new --leaves-out a,b` records the default rules the increment leaves out, in that order, `arc increment edit --leaves-out c` replaces them, an edit naming other fields keeps them, and `--leaves-out none` leaves the increment with no leavesOut field", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const library = await storytree.openProject(project);
+  const log = await openActivityLog(storytree);
+  t.after(async () => {
+    try {
+      await log.close();
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
+  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const principle = async (title: string) => (await library.writeKnowledge("principle", { title, description: `${title}, in one line.`, statement: "S.", why: "W.", howToApply: "H." })).id;
+  const slowGrowth = await principle("Slow growth");
+  const minimumToRed = await principle("Minimum test to red");
+  const plainLanguage = await principle("Plain language first");
+  await library.writeKnowledge("agent", { title: "builder", description: "The builder.", oneLine: "The builder.", role: "R.", outcome: "O.", context: [plainLanguage], tools: "T.", workflow: "W.", rules: [slowGrowth, minimumToRed, plainLanguage] });
+  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const fieldsOf = async (id: string) => (await library.get(id))?.fields as { leavesOut?: string[]; objective?: string };
+  for (const name of ["new", "edit"]) {
+    const declared = verbOf(increment, name).inputs["leaves-out"] as { kind?: string; optional?: true } | undefined;
+    assert.deepEqual([declared?.kind, declared?.optional], ["text", true], `arc increment ${name} declares --leaves-out`);
+  }
+
+  const parked = await verbOf(increment, "new").act({ arc: plan.id, title: "Mailer", objective: "Send mail", body: "The steps.", "leaves-out": `${minimumToRed},${slowGrowth}` }, context, WORDS);
+  const work = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  assert.deepEqual((await fieldsOf(work)).leavesOut, [minimumToRed, slowGrowth]);
+
+  await verbOf(increment, "edit").act({ increment: work, "leaves-out": plainLanguage }, context, WORDS);
+  assert.deepEqual((await fieldsOf(work)).leavesOut, [plainLanguage], "--leaves-out replaces the list");
+  await verbOf(increment, "edit").act({ increment: work, objective: "Send every mail" }, context, WORDS);
+  assert.deepEqual([(await fieldsOf(work)).objective, (await fieldsOf(work)).leavesOut], ["Send every mail", [plainLanguage]], "an edit naming other fields keeps the list");
+
+  await verbOf(increment, "edit").act({ increment: work, "leaves-out": "none" }, context, WORDS);
+  const cleared = await fieldsOf(work);
+  assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
+});

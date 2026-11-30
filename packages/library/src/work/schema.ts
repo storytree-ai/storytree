@@ -65,6 +65,7 @@ export const WORK_RECORD_SCHEMAS = {
       objective: nonEmpty,
       body: nonEmpty,
       rules: nonEmpty.optional(),
+      leavesOut: ids.optional(),
       status: z.enum(INCREMENT_STATUSES),
       parked: nonEmpty.optional(),
       capabilities: ids.optional(),

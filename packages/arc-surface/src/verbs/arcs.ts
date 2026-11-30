@@ -305,6 +305,7 @@ const PLAN_INPUTS = {
   objective: { kind: "text", optional: true, describe: "what it delivers" },
   body: { kind: "text", optional: true, describe: "its breakdown" },
   rules: { kind: "text", optional: true, describe: "the rules every agent on it keeps, beside its arc's, or none to clear them" },
+  "leaves-out": { kind: "text", optional: true, describe: "the default rules of an agent role it leaves out, comma-separated, or none to clear them" },
   capabilities: { kind: "text", optional: true, blank: true, describe: "the capabilities its contracts' paths cross, comma-separated, or none to empty the list" },
   links: { kind: "text", optional: true, describe: "what it cites, comma-separated" },
   remedies: { kind: "text", optional: true, blank: true, describe: "the friction it remedies, comma-separated, or none to clear" },
@@ -318,11 +319,12 @@ const PLAN_INPUTS = {
 
 type PlanGiven = { readonly [K in keyof typeof PLAN_INPUTS]?: string | undefined };
 
-function incrementOf({ capabilities, links, remedies, rules, "held-on": heldOn, machine: _machine, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
+function incrementOf({ capabilities, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
   if (touches !== undefined) {
     throw new VerbRefusal("--touches is retired (ADR-0949 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
   }
   const fields: Record<string, unknown> = { ...fieldsOf(rest), ...rulesOf(rules) };
+  if (leavesOut !== undefined) fields.leavesOut = leavesOut === "none" ? undefined : listOf(leavesOut, "leaves-out");
   for (const [flag, field, value] of [["capabilities", "capabilities", capabilities], ["links", "links", links], ["remedies", "remedies", remedies], ["held-on", "heldOn", heldOn]] as const) {
     const list = listOf(value, flag);
     if (list !== undefined) fields[field] = list;
@@ -351,7 +353,7 @@ async function machineGiven(name: string | undefined, context: ArcVerbContext): 
   }
 }
 
-const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
+const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
 
 const CLOSE_INPUTS = {
   disposition: { kind: "text", optional: true, describe: "landed, failed or withdrawn" },
@@ -460,7 +462,7 @@ const incrementEdit = verb({
     family: "arc increment",
     name: "edit",
     summary: "change only the named fields; --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --escape-of, --escape-commit and --escape-story the escape it fixes",
-    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--rules <text|@file>, or none to clear] [--capabilities a,b, or none to empty] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
+    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
   },
   tool: { absent: "the MCP server's own edit_plan edits an increment" },
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...PLAN_INPUTS },

@@ -1185,6 +1185,33 @@ test("9.49 · edit_plan sets an arc's rules and an increment's rules, replacing 
   });
 });
 
+test("9.50 · edit_plan sets the default rules an increment leaves out (leaves_out), in the order given, replacing the list it had and keeping its other fields, and an empty leaves_out leaves it with no leavesOut field", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const principle = async (title: string) => (await library.writeKnowledge("principle", { title, description: `${title}, in one line.`, statement: "S.", why: "W.", howToApply: "H." })).id;
+      const slowGrowth = await principle("Slow growth");
+      const minimumToRed = await principle("Minimum test to red");
+      const plainLanguage = await principle("Plain language first");
+      await library.writeKnowledge("agent", { title: "builder", description: "The builder.", oneLine: "The builder.", role: "R.", outcome: "O.", context: [plainLanguage], tools: "T.", workflow: "W.", rules: [slowGrowth, minimumToRed, plainLanguage] });
+      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green" })).id;
+      const fieldsOf = async () => (await library.get(increment))?.fields as Record<string, unknown>;
+
+      const set = await agent.call("edit_plan", { id: increment, leaves_out: [minimumToRed, slowGrowth] });
+      assert.equal(set.isError, false, set.text);
+      assert.deepEqual((await fieldsOf()).leavesOut, [minimumToRed, slowGrowth]);
+      const replaced = await agent.call("edit_plan", { id: increment, leaves_out: [plainLanguage] });
+      assert.equal(replaced.isError, false, replaced.text);
+      assert.deepEqual([(await fieldsOf()).leavesOut, (await fieldsOf()).body], [[plainLanguage], "Red then green"], "the list is replaced and the body kept");
+
+      const cleared = await agent.call("edit_plan", { id: increment, leaves_out: [] });
+      assert.equal(cleared.isError, false, cleared.text);
+      const fields = await fieldsOf();
+      assert.equal("leavesOut" in fields, false, JSON.stringify(fields));
+    });
+  });
+});
+
 test("10.10 edit_plan refuses an increment's capabilities list a capability already on the list of another live session's claimed increment, naming that increment and its holder, with nothing written; the same session's own lists, and a list whose increment is released, are not refused (ADR-0949 D2)", async () => {
   await withProject(async ({ folder, library }) => {
     const capabilitiesOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities;

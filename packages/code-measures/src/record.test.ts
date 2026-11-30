@@ -643,17 +643,17 @@ test("3.7 · storytree code-measures record --machine mint also records, for eve
   assert.deepEqual(kept(await series(beta.id, unplaced.id)), [placedAt(3, beta.id)], "a tree measure is read for every story, from that story's own tree");
   assert.deepEqual([...await series(alpha.id, shapeless.id), ...await series(beta.id, shapeless.id)], [], "no row where the scorecard gives no value");
   assert.deepEqual((await series(alpha.id, lines.id)).map(({ commit }) => commit), [first], "the plain base reading is recorded beside them");
-  assert.equal(await recorded(), 5);
+  assert.equal(await recorded(), 4, "Unplaced files and Source lines for each story");
 
   const same = await record.act({ machine: "mint" }, context, WORDS);
   assert.match(same.text, /already recorded/i, same.text);
-  assert.equal(await recorded(), 5, "nothing written again at the same head");
+  assert.equal(await recorded(), 4, "nothing written again at the same head");
 
   repo.write("packages/alpha-tools/src/z.ts", "export const z = 26;\n");
   const second = repo.commitAsOrigin("2026-11-11T12:00:00Z");
   const soon = await record.act({ machine: "mint" }, context, WORDS);
   assert.match(soon.text, /\bday\b/i, soon.text);
-  assert.equal(await recorded(), 5, "nothing written at a new head within the day");
+  assert.equal(await recorded(), 4, "nothing written at a new head within the day");
 
   repo.git("checkout", "-q", "--detach", first);
   await db.query("UPDATE measure_recordings SET recorded_at = recorded_at - interval '25 hours' WHERE project = $1 AND machine = 'mint'", [library.name]);

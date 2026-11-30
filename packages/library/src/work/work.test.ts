@@ -76,3 +76,46 @@ test("32.2 · an arc and an increment each carry the rules they are given; an em
     assert.equal(arcCleared.endState, "Sign-up works again");
   });
 });
+
+test("32.3 · an increment carries the default rules it leaves out, in its order, each a rule some agent role's rules name; a rule no role's rules name, even one a role cites in its context, or a missing id, is refused naming that id with nothing written; an edit replaces the list, and an edit with leavesOut undefined leaves the record with no leavesOut field", async () => {
+  await withCountedProject(async (project) => {
+    const flight = new WorkInFlight(project.records, new WorkModel(project.records));
+    const principle = async (title: string) => (await project.records.create("principle", { title, description: `${title}, in one line.`, statement: "S.", why: "W.", howToApply: "H." })).id;
+    const slowGrowth = await principle("Slow growth");
+    const minimumToRed = await principle("Minimum test to red");
+    const referenceDontRestate = await principle("Reference, don't restate");
+    const plainLanguage = await principle("Plain language first");
+    const agent = (title: string, rules: string[], context: string[]) =>
+      project.records.create("agent", { title, description: `The ${title}.`, oneLine: `The ${title}.`, role: "R.", outcome: "O.", context, tools: "T.", workflow: "W.", rules });
+    await agent("builder", [slowGrowth], [plainLanguage]);
+    await agent("test-writer", [referenceDontRestate, minimumToRed], [plainLanguage]);
+    const arc = await flight.createArc({ title: "Rebuild", intent: "Rebuild sign-up", endState: "Sign-up works again" });
+    const leavesOutOf = async (id: string) => ((await project.records.get(id))?.fields as { leavesOut?: string[] }).leavesOut;
+
+    const increment = await flight.addIncrement({ arc: arc.id, title: "Mailer", objective: "Send mail", body: "The steps.", leavesOut: [minimumToRed, slowGrowth] } as never);
+    assert.deepEqual((increment.fields as { leavesOut?: string[] }).leavesOut, [minimumToRed, slowGrowth]);
+    assert.deepEqual(await leavesOutOf(increment.id), [minimumToRed, slowGrowth]);
+
+    const missing = "principle_000000000000";
+    for (const unnamed of [plainLanguage, missing]) {
+      await assert.rejects(
+        flight.addIncrement({ arc: arc.id, title: "Refused", objective: "None", body: "None", leavesOut: [slowGrowth, unnamed] } as never),
+        (error: unknown) => error instanceof Error && error.message.includes(unnamed),
+      );
+    }
+    assert.deepEqual((await project.records.list("increment")).map(({ id }) => id), [increment.id], "no increment was written");
+
+    const fieldsBefore = (await project.records.get(increment.id))?.fields;
+    await assert.rejects(flight.editIncrement(increment.id, { leavesOut: [plainLanguage] } as never), (error: unknown) => error instanceof Error && error.message.includes(plainLanguage));
+    assert.deepEqual((await project.records.get(increment.id))?.fields, fieldsBefore, "a refused edit writes nothing");
+
+    const edited = await flight.editIncrement(increment.id, { leavesOut: [referenceDontRestate] } as never);
+    assert.deepEqual((edited?.fields as { leavesOut?: string[] }).leavesOut, [referenceDontRestate], "an edit replaces the list");
+    assert.equal(edited?.fields.body, "The steps.");
+
+    await flight.editIncrement(increment.id, { leavesOut: undefined } as never);
+    const cleared = (await project.records.get(increment.id))!.fields as Record<string, unknown>;
+    assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
+    assert.equal(cleared.title, "Mailer");
+  });
+});

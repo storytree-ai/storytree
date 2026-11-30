@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { rm } from "node:fs/promises";
 import path from "node:path";
 

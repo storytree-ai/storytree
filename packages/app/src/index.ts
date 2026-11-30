@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 export { pageReads } from "./surfaces/reads.js";
 export { projectSelection } from "./projects/selection.js";
 export type { ProjectSelection } from "./projects/selection.js";

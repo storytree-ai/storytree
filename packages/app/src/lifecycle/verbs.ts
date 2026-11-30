@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { verb, VerbRefusal, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 
 const quit = verb({

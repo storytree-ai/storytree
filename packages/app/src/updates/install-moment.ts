@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { isUnreachable, outageSaidOnce } from "@storytree/library/connection-error";
 
 import { insideHours, type InstallChoice } from "./install-choice.js";

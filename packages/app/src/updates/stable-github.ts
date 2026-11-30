@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { execFileSync } from "node:child_process";
 import { CATALOGUE } from "@storytree/forest/actions";
 import type { Library } from "@storytree/library";

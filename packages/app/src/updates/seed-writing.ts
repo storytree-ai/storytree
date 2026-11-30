@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { SEED_CONNECTION } from "@storytree/library";
 import pg from "pg";
 

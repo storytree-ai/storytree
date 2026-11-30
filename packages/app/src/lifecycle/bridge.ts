@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 export interface SignInState {
   available: boolean;
   on: boolean;

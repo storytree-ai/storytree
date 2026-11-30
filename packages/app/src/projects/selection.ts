@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { projectOnShow, readProjectChoice, recordProjectChoice } from "@storytree/project-and-caller";
 import type { FactoryLink } from "@storytree/library";
 

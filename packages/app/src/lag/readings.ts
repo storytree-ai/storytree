@@ -1,4 +1,3 @@
-// Capability 6 · Readings file
 import { existsSync, readFileSync } from "node:fs";
 import { appendFile, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";

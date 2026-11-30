@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 interface Run {
   conclusion: string | null;
   event: string;

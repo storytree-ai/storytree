@@ -1,5 +1,3 @@
-// Capability 2 · Storytree projects
-
 export type RailTab = "sessions" | "arcs";
 
 const NAMES: Readonly<Record<RailTab, string>> = { sessions: "Sessions", arcs: "Arcs" };

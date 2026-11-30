@@ -1,0 +1,8 @@
+{
+  "capability": "2 · Storytree projects",
+  "exceptions": {
+    "render.ts": "3 · Surfaces",
+    "surfaces.ts": "3 · Surfaces",
+    "updates.ts": "4 · Updates"
+  }
+}

@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { drawingOf, drillDown, forestDrawn, forestScene, linkedStores, storyNodes, type ForestReadingOptions, type ForestScene, type KeptDrawing, type StoryPanel } from "@storytree/forest";
 import type { AnnotatedTree, SharedStore } from "@storytree/library";
 

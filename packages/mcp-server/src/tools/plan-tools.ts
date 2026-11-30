@@ -251,6 +251,7 @@ export function registerPlanTools(define: Define): void {
         .union([z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), z.literal("none")])
         .optional()
         .describe("An arc's priority: a whole number, 1 first, or \"none\" to clear it; an arc with none comes after every arc that has one (ADR-0963)"),
+      rules: z.string().min(1).optional().describe("An arc's or an increment's rules, replacing them: what every agent on its work keeps, an increment's beside its arc's, or \"none\" to clear them"),
       objective: z.string().min(1).optional().describe("What an increment delivers, in a sentence"),
       body: z.string().min(1).optional().describe("An increment's body, replacing it: how the work breaks down"),
       capabilities: z.array(z.string().min(1)).optional().describe("An increment's capabilities, replacing them: the ones it changes, and nothing else"),
@@ -342,6 +343,7 @@ interface Changes {
   intent?: string | undefined;
   end_state?: string | undefined;
   priority?: number | "none" | undefined;
+  rules?: string | undefined;
   objective?: string | undefined;
   body?: string | undefined;
   capabilities?: string[] | undefined;
@@ -358,8 +360,8 @@ const EDITABLE = {
   capability: ["title", "description", "story", "depends_on", "parent", "covers", "store_links"],
   contract: ["title", "description", "capability", "edge", "proved_by", "proof"],
   edge: ["description"],
-  arc: ["title", "description", "stories", "intent", "end_state", "priority"],
-  increment: ["title", "objective", "body", "capabilities", "links", "remedies", "machine", "escape"],
+  arc: ["title", "description", "stories", "intent", "end_state", "priority", "rules"],
+  increment: ["title", "objective", "body", "rules", "capabilities", "links", "remedies", "machine", "escape"],
   anchor: ["what", "audience"],
 } as const;
 
@@ -381,12 +383,13 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
     const drawn = await drawnBy(call, story);
     if (drawn !== undefined) return { text: `Not corrected: storytree draws ${drawn.said} capabilities and links from its code's imports, so only a capability's title and description, and the store links you judged, are corrected here; importing the folder again redraws the rest from the code as it stands.`, refused: true };
   }
-  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, capabilities, machine, escape, parent, ...rest } = changes;
+  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, capabilities, machine, escape, parent, ...rest } = changes;
   const own = kind === "increment" ? await incrementFields(target, { capabilities, machine, escape }, call) : { fields: {} };
   if ("refused" in own) return own.refused;
   const fields = {
     ...optional({ ...rest, dependsOn, endState, provedBy, storeLinks }),
     ...(priority === undefined ? {} : { priority: priority === "none" ? undefined : priority }),
+    ...(rules === undefined ? {} : { rules: rules === "none" ? undefined : rules }),
     ...(parent === undefined ? {} : { parent: parent === "none" ? undefined : parent }),
     ...own.fields,
   };

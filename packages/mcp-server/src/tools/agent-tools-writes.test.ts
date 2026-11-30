@@ -1154,6 +1154,37 @@ test("9.8 edit_plan sets and clears an arc's priority, refusing anything but a w
   });
 });
 
+test("9.49 · edit_plan sets an arc's rules and an increment's rules, replacing those they had and keeping their other fields, and rules \"none\" leaves each with no rules field", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green" })).id;
+      const fieldsOf = async (id: string) => (await library.get(id))?.fields as Record<string, unknown>;
+      const intent = (await fieldsOf(arc)).intent;
+
+      for (const [id, first, second] of [
+        [arc, "Cold rebuild: read nothing of 0.2's code.", "Cold rebuild, and no new dependencies."],
+        [increment, "Mail goes through the outbox only.", "Mail goes through the outbox, retried twice."],
+      ] as const) {
+        const set = await agent.call("edit_plan", { id, rules: first });
+        assert.equal(set.isError, false, set.text);
+        assert.equal((await fieldsOf(id)).rules, first);
+        const replaced = await agent.call("edit_plan", { id, rules: second });
+        assert.equal(replaced.isError, false, replaced.text);
+        assert.equal((await fieldsOf(id)).rules, second);
+      }
+      assert.deepEqual([(await fieldsOf(arc)).intent, (await fieldsOf(increment)).body], [intent, "Red then green"], "setting the rules keeps the other fields");
+
+      for (const id of [arc, increment]) {
+        const cleared = await agent.call("edit_plan", { id, rules: "none" });
+        assert.equal(cleared.isError, false, cleared.text);
+        const fields = await fieldsOf(id);
+        assert.equal("rules" in fields, false, JSON.stringify(fields));
+      }
+    });
+  });
+});
+
 test("10.10 edit_plan refuses an increment's capabilities list a capability already on the list of another live session's claimed increment, naming that increment and its holder, with nothing written; the same session's own lists, and a list whose increment is released, are not refused (ADR-0949 D2)", async () => {
   await withProject(async ({ folder, library }) => {
     const capabilitiesOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities;

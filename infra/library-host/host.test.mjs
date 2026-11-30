@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -197,4 +197,26 @@ test('the stranded line is empty when nothing is stranded, and otherwise counts 
     'Not uploaded, still on the box: 4 backup(s), 13.5 GB (20261114T120004902Z-1a2b3c4d, 20261120T120102916Z-0f0f0f0f, 20261120T180051436Z-99999999, 20261121T000031433Z-aaaabbbb)');
   assert.equal(host.strandedLine([{ name: '20261114T120004902Z-1a2b3c4d', bytes: 960_000_000 }]),
     'Not uploaded, still on the box: 1 backup(s), 1.0 GB (20261114T120004902Z-1a2b3c4d)');
+});
+
+test('a failed upload rejects with its own message followed by the stranded line, and a successful upload resolves with its value and writes nothing', async () => {
+  const logs = await mkdtemp(path.join(tmpdir(), 'library-host-upload-'));
+  try {
+    const stamped = path.join(logs, '20261130T020004902Z-5e6f7a8b');
+    await mkdir(stamped);
+    await writeFile(path.join(stamped, 'storytree_storytree.dump'), '');
+    await truncate(path.join(stamped, 'storytree_storytree.dump'), 260_000_000);
+    await writeFile(path.join(stamped, 'manifest.json'), '{}');
+    let calls = 0;
+    const failed = await host.uploadOrStrand(async () => { calls += 1; throw new Error('gcloud failed (1); cause: permission denied; details suppressed'); }, logs)
+      .then(() => assert.fail('the upload succeeded'), error => error);
+    assert.equal(calls, 1);
+    assert.ok(failed instanceof Error);
+    assert.equal(failed.message,
+      'gcloud failed (1); cause: permission denied; details suppressed; Not uploaded, still on the box: 1 backup(s), 0.3 GB (20261130T020004902Z-5e6f7a8b)');
+    const before = (await readdir(logs, { recursive: true })).sort();
+    const value = { prefix: 'gs://bucket/backups/20261130T020004902Z-5e6f7a8b' };
+    assert.equal(await host.uploadOrStrand(async () => value, logs), value);
+    assert.deepEqual((await readdir(logs, { recursive: true })).sort(), before);
+  } finally { await rm(logs, { recursive: true, force: true }); }
 });

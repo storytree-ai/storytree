@@ -367,6 +367,23 @@ for (const backend of [memory, postgres]) {
     assert.ok(ranked.hits[0]!.score! > 0, "the release line was embedded");
   });
 
+  contract("14.20", "a ranked search over 300 artifacts the vector cache lacks sends the embedder no call of more than 64 texts, scores every artifact, and ranks the one the question names first", async (embedder, { reopen }) => {
+    const batches: number[] = [];
+    const knowledge = await reopen(async () => ({ model: embedder.model, embed: (texts) => (batches.push(texts.length), embedder.embed(texts)) }));
+    const count = 300;
+    const word = (index: number): string => `q${String.fromCharCode(97 + Math.floor(index / 26), 97 + (index % 26))}`;
+    const defined = [];
+    for (let index = 0; index < count; index++) defined.push(await knowledge.defineTerm({ term: `Release ${word(index)}`, meaning: `Release ${word(index)} ships.` }));
+
+    const ranked = await knowledge.rank(`ships ${word(count - 1)}`, { limit: count });
+
+    assert.ok(Math.max(...batches) <= 64, `embed calls held ${JSON.stringify(batches)} texts`);
+    assert.equal(ranked.by, "meaning");
+    assert.equal(ranked.hits.length, count);
+    assert.equal(ranked.hits[0]!.note.id, defined[count - 1]!.id, "the last artifact, embedded in the last batch, is the one the question names");
+    assert.ok(ranked.hits.every(({ score }) => score! > 0), "every artifact was embedded and scored against the question");
+  });
+
   test(`14.15 [${backend.label}] the question is embedded after the model's query prefix, and an artifact's chunks without it`, async () => {
     const embedder = fakeEmbedder();
     const prefix = "Represent this sentence for searching relevant passages: ";

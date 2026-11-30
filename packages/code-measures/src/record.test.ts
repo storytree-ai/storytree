@@ -151,10 +151,10 @@ test("3.2 · storytree code-measures record --machine mint records each story's 
   assert.deepEqual(kept(await series(alpha.id, lines.id)), [at(4, alpha.id, first, "2026-11-10T12:00:00.000Z"), at(5, alpha.id, second, "2026-11-12T12:00:00.000Z")], "a day later, the new head is recorded beside the first");
 });
 
-function declareSamplers(repo: Repository, story: string, file: string, asked: string, readers: readonly { measure: string; member: string }[]): void {
+function declareSamplers(repo: Repository, story: string, file: string, asked: string, readers: readonly { measure: string; member: string }[], version = 1): void {
   const manifest = { name: "@ws/alpha-tools", story, exports: { ".": "./src/a.ts", "./measures": `./src/${file}` }, storytree: { measures: [{ from: "./measures", export: "READERS" }] } };
   repo.write("packages/alpha-tools/package.json", `${JSON.stringify(manifest, null, 2)}\n`);
-  const listed = readers.map(({ measure: id, member }) => `  { measure: ${JSON.stringify(id)}, version: 1, ${member} },`);
+  const listed = readers.map(({ measure: id, member }) => `  { measure: ${JSON.stringify(id)}, version: ${version}, ${member} },`);
   repo.write(`packages/alpha-tools/src/${file}`, `const asked = (globalThis[${JSON.stringify(asked)}] ??= []);\nexport const READERS = [\n${listed.join("\n")}\n];\n`);
 }
 
@@ -715,7 +715,9 @@ const LOOP_FILES = {
 const X_LOOPED = 'import { y } from "./y.js";\nexport const x = 1;\nexport const xy = () => y;\n';
 const P_LOOPED = 'import { q } from "./q.js";\nexport const p = 1;\nexport const pq = () => q;\n';
 
-async function loopFixture(t: TestContext, looped: boolean) {
+type RecordLibrary = NonNullable<Parameters<typeof codeMeasures.recordMeasures>[0]["library"]>;
+
+async function loopFixture(t: TestContext, looped: boolean, version = 1) {
   const { storytree, library } = await project(t);
   const alpha = await library.addStory({ title: "Alpha tools" });
   const beta = await library.addStory({ title: "Beta kit" });
@@ -731,14 +733,14 @@ async function loopFixture(t: TestContext, looped: boolean) {
   repo.write("packages/beta-kit/src/b.ts", 'import { a } from "@ws/alpha-tools";\nexport const b = a;\nexport const c = 2;\n');
   declareSamplers(repo, alpha.id, `loops-${randomBytes(4).toString("hex")}.mjs`, `__loopsAsked_${randomBytes(4).toString("hex")}`, [
     { measure: SIBLING_LOOPS, member: "tree(card) { return card.readings.cycles.length; }" },
-  ]);
+  ], version);
   repo.commitAsOrigin("2026-11-10T12:00:00Z");
 
   const db = await codeMeasures.measureReadingsPool(storytree);
-  const records = [{ id: SIBLING_LOOPS, fields: { ...measure("Sibling loops", alpha.id, "mint", true), unit: "loops" } }];
+  const records = [{ id: SIBLING_LOOPS, fields: { ...measure("Sibling loops", alpha.id, "mint", true), unit: "loops", version } }];
   const readers = await codeMeasures.measureReadersOf(repo.folder);
-  const record = () => codeMeasures.recordMeasures({
-    folder: repo.folder, project: library.name, machine: "mint", stories: [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }], records, readers, db, library,
+  const record = (given: RecordLibrary = library) => codeMeasures.recordMeasures({
+    folder: repo.folder, project: library.name, machine: "mint", stories: [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }], records, readers, db, library: given,
     plan: async () => ({ arcs: [], stories: [] }),
     load: () => ({ load: 0.5, cpus: 4 }),
   });
@@ -747,9 +749,9 @@ async function loopFixture(t: TestContext, looped: boolean) {
     repo.commitAsOrigin(when);
     await db.query("UPDATE measure_recordings SET recorded_at = recorded_at - interval '25 hours' WHERE project = $1 AND machine = 'mint'", [library.name]);
   };
-  const loops = async () => (await seam.measureSeries(db, { project: library.name, story: alpha.id, measure: SIBLING_LOOPS, version: 1 })).map(({ value }) => value);
+  const loops = async () => (await seam.measureSeries(db, { project: library.name, story: alpha.id, measure: SIBLING_LOOPS, version })).map(({ value }) => value);
   const parked = async (story: string) => (await library.arcView(shapeArcOf(story)))?.increments ?? [];
-  return { library, alpha, beta, caps, repo, record, nextDay, loops, parked };
+  return { library, alpha, beta, caps, repo, db, record, nextDay, loops, parked };
 }
 
 const parkLine = (answer: string) => answer.split("\n").find((line) => /\bpark/i.test(line));
@@ -810,4 +812,48 @@ test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood a
   const none = parkLine(stood);
   assert.ok(none !== undefined, `the answer says whether an increment was parked: ${stood}`);
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${stood}`);
+});
+
+test("3.8 · recordMeasures racing another run, whose shape arc and open increment appear between its look at the arc and its own make, parks no second increment, keeps the arc the other run made, adds its reading to that increment and still records its readings", async (t) => {
+  const { library, alpha, record, nextDay, loops, parked } = await loopFixture(t, false);
+  await record();
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+
+  let other: string | undefined;
+  const racing: RecordLibrary = {
+    projectTree: library.projectTree.bind(library),
+    createArc: library.createArc.bind(library),
+    addIncrement: library.addIncrement.bind(library),
+    editIncrement: library.editIncrement.bind(library),
+    async arcView(id, at) {
+      const seen = await library.arcView(id, at);
+      if (seen === null && other === undefined) {
+        await library.createArc({ title: "Alpha tools' shape, made by the other run", intent: "The run racing this one made it first.", endState: "Its increments are closed.", stories: [alpha.id] }, { id, onlyIfNew: true });
+        other = (await library.addIncrement({ arc: id, title: "The other run's increment", objective: "Judge the loop.", body: "Parked by the other run." })).id;
+      }
+      return seen;
+    },
+  };
+  const raced = await record(racing);
+  assert.deepEqual(await loops(), [0, 1], `the racing run still records its reading: ${raced}`);
+  const all = await parked(alpha.id);
+  assert.deepEqual(all.map(({ id }) => id), [other], `the other run's increment is the only one on the arc: ${raced}`);
+  assert.equal((await library.arcView(shapeArcOf(alpha.id)))?.arc.fields.title, "Alpha tools' shape, made by the other run", "the arc the other run made is kept as it made it");
+  const body = all[0]!.fields.body;
+  assert.ok(body.startsWith("Parked by the other run.") && body.includes("1 · Alpha") && body.includes("2 · Gamma"), `the racing run's reading is added to the open increment: ${body}`);
+});
+
+test("3.8 · recordMeasures takes a story's last sibling-loop reading at the measure's own version only: an earlier, lower reading at another version is not it, so the first reading at the new version parks nothing", async (t) => {
+  const { library, alpha, db, record, loops, parked } = await loopFixture(t, true, 2);
+  await codeMeasures.writeReadings(db, [{
+    project: library.name, story: alpha.id, measure: SIBLING_LOOPS, version: 1, value: 0, unit: "loops",
+    commit: "0123456789abcdef0123456789abcdef01234567", committed: "2026-11-09T12:00:00.000Z", machine: "mint", runs: 1, spread: null, readAt: "2026-11-09T12:30:00.000Z",
+  }]);
+
+  const first = await record();
+  assert.deepEqual(await loops(), [1], `the first reading at version 2 counts the loop: ${first}`);
+  assert.deepEqual(await parked(alpha.id), [], `a reading at version 1 is not the last one at version 2, so nothing is parked: ${first}`);
+  const none = parkLine(first);
+  assert.ok(none !== undefined, `the answer says whether an increment was parked: ${first}`);
+  assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${first}`);
 });

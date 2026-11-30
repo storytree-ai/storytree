@@ -10,7 +10,7 @@
 # Since the library moved to the Mint box (ADR-0928) it records there over Tailscale with a password,
 # and the Cloud SQL instance storytree used was deleted on 2026-10-15, so the account holds no role
 # and nothing may act as it. It is kept because the box's CI role carries its database name
-# (infra/library-host/README.md); grants.sql is what that role may do in the library.
+# (packages/library-host/README.md); grants.sql is what that role may do in the library.
 #
 # Its own state (prefix ci-health-0.3), in the bucket 0.2's infra already uses, so applying this
 # never touches 0.2's resources.

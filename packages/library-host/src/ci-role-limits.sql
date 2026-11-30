@@ -10,7 +10,7 @@
 -- variable ci_role, read from the server's roles. On the box:
 --   sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d postgres \
 --     -v ci_role="$(sudo -u postgres psql -XAt -d postgres -c "SELECT rolname FROM pg_roles WHERE rolname LIKE 'storytree-ci-health@%'")" \
---     -f infra/library-host/ci-role-limits.sql
+--     -f packages/library-host/src/ci-role-limits.sql
 -- Without ci_role, its first statement fails and nothing is changed.
 -- A role setting takes hold at the role's next sign-in; a session already open keeps what it had.
 --
@@ -38,7 +38,7 @@ BEGIN
   END IF;
   FOREACH role IN ARRAY ARRAY[current_setting('storytree.ci_role'), 'ci_plan_read'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role) THEN
-      RAISE EXCEPTION 'no role %: make CI''s roles first (infra/library-host/README.md), then run this again', role;
+      RAISE EXCEPTION 'no role %: make CI''s roles first (packages/library-host/README.md), then run this again', role;
     END IF;
   END LOOP;
 END

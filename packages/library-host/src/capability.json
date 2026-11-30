@@ -1,0 +1,7 @@
+{
+  "capability": "1 · Verified backups",
+  "exceptions": {
+    "pull-offline.mjs": "2 · Off-box copies",
+    "verify-offbox.mjs": "2 · Off-box copies"
+  }
+}

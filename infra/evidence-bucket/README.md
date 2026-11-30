@@ -77,7 +77,7 @@ chmod 600 ~/.storytree/evidence/uploader.json
 ```
 
 The key never enters a repository. Lanes upload with `gcloud --credential-file-override` naming it,
-as the library backups do with theirs (infra/library-host/host.mjs).
+as the library backups do with theirs (packages/library-host/src/host.mjs).
 
 ## How to verify it worked
 

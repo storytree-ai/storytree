@@ -6,7 +6,7 @@
 -- account that may act as the role that owns that database, the box's own account over the local socket:
 --   psql -X -v ON_ERROR_STOP=1 -d storytree_storytree \
 --     -v ci_role="$(psql -XAt -d storytree_storytree -c "SELECT rolname FROM pg_roles WHERE rolname LIKE 'storytree-ci-health@%'")" \
---     -f infra/library-host/grants.sql
+--     -f packages/library-host/src/grants.sql
 -- CI's role is the psql variable ci_role: its name, storytree-ci-health@<project>.iam, carries the
 -- cloud project's id, so it is read from the server's roles rather than written here. Without it,
 -- the first statement fails and nothing is changed.
@@ -14,7 +14,7 @@
 -- account that may not is refused at once, with nothing changed.
 --
 -- How much of the server the role may hold (connections, query time, temporary files) is set apart,
--- by a superuser: infra/library-host/ci-role-limits.sql.
+-- by a superuser: packages/library-host/src/ci-role-limits.sql.
 --
 -- WHAT IT GRANTS. The database lets the account in (CONNECT), the schema lets it name the tables
 -- (USAGE), and then:

@@ -4,7 +4,7 @@ This folder began as CI's Google identity for recording own health in the librar
 (ADR-0744 D3-D4). Since the library moved to the Mint box (ADR-0928), the **Own health** workflow
 (`.github/workflows/own-health.yml`) records there instead: it joins the tailnet and connects by the
 repository variable `HEALTH_PG_ADDRESS` as CI's health role, with the password `HEALTH_PG_PASSWORD`
-(infra/library-host/README.md). The Cloud SQL instance was deleted on 2026-10-15, and with it the
+(packages/library-host/README.md). The Cloud SQL instance was deleted on 2026-10-15, and with it the
 health job's Cloud SQL roles, its workload identity binding and its three repository variables went
 (increment_56b41c5dc9b8). **The owner applies this folder by hand.**
 The gate's check:owner-applies fails a branch that changes it (Markdown aside) unless an open increment
@@ -13,7 +13,7 @@ waits on the owner with a note naming this folder (the owner's factory plugin mi
 | File | What it makes |
 | --- | --- |
 | [`main.tf`](main.tf) | A sign-in route in the existing `github-actions` pool, `storytree-0-3-main`, that accepts **only the repositories its `repository_ids` names (today this one), only on main**; [infra/website-publish](../website-publish/README.md) signs in through it. And the service account `storytree-ci-health`, which holds no role now: it is kept because CI's health role on the Mint box carries its database name, `storytree-ci-health@<project>.iam`. |
-| [`grants.sql`](grants.sql) | What CI's health role may do in the storytree project's database: write health records and nothing else, enforced by the database (ADR-0747). Its header says exactly what it grants and why. The Mint box's copy is infra/library-host/grants.sql. |
+| [`grants.sql`](grants.sql) | What CI's health role may do in the storytree project's database: write health records and nothing else, enforced by the database (ADR-0747). Its header says exactly what it grants and why. The Mint box's copy is packages/library-host/src/grants.sql. |
 
 ## What the health role can and cannot do
 

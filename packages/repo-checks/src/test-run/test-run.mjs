@@ -298,7 +298,7 @@ export function recordingTarget({ env, setting }) {
       record: false,
       why:
         "CI has no library to record health in: the repository variable HEALTH_PG_ADDRESS is unset " +
-        "(infra/library-host/README.md says how CI reaches the Mint box). Nothing was recorded.",
+        "(packages/library-host/README.md says how CI reaches the Mint box). Nothing was recorded.",
     };
   }
   if (setting.location === "postgres") return { record: true, library: { address: setting.address }, writer: { by: VERIFIED_BY, source: "local" } };

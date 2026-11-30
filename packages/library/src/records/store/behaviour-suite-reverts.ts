@@ -192,6 +192,44 @@ async function inOneWriteIsAtomic(store: Transactions): Promise<void> {
   assert.equal((await store.get("o-2"))?.fields.v, 3, "a nested one joins it, and a refused write inside it writes nothing while the work goes on");
   await outsider;
   assert.deepEqual((await store.history({ id: "o-1" })).map((entry) => entry.record.fields.v), [1, 2, 9], "the other writer's write comes after");
+
+  const retiring = await store.get("o-2");
+  const ids = async () => (await store.list("note")).map((record) => record.id);
+  const unseen = async (when: string) => {
+    assert.equal(await store.get("o-4"), null, `${when}: a reader outside the work does not see a record it saved`);
+    assert.deepEqual(await store.get("o-2"), retiring, `${when}: a reader outside the work still gets a record it retired`);
+    assert.deepEqual(await ids(), ["o-1", "o-2"], `${when}: a list outside the work shows neither write`);
+  };
+  const failing = holdOpen(store, true);
+  await failing.written;
+  await unseen("while a work that will throw is open");
+  failing.release();
+  await assert.rejects(failing.settled, /thrown while held/);
+  await unseen("after it throws");
+  const committing = holdOpen(store, false);
+  await committing.written;
+  await unseen("while a work that will commit is open");
+  committing.release();
+  await committing.settled;
+  assert.equal((await store.get("o-4"))?.fields.v, 1, "once it commits, a reader outside sees the saved record");
+  assert.equal(await store.get("o-2"), null, "and not the retired one");
+  assert.deepEqual(await ids(), ["o-1", "o-4"]);
+}
+
+function holdOpen(store: Transactions, throws: boolean): { written: Promise<void>; release: () => void; settled: Promise<void> } {
+  let wrote!: () => void;
+  const written = new Promise<void>((resolve) => { wrote = resolve; });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const settled = store.inOneWrite(async () => {
+    await store.save({ id: "o-4", type: "note", fields: { v: 1 } });
+    await store.retire({ id: "o-2", reason: "held" });
+    assert.equal((await store.get("o-4"))?.fields.v, 1, "a read inside the held work sees its own save");
+    wrote();
+    await released;
+    if (throws) throw new Error("thrown while held");
+  });
+  return { written: Promise.race([written, settled]), release, settled };
 }
 
 async function saveAllIsAtomic(store: Transactions): Promise<void> {

@@ -12,17 +12,26 @@ import type { AnnotatedTree } from "@storytree/library";
 
 import { declaredCapabilities, isCode, readsCode } from "./storytree-hook.js";
 
-test("18.3 the hook command setup registers places an edited file in its capability by the map's rule: its opening \"Capability N · …\", or a test file's one numbered capability, and never by the survey's inference", async () => {
+test("18.3 the hook command setup registers places an edited file in its capability by the map's rule: its declaration, its capability.json's exception or capability else its opening \"Capability N · …\", or a test file's one numbered capability, never by the survey's inference; an edited capability.json is placed on the capability it declares and each its exceptions name", async () => {
   const tree = { arcs: [], stories: [{ id: "story_1", title: "Visitor can sign up", capabilities: [{ id: "cap_form", title: "1 · Email form" }, { id: "cap_reset", title: "2 · Password reset" }] }] } as unknown as AnnotatedTree;
   const src = "packages/visitor-can-sign-up/src";
   const texts: Record<string, string> = {
     [`${src}/form.ts`]: "/**\n * Capability 1 · Email form: the form.\n */\nexport const form = 1;\n",
     [`${src}/reset.test.ts`]: 'import { test } from "node:test";\ntest("2.1 a reset link is sent", () => {});\n',
     [`${src}/notes.ts`]: 'import { form } from "./form.js";\nexport const notes = form;\n',
+    [`${src}/reset/capability.json`]: JSON.stringify({ capability: "2 · Password reset", exceptions: { "mail.ts": "1 · Email form", "sms.ts": "1 · Email form" } }),
+    [`${src}/reset/link.ts`]: "export const link = 1;\n",
+    [`${src}/reset/mail.ts`]: "// Capability 2 · Password reset\nexport const mail = 1;\n",
     "packages/elsewhere/src/other.ts": "/**\n * Capability 1 · Email form\n */\n",
   };
   const placed = await declaredCapabilities("/nowhere", Object.keys(texts), tree, (file) => texts[file]!);
-  assert.deepEqual(Object.fromEntries(placed), { [`${src}/form.ts`]: "cap_form", [`${src}/reset.test.ts`]: "cap_reset" });
+  assert.deepEqual(Object.fromEntries(placed), {
+    [`${src}/form.ts`]: "cap_form",
+    [`${src}/reset.test.ts`]: "cap_reset",
+    [`${src}/reset/capability.json`]: ["cap_reset", "cap_form"],
+    [`${src}/reset/link.ts`]: "cap_reset",
+    [`${src}/reset/mail.ts`]: "cap_form",
+  });
 });
 
 test("18.7 the hook command setup registers tells the gate which edited files are in a language the map reads, so storytree draws them from their imports (ADR-1324)", async () => {

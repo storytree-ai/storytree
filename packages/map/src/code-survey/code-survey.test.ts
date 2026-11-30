@@ -358,27 +358,48 @@ test("8.14 a test file that runs an imported behaviour suite carries the suite's
   assert.equal(surveyed.files.find(file => file.path === "src/store.ts")?.capability, "transactions");
 });
 
-test("8.15 a source file's opening \"Capability N · …\" declaration, after a shebang, puts it in capability N when N's tests reach it; a declaration they do not reach, or none, leaves inference", () => {
-  const caps = [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-hooks", title: "4 · Hooks" }, { id: "cap-merges", title: "5 · Merges" }];
-  const shared = (opening: string) => `${opening}\nexport const shared = 1;\n`;
-  const files = (opening: string, extra: { path: string; text: string }[] = []) => [
-    { path: "src/hooks.ts", text: shared(opening) },
-    { path: "src/claims.test.ts", text: 'import { shared } from "./hooks.js";\ntest("3.1 claims", () => shared);\ntest("3.2 again", () => shared);\n' },
-    { path: "src/hooks.test.ts", text: 'import { shared } from "./hooks.js";\ntest("4.1 hooks", () => shared);\n' },
-    ...extra,
-  ];
-  const surveyed = (opening: string, extra?: { path: string; text: string }[]) => surveyStory(files(opening, extra), caps).files.find((file) => file.path === "src/hooks.ts");
+const hookCaps = [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-hooks", title: "4 · Hooks" }, { id: "cap-merges", title: "5 · Merges" }];
+const hookFiles = (opening: string, extra: { path: string; text: string }[] = []) => [
+  { path: "src/hooks/hooks.ts", text: `${opening}\nexport const shared = 1;\n` },
+  { path: "src/claims.test.ts", text: 'import { shared } from "./hooks/hooks.js";\ntest("3.1 claims", () => shared);\ntest("3.2 again", () => shared);\n' },
+  { path: "src/hooks.test.ts", text: 'import { shared } from "./hooks/hooks.js";\ntest("4.1 hooks", () => shared);\n' },
+  ...extra,
+];
+const surveyedHooks = (opening: string, extra?: { path: string; text: string }[]) => surveyStory(hookFiles(opening, extra), hookCaps).files.find((file) => file.path === "src/hooks/hooks.ts");
+const capabilityJson = (path: string, declaration: object) => ({ path, text: JSON.stringify(declaration) });
 
-  assert.deepEqual(surveyed("/** A shared hook. */"), { path: "src/hooks.ts", lines: 2, capability: "cap-claims" }, "undeclared, the most tests win");
-  assert.deepEqual(surveyed("/**\n * Capability 4 · Hooks: the edit hook.\n */"),
-    { path: "src/hooks.ts", lines: 4, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "declared and reached, the declaration wins");
-  assert.deepEqual(surveyed("#!/usr/bin/env node\n// Capability 4 · Hooks"),
-    { path: "src/hooks.ts", lines: 3, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a line comment after a shebang declares");
-  assert.deepEqual(surveyed("/** Capability 5 · Merges */"),
-    { path: "src/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, reachedBy: [3, 4] }, "a declaration no test of it reaches is inferred instead");
-  assert.equal(surveyed("/** Capability 5 · Merges */", [{ path: "src/merges.test.ts", text: 'import "./hooks.js";\ntest("5.1 merges", () => {});\n' }])?.capability, "cap-merges", "reached, it holds");
-  assert.equal(surveyed("const x = 1;\n/** Capability 4 · Hooks */")?.declared, undefined, "only the opening comment declares");
-  assert.equal(surveyed("/** See Capability 4 · Hooks */")?.declared, undefined, "the comment must begin with it");
+test("8.15 a source file's declaration, its nearest capability.json's exception naming it else that capability.json's capability, puts it in capability N when N's tests reach it; a declaration they do not reach, or none, leaves inference; each declared file records declared, declaredIn and reachedBy, and no capability.json is a surveyed file", () => {
+  assert.deepEqual(surveyedHooks("/** A shared hook. */"), { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims" }, "undeclared, the most tests win");
+  assert.deepEqual(surveyedHooks("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "declared by its folder's capability.json and reached, the declaration wins");
+  assert.deepEqual(surveyedHooks("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "5 · Merges" })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "a declaration no test of it reaches is inferred instead");
+  assert.equal(surveyedHooks("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "5 · Merges" }), { path: "src/merges.test.ts", text: 'import "./hooks/hooks.js";\ntest("5.1 merges", () => {});\n' }])?.capability, "cap-merges", "reached, it holds");
+  assert.deepEqual(surveyedHooks("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "5 · Merges", exceptions: { "hooks.ts": "4 · Hooks" } })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "an exception naming the file outranks its capability.json's capability");
+  assert.deepEqual(surveyedHooks("/** A shared hook. */", [capabilityJson("src/capability.json", { capability: "5 · Merges", exceptions: { "hooks/hooks.ts": "4 · Hooks" } })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, declaredIn: "src/capability.json", reachedBy: [3, 4] }, "an exception in a capability.json further up names a file below it by its path from there");
+  assert.deepEqual(surveyedHooks("/** A shared hook. */", [capabilityJson("src/capability.json", { capability: "3 · Claims" }), capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "the nearest capability.json's capability wins over one further up");
+  assert.deepEqual(surveyedHooks("/** A shared hook. */", [capabilityJson("src/capability.json", { capability: "4 · Hooks" }), capabilityJson("src/hooks/capability.json", { exceptions: { "other.ts": "5 · Merges" } })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, declaredIn: "src/capability.json", reachedBy: [3, 4] }, "a nearer capability.json with no capability of its own leaves the one further up");
+  assert.deepEqual(surveyStory(hookFiles("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]), hookCaps).files.map(({ path }) => path), ["src/hooks/hooks.ts"]);
+});
+
+test("8.71 while no capability.json covers a source file, its opening \"Capability N · …\" header, after a shebang, declares it and records no declaredIn; a capability.json above it wins over its header, and one in another folder covers nothing", () => {
+  assert.deepEqual(surveyedHooks("/**\n * Capability 4 · Hooks: the edit hook.\n */"),
+    { path: "src/hooks/hooks.ts", lines: 4, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a header declares, and reached, the declaration wins");
+  assert.deepEqual(surveyedHooks("#!/usr/bin/env node\n// Capability 4 · Hooks"),
+    { path: "src/hooks/hooks.ts", lines: 3, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a line comment after a shebang declares");
+  assert.deepEqual(surveyedHooks("/** Capability 5 · Merges */"),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, reachedBy: [3, 4] }, "a header no test of it reaches is inferred instead");
+  assert.equal(surveyedHooks("/** Capability 5 · Merges */", [{ path: "src/merges.test.ts", text: 'import "./hooks/hooks.js";\ntest("5.1 merges", () => {});\n' }])?.capability, "cap-merges", "reached, a header holds");
+  assert.equal(surveyedHooks("const x = 1;\n/** Capability 4 · Hooks */")?.declared, undefined, "only the opening comment declares");
+  assert.equal(surveyedHooks("/** See Capability 4 · Hooks */")?.declared, undefined, "the comment must begin with it");
+  assert.deepEqual(surveyedHooks("// Capability 4 · Hooks", [capabilityJson("src/capability.json", { capability: "3 · Claims" })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 3, declaredIn: "src/capability.json", reachedBy: [3, 4] }, "a capability.json above the file wins over its header");
+  assert.deepEqual(surveyedHooks("// Capability 4 · Hooks", [capabilityJson("src/other/capability.json", { capability: "3 · Claims" })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a capability.json in a sibling folder covers nothing here");
 });
 
 test("8.41 deciding which strings are a call's first argument reads text in proportion to the file, not to its strings times its length", () => {

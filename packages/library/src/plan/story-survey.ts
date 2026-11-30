@@ -5,6 +5,7 @@ export type SurveyedFile = {
   readonly lines: number;
   readonly capability?: string;
   readonly declared?: number;
+  readonly declaredIn?: string;
   readonly reachedBy?: readonly number[];
 };
 

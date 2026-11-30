@@ -14,6 +14,7 @@ import { pytestTestedNumbers } from "./python-tests.js";
 import { folderLanguages } from "./folder-languages.js";
 import { drawImportedStory, manifestsOf, type Drawing } from "./drawing.js";
 import { nestedParts } from "./nested-parts.js";
+import { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, homeOf, isCapabilityJson, sameTitle, titleNumber, type CapabilityJson } from "./capability-json.js";
 
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 
@@ -26,6 +27,7 @@ export type ProjectSurvey = Readonly<Record<string, StorySurvey>>;
 const COVERAGE_MAP = "survey-coverage.json";
 
 export { declaredNumberOf, folderLanguages, noMergedMain, packageOf, packagesOf };
+export { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, isCapabilityJson, type CapabilityJson };
 export { languageList, SURVEYED_LANGUAGES } from "./languages.js";
 export type { SharedStore, StoreTable } from "./stores.js";
 
@@ -34,6 +36,7 @@ type AlsoOwned = Readonly<Record<string, readonly string[]>>;
 export interface FileOwner {
   readonly capability: string;
   readonly inferred: boolean;
+  readonly also?: readonly string[];
 }
 
 export async function capabilitiesOfFiles(root: string, files: readonly string[], tree: AnnotatedTree, {
@@ -43,18 +46,40 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
 }: { readText?(file: string): string | undefined; alsoOwned?: AlsoOwned; survey?(tree: AnnotatedTree): Promise<ProjectSurvey> } = {}): Promise<Map<string, FileOwner>> {
   const owners = new Map<string, FileOwner>();
   const undeclared: string[] = [];
+  const read = (file: string): string | undefined => {
+    try {
+      return readText(file);
+    } catch {
+      return undefined;
+    }
+  };
+  const declarations = new Map<string, CapabilityJson | undefined>();
+  const declarationAt = (folder: string): CapabilityJson | undefined => {
+    if (!declarations.has(folder)) {
+      const text = read(path.posix.join(folder, CAPABILITY_JSON));
+      declarations.set(folder, text === undefined ? undefined : capabilityJsonFrom(text));
+    }
+    return declarations.get(folder);
+  };
   for (const raw of files) {
     const file = raw.replaceAll("\\", "/");
-    const story = storyHolding(tree, file, alsoOwned)?.story;
-    if (story === undefined) continue;
-    let text: string | undefined;
-    try {
-      text = readText(file);
-    } catch {}
+    const holding = storyHolding(tree, file, alsoOwned);
+    if (holding === undefined) continue;
+    const { story } = holding;
+    const titled = (title: string) => story.capabilities.find((own) => titleNumber(own.title) === titleNumber(title) && sameTitle(title, own.title));
+    if (isCapabilityJson(file)) {
+      const declaration = declarationAt(path.posix.dirname(file));
+      const named = [declaration?.capability, ...Object.values(declaration?.exceptions ?? {})].flatMap((title) => (title === undefined ? [] : [titled(title)?.id]));
+      const [capability, ...also] = [...new Set(named.filter((id) => id !== undefined))];
+      if (capability !== undefined) owners.set(file, { capability, inferred: false, ...(also.length === 0 ? {} : { also }) });
+      continue;
+    }
+    const text = read(file);
     if (text === undefined || onlyReExports(file, text)) continue;
-    const number = declaredNumberOf({ path: file, text }, packagesOf(story, alsoOwned));
-    const numbered = number === undefined ? undefined : story.capabilities.find(({ title }) => Number(/^\s*(\d+)\s*·/.exec(title)?.[1]) === number);
-    const declared = numbered !== undefined && (isTestFile(file) || declaresTitle({ path: file, text }, numbered.title)) ? numbered : undefined;
+    const home = isCodeFile(file) && !isTestFile(file) && file.startsWith(`${holding.folder}/src/`) ? homeOf(file, declarationAt) : undefined;
+    const number = home === undefined ? declaredNumberOf({ path: file, text }, packagesOf(story, alsoOwned)) : titleNumber(home.title);
+    const numbered = number === undefined ? undefined : story.capabilities.find(({ title }) => titleNumber(title) === number);
+    const declared = home !== undefined ? titled(home.title) : numbered !== undefined && (isTestFile(file) || declaresTitle({ path: file, text }, numbered.title)) ? numbered : undefined;
     if (declared === undefined) undeclared.push(file);
     else owners.set(file, { capability: declared.id, inferred: false });
   }
@@ -356,7 +381,7 @@ export function codeSurveyReader({ readFile: readText = (file: string) => readFi
     const found = await Promise.all(entries.map(async (entry): Promise<SourceFile[]> => {
       const full = path.join(dir, entry.name);
       if (entry.directory) return SKIPPED.has(entry.name) ? [] : filesUnder(source, root, full, seen);
-      if (!readsFile(entry.name)) return [];
+      if (!readsFile(entry.name) && entry.name !== CAPABILITY_JSON) return [];
       const file = await fileAt(source, root, full, seen);
       return file === undefined ? [] : [file];
     }));
@@ -494,7 +519,7 @@ async function declaredPlumbing(source: SurveySource, checkout: string): Promise
       const measured = surveyStory(sources.map(inRepository), story.capabilities, coverage, owned, read);
       const relativeImport = ({ from, to }: { from: string; to: string }) => ({ from: inPackage(from), to: inPackage(to) });
       const fresh: StorySurvey = {
-        files: measured.files.map((file) => ({ ...file, path: inPackage(file.path) })),
+        files: measured.files.map((file) => ({ ...file, path: inPackage(file.path), ...(file.declaredIn === undefined ? {} : { declaredIn: inPackage(file.declaredIn) }) })),
         imports: measured.imports.map(relativeImport),
         tests: (measured.tests ?? []).map((file) => ({ ...file, path: inPackage(file.path), imports: file.imports.map(relativeImport) })),
       };

@@ -1165,20 +1165,32 @@ test("8.38 a path inside a worktree nested in the folder's checkout is placed in
   }
 });
 
-test("8.29 a source file whose header's title is not its number's capability in its story, as a file moved from another story keeps, declares nothing: it is placed by inference, or nowhere", async () => {
+test("8.29 a declaration whose title is not the title of its number's capability in the file's story, a capability.json's, its exception's or a header's carried from another story, declares nothing: the file is placed by inference, or nowhere; a title that is its capability's declares", async () => {
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-settings", title: "2 · Settings" }, { id: "cap-caller", title: "3 · The caller" }] }] } as unknown as AnnotatedTree;
   const texts: Record<string, string> = {
     "packages/shop/src/caller.ts": "/**\n * Capability 2 · Agent activity log: who called.\n */\nexport const caller = 1;\n",
     "packages/shop/src/settings.ts": "// Capability 2 · settings, read and written.\nexport const settings = 1;\n",
+    "packages/shop/src/moved/capability.json": JSON.stringify({ capability: "2 · Agent activity log", exceptions: { "kept.ts": "2 · SETTINGS, read", "stale.ts": "3 · Agent caller" } }),
+    "packages/shop/src/moved/log.ts": "export const log = 1;\n",
+    "packages/shop/src/moved/kept.ts": "export const kept = 1;\n",
+    "packages/shop/src/moved/stale.ts": "export const stale = 1;\n",
   };
   const readText = (file: string) => texts[file];
-  const unsurveyed = await capabilitiesOfFiles("/nowhere", Object.keys(texts), plan, { readText, survey: async () => ({}) });
-  assert.deepEqual([...unsurveyed], [["packages/shop/src/settings.ts", { capability: "cap-settings", inferred: false }]]);
-  const surveyed = await capabilitiesOfFiles("/nowhere", ["packages/shop/src/caller.ts"], plan, {
+  const sources = Object.keys(texts).filter((file) => file.endsWith(".ts"));
+  const unsurveyed = await capabilitiesOfFiles("/nowhere", sources, plan, { readText, survey: async () => ({}) });
+  assert.deepEqual([...unsurveyed], [
+    ["packages/shop/src/settings.ts", { capability: "cap-settings", inferred: false }],
+    ["packages/shop/src/moved/kept.ts", { capability: "cap-settings", inferred: false }],
+  ]);
+  const surveyed = await capabilitiesOfFiles("/nowhere", ["packages/shop/src/caller.ts", "packages/shop/src/moved/log.ts", "packages/shop/src/moved/stale.ts"], plan, {
     readText,
-    survey: async () => ({ "story-shop": { files: [{ path: "src/caller.ts", lines: 1, capability: "cap-caller" }] } }) as never,
+    survey: async () => ({ "story-shop": { files: ["src/caller.ts", "src/moved/log.ts", "src/moved/stale.ts"].map((path) => ({ path, lines: 1, capability: "cap-caller" })) } }) as never,
   });
-  assert.deepEqual([...surveyed], [["packages/shop/src/caller.ts", { capability: "cap-caller", inferred: true }]]);
+  assert.deepEqual([...surveyed], [
+    ["packages/shop/src/caller.ts", { capability: "cap-caller", inferred: true }],
+    ["packages/shop/src/moved/log.ts", { capability: "cap-caller", inferred: true }],
+    ["packages/shop/src/moved/stale.ts", { capability: "cap-caller", inferred: true }],
+  ]);
 });
 
 test("8.30 a story that owns several packages has each package's files surveyed under its capabilities, and its claims and tested numbers read from every one", async () => {
@@ -1329,6 +1341,28 @@ test("8.67 a story's survey read from disk carries its capabilities' nested part
     const parts = (await codeSurveyReader().read(folder, tree))["story-shop"]?.parts;
     assert.deepEqual(parts?.capabilities["cap-claims"]?.map((part) => [part.folder, part.parts.map((inner) => inner.folder)]), [["src/cart", ["src/cart/items"]]]);
     assert.deepEqual(parts?.clashes.map(({ from, to, around }) => [from, to, around]), [["src/index.ts", "src/cart/items/item.ts", ["src/cart", "src/cart/items"]]]);
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
+test("8.72 a folder whose only addition is a capability.json is no part: read from disk, the capability.json declares its files, package-relative in declaredIn, and the survey's nested parts and clashes are those of the same code without it", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-json-parts-"));
+  try {
+    const root = path.join(folder, "packages", "shop");
+    await mkdir(path.join(root, "src", "cart", "helpers"), { recursive: true });
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ name: "@x/shop" }));
+    await writeFile(path.join(root, "src/index.ts"), 'export { add } from "./cart/index.js";\nexport { round } from "./cart/helpers/round.js";\n');
+    await writeFile(path.join(root, "src/cart/index.ts"), 'export const add = () => 1;\n');
+    await writeFile(path.join(root, "src/cart/helpers/round.ts"), "export const round = 2;\n");
+    await writeFile(path.join(root, "src/index.test.ts"), 'import { add, round } from "./index.js";\ntest("3.1 a claim holds", () => add() + round);\n');
+    const without = (await codeSurveyReader().read(folder, tree))["story-shop"];
+    await writeFile(path.join(root, "src/cart/helpers/capability.json"), JSON.stringify({ capability: "3 · Claims" }));
+    const withJson = (await codeSurveyReader().read(folder, tree))["story-shop"];
+    assert.deepEqual(without?.parts?.capabilities["cap-claims"]?.map((part) => [part.folder, part.files, part.parts.map((inner) => inner.folder)]), [["src/cart", ["src/cart/helpers/round.ts", "src/cart/index.ts"], []]]);
+    assert.deepEqual(withJson?.parts, without?.parts);
+    assert.deepEqual(withJson?.files.find((file) => file.path === "src/cart/helpers/round.ts"),
+      { path: "src/cart/helpers/round.ts", lines: 1, capability: "cap-claims", declared: 3, declaredIn: "src/cart/helpers/capability.json", reachedBy: [3] });
   } finally {
     await removeTemp(folder);
   }

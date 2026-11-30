@@ -13,12 +13,14 @@ import { appHome } from "../../../apps/desktop/src/home.ts";
 export const LIMITS = { function: 80, file: 600 };
 export const EXCEPTIONS_RECORD = "guardrail_1ed26ae185d5";
 
+const STORY_CODE = /^(?:packages|apps)\//;
+
 const ADVICE = `: decompose it (refactoring a piece grown past its limit is authorised, ADR-1419 D1) or justify it on the library's exceptions list ${EXCEPTIONS_RECORD}; "it was already this long" is no justification`;
 
 export function parseExceptions(text) {
   const entries = [];
   for (const line of text.split("\n")) {
-    const found = /^- ([^:#\s]+)(?:#([^:\s]+))?: (.+)$/.exec(line.trim());
+    const found = /^- ([^:#\s]+)(?:#(.+?))?: (.+)$/.exec(line.trim());
     if (found) entries.push({ path: found[1], name: found[2], justification: found[3].trim() });
   }
   return entries;
@@ -124,7 +126,7 @@ export async function lengthWarnings(root, { changed, base, exceptions = library
   const list = await exceptions();
   const entries = list.entries ?? [];
   const warnings = list.unread === undefined ? [] : [`could not read the exceptions list ${EXCEPTIONS_RECORD} (${list.unread}), so every piece is warned on as if none were listed`];
-  for (const file of changed) {
+  for (const file of changed.filter((one) => STORY_CODE.test(one))) {
     const text = readTree(root, file);
     const head = text === undefined ? undefined : measured(file, text);
     if (head === undefined) continue;

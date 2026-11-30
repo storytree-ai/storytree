@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import path from "node:path";
 
 import type { FactorySwitched } from "@storytree/project-and-caller";

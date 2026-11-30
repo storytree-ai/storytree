@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 export interface PageStatus {
   state(): string | undefined;
   setState(state: string): void;

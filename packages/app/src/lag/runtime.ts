@@ -1,4 +1,3 @@
-// Capability 6 · Readings file
 import { LAG_CHANNELS, type LagBridge } from "./bridge.js";
 import { appendReadings, isReading, storytreeHome } from "./readings.js";
 

@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

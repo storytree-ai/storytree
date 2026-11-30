@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { RestartsStopped, type RestartLimit } from "../updates/restart-limit.js";
 
 export interface TrayItem {

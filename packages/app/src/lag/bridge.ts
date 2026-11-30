@@ -1,5 +1,3 @@
-// Capability 5 · Recorder
-
 export interface LagReading {
   name: string;
   response: number;

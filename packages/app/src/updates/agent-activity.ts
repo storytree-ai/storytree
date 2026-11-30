@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { ACTIVITY_DATABASE } from "@storytree/session-management";
 import type { Storytree } from "@storytree/library";
 

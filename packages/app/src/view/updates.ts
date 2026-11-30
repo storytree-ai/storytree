@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import type { LifecycleBridge } from "../lifecycle/bridge.js";
 import type { UpdatesBridge } from "../updates/bridge.js";
 import type { UpdateAction, UpdateState } from "../updates/update-state.js";

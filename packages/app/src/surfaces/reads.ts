@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import path from "node:path";
 
 import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";

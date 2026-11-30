@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { readLibrary } from "@storytree/project-and-caller";
 import type { ConnectOptions, Storytree } from "@storytree/library";
 

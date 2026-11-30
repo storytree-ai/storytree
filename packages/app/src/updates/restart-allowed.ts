@@ -1,5 +1,3 @@
-// Capability 4 · Updates
-
 export function restartAllowed({ stopping, postgresUrl, seedWriting, backups }: {
   stopping(): boolean;
   postgresUrl(): string | undefined;

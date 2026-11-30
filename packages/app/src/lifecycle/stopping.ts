@@ -1,5 +1,3 @@
-// Capability 1 · Lifecycle
-
 export interface Held<T> {
   held(): T | undefined;
   letGo?(): void;

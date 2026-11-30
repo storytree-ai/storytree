@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { verb, type VerbFamily } from "@storytree/library/verbs";
 
 const pin = verb({

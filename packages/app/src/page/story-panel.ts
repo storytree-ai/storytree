@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import type { StoryPanel } from "@storytree/forest";
 
 export interface StoryPanelParts {

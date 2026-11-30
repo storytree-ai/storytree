@@ -1,0 +1,6 @@
+{
+  "capability": "1 · Lifecycle",
+  "exceptions": {
+    "backups.ts": "10 · Daily snapshots"
+  }
+}

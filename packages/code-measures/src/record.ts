@@ -175,23 +175,28 @@ async function parkLoopRises({ project, machine, rows, cards, db, library, short
   const loops = rows.filter(({ measure }) => measure === SIBLING_CYCLES);
   if (loops.length === 0 || library === undefined) return undefined;
   const parked: string[] = [];
-  for (const { story, value } of loops) {
+  for (const { story, value, version } of loops) {
     const { rows: [last] } = await db.query<{ value: number }>(
-      `SELECT value FROM measure_readings WHERE project = $1 AND story = $2 AND measure = $3 AND machine = $4 ORDER BY read_at DESC LIMIT 1`,
-      [project, story, SIBLING_CYCLES, machine],
+      `SELECT value FROM measure_readings WHERE project = $1 AND story = $2 AND measure = $3 AND version = $4 AND machine = $5 ORDER BY read_at DESC LIMIT 1`,
+      [project, story, SIBLING_CYCLES, version, machine],
     );
     const found = cards.get(story);
     if (last === undefined || value <= last.value || found === undefined) continue;
     const reading = loopReading(found, last.value, value, short);
     const arc = shapeArcOf(story);
-    const view = await library.arcView(arc);
+    let view = await library.arcView(arc);
     if (view === null) {
-      await library.createArc({
-        title: `${found.title}'s shape is kept free of new sibling loops`,
-        intent: `Each rise in ${found.title}'s sibling-loop reading on a machine parks one increment here for a lane to judge; a later rise while it is open adds its reading to that increment.`,
-        endState: "Every increment on it is closed: landed, or withdrawn with a reason.",
-        stories: [story],
-      }, { id: arc, onlyIfNew: true });
+      try {
+        await library.createArc({
+          title: `${found.title}'s shape is kept free of new sibling loops`,
+          intent: `Each rise in ${found.title}'s sibling-loop reading on a machine parks one increment here for a lane to judge; a later rise while it is open adds its reading to that increment.`,
+          endState: "Every increment on it is closed: landed, or withdrawn with a reason.",
+          stories: [story],
+        }, { id: arc, onlyIfNew: true });
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        view = await library.arcView(arc);
+      }
     }
     const open = view?.increments.find(({ fields }) => fields.status !== "closed");
     if (open !== undefined) {

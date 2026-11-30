@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 export type ReleasePlatform = "windows" | "mac" | "linux";
 export const RELEASE_PLATFORMS: readonly ReleasePlatform[] = ["windows", "mac", "linux"];
 export const PLATFORM_NAME: Record<ReleasePlatform, string> = { windows: "Windows", mac: "Mac", linux: "Linux" };

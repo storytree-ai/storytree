@@ -1,0 +1,10 @@
+{
+  "capability": "5 · Recorder",
+  "exceptions": {
+    "index.ts": "7 · Lag report",
+    "readings.ts": "6 · Readings file",
+    "report.ts": "7 · Lag report",
+    "runtime.ts": "6 · Readings file",
+    "verbs.ts": "7 · Lag report"
+  }
+}

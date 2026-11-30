@@ -1,4 +1,3 @@
-// Capability 7 · Lag report
 import { CATALOGUE } from "@storytree/forest/actions";
 
 import { lagFile, readReadings, storytreeHome } from "./readings.js";

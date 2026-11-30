@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 export type InstallChoice =
   | { readonly mode: "quiet" }
   | { readonly mode: "hours"; readonly from: string; readonly to: string }

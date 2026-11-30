@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 export const MENU_TABS = ["Projects", "Sessions", "Sharing", "Library", "Surfaces", "Updates", "Help"] as const;
 
 export const appNamedSurfaces = [

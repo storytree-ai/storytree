@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { beforeCutover, type PrCutover } from "@storytree/library";
 
 const REPOSITORY = "storytree-ai/storytree";

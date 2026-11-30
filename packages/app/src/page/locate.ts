@@ -1,5 +1,3 @@
-// Capability 2 · Storytree projects
-
 export type CardTarget = { kind: string; story?: string; capability?: string; note?: string };
 
 export interface IslandsAndNotes {

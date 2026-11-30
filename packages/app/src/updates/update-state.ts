@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import type { ReleaseChannel } from "./release-channel.js";
 
 export type UpdateAction = "check" | "install" | "status";

@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { FEED_PLATFORMS, type FeedPlatform, type StableManifest } from "./stable-pin.js";
 
 type Platform = "windows" | FeedPlatform;

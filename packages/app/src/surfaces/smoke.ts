@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import type { AnnotatedTree } from "@storytree/library";
 
 export interface Drawn {

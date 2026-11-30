@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { libraryProblem } from "./open-where-set.js";
 
 export const STARTUP_WAIT_MS = 120_000;

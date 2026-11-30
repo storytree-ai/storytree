@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import type { ProjectsBridge } from "./bridge.js";
 import type { ProjectSelection } from "./selection.js";
 

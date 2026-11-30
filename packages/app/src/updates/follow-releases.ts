@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import path from "node:path";
 
 import { outageSaidOnce } from "@storytree/library/connection-error";

@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import { readSurfaceChoices, setSurfaceChoice } from "@storytree/project-and-caller";
 
 import type { SurfacesResult } from "./bridge.js";

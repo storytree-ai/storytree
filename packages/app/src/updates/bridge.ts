@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import type { InstallChoice, InstallChoiceState } from "./install-choice.js";
 import type { ReleaseChannelState } from "./release-channel.js";
 import type { UpdateAction, UpdateState } from "./update-state.js";

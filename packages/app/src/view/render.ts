@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import { markSvg, type MarkRoles } from "@storytree/mark/drawing";
 import { ACTIONS } from "@storytree/shown-words";
 import type { FactoryPlace } from "../projects/selection.js";

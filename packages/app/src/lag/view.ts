@@ -1,4 +1,3 @@
-// Capability 5 · Recorder
 import { CATALOGUE, sheetDrag, type PageState } from "@storytree/forest/actions";
 import type { LagBridge } from "./bridge.js";
 import { createRecorder, type Entry } from "./recorder.js";

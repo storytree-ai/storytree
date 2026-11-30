@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import type { ContextReading, LinesStart, SessionWindow } from "@storytree/session-management";
 import type { AnnotatedTree, ArcView, BoardArcView, Changes, ChangesFilter, DayWindow, Holds, Line, LineKind, LinesSince, Note, PrCutover, SchemaRecord } from "@storytree/library";
 

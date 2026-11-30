@@ -1,4 +1,3 @@
-// Capability 10 · Daily snapshots
 import { execFileSync } from "node:child_process";
 import { chmodSync, closeSync, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
 import { createInterface } from "node:readline";

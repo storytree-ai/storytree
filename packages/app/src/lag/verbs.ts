@@ -1,4 +1,3 @@
-// Capability 7 · Lag report
 import { verb, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 
 const read = verb({

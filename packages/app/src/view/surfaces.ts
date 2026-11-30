@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import type { SurfacesBridge } from "../surfaces/bridge.js";
 import type { SurfaceReading } from "../surfaces/switches.js";
 

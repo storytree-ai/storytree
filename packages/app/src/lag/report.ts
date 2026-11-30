@@ -1,4 +1,3 @@
-// Capability 7 · Lag report
 import type { Budget, LagAction } from "@storytree/forest/actions";
 
 import type { KeptReading } from "./readings.js";

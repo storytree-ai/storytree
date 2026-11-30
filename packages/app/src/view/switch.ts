@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 export async function switchProject(name: string, steps: {
   choose(name: string): Promise<void>;
   chosen(): void | Promise<void>;

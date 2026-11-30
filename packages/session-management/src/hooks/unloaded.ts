@@ -1,6 +1,6 @@
 // Capability 3 · Hooks
 import { patchFiles } from "./patch-files.js";
-import { isTestCode } from "./test-paths.js";
+import { testCodeIn } from "./test-paths.js";
 
 const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
 
@@ -32,7 +32,7 @@ function letThrough(harness: string | undefined, call: Record<string, unknown>):
   const files = editedFiles(harness, tool, call.tool_input);
   if (typeof folder !== "string" || folder === "" || files.length === 0) return false;
   const writer = agent === "test-writer";
-  return files.every((file) => isTestCode(file, folder) === writer);
+  return files.every((file) => (testCodeIn(file, folder) ?? writer) === writer);
 }
 
 function editedFiles(harness: string | undefined, tool: unknown, toolInput: unknown): string[] {

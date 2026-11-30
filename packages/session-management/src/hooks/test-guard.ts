@@ -1,7 +1,7 @@
 // Capability 3 · Hooks
 import { editIn, refusalAnswer } from "./edit-gate.js";
 import { shellWrites } from "./shell-writes.js";
-import { isTestCode, isTestFile } from "./test-paths.js";
+import { isTestFile, testCodeIn } from "./test-paths.js";
 
 export { isTestCode } from "./test-paths.js";
 
@@ -40,7 +40,7 @@ function shellEditIn(harness: string, input: unknown): { folder: string; files: 
 function byAgent(harness: string, input: Record<string, unknown>, edit: { folder: string; files: { path: string }[] }): string | undefined {
   const agent = typeof input.agent_type === "string" && input.agent_type !== "" ? input.agent_type : undefined;
   const writer = agent === TEST_WRITER;
-  const forbidden = edit.files.find((file) => isTestCode(file.path, edit.folder) !== writer);
+  const forbidden = edit.files.find((file) => (testCodeIn(file.path, edit.folder) ?? writer) !== writer);
   if (forbidden === undefined) return undefined;
   return refusalAnswer(
     harness,

@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import type { ConnectOptions } from "@storytree/library";
 

@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";

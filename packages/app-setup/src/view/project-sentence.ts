@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import type { ProjectSentence, SetupHelpBridge } from "../help/bridge.js";
 
 type SentenceBridge = Pick<SetupHelpBridge, "projectSentence" | "setProjectSentence">;

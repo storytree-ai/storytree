@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import type { NewKnowledge } from "@storytree/library";
 import { NO_MODULE_MOCK, TEST_CREATION } from "./starter-notes.js";
 

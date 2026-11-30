@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import type { AddedFolder, SetupHelpBridge } from "../help/bridge.js";
 import { unreadableSentence } from "@storytree/map/languages";
 import { ACTIONS } from "@storytree/shown-words";

@@ -1,4 +1,3 @@
-// Capability 8 · Setup check, 2 · Connect an agent, 3 · First-run guide and 12 · Import an existing project.
 import type { Library, Storytree } from "@storytree/library";
 import type { VerbContext, VerbFamily, VerbPlace } from "@storytree/library/verbs";
 

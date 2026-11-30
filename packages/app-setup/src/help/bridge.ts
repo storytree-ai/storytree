@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import type { SetupLine } from "../setup/index.js";
 import type { DraftResult } from "../journey-events/feedback.js";
 

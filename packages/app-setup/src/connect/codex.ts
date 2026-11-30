@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

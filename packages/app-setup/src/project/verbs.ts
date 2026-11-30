@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide and capability 12 · Import an existing project.
 import { verb, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
 import type { ImportVerbContext, SetupVerbContext } from "../verbs.js";

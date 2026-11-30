@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

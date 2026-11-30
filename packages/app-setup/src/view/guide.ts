@@ -1,5 +1,3 @@
-// Capability 3 · First-run guide.
-
 import { languageList, SURVEYED_LANGUAGES } from "@storytree/map/languages";
 
 import { HARNESS_IDS, watchedHarness } from "@storytree/project-and-caller/caller";

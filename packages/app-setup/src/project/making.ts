@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";

@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide.
 import { homedir } from "node:os";
 import path from "node:path";
 import { codexHookTrust } from "@storytree/session-management";

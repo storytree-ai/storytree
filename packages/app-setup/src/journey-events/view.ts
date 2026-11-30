@@ -1,4 +1,3 @@
-// Capability 15 · Sharing controls.
 import type { JourneyBridge, JourneyState } from "./bridge.js";
 
 export function mountJourneySettings(host: HTMLElement, bridge: JourneyBridge) {

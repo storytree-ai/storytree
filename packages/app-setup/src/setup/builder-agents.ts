@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

@@ -1,4 +1,3 @@
-// Capability 14 · PostHog delivery.
 export function journeyDefine(env: Record<string, string | undefined> = process.env): Record<string, string> {
   const key = env.STORYTREE_JOURNEY_KEY?.trim();
   if (!key) return {};

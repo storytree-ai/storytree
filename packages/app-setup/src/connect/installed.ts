@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { HARNESS_IDS, watchedHarness } from "@storytree/project-and-caller/caller";

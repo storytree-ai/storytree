@@ -10,7 +10,7 @@ const linuxOnly = { skip: process.platform !== 'linux' && 'platform:linux: cloud
 const unit = name => execFileSync('bash', ['-c', `source "$1"; ${name}`, 'cloud-route-test', script], { encoding: 'utf8' });
 const settings = text => text.split('\n').filter(l => /^[A-Za-z]+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]);
 
-test('wsproxy listens only on loopback, may reach only 127.0.0.1:5432, and runs unprivileged', linuxOnly, () => {
+test('3.3 · wsproxy listens only on loopback, may reach only 127.0.0.1:5432, and runs unprivileged', linuxOnly, () => {
   const s = settings(unit('wsproxy_unit'));
   const env = Object.fromEntries(s.filter(([k]) => k === 'Environment').map(([, v]) => v.split(/=(.*)/s).slice(0, 2)));
   assert.equal(env.LISTEN_PORT, '127.0.0.1:8080');
@@ -29,7 +29,7 @@ test('wsproxy listens only on loopback, may reach only 127.0.0.1:5432, and runs 
   has('CapabilityBoundingSet', '');
 });
 
-test("cloudflared reads the tunnel's token from the root-only file through systemd, never from its command line", linuxOnly, () => {
+test("3.3 · cloudflared reads the tunnel's token from the root-only file through systemd, never from its command line", linuxOnly, () => {
   const text = unit('cloudflared_unit');
   const s = settings(text);
   const [name, from] = s.find(([k]) => k === 'LoadCredential')[1].split(/:(.*)/s);
@@ -41,7 +41,7 @@ test("cloudflared reads the tunnel's token from the root-only file through syste
   assert.ok(exec.includes('--no-autoupdate'), 'the pinned version is not replaced behind the review');
 });
 
-test('the dry run names every change it would make and makes none', linuxOnly, () => {
+test('3.3 · the dry run names every change it would make and makes none', linuxOnly, () => {
   const dir = mkdtempSync(join(tmpdir(), 'cloud-route-'));
   try {
     const calls = join(dir, 'calls.log');

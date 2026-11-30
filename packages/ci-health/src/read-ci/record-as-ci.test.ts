@@ -7,7 +7,7 @@ import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl, uniquePr
 
 import { recordHealth, type RecordedVerdict } from "../index.js";
 
-test("3.25 · recordHealth signed in as CI's health role under infra/library-host/grants.sql records a quiet pass, a turn red, a repeated failure, a green again, a pass after a pass and not-checked marks for a platform skip, a crash and an owner skip, with no run refused, each verdict read back by the owner as recorded, and untold naming exactly the contracts that turned red or green again in that run", async () => {
+test("3.25 · recordHealth signed in as CI's health role under packages/library-host/src/grants.sql records a quiet pass, a turn red, a repeated failure, a green again, a pass after a pass and not-checked marks for a platform skip, a crash and an owner skip, with no run refused, each verdict read back by the owner as recorded, and untold naming exactly the contracts that turned red or green again in that run", async () => {
   const run = uniqueProjectName();
   const [owner, ci, creator] = [`${run}-owner@storytree.test`, `${run}-ci-health@storytree.test`, `${run}-creator`];
   const database = `storytree_${run}`;
@@ -29,7 +29,7 @@ test("3.25 · recordHealth signed in as CI's health role under infra/library-hos
     }
     const id = (number: string) => contractIds.get(number)!;
 
-    const grants = readFileSync(new URL("../../../../infra/library-host/grants.sql", import.meta.url), "utf8")
+    const grants = readFileSync(new URL("../../../library-host/src/grants.sql", import.meta.url), "utf8")
       .replaceAll("storytree_storytree", database).replaceAll(':"ci_role"', `"${ci}"`).replaceAll(":'ci_role'", `'${ci}'`);
     await withTestClientAs(owner, (client) => client.query(grants), database);
 

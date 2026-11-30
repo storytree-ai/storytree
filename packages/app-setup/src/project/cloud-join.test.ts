@@ -16,14 +16,14 @@ import { dropTestProjects, projectDatabase, testServerUrl, uniqueProjectName } f
 import { setUpProject } from "./making.js";
 
 function grantsFile(name: string, names: { database: string; cloud: string; project: string }): string {
-  return readFileSync(new URL(`../../../../infra/library-host/${name}`, import.meta.url), "utf8")
+  return readFileSync(new URL(`../../../library-host/src/${name}`, import.meta.url), "utf8")
     .replaceAll("storytree_storytree", names.database)
     .replaceAll(':"cloud_role"', `"${names.cloud}"`)
     .replaceAll(":'cloud_role'", `'${names.cloud}'`)
     .replaceAll(":'cloud_project'", `'${names.project}'`);
 }
 
-test("6.18 · Joining a project signed in as the cloud sessions' role, under infra/library-host's three cloud grants files as written, resolves with the marker's path, records the container's own trunk approved by join, and leaves a marker naming the project and its database", async () => {
+test("6.18 · Joining a project signed in as the cloud sessions' role, under packages/library-host/src's three cloud grants files as written, resolves with the marker's path, records the container's own trunk approved by join, and leaves a marker naming the project and its database", async () => {
   const project = uniqueProjectName();
   const cloud = `${project}-cloud`;
   const database = projectDatabase(project);

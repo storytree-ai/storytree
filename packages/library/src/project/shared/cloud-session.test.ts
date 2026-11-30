@@ -36,7 +36,7 @@ async function withCloudAccount(body: (granted: Granted) => Promise<void>): Prom
     await new Knowledge(ownerProject.records, "storytree").setDecisionNumberFloor(1263, { apply: true });
     await ownerProject.transactions.save({ id: "agent-orchestrator", type: "agent", fields: { title: "Orchestrator" } });
 
-    const grants = readFileSync(new URL("../../../../../infra/library-host/cloud-session-grants.sql", import.meta.url), "utf8")
+    const grants = readFileSync(new URL("../../../../../packages/library-host/src/cloud-session-grants.sql", import.meta.url), "utf8")
       .replaceAll("storytree_storytree", database).replaceAll(':"cloud_role"', `"${cloud}"`).replaceAll(":'cloud_role'", `'${cloud}'`);
     await withTestClientAs(owner, (client) => client.query(grants), database);
 

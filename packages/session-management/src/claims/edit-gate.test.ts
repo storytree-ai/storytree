@@ -45,6 +45,8 @@ test("5.31 an edit tool aimed at a capability its session's claimed increment do
       const placedBy = (lookup: Map<string, string>) => async () => lookup;
       assert.equal(await editRefusal(as("A"), checkout, [{ path: path.join(src, "reset.ts") }], placedBy(new Map())), undefined, "a file is placed only by the lookup the gate is given");
       assert.equal((await editRefusal(as("A"), checkout, [{ path: path.join(src, "notes.ts") }], placedBy(new Map([["packages/visitor-can-sign-up/src/notes.ts", reset]]))))?.refused, "unlisted", "whatever the file's text says");
+      const onEach = await editRefusal(as("A"), checkout, [{ path: path.join(src, "notes.ts") }], async () => new Map([["packages/visitor-can-sign-up/src/notes.ts", [form, reset]]]));
+      assert.deepEqual(onEach && { ...onEach }, { refused: "unlisted", capability: reset, title: "2 · Password reset", file: "packages/visitor-can-sign-up/src/notes.ts", increment: mine, listed: [form] }, "an edit placed on several capabilities, as a capability.json's is, asks for each, the second included");
 
       const theirs = await park("password reset", [reset]);
       assert.equal((await claim(as("B"), theirs, "driving the reset")).ok, true);

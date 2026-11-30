@@ -1,5 +1,6 @@
 // Capability 2 · Measures paired with their readers
 import type { StoryMeasures } from "./read.js";
+import type { Scorecard } from "./scorecard.js";
 
 export const TEST_COUNT = "measure_1081d3e0c297";
 export const MUTATION_SCORE = "measure_7ceaf1a4061a";
@@ -39,6 +40,7 @@ export interface BaseMeasureReader {
   readonly version: number;
   read?(story: StoryMeasures): number | null;
   sample?(at: SampleAt): Promise<Sampled | undefined>;
+  tree?(card: Scorecard): number | null;
   readonly beside?: string;
 }
 
@@ -47,6 +49,19 @@ const reader = (measure: string, read: (story: StoryMeasures) => number | null |
   version: 1,
   read: (story) => read(story) ?? null,
 });
+
+const treeReader = (measure: string, tree: (readings: Scorecard["readings"]) => number | null): BaseMeasureReader => ({
+  measure,
+  version: 1,
+  tree: (card) => tree(card.readings),
+});
+
+const ratio = (part: number, whole: number): number | null => (whole === 0 ? null : part / whole);
+
+function meanMeetDepth({ meetDepths }: Scorecard["readings"]): number | null {
+  const imports = meetDepths.reduce((sum, { imports: count }) => sum + count, 0);
+  return ratio(meetDepths.reduce((sum, { depth, imports: count }) => sum + depth * count, 0), imports);
+}
 
 function loosenessPer1000(story: StoryMeasures): number | null {
   const per1000 = story.looseness?.per1000;
@@ -69,6 +84,16 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   reader("measure_34498f5ac5b2", loosenessPer1000),
   reader("measure_99b7b76e0140", (story) => story.churn?.relative),
   reader("measure_2fb29d59aca8", (story) => story.size?.commentShare),
+  treeReader("measure_95b08bc74a9e", ({ cycles }) => cycles.length),
+  treeReader("measure_6988ced57cee", ({ inversions }) => inversions.length),
+  treeReader("measure_048f67f6e8f6", ({ entries }) => entries.share),
+  treeReader("measure_70e1595e839b", meanMeetDepth),
+  treeReader("measure_3d6922f6a75e", ({ splitCandidates }) => splitCandidates.length),
+  treeReader("measure_a216d14fe632", ({ technicalNames }) => technicalNames.length),
+  treeReader("measure_3445136672c9", ({ unplaced }) => unplaced.length),
+  treeReader("measure_382535f300e6", ({ grouping }) => grouping.mq.value),
+  treeReader("measure_024ca17b9ba2", ({ grouping }) => grouping.inside.value),
+  treeReader("measure_b28c95d60a90", ({ deepModules: { summary } }) => ratio(summary.entryLines, summary.entryLines + summary.behindLines)),
   reader(TEST_COUNT, (story) => story.tests?.count),
   {
     measure: MUTATION_SCORE,

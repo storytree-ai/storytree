@@ -141,12 +141,29 @@ async function proposalAt(folder: string, file: string): Promise<{ nodes: Propos
   return { nodes: nodes as ProposedNode[], ...(splits === undefined ? {} : { splits: splits as Split[] }), ...(retargets === undefined ? {} : { retargets: retargets as Retarget[] }) };
 }
 
-export async function scorecardAt({ folder, library, story, proposal }: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string; readonly proposal?: string }): Promise<Scorecard> {
+type Plan = Awaited<ReturnType<typeof import("@storytree/map/read").branchPlan>>;
+type Survey = Awaited<ReturnType<ReturnType<typeof import("@storytree/map/code-survey").codeSurveyReader>["read"]>>;
+type PlanStory = Plan["stories"][number];
+
+export interface ScorecardGround {
+  readonly folder: string;
+  readonly plan: Plan;
+  readonly survey: Survey;
+  readonly packageOf: (story: PlanStory) => string;
+  readonly units: readonly { files: readonly string[] }[];
+}
+
+export async function scorecardGroundAt({ folder, library }: { readonly folder: string; readonly library: Pick<Library, "projectTree"> }): Promise<ScorecardGround> {
   const [{ branchPlan }, { codeSurveyReader, packageOf, surveyCodeName }] = await Promise.all([import("@storytree/map/read"), import("@storytree/map/code-survey")]);
   const plan = await branchPlan(library, folder);
-  const found = plan.stories.find((one) => one.id === story || one.title.toLowerCase() === story.toLowerCase());
-  if (found === undefined) throw new VerbRefusal(`No story "${story}": give a story's id or its title.`, { misuse: true });
-  const survey = await codeSurveyReader({ checkout: "current", codeName: () => surveyCodeName() }).read(folder, plan);
+  const [survey, history] = await Promise.all([
+    codeSurveyReader({ checkout: "current", codeName: () => surveyCodeName() }).read(folder, plan),
+    commitOf(folder, "HEAD").then((commit) => readCoChange(folder, commit)),
+  ]);
+  return { folder, plan, survey, packageOf, units: history.kept };
+}
+
+export async function storyScorecardOf({ folder, plan, survey, packageOf, units }: ScorecardGround, found: PlanStory, proposal?: string): Promise<Scorecard> {
   const read = survey[found.id];
   const pathname = (file: string): string => read?.mapped !== undefined
     ? `${read.mapped.folder.replaceAll("\\", "/").replace(/\/$/, "")}/${file}`
@@ -164,9 +181,13 @@ export async function scorecardAt({ folder, library, story, proposal }: { readon
   const proposed = proposal === undefined ? undefined : await proposalAt(folder, proposal);
   const tree = proposed === undefined ? planned : proposedTreeOf(proposed, planned);
   const paths = [...Object.keys(planned.ownerOf), ...planned.unplaced];
-  const [files, history] = await Promise.all([
-    Promise.all(paths.map(async (file) => ({ path: file, text: await readFile(path.join(folder, file), "utf8").catch(() => "") }))),
-    commitOf(folder, "HEAD").then((commit) => readCoChange(folder, commit)),
-  ]);
-  return scorecardOf({ tree, units: history.kept, imports: importsOf(files), exports: exportsOf(files), lines: new Map(files.map((file) => [file.path, linesOf(file)])), outside, ...(proposed === undefined ? {} : { refactor: proposed }) });
+  const files = await Promise.all(paths.map(async (file) => ({ path: file, text: await readFile(path.join(folder, file), "utf8").catch(() => "") })));
+  return scorecardOf({ tree, units, imports: importsOf(files), exports: exportsOf(files), lines: new Map(files.map((file) => [file.path, linesOf(file)])), outside, ...(proposed === undefined ? {} : { refactor: proposed }) });
+}
+
+export async function scorecardAt({ folder, library, story, proposal }: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string; readonly proposal?: string }): Promise<Scorecard> {
+  const ground = await scorecardGroundAt({ folder, library });
+  const found = ground.plan.stories.find((one) => one.id === story || one.title.toLowerCase() === story.toLowerCase());
+  if (found === undefined) throw new VerbRefusal(`No story "${story}": give a story's id or its title.`, { misuse: true });
+  return storyScorecardOf(ground, found, proposal);
 }

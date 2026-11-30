@@ -1,9 +1,10 @@
 // Capability 3 · Hooks
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { storytreeHome } from "@storytree/project-and-caller";
+import { findProject, locateLibrary, storytreeHome } from "@storytree/project-and-caller";
 
 import { runGit } from "../activity/git.js";
 import { withDeadline } from "./deadlines.js";
@@ -316,11 +317,13 @@ export type ColdBlindHook = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly readRules: (increment: string) => Promise<readonly string[]>;
   readonly cacheDir: string;
+  readonly library?: string;
   readonly fence?: Fence;
 };
 
-async function laneRules(increment: string, run: string, readRules: ColdBlindHook["readRules"], cacheDir: string): Promise<readonly string[] | undefined> {
-  const file = path.join(cacheDir, `${run}--${increment}.json`.replace(/[^\w.-]/g, "_"));
+async function laneRules(increment: string, run: string, readRules: ColdBlindHook["readRules"], cacheDir: string, library: string | undefined): Promise<readonly string[] | undefined> {
+  const from = library === undefined ? "" : `--${createHash("sha256").update(library).digest("hex").slice(0, 16)}`;
+  const file = path.join(cacheDir, `${run}--${increment}${from}.json`.replace(/[^\w.-]/g, "_"));
   try {
     return JSON.parse(readFileSync(file, "utf8")) as string[];
   } catch {
@@ -336,7 +339,7 @@ async function laneRules(increment: string, run: string, readRules: ColdBlindHoo
   }
 }
 
-export async function coldBlindHook({ harness, input, env, readRules, cacheDir, fence = POLISH_FENCE }: ColdBlindHook): Promise<string | undefined> {
+export async function coldBlindHook({ harness, input, env, readRules, cacheDir, library, fence = POLISH_FENCE }: ColdBlindHook): Promise<string | undefined> {
   const increment = env[LANE_INCREMENT];
   if (increment === undefined || increment === "") return undefined;
   let parsed: unknown;
@@ -345,13 +348,19 @@ export async function coldBlindHook({ harness, input, env, readRules, cacheDir, 
   } catch {
     return undefined;
   }
-  const rules = await laneRules(increment, env.STORYTREE_LANE_RUN ?? "", readRules, cacheDir);
+  const rules = await laneRules(increment, env.STORYTREE_LANE_RUN ?? "", readRules, cacheDir, library);
   if (rules === undefined || !rules.some((rule) => rule.includes(COLD_AND_BLIND))) return undefined;
   return coldBlindRefusal(harness, parsed, fence);
 }
 
 export function coldBlindCache(): string {
   return path.join(storytreeHome(), "cold-blind");
+}
+
+export function libraryIdentity(folder: string = process.cwd()): string {
+  const where = locateLibrary();
+  const found = findProject(folder);
+  return JSON.stringify([where.found ? (where.connect.address ?? where.connect.url) : where.message, found.project ?? "storytree", found.project === undefined ? null : (found.identity ?? null)]);
 }
 
 export async function libraryRules(increment: string, folder: string = process.cwd()): Promise<readonly string[]> {

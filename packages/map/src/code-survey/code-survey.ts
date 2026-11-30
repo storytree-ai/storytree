@@ -4,6 +4,7 @@ import { parse } from "@babel/parser";
 import type { CodeEdge, EdgeFile, StorySurvey, SurveyedFile, SurveyedTest } from "@storytree/library";
 
 import type { Edge, LanguageReader, SourceFile, SurveyPackage } from "./language-reader.js";
+import { declarationsIn, homeOf } from "./capability-json.js";
 import { ALSO_OWNED, packageOf, packagesOf } from "./package-of.js";
 import { pythonReader } from "./python-reader.js";
 import { aliasTargets } from "./tsconfig.js";
@@ -432,17 +433,19 @@ export function surveyStory(tree: readonly SourceFile[], capabilities: readonly 
     reach.set(path, tally);
   }
 
+  const declarations = declarationsIn(tree);
   const sources = code.filter((file) => !isTestCode(file));
   const files = sources.map((file): SurveyedFile => {
     const tally = [...(reach.get(file.path) ?? [])].sort(([a, near], [b, far]) => near.depth - far.depth || far.count - near.count || a - b);
-    const declared = readerOf(file.path)!.declarationOf(file.text)?.number;
+    const home = declarations.size === 0 ? undefined : homeOf(file.path, (folder) => declarations.get(folder));
+    const declared = home === undefined ? readerOf(file.path)!.declarationOf(file.text)?.number : numberOf(home.title);
     const reachedBy = tally.map(([number]) => number).sort((a, b) => a - b);
     const owner = declared !== undefined && reachedBy.includes(declared) ? declared : tally[0]?.[0];
     const capability = owner === undefined ? undefined : byNumber.get(owner);
     return {
       path: file.path, lines: linesOf(file.text),
       ...(capability === undefined ? {} : { capability }),
-      ...(declared === undefined ? {} : { declared, reachedBy }),
+      ...(declared === undefined ? {} : { declared, ...(home === undefined ? {} : { declaredIn: home.declaredIn }), reachedBy }),
     };
   });
   const imports = sources.flatMap((file) => edgesFrom(file, paths, packages).filter((edge) => !isTestCode(byPath.get(edge.to)!)).map((edge) => ({ from: file.path, to: edge.to })));

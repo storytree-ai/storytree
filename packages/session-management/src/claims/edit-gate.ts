@@ -13,7 +13,7 @@ export interface EditedFile {
   readonly text?: string;
 }
 
-export type DeclaredCapabilities = (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string) => Promise<ReadonlyMap<string, string>>;
+export type DeclaredCapabilities = (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string) => Promise<ReadonlyMap<string, string | readonly string[]>>;
 
 export type ReadsCode = (file: string) => Promise<boolean>;
 
@@ -295,13 +295,15 @@ async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange
   for (const root of new Set(files.map((file) => file.root))) {
     const texts = new Map(files.filter((file) => file.root === root).map((file) => [file.relative, file.text] as const));
     const readText = (file: string) => texts.get(file) ?? readFileSync(path.join(root, file), "utf8");
-    const first = moved === undefined ? new Map<string, string>() : await declared(root, [...texts.keys()], moved, readText);
+    const first = moved === undefined ? new Map<string, string | readonly string[]>() : await declared(root, [...texts.keys()], moved, readText);
     const rest = [...texts.keys()].filter((file) => !first.has(file));
     const placed = new Map([...first, ...(rest.length === 0 ? [] : await declared(root, rest, tree, readText))]);
     for (const file of texts.keys()) {
-      const capability = placed.get(file);
-      if (capability === undefined) continue;
-      if (!owners.some((owner) => owner.capability === capability)) owners.push({ capability, title: titles.get(capability)!, file });
+      const capabilities = placed.get(file);
+      if (capabilities === undefined) continue;
+      for (const capability of typeof capabilities === "string" ? [capabilities] : capabilities) {
+        if (!owners.some((owner) => owner.capability === capability)) owners.push({ capability, title: titles.get(capability)!, file });
+      }
     }
   }
   return owners;

@@ -1,8 +1,8 @@
 // Capability 10 · The allocation rule
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { codeSurveyReader, type CodeSurveyReader, type ProjectSurvey } from "@storytree/map/code-survey";
+import { CAPABILITY_JSON, capabilityJsonFrom, codeSurveyReader, foldersAbove, type CapabilityJson, type CodeSurveyReader, type ProjectSurvey } from "@storytree/map/code-survey";
 
 import { storiesOf } from "../package-rule/package-rule.js";
 
@@ -24,15 +24,60 @@ export interface Misdeclared {
 async function surveyed(root: string, stories: readonly string[]): Promise<SurveyedFile[]> {
   const tree = { arcs: [], stories: stories.map((id) => ({ id, title: id, capabilities: NUMBERS.map((n) => ({ id: `${id}#${n}`, title: `${n} · ${n}` })) })) };
   const survey = await codeSurveyReader({ checkout: "current" }).read(root, tree as unknown as Parameters<CodeSurveyReader["read"]>[1]);
-  return Object.entries(survey).flatMap(([id, { files }]) => files.map((file) => ({ ...file, path: path.posix.normalize(`packages/${id}/${file.path}`) })))
+  return Object.entries(survey).flatMap(([id, { files }]) => files.map((file) => ({
+    ...file, path: path.posix.normalize(`packages/${id}/${file.path}`),
+    ...(file.declaredIn === undefined ? {} : { declaredIn: path.posix.normalize(`packages/${id}/${file.declaredIn}`) }),
+  })))
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 const unallocatedOf = (files: readonly SurveyedFile[]): Unallocated[] =>
   files.filter((file) => !file.capability).map((file) => ({ file: file.path, lines: file.lines }));
 
-const misdeclaredOf = (files: readonly SurveyedFile[]): Misdeclared[] =>
-  files.flatMap(({ path: file, declared, reachedBy = [] }) => declared === undefined || reachedBy.length === 0 || reachedBy.includes(declared) ? [] : [{ file, declared, reachedBy }]);
+const misdeclaredOf = (files: readonly SurveyedFile[]): (Misdeclared & { readonly declaredIn?: string })[] =>
+  files.flatMap(({ path: file, declared, declaredIn, reachedBy = [] }) => declared === undefined || reachedBy.length === 0 || reachedBy.includes(declared) ? [] : [{ file, declared, reachedBy, ...(declaredIn === undefined ? {} : { declaredIn }) }]);
+
+function capabilityJsons(root: string, stories: readonly string[]): Map<string, CapabilityJson> {
+  const found = new Map<string, CapabilityJson>();
+  for (const id of stories) {
+    const src = path.join(root, "packages", id, "src");
+    if (!existsSync(src)) continue;
+    for (const entry of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+      const at = entry.split(path.sep).join("/");
+      if (path.posix.basename(at) !== CAPABILITY_JSON || at.split("/").includes("node_modules")) continue;
+      const declared = capabilityJsonFrom(readFileSync(path.join(src, entry), "utf8"));
+      if (declared !== undefined) found.set(path.posix.join("packages", id, "src", path.posix.dirname(at)), declared);
+    }
+  }
+  return found;
+}
+
+function homesOf(file: string, declarations: ReadonlyMap<string, CapabilityJson>): string[] {
+  const listing: string[] = [];
+  let inherited: string | undefined;
+  for (const folder of foldersAbove(file)) {
+    const declared = declarations.get(folder);
+    if (declared === undefined) continue;
+    const at = path.posix.join(folder, CAPABILITY_JSON);
+    if (Object.hasOwn(declared.exceptions, path.posix.relative(folder, file))) listing.push(at);
+    else if (listing.length === 0 && inherited === undefined && declared.capability !== undefined) inherited = at;
+  }
+  return inherited === undefined ? listing : [inherited, ...listing];
+}
+
+const manyHomesOf = (files: readonly SurveyedFile[], declarations: ReadonlyMap<string, CapabilityJson>): string[] =>
+  files.flatMap(({ path: file }) => {
+    const homes = homesOf(file, declarations);
+    return homes.length < 2 ? [] : [`${file} has more than one home: ${homes.join(" and ")} each place it (ADR-1417 D3, ADR-1421 D3). Keep one: drop it from the exceptions of the others, or list it in the capability.json nearest it.`];
+  });
+
+const staleExceptionsOf = (files: readonly SurveyedFile[], declarations: ReadonlyMap<string, CapabilityJson>): string[] => {
+  const sources = new Set(files.map(({ path: file }) => file));
+  return [...declarations].flatMap(([folder, { exceptions }]) => Object.keys(exceptions).flatMap((key) => {
+    const target = path.posix.normalize(path.posix.join(folder, key));
+    return target.startsWith(`${folder}/`) && sources.has(target) ? [] : [`${path.posix.join(folder, CAPABILITY_JSON)} lists the exception "${key}", which is no source file below its folder (ADR-1421 D1): a missing file, a path outside the folder, a test file or a file that is not code. Correct the path, or remove the exception.`];
+  }));
+};
 
 export interface Undeclared {
   readonly file: string;
@@ -51,7 +96,7 @@ export async function unallocatedCode(root: string, stories: readonly string[] =
 }
 
 export async function misdeclaredCode(root: string, stories: readonly string[] = storiesOf(root)): Promise<Misdeclared[]> {
-  return misdeclaredOf(await surveyed(root, stories));
+  return misdeclaredOf(await surveyed(root, stories)).map(({ file, declared, reachedBy }) => ({ file, declared, reachedBy }));
 }
 
 export async function undeclaredCode(root: string, stories: readonly string[] = storiesOf(root)): Promise<Undeclared[]> {
@@ -71,12 +116,15 @@ function remeasure(root: string, file: string): string {
 
 export async function allocationProblems(root: string, stories: readonly string[] = storiesOf(root), options: AllocationOptions = {}): Promise<string[]> {
   const files = await surveyed(root, stories);
+  const declarations = capabilityJsons(root, stories);
   return [
     ...unallocatedOf(files).map(({ file, lines }) =>
       `${file} (${lines} lines) belongs to no capability: no numbered test reaches it (ADR-0838 D5). Three ways out: number a test that reaches it ("N.M · …" for capability N), plan a contract for its behaviour and write that test, or delete it if nothing needs it.${remeasure(root, file)}`),
-    ...misdeclaredOf(files).map(({ file, declared, reachedBy }) =>
-      `${file} declares capability ${declared} in its opening comment, but no numbered test of capability ${declared} reaches it (ADR-0925 D2). The capabilities whose tests reach it: ${reachedBy.join(", ")}. Declare one of those, or number a test of capability ${declared} that reaches it.${remeasure(root, file)}`),
+    ...misdeclaredOf(files).map(({ file, declared, declaredIn, reachedBy }) =>
+      `${file} declares capability ${declared} in ${declaredIn ?? "its opening comment"}, but no numbered test of capability ${declared} reaches it (ADR-0925 D2). The capabilities whose tests reach it: ${reachedBy.join(", ")}. Declare one of those, or number a test of capability ${declared} that reaches it.${remeasure(root, file)}`),
     ...(options.undeclaredFails ? undeclaredOf(files) : []).map(({ file, suggested }) =>
-      `${file} declares no capability (ADR-0925 D2). Begin its opening comment with "Capability ${suggested} · <title>", the capability the survey infers for it, or another whose numbered tests reach it.`),
+      `${file} declares no capability (ADR-1421 D3): no capability.json at or above its folder names one. Declare it in ${path.posix.join(path.posix.dirname(file), CAPABILITY_JSON)}, { "capability": "${suggested} · <title>" }, the capability the survey infers for it, or another whose numbered tests reach it.`),
+    ...manyHomesOf(files, declarations),
+    ...staleExceptionsOf(files, declarations),
   ];
 }

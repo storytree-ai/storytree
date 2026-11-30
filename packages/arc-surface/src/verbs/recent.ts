@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import { verb } from "@storytree/library/verbs";
 
 import { beforeCutover, pullSaid, type BoardIncrement, type PrCutover } from "@storytree/library";

@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { DayWindow } from "@storytree/library";
 
 export type ClosedRange = { preset: "today" | "yesterday" | "week" } | { from: string; to: string };

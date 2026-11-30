@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { NoteWait } from "@storytree/library";
 import { pennantOutline, quietColour, sessionColour } from "@storytree/session-management/claim-mark";
 import type { BoardAgent } from "../agents/agents.js";

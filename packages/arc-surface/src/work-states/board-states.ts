@@ -1,4 +1,3 @@
-// Capability 1 · Work states.
 import type { ArcState as Lifecycle, BoardIncrement, Hold, NoteWait } from "@storytree/library";
 
 export type IncrementState = "landed" | "not-completed" | "waiting-on-you" | "in-ci" | "queued" | "blocked" | "held" | "open";

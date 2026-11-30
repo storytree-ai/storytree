@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { Change, Line } from "@storytree/library";
 
 import type { LogFoldSnapshot } from "@storytree/session-management/readings";

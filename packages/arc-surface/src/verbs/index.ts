@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { VerbFamily } from "@storytree/library/verbs";
 
 import { ARC_GUESSES, ARC_INNER, ARC_VERBS } from "./arcs.js";

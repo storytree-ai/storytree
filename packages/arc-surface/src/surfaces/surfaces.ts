@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 export const arcSurfaces = [
   {
     id: "arcs",

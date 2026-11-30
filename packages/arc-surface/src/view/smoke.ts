@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import { queueRun } from "../waits/waits.js";
 import { boardView } from "../board/board.js";
 import { windowOf } from "../board/closed-range.js";

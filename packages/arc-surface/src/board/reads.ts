@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { BoardArcView, DayWindow, Holds, PrCutover } from "@storytree/library";
 import type { LiveReads } from "../live-reading/live-reading.js";
 import type { BoardSnapshot } from "./board.js";

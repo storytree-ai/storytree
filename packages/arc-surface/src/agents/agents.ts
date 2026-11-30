@@ -1,4 +1,3 @@
-// Capability 2 · Agents on the board.
 import { logReading, pullOf, type Claim, type LogReading } from "@storytree/session-management/readings";
 import type { Line } from "@storytree/library";
 

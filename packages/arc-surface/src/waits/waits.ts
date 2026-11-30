@@ -1,4 +1,3 @@
-// Capability 4 · Waits.
 import type { Hold } from "@storytree/library";
 import type { ArcState, IncrementState } from "../work-states/board-states.js";
 

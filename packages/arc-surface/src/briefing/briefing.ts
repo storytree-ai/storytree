@@ -1,4 +1,3 @@
-// Capability 5 · Briefing.
 import type { FieldsOf, NoteWait } from "@storytree/library";
 import { beforeCutover, pullSaid, type PrCutover } from "@storytree/library/pr-cutover";
 import type { BoardAgent } from "../agents/agents.js";

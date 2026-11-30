@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import { contextIn, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "@storytree/library/commands";
 import { mounted, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";

@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import type { SchemaRecord } from "@storytree/library";
 

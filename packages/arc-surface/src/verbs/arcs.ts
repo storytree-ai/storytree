@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import { verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
 import { beforeCutover, listedNotice, pullSaid, type ArcView, type Holds, type NoteWait, type WaitFor } from "@storytree/library";
 

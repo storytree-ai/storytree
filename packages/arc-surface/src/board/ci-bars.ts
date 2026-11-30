@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { PullState } from "@storytree/session-management/readings";
 
 export interface CiEstimate {

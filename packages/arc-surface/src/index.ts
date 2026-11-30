@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 export { keptWorkStates, workStates } from "./work-states/work-states.js";
 export type { PartState, WorkStates } from "./work-states/work-states.js";
 export { ASK_EVERY_MS, CLOCK_EVERY_MS, liveReading } from "./live-reading/live-reading.js";

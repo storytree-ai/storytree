@@ -1,5 +1,3 @@
-// Capability 3 · Arc surface.
-
 export const ARC_SIZE_LIMIT = 20;
 
 export function oversizedSaid(count: number): string | undefined {

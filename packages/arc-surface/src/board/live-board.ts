@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { LogReading } from "@storytree/session-management/readings";
 import type { Line } from "@storytree/library";
 import type { Kept } from "../live-reading/kept.js";

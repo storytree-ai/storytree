@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import { inCi, logReading, pullOf, type LogReading } from "@storytree/session-management/readings";
 import type { BoardArcView, Hold, Line, NoteWait, PrCutover } from "@storytree/library";
 import type { ClosedRange } from "./closed-range.js";

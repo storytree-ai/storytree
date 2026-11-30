@@ -1,0 +1,10 @@
+{
+  "capability": "3 · Arc surface",
+  "exceptions": {
+    "agents/agents.ts": "2 · Agents on the board",
+    "briefing/briefing.ts": "5 · Briefing",
+    "waits/waits.ts": "4 · Waits",
+    "work-states/board-states.ts": "1 · Work states",
+    "work-states/work-states.ts": "1 · Work states"
+  }
+}

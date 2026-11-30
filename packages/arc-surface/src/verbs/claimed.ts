@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { Holds } from "@storytree/library";
 import { holdersOf, LogFold, LONGEST_COMMAND_MS, type LogReading } from "@storytree/session-management/readings";
 

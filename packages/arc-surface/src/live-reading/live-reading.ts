@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
 import type { LinesStart } from "@storytree/session-management";
 

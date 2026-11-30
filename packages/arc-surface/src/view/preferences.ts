@@ -1,4 +1,3 @@
-// Capability 3 · Arc surface.
 import type { BoardScope } from "../board/board.js";
 
 export interface ArcPreferences { scope: BoardScope }

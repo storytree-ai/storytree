@@ -1,4 +1,3 @@
-// Capability 1 · Work states.
 import type { Line } from "@storytree/library";
 
 export type PartState = "planned" | "in-progress" | "landed";

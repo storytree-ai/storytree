@@ -137,7 +137,7 @@ const TREE = verb({
   command: {
     family: "code-measures",
     name: "tree",
-    summary: "grade a story's capability tree, the plan's or a proposed one, on one scorecard (report only): co-change grouping and pairs over main's merges, levels, instability, common reuse, the sibling-cycle gate, fat per depth, the types crossing each boundary, meet depth, sibling entries, common reuse by pair with split candidates and top-level technical names, with guidance leads apart",
+    summary: "grade a story's capability tree, the plan's or a proposed one, on one scorecard (report only): co-change grouping and pairs over main's merges, levels, instability, common reuse, the sibling-cycle gate, fat per depth, the types crossing each boundary, meet depth, sibling entries, common reuse by pair and top-level technical names, with guidance leads apart",
     usage: "code-measures tree <story> [--tree <file>] [--json]",
   },
   tool: { absent: "a report read at the command line over a checkout and its merge history" },

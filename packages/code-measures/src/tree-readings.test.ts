@@ -39,7 +39,7 @@ const lineOf = (text: string, pattern: RegExp): string => {
   return found;
 };
 
-test("5.10, 5.11, 5.12, 5.13, 5.14 · the printed scorecard names each new reading under Readings, before Guidance: meet depths, the entry share with offenders by file, split candidates by title, the cycle gate and the flagged technical names", () => {
+test("5.10, 5.11, 5.12, 5.13, 5.14 · the printed scorecard names each new reading under Readings, before Guidance: meet depths, the entry share with offenders by file, the reuse share by title with no split line, the cycle gate and the flagged technical names", () => {
   const readings = readingsOf(scorecardText(scorecardOf({ tree: TREE, units: [], imports: importsOf(FILES) })));
   const meet = lineOf(readings, /meet depth/i);
   assert.match(meet, /\b0\b/, "one import meets at the top level");
@@ -49,7 +49,8 @@ test("5.10, 5.11, 5.12, 5.13, 5.14 · the printed scorecard names each new readi
   assert.match(readings, /p1\/index\.ts.*p2\/two\.ts/, "First page's import of Second page, which has no entry, is named by file");
   assert.match(lineOf(readings, /entry size/i), /exported/i, "the entry size reading is named and explained");
   assert.match(lineOf(readings, /First page:.*p1\/index\.ts/), /\b1\b.*\b4\b/, "First page's entry exports one name against four behind it");
-  assert.match(lineOf(readings, /split/i), /Second page.*First page/, "Second page uses one of First page's five names");
+  assert.match(lineOf(readings, /Second page → First page: \d/), /1 of 5 \(20%\)/, "Second page uses one of First page's five names");
+  assert.doesNotMatch(readings, /split/i, "no split candidate line among the readings");
   assert.match(lineOf(readings, /cycle gate/i), /fail.*Pages.*(First page.*Second page|Second page.*First page)/i);
   assert.match(lineOf(readings, /technical/i), /Shared bits/);
 });

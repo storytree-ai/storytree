@@ -41,23 +41,25 @@ const UNITS = [
 
 const leadsOf = (guidance: readonly Lead[]) => guidance.map((lead) => (lead.kind === "merge-or-nest" ? [lead.kind, [lead.a, lead.b].sort(), lead.lift] : [lead.kind, lead.parent, lead.lift])).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
 
-test("5.9 · the scorecard's guidance leads are merge-or-nest for a pair at lift 2 or more split across top-level groups, and no change family for a parent whose children's pairs average lift 1 or less, apart from its readings", () => {
+test("5.9 · the scorecard's guidance leads are merge-or-nest for a pair at lift 2 or more split across top-level groups, and no change family for a parent whose children's pairs average lift 1 or less, apart from its readings, which carry no split candidates and a grouping with no TurboMQ", () => {
   const card = scorecardOf({ tree: TREE, units: UNITS, imports: [] });
   assert.deepEqual(leadsOf(card.guidance), [
     ["merge-or-nest", ["A", "C"], 2],
     ["no-change-family", "Q", 1],
   ], "Alpha–Gamma at lift 2 across Pages and Queues; Alpha–Beta at lift 2 sit in one group; Beta–Epsilon at 1.8 is under 2; Queues' Gamma–Delta average 1; Pages' Alpha–Beta average 2");
-  assert.deepEqual(Object.keys(card.readings).sort(), ["boundaries", "cycleGate", "cycles", "deepModules", "depths", "entries", "grouping", "inversions", "meetDepths", "nodes", "pairs", "reuse", "splitCandidates", "technicalNames", "unplaced"], "every measured reading on the card, the leads apart from them");
+  assert.deepEqual(Object.keys(card.readings).sort(), ["boundaries", "cycleGate", "cycles", "deepModules", "depths", "entries", "grouping", "inversions", "meetDepths", "nodes", "pairs", "reuse", "technicalNames", "unplaced"], "every measured reading on the card, the leads apart from them, and no split candidates");
+  assert.deepEqual(Object.keys(card.readings.grouping).sort(), ["inside", "runs"], "the grouping reads its inside share, no TurboMQ");
 });
 
-test("5.9 · the printed scorecard puts the readings first and the leads under a Guidance heading after them, each naming its nodes by title, with no verdict", () => {
+test("5.9 · the printed scorecard puts the readings first and the leads under a Guidance heading after them, each naming its nodes by title, with no verdict and no TurboMQ", () => {
   const text = scorecardText(scorecardOf({ tree: TREE, units: UNITS, imports: [] }));
   const at = text.search(/^Guidance\b/m);
   assert.ok(at > 0, `a Guidance heading after the readings:\n${text}`);
   const readings = text.slice(0, at);
   const guidance = text.slice(at);
   assert.match(readings, /^Readings\b/m, "a Readings heading");
-  assert.match(readings, /TurboMQ/, "the grouping's reading is among the readings");
+  assert.match(readings, /co-change inside groups/, "the grouping's reading is among the readings");
+  assert.doesNotMatch(text, /TurboMQ/, "no TurboMQ printed");
   assert.doesNotMatch(readings, /merge-or-nest|no change family/i, "no lead among the readings");
   const merge = guidance.split("\n").filter((line) => /merge-or-nest/i.test(line));
   assert.equal(merge.length, 1, `one merge-or-nest lead:\n${guidance}`);
@@ -109,7 +111,7 @@ function treeVerb(): Verb<VerbInputs, VerbContext> {
   return verb;
 }
 
-test("5.9 · storytree code-measures tree <story> --tree <file> grades the proposed tree over the checkout's merge history, printing readings apart from guidance and the same as JSON, writing nothing and answering", async (t) => {
+test("5.9 · storytree code-measures tree <story> --tree <file> grades the proposed tree over the checkout's merge history, printing readings apart from guidance and the same as JSON, neither carrying TurboMQ or split candidates, writing nothing and answering", async (t) => {
   const tree = treeVerb();
   assert.equal(tree.writes, undefined, "it declares no write: report only");
   const folder = checkout(t);
@@ -134,11 +136,13 @@ test("5.9 · storytree code-measures tree <story> --tree <file> grades the propo
     const card = JSON.parse(data.text) as Scorecard & { readings: { pairs: { a: string; b: string; support: number }[] } };
     assert.deepEqual(card.readings.pairs.map(({ a, b, support }) => [[a, b].sort(), support]), [[["A", "C"], 5]], "Alpha and Gamma changed together in five merges");
     assert.deepEqual(leadsOf(card.guidance), [["merge-or-nest", ["A", "C"], 2]], "lift 5·10/(5·5) = 2 across Pages and Queues");
+    assert.doesNotMatch(data.text, /"mq"|"splitCandidates"/, "the JSON carries no TurboMQ and no split candidates");
 
     const text = (await tree.act({ story: "Tree fixture", tree: proposal, json: false }, context, WORDS)).text;
     const at = text.search(/^Guidance\b/m);
     assert.ok(at > 0 && /^Readings\b/m.test(text.slice(0, at)), `readings, then guidance:\n${text}`);
     assert.match(text.slice(at), /merge-or-nest.*Alpha.*Gamma|merge-or-nest.*Gamma.*Alpha/i);
+    assert.doesNotMatch(text, /TurboMQ|split/i, "the print carries no TurboMQ and no split line");
 
     assert.deepEqual(await library.latestChanges(), before, "nothing written to the library");
   });

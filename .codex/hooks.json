@@ -1,5 +1,5 @@
 {
-  "description": "0.3's own development: install a fresh or stale worktree's dependencies at session start, and let only the test-writer agent edit test code, judging its shell commands' file writes by the same path rule (ADR-1355 D2).",
+  "description": "0.3's own development: install a fresh or stale worktree's dependencies at session start, let only the test-writer agent edit test code, judging its shell commands' file writes by the same path rule (ADR-1355 D2), and fence a COLD AND BLIND lane from the library's old source and the rebuild pilot's results before every tool.",
   "hooks": {
     "SessionStart": [
       {
@@ -19,6 +19,16 @@
           {
             "type": "command",
             "command": "node --import tsx packages/app-setup/src/bins/storytree-hook.ts codex --test-guard by-agent",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node packages/session-management/src/hooks/cold-blind-entry.mjs codex",
             "timeout": 10
           }
         ]

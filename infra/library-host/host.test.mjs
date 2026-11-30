@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { bundleRuntime, checkedCounts, checkedManifest, checkedPrefix, dumpCommand, dumpRole, lastDigest, mintProject, nextDigest, restoreCommand, restorer, saveDigest, timerUnits } from './host.mjs';
+import * as host from './host.mjs';
 
 test('a backup is refused when a restore loses rows, adds tables, or omits tables', () => {
   const source = { 'public.record': '17', 'public.record_event': '43' };
@@ -126,4 +127,96 @@ test('the digests folder is create-only: the last digest is the highest sequence
     assert.deepEqual(await lastDigest(folder), second);
     await assert.rejects(saveDigest(folder, second), /EEXIST/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a failed upload\'s cause is one fixed class read from gcloud\'s stderr, and unrecognised when no class matches', () => {
+  const cases = [
+    ['ERROR: (gcloud.storage.cp) HTTPError 401: Request had invalid authentication credentials.', 'credentials refused'],
+    ['google.auth.exceptions.RefreshError: (\'invalid_grant: Invalid JWT Signature.\', {\'error\': \'invalid_grant\'})', 'credentials refused'],
+    ['ERROR: (gcloud.storage.cp) HTTPError 403: storytree-mint@example-project.iam.gserviceaccount.com does not have storage.objects.create access to the Google Cloud Storage object.', 'permission denied'],
+    ['ERROR: (gcloud.storage.cp) HTTPError 404: The specified bucket does not exist.', 'not found'],
+    ['ERROR: (gcloud.storage.cp) HTTPError 412: At least one of the pre-conditions you specified did not hold.', 'object already exists'],
+    ['ERROR: (gcloud.storage.cp) HTTPError 429: The rate of change requests to the object exceeds the rate limit.', 'rate limited'],
+    ['ERROR: (gcloud.storage.cp) HTTPError 503: Service Unavailable', 'server error'],
+    ['ERROR: (gcloud.storage.cp) HTTPError 502: Bad Gateway', 'server error'],
+    ['ConnectionError: (\'Connection aborted.\', ConnectionResetError(104, \'Connection reset by peer\'))', 'network'],
+    ['socket.gaierror: [Errno -3] Temporary failure in name resolution', 'network'],
+    ['OSError: [Errno 28] No space left on device', 'disk full'],
+    ['', 'unrecognised'],
+    ['Segmentation fault (core dumped) ya29.a0SECRETTOKEN', 'unrecognised'],
+  ];
+  assert.deepEqual(cases.map(([stderr]) => [stderr, host.failureCause(stderr)]), cases);
+});
+
+test('a quiet command that fails rejects with its exit code and cause class, and nothing of its stderr', async () => {
+  const forbidden = host.operator.run('sh', ['-c', 'echo "ya29.a0SECRETTOKEN HTTPError 403 Forbidden" >&2; exit 1'], { quiet: true });
+  const refused = await forbidden.then(() => assert.fail('the command succeeded'), error => error);
+  assert.equal(refused.message, 'sh failed (1); cause: permission denied; details suppressed');
+  assert.ok(!refused.message.includes('SECRETTOKEN'));
+  await assert.rejects(host.operator.run('sh', ['-c', 'echo "ya29.a0OTHERTOKEN" >&2; exit 3'], { quiet: true }),
+    { message: 'sh failed (3); cause: unrecognised; details suppressed' });
+  await assert.rejects(host.operator.run('sh', ['-c', 'echo "HTTPError 403 boom" >&2; exit 2']),
+    { message: 'sh failed (2): HTTPError 403 boom\n' });
+});
+
+test('stranded backups are the stamped folders with no upload record whose files hold bytes, sorted by name with their total size', async () => {
+  const logs = await mkdtemp(path.join(tmpdir(), 'library-host-logs-'));
+  const folder = async (name, files) => {
+    await mkdir(path.join(logs, name));
+    for (const [file, bytes] of Object.entries(files)) await writeFile(path.join(logs, name, file), Buffer.alloc(bytes));
+  };
+  try {
+    await folder('20261120T180051436Z-99999999', { 'storytree-lag.dump': 1000 });
+    await folder('20261114T120004902Z-1a2b3c4d', { 'storytree_storytree.dump': 100, 'manifest.json': 23 });
+    await folder('20261120T120102916Z-0f0f0f0f', { 'storytree-activity.dump': 7 });
+    await folder('20261121T000031433Z-aaaabbbb', { 'storytree-lag.dump': 500, 'uploaded.json': 2 });
+    await folder('20261122T000031433Z-ccccdddd', {});
+    await folder('20261123T000031433Z-eeeeffff', { 'manifest.json': 0 });
+    await folder('20261115T120004902Z-ABCDEF12', { 'storytree-lag.dump': 40 });
+    await folder('digests', { '000001.json': 50 });
+    await folder('download-20261114T120004902Z-1a2b3c4d', { 'storytree-lag.dump': 60 });
+    await writeFile(path.join(logs, '20261124T000000000Z-12345678'), Buffer.alloc(80));
+    await writeFile(path.join(logs, 'timer.log'), 'gcloud failed (1); details suppressed\n');
+    assert.deepEqual(await host.strandedBackups(logs), [
+      { name: '20261114T120004902Z-1a2b3c4d', bytes: 123 },
+      { name: '20261120T120102916Z-0f0f0f0f', bytes: 7 },
+      { name: '20261120T180051436Z-99999999', bytes: 1000 },
+    ]);
+  } finally { await rm(logs, { recursive: true, force: true }); }
+});
+
+test('the stranded line is empty when nothing is stranded, and otherwise counts the backups, totals their gigabytes to one decimal and names them', () => {
+  assert.equal(host.strandedLine([]), '');
+  const stranded = [
+    { name: '20261114T120004902Z-1a2b3c4d', bytes: 3_200_000_000 },
+    { name: '20261120T120102916Z-0f0f0f0f', bytes: 3_420_000_000 },
+    { name: '20261120T180051436Z-99999999', bytes: 3_390_000_000 },
+    { name: '20261121T000031433Z-aaaabbbb', bytes: 3_450_000_000 },
+  ];
+  assert.equal(host.strandedLine(stranded),
+    'Not uploaded, still on the box: 4 backup(s), 13.5 GB (20261114T120004902Z-1a2b3c4d, 20261120T120102916Z-0f0f0f0f, 20261120T180051436Z-99999999, 20261121T000031433Z-aaaabbbb)');
+  assert.equal(host.strandedLine([{ name: '20261114T120004902Z-1a2b3c4d', bytes: 960_000_000 }]),
+    'Not uploaded, still on the box: 1 backup(s), 1.0 GB (20261114T120004902Z-1a2b3c4d)');
+});
+
+test('a failed upload rejects with its own message followed by the stranded line, and a successful upload resolves with its value and writes nothing', async () => {
+  const logs = await mkdtemp(path.join(tmpdir(), 'library-host-upload-'));
+  try {
+    const stamped = path.join(logs, '20261130T020004902Z-5e6f7a8b');
+    await mkdir(stamped);
+    await writeFile(path.join(stamped, 'storytree_storytree.dump'), '');
+    await truncate(path.join(stamped, 'storytree_storytree.dump'), 260_000_000);
+    await writeFile(path.join(stamped, 'manifest.json'), '{}');
+    let calls = 0;
+    const failed = await host.uploadOrStrand(async () => { calls += 1; throw new Error('gcloud failed (1); cause: permission denied; details suppressed'); }, logs)
+      .then(() => assert.fail('the upload succeeded'), error => error);
+    assert.equal(calls, 1);
+    assert.ok(failed instanceof Error);
+    assert.equal(failed.message,
+      'gcloud failed (1); cause: permission denied; details suppressed; Not uploaded, still on the box: 1 backup(s), 0.3 GB (20261130T020004902Z-5e6f7a8b)');
+    const before = (await readdir(logs, { recursive: true })).sort();
+    const value = { prefix: 'gs://bucket/backups/20261130T020004902Z-5e6f7a8b' };
+    assert.equal(await host.uploadOrStrand(async () => value, logs), value);
+    assert.deepEqual((await readdir(logs, { recursive: true })).sort(), before);
+  } finally { await rm(logs, { recursive: true, force: true }); }
 });

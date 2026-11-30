@@ -87,6 +87,17 @@ test("8.39 · a function already past 80 is warned on only when the change grows
   for (const warning of warnings) assertAdvice(warning);
 });
 
+test("8.39 · with three same-named functions on base of different lengths, the k-th in head pairs with the k-th on base: only the third, grown from 90 to 91, is warned on", async (t) => {
+  const before = text(objectOf("first", method("dup", 85)), objectOf("second", method("dup", 95)), objectOf("third", method("dup", 90)));
+  const after = text(objectOf("first", method("dup", 85)), objectOf("second", method("dup", 95)), objectOf("third", method("dup", 91)));
+  const root = tree(t, { "src/dups.mjs": after });
+  const warnings = await lengthWarnings(root, { changed: ["src/dups.mjs"], base: () => before, exceptions: none });
+
+  assert.equal(warnings.length, 1, warnings.join("\n"));
+  assert.ok(warnings[0].includes(`src/dups.mjs:${lineOf(after, "  dup() {", 3)} dup`), warnings[0]);
+  assert.match(warnings[0], /\b91\b/, warnings[0]);
+});
+
 test("8.39 · a source or test file a change adds past 600 lines, or grows while past it, is warned on with its path, length and limit; a file at 600, left or shrunk past it, or one code measures does not read is not", async (t) => {
   const root = tree(t, {
     "src/long.mjs": text(consts(601)),

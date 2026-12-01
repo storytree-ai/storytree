@@ -1,6 +1,6 @@
 // Capability 3 · Run-time composition
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { connect, useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "@storytree/library";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "@storytree/library/testing/pg";
+import { removeTemp } from "@storytree/test-waits";
 
 import type { Composition } from "./index.js";
 
@@ -22,7 +23,7 @@ function zodFolder(): string {
 
 function storyKindsHost(t: TestContext): string {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-story-kinds-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTemp(root));
   writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "host", type: "module", dependencies: { "@s/ledger": "*" }, imports: { "#parts/storyKinds": "./src/parts/story-kinds.js" } }));
   mkdirSync(path.join(root, "node_modules", "@s", "ledger"), { recursive: true });
   symlinkSync(zodFolder(), path.join(root, "node_modules", "zod"), "junction");

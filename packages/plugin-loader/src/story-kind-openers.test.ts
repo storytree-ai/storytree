@@ -1,10 +1,12 @@
 // Capability 3 · Run-time composition
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { removeTemp } from "@storytree/test-waits";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -56,7 +58,7 @@ function unhandedOpeners(root: string): string[] {
 
 function fixtureWorkspace(t: TestContext): string {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-story-kind-openers-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTemp(root));
   const write = (file: string, text: string) => {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);

@@ -226,15 +226,38 @@ function buildRelaxedQuadCells(
   }));
 }
 
-function buildMeshCells(
-  drawTiles: readonly DrawTile[],
-  wheatSets: readonly ReadonlySet<string>[],
-  t: SubstrateTuning,
-): RelaxedCell[] {
-  const R = t.hexR ?? HEX_R;
+interface VertGraph {
+  verts: Pt[];
+  adj: Set<number>[];
+  edgeUse: Map<string, number>;
+  intern: (p: Pt) => number;
+  link: (a: number, b: number) => void;
+}
+
+interface MeshTri {
+  v: [number, number, number];
+  owner: number;
+}
+
+interface MeshCell {
+  ids: number[];
+  owner: number;
+  hkey: string;
+}
+
+interface Subdivider {
+  cells: MeshCell[];
+  subdivQuad: (q: number[], owner: number, lv: number) => void;
+  subdivTri: (tri: number[], owner: number, lv: number) => void;
+}
+
+const edgeKeyOf = (a: number, b: number): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+function createVertGraph(): VertGraph {
   const verts: Pt[] = [];
   const vId = new Map<string, number>();
   const adj: Set<number>[] = [];
+  const edgeUse = new Map<string, number>();
   const intern = (p: Pt): number => {
     const k = VKEY(p);
     let id = vId.get(k);
@@ -246,13 +269,21 @@ function buildMeshCells(
     }
     return id;
   };
-  const eKey = (a: number, b: number): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const link = (a: number, b: number): void => {
+    adj[a]?.add(b);
+    adj[b]?.add(a);
+    const k = edgeKeyOf(a, b);
+    edgeUse.set(k, (edgeUse.get(k) ?? 0) + 1);
+  };
+  return { verts, adj, edgeUse, intern, link };
+}
 
-  interface Tri {
-    v: [number, number, number];
-    owner: number;
-  }
-  const tris: Tri[] = [];
+function fanTiles(
+  drawTiles: readonly DrawTile[],
+  R: number,
+  intern: (p: Pt) => number,
+): { tris: MeshTri[]; triEdges: Map<string, number[]> } {
+  const tris: MeshTri[] = [];
   const triEdges = new Map<string, number[]>();
   for (const { h, owner } of drawTiles) {
     const c = hexCenter(h, { ...GROUND, hexR: R });
@@ -268,7 +299,7 @@ function buildMeshCells(
         [a, b],
         [b, oid],
       ] as const) {
-        const k = eKey(x, y);
+        const k = edgeKeyOf(x, y);
         let arr = triEdges.get(k);
         if (!arr) {
           arr = [];
@@ -278,14 +309,12 @@ function buildMeshCells(
       }
     }
   }
+  return { tris, triEdges };
+}
 
+function pairTriangles(tris: readonly MeshTri[], triEdges: ReadonlyMap<string, number[]>): Int32Array {
   const partner = new Int32Array(tris.length).fill(-1);
-  interface Cand {
-    ti: number;
-    tj: number;
-    rank: number;
-  }
-  const cands: Cand[] = [];
+  const cands: { ti: number; tj: number; rank: number }[] = [];
   for (const [k, arr] of triEdges) {
     if (arr.length !== 2) continue;
     const ti = arr[0] ?? 0;
@@ -300,21 +329,12 @@ function buildMeshCells(
       partner[cd.tj] = cd.ti;
     }
   }
+  return partner;
+}
 
-  const levels = Math.max(1, Math.round(t.subdiv ?? 1));
-  const edgeUse = new Map<string, number>();
-  const link = (a: number, b: number): void => {
-    adj[a]?.add(b);
-    adj[b]?.add(a);
-    const k = eKey(a, b);
-    edgeUse.set(k, (edgeUse.get(k) ?? 0) + 1);
-  };
-  interface Cell {
-    ids: number[];
-    owner: number;
-    hkey: string;
-  }
-  const cells: Cell[] = [];
+function createSubdivider(g: VertGraph, R: number): Subdivider {
+  const { verts, intern, link } = g;
+  const cells: MeshCell[] = [];
   const mid = (a: number, b: number): number => {
     const pa = verts[a] ?? { x: 0, y: 0 };
     const pb = verts[b] ?? { x: 0, y: 0 };
@@ -348,32 +368,41 @@ function buildMeshCells(
       return;
     }
     const [p0, p1, p2, p3] = q as [number, number, number, number];
-    const g = centroidId(q);
+    const gc = centroidId(q);
     const m01 = mid(p0, p1);
     const m12 = mid(p1, p2);
     const m23 = mid(p2, p3);
     const m30 = mid(p3, p0);
-    subdivQuad([p0, m01, g, m30], owner, lv - 1);
-    subdivQuad([m01, p1, m12, g], owner, lv - 1);
-    subdivQuad([g, m12, p2, m23], owner, lv - 1);
-    subdivQuad([m30, g, m23, p3], owner, lv - 1);
+    subdivQuad([p0, m01, gc, m30], owner, lv - 1);
+    subdivQuad([m01, p1, m12, gc], owner, lv - 1);
+    subdivQuad([gc, m12, p2, m23], owner, lv - 1);
+    subdivQuad([m30, gc, m23, p3], owner, lv - 1);
   };
   const subdivTri = (tri: number[], owner: number, lv: number): void => {
     const [a, b, c] = tri as [number, number, number];
-    const g = centroidId(tri);
+    const gc = centroidId(tri);
     const mab = mid(a, b);
     const mbc = mid(b, c);
     const mca = mid(c, a);
-    subdivQuad([a, mab, g, mca], owner, lv - 1);
-    subdivQuad([b, mbc, g, mab], owner, lv - 1);
-    subdivQuad([c, mca, g, mbc], owner, lv - 1);
+    subdivQuad([a, mab, gc, mca], owner, lv - 1);
+    subdivQuad([b, mbc, gc, mab], owner, lv - 1);
+    subdivQuad([c, mca, gc, mbc], owner, lv - 1);
   };
+  return { cells, subdivQuad, subdivTri };
+}
+
+function subdivideMesh(
+  tris: readonly MeshTri[],
+  partner: Int32Array,
+  levels: number,
+  sub: Subdivider,
+): void {
   for (let ti = 0; ti < tris.length; ti++) {
     const tA = tris[ti];
     if (!tA) continue;
     const pj = partner[ti] ?? -1;
     if (pj === -1) {
-      subdivTri(tA.v, tA.owner, levels);
+      sub.subdivTri(tA.v, tA.owner, levels);
     } else if (ti < pj) {
       const tB = tris[pj];
       if (!tB) continue;
@@ -382,10 +411,12 @@ function buildMeshCells(
       const b = shared[1] ?? 0;
       const p = tA.v.find((x) => x !== a && x !== b) ?? a;
       const q = tB.v.find((x) => x !== a && x !== b) ?? b;
-      subdivQuad([p, a, q, b], tA.owner, levels);
+      sub.subdivQuad([p, a, q, b], tA.owner, levels);
     }
   }
+}
 
+function pinBoundary(edgeUse: ReadonlyMap<string, number>): Set<number> {
   const pinned = new Set<number>();
   for (const [k, n] of edgeUse) {
     if (n === 1) {
@@ -394,8 +425,15 @@ function buildMeshCells(
       pinned.add(Number(b));
     }
   }
-  relaxVerts(verts, adj, pinned, { jitterMag: R * t.jitter, iters: t.iters, relax: t.relax });
+  return pinned;
+}
 
+function toMeshRelaxedCells(
+  cells: readonly MeshCell[],
+  verts: readonly Pt[],
+  wheatSets: readonly ReadonlySet<string>[],
+  t: SubstrateTuning,
+): RelaxedCell[] {
   return cells.map((cell) => {
     const isWheatHex = wheatSets[cell.owner]?.has(cell.hkey) ?? false;
     const cellKey = cell.ids.join(',');
@@ -408,6 +446,23 @@ function buildMeshCells(
       wheat,
     };
   });
+}
+
+function buildMeshCells(
+  drawTiles: readonly DrawTile[],
+  wheatSets: readonly ReadonlySet<string>[],
+  t: SubstrateTuning,
+): RelaxedCell[] {
+  const R = t.hexR ?? HEX_R;
+  const g = createVertGraph();
+  const { tris, triEdges } = fanTiles(drawTiles, R, g.intern);
+  const partner = pairTriangles(tris, triEdges);
+  const levels = Math.max(1, Math.round(t.subdiv ?? 1));
+  const sub = createSubdivider(g, R);
+  subdivideMesh(tris, partner, levels, sub);
+  const pinned = pinBoundary(g.edgeUse);
+  relaxVerts(g.verts, g.adj, pinned, { jitterMag: R * t.jitter, iters: t.iters, relax: t.relax });
+  return toMeshRelaxedCells(sub.cells, g.verts, wheatSets, t);
 }
 
 export function buildRelaxedCells(

@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -118,7 +118,7 @@ test("14.10 · no local place, an inaccessible path or a corrupt cache still rea
   }
 });
 
-test("14.10 · independent processes write one cache concurrently and a fresh process reuses every vector", async (t) => {
+function workerHarness(t: TestContext) {
   const started = performance.now();
   const phase = (message: string) => t.diagnostic(`vectors +${Math.round(performance.now() - started)} ms: ${message}`);
   const workers = new AbortController();
@@ -152,7 +152,10 @@ test("14.10 · independent processes write one cache concurrently and a fresh pr
     });
     phase(`${label} spawned pid=${child.pid}; deadline ${timeout} ms`);
   });
-  const observe = `
+  return { phase, run };
+}
+
+const observe = `
     const started = performance.now();
     let previous = started, previousPhase = 'startup', slowest = { ms: 0, phase: 'startup' };
     const phase = (message) => {
@@ -163,7 +166,63 @@ test("14.10 · independent processes write one cache concurrently and a fresh pr
       console.log(Math.round(now - started) + ' ms: ' + message);
     };
     phase('module imports');
+`;
+
+function writerScript(): string {
+  return observe + `
+      const { default: assert } = await import('node:assert/strict');
+      const { default: pg } = await import('pg');
+      const { PgVectors } = await import(${JSON.stringify(new URL("./embeddings.ts", import.meta.url).href)});
+      phase('modules ready');
+      const [url, file, lane] = process.argv.slice(1);
+      const pool = new pg.Pool({ connectionString: url });
+      let queries = 0;
+      const remote = { async query(...args) {
+        phase('Postgres query ' + ++queries + ' via counting proxy');
+        const result = await pool.query(...args);
+        phase('Postgres query ' + queries + ' returned; local cache next');
+        return result;
+      } };
+      try {
+        const vectors = new PgVectors(remote, file, ${JSON.stringify(domain)});
+        for (let index = 0; index < 12; index++) {
+          const value = Float32Array.of(index, 1);
+          phase('put ' + index);
+          await vectors.put('concurrent', new Map([['shared-' + index, value], [lane + '-' + index, value]]));
+          phase('get ' + index);
+          assert.deepEqual(await vectors.get('concurrent', ['shared-' + index]), new Map([['shared-' + index, value]]));
+        }
+      } finally {
+        phase('pool.end');
+        await pool.end();
+        phase('pool closed; queries=' + queries + '; slowest=' + JSON.stringify(slowest));
+      }
   `;
+}
+
+function readerScript(keys: readonly string[]): string {
+  return observe + `
+      const { default: assert } = await import('node:assert/strict');
+      const { PgVectors } = await import(${JSON.stringify(new URL("./embeddings.ts", import.meta.url).href)});
+      phase('modules ready; read cache without server');
+      const remote = { query() { throw new Error('a warm cache must not query the server'); } };
+      const kept = await new PgVectors(remote, process.argv[1], ${JSON.stringify(domain)}).get('concurrent', ${JSON.stringify(keys)});
+      assert.equal(kept.size, 48);
+      for (const [key, value] of kept) assert.deepEqual([...value], [Number(key.split('-')[1]), 1]);
+      phase('all 48 vectors reused');
+  `;
+}
+
+function concurrentVectors(): Map<string, Float32Array> {
+  const expected = new Map<string, Float32Array>();
+  for (let index = 0; index < 12; index++) {
+    for (const prefix of ["shared", "0", "1", "2"]) expected.set(`${prefix}-${index}`, Float32Array.of(index, 1));
+  }
+  return expected;
+}
+
+test("14.10 · independent processes write one cache concurrently and a fresh process reuses every vector", async (t) => {
+  const { phase, run } = workerHarness(t);
   phase("create temporary cache and counted Postgres project");
   const folder = await mkdtemp(path.join(tmpdir(), "storytree-vectors-"));
   try {
@@ -171,61 +230,19 @@ test("14.10 · independent processes write one cache concurrently and a fresh pr
       phase("project ready");
       try {
         const file = path.join(folder, "vectors.sqlite");
-        const script = observe + `
-          const { default: assert } = await import('node:assert/strict');
-          const { default: pg } = await import('pg');
-          const { PgVectors } = await import(${JSON.stringify(new URL("./embeddings.ts", import.meta.url).href)});
-          phase('modules ready');
-          const [url, file, lane] = process.argv.slice(1);
-          const pool = new pg.Pool({ connectionString: url });
-          let queries = 0;
-          const remote = { async query(...args) {
-            phase('Postgres query ' + ++queries + ' via counting proxy');
-            const result = await pool.query(...args);
-            phase('Postgres query ' + queries + ' returned; local cache next');
-            return result;
-          } };
-          try {
-            const vectors = new PgVectors(remote, file, ${JSON.stringify(domain)});
-            for (let index = 0; index < 12; index++) {
-              const value = Float32Array.of(index, 1);
-              phase('put ' + index);
-              await vectors.put('concurrent', new Map([['shared-' + index, value], [lane + '-' + index, value]]));
-              phase('get ' + index);
-              assert.deepEqual(await vectors.get('concurrent', ['shared-' + index]), new Map([['shared-' + index, value]]));
-            }
-          } finally {
-            phase('pool.end');
-            await pool.end();
-            phase('pool closed; queries=' + queries + '; slowest=' + JSON.stringify(slowest));
-          }
-        `;
         const results = await Promise.allSettled([0, 1, 2].map((lane) => run(
-          `writer ${lane}`, script, [pool.options.connectionString!, file, String(lane)], 40_000,
+          `writer ${lane}`, writerScript(), [pool.options.connectionString!, file, String(lane)], 40_000,
         )));
         phase(`writers closed; proxy received ${received()} B`);
         const failures = results.filter((result) => result.status === "rejected").map((result) => result.reason);
         if (failures.length) throw new AggregateError(failures, "concurrent vector-cache writers failed");
         phase("verify local and remote copies");
-        const expected = new Map<string, Float32Array>();
-        for (let index = 0; index < 12; index++) {
-          for (const prefix of ["shared", "0", "1", "2"]) expected.set(`${prefix}-${index}`, Float32Array.of(index, 1));
-        }
+        const expected = concurrentVectors();
         const before = received();
         assert.deepEqual(await new PgVectors(pool, file, domain).get("concurrent", [...expected.keys()]), expected);
         assert.equal(received(), before, "every process left its complete vectors on disk");
         assert.deepEqual(await new PgVectors(pool).get("concurrent", [...expected.keys()]), expected, "all writes also reached Postgres");
-        const read = observe + `
-          const { default: assert } = await import('node:assert/strict');
-          const { PgVectors } = await import(${JSON.stringify(new URL("./embeddings.ts", import.meta.url).href)});
-          phase('modules ready; read cache without server');
-          const remote = { query() { throw new Error('a warm cache must not query the server'); } };
-          const kept = await new PgVectors(remote, process.argv[1], ${JSON.stringify(domain)}).get('concurrent', ${JSON.stringify([...expected.keys()])});
-          assert.equal(kept.size, 48);
-          for (const [key, value] of kept) assert.deepEqual([...value], [Number(key.split('-')[1]), 1]);
-          phase('all 48 vectors reused');
-        `;
-        await run("fresh reader", read, [file], 10_000);
+        await run("fresh reader", readerScript([...expected.keys()]), [file], 10_000);
       } finally {
         phase("close project, counting proxy and test database");
       }

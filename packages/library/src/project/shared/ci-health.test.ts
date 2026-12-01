@@ -3,12 +3,50 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import type { QueryResult } from "pg";
+
 import { connect } from "@storytree/library";
 
 import { Knowledge } from "../../knowledge/index.js";
 import { connect as connectProjects } from "../index.js";
 import { NumberTakenError } from "../../records/index.js";
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl as as, uniqueProjectName, withTestClient, withTestClientAs } from "../../testing/pg.js";
+
+type LibraryProject = Awaited<ReturnType<Awaited<ReturnType<typeof connect>>["openProject"]>>;
+type OwnerProject = Awaited<ReturnType<Awaited<ReturnType<typeof connectProjects>>["openProject"]>>;
+type AsCi = (sql: string, params?: unknown[]) => Promise<QueryResult>;
+
+async function assertCiWritesOnlyPlanAndHealth(world: { recorder: LibraryProject; onLaptop: LibraryProject; ownerProject: OwnerProject; asCi: AsCi; story: { id: string } }): Promise<void> {
+  const { recorder, onLaptop, ownerProject, asCi, story } = world;
+  await assert.rejects(recorder.addStory({ title: "Refunds", description: "Written by CI?" }), /row-level security/);
+  assert.equal(await recorder.editStory(story.id, { title: "Renamed by CI" }), null);
+  assert.equal((await asCi("UPDATE record SET fields = '{}' WHERE id = $1", [story.id])).rowCount, 0);
+  await assert.rejects(
+    asCi("INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'health', 'updated', '{}')", [story.id]),
+    /row-level security/,
+    "no history entry under another record's id, even one that says it is health",
+  );
+  assert.deepEqual((await onLaptop.projectTree()).stories.map((each) => [each.title, each.description]), [["Checkout", "Paying for an order."]]);
+  assert.deepEqual((await recorder.projectTree()).stories.map((each) => each.title), ["Checkout"]);
+  const PLAN_AND_HEALTH = "('health', 'story', 'capability', 'contract', 'arc', 'increment', 'anchor')";
+  assert.equal((await asCi(`SELECT count(*)::int AS n FROM record WHERE type NOT IN ${PLAN_AND_HEALTH}`)).rows[0].n, 0);
+  assert.equal((await asCi(`SELECT count(*)::int AS n FROM record_event WHERE type NOT IN ${PLAN_AND_HEALTH}`)).rows[0].n, 0);
+  const hidden = (await ownerProject.records.list("decision"))[0];
+  assert.ok(hidden, "the owner has decisions CI cannot see");
+  await assert.rejects(
+    asCi("INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'health', 'updated', '{\"type\": \"health\"}')", [hidden.id]),
+    /row-level security/,
+    "no history entry under the id of a record it cannot see",
+  );
+  for (const ddl of [
+    "CREATE INDEX IF NOT EXISTS record_updated_idx ON record (updated_at)",
+    "ALTER TABLE record DISABLE ROW LEVEL SECURITY",
+    "DROP POLICY IF EXISTS ci_health_insert ON record",
+    "CREATE TABLE ci_own (n int)",
+  ]) {
+    await assert.rejects(asCi(ddl), /must be owner|permission denied/, ddl);
+  }
+}
 
 const GRANTS_FILES = ["infra/ci-health/grants.sql", "packages/library-host/src/grants.sql"];
 
@@ -71,34 +109,7 @@ for (const source of GRANTS_FILES) test(`28.16 CI's health account (${source}) w
     await assert.rejects(decisions.recordDecision({ ...decision, number: 5000 }), NumberTakenError, "the owner's decision now reserves it");
     assert.equal((await decisions.recordDecision(decision)).fields.number, 5001, "owner decisions still advance numbering");
 
-    await assert.rejects(recorder.addStory({ title: "Refunds", description: "Written by CI?" }), /row-level security/);
-    assert.equal(await recorder.editStory(story.id, { title: "Renamed by CI" }), null);
-    assert.equal((await asCi("UPDATE record SET fields = '{}' WHERE id = $1", [story.id])).rowCount, 0);
-    await assert.rejects(
-      asCi("INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'health', 'updated', '{}')", [story.id]),
-      /row-level security/,
-      "no history entry under another record's id, even one that says it is health",
-    );
-    assert.deepEqual((await onLaptop.projectTree()).stories.map((each) => [each.title, each.description]), [["Checkout", "Paying for an order."]]);
-    assert.deepEqual((await recorder.projectTree()).stories.map((each) => each.title), ["Checkout"]);
-    const PLAN_AND_HEALTH = "('health', 'story', 'capability', 'contract', 'arc', 'increment', 'anchor')";
-    assert.equal((await asCi(`SELECT count(*)::int AS n FROM record WHERE type NOT IN ${PLAN_AND_HEALTH}`)).rows[0].n, 0);
-    assert.equal((await asCi(`SELECT count(*)::int AS n FROM record_event WHERE type NOT IN ${PLAN_AND_HEALTH}`)).rows[0].n, 0);
-    const hidden = (await ownerProject.records.list("decision"))[0];
-    assert.ok(hidden, "the owner has decisions CI cannot see");
-    await assert.rejects(
-      asCi("INSERT INTO record_event (record_id, type, action, record) VALUES ($1, 'health', 'updated', '{\"type\": \"health\"}')", [hidden.id]),
-      /row-level security/,
-      "no history entry under the id of a record it cannot see",
-    );
-    for (const ddl of [
-      "CREATE INDEX IF NOT EXISTS record_updated_idx ON record (updated_at)",
-      "ALTER TABLE record DISABLE ROW LEVEL SECURITY",
-      "DROP POLICY IF EXISTS ci_health_insert ON record",
-      "CREATE TABLE ci_own (n int)",
-    ]) {
-      await assert.rejects(asCi(ddl), /must be owner|permission denied/, ddl);
-    }
+    await assertCiWritesOnlyPlanAndHealth({ recorder, onLaptop, ownerProject, asCi, story });
 
     await onLaptop.addStory({ title: "Refunds", description: "Written by the owner." });
   } finally {

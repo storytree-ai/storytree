@@ -1,4 +1,3 @@
-// Capability 1 · Harvesting failed CI runs
 import { pathToFileURL } from "node:url";
 
 import type { FieldsOf, Library, SchemaRecord, WriteOptions } from "@storytree/library";

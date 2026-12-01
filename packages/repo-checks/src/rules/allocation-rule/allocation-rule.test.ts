@@ -160,19 +160,21 @@ test("10.6 · a source file listed as an exception in two capability.json files,
   assert.deepEqual(await allocationProblems(plant(t, { ...REFUNDS, [top]: JSON.stringify({ capability: "1 · Cart" }), [near]: JSON.stringify({ capability: "2 · Refunds" }) }), ["shop"]), [], "a nearer capability.json's capability alone is its one home");
 });
 
-test("10.7 · an exception naming a path that is not a source file inside its capability.json's own folder, a missing file, a path escaping it, a test file or a file that is not code, fails, naming the capability.json and the key, without being asked; an exception naming a source file there passes", async (t: TestContext) => {
+test("10.7 · An exception naming a path that is not a non-test file inside its capability.json's own folder fails, naming the capability.json and the key; one naming a file there that is not code, a shell script or SQL file, passes", async (t: TestContext) => {
   const json = "packages/shop/src/cart/capability.json";
-  const stale = ["gone.ts", "../refund.ts", "cart.test.ts", "notes.md"];
+  const stale = ["gone.ts", "../refund.ts", "cart.test.ts", "missing.sh"];
   const said = await allocationProblems(plant(t, {
     "packages/shop/package.json": JSON.stringify({ name: "@x/shop" }),
     "packages/shop/src/cart/cart.ts": SHOP["packages/shop/src/cart.ts"],
     "packages/shop/src/cart/cart.test.ts": SHOP["packages/shop/src/cart.test.ts"],
+    "packages/shop/src/cart/deploy.sh": "#!/bin/sh\necho deploy\n",
+    "packages/shop/src/cart/schema.sql": "select 1;\n",
     "packages/shop/src/cart/notes.md": "notes\n",
     "packages/shop/src/cart/extra.ts": "export const extra = 1;\n",
     "packages/shop/src/cart/extra.test.ts": 'import { test } from "node:test";\nimport { extra } from "./extra.js";\ntest("2.2 · extra", () => extra);\n',
     "packages/shop/src/refund.ts": "export const refund = () => 0;\n",
     "packages/shop/src/refund.test.ts": 'import { test } from "node:test";\nimport { refund } from "./refund.js";\ntest("2.1 · refunds nothing", () => refund());\n',
-    [json]: JSON.stringify({ capability: "1 · Cart", exceptions: { "extra.ts": "2 · Refunds", ...Object.fromEntries(stale.map((key) => [key, "1 · Cart"])) } }),
+    [json]: JSON.stringify({ capability: "1 · Cart", exceptions: { "extra.ts": "2 · Refunds", "deploy.sh": "2 · Refunds", "schema.sql": "1 · Cart", "notes.md": "1 · Cart", ...Object.fromEntries(stale.map((key) => [key, "1 · Cart"])) } }),
   }), ["shop"]);
   assert.equal(said.length, stale.length, said.join("\n"));
   for (const key of stale) assert.equal(said.filter((problem) => problem.includes(json) && problem.includes(key)).length, 1, key);

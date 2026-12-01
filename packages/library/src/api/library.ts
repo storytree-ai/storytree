@@ -71,6 +71,7 @@ export interface Library
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
   recordPin(pin: PinNote, options?: WriteOptions): Promise<SchemaRecord<"pin">>;
   createPluginRecord(kind: string, fields: Record<string, unknown>, options?: WriteOptions): Promise<SchemaRecord>;
+  createStoryRecord<K extends RecordType>(kind: K, fields: FieldsOf<K>, options?: WriteOptions): Promise<SchemaRecord<K>>;
   editPluginRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
   pluginRecords(plugin: string): Promise<PluginRecords>;
   removePluginRecords(listed: PluginRecords, reason: string, options?: WriteOptions): Promise<PluginRecords>;
@@ -258,6 +259,10 @@ function libraryOf(project: Project): Library {
     async createPluginRecord(kind, fields, options = {}) {
       if (!isPluginKind(kind)) throw new UnknownTypeError(kind, Object.keys(SCHEMA_VERSIONS));
       return project.records.create(kind as RecordType, fields as FieldsOf<RecordType>, options);
+    },
+    async createStoryRecord(kind, fields, options = {}) {
+      if (isPluginKind(kind) || Object.hasOwn(SCHEMA_VERSIONS, kind)) throw new UnknownTypeError(kind, Object.keys(SCHEMA_VERSIONS));
+      return project.records.create(kind, fields, options);
     },
     async editPluginRecord(id, fields, options = {}) {
       if (!couldBeId(id)) return null;

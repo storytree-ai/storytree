@@ -1,10 +1,13 @@
 // Capability 16 · Build and launch
+import storyKinds from "#parts/storyKinds";
+import { useStoryKinds } from "@storytree/library";
 import { printable } from "@storytree/library/printable";
 
 import { render } from "../answer.js";
 import { run } from "../door.js";
 import { changedOnItsWay, handedToPnpm } from "../handed.js";
 
+useStoryKinds(storyKinds.parts);
 const argv = process.argv.slice(2);
 const handed = handedToPnpm(process.env, process.argv[1]);
 const launched = process.env.STORYTREE_COMMAND_LINE;

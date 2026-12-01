@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#parts/hooks": "./src/bins/parts/hooks.ts"
+    "#parts/hooks": "./src/bins/parts/hooks.ts",
+    "#parts/storyKinds": "./src/bins/parts/story-kinds.ts"
   },
   "exports": {
     ".": "./src/index.ts",

@@ -14,7 +14,8 @@
     "#parts/verbs": "./src/parts/verbs.ts",
     "#parts/claimChecks": "./src/parts/claim-checks.ts",
     "#parts/armChecks": "./src/parts/arm-checks.ts",
-    "#parts/pipelineJobs": "./src/parts/pipeline-jobs.ts"
+    "#parts/pipelineJobs": "./src/parts/pipeline-jobs.ts",
+    "#parts/storyKinds": "./src/parts/story-kinds.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

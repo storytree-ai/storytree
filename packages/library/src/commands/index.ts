@@ -57,7 +57,7 @@ function needed<T>(value: T | undefined, what: string): T {
 }
 
 function placedOnly(kind: string, fields: Fields): Fields {
-  const shape: Record<string, unknown> = RECORD_SCHEMAS[kind as RecordType]?.shape ?? {};
+  const shape: Record<string, unknown> = RECORD_SCHEMAS[kind as keyof typeof RECORD_SCHEMAS]?.shape ?? {};
   return Object.fromEntries(Object.entries(fields).filter(([name]) => !(name === "arc" || name === "increment") || name in shape));
 }
 

@@ -205,7 +205,7 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
   });
 
-  contract("3.3", "an unknown type is refused", async ({ records, transactions }) => {
+  contract("3.3", "an unknown type is refused a create and a list while no record of it is stored; a stored record of an undeclared kind reads by id as stored, marked dormant, lists empty and is refused an edit", async ({ records, transactions }) => {
     const unknownTypes = [
       "widget",
       "note",
@@ -231,7 +231,8 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await transactions.history(), [], "no history entry was written");
 
     const widget = await transactions.save({ id: "widget-1", type: "widget", fields: { title: "From elsewhere" } });
-    await assert.rejects(records.get("widget-1"), unknownType("widget", "widget-1"));
+    assert.deepEqual(await records.get("widget-1"), { ...widget, dormant: true }, "read by id as stored, marked dormant");
+    assert.deepEqual(await records.list(untyped("widget")), [], "a stored undeclared kind lists empty");
     const before = await transactions.history();
     await assert.rejects(records.edit("widget-1", { title: "Changed" }), unknownType("widget", "widget-1"));
     assert.deepEqual(await transactions.get("widget-1"), widget, "the record is unchanged");

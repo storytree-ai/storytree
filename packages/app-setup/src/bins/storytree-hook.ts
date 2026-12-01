@@ -23,7 +23,8 @@ export const isCode = async (file: string): Promise<boolean> => {
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   deafIfHandingOffAtOnce();
-  const [{ default: hooks }, { mount }, { readPartsOff }] = await Promise.all([import("#parts/hooks"), import("@storytree/plugin-loader/switch"), import("@storytree/project-and-caller")]).catch(refuseUnloaded);
+  const [{ default: hooks }, { default: storyKinds }, { useStoryKinds }, { mount }, { readPartsOff }] = await Promise.all([import("#parts/hooks"), import("#parts/storyKinds"), import("@storytree/library"), import("@storytree/plugin-loader/switch"), import("@storytree/project-and-caller")]).catch(refuseUnloaded);
+  useStoryKinds(storyKinds.parts);
   for (const hookCommand of mount(hooks, partsOff(readPartsOff)).mounted) hookCommand({ declaredCapabilities, readsCode, isCode });
 }
 

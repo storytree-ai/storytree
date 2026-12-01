@@ -77,7 +77,7 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
     const text = read(file);
     if (text === undefined || onlyReExports(file, text)) continue;
     const home = isCodeFile(file) && !isTestFile(file) && file.startsWith(`${holding.folder}/src/`) ? homeOf(file, declarationAt) : undefined;
-    const number = home === undefined ? declaredNumberOf({ path: file, text }, packagesOf(story, alsoOwned)) : titleNumber(home.title);
+    const number = home === undefined ? declaredNumberOf({ path: file, text }, packagesOf(story, alsoOwned), new Set(story.capabilities.flatMap(({ title }) => titleNumber(title) ?? []))) : titleNumber(home.title);
     const numbered = number === undefined ? undefined : story.capabilities.find(({ title }) => titleNumber(title) === number);
     const declared = home !== undefined ? titled(home.title) : numbered !== undefined && (isTestFile(file) || declaresTitle({ path: file, text }, numbered.title)) ? numbered : undefined;
     if (declared === undefined) undeclared.push(file);

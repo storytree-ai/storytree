@@ -1024,7 +1024,7 @@ test("8.43 the survey code's name changes when any of the survey's own source fi
   }
 });
 
-test("8.17 a changed file is placed by its own declaration, else by the survey's inference, and a file outside every package or unreadable nowhere", async () => {
+test("8.17 a changed file is placed by its own declaration, a test file's by its titles' one number whatever other strings it passes to calls, else by the survey's inference, and a file outside every package or unreadable nowhere", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "code-survey-owners-"));
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-cart", title: "4 · Cart" }] }] } as unknown as AnnotatedTree;
   try {
@@ -1034,9 +1034,11 @@ test("8.17 a changed file is placed by its own declaration, else by the survey's
     await writeFile(path.join(src, "claim.ts"), "export const claim = 1;\n");
     await writeFile(path.join(src, "claim.test.ts"), 'import { claim } from "./claim.js";\ntest("3.1 a claim", () => claim);\n');
     await writeFile(path.join(src, "loose.ts"), "export const loose = 1;\n");
+    await writeFile(path.join(src, "address.test.ts"), 'const lan = (rule: string) => rule.includes("192.168");\ntest("3.2 · the LAN keeps its rule and the route reaches only the library", () => lan("ufw") && allow.test("127.0.0.1:5432") && "ufw".includes("192.168"));\n');
     await writeFile(path.join(folder, "README.md"), "outside\n");
-    const owners = await capabilitiesOfFiles(folder, ["packages/shop/src/cart.ts", "packages\\shop\\src\\claim.ts", "packages/shop/src/claim.test.ts", "packages/shop/src/loose.ts", "packages/shop/src/gone.ts", "README.md"], plan);
+    const owners = await capabilitiesOfFiles(folder, ["packages/shop/src/address.test.ts", "packages/shop/src/cart.ts", "packages\\shop\\src\\claim.ts", "packages/shop/src/claim.test.ts", "packages/shop/src/loose.ts", "packages/shop/src/gone.ts", "README.md"], plan);
     assert.deepEqual([...owners], [
+      ["packages/shop/src/address.test.ts", { capability: "cap-claims", inferred: false }],
       ["packages/shop/src/cart.ts", { capability: "cap-cart", inferred: false }],
       ["packages/shop/src/claim.test.ts", { capability: "cap-claims", inferred: false }],
       ["packages/shop/src/claim.ts", { capability: "cap-claims", inferred: true }],

@@ -2,7 +2,7 @@
 name: story-author
 description: "Authors and amends the plan — story › capability › contract — bounding each story as a vertical slice in one package, placing pieces by afferent coupling, wiring real dependencies, and never implementing.\n"
 model: opus
-effort: high
+effort: medium
 ---
 
 <!-- GENERATED from the library's "story-author" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

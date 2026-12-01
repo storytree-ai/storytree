@@ -1,6 +1,5 @@
 // Capability 3 · Record rules
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { connect, LIBRARY_SCHEMA } from "../../../project/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";
@@ -49,21 +48,6 @@ const postgres: Backend = {
 };
 
 export const BACKENDS: readonly Backend[] = [memory, postgres];
-
-export type Contract = (number: string, title: string, body: (library: Library) => Promise<void>) => void;
-
-export function contractOn(backend: Backend): Contract {
-  return (number, title, body) => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-}
 
 export type TableType = "arc" | "story" | "capability" | "contract" | "health" | "decision" | "definition";
 

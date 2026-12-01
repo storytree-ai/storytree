@@ -7,7 +7,7 @@ import { z } from "zod";
 import { pluginSchema, RECORD_SCHEMAS, SCHEMA_VERSIONS } from "../../project/index.js";
 import { withCountedProject } from "../../testing/pg.js";
 import { MissingUpgradeError, SchemaError, SchemaRecords, type FieldsOf, type LibrarySchema, type PluginRecordKind, type RecordType } from "./index.js";
-import { BACKENDS, contractOn, MINIMAL, schemaError, unknownType, untyped } from "./testing/schema-library.js";
+import { BACKENDS, type Library, MINIMAL, schemaError, unknownType, untyped } from "./testing/schema-library.js";
 
 function pick(fields: Record<string, unknown>, names: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(names.filter((name) => Object.hasOwn(fields, name)).map((name) => [name, fields[name]]));
@@ -74,7 +74,16 @@ function missingUpgrade(id: string, type: RecordType, from: number, knownVersion
 }
 
 for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
+  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
+    test(`${number} [${backend.label}] ${title}`, async () => {
+      const library = await backend.open();
+      try {
+        await body(library);
+      } finally {
+        await library.cleanup();
+      }
+    });
+  };
 
   contract("3.7", "a record written on an older version of its type is read upgraded to the current one, step by step", async ({ records, transactions }) => {
     const signUp = await records.create("story", { title: "Visitor can sign up" }, { id: "story-1" });

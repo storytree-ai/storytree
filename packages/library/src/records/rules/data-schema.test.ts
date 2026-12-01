@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { type RecordEnvelope } from "../store/index.js";
 import { NewerSchemaError, SchemaError, type FieldsOf, type RecordType } from "./index.js";
-import { BACKENDS, contractOn, MINIMAL, schemaError, unknownType, untyped, type TableType } from "./testing/schema-library.js";
+import { BACKENDS, type Library, MINIMAL, schemaError, unknownType, untyped, type TableType } from "./testing/schema-library.js";
 
 const FULL: { readonly [T in TableType]: FieldsOf<T> } = {
   arc: { title: "Launch v1", description: "The first public release", stories: ["story-1", "story-2"], intent: "Ship sign-up", endState: "Visitors can sign up", parked: true },
@@ -56,7 +56,16 @@ function newerVersion(id: string, type: RecordType, version: number): (error: un
 }
 
 for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
+  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
+    test(`${number} [${backend.label}] ${title}`, async () => {
+      const library = await backend.open();
+      try {
+        await body(library);
+      } finally {
+        await library.cleanup();
+      }
+    });
+  };
 
   contract("3.1", "saving a story with no title is refused, the error names title, and nothing is written", async ({ records, transactions }) => {
     const untitled = { description: "By email, with a confirmation link" };

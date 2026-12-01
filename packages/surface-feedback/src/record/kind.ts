@@ -1,0 +1,116 @@
+// Capability 3 · Feedback record
+import { z } from "zod";
+
+import type { FieldsOf, Library, SchemaRecord, StoryRecordKind, WriteOptions } from "@storytree/library";
+
+const nonEmpty = z.string().min(1);
+
+const schema = z
+  .object({
+    text: nonEmpty,
+    surface: nonEmpty,
+    story: nonEmpty.optional(),
+    selection: nonEmpty.optional(),
+    project: nonEmpty.optional(),
+    version: nonEmpty,
+    window: z.object({ width: z.number().int().nonnegative(), height: z.number().int().nonnegative() }).strict(),
+    theme: z.enum(["light", "dark"]),
+    at: nonEmpty,
+    anchor: z
+      .object({
+        selector: nonEmpty,
+        tag: nonEmpty,
+        role: nonEmpty.optional(),
+        name: nonEmpty.optional(),
+        text: nonEmpty.optional(),
+        marks: z.array(nonEmpty),
+        components: z.array(nonEmpty).max(6),
+        box: z.object({ x: z.number(), y: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative() }).strict(),
+        styles: z.record(z.string(), z.string()),
+        html: z.string().max(2048),
+        drawn: z
+          .object({
+            kind: z.enum(["gate", "capability", "island"]),
+            story: nonEmpty,
+            capability: nonEmpty.optional(),
+            between: z.tuple([nonEmpty, nonEmpty]).optional(),
+            name: nonEmpty,
+            box: z.object({ x: z.number(), y: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative() }).strict(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    status: z.enum(["new", "routed"]),
+    screenshot: z.boolean(),
+    crop: z.boolean().optional(),
+    route: z.enum(["increment", "question", "closed"]).optional(),
+    routedTo: nonEmpty.optional(),
+    routeReason: nonEmpty.optional(),
+  })
+  .strict()
+  .superRefine((fields, context) => {
+    const problem = (path: string[], message: string): void => context.addIssue({ code: "custom", path, message });
+    if (fields.status === "routed") {
+      if (fields.route === undefined) problem(["route"], 'a routed note needs field "route": increment, question or closed');
+      if (fields.routeReason === undefined) problem(["routeReason"], 'a routed note needs field "routeReason": why it went there');
+      if (fields.route !== "closed" && fields.routedTo === undefined) problem(["routedTo"], `a note routed to a${fields.route === "increment" ? "n" : ""} ${fields.route ?? "work"} needs field "routedTo": its id`);
+    } else {
+      for (const field of ["route", "routedTo", "routeReason"] as const) {
+        if (fields[field] !== undefined) problem([field], `a new note has no "${field}" yet`);
+      }
+    }
+  });
+
+declare module "@storytree/library" {
+  interface RecordSchemas {
+    feedback: typeof schema;
+  }
+}
+
+export const feedbackKinds: readonly StoryRecordKind[] = [{ kind: "feedback", version: 1, schema }];
+
+export interface FeedbackRoute {
+  readonly route: NonNullable<FieldsOf<"feedback">["route"]>;
+  readonly routedTo?: string;
+  readonly routeReason: string;
+}
+
+export type FeedbackNote = Omit<FieldsOf<"feedback">, "status" | "screenshot" | "crop" | keyof FeedbackRoute>;
+
+export type FeedbackWriter = Pick<Library, "createStoryRecord" | "attachMedia"> & Partial<Pick<Library, "retire">>;
+
+export async function sendFeedback(
+  library: FeedbackWriter,
+  note: FeedbackNote,
+  { screenshot, crop, ...write }: WriteOptions & { readonly screenshot?: Uint8Array | undefined; readonly crop?: Uint8Array | undefined } = {},
+): Promise<SchemaRecord<"feedback">> {
+  if (crop !== undefined && screenshot === undefined) throw new Error("a feedback note's crop is kept only with its window picture");
+  const record = await library.createStoryRecord("feedback", { ...note, status: "new", screenshot: screenshot !== undefined, ...(crop === undefined ? {} : { crop: true }) }, write);
+  const pictures = [...(screenshot === undefined ? [] : [{ name: "screenshot.jpg", bytes: screenshot }]), ...(crop === undefined ? [] : [{ name: "element.jpg", bytes: crop }])];
+  try {
+    for (const { name, bytes } of pictures) await library.attachMedia(record.id, { name, type: "image/jpeg", bytes }, write);
+  } catch (error) {
+    await library.retire?.(record.id, `its picture could not be kept: ${error instanceof Error ? error.message : String(error)}`, write);
+    throw error;
+  }
+  return record;
+}
+
+export async function feedbackScreenshot(library: Pick<Library, "mediaFile">, id: string, { element = false }: { readonly element?: boolean } = {}): Promise<Uint8Array | null> {
+  return (await library.mediaFile(id, element ? "element.jpg" : "screenshot.jpg"))?.bytes ?? null;
+}
+
+export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
+  const note = await library.get(id);
+  if (note?.type !== "feedback") return null;
+  const routed = await library.editStoryRecord(id, { ...route, status: "routed" }, {
+    ...options,
+    checkCurrent: (current) => {
+      const { status, route: to, routedTo } = current.fields as FieldsOf<"feedback">;
+      if (status !== "new") throw new Error(`feedback ${id} is already routed (${to ?? "somewhere"}${routedTo === undefined ? "" : ` to ${routedTo}`})`);
+    },
+  });
+  return routed as SchemaRecord<"feedback"> | null;
+}

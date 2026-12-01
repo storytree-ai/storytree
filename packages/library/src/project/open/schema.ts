@@ -125,4 +125,9 @@ export const PROJECT_SCHEMA: readonly string[] = [
     added_by  text,
     PRIMARY KEY (record_id, name)
   )`,
+  `INSERT INTO media (record_id, name, type, size, sha256, bytes)
+    SELECT record_id, 'screenshot.jpg', 'image/jpeg', length(jpeg), encode(sha256(jpeg), 'hex'), jpeg FROM feedback_screenshot
+    UNION ALL
+    SELECT record_id, 'element.jpg', 'image/jpeg', length(element_jpeg), encode(sha256(element_jpeg), 'hex'), element_jpeg FROM feedback_screenshot WHERE element_jpeg IS NOT NULL
+    ON CONFLICT (record_id, name) DO NOTHING`,
 ];

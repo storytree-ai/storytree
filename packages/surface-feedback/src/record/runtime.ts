@@ -1,11 +1,12 @@
 // Capability 3 · Feedback record
 import { randomUUID } from "node:crypto";
 
-import type { FeedbackNote, Library, Storytree } from "@storytree/library";
+import type { Storytree } from "@storytree/library";
 
 import type { DeclaredSurface } from "../naming/resolve.js";
 import { HTML_LIMIT } from "../naming/anchor.js";
 import { FEEDBACK_CHANNELS, type DrawnObject, type FeedbackAnchor, type FeedbackBridge, type FeedbackSetup, type PageNote } from "./bridge.js";
+import { sendFeedback, type FeedbackNote, type FeedbackWriter } from "./kind.js";
 
 export const FEEDBACK_PROJECT = "storytree";
 const KEPT_PICTURES = 4;
@@ -16,15 +17,15 @@ export interface FeedbackPageFrame {
   readonly declaredSurfaces: readonly DeclaredSurface[];
   server(): {
     listProjects: Storytree["listProjects"];
-    openProject(name: string, options?: { create?: boolean }): Promise<Pick<Library, "sendFeedback">>;
+    openProject(name: string, options?: { create?: boolean }): Promise<FeedbackWriter>;
   } | undefined;
   captureWindow(rect?: { x: number; y: number; width: number; height: number }): Promise<Uint8Array | undefined>;
 }
 
 export function createFeedbackRuntime(frame: FeedbackPageFrame, options: { now?: () => Date } = {}): FeedbackBridge {
   const pictures = new Map<string, Uint8Array>();
-  let opened: { server: object; library: Promise<Pick<Library, "sendFeedback">> } | undefined;
-  const library = async (): Promise<Pick<Library, "sendFeedback">> => {
+  let opened: { server: object; library: Promise<FeedbackWriter> } | undefined;
+  const library = async (): Promise<FeedbackWriter> => {
     const server = frame.server();
     if (server === undefined || !(await server.listProjects()).includes(FEEDBACK_PROJECT)) {
       throw new Error(`This library holds no project ${FEEDBACK_PROJECT}, where feedback notes are kept.`);
@@ -50,7 +51,7 @@ export function createFeedbackRuntime(frame: FeedbackPageFrame, options: { now?:
       const note = noteOf(given, frame.declaredSurfaces, (options.now ?? (() => new Date()))(), frame.appVersion);
       const picture = typeof screenshot === "string" ? pictures.get(screenshot) : undefined;
       const cut = picture !== undefined && typeof crop === "string" ? pictures.get(crop) : undefined;
-      const record = await (await library()).sendFeedback(note, { actor: "app:feedback-corner", ...(picture === undefined ? {} : { screenshot: picture }), ...(cut === undefined ? {} : { crop: cut }) });
+      const record = await sendFeedback(await library(), note, { actor: "app:feedback-corner", ...(picture === undefined ? {} : { screenshot: picture }), ...(cut === undefined ? {} : { crop: cut }) });
       for (const token of [screenshot, crop]) if (typeof token === "string") pictures.delete(token);
       return { id: record.id };
     },

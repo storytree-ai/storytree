@@ -70,7 +70,7 @@ export interface PageFrame {
   treeRead(project: unknown): AnnotatedTree | undefined;
   readonly surveyWorker: string;
   readonly declaredSurfaces: readonly DeclaredSurface[];
-  server(): { listProjects: Storytree["listProjects"]; openProject(name: string, options?: { create?: boolean }): Promise<Pick<Library, "sendFeedback">>; ownDatabase: Storytree["ownDatabase"] } | undefined;
+  server(): { listProjects: Storytree["listProjects"]; openProject(name: string, options?: { create?: boolean }): Promise<Pick<Library, "createStoryRecord" | "attachMedia" | "retire">>; ownDatabase: Storytree["ownDatabase"] } | undefined;
   captureWindow(rect?: { x: number; y: number; width: number; height: number }): Promise<Uint8Array | undefined>;
 }
 

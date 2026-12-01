@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { functionsOf } from "./complexity.js";
 import { sourcesOf, type SourceText } from "./source.js";
 

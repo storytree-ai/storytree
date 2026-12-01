@@ -1,4 +1,3 @@
-// Capability 5 · Capability tree scorecard
 import { resolve } from "./coupling.js";
 import { parsed, walk, type Node, type SourceText } from "./source.js";
 import type { Tree } from "./tree.js";

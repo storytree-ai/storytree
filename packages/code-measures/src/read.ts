@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { packagesOf, type StoryNamed } from "@storytree/map/package-of";

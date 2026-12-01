@@ -1,4 +1,3 @@
-// Capability 2 · Measures paired with their readers
 import type { StoryMeasures } from "./read.js";
 import type { Scorecard } from "./scorecard.js";
 

@@ -1,4 +1,3 @@
-// Capability 3 · Measure readings recorded on the box
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";

@@ -1,5 +1,5 @@
 // Capability 9 · Agents' pins
-import type { FieldsOf, SchemaRecord, SharedStore, StoreLink, StorySurvey, SurveyedPart } from "@storytree/library";
+import type { FieldsOf, Library, SchemaRecord, SharedStore, StoreLink, StorySurvey, SurveyedPart } from "@storytree/library";
 
 import { linkedStores } from "../code-survey/stores.js";
 import type {} from "./kind.js";
@@ -11,6 +11,10 @@ export type Pin = SchemaRecord<"pin">;
 export const PIN_ICON_NAMES = ["cache", "queue", "store", "api", "auth", "config", "job", "events", "search", "logging", "flag"] as const satisfies readonly PinIcon[];
 
 export const PIN_CAP = 3;
+
+export function pinRecords(library: Pick<Library, "list">): Promise<Pin[]> {
+  return library.list("pin");
+}
 
 export interface PinWorld {
   readonly capability: (id: string) => { readonly files: readonly string[]; readonly parts: readonly SurveyedPart[]; readonly root: string } | undefined;

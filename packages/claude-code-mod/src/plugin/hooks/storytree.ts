@@ -1,5 +1,3 @@
-// Capability 1 · Forwards hook events through the tool server
-
 export interface Engine {
   readonly mcp: { call(server: string, tool: string, args?: Record<string, unknown>): Promise<unknown> };
   readonly session: { id(): Promise<string>; cwd(): Promise<string>; usage(): Promise<Usage> };

@@ -1,4 +1,3 @@
-// Capability 3 · Reading the project's CI.
 import type { Library } from "@storytree/library";
 import { ghApi, gitIn, readProjectCi, repositoryOf, type Git, type GitHub } from "./read-ci.js";
 

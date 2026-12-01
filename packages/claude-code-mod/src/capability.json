@@ -1,0 +1,6 @@
+{
+  "capability": "2 · Loads in the runner's lanes and in interactive sessions",
+  "exceptions": {
+    "plugin/hooks/storytree.ts": "1 · Forwards hook events through the tool server"
+  }
+}

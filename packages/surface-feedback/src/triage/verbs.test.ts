@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 
-import { connect, type FeedbackNote, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbContext, type VerbInputs } from "@storytree/library/verbs";
 
+import { feedbackKinds, routeFeedback, sendFeedback, type FeedbackNote } from "../record/kind.js";
 import { FEEDBACK_FAMILIES } from "./verbs.js";
+
+useStoryKinds(feedbackKinds);
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 const verbOf = (name: string) => FEEDBACK_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, VerbContext>;
@@ -39,10 +42,10 @@ test("4.1 · `feedback list` shows each new feedback note, oldest first, with it
   const { library, context } = await aProject(t);
   assert.equal((await list.act({ all: false }, context, WORDS)).text, "No feedback notes wait to be routed.");
 
-  const later = await library.sendFeedback(note("The drawer hides the island", "2026-10-24T10:00:00.000Z"), { screenshot: Uint8Array.from([0xff, 0xd8]) });
-  const earlier = await library.sendFeedback(note("The gear menu is slow", "2026-10-24T09:00:00.000Z"));
-  const done = await library.sendFeedback(note("Already handled", "2026-10-24T08:00:00.000Z"));
-  await library.routeFeedback(done.id, { route: "closed", routeReason: "Covered by increment_000000000009" });
+  const later = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T10:00:00.000Z"), { screenshot: Uint8Array.from([0xff, 0xd8]) });
+  const earlier = await sendFeedback(library, note("The gear menu is slow", "2026-10-24T09:00:00.000Z"));
+  const done = await sendFeedback(library, note("Already handled", "2026-10-24T08:00:00.000Z"));
+  await routeFeedback(library, done.id, { route: "closed", routeReason: "Covered by increment_000000000009" });
 
   const waiting = (await list.act({ all: false }, context, WORDS)).text;
   assert.match(waiting, /^2 feedback notes wait to be routed:/);
@@ -60,7 +63,7 @@ test("4.2 · `feedback route <feedback> --to increment|question|closed --reason`
   const { library, context } = await aProject(t);
   const arc = await library.createArc({ title: "Arcs drawer", intent: "An intent", endState: "An end state" });
   const work = await library.addIncrement({ arc: arc.id, title: "Keep the island in view", objective: "It stays in view", body: "…" });
-  const sent = await library.sendFeedback(note("The drawer hides the island", "2026-10-24T10:00:00.000Z"));
+  const sent = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T10:00:00.000Z"));
   const refused = async (input: Record<string, string>, pattern: RegExp) => {
     await assert.rejects(route.act(input, context, WORDS), (error: Error) => error instanceof VerbRefusal && pattern.test(error.message));
     assert.equal(((await library.get(sent.id))!.fields as Record<string, unknown>).status, "new", "a refusal writes nothing");
@@ -101,8 +104,8 @@ test("4.3 · `feedback show <feedback> [--screenshot <file>]` prints the note wh
     html: '<button type="button">Close <b>now</b></button>',
     drawn: { kind: "gate" as const, story: "story_a", between: ["capability_a", "capability_b"] as [string, string], name: "A ↔ B", box: { x: 10, y: 20, width: 60, height: 24 } },
   };
-  const pictured = await library.sendFeedback({ ...note("The drawer hides the island\nwhen I click it", "2026-10-24T10:00:00.000Z"), selection: "story_000000000002", project: "site", anchor }, { screenshot: jpeg, crop });
-  const plain = await library.sendFeedback(note("No picture", "2026-10-24T11:00:00.000Z"));
+  const pictured = await sendFeedback(library, { ...note("The drawer hides the island\nwhen I click it", "2026-10-24T10:00:00.000Z"), selection: "story_000000000002", project: "site", anchor }, { screenshot: jpeg, crop });
+  const plain = await sendFeedback(library, note("No picture", "2026-10-24T11:00:00.000Z"));
 
   const shown = (await show.act({ feedback: pictured.id, screenshot: "shot.jpg" }, context, WORDS)).text;
   for (const line of ["surface: arcs", "story: story_000000000001", "selection: story_000000000002", "project: site", "version: 0.3.99", "window: 1440×960, dark", "text: The drawer hides the island\nwhen I click it"]) {

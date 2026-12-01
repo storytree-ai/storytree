@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import type { CiTimesReading } from "./reading.js";
 
 export interface CiTimesBridge {

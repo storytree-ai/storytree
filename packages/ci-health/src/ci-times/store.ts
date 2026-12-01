@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import type { Storytree } from "@storytree/library";
 
 export const CI_TIMES_DATABASE = "storytree-ci-times";

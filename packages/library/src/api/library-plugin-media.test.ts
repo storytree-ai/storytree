@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
+import { z } from "zod";
+
+import { useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "@storytree/library";
+
 import { withStorytree } from "../testing/library-api.js";
 import { uniqueProjectName, withTestClient } from "../testing/pg.js";
 
@@ -82,6 +86,37 @@ test("7.24 editPluginRecord changes the named fields of a record of a plugin's k
     assert.equal((await without.history()).length, before, "nothing else was written");
     assert.deepEqual((await without.history({ id: written.id })).length, 2);
     await without.close();
+  });
+});
+
+test("7.32 · editStoryRecord changes the named fields of a record of a story kind the process handed, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core or plugin kind's record and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async () => {
+  const errand: StoryRecordKind = { kind: "errand", version: 1, schema: z.object({ words: z.string().min(1), takenBy: z.string().min(1).optional() }).strict() };
+  useStoryKinds([errand]);
+  const name = uniqueProjectName();
+  const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" }, takenBy: { type: "string" } }, required: ["words"], additionalProperties: false }, writers: ["storytree_voice"] };
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name, { kinds: [note] });
+    const written = await lib.createStoryRecord("errand" as RecordType, { words: "post the letters" } as FieldsOf<RecordType>);
+    const untaken = (current: { fields: Record<string, unknown> }) => {
+      if (current.fields.takenBy !== undefined) throw new Error(`already taken by ${String(current.fields.takenBy)}`);
+    };
+    const taken = await lib.editStoryRecord(written.id, { takenBy: "run 7" }, { actor: "owner", checkCurrent: untaken });
+    assert.deepEqual([taken?.id, taken?.type, taken?.fields], [written.id, "errand", { words: "post the letters", takenBy: "run 7" }]);
+    assert.deepEqual((await lib.get(written.id))?.fields, { words: "post the letters", takenBy: "run 7" }, "the edit is kept");
+    const history = await lib.history({ id: written.id });
+    assert.deepEqual([history.length, history.at(-1)!.action, history.at(-1)!.actor], [2, "updated", "owner"]);
+    await assert.rejects(lib.editStoryRecord(written.id, { takenBy: "run 8" }, { checkCurrent: untaken }), /already taken by run 7/);
+    await assert.rejects(lib.editStoryRecord(written.id, { said: "no words" }), { name: "SchemaError" });
+    await assert.rejects(lib.editStoryRecord(written.id, { words: "" }), { name: "SchemaError" });
+    const story = await lib.addStory({ title: "Through the side door" });
+    await assert.rejects(lib.editStoryRecord(story.id, { title: "Edited from a story kind" }), { name: "UnknownTypeError" }, "a core kind has its own edit");
+    const voiced = await lib.createPluginRecord("voice.note", { words: "park the globe idea" });
+    await assert.rejects(lib.editStoryRecord(voiced.id, { takenBy: "run 9" }), { name: "UnknownTypeError" }, "a plugin's kind has its own edit");
+    assert.equal(await lib.editStoryRecord("errand_000000000000", { takenBy: "run 9" }), null);
+    assert.deepEqual((await lib.get(written.id))?.fields, { words: "post the letters", takenBy: "run 7" }, "a refused edit writes nothing");
+    assert.deepEqual((await lib.get(story.id))?.fields, story.fields);
+    assert.deepEqual((await lib.get(voiced.id))?.fields, { words: "park the globe idea" });
+    assert.deepEqual((await lib.history()).map((entry) => entry.recordId), [written.id, written.id, story.id, voiced.id], "nothing else was written");
   });
 });
 

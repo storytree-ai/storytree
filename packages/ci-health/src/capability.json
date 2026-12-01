@@ -1,0 +1,9 @@
+{
+  "capability": "3 · Reading the project's CI",
+  "exceptions": {
+    "local-run/local-run.ts": "5 · A project's own tests, run locally",
+    "plugin-run/plugin-run.ts": "4 · A factory plugin's own tests",
+    "run-results/run-results.ts": "1 · Run results",
+    "verdicts/verdicts.ts": "2 · Contract verdicts"
+  }
+}

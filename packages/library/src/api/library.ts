@@ -4,7 +4,7 @@ import { connect as connectServer, InheritedRecords, SCHEMA_VERSIONS, type Conne
 import type { Pool } from "pg";
 import { DataQuestions } from "./data-questions.js";
 import { couldBeId, type FieldEdit, type FieldsOf, type HistoryEntry, isPluginKind, type RecordEnvelope, type RecordType, type SchemaRecord, UnknownTypeError, type WriteOptions } from "../records/index.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import type { SurveyOptions, WorkSurvey } from "../work/index.js";
 
@@ -63,9 +63,6 @@ export interface Library
   retire(id: string, reason: string, options?: WriteOptions): Promise<void>;
   inOneWrite<T>(work: () => Promise<T>, options?: { readonly signal?: AbortSignal }): Promise<T>;
   changesSince(cursor: number, filter?: ChangesFilter): Promise<Changes>;
-  sendFeedback(note: FeedbackNote, options?: WriteOptions & { readonly screenshot?: Uint8Array | undefined; readonly crop?: Uint8Array | undefined }): Promise<SchemaRecord<"feedback">>;
-  feedbackScreenshot(id: string, options?: { readonly element?: boolean }): Promise<Uint8Array | null>;
-  routeFeedback(id: string, route: FeedbackRoute, options?: WriteOptions): Promise<SchemaRecord<"feedback"> | null>;
   recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
@@ -73,6 +70,7 @@ export interface Library
   createPluginRecord(kind: string, fields: Record<string, unknown>, options?: WriteOptions): Promise<SchemaRecord>;
   createStoryRecord<K extends RecordType>(kind: K, fields: FieldsOf<K>, options?: WriteOptions): Promise<SchemaRecord<K>>;
   editPluginRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
+  editStoryRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
   pluginRecords(plugin: string): Promise<PluginRecords>;
   removePluginRecords(listed: PluginRecords, reason: string, options?: WriteOptions): Promise<PluginRecords>;
   dormantKinds(): Promise<readonly DormantKind[]>;
@@ -136,14 +134,8 @@ export interface DormantKind {
   readonly count: number;
 }
 
-export type FeedbackNote = Omit<FieldsOf<"feedback">, "status" | "screenshot" | "crop" | keyof FeedbackRoute>;
 export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt"> & { readonly at?: string | undefined };
 export type PinNote = Omit<FieldsOf<"pin">, "at"> & { readonly at?: string | undefined };
-export interface FeedbackRoute {
-  readonly route: NonNullable<FieldsOf<"feedback">["route"]>;
-  readonly routedTo?: string;
-  readonly routeReason: string;
-}
 
 export interface Change {
   seq: number;
@@ -267,7 +259,6 @@ function libraryOf(project: Project): Library {
       await project.flight.retire(id, reason, options);
     },
     changesSince: (cursor, filter) => changesSince(project, cursor, filter),
-    ...feedbackMethods(project),
     ...fyiMethods(project),
     ...mediaMethods(project),
     close: () => project.close(),
@@ -275,7 +266,7 @@ function libraryOf(project: Project): Library {
   return library;
 }
 
-function pluginRecordMethods(project: Project): Pick<Library, "createPluginRecord" | "createStoryRecord" | "editPluginRecord" | "pluginRecords" | "removePluginRecords" | "dormantKinds"> {
+function pluginRecordMethods(project: Project): Pick<Library, "createPluginRecord" | "createStoryRecord" | "editPluginRecord" | "editStoryRecord" | "pluginRecords" | "removePluginRecords" | "dormantKinds"> {
   return {
     async createPluginRecord(kind, fields, options = {}) {
       if (!isPluginKind(kind)) throw new UnknownTypeError(kind, Object.keys(SCHEMA_VERSIONS));
@@ -292,6 +283,17 @@ function pluginRecordMethods(project: Project): Pick<Library, "createPluginRecor
         ...write,
         checkCurrent: (current) => {
           if (!isPluginKind(current.type)) throw new UnknownTypeError(current.type, Object.keys(SCHEMA_VERSIONS));
+          checkCurrent?.(current);
+        },
+      });
+    },
+    async editStoryRecord(id, fields, options = {}) {
+      if (!couldBeId(id)) return null;
+      const { checkCurrent, ...write } = options;
+      return project.records.edit(id, fields as FieldEdit, {
+        ...write,
+        checkCurrent: (current) => {
+          if (isPluginKind(current.type) || Object.hasOwn(SCHEMA_VERSIONS, current.type)) throw new UnknownTypeError(current.type, Object.keys(SCHEMA_VERSIONS));
           checkCurrent?.(current);
         },
       });
@@ -330,44 +332,6 @@ async function changesSince(project: Project, cursor: number, { types, actions, 
   return {
     changes: entries.map(({ seq, recordId, type, action, record }) => ({ seq, recordId, type, action, record })),
     cursor: upTo ?? entries.at(-1)?.seq ?? cursor,
-  };
-}
-
-function feedbackMethods(project: Project): Pick<Library, "sendFeedback" | "feedbackScreenshot" | "routeFeedback"> {
-  return {
-    async sendFeedback(note, options = {}) {
-      const { screenshot, crop, ...write } = options;
-      if (crop !== undefined && screenshot === undefined) throw new Error("a feedback note's crop is kept only with its window picture");
-      const id = `feedback_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-      const fields: FieldsOf<"feedback"> = { ...note, status: "new", screenshot: screenshot !== undefined, ...(crop === undefined ? {} : { crop: true }) };
-      project.records.check("feedback", fields);
-      if (screenshot !== undefined) {
-        await project.pool.query("INSERT INTO feedback_screenshot (record_id, jpeg, element_jpeg) VALUES ($1, $2, $3)", [id, Buffer.from(screenshot), crop === undefined ? null : Buffer.from(crop)]);
-      }
-      try {
-        return await project.records.create("feedback", fields, { ...write, id, onlyIfNew: true });
-      } catch (error) {
-        if (screenshot !== undefined) await project.pool.query("DELETE FROM feedback_screenshot WHERE record_id = $1", [id]);
-        throw error;
-      }
-    },
-    async feedbackScreenshot(id, { element = false } = {}) {
-      if (!couldBeId(id)) return null;
-      const { rows } = await project.pool.query<{ jpeg: Buffer | null }>(`SELECT ${element ? "element_jpeg" : "jpeg"} AS jpeg FROM feedback_screenshot WHERE record_id = $1`, [id]);
-      return rows[0]?.jpeg == null ? null : new Uint8Array(rows[0].jpeg);
-    },
-    async routeFeedback(id, route, options = {}) {
-      const note = couldBeId(id) ? await project.records.get(id) : null;
-      if (note?.type !== "feedback") return null;
-      const routed = await project.records.edit(id, { ...route, status: "routed" }, {
-        ...options,
-        checkCurrent: (current) => {
-          const { status, route: to, routedTo } = current.fields as FieldsOf<"feedback">;
-          if (status !== "new") throw new Error(`feedback ${id} is already routed (${to ?? "somewhere"}${routedTo === undefined ? "" : ` to ${routedTo}`})`);
-        },
-      });
-      return routed as SchemaRecord<"feedback"> | null;
-    },
   };
 }
 

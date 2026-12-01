@@ -1,4 +1,3 @@
-// Capability 3 · Reading the project's CI.
 export * from "./run-results/run-results.js";
 export * from "./verdicts/verdicts.js";
 export * from "./read-ci/read-ci.js";

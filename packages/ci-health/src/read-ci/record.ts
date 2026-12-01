@@ -1,4 +1,3 @@
-// Capability 3 · Reading the project's CI.
 import { MissingReferenceError, type EarlierVerdict, type HealthSource, type Library, type SkipKind } from "@storytree/library";
 
 import type { Verdict } from "../verdicts/verdicts.js";

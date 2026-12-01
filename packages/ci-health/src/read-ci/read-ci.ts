@@ -1,4 +1,3 @@
-// Capability 3 · Reading the project's CI.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Library } from "@storytree/library";

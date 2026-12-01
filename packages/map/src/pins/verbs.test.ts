@@ -32,8 +32,9 @@ function pinLibrary() {
     writes,
     library: {
       list: async () => [...pins.values()],
-      async recordPin(fields: SchemaRecord<"pin">["fields"], writer: unknown) {
-        const record = { id: `pin_00000000000${pins.size + 1}`, type: "pin", fields: { ...fields, at: "2026-11-15T09:00:00.000Z" } } as SchemaRecord<"pin">;
+      async createStoryRecord(kind: string, fields: SchemaRecord<"pin">["fields"], writer: unknown) {
+        assert.equal(kind, "pin");
+        const record = { id: `pin_00000000000${pins.size + 1}`, type: "pin", fields } as SchemaRecord<"pin">;
         pins.set(record.id, record);
         writes.push(["record", writer]);
         return record;
@@ -61,6 +62,9 @@ test("9.1 · pin new records the checkout's HEAD as the commit it was checked at
   const answer = await verbNamed("new").act({ on: CAPABILITY, icon: "cache", label: "LRU cache", evidence: "lru.ts:1", commit: undefined }, pinContext, WORDS);
   assert.match(answer.text, new RegExp(`checked at ${head!.slice(0, 12)}`));
   assert.equal([...pins.values()][0]!.fields.commit, head);
+  const stamped = [...pins.values()][0]!.fields.at;
+  assert.match(stamped, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, "the verb stamps when the pin was made");
+  assert.ok(Math.abs(Date.now() - Date.parse(stamped)) < 60_000, "when is now");
   assert.deepEqual(writes, [["record", writer]]);
 
   const elsewhere = { ...pinContext, folder: "/" } as PinVerbContext;

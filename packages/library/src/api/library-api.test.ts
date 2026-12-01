@@ -23,6 +23,8 @@ import type { HealthRecord } from "@storytree/library";
 import type { FeedbackNote } from "@storytree/library";
 // @ts-expect-error a feedback route is Surface feedback's
 import type { FeedbackRoute } from "@storytree/library";
+// @ts-expect-error a pin note is Code map's
+import type { PinNote } from "@storytree/library";
 
 import { assertIncreasing, at, healthRecord, surface, untyped, withoutSeq, withStorytree, type ErrorClass } from "../testing/library-api.js";
 import { testServerUrl, uniqueProjectName, withTestClient } from "../testing/pg.js";
@@ -157,7 +159,6 @@ const LIBRARY_API = [
   "recordFyi",
   "unheardFyis",
   "markFyisHeard",
-  "recordPin",
   "createPluginRecord",
   "createStoryRecord",
   "editPluginRecord",

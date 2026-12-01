@@ -27,6 +27,7 @@ export type ProjectSurvey = Readonly<Record<string, StorySurvey>>;
 const COVERAGE_MAP = "survey-coverage.json";
 
 export { declaredNumberOf, folderLanguages, noMergedMain, packageOf, packagesOf };
+export { isCodeFile, isTestFile };
 export { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, isCapabilityJson, type CapabilityJson };
 export { languageList, SURVEYED_LANGUAGES } from "./languages.js";
 export type { SharedStore, StoreTable } from "./stores.js";
@@ -76,7 +77,7 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
     }
     const text = read(file);
     if (text === undefined || onlyReExports(file, text)) continue;
-    const home = isCodeFile(file) && !isTestFile(file) && file.startsWith(`${holding.folder}/src/`) ? homeOf(file, declarationAt) : undefined;
+    const home = !isTestFile(file) && file.startsWith(`${holding.folder}/src/`) ? homeOf(file, declarationAt) : undefined;
     const number = home === undefined ? declaredNumberOf({ path: file, text }, packagesOf(story, alsoOwned), new Set(story.capabilities.flatMap(({ title }) => titleNumber(title) ?? []))) : titleNumber(home.title);
     const numbered = number === undefined ? undefined : story.capabilities.find(({ title }) => titleNumber(title) === number);
     const declared = home !== undefined ? titled(home.title) : numbered !== undefined && (isTestFile(file) || declaresTitle({ path: file, text }, numbered.title)) ? numbered : undefined;

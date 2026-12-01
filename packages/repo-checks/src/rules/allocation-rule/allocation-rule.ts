@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { CAPABILITY_JSON, capabilityJsonFrom, codeSurveyReader, foldersAbove, type CapabilityJson, type CodeSurveyReader, type ProjectSurvey } from "@storytree/map/code-survey";
+import { CAPABILITY_JSON, capabilityJsonFrom, codeSurveyReader, foldersAbove, isCodeFile, isTestFile, type CapabilityJson, type CodeSurveyReader, type ProjectSurvey } from "@storytree/map/code-survey";
 
 import { storiesOf } from "../package-rule/package-rule.js";
 
@@ -71,11 +71,11 @@ const manyHomesOf = (files: readonly SurveyedFile[], declarations: ReadonlyMap<s
     return homes.length < 2 ? [] : [`${file} has more than one home: ${homes.join(" and ")} each place it (ADR-1417 D3, ADR-1421 D3). Keep one: drop it from the exceptions of the others, or list it in the capability.json nearest it.`];
   });
 
-const staleExceptionsOf = (files: readonly SurveyedFile[], declarations: ReadonlyMap<string, CapabilityJson>): string[] => {
+const staleExceptionsOf = (root: string, files: readonly SurveyedFile[], declarations: ReadonlyMap<string, CapabilityJson>): string[] => {
   const sources = new Set(files.map(({ path: file }) => file));
   return [...declarations].flatMap(([folder, { exceptions }]) => Object.keys(exceptions).flatMap((key) => {
     const target = path.posix.normalize(path.posix.join(folder, key));
-    return target.startsWith(`${folder}/`) && sources.has(target) ? [] : [`${path.posix.join(folder, CAPABILITY_JSON)} lists the exception "${key}", which is no source file below its folder (ADR-1421 D1): a missing file, a path outside the folder, a test file or a file that is not code. Correct the path, or remove the exception.`];
+    return target.startsWith(`${folder}/`) && (sources.has(target) || (!isCodeFile(target) && !isTestFile(target) && existsSync(path.join(root, target)))) ? [] : [`${path.posix.join(folder, CAPABILITY_JSON)} lists the exception "${key}", which is no non-test file below its folder (ADR-1421 D1): a missing file, a path outside the folder or a test file. Correct the path, or remove the exception.`];
   }));
 };
 
@@ -125,6 +125,6 @@ export async function allocationProblems(root: string, stories: readonly string[
     ...(options.undeclaredFails ? undeclaredOf(files) : []).map(({ file, suggested }) =>
       `${file} declares no capability (ADR-1421 D3): no capability.json at or above its folder names one. Declare it in ${path.posix.join(path.posix.dirname(file), CAPABILITY_JSON)}, { "capability": "${suggested} · <title>" }, the capability the survey infers for it, or another whose numbered tests reach it.`),
     ...manyHomesOf(files, declarations),
-    ...staleExceptionsOf(files, declarations),
+    ...staleExceptionsOf(root, files, declarations),
   ];
 }

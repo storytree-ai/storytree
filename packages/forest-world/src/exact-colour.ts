@@ -1,5 +1,3 @@
-// Capability 2 · Island ground
-
 import * as THREE from 'three';
 
 export interface ExactColourSettings {

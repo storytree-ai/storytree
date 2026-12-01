@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import type { ForestScene } from '../scene.js';
 import type { CoastPoint } from '../coast-clip.js';
 import { islandsOnly, keepRoutes, pathwayRouting, planetPathwayDrawing, routePlanet, routesKept, type CrossRouting, type PathwayDrawing, type PlanetNetworks, type PlanetPathways } from './pathways.js';

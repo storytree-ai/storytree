@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 export interface Transform3D {
   x: number;
   y: number;

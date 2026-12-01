@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import type { Descriptor3D, InstanceDescriptor, Transform3D } from './descriptors.js';
 
 export interface IslandCentre {

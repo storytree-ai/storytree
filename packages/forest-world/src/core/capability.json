@@ -1,0 +1,6 @@
+{
+  "capability": "1 · Scene layout",
+  "exceptions": {
+    "camera.ts": "4 · The planet"
+  }
+}

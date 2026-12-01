@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, FrontSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, ShapeUtils, Vector2, Vector3 } from 'three';
 import type { CoastPoint } from '../coast-clip.js';
 import { PLATE_CLEARANCE } from './planet.js';

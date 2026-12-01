@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import { Quaternion, Vector3 } from 'three';
 import { landHeightRange } from '../land-relief.js';
 import { SHORE_DIP } from '../shore-fall.js';

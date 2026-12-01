@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import type { ForestScene, Island } from '../scene.js';
 import { Quaternion, Vector3 } from 'three';
 import { clipToCoast, rimLoops, SHIPPED_COAST, type CoastPoint } from '../coast-clip.js';

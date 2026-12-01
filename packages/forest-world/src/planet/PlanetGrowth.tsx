@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { growthMoment, growthNow, growthProgress, type GrowthPlan } from './growth.js';

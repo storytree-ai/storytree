@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import type { Pt } from './hex.js';
 
 export interface TrailIsland {

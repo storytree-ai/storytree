@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import { HEX_TILES_PER_CAPABILITY } from './hex.js';
 
 export function tileQuota(capabilities: number): number {

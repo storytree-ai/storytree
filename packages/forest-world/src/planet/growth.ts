@@ -1,4 +1,3 @@
-// Capability 5 · Growth
 import type { ForestScene } from '../scene.js';
 import { roadDrawSeconds } from './lanes.js';
 import type { PlanetPathways } from './pathways.js';

@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import type { Pt } from './hex.js';
 import { LAND_CAMERA_ELEVATION_DEG, projectGround } from './camera.js';
 import { blockedFor, buildGrid, makeAstarState, resolveTuning, runAstar, type AstarState, type Grid } from './trail-grid.js';

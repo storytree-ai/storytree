@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import type { OrthographicCamera, PerspectiveCamera } from 'three';
 
 export const SHIPPED_ELEVATION_DEG: number = 50;

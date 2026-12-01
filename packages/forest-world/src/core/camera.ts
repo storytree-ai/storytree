@@ -1,5 +1,3 @@
-// Capability 4 · The planet
-
 import type { Pt } from './hex.js';
 
 const RAD = Math.PI / 180;

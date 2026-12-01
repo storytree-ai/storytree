@@ -1,5 +1,3 @@
-// Capability 4 · The planet
-
 export interface StoreTile { readonly name: string; readonly x: number; readonly z: number; readonly width: number; readonly depth: number }
 
 export interface StoreLayout { readonly width: number; readonly depth: number; readonly reach: number; readonly tiles: readonly StoreTile[] }

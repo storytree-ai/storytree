@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import { hash, rand01 } from './rng.js';
 import { LAND_CAMERA_ELEVATION_DEG, PLAN_VIEW_ELEVATION_DEG, projectGround } from './camera.js';
 import {

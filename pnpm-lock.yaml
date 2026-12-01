@@ -888,6 +888,9 @@ importers:
       '@storytree/shown-words':
         specifier: workspace:*
         version: link:../shown-words
+      '@storytree/surface-feedback':
+        specifier: workspace:*
+        version: link:../surface-feedback
       zod:
         specifier: ^4.6.5
         version: 4.6.5
@@ -1092,6 +1095,9 @@ importers:
       '@storytree/local-postgres':
         specifier: workspace:*
         version: link:../local-postgres
+      '@storytree/surface-feedback':
+        specifier: workspace:*
+        version: link:../surface-feedback
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -1131,6 +1137,9 @@ importers:
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
     devDependencies:
       '@types/node':
         specifier: ^24.13.6

@@ -1,5 +1,6 @@
 // Capability 1 · Opening a project
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -79,6 +80,64 @@ test("1.1 openProject creates the project's database and its tables, and gives a
       await reopened.pool.query("INSERT INTO feedback_screenshot (record_id, jpeg, element_jpeg) VALUES ('feedback_000000000001', '\\xffd8', '\\xffd9')");
     } finally {
       await later.close();
+    }
+  });
+});
+
+test("1.45 · opening a project set up before feedback screenshots moved to media keeps each stored window picture and element crop as media on its record (screenshot.jpg, element.jpg, image/jpeg, with size and SHA-256), once; a record already holding that media is left as it is", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([databaseOf(name)], async (storytree) => {
+    const project = await storytree.openProject(name);
+    const jpeg = (size: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), randomBytes(size - 4), Buffer.from([0xff, 0xd9])]);
+    const window = jpeg(350_000);
+    const crop = jpeg(4_096);
+    const alone = jpeg(120_000);
+    const kept = jpeg(90_000);
+    const keptCrop = jpeg(2_048);
+    const held = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const hex = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+    await project.pool.query("INSERT INTO feedback_screenshot (record_id, jpeg, element_jpeg) VALUES ($1, $2, $3), ($4, $5, NULL), ($6, $7, $8)", [
+      "feedback_000000000001", window, crop,
+      "feedback_000000000002", alone,
+      "feedback_000000000003", kept, keptCrop,
+    ]);
+    await project.pool.query("INSERT INTO media (record_id, name, type, size, sha256, bytes, added_by) VALUES ($1, 'screenshot.jpg', 'image/png', $2, $3, $4, 'session:replaced')", ["feedback_000000000003", held.length, hex(held), held]);
+    await project.pool.query("DELETE FROM library_meta WHERE key = 'schema'");
+
+    const media = () => withTestClient(async (client) => {
+      const { rows } = await client.query<{ record_id: string; name: string; type: string; size: number; sha256: string; bytes: Buffer; added_by: string | null }>(
+        `SELECT record_id, name, type, size, sha256, bytes, added_by FROM media ORDER BY record_id COLLATE "C", name COLLATE "C"`,
+      );
+      return rows.map(({ bytes, ...row }) => ({ ...row, storedSha256: hex(bytes) }));
+    }, databaseOf(name));
+    const row = (record: string, file: string, bytes: Buffer) => ({ record_id: record, name: file, type: "image/jpeg", size: bytes.length, sha256: hex(bytes), storedSha256: hex(bytes) });
+    const moved = [
+      row("feedback_000000000001", "element.jpg", crop),
+      row("feedback_000000000001", "screenshot.jpg", window),
+      row("feedback_000000000002", "screenshot.jpg", alone),
+      row("feedback_000000000003", "element.jpg", keptCrop),
+      { record_id: "feedback_000000000003", name: "screenshot.jpg", type: "image/png", size: held.length, sha256: hex(held), storedSha256: hex(held) },
+    ];
+
+    const later = await connect({ url: testServerUrl() });
+    try {
+      await later.openProject(name);
+      const after = await media();
+      assert.deepEqual(after.map(({ added_by: _, ...each }) => each), moved, "each picture and crop is its record's media, and the one already held is left as it is");
+      assert.equal(after[4]!.added_by, "session:replaced");
+      assert.equal((await withTestClient(async (client) => (await client.query("SELECT count(*)::int AS n FROM feedback_screenshot")).rows[0].n, databaseOf(name))), 3, "the old table is kept");
+    } finally {
+      await later.close();
+    }
+
+    await withTestClient((client) => client.query("DELETE FROM library_meta WHERE key = 'schema'"), databaseOf(name));
+    const again = await connect({ url: testServerUrl() });
+    try {
+      const before = await media();
+      await again.openProject(name);
+      assert.deepEqual(await media(), before, "opening again copies nothing twice");
+    } finally {
+      await again.close();
     }
   });
 });

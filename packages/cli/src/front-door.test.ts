@@ -541,10 +541,10 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
 });
 
-test("1.52 · the command line's #parts/storyKinds is its composing module, and gives exactly the record kinds its story dependencies declare under storyKinds: none yet", async () => {
+test("1.52 · the command line's #parts/storyKinds is its composing module, and gives exactly the record kinds its story dependencies declare under storyKinds: feedback, from Surface feedback", async () => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
-  assert.deepEqual([storyKinds.parts.map((kind) => kind.kind), storyKinds.owners], [[], []]);
+  assert.deepEqual([storyKinds.parts.map((kind) => kind.kind), storyKinds.owners], [["feedback"], ["surface-feedback"]]);
 });
 
 test("1.43 · a title holding a terminal escape prints without its escape byte, in an answer and in a refusal", async () => {

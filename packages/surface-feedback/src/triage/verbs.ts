@@ -2,8 +2,10 @@
 import { writeFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
-import type { FeedbackRoute, SchemaRecord } from "@storytree/library";
+import type { SchemaRecord } from "@storytree/library";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
+
+import { feedbackScreenshot, routeFeedback, type FeedbackRoute } from "../record/kind.js";
 
 const NO_TOOL = "feedback is triaged by the session manager at the command line";
 const ROUTES = ["increment", "question", "closed"] as const;
@@ -70,14 +72,14 @@ const show = verb({
       `text: ${fields.text}`,
     ];
     if (screenshot !== undefined) {
-      const jpeg = await context.library.feedbackScreenshot(note.id);
+      const jpeg = await feedbackScreenshot(context.library, note.id);
       if (jpeg === null) {
         lines.push("screenshot: none was sent with this note");
       } else {
         const file = resolve(context.folder, screenshot);
         await writeFile(file, jpeg);
         lines.push(`screenshot: saved to ${file}`);
-        const crop = await context.library.feedbackScreenshot(note.id, { element: true });
+        const crop = await feedbackScreenshot(context.library, note.id, { element: true });
         if (crop !== null) {
           const beside = `${file.slice(0, file.length - extname(file).length)}.element.jpg`;
           await writeFile(beside, crop);
@@ -137,7 +139,7 @@ const route = verb({
     }
     const note = await noteOf(context, feedback);
     if (note.fields.status !== "new") throw new VerbRefusal(`${note.id} is already routed: ${note.fields.route}${note.fields.routedTo === undefined ? "" : ` ${note.fields.routedTo}`}`);
-    await context.library.routeFeedback(note.id, { route: kind, routeReason: reason, ...(target === undefined ? {} : { routedTo: target }) }, context.writer);
+    await routeFeedback(context.library, note.id, { route: kind, routeReason: reason, ...(target === undefined ? {} : { routedTo: target }) }, context.writer);
     return { text: `Routed ${note.id} to ${kind === "closed" ? "closed" : `${kind} ${target}`}.`, next: [{ command: "feedback list", why: "see the notes still waiting" }] };
   },
 });

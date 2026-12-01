@@ -30,7 +30,8 @@
     "zod": "^4.6.5",
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
-    "@storytree/shown-words": "workspace:*"
+    "@storytree/shown-words": "workspace:*",
+    "@storytree/surface-feedback": "workspace:*"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.1.0",

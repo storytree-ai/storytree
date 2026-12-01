@@ -1,11 +1,13 @@
 // Capability 18 · Scheduled processes
-import type { Library, Precheck } from "@storytree/library";
+import type { Library, Precheck, RecordType } from "@storytree/library";
 
 export type PrecheckReading = { readonly work: boolean; readonly found: string };
 
+type FeedbackStatus = { readonly fields: { readonly status?: unknown } };
+
 const READS: Readonly<Record<Precheck, (library: Library) => Promise<PrecheckReading>>> = {
   async "feedback-waiting"(library) {
-    const waiting = (await library.list("feedback")).filter((note) => note.fields.status === "new").length;
+    const waiting = ((await library.list("feedback" as RecordType)) as readonly FeedbackStatus[]).filter((note) => note.fields.status === "new").length;
     return waiting === 0 ? { work: false, found: "no feedback note waits to be routed" } : { work: true, found: `${waiting} feedback note${waiting === 1 ? "" : "s"} wait${waiting === 1 ? "s" : ""} to be routed` };
   },
   async "questions-to-prep"(library) {

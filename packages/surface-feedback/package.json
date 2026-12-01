@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./bridge": "./src/record/bridge.ts",
+    "./kinds": "./src/record/kind.ts",
     "./naming": "./src/naming/resolve.ts",
     "./runtime": "./src/record/runtime.ts",
     "./verbs": "./src/triage/verbs.ts",
@@ -23,6 +24,12 @@
         "export": "feedbackPageAnswers"
       }
     ],
+    "storyKinds": [
+      {
+        "from": "./kinds",
+        "export": "feedbackKinds"
+      }
+    ],
     "verbs": [
       {
         "from": "./verbs",
@@ -34,7 +41,8 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@storytree/library": "workspace:*"
+    "@storytree/library": "workspace:*",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/node": "^24.13.6",

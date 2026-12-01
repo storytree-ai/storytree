@@ -1,4 +1,3 @@
-// Capability 14 · Reading the doors' use
 import type { Library, Line, NewLine, SchemaRecord, WriteOptions } from "@storytree/library";
 import { CaptureError, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
 

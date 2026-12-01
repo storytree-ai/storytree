@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import { composeParts } from "@storytree/plugin-loader";
 
 import type { ProjectRecords } from "../mount.js";

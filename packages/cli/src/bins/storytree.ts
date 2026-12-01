@@ -1,4 +1,3 @@
-// Capability 16 · Build and launch
 import storyKinds from "#parts/storyKinds";
 import { useStoryKinds } from "@storytree/library";
 import { printable } from "@storytree/library/printable";

@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import composed from "#parts/verbs";
 import { readPartsOff, readStandIns } from "@storytree/project-and-caller";
 import { mount, standIn, type SwitchedOff } from "@storytree/plugin-loader";

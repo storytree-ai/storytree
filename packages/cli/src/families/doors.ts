@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import type { DeclaredVerb } from "../usage/reading.js";
 import { consumersOf } from "@storytree/library/verbs";
 

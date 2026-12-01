@@ -1,4 +1,3 @@
-// Capability 10 · Plan view
 import { Refusal } from "../answer.js";
 import type { Family, Verb } from "../door.js";
 import { WHERE_USAGE, writtenFor } from "../mount.js";

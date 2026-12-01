@@ -1,5 +1,3 @@
-// Capability 14 · Reading the doors' use
-
 export const STEPS = ["orient", "search", "claim", "write", "land", "close", "other"] as const;
 export type Step = (typeof STEPS)[number];
 

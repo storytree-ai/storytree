@@ -1,4 +1,3 @@
-// Capability 14 · Reading the doors' use
 import { judgedByLines, type Consumer } from "@storytree/library/verbs";
 
 export interface CommandLine {

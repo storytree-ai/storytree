@@ -1,4 +1,3 @@
-// Capability 16 · Build and launch
 import path from "node:path";
 import { buildLauncher, LAUNCHER_PROGRAM, partsFromList, stageNativeProbes } from "@storytree/app-setup/bins";
 import { fileURLToPath, pathToFileURL } from "node:url";

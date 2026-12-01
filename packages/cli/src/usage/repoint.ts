@@ -1,4 +1,3 @@
-// Capability 14 · Reading the doors' use
 import type { DoorLine } from "./reading.js";
 
 export const LEARN_DAYS = 28;

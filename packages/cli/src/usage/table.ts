@@ -1,4 +1,3 @@
-// Capability 15 · The printed table
 import type { Door, Reading } from "./reading.js";
 
 export function doorsJson(short: Reading, long: Reading): string {

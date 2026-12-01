@@ -1,4 +1,3 @@
-// Capability 14 · Reading the doors' use
 import type { Line, LineKind } from "@storytree/library";
 
 import { countDoors, type Declared, type DoorLine, type Reading } from "./reading.js";

@@ -1,4 +1,3 @@
-// Capability 14 · Reading the doors' use
 import type { Consumer } from "@storytree/library/verbs";
 import { readToolUse } from "@storytree/mcp-server";
 

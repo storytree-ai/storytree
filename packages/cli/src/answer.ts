@@ -1,5 +1,3 @@
-// Capability 1 · Front door
-
 export interface Next {
   readonly command: string;
   readonly why: string;

@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import type { ActivityLog } from "@storytree/session-management";
 import { openNamedProject, ProjectFolderError, requireApproval, route } from "@storytree/project-and-caller/routing";
 import { sourceVersion } from "@storytree/app/version";

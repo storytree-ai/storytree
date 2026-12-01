@@ -25,7 +25,6 @@ type ComposedType =
   | "increment"
   | "question"
   | "prediction"
-  | "feedback"
   | "fyi"
   | "pin";
 
@@ -58,7 +57,6 @@ export const RECORD_SCHEMAS = {
   increment: WORK_RECORD_SCHEMAS.increment,
   question: WORK_RECORD_SCHEMAS.question,
   prediction: WORK_RECORD_SCHEMAS.prediction,
-  feedback: WORK_RECORD_SCHEMAS.feedback,
   fyi: WORK_RECORD_SCHEMAS.fyi,
   pin: PLAN_RECORD_SCHEMAS.pin,
 } as const satisfies Record<ComposedType, z.ZodType>;
@@ -92,7 +90,6 @@ export const SCHEMA_VERSIONS: Readonly<Record<ComposedType, number>> & Readonly<
   increment: WORK_SCHEMA_VERSIONS.increment,
   question: WORK_SCHEMA_VERSIONS.question,
   prediction: WORK_SCHEMA_VERSIONS.prediction,
-  feedback: WORK_SCHEMA_VERSIONS.feedback,
   fyi: WORK_SCHEMA_VERSIONS.fyi,
   pin: PLAN_SCHEMA_VERSIONS.pin,
 };

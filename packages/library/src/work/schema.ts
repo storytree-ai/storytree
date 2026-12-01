@@ -180,63 +180,6 @@ export const WORK_RECORD_SCHEMAS = {
       at: nonEmpty,
     })
     .strict(),
-  feedback: z
-    .object({
-      text: nonEmpty,
-      surface: nonEmpty,
-      story: nonEmpty.optional(),
-      selection: nonEmpty.optional(),
-      project: nonEmpty.optional(),
-      version: nonEmpty,
-      window: z.object({ width: z.number().int().nonnegative(), height: z.number().int().nonnegative() }).strict(),
-      theme: z.enum(["light", "dark"]),
-      at: nonEmpty,
-      anchor: z
-        .object({
-          selector: nonEmpty,
-          tag: nonEmpty,
-          role: nonEmpty.optional(),
-          name: nonEmpty.optional(),
-          text: nonEmpty.optional(),
-          marks: z.array(nonEmpty),
-          components: z.array(nonEmpty).max(6),
-          box: z.object({ x: z.number(), y: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative() }).strict(),
-          styles: z.record(z.string(), z.string()),
-          html: z.string().max(2048),
-          drawn: z
-            .object({
-              kind: z.enum(["gate", "capability", "island"]),
-              story: nonEmpty,
-              capability: nonEmpty.optional(),
-              between: z.tuple([nonEmpty, nonEmpty]).optional(),
-              name: nonEmpty,
-              box: z.object({ x: z.number(), y: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative() }).strict(),
-            })
-            .strict()
-            .optional(),
-        })
-        .strict()
-        .optional(),
-      status: z.enum(["new", "routed"]),
-      screenshot: z.boolean(),
-      crop: z.boolean().optional(),
-      route: z.enum(["increment", "question", "closed"]).optional(),
-      routedTo: nonEmpty.optional(),
-      routeReason: nonEmpty.optional(),
-    })
-    .strict()
-    .superRefine((fields, context) => {
-      const problem = (path: string[], message: string): void => context.addIssue({ code: "custom", path, message });
-      if (fields.status === "routed") {
-        if (fields.route === undefined) problem(["route"], 'a routed note needs field "route": increment, question or closed');
-        if (fields.routeReason === undefined) problem(["routeReason"], 'a routed note needs field "routeReason": why it went there');
-        if (fields.route !== "closed" && fields.routedTo === undefined) problem(["routedTo"], `a note routed to a${fields.route === "increment" ? "n" : ""} ${fields.route ?? "work"} needs field "routedTo": its id`);
-      } else {
-        for (const field of ["route", "routedTo", "routeReason"] as const) {
-          if (fields[field] !== undefined) problem([field], `a new note has no "${field}" yet`);
-        }
-      }
-    }),
   fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional() }).strict(),
 } as const;
 
@@ -245,6 +188,5 @@ export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHE
   increment: 3,
   question: 1,
   prediction: 1,
-  feedback: 1,
   fyi: 1,
 };

@@ -387,10 +387,10 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
   const ws = readWorkspace(repoRoot);
   const scope = (file) => classify([file], ws).dirs;
   const runners = ["packages/knowledge-core", "packages/forest-world"];
-  for (const file of ["packages/forest/src/view/forest-view.ts", "apps/desktop/src/renderer/renderer.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts"]) {
+  for (const file of ["packages/forest/src/view/forest-view.ts", "apps/desktop/src/renderer/renderer.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
-  for (const dir of ["packages/app-setup", "packages/teaching-cards"]) assert.ok(!scope("packages/surface-feedback/src/index.ts").includes(dir), dir);
+  for (const dir of ["packages/app-setup", "packages/teaching-cards"]) assert.ok(!scope("packages/ci-health/src/index.ts").includes(dir), dir);
   for (const dir of runners) assert.ok(!scope("packages/agent-pool/src/watch.mjs").includes(dir), dir);
 });
 

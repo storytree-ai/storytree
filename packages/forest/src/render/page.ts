@@ -1,4 +1,3 @@
-// Capability 7 · Running sessions
 import type { SchemaRecord, StorySurvey } from "@storytree/library";
 
 export type ForestPin = { readonly pin: SchemaRecord<"pin">; readonly stale?: string };

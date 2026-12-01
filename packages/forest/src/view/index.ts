@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 /// <reference path="./assets.d.ts" />
 
 export { openForestView, mountLibraryPanel, type ForestView } from "./forest-view.js";

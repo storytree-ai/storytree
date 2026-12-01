@@ -1,5 +1,3 @@
-// Capability 3 · Story node render
-
 export const GLOBE_OPENINGS = [
   { id: "whole-planet", name: "Whole planet" },
   { id: "close", name: "Close up" },

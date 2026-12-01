@@ -1,5 +1,3 @@
-// Capability 4 · Drill-down
-
 import { panelScope } from "./microscope.js";
 
 const KEPT = new Set(["open-work", "contracts", "extra-checks"]);

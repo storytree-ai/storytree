@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { answerRoads, type RoadsAnswer, type RoadsAsk } from "./island-roads.js";
 import type { SearchAnswer, SearchAsk } from "./kept-layout.js";
 import { searchTerritories } from "./territory-search.js";

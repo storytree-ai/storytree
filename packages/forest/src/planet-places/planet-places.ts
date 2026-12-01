@@ -1,5 +1,3 @@
-// Capability 1 · Story nodes
-
 const ROW_PLACES = 1000;
 
 export function placeInRow(row: number, slot: number): number {

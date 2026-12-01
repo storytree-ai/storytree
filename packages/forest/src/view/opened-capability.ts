@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { BoxGeometry, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, type Object3D, type Vector3 } from "three";
 import { inTunnelMouth, type IslandRoads, type RoadSegment } from "../territories/island-roads.js";
 import type { NestedLayout, PartCrossing } from "../territories/nested-territories.js";

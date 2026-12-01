@@ -1,4 +1,3 @@
-// Capability 7 · Running sessions
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef } from "react";
 import { Group, Mesh, ShaderMaterial, type Material } from "three";

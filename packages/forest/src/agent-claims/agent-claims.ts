@@ -1,4 +1,3 @@
-// Capability 5 · Agent capability claims
 import { sessionColour } from "@storytree/session-management/claim-mark";
 import { logReading, type LogReading } from "@storytree/session-management/readings";
 import type { Line } from "@storytree/library";

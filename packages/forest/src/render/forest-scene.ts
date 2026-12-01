@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { PLACE_WIDTH, type CapabilityWord, type ForestScene as WorldScene, type Island, type PlacedTree, type Plumbing, type PlumbingKind, type TreeForm } from "@storytree/forest-world/scene";
 import type { AnnotatedTree, Change, StorySurvey } from "@storytree/library";
 import type { PinReading } from "@storytree/map/pins";

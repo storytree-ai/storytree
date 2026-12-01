@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { Point } from "./territories.js";
 
 export type NetLink = { readonly key: string; readonly kind: "inside" | "arrival" | "out"; readonly from: Point; readonly to: Point; readonly fromT: string; readonly toT: string; readonly links: number };

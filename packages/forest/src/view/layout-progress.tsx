@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { CONCEPTS } from "@storytree/shown-words";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 

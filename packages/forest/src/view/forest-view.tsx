@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { createRoot } from "react-dom/client";
 import type { LanesNotice } from "@storytree/forest-world/planet";
 import type { ForestScene, SessionWisp } from "@storytree/forest";

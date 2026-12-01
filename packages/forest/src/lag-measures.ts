@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 const TABLE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "open-fewest-island": { "response-p50": "measure_f466ad9756d2", "response-worst": "measure_346f29db03ec", "longest-frame": "measure_931900ce619f", "settled-p50": "measure_7b3a36c03270", "settled-worst": "measure_bcc5a6c6775d" },
   "open-most-island": { "response-p50": "measure_c3092eb8627d", "response-worst": "measure_3f5d987bede5", "longest-frame": "measure_9f7987f57f37", "settled-p50": "measure_d0e811871569", "settled-worst": "measure_2187075efd5b" },

@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { LIBRARY_LAND, ontoCoast, openReach, type Link, type LinkDock } from "./link-layout.js";
 import { insideOf, landArea, type Coast, type Point, type TerritoryMap } from "./territories.js";
 import { roadNetwork, type BorderSeg, type Net, type NetLink } from "./road-network.js";

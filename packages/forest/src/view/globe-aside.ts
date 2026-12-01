@@ -1,5 +1,3 @@
-// Capability 3 · Story node render
-
 import { Vector3, type Camera, type Object3D } from "three";
 
 export type AsidePose = { framing: number; sideOffset: number };

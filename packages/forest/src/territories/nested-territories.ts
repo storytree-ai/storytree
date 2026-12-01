@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { LIBRARY_LAND, ontoCoast, prepareIslandSteps, seedPoints, settleSteps, startSeeds, drawnIsland, type Link, type LinkDock, type Seeds } from "./link-layout.js";
 import { finished, landArea, onLand, territoriesInSteps, territoryAt, type Coast, type Point, type TerritoryMap, type TerritoryShare } from "./territories.js";
 import type { IslandRoads } from "./island-roads.js";

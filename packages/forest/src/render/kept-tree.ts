@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { pageKept, type Kept, type PageStorage } from "@storytree/arc-surface";
 import type { AnnotatedTree, Change, StorySurvey } from "@storytree/library";
 

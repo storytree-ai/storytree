@@ -1,4 +1,3 @@
-// Capability 4 · Drill-down
 import type { Microscope, ScopeLevel } from "@storytree/forest";
 import { nestedLayoutSteps, type NestedLayout } from "../territories/nested-territories.js";
 import { finished, type Coast, type Point } from "../territories/territories.js";

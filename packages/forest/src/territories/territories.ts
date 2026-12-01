@@ -1,5 +1,3 @@
-// Capability 3 · Story node render
-
 export type Point = { readonly x: number; readonly z: number };
 
 export type TerritoryShare = { readonly capability?: string; readonly title?: string; readonly description?: string; readonly lines: number };

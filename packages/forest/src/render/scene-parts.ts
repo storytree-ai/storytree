@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import type { StorySurvey, SurveyedPart } from "@storytree/library";
 

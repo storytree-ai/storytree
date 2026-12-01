@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, FrontSide, Group, Mesh, MeshBasicMaterial, type Side, Vector3 } from "three";
 import { LIGHT, type IslandRelief } from "../territories/island-relief.js";
 import type { Point } from "../territories/territories.js";

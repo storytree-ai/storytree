@@ -169,11 +169,12 @@ test("10.7 · An exception naming a path that is not a non-test file inside its 
     "packages/shop/src/cart/cart.test.ts": SHOP["packages/shop/src/cart.test.ts"],
     "packages/shop/src/cart/deploy.sh": "#!/bin/sh\necho deploy\n",
     "packages/shop/src/cart/schema.sql": "select 1;\n",
+    "packages/shop/src/cart/notes.md": "notes\n",
     "packages/shop/src/cart/extra.ts": "export const extra = 1;\n",
     "packages/shop/src/cart/extra.test.ts": 'import { test } from "node:test";\nimport { extra } from "./extra.js";\ntest("2.2 · extra", () => extra);\n',
     "packages/shop/src/refund.ts": "export const refund = () => 0;\n",
     "packages/shop/src/refund.test.ts": 'import { test } from "node:test";\nimport { refund } from "./refund.js";\ntest("2.1 · refunds nothing", () => refund());\n',
-    [json]: JSON.stringify({ capability: "1 · Cart", exceptions: { "extra.ts": "2 · Refunds", "deploy.sh": "2 · Refunds", "schema.sql": "1 · Cart", ...Object.fromEntries(stale.map((key) => [key, "1 · Cart"])) } }),
+    [json]: JSON.stringify({ capability: "1 · Cart", exceptions: { "extra.ts": "2 · Refunds", "deploy.sh": "2 · Refunds", "schema.sql": "1 · Cart", "notes.md": "1 · Cart", ...Object.fromEntries(stale.map((key) => [key, "1 · Cart"])) } }),
   }), ["shop"]);
   assert.equal(said.length, stale.length, said.join("\n"));
   for (const key of stale) assert.equal(said.filter((problem) => problem.includes(json) && problem.includes(key)).length, 1, key);

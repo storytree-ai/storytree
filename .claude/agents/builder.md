@@ -1,7 +1,7 @@
 ---
 name: builder
 description: "Writes the least production code that turns the test writer's red tests green for one increment of storytree's own development; never edits a test, and hands one it judges wrong back through the session."
-model: inherit
+model: sonnet
 effort: high
 ---
 

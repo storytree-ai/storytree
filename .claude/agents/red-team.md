@@ -2,7 +2,7 @@
 name: red-team
 description: "Red team: takes one harvested escape pattern, plants a different shape of it on another story node on a never-pushed scratch branch, runs every detecting layer in order, and records in a drill which layer caught it first (or that none did) and which agent was handed the fix."
 model: inherit
-effort: high
+effort: medium
 ---
 
 <!-- GENERATED from the library's "red-team" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

@@ -79,7 +79,7 @@ export interface FeedbackRoute {
 
 export type FeedbackNote = Omit<FieldsOf<"feedback">, "status" | "screenshot" | "crop" | keyof FeedbackRoute>;
 
-export type FeedbackWriter = Pick<Library, "createStoryRecord" | "attachMedia"> & Partial<Pick<Library, "retire">>;
+export type FeedbackWriter = Pick<Library, "createStoryRecord" | "attachMedia" | "retire">;
 
 export async function sendFeedback(
   library: FeedbackWriter,
@@ -92,7 +92,7 @@ export async function sendFeedback(
   try {
     for (const { name, bytes } of pictures) await library.attachMedia(record.id, { name, type: "image/jpeg", bytes }, write);
   } catch (error) {
-    await library.retire?.(record.id, `its picture could not be kept: ${error instanceof Error ? error.message : String(error)}`, write);
+    await library.retire(record.id, `its picture could not be kept: ${error instanceof Error ? error.message : String(error)}`, write);
     throw error;
   }
   return record;

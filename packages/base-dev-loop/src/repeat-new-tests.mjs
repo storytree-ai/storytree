@@ -1,4 +1,3 @@
-// Capability 6 · Repeating a change's new tests
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";

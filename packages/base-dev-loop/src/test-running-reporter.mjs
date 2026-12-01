@@ -1,4 +1,3 @@
-// Capability 4 · Running the tests
 import { closeSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
 import { inspect } from "node:util";

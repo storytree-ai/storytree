@@ -1,4 +1,3 @@
-// Capability 4 · Running the tests
 import { readdirSync, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";

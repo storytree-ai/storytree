@@ -1,4 +1,3 @@
-// Capability 4 · Running the tests
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";

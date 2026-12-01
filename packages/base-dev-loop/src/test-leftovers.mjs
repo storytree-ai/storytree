@@ -1,4 +1,3 @@
-// Capability 4 · Running the tests
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";

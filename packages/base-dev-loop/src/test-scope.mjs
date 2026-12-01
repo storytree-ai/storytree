@@ -1,5 +1,3 @@
-// Capability 2 · Test scoping
-
 import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";

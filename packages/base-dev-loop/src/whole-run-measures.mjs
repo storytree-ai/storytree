@@ -1,4 +1,3 @@
-// Capability 7 · Whole-run times measured
 import { readWholeRuns, storytreeHome } from "./whole-runs.mjs";
 
 const DAY_MS = 24 * 3_600_000;

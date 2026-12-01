@@ -1,4 +1,3 @@
-// Capability 1 · The gate runner
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";

@@ -1,5 +1,3 @@
-// Capability 4 · Running the tests
-
 export function parseJunit(xml) {
   const results = [];
   const suites = [];

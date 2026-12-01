@@ -1,4 +1,3 @@
-// Capability 7 · Whole-run times measured
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { availableParallelism, homedir, hostname, loadavg } from "node:os";
 import path from "node:path";

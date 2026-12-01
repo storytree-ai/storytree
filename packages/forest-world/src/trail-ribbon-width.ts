@@ -1,5 +1,3 @@
-// Capability 3 · The canvas
-
 export const RIBBON_GROUND_SCALE = 0.5;
 export const RIBBON_MIN_SCREEN_PX = 1;
 

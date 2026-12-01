@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 export { parcelCellsFrom } from "./parcel-cells.js";
 export { clipToCoast, rimLoops, SHIPPED_COAST } from "./coast-clip.js";
 export { plateTransform, PLATE_CLEARANCE } from "./planet/planet.js";

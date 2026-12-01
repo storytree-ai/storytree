@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import type { RootState } from '@react-three/fiber';
 
 export function redrawOnRestore(root: () => Pick<RootState, 'invalidate'>, canvas: EventTarget): () => void {

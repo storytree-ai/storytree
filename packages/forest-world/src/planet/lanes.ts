@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import { Vector3 } from 'three';
 import type { PlanetLanes } from './pathways.js';
 

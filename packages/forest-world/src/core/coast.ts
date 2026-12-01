@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import { hash, rand01 } from './rng.js';
 import { tileUnits, type Pt } from './hex.js';
 

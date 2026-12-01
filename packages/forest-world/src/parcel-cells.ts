@@ -1,5 +1,3 @@
-// Capability 4 · The planet
-
 import type { Descriptor3D } from './descriptors.js';
 
 export interface GPoint {

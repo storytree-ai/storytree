@@ -1,4 +1,3 @@
-// Capability 6 · Layout and routing time and memory measured
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";

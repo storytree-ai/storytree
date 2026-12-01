@@ -1,5 +1,3 @@
-// Capability 4 · The planet
-
 import {
   COAST_OUTSET,
   COAST_SMOOTH_ITERS,

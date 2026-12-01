@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import type { CoastPoint } from '../coast-clip.js';
 import type { ForestScene } from '../scene.js';

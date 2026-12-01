@@ -1,4 +1,3 @@
-// Capability 6 · Layout and routing time and memory measured
 import { layoutBenchmark, type LayoutBenchmark, type LayoutSeed } from "./benchmark.js";
 
 export type LayoutQuantity = "layout" | "routing" | "peak";

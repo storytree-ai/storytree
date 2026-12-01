@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import type { RootState } from '@react-three/fiber';
 
 export type PaintingRoot = Pick<RootState, 'frameloop' | 'setFrameloop' | 'clock' | 'internal'>;

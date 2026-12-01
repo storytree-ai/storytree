@@ -1,5 +1,3 @@
-// Capability 4 · The planet
-
 import { LAND_SCALE } from './land-per-capability.js';
 
 const WAVE_WEIGHTS: readonly number[] = [1.0, 0.6, 0.32];

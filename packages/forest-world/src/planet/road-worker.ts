@@ -1,4 +1,3 @@
-// Capability 4 · The planet
 import { routePlanet, type CrossRouting } from './pathways.js';
 import type { RoadWorkerAnswer } from './road-routing.js';
 

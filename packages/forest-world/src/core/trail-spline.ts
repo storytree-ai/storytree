@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import type { Pt } from './hex.js';
 import { hash, rand01 } from './rng.js';
 import { rimDistance } from './trail-rim.js';

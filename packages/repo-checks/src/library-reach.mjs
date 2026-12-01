@@ -3,10 +3,13 @@
 import path from "node:path";
 
 import { locateLibrary, readExperiment, readLibrary } from "@storytree/project-and-caller";
-import { connect } from "@storytree/library";
+import { connect, useStoryKinds } from "@storytree/library";
+import { pinKinds } from "@storytree/map/kinds";
 import { DataDirInUseError, start } from "@storytree/local-postgres";
 
 import { appHome } from "../../../apps/desktop/src/home.ts";
+
+useStoryKinds(pinKinds);
 
 const PROJECT = "storytree";
 

@@ -7,7 +7,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { factoryFolder, readLibrary } from "@storytree/project-and-caller";
-import { connect } from "@storytree/library";
+import { connect, useStoryKinds } from "@storytree/library";
+import { pinKinds } from "@storytree/map/kinds";
 import { factoryArgument, recordFactory } from "./test-run/factory-run.mjs";
 import { jobProofsFrom } from "./test-run/job-proofs.mjs";
 import { checkStory } from "./test-run/record-run.mjs";
@@ -15,6 +16,8 @@ import { markPending, parseJunit, readCiEvidence, recordingTarget } from "./test
 
 import { appHome } from "../../../apps/desktop/src/home.ts";
 import { appLibraryServer } from "./library-server.mjs";
+
+useStoryKinds(pinKinds);
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const PROJECT = "storytree";

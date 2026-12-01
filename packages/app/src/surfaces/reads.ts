@@ -3,6 +3,7 @@ import path from "node:path";
 import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";
 import { idleAfterMs, importsOf, leaveAfterMs, machineOf, storytreeHome, standingDelegations, trunkedProjects } from "@storytree/project-and-caller";
 import type { ChangesFilter, DayWindow, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
+import { pinRecords } from "@storytree/map/pins";
 
 const POOL_ENDED = /Cannot use a pool after calling end on the pool/;
 
@@ -137,7 +138,7 @@ export function pageReads({ storytree, transcriptCacheHome, home, kinds }: PageR
       return storedSessionWindow(opened, known, lines, session, { cache: await transcripts(known) });
     },
     projectFolder: async (name) => projectFolder(await activityLog(), await project(name)),
-    pins: (name) => read(name, (library) => library.list("pin")),
+    pins: (name) => read(name, (library) => pinRecords(library)),
     projectLineage: (name) => read(name, (library) => library.factory()),
     projectBuildsItself: async (name) => (await trunkedProjects(storytree)).has(await project(name)),
     projectImports: async (name) => (await importsOf(storytree, await project(name), machineOf(home ?? storytreeHome()).id))

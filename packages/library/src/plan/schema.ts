@@ -13,10 +13,6 @@ const storeLink = z
   .object({ store: nonEmpty, table: nonEmpty, direction: z.enum(STORE_LINK_DIRECTIONS), cites: z.array(z.string().regex(/^\S.*:[1-9]\d*$/, "a cite is a file and its line, file:line")).min(1) })
   .strict();
 
-export const PIN_ICONS = ["cache", "queue", "store", "api", "auth", "config", "job", "events", "search", "logging", "flag"] as const;
-
-export const PIN_LABEL_LIMIT = 40;
-
 export const CONTRACT_PROOFS = ["test-criterion", "agentic-user-acceptance-testing", "observability-as-proof"] as const;
 
 export const FRESHNESS = /^([1-9]\d*)([hd])$/;
@@ -90,19 +86,6 @@ export const PLAN_RECORD_SCHEMAS = {
         context.addIssue({ code: "custom", path: ["edge"], message: 'a contract names "capability" or "edge", never both' });
       }
     }),
-  pin: z
-    .object({
-      anchor: z.union([
-        z.object({ capability: nonEmpty, part: nonEmpty.optional(), name: nonEmpty.optional() }).strict(),
-        z.object({ store: nonEmpty, table: nonEmpty.optional() }).strict(),
-      ]),
-      icon: z.enum(PIN_ICONS),
-      label: nonEmpty.max(PIN_LABEL_LIMIT),
-      evidence: nonEmpty,
-      commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit is 7 to 40 hexadecimal characters"),
-      at: nonEmpty,
-    })
-    .strict(),
 } as const;
 
 export const PLAN_SCHEMA_VERSIONS: Readonly<Record<keyof typeof PLAN_RECORD_SCHEMAS, number>> = {
@@ -112,5 +95,4 @@ export const PLAN_SCHEMA_VERSIONS: Readonly<Record<keyof typeof PLAN_RECORD_SCHE
   edge: 1,
   anchor: 1,
   prCutover: 1,
-  pin: 1,
 };

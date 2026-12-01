@@ -66,7 +66,6 @@ export interface Library
   recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
-  recordPin(pin: PinNote, options?: WriteOptions): Promise<SchemaRecord<"pin">>;
   createPluginRecord(kind: string, fields: Record<string, unknown>, options?: WriteOptions): Promise<SchemaRecord>;
   createStoryRecord<K extends RecordType>(kind: K, fields: FieldsOf<K>, options?: WriteOptions): Promise<SchemaRecord<K>>;
   editPluginRecord(id: string, fields: Record<string, unknown>, options?: WriteOptions & { readonly checkCurrent?: (record: SchemaRecord) => void }): Promise<SchemaRecord | null>;
@@ -135,7 +134,6 @@ export interface DormantKind {
 }
 
 export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt"> & { readonly at?: string | undefined };
-export type PinNote = Omit<FieldsOf<"pin">, "at"> & { readonly at?: string | undefined };
 
 export interface Change {
   seq: number;
@@ -335,7 +333,7 @@ async function changesSince(project: Project, cursor: number, { types, actions, 
   };
 }
 
-function fyiMethods(project: Project): Pick<Library, "recordFyi" | "unheardFyis" | "markFyisHeard" | "recordPin"> {
+function fyiMethods(project: Project): Pick<Library, "recordFyi" | "unheardFyis" | "markFyisHeard"> {
   return {
     async recordFyi({ at, ...fyi }, options = {}) {
       const fields = { ...fyi, at: at ?? new Date().toISOString() };
@@ -363,9 +361,6 @@ function fyiMethods(project: Project): Pick<Library, "recordFyi" | "unheardFyis"
         marked.push(record!.id);
       }
       return marked;
-    },
-    async recordPin({ at, ...pin }, options = {}) {
-      return project.records.create("pin", { ...pin, at: at ?? new Date().toISOString() }, options);
     },
   };
 }

@@ -50,6 +50,9 @@ function frame(projects: readonly string[], capture: FeedbackPageFrame["captureW
           else assert.fail(`no media ${file.name} is kept with a feedback note`);
           return {} as never;
         },
+        retire: async (id) => {
+          byId.delete(id);
+        },
       };
     },
   };

@@ -34,7 +34,7 @@ async function fieldsOf(lib: Library, id: string): Promise<Record<string, unknow
   return (await lib.get(id))?.fields as Record<string, unknown> | undefined;
 }
 
-test("3.4 · sendFeedback writes a feedback record, with the element it points at, and keeps its screenshot and the crop to that element beside it as the record's media (screenshot.jpg, element.jpg), out of the record's history; feedbackScreenshot returns the bytes, and none for a note sent without one", async () => {
+test("3.4 · sendFeedback writes a feedback record, with the element it points at, and keeps its screenshot and the crop to that element beside it as the record's media (screenshot.jpg, element.jpg), out of the record's history; feedbackScreenshot returns the bytes, and none for a note sent without one; a send whose picture cannot be kept leaves no live record and throws", async () => {
   await withProject(async (lib) => {
     const note = {
       text: "The arcs drawer hides the island I clicked",
@@ -104,6 +104,14 @@ test("3.4 · sendFeedback writes a feedback record, with the element it points a
     await assert.rejects(sendFeedback(lib, untyped({ ...note, surface: undefined }), { screenshot: jpeg }), (error: Error) => error.name === "SchemaError", "a note with no surface is refused");
     assert.equal((await lib.list("feedback")).length, 3, "a refused note writes nothing");
     assert.equal((await lib.history()).length, 3, "nor any history");
+
+    const tooBig = new Uint8Array(10 * 1024 * 1024 + 1);
+    await assert.rejects(sendFeedback(lib, { ...note, text: "A picture past 10 MB" }, { screenshot: tooBig }), /screenshot\.jpg is 10,485,761 bytes; a file kept in the library is at most 10 MB/);
+    const unkept = (await lib.history()).slice(3);
+    assert.deepEqual(unkept.map(({ type, action }) => ({ type, action })), [{ type: "feedback", action: "created" }, { type: "feedback", action: "retired" }], "the record written for the send is retired");
+    assert.equal(unkept[0]!.recordId, unkept[1]!.recordId);
+    assert.equal(await lib.get(unkept[0]!.recordId), null, "no live record is left for a send whose picture could not be kept");
+    assert.deepEqual((await lib.list("feedback")).map(({ id }) => id).sort(), [sent.id, plain.id, pointed.id].sort());
   });
 });
 

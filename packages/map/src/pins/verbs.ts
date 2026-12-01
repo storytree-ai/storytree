@@ -15,7 +15,7 @@ async function refuse(message: string, misuse = false): Promise<never> {
 function shelfOf(library: Library, context: VerbContext): PinShelf {
   return {
     list: () => library.list("pin"),
-    record: (pin) => library.recordPin(pin, context.writer),
+    record: (pin) => library.createStoryRecord("pin", { ...pin, at: new Date().toISOString() }, context.writer),
     get: (id) => library.get(id),
     retire: (id, reason) => library.retire(id, reason, context.writer),
   };

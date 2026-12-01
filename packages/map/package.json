@@ -9,6 +9,7 @@
     "./code-survey/worker": "./src/code-survey/survey-worker.ts",
     "./folder-languages": "./src/code-survey/folder-languages.ts",
     "./languages": "./src/code-survey/languages.ts",
+    "./kinds": "./src/pins/kind.ts",
     "./measures": "./src/survey-measures/readers.ts",
     "./package-of": "./src/code-survey/package-of.ts",
     "./read": "./src/read.ts",
@@ -23,6 +24,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/library": "workspace:*",
     "@storytree/shown-words": "workspace:*",
     "@babel/parser": "^7.29.9",
     "smol-toml": "1.9.1",
@@ -31,7 +33,6 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@storytree/library": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",
@@ -67,6 +68,12 @@
       {
         "from": "./pin-verbs",
         "export": "PIN_FAMILIES"
+      }
+    ],
+    "storyKinds": [
+      {
+        "from": "./kinds",
+        "export": "pinKinds"
       }
     ],
     "measures": [

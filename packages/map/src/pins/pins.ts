@@ -2,6 +2,7 @@
 import type { FieldsOf, SchemaRecord, SharedStore, StoreLink, StorySurvey, SurveyedPart } from "@storytree/library";
 
 import { linkedStores } from "../code-survey/stores.js";
+import type {} from "./kind.js";
 
 export type PinAnchor = FieldsOf<"pin">["anchor"];
 export type PinIcon = FieldsOf<"pin">["icon"];

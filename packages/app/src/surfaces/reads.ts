@@ -2,7 +2,8 @@ import path from "node:path";
 
 import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";
 import { idleAfterMs, importsOf, leaveAfterMs, machineOf, storytreeHome, standingDelegations, trunkedProjects } from "@storytree/project-and-caller";
-import type { ChangesFilter, DayWindow, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
+import type { ChangesFilter, DayWindow, FactoryLink, Library, LineKind, PluginRecordKind, Storytree } from "@storytree/library";
+import type { Pin } from "@storytree/map/pins";
 
 const POOL_ENDED = /Cannot use a pool after calling end on the pool/;
 
@@ -16,7 +17,7 @@ export interface PageReads extends Answers<PageReadsBridge> {
   projectLineage(project: unknown): Promise<FactoryLink>;
   projectBuildsItself(project: unknown): Promise<boolean>;
   projectImports(project: unknown): Promise<{ folder: string; repository?: string }[]>;
-  pins(project: unknown): Promise<SchemaRecord<"pin">[]>;
+  pins(project: unknown): Promise<Pin[]>;
   lookAround(): Promise<void>;
   close(): Promise<void>;
 }

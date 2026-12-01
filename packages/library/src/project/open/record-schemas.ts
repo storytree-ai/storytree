@@ -25,8 +25,7 @@ type ComposedType =
   | "increment"
   | "question"
   | "prediction"
-  | "fyi"
-  | "pin";
+  | "fyi";
 
 export const RECORD_SCHEMAS = {
   decisionNumbering: DECISION_RECORD_SCHEMAS.decisionNumbering,
@@ -58,7 +57,6 @@ export const RECORD_SCHEMAS = {
   question: WORK_RECORD_SCHEMAS.question,
   prediction: WORK_RECORD_SCHEMAS.prediction,
   fyi: WORK_RECORD_SCHEMAS.fyi,
-  pin: PLAN_RECORD_SCHEMAS.pin,
 } as const satisfies Record<ComposedType, z.ZodType>;
 
 export const SCHEMA_VERSIONS: Readonly<Record<ComposedType, number>> & Readonly<Partial<Record<RecordType, number>>> = {
@@ -91,7 +89,6 @@ export const SCHEMA_VERSIONS: Readonly<Record<ComposedType, number>> & Readonly<
   question: WORK_SCHEMA_VERSIONS.question,
   prediction: WORK_SCHEMA_VERSIONS.prediction,
   fyi: WORK_SCHEMA_VERSIONS.fyi,
-  pin: PLAN_SCHEMA_VERSIONS.pin,
 };
 
 type Composed = typeof RECORD_SCHEMAS;

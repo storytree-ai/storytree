@@ -5,10 +5,13 @@ import path from "node:path";
 
 import { changedFiles } from "@storytree/base-dev-loop/test-scope";
 import { functionsOf, kindOf, sizeOf } from "@storytree/code-measures";
-import { connect } from "@storytree/library";
+import { connect, useStoryKinds } from "@storytree/library";
+import { pinKinds } from "@storytree/map/kinds";
 import { locateLibrary, withConnectTimeout } from "@storytree/project-and-caller";
 
 import { appHome } from "../../../apps/desktop/src/home.ts";
+
+useStoryKinds(pinKinds);
 
 export const LIMITS = { function: 80, file: 600 };
 export const EXCEPTIONS_RECORD = "guardrail_1ed26ae185d5";

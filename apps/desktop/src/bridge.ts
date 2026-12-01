@@ -7,7 +7,8 @@ import { UPDATES_CHANNELS, type UpdatesBridge } from "@storytree/app/updates/bri
 import type { SurfacesBridge } from "@storytree/app";
 import { FEEDBACK_IDENTITY_CHANNELS, SETUP_HELP_CHANNELS, type FeedbackIdentityBridge, type SetupHelpBridge } from "@storytree/app-setup/bridge";
 import { JOURNEY_CHANNELS, type JourneyBridge } from "@storytree/app-setup/journey-events/bridge";
-import type { SchemaRecord, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
+import type { Pin } from "@storytree/map/pins";
 import type { CiTimesBridge } from "@storytree/ci-health/bridge";
 
 import PAGE_CHANNELS from "#parts/pageChannels";
@@ -16,7 +17,7 @@ import { pageMethods, unreachableSaid, type PageStandIns, type PluginView } from
 
 export interface StoryPageBridge {
   codeSurvey(project: string): Promise<Readonly<Record<string, StorySurvey>>>;
-  pins(project: string): Promise<readonly { readonly pin: SchemaRecord<"pin">; readonly stale?: string }[]>;
+  pins(project: string): Promise<readonly { readonly pin: Pin; readonly stale?: string }[]>;
   recordLag(readings: readonly object[]): Promise<void>;
   feedbackSetup(): Promise<{ offered: boolean; surfaces: readonly { id: string; name: string; story: string }[] }>;
   captureForFeedback(box?: { x: number; y: number; width: number; height: number }): Promise<string | undefined>;

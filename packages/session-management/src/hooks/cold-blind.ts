@@ -142,8 +142,9 @@ function isTest(rel: string): boolean {
 
 function oldSource(file: string, history: History): string | undefined {
   const spot = sourceSpot(file);
-  if (spot === undefined || isTest(spot.rel)) return undefined;
+  if (spot === undefined) return undefined;
   if (spot.rel === ALWAYS_OLD || (inside(path.join(spot.root, ALWAYS_OLD), file) && existsSync(path.join(spot.root, ALWAYS_OLD)))) return path.resolve(file);
+  if (isTest(spot.rel)) return undefined;
   return history.descends(spot.root, "HEAD") ? undefined : path.resolve(file);
 }
 
@@ -227,7 +228,7 @@ function reaches(spec: string, folder: string, fromRoot: boolean, history: Histo
   const rel = path.relative(root, absolute).replaceAll("\\", "/");
   if (/[*?[]/.test(spec) || spec.startsWith(":(")) return !isTest(rel);
   if (rel === "" || rel === LIBRARY_SOURCE || LIBRARY_SOURCE.startsWith(`${rel}/`)) return true;
-  return rel.startsWith(`${LIBRARY_SOURCE}/`) && !isTest(rel);
+  return rel.startsWith(`${LIBRARY_SOURCE}/`) && (rel === ALWAYS_OLD || !isTest(rel));
 }
 
 function gitReads(argv: readonly string[], folder: string, history: History): boolean {
@@ -293,7 +294,7 @@ function coldReason(tool: string, given: Record<string, unknown>, cwd: string, f
     const old = oldSource(path.resolve(cwd, expandHome(file)), history);
     return old === undefined ? undefined : `${COLD_AND_BLIND}: the read of ${old} reaches the library's old non-test source, in a checkout that does not descend from the polish base ${fence.base}. ${WHY} ${INSTEAD}`;
   }
-  if (tool === "Grep" && !(typeof given.glob === "string" && isTestCode(given.glob))) {
+  if (tool === "Grep" && !(typeof given.glob === "string" && isTestCode(given.glob) && !/suite/.test(given.glob))) {
     const folder = searched(given, cwd);
     const old = oldHeld(folder, history);
     return old === undefined ? undefined : `${COLD_AND_BLIND}: the search of ${folder} reaches ${old}, the library's old non-test source, in a checkout that does not descend from the polish base ${fence.base}. ${WHY} ${INSTEAD}`;

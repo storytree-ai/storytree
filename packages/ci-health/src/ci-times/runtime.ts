@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import type { Library, Storytree } from "@storytree/library";
 
 import { readCiOnRefresh, type CiLook } from "../read-ci/on-refresh.js";

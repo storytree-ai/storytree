@@ -1,4 +1,3 @@
-// Capability 4 · A factory plugin's own tests.
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

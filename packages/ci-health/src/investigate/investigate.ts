@@ -1,4 +1,3 @@
-// Capability 3 · Reading the project's CI.
 import type { FlakeSeen, Library, WriteOptions } from "@storytree/library";
 import { packagesOf } from "@storytree/map/package-of";
 

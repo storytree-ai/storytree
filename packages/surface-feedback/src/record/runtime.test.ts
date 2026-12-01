@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { FeedbackNote } from "@storytree/library";
-
 import { FEEDBACK_CHANNELS } from "./bridge.js";
+import type { FeedbackNote } from "./kind.js";
 import { CROP_MARGIN, createFeedbackRuntime, feedbackPageAnswers, type FeedbackPageFrame } from "./runtime.js";
 
 const SURFACES = [
@@ -27,12 +26,31 @@ const JPEG = Uint8Array.from([0xff, 0xd8, 1, 2, 0xff, 0xd9]);
 
 function frame(projects: readonly string[], capture: FeedbackPageFrame["captureWindow"] = async () => JPEG) {
   const sent: { note: FeedbackNote; screenshot: Uint8Array | undefined; crop: Uint8Array | undefined; actor: string | undefined }[] = [];
+  const byId = new Map<string, (typeof sent)[number]>();
   const opened: string[] = [];
   const server: ReturnType<FeedbackPageFrame["server"]> = {
     listProjects: async () => [...projects],
     openProject: async (name) => {
       opened.push(name);
-      return { sendFeedback: async (note, options) => { sent.push({ note, screenshot: options?.screenshot, crop: options?.crop, actor: options?.actor }); return { id: `feedback_00000000000${sent.length}` } as never; } };
+      return {
+        createStoryRecord: async (kind, fields, options) => {
+          assert.equal(kind, "feedback");
+          const { status: _status, screenshot: _screenshot, crop: _crop, ...note } = fields as FeedbackNote & { status?: unknown; screenshot?: unknown; crop?: unknown };
+          const id = `feedback_00000000000${sent.length + 1}`;
+          const entry = { note, screenshot: undefined, crop: undefined, actor: options?.actor } as (typeof sent)[number];
+          sent.push(entry);
+          byId.set(id, entry);
+          return { id, type: kind, version: 1, fields } as never;
+        },
+        attachMedia: async (id, file) => {
+          const entry = byId.get(id) ?? assert.fail(`no record ${id} to attach ${file.name} to`);
+          assert.equal(file.type, "image/jpeg");
+          if (file.name === "screenshot.jpg") entry.screenshot = file.bytes;
+          else if (file.name === "element.jpg") entry.crop = file.bytes;
+          else assert.fail(`no media ${file.name} is kept with a feedback note`);
+          return {} as never;
+        },
+      };
     },
   };
   const given: FeedbackPageFrame = { appVersion: "0.3.99", declaredSurfaces: SURFACES, server: () => server, captureWindow: capture };

@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Library } from "@storytree/library";
+import { useStoryKinds, type Library } from "@storytree/library";
+import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-feedback/kinds";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 
@@ -10,6 +11,8 @@ import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { withLibrary } from "../friction/testing/pg.js";
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { SCHEDULE_FAMILIES } from "./verbs.js";
+
+useStoryKinds(feedbackKinds);
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 const MINUTE = 60_000;
@@ -83,7 +86,7 @@ test("18.1 · `schedule due` lists each scheduled process due at the time given,
     assert.equal((idle.data?.due as { id: string }[]).some((one) => one.id === feedback.id), false, "no subagent is started for a routine with nothing to do");
     assert.deepEqual(idle.data?.skipped, [{ id: feedback.id, title: "Route the feedback", precheck: "feedback-waiting", found: "no feedback note waits to be routed" }]);
     assert.match(idle.text, new RegExp(`\\nNothing to do, by their precheck \\(record each skipped; start no subagent\\):\\n  ${feedback.id}  Route the feedback  \\(no feedback note waits to be routed\\)(\\n|$)`));
-    await library.sendFeedback(NOTE);
+    await sendFeedback(library, NOTE);
     const busy = await due.act({}, context, WORDS);
     assert.equal((busy.data?.due as { id: string }[]).some((one) => one.id === feedback.id), true, "a feedback note waiting means there is work, so it runs");
     assert.deepEqual(busy.data?.skipped, []);
@@ -131,9 +134,9 @@ test("18.2 · `schedule ran` records a scheduled process's run with its outcome,
     assert.deepEqual((afterMissed.data?.notOk as { id: string; outcome: string }[]).map(({ id, outcome }) => ({ id, outcome })), [{ id: late.id, outcome: "missed" }], "a miss is reported, never hidden");
 
     const feedback = await library.writeKnowledge("process", { ...PROCESS, title: "Route the feedback", schedule: "every run", precheck: "feedback-waiting" });
-    const note = await library.sendFeedback(NOTE);
+    const note = await sendFeedback(library, NOTE);
     await assert.rejects(ran.act({ process: feedback.id, outcome: "skipped" }, context, WORDS), VerbRefusal, "skipped is refused while its precheck finds work");
-    await library.routeFeedback(note.id, { route: "closed", routeReason: "covered" });
+    await routeFeedback(library, note.id, { route: "closed", routeReason: "covered" });
     assert.match((await ran.act({ process: feedback.id, outcome: "skipped" }, context, WORDS)).text, /: skipped, no feedback note waits to be routed\.$/);
     const [skippedLine] = await log.lines(context.project, { kinds: ["process-ran"], latestBy: ["process"] }).then((lines) => lines.filter((line) => line.kind === "process-ran" && line.process === feedback.id));
     assert.equal(skippedLine?.kind === "process-ran" ? skippedLine.outcome : undefined, "skipped");

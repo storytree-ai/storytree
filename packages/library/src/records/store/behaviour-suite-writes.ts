@@ -201,6 +201,19 @@ async function editOfMissingReturnsNull(store: Transactions): Promise<void> {
   assert.equal(await store.get("gone"), null);
   assert.deepEqual(await store.list("note"), []);
   assert.deepEqual(await store.history(), history, "no history entry was written");
+
+  const here = await store.save({ id: "here", type: "note", fields: { title: "Here" } });
+  const before = await store.history();
+  for (const id of ["he\u0000re", "here\u0000", "\u0000"]) {
+    assert.equal(
+      await store.edit({ id, fields: { title: "Boo" }, validate: refuseEverything }),
+      null,
+      `edit(${JSON.stringify(id)})`,
+    );
+  }
+  assert.deepEqual(await store.get("here"), here, "the record whose id the NUL-holding ids resemble is untouched");
+  assert.deepEqual(await store.list("note"), [here], "nothing was created");
+  assert.deepEqual(await store.history(), before, "no history entry was written");
 }
 
 async function getOfMissingReturnsNull(store: Transactions): Promise<void> {
@@ -225,6 +238,10 @@ async function getOfMissingReturnsNull(store: Transactions): Promise<void> {
     "ünïcödé",
     "🌲",
     "a".repeat(2000),
+    "\u0000",
+    "Pres\u0000ent",
+    "Present\u0000",
+    "\u0000Present",
   ];
   for (const id of missing) {
     const shown = id.length > 40 ? `${id.slice(0, 40)}... (${id.length} characters)` : id;
@@ -287,6 +304,9 @@ async function retireRemovesAndRecords(store: Transactions): Promise<void> {
   const history = await store.history();
   assert.equal(await store.retire({ id: "drop", reason: "again" }), undefined);
   assert.equal(await store.retire({ id: "never-existed", reason: "nothing to retire" }), undefined);
+  for (const id of ["ke\u0000ep", "keep\u0000", "\u0000"]) {
+    assert.equal(await store.retire({ id, reason: "nothing to retire" }), undefined, `retire(${JSON.stringify(id)})`);
+  }
   assert.deepEqual(await store.history(), history, "no history entry was written");
   assert.equal(await store.get("drop"), null);
   assert.equal(await store.get("never-existed"), null);

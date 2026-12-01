@@ -1,0 +1,366 @@
+// Capability 1 · Opening a project
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createReader, databaseOf, withStorytree } from "../../testing/project-libraries.js";
+import { dropTestRoles, testRoleUrl as as, uniqueProjectName, withTestClient } from "../../testing/pg.js";
+import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
+import { FactoryCircle, type InheritedRecords } from "./factory.js";
+import type { FieldsOf, RecordType } from "../../records/index.js";
+
+test("1.35 a project records whether it is the user's factory or a product naming its factory, and refuses to be both (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    const built = await storytree.openProject(product);
+    assert.deepEqual(await made.lineage.factory(), { kind: "none" }, "a new project names no factory");
+
+    assert.equal(await made.lineage.markFactory(), true, "the first mark makes it the factory");
+    assert.equal(await made.lineage.markFactory(), false, "a second mark finds it one already");
+    await built.lineage.recordFactory(factory);
+    assert.deepEqual(await made.lineage.factory(), { kind: "factory" });
+    assert.deepEqual(await built.lineage.factory(), { kind: "product", factory });
+
+    await built.close();
+    assert.deepEqual(await (await storytree.openProject(product)).lineage.factory(), { kind: "product", factory });
+
+    await assert.rejects(made.lineage.recordFactory(product), /is a factory/);
+    await assert.rejects((await storytree.openProject(product)).lineage.markFactory(), /product project/);
+    await assert.rejects((await storytree.openProject(product)).lineage.recordFactory(product), RangeError);
+    assert.deepEqual(await made.lineage.factory(), { kind: "factory" }, "a refused write leaves it as it was");
+  });
+});
+
+test("1.36 a product project reads its factory's roles, notes and checks, and its own record of the same kind and title wins (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const shared = await made.knowledge.writeKnowledge("principle", principle("Keep it small", "The factory's wording."));
+    const edited = await made.knowledge.writeKnowledge("principle", principle("Test first", "The factory's wording."));
+    const check = await made.knowledge.writeKnowledge("check", { title: "Proxy assertion", description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [shared.id] });
+    const role = await made.knowledge.writeKnowledge("agent", {
+      title: "builder", description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [shared.id, edited.id], tools: "All", workflow: "Build it.",
+    });
+    await made.knowledge.recordDecision({ title: "The factory's own decision", text: "Kept in the factory.", status: "accepted" });
+
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    const own = await before.knowledge.writeKnowledge("principle", principle("Test first", "The product's own wording."));
+    const added = await before.knowledge.writeKnowledge("principle", principle("Name things plainly", "The product's own note."));
+    await before.close();
+
+    const built = await storytree.openProject(product);
+    const statements = (await built.records.list("principle")).map((each) => [each.fields.title, each.fields.statement]).sort();
+    assert.deepEqual(statements, [
+      ["Keep it small", "The factory's wording."],
+      ["Name things plainly", "The product's own note."],
+      ["Test first", "The product's own wording."],
+    ]);
+    assert.deepEqual((await built.records.list("agent")).map((each) => each.id), [role.id]);
+    assert.deepEqual((await built.records.list("check")).map((each) => each.id), [check.id]);
+
+    assert.equal((await built.records.get(shared.id))?.id, shared.id, "a note the product holds no copy of reads as the factory's");
+    assert.equal((await built.records.get(edited.id))?.id, own.id, "the product's own note shadows the factory's under its id too");
+    assert.equal((await built.records.get(added.id))?.id, added.id);
+    assert.deepEqual((await built.knowledge.search("wording")).map((note) => note.id).sort(), [shared.id, own.id].sort());
+
+    assert.deepEqual(await built.records.list("decision"), []);
+    assert.deepEqual((await made.records.list("principle")).map((each) => each.fields.statement), ["The factory's wording.", "The factory's wording."]);
+
+    await made.close();
+    await storytree.dropProject(factory);
+    const orphan = await storytree.openProject(product);
+    assert.deepEqual((await orphan.records.list("principle")).map((each) => each.id).sort(), [own.id, added.id].sort());
+    assert.equal(await orphan.records.get(shared.id), null);
+  });
+});
+
+test("1.37 a product's link to a system record it retired, as moving onto its factory drops a copy, reads the record of that kind and title: its own, else the factory's (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const theirs = await made.knowledge.writeKnowledge("principle", principle("Keep it small", "The factory's wording."));
+
+    const before = await storytree.openProject(product);
+    const copy = await before.knowledge.writeKnowledge("principle", principle("Keep it small", "The copy's wording."));
+    const decision = await before.knowledge.recordDecision({ title: "A decision", text: "Kept.", status: "accepted" });
+    await before.lineage.recordFactory(factory);
+    await before.close();
+
+    const built = await storytree.openProject(product);
+    await built.records.retire(copy.id, "dropped for the factory's");
+    assert.equal(((await built.records.get(copy.id))?.fields as { statement?: string } | undefined)?.statement, "The factory's wording.", "a link to the dropped copy reads the factory's record");
+    assert.equal((await built.records.get(copy.id))?.id, theirs.id);
+
+    const edited = await built.knowledge.writeKnowledge("principle", principle("Keep it small", "The product's later wording."));
+    assert.equal((await built.records.get(copy.id))?.id, edited.id, "its own record of the title wins over the factory's");
+
+    await built.records.retire(decision.id, "withdrawn");
+    assert.equal(await built.records.get(decision.id), null);
+  });
+});
+
+test("1.36 a change to the factory's system after a product was set up is in the factory's history and reaches the product's next session, the product's own edits still winning (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const dropped = await made.knowledge.writeKnowledge("principle", principle("Keep it small", "The factory's wording."));
+    const shadowed = await made.knowledge.writeKnowledge("principle", principle("Test first", "The factory's wording."));
+    const role = await made.knowledge.writeKnowledge("agent", {
+      title: "builder", description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [shadowed.id], tools: "All", workflow: "Build it.",
+    });
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    const own = await before.knowledge.writeKnowledge("principle", principle("Test first", "The product's own wording."));
+    await before.close();
+    const since = Math.max(0, ...(await made.records.history()).map((entry) => entry.seq));
+
+    await made.knowledge.editNote(role.id, { workflow: "Build it test-first." });
+    const check = await made.knowledge.writeKnowledge("check", { title: "Proxy assertion", description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [shadowed.id] });
+    await made.records.retire(dropped.id, "no longer part of the system");
+    await made.knowledge.editNote(shadowed.id, { statement: "The factory's new wording." });
+
+    const changes = (await made.records.history({ since })).map((entry) => [entry.recordId, entry.action]);
+    assert.deepEqual(changes, [[role.id, "updated"], [check.id, "created"], [dropped.id, "retired"], [shadowed.id, "updated"]]);
+
+    const built = await storytree.openProject(product);
+    assert.equal(((await built.records.get(role.id))?.fields as { workflow?: string } | undefined)?.workflow, "Build it test-first.");
+    assert.deepEqual((await built.records.list("agent")).map((each) => each.fields.workflow), ["Build it test-first."]);
+    assert.deepEqual((await built.records.list("check")).map((each) => each.id), [check.id]);
+    assert.deepEqual((await built.records.list("principle")).map((each) => [each.id, each.fields.statement]), [[own.id, "The product's own wording."]]);
+    assert.equal(await built.records.get(dropped.id), null, "a retired factory note is gone from the product too");
+    assert.equal((await built.records.get(shadowed.id))?.id, own.id);
+  });
+});
+
+test("1.38 an edit through a product of a system record it reads from its factory writes the product's own copy, which wins, and retiring one hides it from the product; the factory is unchanged (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const edited = await made.knowledge.writeKnowledge("principle", principle("Keep it small", "The factory's wording."));
+    const retired = await made.knowledge.writeKnowledge("principle", principle("Test first", "The factory's wording."));
+    const shadowed = await made.knowledge.writeKnowledge("principle", principle("Name things plainly", "The factory's wording."));
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    const own = await before.knowledge.writeKnowledge("principle", principle("Name things plainly", "The product's own wording."));
+    await before.close();
+
+    const built = await storytree.openProject(product);
+    const copy = await built.knowledge.editNote(edited.id, { statement: "The product's edit." }, { actor: "session:lane", outsideRead: async () => ["gh issue view 7"] });
+    assert.equal(copy?.id, edited.id, "the copy keeps the factory's id, so links to it read the edit");
+    assert.deepEqual((await built.records.history({ id: edited.id })).map((entry) => entry.outsideRead), [["gh issue view 7"]], "the copy is marked as its writer's edit would be (2.20)");
+    assert.equal((copy?.fields as { why?: string } | undefined)?.why, "It helps.", "fields the edit leaves are the factory's");
+    assert.equal(((await built.records.get(edited.id))?.fields as { statement?: string } | undefined)?.statement, "The product's edit.");
+    await built.knowledge.editNote(edited.id, { statement: "The product's second edit." });
+
+    assert.equal((await built.knowledge.editNote(shadowed.id, { statement: "The product's edited wording." }))?.id, own.id);
+
+    await built.records.retire(retired.id, "not part of this product");
+    assert.equal(await built.records.get(retired.id), null, "a retired inherited record reads as gone");
+    assert.deepEqual((await built.records.list("principle")).map((each) => [each.id, each.fields.statement]).sort(), [
+      [edited.id, "The product's second edit."],
+      [own.id, "The product's edited wording."],
+    ].sort());
+
+    assert.deepEqual((await made.records.list("principle")).map((each) => each.fields.statement), ["The factory's wording.", "The factory's wording.", "The factory's wording."]);
+    await made.knowledge.editNote(retired.id, { statement: "The factory's later wording." });
+    await built.close();
+    const again = await storytree.openProject(product);
+    assert.equal(await again.records.get(retired.id), null, "a factory edit does not bring back what the product retired");
+    assert.deepEqual((await again.records.list("principle")).map((each) => each.id).sort(), [edited.id, own.id].sort());
+
+    await again.records.retire(shadowed.id, "not part of this product");
+    assert.equal(await again.records.get(shadowed.id), null);
+    assert.equal(await again.records.get(own.id), null);
+    assert.deepEqual((await again.records.list("principle")).map((each) => each.id), [edited.id]);
+  });
+});
+
+test("1.39 a product's inherited records are the factory's system records it reads and holds no record of its own for: its copies, shadows, retirements and the factory's memory left out (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const read = await made.knowledge.writeKnowledge("principle", principle("Keep it small", "The factory's wording."));
+    const shadowed = await made.knowledge.writeKnowledge("principle", principle("Name things plainly", "The factory's wording."));
+    const edited = await made.knowledge.writeKnowledge("principle", principle("Test first", "The factory's wording."));
+    const retired = await made.knowledge.writeKnowledge("principle", principle("Ship daily", "The factory's wording."));
+    const check = await made.knowledge.writeKnowledge("check", { title: "Proxy assertion", description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [read.id] });
+    await made.knowledge.recordDecision({ title: "The factory's decision", text: "Kept.", status: "accepted" });
+
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    await before.knowledge.writeKnowledge("principle", principle("Name things plainly", "The product's own wording."));
+    await before.close();
+    const built = await storytree.openProject(product);
+    await built.knowledge.editNote(edited.id, { statement: "The product's edit." });
+    await built.records.retire(retired.id, "not part of this product");
+
+    const inherited = async () => (await (built.records as InheritedRecords).inherited()).map((each) => each.id);
+    assert.deepEqual(await inherited(), [read.id, check.id].sort());
+    assert.ok(!(await inherited()).includes(shadowed.id), "the factory's record a product's own of that title shadows is not inherited");
+
+    await made.knowledge.editNote(read.id, { statement: "The factory's new wording." });
+    const [now] = (await (built.records as InheritedRecords).inherited()).filter((each) => each.id === read.id);
+    assert.equal((now?.fields as { statement?: string } | undefined)?.statement, "The factory's new wording.");
+  });
+});
+
+test("1.40 a project opened with system switches leaves each switched-off role, check and note out of its lists, selections and searches, a record's own title or id beating its group and a group beating all, while reading one by id still finds it and the plan stays whole (ADR-1092 D2)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const small = await made.knowledge.writeKnowledge("principle", principle("Keep it small", "The factory's wording."));
+    await made.knowledge.writeKnowledge("principle", principle("Test first", "The factory's wording."));
+    const check = await made.knowledge.writeKnowledge("check", { title: "Proxy assertion", description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [small.id] });
+    const role = await made.knowledge.writeKnowledge("agent", {
+      title: "builder", description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [small.id], tools: "All", workflow: "Build it.",
+    });
+    await made.close();
+
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    const own = await before.knowledge.writeKnowledge("principle", principle("Test first", "The product's own wording."));
+    const plain = await before.knowledge.writeKnowledge("principle", principle("Name things plainly", "The product's own wording."));
+    const story = await before.work.addStory({ title: "Play the game" });
+    await before.close();
+
+    const opened = (off: readonly string[], on: readonly string[] = []) => storytree.openProject(product, { system: { off, on } });
+    const titles = async (project: Project, kind: "principle" | "agent" | "check") => (await project.records.list(kind)).map((each) => each.fields.title).sort();
+
+    const bare = await opened(["all"]);
+    for (const kind of ["principle", "agent", "check"] as const) assert.deepEqual(await titles(bare, kind), [], kind);
+    assert.deepEqual(await bare.records.select("principle", ["statement"]), []);
+    assert.deepEqual(await bare.knowledge.search("wording"), []);
+    assert.equal((await bare.records.get(role.id))?.id, role.id, "a record switched off is still read by its id, as a link to it is followed");
+    assert.deepEqual((await bare.records.list("story")).map((each) => each.id), [story.id], "the plan is never switched off");
+    await bare.close();
+
+    const some = await opened(["all"], ["notes", "builder"]);
+    assert.deepEqual(await titles(some, "agent"), ["builder"], "a record's own title switched on beats all off");
+    assert.deepEqual(await titles(some, "check"), []);
+    assert.deepEqual(await titles(some, "principle"), ["Keep it small", "Name things plainly", "Test first"], "a group switched on beats all off");
+    await some.close();
+
+    const one = await opened(["notes", check.id], ["Test first"]);
+    const shown = await one.records.list("principle");
+    assert.deepEqual(shown.map((each) => [each.id, each.fields.statement]), [[own.id, "The product's own wording."]], "the product's own record is the one switched on, never the factory's it shadows");
+    assert.deepEqual(await titles(one, "check"), [], "a record switched off by its id");
+    assert.deepEqual(await titles(one, "agent"), ["builder"]);
+    await one.close();
+
+    const limited = await opened(["Keep it small"]);
+    const first = await limited.records.list("principle", { limit: 1 });
+    assert.deepEqual(first.map((each) => each.id), [[own.id, plain.id].sort()[0]], "a limit counts only what is shown");
+    assert.deepEqual((await limited.records.select("principle", ["statement"], { limit: 5 })).map((each) => each.id).sort(), [own.id, plain.id].sort());
+    assert.deepEqual(Object.keys((await limited.records.select("principle", ["statement"]))[0]!.fields), ["statement"], "a selection keeps only the fields asked for");
+    await limited.close();
+  });
+});
+
+test("1.42 a project opened with a plugin's kinds writes and reads them, its system switches and its factory beside; opened without them, a record of that kind reads dormant, as stored, in no list, and a write of it is refused (ADR-1178 D3)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" } }, required: ["words"] }, writers: ["storytree_voice"] };
+  const voice = "voice.note" as RecordType;
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    await made.close();
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    await before.close();
+
+    const mounted = await storytree.openProject(product, { kinds: [note], system: { off: ["roles"], on: [] } });
+    const written = await mounted.records.create(voice, { words: "park the globe idea" } as FieldsOf<RecordType>);
+    assert.deepEqual(written.fields, { words: "park the globe idea" });
+    const read = await mounted.records.get(written.id);
+    assert.deepEqual([read?.fields, read?.dormant], [{ words: "park the globe idea" }, undefined], "read back live, not dormant");
+    assert.deepEqual((await mounted.records.list(voice)).map((each) => each.id), [written.id]);
+    await assert.rejects(mounted.records.create(voice, { said: "no words" } as FieldsOf<RecordType>), { name: "SchemaError" }, "fields outside the declared shape are refused");
+    await mounted.close();
+
+    const unmounted = await storytree.openProject(product);
+    const stored = await unmounted.records.get(written.id);
+    assert.deepEqual([stored?.fields, stored?.dormant], [{ words: "park the globe idea" }, true], "without the plugin it reads as stored, marked dormant");
+    assert.deepEqual(await unmounted.records.list(voice), [], "and is in no list");
+    await assert.rejects(unmounted.records.create(voice, { words: "another" } as FieldsOf<RecordType>), { name: "UnknownTypeError" });
+    await unmounted.close();
+  });
+});
+
+test("1.41 from a factory or any product naming it, a project reaches each library of that factory's circle by name, refuses one outside it, and lists the circle naming each project it cannot open (ADR-1348 D2)", async () => {
+  const [factory, first, second, hidden, outside] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  const ours = [factory, first, second, hidden, outside];
+  const reader = `${factory}-reader`;
+  let opened: Storytree | undefined;
+  try {
+    await withStorytree(ours.map(databaseOf), async (storytree) => {
+      const made = await storytree.openProject(factory);
+      await made.lineage.markFactory();
+      const role = await made.knowledge.writeKnowledge("principle", { title: "Keep it small", description: "Small.", statement: "Keep it small.", why: "It helps.", howToApply: "Do it." });
+      const decisions: Record<string, string> = {};
+      for (const name of [first, second, hidden]) {
+        const product = await storytree.openProject(name);
+        await product.lineage.recordFactory(factory);
+        decisions[name] = (await product.knowledge.recordDecision({ title: `${name}'s own decision`, text: "Kept in the product.", status: "accepted" })).id;
+      }
+      await storytree.openProject(outside);
+
+      const product = await made.reach(first);
+      assert.equal(product.name, first);
+      assert.equal(await made.reach(first), product, "a project reached again is the one opened before");
+      assert.equal((await product.records.get(decisions[first]!))?.id, decisions[first], "the factory reads a product's own decision");
+      assert.equal(await made.reach(factory), made, "its own name is itself");
+      await assert.rejects(made.reach(outside), new RegExp(`"${outside}".*factory "${factory}"`, "s"));
+      await assert.rejects(made.reach(uniqueProjectName()), /no project/);
+
+      const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" } }, required: ["words"] }, writers: ["storytree_voice"] };
+      const built = await storytree.openProject(second, { system: { off: [role.id], on: [] }, kinds: [note] });
+      const theirs = await built.reach(factory);
+      assert.equal((await theirs.records.get(role.id))?.id, role.id, "a switched-off note still reads by its id");
+      assert.deepEqual(await theirs.records.list("principle"), [], "the factory reached reads with the product's switches");
+      const sibling = await built.reach(first);
+      assert.equal(((await sibling.records.get(decisions[first]!))?.fields as { title?: string } | undefined)?.title, `${first}'s own decision`);
+      assert.deepEqual((await sibling.records.create("voice.note" as RecordType, { words: "a note" } as FieldsOf<RecordType>)).fields, { words: "a note" }, "and with its kinds");
+      await assert.rejects(built.reach(outside), new RegExp(`"${outside}"`));
+      await built.close();
+      await assert.rejects(sibling.records.list("decision"), "what it reached is closed with it");
+      await assert.rejects(theirs.records.list("decision"));
+
+      const lost = new FactoryCircle(made, async () => {
+        throw new ProjectGoneError("lost");
+      }, async () => ["lost"]);
+      assert.deepEqual(await lost.reachAll(), []);
+
+      const alone = await storytree.openProject(outside);
+      await assert.rejects(alone.reach(factory), /names no factory/);
+      assert.deepEqual(await alone.reachAll(), []);
+
+      await createReader(reader, databaseOf(factory));
+      for (const name of [first, second, outside]) {
+        await withTestClient((client) => client.query(`GRANT CONNECT ON DATABASE "${databaseOf(name)}" TO "${reader}"`));
+        await withTestClient((client) => client.query(`GRANT USAGE ON SCHEMA public TO "${reader}"; GRANT SELECT ON library_meta, record, record_event TO "${reader}"`), databaseOf(name));
+      }
+      opened = await connect({ url: as(reader) });
+      const reading = await opened.openProject(second);
+      const circle = (await reading.reachAll()).filter(({ project }) => ours.includes(project));
+      assert.deepEqual(circle.map(({ project, opened: library }) => [project, library?.name]), [[factory, factory], [first, first], [hidden, undefined]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)));
+      const unopened = circle.find(({ project }) => project === hidden);
+      assert.match(unopened?.unopened ?? "", /permission denied/, "it says why it could not be opened");
+    });
+  } finally {
+    await opened?.close();
+    await dropTestRoles([reader]);
+  }
+});

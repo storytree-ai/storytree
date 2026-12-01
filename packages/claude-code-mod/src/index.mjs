@@ -1,4 +1,3 @@
-// Capability 2 · Loads in the runner's lanes and in interactive sessions
 import { fileURLToPath } from "node:url";
 
 export const PLUGIN_FOLDER = fileURLToPath(new URL("./plugin", import.meta.url));

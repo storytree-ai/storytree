@@ -1,0 +1,345 @@
+// Capability 6 · Notes
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { test } from "node:test";
+
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { connect } from "../../index.js";
+import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
+import { ARTIFACT_KINDS, type HeldClaim, type NoteRead } from "../index.js";
+import { narrowedSaid } from "./ranked.js";
+
+const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+
+async function justifiedWorld(t: { after(fn: () => Promise<void>): void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const toolOf = (name: string): Verb<VerbInputs, NoteToolContext> => NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === name)!;
+  const base = { library, project, session: "curator", folder: process.cwd(), writer: { actor: "session:curator" }, claims: async () => [] };
+  const context: LibraryVerbContext = { ...base, testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const tools: NoteToolContext = { ...base, notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined };
+  return { library, verbOf, toolOf, context, tools };
+}
+
+test("6.44 · write_note files a decision on no guessed part: a part in links is refused naming front_cover_of, and two held parts with none named is refused asking which", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const write = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note")!;
+  const story = await library.addStory({ title: "Context service" });
+  const packets = await library.addCapability({ story: story.id, title: "4 · Packet compilation" });
+  const api = await library.addCapability({ story: story.id, title: "5 · HTTP API" });
+  const claims: HeldClaim[] = [
+    { session: "lane", capability: packets.id, since: "2026-11-11T15:00:00.000Z" },
+    { session: "lane", capability: api.id, since: "2026-11-11T15:01:00.000Z" },
+  ];
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => claims, notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  };
+  const note = { kind: "decision", fields: {}, title: "No cache", text: "Compile each packet fresh.", term: undefined, meaning: undefined, front_cover_of: undefined };
+
+  await assert.rejects(write.act({ ...note, links: [packets.id] }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /"links" takes notes, not parts\. To file this decision on "4 · Packet compilation", pass front_cover_of: capability_/.test(error.message), "a part in links names the field that files a decision on it");
+  await assert.rejects(write.act({ ...note, links: [] }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /You hold 2 parts, "4 · Packet compilation" \(capability_\w+\) and "5 · HTTP API" \(capability_\w+\), and named none: give front_cover_of/.test(error.message), "two held parts are not guessed between");
+  assert.deepEqual(await library.frontCovers(api.id), [], "nothing was filed on a guessed part");
+  const filed = await write.act({ ...note, links: [], front_cover_of: packets.id }, context, WORDS);
+  assert.deepEqual((await library.frontCovers(packets.id)).map(({ id }) => id), [(filed.data as { id: string }).id]);
+});
+
+test("6.45 · A decision filed on a part answers with that part's and each part one link from it on the map: their descriptions and contract titles quoted, a part with none said so, the edit_plan sentence, and nothing of a part two links away", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const write = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note")!;
+  const story = await library.addStory({ title: "Context service" });
+  const api = await library.addCapability({ story: story.id, title: "5 · HTTP API", description: "Serves compiled packets over HTTP." });
+  const packets = await library.addCapability({ story: story.id, title: "4 · Packet compilation", description: "Compiles a packet per request; caches packets." });
+  const store = await library.addCapability({ story: story.id, title: "3 · Store" });
+  const disk = await library.addCapability({ story: story.id, title: "2 · Disk", description: "Writes pages to disk." });
+  await library.addEdge({ from: api.id, to: packets.id });
+  await library.addEdge({ from: store.id, to: api.id });
+  await library.addEdge({ from: packets.id, to: disk.id });
+  await library.addContract({ capability: packets.id, title: "4.3 · A packet asked for twice is compiled once" });
+  await library.addContract({ capability: api.id, title: "5.1 · GET /packet answers with the packet" });
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => [], notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  };
+
+  const filed = await write.act({ kind: "decision", fields: {}, title: "No cache", text: "Compile each packet fresh.", links: [], term: undefined, meaning: undefined, front_cover_of: api.id }, context, WORDS);
+  assert.match(filed.text, /It is filed on "5 · HTTP API" \(capability_\w+\): Serves compiled packets over HTTP\. It has contracts "5\.1 · GET \/packet answers with the packet"\./, "the part filed on, quoted");
+  assert.match(filed.text, /"4 · Packet compilation" \(capability_\w+\), which it depends on: Compiles a packet per request; caches packets\. It has contracts "4\.3 · A packet asked for twice is compiled once"\./, "a part it links to, quoted");
+  assert.match(filed.text, /"3 · Store" \(capability_\w+\), which depends on it: no description written\. It has no contracts\./, "a part linking to it, with no description, said so");
+  assert.match(filed.text, /correct it with edit_plan\./);
+  assert.doesNotMatch(filed.text, /Disk|Writes pages/, "a part two links away is not quoted");
+
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  const person: LibraryVerbContext = { ...context, testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const decision = (on: string) => ({ "<kind>": "decision", "<fields>": { status: "accepted", authority: JSON.stringify({ basis: "agent-derived", scribedBy: "person:owner", at: "2026-11-12T00:00:00.000Z" }), title: "No cache", text: "Fresh.", frontCoverOf: on } });
+  const made = await create.act(decision(packets.id), person, WORDS);
+  assert.match(made.text, /It is filed on "4 · Packet compilation"[^\n]*\n[^]*"5 · HTTP API" \(capability_\w+\), which depends on it: Serves compiled packets over HTTP\.[^]*"2 · Disk" \(capability_\w+\), which it depends on: Writes pages to disk\.[^]*correct it with `storytree library edit`\./);
+  assert.doesNotMatch(made.text, /3 · Store/, "two links away from packets");
+  const onStory = await create.act(decision(story.id), person, WORDS);
+  assert.match(onStory.text, /It is filed on "Context service" \(story_\w+\): no description written\. It has no contracts\.\nIf this decision/);
+});
+
+test("6.46 · library search and read, and the search_notes and open tools, read the factory's library or a project it builds when named, from the factory's folder or a project's, each result under its project; all searches every one, naming one that could not be opened; a project outside is refused (ADR-1348 D2)", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      for (const name of [productName, factoryName, outsideName]) await storytree.dropProject(name).catch(() => undefined);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  const howToWork = await factory.recordDecision({ status: "accepted", title: "Land by pull request", text: "Every change lands by pull request." });
+  const product = await storytree.openProject(productName);
+  await product.recordFactory(factoryName);
+  const sitePlan = await product.recordDecision({ status: "accepted", title: "The site's pages land by pull request", text: "The site lands by pull request too." });
+  await storytree.openProject(outsideName);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const toolOf = (name: string): Verb<VerbInputs, NoteToolContext> => NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === name)!;
+  const reads: NoteRead[] = [];
+  const contextOf = (library: typeof factory): LibraryVerbContext & NoteToolContext => ({
+    library, project: library.name, session: "lane", folder: process.cwd(),
+    claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+    notesRead: async () => reads, recordReads: async (more) => void reads.push(...more), presenterOf: async () => undefined,
+  });
+  const fromProduct = contextOf(await storytree.openProject(productName));
+  const fromFactory = contextOf(factory);
+
+  const searched = await verbOf("search").act({ words: ["land", "by", "pull", "request"], limit: undefined, history: false, kind: [], project: [productName] }, fromFactory, WORDS);
+  assert.match(searched.text, new RegExp(`^project ${productName}:`));
+  assert.ok(searched.text.includes(sitePlan.id) && !searched.text.includes(howToWork.id), "the product's decision, not the factory's");
+  const read = await verbOf("read").act({ ids: [sitePlan.id], linked: false, field: undefined, out: undefined, project: productName }, fromFactory, WORDS);
+  assert.match(read.text, new RegExp(`^project ${productName}:[\\s\\S]*${sitePlan.id}`));
+  await assert.rejects(verbOf("read").act({ ids: [sitePlan.id], linked: false, field: undefined, out: undefined, project: undefined }, fromFactory, WORDS), /no record .* in this project/, "named nowhere, it reads the folder's own");
+
+  const all = await verbOf("search").act({ words: ["land", "by", "pull", "request"], limit: undefined, history: false, kind: ["decision"], project: ["all"] }, fromProduct, WORDS);
+  const own = all.text.indexOf(`project ${productName}:`);
+  const theirs = all.text.indexOf(`project ${factoryName}:`);
+  assert.ok(own >= 0 && theirs > own, "its own first, then the factory's");
+  assert.ok(all.text.slice(own, theirs).includes(sitePlan.id) && all.text.slice(theirs).includes(howToWork.id), "each result under its project");
+  assert.ok(!all.text.includes(outsideName), "a project naming no factory is no part of it");
+  const tool = await toolOf("search_notes").act({ query: "land by pull request", limit: undefined, history: false, kinds: ["decision"], projects: [factoryName] }, fromProduct, WORDS);
+  assert.deepEqual((tool.data!.notes as { id: string; project: string }[]).map(({ id, project }) => [id, project]), [[howToWork.id, factoryName]]);
+  const opened = await toolOf("open").act({ id: howToWork.id, field: undefined, project: factoryName }, fromProduct, WORDS);
+  assert.match(opened.text, new RegExp(`^project ${factoryName}:\\n[\\s\\S]*Land by pull request`));
+  assert.equal((await toolOf("open").act({ id: howToWork.id, field: "text", project: factoryName }, fromProduct, WORDS)).text, "Every change lands by pull request.", "one field, exactly as stored");
+  assert.equal((await verbOf("read").act({ ids: [howToWork.id], linked: false, field: "title", out: undefined, project: factoryName }, fromProduct, WORDS)).text, "Land by pull request");
+  assert.ok(!reads.some(({ note }) => note === howToWork.id), "another project's record is no read on this folder's knowledge core");
+
+  await assert.rejects(verbOf("read").act({ ids: [sitePlan.id], linked: false, field: undefined, out: undefined, project: outsideName }, fromProduct, WORDS), (error: unknown) => error instanceof VerbRefusal && error.message.includes(outsideName));
+  const shut = { ...fromProduct, library: { ...fromProduct.library, reachAll: async () => [{ project: "elsewhere", unopened: "permission denied for table record" }] } };
+  const named = await verbOf("search").act({ words: ["land"], limit: undefined, history: false, kind: [], project: ["all"] }, shut, WORDS);
+  assert.match(named.text, /project elsewhere: not read: it could not be opened from this computer: permission denied for table record/);
+});
+
+test("6.47 · Every kind ARTIFACT_KINDS registers is ranked by library search --kind; one it marks captured is refused by library new and write_note naming its capture command and tool (friction and resteer only), and any other reaches its writer, refused only for its missing fields", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const reads: NoteRead[] = [];
+  const context = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+    notesRead: async () => reads, recordReads: async (more: readonly NoteRead[]) => void reads.push(...more), presenterOf: async () => undefined,
+  } satisfies LibraryVerbContext & NoteToolContext;
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verb = (name: string) => family.verbs.find((one) => mounted(one.command) && one.command.name === name) as Verb<VerbInputs, LibraryVerbContext>;
+  const writeNote = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note") as Verb<VerbInputs, NoteToolContext>;
+  const refusal = (attempt: Promise<unknown>): Promise<string> => attempt.then(() => "written", (error: Error) => error.message);
+
+  assert.deepEqual(
+    Object.entries(ARTIFACT_KINDS).filter(([, kind]) => kind.captured !== undefined).map(([name, kind]) => [name, kind.captured]),
+    [["friction", { command: "storytree friction new", tool: "record_friction" }], ["resteer", { command: "storytree resteer new", tool: "record_resteer" }]],
+  );
+  for (const [kind, { captured }] of Object.entries(ARTIFACT_KINDS)) {
+    await verb("search").act({ words: ["anything"], limit: undefined, history: false, kind: [kind] } as never, context, WORDS);
+    const made = await refusal(verb("new").act({ "<kind>": kind, "<fields>": {} } as never, context, WORDS));
+    const noted = await refusal(writeNote.act({ kind, fields: {}, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined } as never, context, WORDS));
+    if (captured === undefined) {
+      assert.ok(made.startsWith(`${kind}: missing required field "title"`), `library new ${kind}: ${made}`);
+      assert.equal(noted, `Give the required fields for a ${kind} in fields.`, `write_note ${kind}`);
+    } else {
+      assert.ok(made.includes(`\`${captured.command}\``), `library new ${kind}: ${made}`);
+      assert.ok(noted.includes(captured.tool), `write_note ${kind}: ${noted}`);
+    }
+  }
+  assert.deepEqual(await library.list("principle"), [], "nothing was written");
+});
+
+test("6.48 · The open tool and library read, on a story or a capability, list everything attached to it: its covers, a story's capabilities with theirs, the open increments naming it or a capability of the story with the questions holding them, and every other record naming it in a field; a closed increment and a prose mention are not listed", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")! as Verb<VerbInputs, NoteToolContext>;
+  const read = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
+  const toolContext: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => [],
+    notesRead: async () => [],
+    recordReads: async () => undefined,
+    presenterOf: async () => undefined,
+  };
+  const readContext: LibraryVerbContext = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+  };
+
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const link = await library.addCapability({ story: story.id, title: "Confirmation link", dependsOn: [form.id] });
+  const storyCover = await library.recordDecision({ status: "accepted", title: "Sign up by email", text: "No passwords.", frontCoverOf: story.id });
+  const formCover = await library.recordDecision({ status: "accepted", title: "Ask for the address once", text: "One field.", frontCoverOf: form.id });
+  const linkCover = await library.recordDecision({ status: "accepted", title: "The link lasts a day", text: "Then it expires.", frontCoverOf: link.id });
+  const contract = await library.addContract({ title: "Rejects a bad email", capability: form.id });
+  const prose = await library.recordDecision({ status: "accepted", title: "Mentions both", text: `The story ${story.id} and its form ${form.id}, in prose only.` });
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+  const question = await library.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+  const closed = await library.addIncrement({ arc: arc.id, title: "First form", objective: "Done before", body: "Red then green", capabilities: [form.id] });
+  await library.advanceIncrement(closed.id, "active");
+  await library.closeIncrement(closed.id, { pr: "#1", disposition: "landed" });
+  const held = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Build it", body: "Red then green", capabilities: [form.id], heldOn: [question.id] });
+  const active = await library.addIncrement({ arc: arc.id, title: "Confirmation mail", objective: "Send it", body: "Red then green", capabilities: [link.id] });
+  await library.advanceIncrement(active.id, "active");
+
+  const byId = <T extends { id: string }>(list: readonly T[]): T[] => [...list].sort((one, other) => one.id.localeCompare(other.id));
+  type Attached = { shelf: unknown[]; capabilities: { id: string; title: string; shelf: unknown[] }[]; increments: { id: string; title: string; heldOn: string[] }[]; namedBy: { id: string; kind: string; label: string }[] };
+  const opened = async (id: string) => {
+    const answer = await open.act({ id }, toolContext, WORDS);
+    return { text: answer.text, data: answer.data as { shelf: unknown[]; attached: Attached } };
+  };
+
+  const edge = (await library.list("edge")).find(({ fields }) => fields.from === link.id && fields.to === form.id)!;
+  const ofForm = await opened(form.id);
+  const ofLink = await opened(link.id);
+  assert.deepEqual(ofForm.data.attached?.shelf, ofForm.data.shelf, "a capability's own covers");
+  assert.deepEqual((ofForm.data.attached.shelf as { id: string }[]).map(({ id }) => id), [formCover.id]);
+  assert.deepEqual(ofForm.data.attached.capabilities, [], "a capability lists no capabilities");
+  assert.deepEqual(ofForm.data.attached.increments, [{ id: held.id, title: "Address form", heldOn: [question.id] }], "the open increment naming it, with the question holding it, and not the closed one");
+  assert.deepEqual(byId(ofForm.data.attached.namedBy).map(({ id, kind }) => ({ id, kind })), byId([{ id: contract.id, kind: "contract" }, { id: edge.id, kind: "edge" }]), "the other records naming it in a field, and not the prose mention, its cover or an increment");
+
+  const ofStory = await opened(story.id);
+  assert.deepEqual((ofStory.data.attached.shelf as { id: string }[]).map(({ id }) => id), [storyCover.id], "a story's own covers");
+  assert.deepEqual(byId(ofStory.data.attached.capabilities), byId([{ id: form.id, title: "1 · Form", shelf: ofForm.data.shelf }, { id: link.id, title: "2 · Confirmation link", shelf: ofLink.data.shelf }]), "each of its capabilities with its covers");
+  assert.deepEqual(byId(ofStory.data.attached.increments), byId([{ id: held.id, title: "Address form", heldOn: [question.id] }, { id: active.id, title: "Confirmation mail", heldOn: [] }]), "the open increments naming any of its capabilities");
+  const storyNamedBy = ofStory.data.attached.namedBy.map(({ id }) => id);
+  assert.ok(storyNamedBy.includes(arc.id), "the arc naming the story in its stories list");
+  for (const listedElsewhere of [storyCover.id, held.id, active.id, closed.id, prose.id]) assert.ok(!storyNamedBy.includes(listedElsewhere), listedElsewhere);
+
+  const readText = async (id: string) => (await read.act({ ids: [id], linked: false, field: undefined } as never, readContext, WORDS)).text;
+  const shown = [
+    { door: "open", part: form.id, text: ofForm.text, attached: [formCover.id, held.id, question.id, contract.id, edge.id] },
+    { door: "library read", part: form.id, text: await readText(form.id), attached: [formCover.id, held.id, question.id, contract.id, edge.id] },
+    { door: "open", part: story.id, text: ofStory.text, attached: [storyCover.id, form.id, formCover.id, link.id, linkCover.id, held.id, question.id, active.id, arc.id] },
+    { door: "library read", part: story.id, text: await readText(story.id), attached: [storyCover.id, form.id, formCover.id, link.id, linkCover.id, held.id, question.id, active.id, arc.id] },
+  ];
+  for (const { door, part, text, attached } of shown) {
+    for (const id of attached) assert.ok(text.includes(id), `${door} ${part} lists ${id}`);
+    for (const id of [closed.id, prose.id]) assert.ok(!text.includes(id), `${door} ${part} leaves out ${id}`);
+  }
+});
+
+test("6.49 · A search hit on a decision superseded in part says so after its title: \"(D2, D3 superseded by ADR-1379)\" with the clauses named, \"(partly superseded by ADR-1379)\" with none", () => {
+  assert.equal(narrowedSaid([{ id: "decision_0123456789ab", number: 1379, clauses: ["D2", "D3"] }]), "  (D2, D3 superseded by ADR-1379)");
+  assert.equal(narrowedSaid([{ id: "decision_0123456789ab", number: 1379 }]), "  (partly superseded by ADR-1379)");
+  assert.equal(narrowedSaid([{ id: "decision_0123456789ab", clauses: ["D4"] }]), "  (D4 superseded by decision_0123456789ab)", "the id stands in for a missing number");
+  assert.equal(
+    narrowedSaid([{ id: "decision_0123456789ab", number: 7, clauses: ["D1"] }, { id: "decision_ba9876543210" }]),
+    "  (D1 superseded by ADR-0007; partly superseded by decision_ba9876543210)",
+    "several superseding decisions are joined with a semicolon",
+  );
+  assert.equal(narrowedSaid([]), "");
+});
+
+test("6.50 · library links, library read's \"Linked from:\" and the open tool's \"Linked from:\" list every record linking to a decision, an increment, a question and a friction it discharged beside a note, and not a note citing it only in its text; reading or opening a decision says \"Superseded by ADR-n\" when a later one supersedes it whole and \"Superseded in part by ADR-n (D2, D3)\" when one supersedes those clauses", async (t) => {
+  const { library, verbOf, toolOf, context, tools } = await justifiedWorld(t);
+  const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "D1. Queue. D2. Retry. D3. Bounce." });
+  const hand = await library.recordDecision({ status: "accepted", title: "Mail by hand", text: "By hand." });
+  const topic = await library.recordDecision({ status: "accepted", title: "Mail by topic", text: "Topics replace sending by hand.", supersedes: [hand.id], justifications: { [hand.id]: "It replaces sending by hand." } } as never);
+  const retries = await library.recordDecision({ status: "accepted", title: "Retries are twice", text: "Retry twice.", supersedesClauses: [{ decision: queue.id, clauses: ["D2", "D3"] }], justifications: { [queue.id]: "It replaces the queue's retry and bounce rules." } } as never);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [queue.id] });
+  const question = await library.raiseQuestion({ arc: arc.id, title: "Which queue?", stakes: "Mail needs one.", statement: "Which?", context: "Two.", options: "Redis or Postgres.", links: [queue.id] });
+  const principle = await library.writeKnowledge("principle", {
+    title: "Never send inline", description: "Inline sends block the request.", statement: "Mail leaves through the queue.", why: "Requests stay fast.", howToApply: "Enqueue, never send.", links: [queue.id],
+  });
+  const friction = await library.writeKnowledge("friction", {
+    title: "Mail sent inline", description: "A send blocked sign-up.", statement: "Sign-up waited on the mail server.", evidence: "Sign-up took 9 s.", impact: "Visitors left.",
+  });
+  await library.editNote(friction.id, { route: "adr", routeReason: "Decided to queue.", dischargedBy: queue.id });
+  const citing = await library.writeKnowledge("principle", {
+    title: "Mail is cheap", description: "Sending costs little.", statement: `As ${queue.id} says, mail is queued.`, why: "It is.", howToApply: "Send freely.",
+  });
+  const linking = [increment, question, principle, friction];
+
+  const listed = (await verbOf("links").act({ artifact: queue.id }, context, WORDS)).text;
+  const listedLines = listed.split("\n");
+  assert.equal(listedLines[0], `4 artifacts link to ${queue.id}:`, listed);
+  for (const record of linking) assert.ok(listedLines.some((line) => line.startsWith(`  ${record.id}  [${record.type}]  `)), `library links lists the ${record.type}:\n${listed}`);
+  assert.ok(!listed.includes(citing.id), `not the note citing it in its text:\n${listed}`);
+
+  const read = (await verbOf("read").act({ ids: [queue.id], linked: false, field: undefined }, context, WORDS)).text;
+  const readLines = read.split("\n");
+  assert.ok(readLines.includes("Linked from:"), `library read has a Linked from section:\n${read}`);
+  const readFrom = readLines.slice(readLines.indexOf("Linked from:") + 1);
+  for (const record of linking) assert.ok(readFrom.some((line) => line.startsWith(`  ${record.id}  [${record.type}]  `)), `library read lists the ${record.type} under Linked from:\n${read}`);
+  assert.ok(!read.includes(citing.id), `not the note citing it in its text:\n${read}`);
+  assert.ok(readLines.includes("Superseded in part by ADR-0004 (D2, D3)"), `library read names the clause supersession:\n${read}`);
+  const readHand = (await verbOf("read").act({ ids: [hand.id], linked: false, field: undefined }, context, WORDS)).text;
+  assert.ok(readHand.split("\n").includes("Superseded by ADR-0003"), `library read names the whole supersession:\n${readHand}`);
+
+  const opened = await toolOf("open").act({ id: queue.id }, tools, WORDS);
+  const openLines = opened.text.split("\n");
+  assert.ok(openLines.includes("Linked from:"), `open has a Linked from section:\n${opened.text}`);
+  const openFrom = openLines.slice(openLines.indexOf("Linked from:") + 1);
+  for (const record of linking) assert.ok(openFrom.some((line) => line.includes(record.id)), `open lists the ${record.type} under Linked from:\n${opened.text}`);
+  assert.deepEqual((opened.data as { linkedFrom: { id: string }[] }).linkedFrom.map(({ id }) => id).sort(), linking.map(({ id }) => id).sort());
+  assert.ok(!opened.text.includes(citing.id), `not the note citing it in its text:\n${opened.text}`);
+  assert.ok(openLines.includes("Superseded in part by ADR-0004 (D2, D3)"), `open names the clause supersession:\n${opened.text}`);
+  const openedHand = (await toolOf("open").act({ id: hand.id }, tools, WORDS)).text;
+  assert.ok(openedHand.split("\n").includes("Superseded by ADR-0003"), `open names the whole supersession:\n${openedHand}`);
+});

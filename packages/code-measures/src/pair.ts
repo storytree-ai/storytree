@@ -1,4 +1,3 @@
-// Capability 2 · Measures paired with their readers
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";

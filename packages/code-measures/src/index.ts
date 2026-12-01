@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 export { churnOf, TOP_FILES, type ChurnFile, type ChurnReading } from "./churn.js";
 export { complexityOf, functionsOf, p90, type ComplexityReading, type FunctionReading } from "./complexity.js";
 export { couplingOf, publicSurfaceOf, specifiersOf, type CouplingReading, type WorkspacePackage } from "./coupling.js";

@@ -157,7 +157,7 @@ export async function strandedBackups(logs) {
   const stranded = [];
   for (const entry of (await readdir(logs, { withFileTypes: true })).filter(e => e.isDirectory() && /^\d{8}T\d{9}Z-[a-f0-9]{8}$/.test(e.name))) {
     const files = await readdir(path.join(logs, entry.name));
-    if (files.includes('uploaded.json')) continue;
+    if (files.includes('uploaded.json') || !files.some(file => file.endsWith('.dump'))) continue;
     let bytes = 0;
     for (const file of files) bytes += (await stat(path.join(logs, entry.name, file))).size;
     if (bytes > 0) stranded.push({ name: entry.name, bytes });

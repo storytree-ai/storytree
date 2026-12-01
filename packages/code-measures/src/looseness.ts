@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { linesOf, parsed, sourcesOf, walk, type Node, type SourceText } from "./source.js";
 
 export interface LoosenessCounts {

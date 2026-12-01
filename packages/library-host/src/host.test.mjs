@@ -159,7 +159,7 @@ test('1.6 · a quiet command that fails rejects with its exit code and cause cla
     { message: 'sh failed (2): HTTPError 403 boom\n' });
 });
 
-test('1.6 · stranded backups are the stamped folders with no upload record whose files hold bytes, sorted by name with their total size', async () => {
+test('1.6 · stranded backups are the stamped folders with no upload record that hold a dump, sorted by name with the total size of their files', async () => {
   const logs = await mkdtemp(path.join(tmpdir(), 'library-host-logs-'));
   const folder = async (name, files) => {
     await mkdir(path.join(logs, name));
@@ -172,6 +172,8 @@ test('1.6 · stranded backups are the stamped folders with no upload record whos
     await folder('20261121T000031433Z-aaaabbbb', { 'storytree-lag.dump': 500, 'uploaded.json': 2 });
     await folder('20261122T000031433Z-ccccdddd', {});
     await folder('20261123T000031433Z-eeeeffff', { 'manifest.json': 0 });
+    await folder('20261125T000031433Z-12121212', { 'manifest.json': 2048 });
+    await folder('20261126T000031433Z-34343434', { 'manifest.json': 2048, 'restore.log': 300 });
     await folder('20261115T120004902Z-ABCDEF12', { 'storytree-lag.dump': 40 });
     await folder('digests', { '000001.json': 50 });
     await folder('download-20261114T120004902Z-1a2b3c4d', { 'storytree-lag.dump': 60 });

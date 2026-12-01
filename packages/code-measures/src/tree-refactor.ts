@@ -1,4 +1,3 @@
-// Capability 5 · Capability tree scorecard
 import { VerbRefusal } from "@storytree/library/verbs";
 
 import type { Import } from "./tree-structure.js";

@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { labelOf, parsed, sourcesOf, type SourceText } from "./source.js";
 
 export const CLONE_TOKENS = 50;

@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import type { Library } from "@storytree/library";
 import { verb, VerbRefusal, type Verb, type VerbContext, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 

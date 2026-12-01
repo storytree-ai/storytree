@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import type { MeasuresReading, StoryMeasures } from "./read.js";
 
 const whole = (value: number): string => value.toLocaleString("en-GB");

@@ -1,4 +1,3 @@
-// Capability 3 · Measure readings recorded on the box
 import type { Storytree } from "@storytree/library";
 
 export const MEASURE_READINGS_DATABASE = "storytree-measure-readings";

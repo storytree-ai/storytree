@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { kindOf, parsed, walk, type Node, type SourceText } from "./source.js";
 
 export interface TestsReading {

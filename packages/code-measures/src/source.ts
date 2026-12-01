@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { parse } from "@babel/parser";
 
 export interface SourceText {

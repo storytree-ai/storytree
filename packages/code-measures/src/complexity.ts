@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import { childrenOf, linesOf, parsed, sourcesOf, type Node, type SourceText } from "./source.js";
 
 export interface FunctionReading {

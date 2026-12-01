@@ -1,4 +1,3 @@
-// Capability 4 · Measures over time per story
 import type { MeasureReadingsDb } from "./readings.js";
 
 export type Reads = "not shown" | "shifted up" | "shifted down" | "too few readings";

@@ -1,4 +1,3 @@
-// Capability 5 · Capability tree scorecard
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Library } from "@storytree/library";

@@ -1,0 +1,15 @@
+{
+  "capability": "1 · Base structure measures",
+  "exceptions": {
+    "co-change.ts": "5 · Capability tree scorecard",
+    "measures.ts": "2 · Measures paired with their readers",
+    "over-time.ts": "4 · Measures over time per story",
+    "pair.ts": "2 · Measures paired with their readers",
+    "readings.ts": "3 · Measure readings recorded",
+    "record.ts": "3 · Measure readings recorded",
+    "scorecard.ts": "5 · Capability tree scorecard",
+    "tree-refactor.ts": "5 · Capability tree scorecard",
+    "tree-structure.ts": "5 · Capability tree scorecard",
+    "tree.ts": "5 · Capability tree scorecard"
+  }
+}

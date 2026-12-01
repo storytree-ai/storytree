@@ -1,4 +1,3 @@
-// Capability 1 · Story nodes
 import type { AnnotatedTree, Change, HealthState, StorySurvey } from "@storytree/library";
 
 import { placeInRow } from "../planet-places/planet-places.js";

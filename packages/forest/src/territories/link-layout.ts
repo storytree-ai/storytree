@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { keptArrangement } from "./kept-layout.js";
 import { apportion, atLeast, finished, islandTerritoriesInSteps, landArea, MIN_SHARE, territoriesInSteps, type Border, type Cell, type Coast, type Point, type TerritoryMap, type TerritoryShare } from "./territories.js";
 

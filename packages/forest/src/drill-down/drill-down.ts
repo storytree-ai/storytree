@@ -1,4 +1,3 @@
-// Capability 4 · Drill-down
 import type { AnnotatedContract, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, Change, EarlierVerdict, HealthColumn, HealthSource, HealthState, OpenWait } from "@storytree/library";
 
 

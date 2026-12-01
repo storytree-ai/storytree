@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { Box3, Vector3, type Camera, type Mesh, type Object3D } from "three";
 import { turnToIsland, type GlobeTurn } from "@storytree/forest";
 export type GlobeTarget = { kind: "story"; story: string } | { kind: "capability"; capability: string } | { kind: "note"; note: string } | { kind: "point"; at: readonly [number, number, number] } | { kind: "core" };

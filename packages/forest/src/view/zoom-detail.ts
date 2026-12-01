@@ -1,5 +1,3 @@
-// Capability 3 · Story node render
-
 export type Detail = "territories" | "near" | "parts";
 const LEVELS: readonly Detail[] = ["territories", "near", "parts"];
 

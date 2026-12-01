@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { ForestMode } from "./planet-navigation.js";
 
 export type GlobeSwitch = "stories" | "library";

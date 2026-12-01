@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { placePins, type DrawnPlaces, type PinIcon, type PinPlace, type PinReading } from "@storytree/map/pins";
 
 export type MarkedPin = { readonly id: string; readonly icon: PinIcon; readonly label: string; readonly stale?: string };

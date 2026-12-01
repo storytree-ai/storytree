@@ -1,5 +1,3 @@
-// Capability 3 · Story node render
-
 import { createHash } from "node:crypto";
 
 export const WITHHELD_ARCS: readonly string[] = ["arc_bfbc3b617d69", "arc_824a506f2125"];

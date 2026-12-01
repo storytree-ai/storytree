@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { Box3, Euler, Quaternion, Raycaster, Vector2, Vector3, type Camera, type Object3D } from "three";
 import type { FacingIsland, GlobeTurn } from "@storytree/forest";
 import { pickProjectedNote, type ProjectedNote } from "./globe-picking.js";

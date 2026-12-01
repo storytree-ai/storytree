@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import React from "react";
 import type { SheetFace } from "./globe-switches.js";
 

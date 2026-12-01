@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 export interface ProjectedNote {
   id: string;
   x: number;

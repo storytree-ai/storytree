@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { ChildProcess } from "node:child_process";
 
 export type EndableServer = { kill(): Promise<void>; process(): ChildProcess };

@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { randomUUID } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
 import type { ForestScene } from "@storytree/forest-world/scene";

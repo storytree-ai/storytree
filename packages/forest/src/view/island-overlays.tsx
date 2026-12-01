@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { DoubleSide, Quaternion, type Group } from "three";

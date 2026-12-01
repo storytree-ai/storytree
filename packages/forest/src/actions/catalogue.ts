@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "../render/kept-keys.js";
 
 export { sheetDrag } from "../view/sheet-drag.js";

@@ -1,4 +1,3 @@
-// Capability 1 · Harvesting failed CI runs
 import type { Storytree } from "@storytree/library";
 
 import type { HarvestLedger } from "./harvest.js";

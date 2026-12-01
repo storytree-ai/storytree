@@ -1,4 +1,3 @@
-// Capability 1 · Harvesting failed CI runs
 import { verb, VerbRefusal, type VerbFamily } from "@storytree/library/verbs";
 
 const ci = verb({

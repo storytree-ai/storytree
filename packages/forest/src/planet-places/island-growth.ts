@@ -1,5 +1,3 @@
-// Capability 1 · Story nodes
-
 export const LAND_PER_LINE = 1.5;
 
 export const MIN_ISLAND_AREA = 800;

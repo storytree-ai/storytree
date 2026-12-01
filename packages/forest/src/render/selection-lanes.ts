@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { ForestScene } from "./forest-scene.js";
 
 export type SelectionLane = { from: string; to: string; dir: "up" | "down" };

@@ -2,6 +2,15 @@
   "capability": "1 · Verified backups",
   "exceptions": {
     "pull-offline.mjs": "2 · Off-box copies",
-    "verify-offbox.mjs": "2 · Off-box copies"
+    "verify-offbox.mjs": "2 · Off-box copies",
+    "firewall.sh": "3 · The box's access",
+    "cloud-route.sh": "3 · The box's access",
+    "setup.sh": "3 · The box's access",
+    "ci-role-limits.sql": "3 · The box's access",
+    "cloud-session-activity-grants.sql": "3 · The box's access",
+    "cloud-session-grants.sql": "3 · The box's access",
+    "cloud-session-trunks-grants.sql": "3 · The box's access",
+    "grants.sql": "3 · The box's access",
+    "plan-read-grants.sql": "3 · The box's access"
   }
 }

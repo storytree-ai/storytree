@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import {
   LAND_CAMERA_ELEVATION_DEG,
   groundFlattening,

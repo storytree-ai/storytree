@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { SharedStore, StoreLink } from "@storytree/library";
 
 export type StorePlan = { readonly stories: readonly { readonly capabilities: readonly { readonly title: string; readonly storeLinks?: readonly StoreLink[] }[] }[] };

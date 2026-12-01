@@ -1,4 +1,3 @@
-// Capability 1 · Scene layout
 import { PLACE_WIDTH, type ForestScene, type Island, type TreeForm } from "../scene.js";
 
 import {

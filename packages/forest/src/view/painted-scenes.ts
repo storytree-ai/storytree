@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 export interface PaintedScenes<Scene> {
   shown(scene: Scene): void;
   painted(scene: Scene): void;

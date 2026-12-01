@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { ForestScene } from "@storytree/forest";
 import type { GlobeTarget, PlacedGlobeControls } from "./globe-guide.js";
 import { nameplateAt, type DrawnName } from "./nameplates.js";

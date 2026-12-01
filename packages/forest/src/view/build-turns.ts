@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { useEffect, useState, type DependencyList } from "react";
 
 export type NextTask = (run: () => void) => void;

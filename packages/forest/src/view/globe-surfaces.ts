@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { BufferAttribute, Color, Group, LineSegments, Mesh, MeshBasicMaterial, Object3D } from "three";
 import { filledUnder } from "./territory-land.js";
 import { showsNear, type Detail } from "./zoom-detail.js";

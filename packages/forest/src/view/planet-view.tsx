@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Group, Quaternion, Vector3, type Camera, type Object3D } from "three";

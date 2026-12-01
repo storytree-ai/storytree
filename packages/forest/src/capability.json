@@ -1,0 +1,18 @@
+{
+  "capability": "3 · Story node render",
+  "exceptions": {
+    "agent-claims/agent-claims.ts": "5 · Agent capability claims",
+    "capability-tree/capability-tree.ts": "2 · Capability tree",
+    "code-survey/read-survey.ts": "1 · Story nodes",
+    "render/forest-reading.ts": "7 · Running sessions",
+    "render/page.ts": "7 · Running sessions",
+    "sessions-list/sessions-list.ts": "7 · Running sessions",
+    "story-nodes/story-nodes.ts": "1 · Story nodes",
+    "view/claim-flag.ts": "5 · Agent capability claims",
+    "view/microscope.ts": "4 · Drill-down",
+    "view/panel-folds.ts": "4 · Drill-down",
+    "view/session-emphasis.tsx": "7 · Running sessions",
+    "view/sessions-list.tsx": "7 · Running sessions",
+    "view/story-panel.ts": "4 · Drill-down"
+  }
+}

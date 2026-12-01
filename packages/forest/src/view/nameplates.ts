@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { Quaternion, Vector3 } from "three";
 import type { Coast, Point, TerritoryMap } from "../territories/territories.js";
 

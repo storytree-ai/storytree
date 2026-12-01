@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 export { storyNodes } from "./story-nodes/story-nodes.js";
 export type { Point, StoryNode } from "./story-nodes/story-nodes.js";
 export { NAMEPLATE_ROOM, sheetPlaces, type SheetPlaces } from "./planet-places/sheet-places.js";

@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 export { hash, rand01 } from './rng.js';
 
 export {

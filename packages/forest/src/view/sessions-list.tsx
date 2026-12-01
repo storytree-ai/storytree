@@ -1,4 +1,3 @@
-// Capability 7 · Running sessions
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AnnotatedTree, ArcView, Line } from "@storytree/library";

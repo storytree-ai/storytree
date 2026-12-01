@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { LIBRARY_LAND } from "./link-layout.js";
 import type { IslandRoads, RoadGate } from "./island-roads.js";
 import { insideOf, landArea, onLand, type Point, type TerritoryMap } from "./territories.js";

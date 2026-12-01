@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { ClaimTint, ForestScene, Island, PointerTint, SessionWisp } from "@storytree/forest";
 
 export interface OnShow {

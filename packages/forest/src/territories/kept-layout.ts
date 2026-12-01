@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { Link, LinkDock, Seeds } from "./link-layout.js";
 import type { Coast, TerritoryShare } from "./territories.js";
 

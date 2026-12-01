@@ -1,4 +1,3 @@
-// Capability 5 · Agent capability claims
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3, type Material, type Object3D } from "three";
 import type { ClaimTint, PointerTint } from "@storytree/forest";
 import { pennantOutline, quietHsl } from "@storytree/session-management/claim-mark";

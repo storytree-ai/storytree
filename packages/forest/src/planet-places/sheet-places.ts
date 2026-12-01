@@ -1,4 +1,3 @@
-// Capability 1 · Story nodes
 import { rowOf } from "./planet-places.js";
 import { SEA_GAP, type GrowingIsland } from "./island-growth.js";
 

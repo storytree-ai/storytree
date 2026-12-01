@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { drawnIsland, grownFrom, prepareIsland, seedKind, seedPoints, settle, sharedEdge, startSeeds, type PreparedIsland, type Seeds } from "./link-layout.js";
 import { roadMeasures, type RoadMeasures } from "./island-roads.js";
 import { capabilityPlates } from "../view/nameplates.js";

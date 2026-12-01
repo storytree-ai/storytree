@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 export type TreeForm = "seedling" | "pale" | "green" | "dead";
 
 export type CapabilityWord = "proposed" | "healthy" | "unhealthy" | "untested";

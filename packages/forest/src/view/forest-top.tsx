@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import React from "react";
 import { CONCEPTS } from "@storytree/shown-words";
 import type { LanesNotice } from "@storytree/forest-world/planet";

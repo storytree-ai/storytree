@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import { Group, type Quaternion, type Vector3 } from "three";
 import type { ClaimTint } from "@storytree/forest";
 import { isTopPart } from "../render/top-parts.js";

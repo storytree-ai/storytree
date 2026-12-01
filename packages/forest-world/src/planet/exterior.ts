@@ -1,5 +1,3 @@
-// Capability 4 · The planet
-
 export interface PlanetSurfaceVisibility {
   grounds: boolean;
   roads: boolean;

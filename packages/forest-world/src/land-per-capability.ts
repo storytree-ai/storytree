@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 import { LAND_AREA_PER_CAPABILITY, PRE_ADR0528_TILE } from './core/index.js';
 
 import { scaleAboutIslands, type IslandCentre, type IslandScale } from './true-footprint.js';

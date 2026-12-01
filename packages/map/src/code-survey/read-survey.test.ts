@@ -1195,6 +1195,24 @@ test("8.29 a declaration whose title is not the title of its number's capability
   ]);
 });
 
+test("8.73 · A non-code file under a story package's src, a shell script or SQL file among them, is placed by the capability.json at or above its folder: the exception naming it, else the folder's capability; a test file is not", async () => {
+  const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "1 · Cart" }, { id: "cap-refunds", title: "2 · Refunds" }] }] } as unknown as AnnotatedTree;
+  const texts: Record<string, string> = {
+    "packages/shop/src/cart/capability.json": JSON.stringify({ capability: "1 · Cart", exceptions: { "deploy.sh": "2 · Refunds", "cart.test.ts": "1 · Cart" } }),
+    "packages/shop/src/cart/deploy.sh": "#!/bin/sh\necho deploy\n",
+    "packages/shop/src/cart/schema.sql": "select 1;\n",
+    "packages/shop/src/cart/cart.test.ts": 'test("2.1 · refunds", () => 1);\n',
+    "packages/shop/src/cart/bare.test.ts": 'test("no number", () => 1);\n',
+    "packages/shop/run.sh": "#!/bin/sh\n",
+  };
+  const owners = await capabilitiesOfFiles("/nowhere", Object.keys(texts).filter((file) => !file.endsWith("capability.json")), plan, { readText: (file) => texts[file], survey: async () => ({}) });
+  assert.deepEqual([...owners], [
+    ["packages/shop/src/cart/deploy.sh", { capability: "cap-refunds", inferred: false }],
+    ["packages/shop/src/cart/schema.sql", { capability: "cap-cart", inferred: false }],
+    ["packages/shop/src/cart/cart.test.ts", { capability: "cap-refunds", inferred: false }],
+  ]);
+});
+
 test("8.30 a story that owns several packages has each package's files surveyed under its capabilities, and its claims and tested numbers read from every one", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "code-survey-packages-"));
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "1 · Cart" }, { id: "cap-store", title: "2 · Store" }] }] } as unknown as AnnotatedTree;

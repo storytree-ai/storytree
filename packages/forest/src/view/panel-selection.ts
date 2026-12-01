@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import type { GlobeSwitches, SheetFace } from "./globe-switches.js";
 
 export type Selection = { kind: "story"; id: string; capability?: string; within?: string; gate?: readonly [string, string] } | { kind: "note"; id: string } | { kind: "store"; id: string } | undefined;

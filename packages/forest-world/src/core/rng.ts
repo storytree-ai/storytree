@@ -1,5 +1,3 @@
-// Capability 1 · Scene layout
-
 export function hash(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {

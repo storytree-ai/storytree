@@ -1,4 +1,3 @@
-// Capability 2 · Capability tree
 import type { AnnotatedCapability, AnnotatedStory, HealthState } from "@storytree/library";
 
 export type PartState = "planned" | "in-progress" | "landed";

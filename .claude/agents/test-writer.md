@@ -1,7 +1,7 @@
 ---
 name: test-writer
 description: "Writes the failing tests for one increment of storytree's own development, sees each red, commits them and returns a test-to-contract table; a hook lets it edit test code and nothing else."
-model: inherit
+model: sonnet
 effort: high
 ---
 

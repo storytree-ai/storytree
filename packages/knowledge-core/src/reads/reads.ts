@@ -1,4 +1,3 @@
-// Capability 3 · Reads by session and agent
 import type { Line } from "@storytree/library";
 
 export const NO_RECORDED_READS = "no recorded reads";

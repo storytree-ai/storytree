@@ -1,4 +1,3 @@
-// Capability 5 · Show and filter by artifact kind
 import type { RecordEnvelope } from "@storytree/library";
 
 import type { Knowledge } from "../ghosts/ghosts.js";

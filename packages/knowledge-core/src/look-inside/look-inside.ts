@@ -1,4 +1,3 @@
-// Capability 4 · Look inside and inspect an artifact
 import type { RecordEnvelope } from "@storytree/library";
 
 import type { Knowledge } from "../ghosts/ghosts.js";

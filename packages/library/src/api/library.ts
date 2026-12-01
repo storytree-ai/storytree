@@ -248,6 +248,26 @@ function libraryOf(project: Project): Library {
       return project.health.annotate((await project.flight.withPending(options.pendingOf, tree)) ?? tree, parked);
     },
     healthWorklist: (options) => project.health.worklist({ ...(options?.changed === undefined ? {} : { changed: options.changed }), ...(options?.named === undefined ? {} : { named: options.named }), ...(options?.plugins === undefined ? {} : { plugins: options.plugins }) }),
+    ...pluginRecordMethods(project),
+    inOneWrite: (work, options) => project.transactions.inOneWrite(work, options?.signal),
+    async retireQuestion(id, reason, options) {
+      if (!couldBeId(id)) return null;
+      return project.flight.retireQuestion(id, reason, options);
+    },
+    async retire(id, reason, options) {
+      if (!couldBeId(id)) return;
+      await project.flight.retire(id, reason, options);
+    },
+    changesSince: (cursor, filter) => changesSince(project, cursor, filter),
+    ...fyiMethods(project),
+    ...mediaMethods(project),
+    close: () => project.close(),
+  };
+  return library;
+}
+
+function pluginRecordMethods(project: Project): Pick<Library, "createPluginRecord" | "createStoryRecord" | "editPluginRecord" | "editStoryRecord" | "pluginRecords" | "removePluginRecords" | "dormantKinds"> {
+  return {
     async createPluginRecord(kind, fields, options = {}) {
       if (!isPluginKind(kind)) throw new UnknownTypeError(kind, Object.keys(SCHEMA_VERSIONS));
       return project.records.create(kind as RecordType, fields as FieldsOf<RecordType>, options);
@@ -278,35 +298,45 @@ function libraryOf(project: Project): Library {
         },
       });
     },
-    inOneWrite: (work, options) => project.transactions.inOneWrite(work, options?.signal),
-    async retireQuestion(id, reason, options) {
-      if (!couldBeId(id)) return null;
-      return project.flight.retireQuestion(id, reason, options);
-    },
-    async retire(id, reason, options) {
-      if (!couldBeId(id)) return;
-      await project.flight.retire(id, reason, options);
-    },
-    async changesSince(cursor, { types, actions, fields, healthColumns } = {}) {
-      if (!Number.isSafeInteger(cursor) || cursor < 0) {
-        throw new RangeError(
-          `changesSince takes a cursor: 0 to read from the start, or a cursor an earlier call handed back ` +
-            `(a whole number, 0 or more), not ${typeof cursor === "string" ? JSON.stringify(cursor) : String(cursor)}`,
-        );
+    pluginRecords: (plugin) => pluginRecordsOf(project.pool, plugin),
+    async removePluginRecords(listed, reason, options) {
+      const now = await pluginRecordsOf(project.pool, listed.plugin);
+      if (JSON.stringify(now) !== JSON.stringify({ plugin: listed.plugin, kinds: listed.kinds })) {
+        throw new Error(`${listed.plugin}'s records have changed since they were listed; nothing was removed. List them again.`);
       }
-      const upTo = healthColumns === undefined ? undefined : (await project.records.history({ since: cursor, newest: 1, fields: [] })).at(-1)?.seq ?? cursor;
-      const entries = await project.records.history({
-        since: cursor,
-        ...(types === undefined ? {} : { types }),
-        ...(actions === undefined ? {} : { actions }),
-        ...(fields === undefined ? {} : { fields }),
-        ...(healthColumns === undefined ? {} : { healthColumns, upTo: upTo! }),
-      });
-      return {
-        changes: entries.map(({ seq, recordId, type, action, record }) => ({ seq, recordId, type, action, record })),
-        cursor: upTo ?? entries.at(-1)?.seq ?? cursor,
-      };
+      for (const { ids } of now.kinds) for (const id of ids) await project.flight.retire(id, reason, options);
+      return now;
     },
+    async dormantKinds() {
+      const { rows } = await project.pool.query<{ type: string; count: string }>("SELECT type, count(*) AS count FROM record WHERE strpos(type, '.') > 0 GROUP BY type ORDER BY type");
+      return rows.filter(({ type }) => project.records.isDormant(type)).map(({ type, count }) => ({ kind: type, count: Number(count) }));
+    },
+  };
+}
+
+async function changesSince(project: Project, cursor: number, { types, actions, fields, healthColumns }: ChangesFilter = {}): Promise<Changes> {
+  if (!Number.isSafeInteger(cursor) || cursor < 0) {
+    throw new RangeError(
+      `changesSince takes a cursor: 0 to read from the start, or a cursor an earlier call handed back ` +
+        `(a whole number, 0 or more), not ${typeof cursor === "string" ? JSON.stringify(cursor) : String(cursor)}`,
+    );
+  }
+  const upTo = healthColumns === undefined ? undefined : (await project.records.history({ since: cursor, newest: 1, fields: [] })).at(-1)?.seq ?? cursor;
+  const entries = await project.records.history({
+    since: cursor,
+    ...(types === undefined ? {} : { types }),
+    ...(actions === undefined ? {} : { actions }),
+    ...(fields === undefined ? {} : { fields }),
+    ...(healthColumns === undefined ? {} : { healthColumns, upTo: upTo! }),
+  });
+  return {
+    changes: entries.map(({ seq, recordId, type, action, record }) => ({ seq, recordId, type, action, record })),
+    cursor: upTo ?? entries.at(-1)?.seq ?? cursor,
+  };
+}
+
+function fyiMethods(project: Project): Pick<Library, "recordFyi" | "unheardFyis" | "markFyisHeard" | "recordPin"> {
+  return {
     async recordFyi({ at, ...fyi }, options = {}) {
       const fields = { ...fyi, at: at ?? new Date().toISOString() };
       const about = couldBeId(fyi.about) ? await project.records.get(fyi.about) : null;
@@ -337,19 +367,11 @@ function libraryOf(project: Project): Library {
     async recordPin({ at, ...pin }, options = {}) {
       return project.records.create("pin", { ...pin, at: at ?? new Date().toISOString() }, options);
     },
-    pluginRecords: (plugin) => pluginRecordsOf(project.pool, plugin),
-    async removePluginRecords(listed, reason, options) {
-      const now = await pluginRecordsOf(project.pool, listed.plugin);
-      if (JSON.stringify(now) !== JSON.stringify({ plugin: listed.plugin, kinds: listed.kinds })) {
-        throw new Error(`${listed.plugin}'s records have changed since they were listed; nothing was removed. List them again.`);
-      }
-      for (const { ids } of now.kinds) for (const id of ids) await project.flight.retire(id, reason, options);
-      return now;
-    },
-    async dormantKinds() {
-      const { rows } = await project.pool.query<{ type: string; count: string }>("SELECT type, count(*) AS count FROM record WHERE strpos(type, '.') > 0 GROUP BY type ORDER BY type");
-      return rows.filter(({ type }) => project.records.isDormant(type)).map(({ type, count }) => ({ kind: type, count: Number(count) }));
-    },
+  };
+}
+
+function mediaMethods(project: Project): Pick<Library, "attachMedia" | "media" | "mediaFile"> {
+  return {
     async attachMedia(id, { name, type, bytes }, { replace = false, ...write } = {}) {
       if (typeof name !== "string" || !MEDIA_NAME.test(name)) {
         throw new Error(`${JSON.stringify(name)} is not a file name media is kept under: letters, digits, dots, dashes and underscores, starting with a letter or digit, at most 200 characters`);
@@ -382,9 +404,7 @@ function libraryOf(project: Project): Library {
       const { rows } = await project.pool.query<MediaRow>(`SELECT ${MEDIA_COLUMNS}, bytes FROM media WHERE record_id = $1 AND name = $2`, [id, name]);
       return rows[0] === undefined ? null : { ...mediaEntryOf(rows[0]), bytes: new Uint8Array(rows[0].bytes!) };
     },
-    close: () => project.close(),
   };
-  return library;
 }
 
 async function pluginRecordsOf(pool: Pool, plugin: string): Promise<PluginRecords> {

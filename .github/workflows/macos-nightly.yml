@@ -58,6 +58,11 @@ jobs:
           path: ~/.storytree/0.3/test-timings.jsonl
           key: test-timings-${{ runner.os }}-${{ github.run_id }}
           restore-keys: test-timings-${{ runner.os }}-
+      - shell: bash
+        run: |
+          passed() { grep -qs "\"platform\":\"darwin\".*\"unit\":\"packages/$1\".*\"result\":\"pass\"" ~/.storytree/0.3/test-timings.jsonl; }
+          passed cli || pnpm run test --set-limit=cli=780 --reason="no macOS pass in main's history yet; macOS nightly passes took up to 383.5 s (run 46260152561)"
+          passed session-management || pnpm run test --set-limit=session-management=720 --reason="no macOS pass in main's history yet; macOS nightly passes took up to 335.6 s (run 46683963972)"
       - run: pnpm run test --full
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000

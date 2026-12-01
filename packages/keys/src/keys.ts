@@ -1,4 +1,3 @@
-// Capability 1 · Key store and resolver
 import { execSync } from "node:child_process";
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

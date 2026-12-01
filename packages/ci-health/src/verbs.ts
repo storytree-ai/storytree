@@ -1,4 +1,3 @@
-// Capability 3 · Reading the project's CI.
 import { verb, VerbRefusal, type VerbFamily } from "@storytree/library/verbs";
 
 const worklist = verb({

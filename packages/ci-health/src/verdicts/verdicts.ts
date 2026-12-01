@@ -1,4 +1,3 @@
-// Capability 2 · Contract verdicts.
 import type { SkipKind } from "@storytree/library";
 import { dependenciesOf, isTestFile, packagesOf, readersReady, surveyStory, type SourceFile } from "@storytree/map";
 import "@storytree/map/code-survey";

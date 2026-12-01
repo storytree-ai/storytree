@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import { ciEstimates, type CiEstimate } from "./estimate.js";
 import type { CiTimesDb } from "./store.js";
 

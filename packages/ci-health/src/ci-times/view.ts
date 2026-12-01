@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import { ciTimesLines, type CiGoing } from "./lines.js";
 import type { CiTimesReading } from "./reading.js";
 

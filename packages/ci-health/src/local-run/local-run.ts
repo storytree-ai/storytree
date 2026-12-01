@@ -1,4 +1,3 @@
-// Capability 5 · A project's own tests, run locally.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

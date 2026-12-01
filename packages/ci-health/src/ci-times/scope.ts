@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import { classify, readWorkspace } from "@storytree/base-dev-loop/test-scope";
 
 import type { ScopeRule } from "./record.js";

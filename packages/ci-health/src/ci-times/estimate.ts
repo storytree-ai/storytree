@@ -1,4 +1,3 @@
-// Capability 6 · CI times.
 import { median } from "./reading.js";
 import type { CiTimesDb } from "./store.js";
 

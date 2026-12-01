@@ -1,5 +1,3 @@
-// Capability 1 · Run results.
-
 export type TestResult = { name: string; suites: string[]; status: "passed" | "failed" | "skipped"; message?: string; platform?: string; file?: string; line?: number };
 
 const PYTEST_STATUS: Record<string, TestResult["status"]> = { PASSED: "passed", XPASS: "passed", FAILED: "failed", ERROR: "failed", XFAIL: "failed" };

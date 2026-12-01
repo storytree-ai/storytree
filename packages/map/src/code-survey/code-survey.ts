@@ -49,14 +49,14 @@ export const declaresTitle = (file: SourceFile, title: string): boolean => {
   return named !== undefined && named.startsWith(own);
 };
 
-export function declaredNumberOf(file: SourceFile, ownPackage?: string | readonly string[], ownNumbers?: ReadonlySet<number>): number | undefined {
+export function declaredNumberOf(file: SourceFile, ownPackage: string | readonly string[] | undefined, ownNumbers: ReadonlySet<number>): number | undefined {
   if (!isCodeFile(file.path)) return undefined;
   const reader = readerOf(file.path)!;
   if (!reader.tests.test(file.path)) return reader.declarationOf(file.text)?.number;
   const numbers = new Set(reader.titlesOf(file).flatMap((title) => {
     const named = NUMBERED_TITLE.exec(title);
     return named === null || !ownPrefix(named[1], ownPackage) ? [] : [Number(named[2])];
-  }).filter((number) => ownNumbers?.has(number) ?? true));
+  }).filter((number) => ownNumbers.has(number)));
   return numbers.size === 1 ? [...numbers][0] : undefined;
 }
 

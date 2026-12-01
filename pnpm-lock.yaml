@@ -261,9 +261,6 @@ importers:
       '@storytree/shown-words':
         specifier: workspace:*
         version: link:../shown-words
-      '@storytree/surface-feedback':
-        specifier: workspace:*
-        version: link:../surface-feedback
       posthog-node:
         specifier: 5.55.0
         version: 5.55.0

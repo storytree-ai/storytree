@@ -1,4 +1,3 @@
-// Capability 1 · Knowledge under its shelves
 import type { RecordEnvelope } from "@storytree/library";
 import { linksOf } from "../ghosts/ghosts.js";
 import type { Core } from "./shelves.js";

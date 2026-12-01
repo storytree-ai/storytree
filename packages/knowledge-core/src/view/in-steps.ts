@@ -1,4 +1,3 @@
-// Capability 1 · Knowledge under its shelves
 import { useEffect, useState, type DependencyList } from "react";
 
 export type NextTask = (run: () => void) => void;

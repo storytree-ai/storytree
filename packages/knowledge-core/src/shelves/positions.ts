@@ -1,4 +1,3 @@
-// Capability 1 · Knowledge under its shelves
 export interface Point { x: number; y: number; z: number }
 export interface GlobePoint {
   id: string;

@@ -1,4 +1,3 @@
-// Capability 4 · Look inside and inspect an artifact
 import React from "react";
 
 import type { KindRow } from "../kinds/kinds.js";

@@ -1,4 +1,3 @@
-// Capability 2 · Earlier decisions beside their replacements
 import type { Change, RecordEnvelope } from "@storytree/library";
 
 export type GhostEvidence = "superseded" | "earlier-cover";

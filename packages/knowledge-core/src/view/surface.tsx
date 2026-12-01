@@ -1,4 +1,3 @@
-// Capability 4 · Look inside and inspect an artifact
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import type { Change, Line, RecordEnvelope, SchemaRecord } from "@storytree/library";

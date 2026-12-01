@@ -1,0 +1,10 @@
+{
+  "capability": "4 · Look inside and inspect an artifact",
+  "exceptions": {
+    "ghosts/ghosts.ts": "2 · Earlier decisions beside their replacements",
+    "index.ts": "1 · Knowledge under its shelves",
+    "kinds/kinds.ts": "5 · Show and filter by artifact kind",
+    "reads/reads.ts": "3 · Reads by session and agent",
+    "view/in-steps.ts": "1 · Knowledge under its shelves"
+  }
+}

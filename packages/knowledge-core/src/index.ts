@@ -1,4 +1,3 @@
-// Capability 1 · Knowledge under its shelves
 export { knowledge } from "./ghosts/ghosts.js";
 export type { Ghost, GhostEvidence, Knowledge } from "./ghosts/ghosts.js";
 export { EMPTY_SHELF, LOOP_LABEL, underShelves } from "./shelves/shelves.js";

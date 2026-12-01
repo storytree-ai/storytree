@@ -1,4 +1,3 @@
-// Capability 1 · Knowledge under its shelves
 import type { Change } from "@storytree/library";
 
 import { linksOf, type Knowledge } from "../ghosts/ghosts.js";

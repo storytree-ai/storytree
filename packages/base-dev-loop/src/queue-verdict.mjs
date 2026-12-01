@@ -1,5 +1,3 @@
-// Capability 5 · The merge queue's CI scripts
-
 const QUEUE = "gh-readonly-queue/main/";
 
 export async function queueVerdict({ github, repo, sha }) {

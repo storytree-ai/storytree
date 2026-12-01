@@ -4,13 +4,16 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import storyKinds from "#parts/storyKinds";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { useStoryKinds } from "@storytree/library";
 import { createJourneyRuntime, journeyVersion } from "@storytree/app-setup/journey-events/runtime";
 
 import { builtFromMain, runSetupCheck, type HookCommand } from "@storytree/app-setup/setup";
 import { commandStep, createAgentTools } from "../tools/index.js";
 import { shutdownOnce } from "./shutdown.js";
 
+useStoryKinds(storyKinds.parts);
 const folder = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const script = fileURLToPath(new URL("./storytree-hook.mjs", import.meta.url));
 const checkout = fileURLToPath(new URL("../../../../", import.meta.url));

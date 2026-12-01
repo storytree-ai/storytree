@@ -1,4 +1,3 @@
-// Capability 5 · The merge queue's CI scripts
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

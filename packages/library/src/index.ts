@@ -12,10 +12,10 @@ export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLA
 export { LifecycleError, RetireRefusedError, WaitLoopError } from "./work/index.js";
 export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parseSchedule, SchemaError, UnknownTypeError } from "./records/index.js";
 export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "./plan/index.js";
-export { pluginSchema } from "./project/index.js";
+export { pluginSchema, useStoryKinds } from "./project/index.js";
 export type { KnowledgeKind } from "./knowledge/index.js";
 
-export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordType, ScheduleRule, SchemaRecord, WriteOptions } from "./records/index.js";
+export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryRecordKind, StoryUpgradeStep, WriteOptions } from "./records/index.js";
 export type { CodeEdge, EdgeFile, FileImport, PartClash, SharedStore, StoreTable, StorySurvey, SurveyedFile, SurveyedPart, SurveyedParts, SurveyedTest } from "./plan/story-survey.js";
 export type { HistoryEntry, HistoryFilter, RecordEnvelope } from "./records/index.js";
 export type {

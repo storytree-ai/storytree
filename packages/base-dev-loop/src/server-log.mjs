@@ -1,5 +1,3 @@
-// Capability 4 · Running the tests
-
 import { renameSync } from "node:fs";
 import path from "node:path";
 

@@ -1,4 +1,3 @@
-// Capability 4 · Running the tests
 import { randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";

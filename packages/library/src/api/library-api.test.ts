@@ -158,6 +158,7 @@ const LIBRARY_API = [
   "markFyisHeard",
   "recordPin",
   "createPluginRecord",
+  "createStoryRecord",
   "editPluginRecord",
   "pluginRecords",
   "removePluginRecords",
@@ -214,6 +215,7 @@ const RUNTIME_EXPORTS = [
   "pluginSchema",
   "pullSaid",
   "referenceEdgesOf",
+  "useStoryKinds",
   "wordAndWhy",
 ];
 
@@ -468,11 +470,10 @@ test("7.3 the package's public entry exports exactly the API and nothing else, a
     await withTestClient(async (client) => {
       await client.query(
         `INSERT INTO record (id, type, version, fields, created_at, updated_at)
-         VALUES ('widget-1', 'widget', 1, '{"title": "From elsewhere"}', now(), now()),
-                ('story-future', 'story', 2, '{"title": "From the future"}', now(), now())`,
+         VALUES ('story-future', 'story', 2, '{"title": "From the future"}', now(), now())`,
       );
     }, `storytree_${name}`);
-    await assert.rejects(lib.health("widget-1"), errorClass("UnknownTypeError"));
+    await assert.rejects(lib.createStoryRecord(untyped("widget"), untyped({ title: "From elsewhere" })), errorClass("UnknownTypeError"));
     await assert.rejects(lib.projectTree(), errorClass("NewerSchemaError"));
   });
 

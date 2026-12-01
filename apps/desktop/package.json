@@ -11,7 +11,8 @@
     "#parts/pageAnswers": "./src/main/parts/page-answers.ts",
     "#parts/pageChannels": "./src/parts/page-channels.ts",
     "#parts/projectRecords": "./src/main/parts/project-records.ts",
-    "#parts/surfaces": "./src/main/parts/surfaces.ts"
+    "#parts/surfaces": "./src/main/parts/surfaces.ts",
+    "#parts/storyKinds": "./src/main/parts/story-kinds.ts"
   },
   "scripts": {
     "build": "node --import tsx build.mjs",

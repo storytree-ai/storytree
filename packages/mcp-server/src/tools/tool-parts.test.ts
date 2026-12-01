@@ -30,6 +30,12 @@ test("6.75 the tool server mounts the tool parts its story packages' manifests n
   assert.deepEqual(served("another-project"), [false, true, true, true, true], "another project gets all but the librarian's (ADR-0644 U1)");
 });
 
+test("6.109 · the MCP server's #parts/storyKinds is its composing module, and gives exactly the record kinds its story dependencies declare under storyKinds: none yet", async () => {
+  assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("../parts/story-kinds.ts", import.meta.url).href);
+  const { default: storyKinds } = await import("#parts/storyKinds");
+  assert.deepEqual([storyKinds.parts.map((kind) => kind.kind), storyKinds.owners], [[], []]);
+});
+
 test("6.95 the tool server serves no tool of a part this computer switches off, nor of one standing on it, and serves the rest", async (t) => {
   const folder = mkdtempSync(path.join(tmpdir(), "parts-off-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));

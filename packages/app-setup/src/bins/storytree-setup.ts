@@ -3,9 +3,14 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import storyKinds from "#parts/storyKinds";
+import { useStoryKinds } from "@storytree/library";
+
 import { installedCodexVersion } from "../connect/codex.js";
 import { putCommandOnPath, removeCommand } from "../setup/command.js";
 import { defaultHomes, registerHooks, removeHooks } from "../setup/hooks-config.js";
+
+useStoryKinds(storyKinds.parts);
 
 function main(): void {
   const [command] = process.argv.slice(2);

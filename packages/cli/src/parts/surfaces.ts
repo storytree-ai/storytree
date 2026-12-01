@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import type { SurfaceDeclaration } from "../mount.js";
 import { composeParts } from "@storytree/plugin-loader";
 

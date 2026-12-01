@@ -1,0 +1,14 @@
+{
+  "capability": "1 · Front door",
+  "exceptions": {
+    "bins/build.ts": "16 · Build and launch",
+    "bins/storytree.ts": "16 · Build and launch",
+    "command-input.ts": "13 · Reading a command",
+    "families/capability.ts": "10 · Plan view",
+    "families/contract.ts": "10 · Plan view",
+    "families/plan.ts": "10 · Plan view",
+    "families/tree.ts": "10 · Plan view",
+    "handed.ts": "16 · Build and launch",
+    "writer.ts": "2 · Who wrote it"
+  }
+}

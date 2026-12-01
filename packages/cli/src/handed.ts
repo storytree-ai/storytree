@@ -1,4 +1,3 @@
-// Capability 16 · Build and launch
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 

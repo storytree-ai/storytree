@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import type { VerbFamily } from "@storytree/library/verbs";
 import { composeParts } from "@storytree/plugin-loader";
 

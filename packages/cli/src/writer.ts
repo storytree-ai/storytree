@@ -1,4 +1,3 @@
-// Capability 2 · Who wrote it
 import { userInfo } from "node:os";
 import type { WriteOptions } from "@storytree/library";
 import { SESSION_ENV, WATCHED_HARNESSES, type WatchedHarness } from "@storytree/project-and-caller/caller";

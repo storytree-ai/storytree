@@ -1,4 +1,3 @@
-// Capability 13 · Reading a command
 import { fieldValue, mounted, VerbRefusal, type InputOf, type Verb, type VerbInput, type VerbInputs, type VerbValue } from "@storytree/library/verbs";
 
 export function commandUsage(declared: Verb<VerbInputs, never>): string {

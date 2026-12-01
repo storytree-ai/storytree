@@ -1,4 +1,3 @@
-// Capability 10 · Plan view
 import type { EdgeNode, NodeHealth } from "@storytree/library";
 
 import { Refusal } from "../answer.js";

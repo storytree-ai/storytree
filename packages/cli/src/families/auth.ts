@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import { Refusal } from "../answer.js";
 import type { Family } from "../door.js";
 

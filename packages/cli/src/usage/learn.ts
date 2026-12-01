@@ -1,4 +1,3 @@
-// Capability 14 · Reading the doors' use
 import { judgedByLines } from "@storytree/library/verbs";
 
 import type { DeclaredVerb, DoorLine } from "./reading.js";

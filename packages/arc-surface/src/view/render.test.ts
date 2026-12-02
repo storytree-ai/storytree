@@ -73,7 +73,7 @@ test("3.3 · a queued lane's hourglass names what it waits on, and its chip unde
   const queued = boardView({ arcs, heldOn: {}, waits: {
     lamp1: [{ on: "users1", reason: "after first users", forGood: false }],
     cutover1: [{ on: "outside", reason: "the go-ahead", forGood: false }],
-  } }, [], new Date());
+  } }, boardLog(), new Date());
   const closed = renderBoard(queued, "users");
   assert.doesNotMatch(closed, /data-arc-select="lamp"/);
   const opened = renderBoard(queued, "users", new Set(["users"]));
@@ -155,9 +155,12 @@ test("3.3 a lane counts what its open work waits on at the right of its title: a
   const owner = { releaser: "owner" as const, note: "approve the spend", holds: true };
   const event = { releaser: "event" as const, note: "vendor ships the part", checkBack: "2999-01-02", holds: true };
   const passed = { releaser: "event" as const, note: "the review window", checkBack: "2020-01-01", holds: false };
-  const claim = { seq: 1, project: "p", session: "s1", harness: "claude-code", source: "hook" as const, kind: "claimed" as const, increment: "f1", reason: "Fix the footer", at: "2026-09-27T00:00:00Z" };
+  const log = boardLog({
+    claims: [{ session: "s1", label: "Claude Code", increment: "f1", reason: "Fix the footer", since: "2026-09-27T00:00:00Z", holder: "idle" }],
+    sessions: [{ session: "s1", label: "Claude Code", startedAt: "2026-09-27T00:00:00Z", lastSeenAt: "2026-09-27T00:00:00Z", hooksRunning: true }],
+  });
   const html = renderBoard(boardView({ arcs, heldOn: {}, waits: { m1: [{ on: "o1", reason: "needs o1", forGood: false }], m2: [{ on: "o1", reason: "also o1", forGood: false }], m3: [{ on: "outside", reason: "the go-ahead", forGood: false }] },
-    waitsFor: { r2: [owner], r3: [owner, event], r4: [passed], o1: [owner] } }, [claim], new Date("2026-09-27T00:42:00Z")), "ready");
+    waitsFor: { r2: [owner], r3: [owner, event], r4: [passed], o1: [owner] } }, log, new Date("2026-09-27T00:42:00Z")), "ready");
   const marks = (id: string) => [...rowOf(html, id).matchAll(/class="arc-mark arc-mark-(\w+)"[^>]*aria-label="([^"]*)"[^>]*title="([^"]*)"[^>]*>.*?<span class="arc-mark-count">(\d+)<\/span>/g)].map(([, kind, label, title, count]) => ({ kind, label, title, count }));
   assert.deepEqual(marks("ready").map(({ kind, count }) => [kind, count]), [["waits", "1"], ["owner", "1"]], "one event, one owner note held by two increments; a passed check-back holds nothing");
   assert.equal(marks("ready")[0]!.title, "Build r3: waits for an event: vendor ships the part (check back 2999-01-02)");
@@ -176,7 +179,7 @@ test("3.3 each bar's hover names its note waits, and a bar whose check-back has 
   const html = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {}, waitsFor: {
     i1: [{ releaser: "owner", note: "approve the spend", holds: true }],
     i2: [{ releaser: "event", note: "vendor ships the part", checkBack: "2999-01-02", holds: true }],
-    i3: [{ releaser: "event", note: "the review window", checkBack: "2020-01-01", holds: false }] } }, [], new Date()), "a");
+    i3: [{ releaser: "event", note: "the review window", checkBack: "2020-01-01", holds: false }] } }, boardLog(), new Date()), "a");
   const bar = (id: string) => html.match(new RegExp(`<span class="arc-bar[^>]*data-increment-id="${id}"[^>]*>`))![0];
   assert.match(bar("i1"), /arc-yellow[^>]*title="[^"]*waiting on you[^"]*\nwaits for you: approve the spend"/);
   assert.match(bar("i2"), /arc-yellow[^>]*title="[^"]*queued[^"]*\nwaits for an event: vendor ships the part \(check back 2999-01-02\)"/);

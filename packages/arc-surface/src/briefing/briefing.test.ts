@@ -112,7 +112,7 @@ test("5.6 opening an increment row reads its objective, each wait by name with i
   const arc = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [],
     increments: [closed("l1", "landed", "131"), work("w1"), work("w2")] };
   const board = boardView({ arcs: [arc], heldOn: {}, waits: { w1: [{ on: "w2", reason: "after w2", forGood: false }] },
-    waitsFor: { w2: [{ releaser: "owner", note: "approve the spend", holds: true }] } }, [], new Date());
+    waitsFor: { w2: [{ releaser: "owner", note: "approve the spend", holds: true }] } }, boardLog(), new Date());
   const rows = new Map(incrementRows(board.lanes[0]!).map((row) => [row.id, row]));
   const w1 = rows.get("w1")!.detail;
   assert.equal(w1.objective, "Objective of w1");

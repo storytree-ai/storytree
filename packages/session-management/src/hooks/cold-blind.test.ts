@@ -115,6 +115,9 @@ test("3.68 the library's old non-test source is refused by Read, Grep, shell and
         assert.ok(refuse(rebuild, "Bash", { command }, agent, `${who}: ${command} in the rebuild`).includes(command), `${who}: the reason names ${command}`);
       }
       assert.match(refuse(rebuild, "Read", { file_path: path.join(rebuild, "packages/library/src/transactions/behaviour-suite.ts") }, agent, `${who}: Read of the behaviour suite`), /behaviour-suite\.ts/);
+      const suiteShow = "git show HEAD:packages/library/src/transactions/behaviour-suite.ts";
+      assert.ok(refuse(rebuild, "Bash", { command: suiteShow }, agent, `${who}: ${suiteShow} in the rebuild`).includes(suiteShow), `${who}: the reason names ${suiteShow}`);
+      assert.ok(refuse(old, "Grep", { pattern: "suite", path: path.join(old, "packages/library"), glob: "**/*-suite.ts" }, agent, `${who}: Grep of the old library by a suite glob`).includes(path.join(old, "packages/library")), `${who}: the reason names the searched folder`);
 
       pass(rebuild, "Read", { file_path: path.join(rebuild, "packages/library/src/store.ts") }, agent, `${who}: Read of the rebuild's store.ts`);
       for (const command of ["git diff", `git diff ${base}`, `git log -p ${base}..HEAD`, "git log --oneline", "git show HEAD:packages/library/src/store.ts"]) {

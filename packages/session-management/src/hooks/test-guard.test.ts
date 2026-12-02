@@ -197,3 +197,22 @@ test("3.72 · A test-changes folder holds test code, written only by the test wr
     }
   }
 });
+
+test("3.73 · A shared contract suite holds test code, written only by the test writer", async () => {
+  const store = "packages/library/src/records/store";
+  for (const name of ["suite.ts", "behaviour-suite.ts", "behaviour-suite-helpers.ts"]) {
+    assert.equal(isTestCode(`${store}/${name}`), true, name);
+  }
+  for (const name of ["suites.ts", "pursuite.ts"]) {
+    assert.equal(isTestCode(`${store}/${name}`), false, name);
+  }
+  const suite = `${store}/behaviour-suite.ts`;
+  for (const harness of ["claude-code", "codex"] as const) {
+    assert.equal(await byAgent(harness, "test-writer", [suite]), undefined, `${harness}: the test writer writes the suite`);
+    for (const agent of ["builder", undefined]) {
+      const toWriter = refused(await byAgent(harness, agent, [suite]));
+      assert.match(toWriter, /store[\\/]behaviour-suite\.ts/);
+      assert.match(toWriter, /test-writer/);
+    }
+  }
+});

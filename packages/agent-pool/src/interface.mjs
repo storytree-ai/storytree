@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { pluginExport } from "@storytree/plugin-loader";
 import { readPartsOff, readStandIns, storytreeHome } from "@storytree/project-and-caller";
@@ -18,4 +18,8 @@ export function agentRunnerEntry(from, home = storytreeHome()) {
   const plugin = plugins[PART];
   if (plugin === undefined) throw new Error(`${PART} is switched off on this computer and no factory plugin stands in for it, so nothing answers its ${from}`);
   return pluginExport(folder, plugin, from);
+}
+
+export async function agentRunnerWatcher(home = storytreeHome()) {
+  return import(pathToFileURL(agentRunnerEntry("./watch", home)).href);
 }

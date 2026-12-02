@@ -1,7 +1,9 @@
 // Capability 1 · Front door
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
+import { agentRunnerEntry } from "@storytree/agent-pool/interface";
 import { SESSION_ENV, WATCHED_HARNESSES, type WatchedHarness } from "@storytree/project-and-caller/caller";
 import { verb, VerbRefusal, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 
@@ -169,4 +171,27 @@ test("1.24 · the command line mounts a callerless verb without opening the libr
 
   const { callerless: _callerless, ...called } = status;
   await assert.rejects(command(called).act(parseArgs([], [], context.cwd), context), /the library was opened/);
+});
+
+test("1.54 · The command door hands a verb the agent runner's watcher, read through its declared ./watch interface", async () => {
+  const handed: unknown[] = [];
+  const watched = verb({
+    command: { family: "journey", name: "watched", summary: "take the watcher the door hands" },
+    tool: { absent: "a test verb" },
+    inputs: {},
+    callerless: true,
+    async act(_input, place: VerbPlace & Partial<CommandPlace>) {
+      handed.push(await place.watcher!());
+      return { text: "taken" };
+    },
+  });
+  await command(watched).act(parseArgs([], [], context.cwd), context);
+
+  const runner = (await import(pathToFileURL(agentRunnerEntry("./watch")).href)) as Record<string, unknown>;
+  const [got] = handed as Record<string, unknown>[];
+  assert.equal(handed.length, 1);
+  for (const name of ["readFailures", "reachOf", "queueOutcome", "onMain"]) {
+    assert.equal(typeof runner[name], "function", `the agent runner's watch interface declares ${name}`);
+    assert.equal(got![name], runner[name], `the watcher handed carries the agent runner's ${name}`);
+  }
 });

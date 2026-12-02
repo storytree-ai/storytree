@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+
 import type { ActivityLog } from "@storytree/session-management";
 import { openNamedProject, ProjectFolderError, requireApproval, route } from "@storytree/project-and-caller/routing";
 import { sourceVersion } from "@storytree/app/version";
@@ -7,7 +11,7 @@ import { printable } from "@storytree/library/printable";
 
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
 import { parseArgs, type Args } from "./args.js";
-import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS } from "./families/index.js";
+import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS, UNLOADABLE } from "./families/index.js";
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
 
@@ -210,11 +214,28 @@ async function dispatch(argv: readonly string[], heard: Heard, context: Context)
       const naming = `storytree settings set module ${held.part} plugin ${held.plugin}`;
       throw new Refusal(`storytree has no "${first}": it is a family of the factory plugin ${held.plugin}, which this computer does not name. Name it with: ${naming}`, { code: 2, next: [{ command: naming, why: `mount ${held.plugin}'s families here` }] });
     }
+    if (UNLOADABLE.length > 0) throw unloadable(argv, context.cwd);
     const named = FAMILIES.filter((candidate) => candidate.waitsOn === undefined).map((candidate) => ({ name: candidate.name, command: candidate.name }));
     const guessed = [`${first} ${rest[0]}`, first].find((words) => Object.hasOwn(GUESSES, words));
     throw unknown("storytree", first, guessed === undefined ? undefined : GUESSES[guessed], "Its families", named, rest);
   }
   return dispatchIn(family, family.name, rest, heard, context);
+}
+
+function topOf(cwd: string): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return cwd;
+  }
+}
+
+function unloadable(argv: readonly string[], cwd: string): Refusal {
+  const top = topOf(cwd);
+  const link = path.join(top, "storytree");
+  const checkout = existsSync(link) ? realpathSync(link) : "a storytree checkout";
+  const command = `pnpm storytree ${argv.join(" ")} --checkout ${top}`;
+  return new Refusal(`storytree has no "${argv[0]}" here: ${UNLOADABLE.join("; ")}\nRun, from ${checkout}: ${command}`, { code: 2, next: [{ command, why: `run it from ${checkout}, where the plugin loads` }] });
 }
 
 async function unnamedHolderOf(word: string) {

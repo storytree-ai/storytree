@@ -1,5 +1,3 @@
-// Capability 7 · Own health
-
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 

@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { FUNCTIONS, some } from "./assertions.mjs";
 import { children, methodOf, repoFile, unchained } from "./nodes.mjs";
 

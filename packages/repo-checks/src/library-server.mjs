@@ -1,5 +1,3 @@
-// Capability 7 · Own health
-
 import pg from "pg";
 
 import { DataDirInUseError } from "@storytree/local-postgres";

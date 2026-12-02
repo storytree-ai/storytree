@@ -1,5 +1,3 @@
-// Capability 4 · Capability-list check
-
 import path from "node:path";
 
 import { locateLibrary, readExperiment, readLibrary } from "@storytree/project-and-caller";

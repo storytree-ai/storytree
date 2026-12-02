@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { some, TEST_FILE } from "./assertions.mjs";
 import { methodOf, repoFile, unchained } from "./nodes.mjs";
 

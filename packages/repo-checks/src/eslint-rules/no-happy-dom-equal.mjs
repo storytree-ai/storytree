@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { unchained } from "./nodes.mjs";
 
 const FAMILY = new Set(["equal", "notEqual", "strictEqual", "notStrictEqual", "deepEqual", "notDeepEqual", "deepStrictEqual", "notDeepStrictEqual", "partialDeepStrictEqual"]);

@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { allocationProblems } from "./allocation.mjs";

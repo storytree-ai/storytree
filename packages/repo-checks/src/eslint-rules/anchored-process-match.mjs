@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { literal, methodOf, readsCmdline, regexOf, repoFile, unchained } from "./nodes.mjs";
 
 const SCOPE = /^(?:packages|apps)\//;

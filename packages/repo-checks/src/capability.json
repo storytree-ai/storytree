@@ -1,0 +1,22 @@
+{
+  "capability": "8 · Storytree's own test and gate entries",
+  "exceptions": {
+    "allocation.mjs": "6 · Code allocation guardrail",
+    "capability-list.mjs": "4 · Capability-list check",
+    "check-own-health.mjs": "7 · Own health",
+    "coverage-map.mjs": "6 · Code allocation guardrail",
+    "evidence-check.mjs": "1 · Leak, secret and push scans",
+    "gate-steps.mjs": "4 · Capability-list check",
+    "leak-scan.mjs": "1 · Leak, secret and push scans",
+    "library-pilot.mjs": "11 · Rebuild pilot measures",
+    "library-reach.mjs": "4 · Capability-list check",
+    "library-server.mjs": "7 · Own health",
+    "lockfile-additions.mjs": "3 · Lockfile report",
+    "package-boundaries.mjs": "5 · Package boundaries",
+    "push-check.mjs": "1 · Leak, secret and push scans",
+    "rules/allocation-rule/allocation-rule.ts": "10 · The allocation rule",
+    "rules/package-rule/package-rule.ts": "9 · The package rule",
+    "seed-records.mjs": "2 · Seed and evidence records check",
+    "type-imports.mjs": "5 · Package boundaries"
+  }
+}

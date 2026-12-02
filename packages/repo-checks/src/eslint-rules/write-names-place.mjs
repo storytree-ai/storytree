@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { fileURLToPath } from "node:url";
 
 import { literal } from "./nodes.mjs";

@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import path from "node:path";
 
 export function repoFile(context) {

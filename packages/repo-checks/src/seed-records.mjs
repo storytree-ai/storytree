@@ -1,4 +1,3 @@
-// Capability 2 · Seed and evidence records check
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

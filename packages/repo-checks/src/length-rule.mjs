@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";

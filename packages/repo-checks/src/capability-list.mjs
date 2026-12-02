@@ -1,5 +1,3 @@
-// Capability 4 · Capability-list check
-
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";

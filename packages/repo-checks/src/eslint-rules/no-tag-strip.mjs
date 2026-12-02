@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { literal, methodOf, regexOf, shorten, shownRegex } from "./nodes.mjs";
 
 const LOOPS = new Set(["WhileStatement", "DoWhileStatement", "ForStatement", "ForOfStatement", "ForInStatement"]);

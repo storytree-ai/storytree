@@ -1,4 +1,3 @@
-// Capability 1 · Leak, secret and push scans
 import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";

@@ -1,5 +1,3 @@
-// Capability 7 · Own health
-
 export const JOB_PROOFS = [
   { package: "app", contract: "4.43", in: "credited", job: /^installer on Windows$/ },
   { package: "app", contract: "4.46", in: "credited", job: /^installer on Windows$/ },

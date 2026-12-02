@@ -1,4 +1,3 @@
-// Capability 3 · Lockfile report
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";

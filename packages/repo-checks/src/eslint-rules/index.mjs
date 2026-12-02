@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import anchoredProcessMatch from "./anchored-process-match.mjs";
 import diffFollowsRenames from "./diff-follows-renames.mjs";
 import ghNumberNamesRepo from "./gh-number-names-repo.mjs";

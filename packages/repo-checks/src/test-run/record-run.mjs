@@ -1,5 +1,3 @@
-// Capability 7 · Own health
-
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";

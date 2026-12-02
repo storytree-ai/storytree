@@ -1,5 +1,3 @@
-// Capability 7 · Own health
-
 const QUEUE = "gh-readonly-queue/main/";
 
 const NIGHTLY = "macos-nightly.yml";

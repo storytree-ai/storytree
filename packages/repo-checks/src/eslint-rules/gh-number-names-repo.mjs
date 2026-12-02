@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { literal, repoFile, unchained } from "./nodes.mjs";
 
 const GROUPS = new Set(["pr", "issue"]);

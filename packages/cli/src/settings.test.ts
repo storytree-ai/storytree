@@ -292,6 +292,25 @@ test("1.55 · a family asked for while a factory plugin this computer names cann
   assert.ok(refused.stderr.includes(storytreeCheckout), refused.stderr);
 });
 
+test("1.55 · the same refusal, asked from a folder that is no git checkout and holds no `storytree` link, names that folder in --checkout and says to run it from a storytree checkout", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-unloadable-bare-")));
+  t.after(() => removeTemp(dir));
+  const home = path.join(dir, "home");
+  const folder = healthPlugin(dir, "my-broken");
+  writeFileSync(path.join(folder, "plugins", "my-broken", "verbs.js"), `import "./missing-helper.js";\nexport const families = [];\n`);
+  const bare = path.join(dir, "bare");
+  mkdirSync(bare);
+  const invoke = (args: string[], cwd: string) => storytree(command.script, args, { cwd, home });
+  assert.equal((await invoke(["settings", "set", "factory", folder], dir)).code, 0);
+  assert.equal((await invoke(["settings", "set", "module", "ci-health", "plugin", "my-broken"], dir)).code, 0);
+
+  const refused = await invoke(["quality", "brief", "increment_x"], bare);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /my-broken/);
+  assert.ok(refused.stderr.includes(`pnpm storytree quality brief increment_x --checkout ${bare}`), refused.stderr);
+  assert.ok(refused.stderr.includes("from a storytree checkout"), refused.stderr);
+});
+
 test("plugin-loader 5.25 · a command a factory plugin adds, run from a factory clone 2 commits behind origin/main with 3 changed paths, says so first on standard error with STORYTREE_FACTORY=<worktree>, and still answers as it would; a built-in command says nothing", async (t) => {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-stale-factory-")));
   t.after(() => removeTemp(dir));

@@ -5,12 +5,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { escapeKinds } from "@storytree/ci-harvest/kinds";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { MEASURES_FAMILIES } from "./verbs.js";
+
+useStoryKinds(escapeKinds);
 
 const NAMES = ["test writer", "builder", "lint", "build-loop check", "mutation report", "test reviewer", "code reviewer", "CI", "escaped"] as const;
 type Name = (typeof NAMES)[number];

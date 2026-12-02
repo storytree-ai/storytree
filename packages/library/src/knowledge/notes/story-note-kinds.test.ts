@@ -94,3 +94,61 @@ test("6.51 · a story kind handed with a note declaration is written by writeKno
     assert.match(found.text, /Beans counted/, "search_notes narrowed to tally finds it");
   });
 });
+
+const sighting: StoryRecordKind = {
+  kind: "sighting",
+  version: 1,
+  schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
+  note: {
+    name: "Sighting",
+    namedBy: [{ kind: "drill", field: "pattern", why: "a drill replants a sighting" }],
+  },
+};
+
+const NOT_RUN = "not-run", MISSED = "missed", CAUGHT = "caught";
+
+function drillNaming(pattern: string) {
+  const results = [NOT_RUN, NOT_RUN, MISSED, MISSED, CAUGHT, CAUGHT, MISSED, MISSED, NOT_RUN];
+  const layers = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"].map((layer, at) => ({ layer, result: results[at], evidence: `${layer}: ${results[at]} at scratch head 3f9c2a1b` }));
+  return {
+    title: "Drill: a sighting replanted",
+    description: "The sighting replanted in a reader",
+    pattern,
+    plant: { story: "story_bbbbbbbbbbbb", capability: "capability_cccccccccccc", file: "packages/map/src/read.ts", shape: "a template string handed to readFile" },
+    mode: "defect",
+    layers,
+    caughtBy: "mutation",
+    fixer: "test-writer",
+    session: "red-team-lane-7f3a",
+    date: "2026-11-18",
+  };
+}
+
+test("6.51 · a handed kind's namedBy makes a core note kind's field name a live record of that kind: a drill's pattern naming a live record of the declaring kind is saved, and one naming a retired one, a principle, a stored record of a handed kind that declares nothing, or nothing is refused naming pattern, with nothing written", async () => {
+  useStoryKinds([sighting]);
+
+  await withLibrary(async (library) => {
+    const seen = await library.writeKnowledge("sighting" as never, { title: "A path joined with / that breaks on Windows", description: "Seen at a head and gone once the join was fixed" } as never) as { id: string };
+    const saved = await library.writeKnowledge("drill", drillNaming(seen.id) as never);
+    assert.deepEqual((await library.get(saved.id))?.fields, drillNaming(seen.id), "a drill naming a live sighting is stored as given");
+
+    const retired = await library.writeKnowledge("sighting" as never, { title: "A retired sighting", description: "Judged a duplicate" } as never) as { id: string };
+    await library.retire(retired.id, "judged a duplicate");
+    const rule = await library.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+    const tally = await library.writeKnowledge("tally" as never, { title: "Beans counted", description: "The beans in the jar", story: (await library.addStory({ title: "Pantry" })).id, count: 3 } as never) as { id: string };
+    const settled = await library.history();
+    for (const [id, why] of [
+      ["sighting_000000000000", "a drill naming no stored record is refused"],
+      [retired.id, "a drill naming a retired sighting is refused"],
+      [rule.id, "a drill naming a principle is refused"],
+      [tally.id, "a drill naming a live record of a handed kind that does not list it is refused"],
+    ] as const) {
+      await assert.rejects(
+        library.writeKnowledge("drill", drillNaming(id) as never),
+        (error: unknown) => error instanceof MissingReferenceError && error.field === "pattern" && error.id === id,
+        why,
+      );
+    }
+    assert.deepEqual(await library.history(), settled, "nothing was written");
+  });
+});

@@ -59,8 +59,11 @@ test("10.2 · a source file whose capability.json declaration names a capability
   assert.doesNotMatch(problem, /opening comment/);
 
   const wholeFolder = plant(t, { ...SHOP, "packages/shop/src/capability.json": JSON.stringify({ capability: "2 · Refunds" }) });
-  const [fromFolder = ""] = (await allocationProblems(wholeFolder, ["shop"])).filter((said) => said.includes("cart.ts declares"));
+  const [fromFolder = "", ...others] = (await allocationProblems(wholeFolder, ["shop"])).filter((said) => said.includes("cart.ts"));
+  assert.deepEqual(others, []);
   assert.match(fromFolder, /packages\/shop\/src\/cart\.ts declares capability 2 in packages\/shop\/src\/capability\.json/);
+  assert.match(fromFolder, /reach it: 1\b/);
+  assert.doesNotMatch(fromFolder, /opening comment/, "a capability.json declaration points at the capability.json, not the file's opening comment");
 
   assert.deepEqual(await misdeclaredCode(plant(t, declaring("1 · Cart")), ["shop"]), []);
   const measured = plant(t, { ...declaring("2 · Refunds"), "packages/shop/survey-coverage.json": JSON.stringify({ "src/cart.ts": { 2: 1 } }) });

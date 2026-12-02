@@ -1192,6 +1192,38 @@ test("5.33 the session manager's worklist lists claimed increments whose holder 
   });
 });
 
+test("5.81 · a pool lane's holder whose beats stopped, with no recent line and no recorded running command, reads idle but not stopped and is routed to ask, never release; it is routed release as ended only once its runner's exit line, or its beats' own end, is recorded and the quiet time has passed (regression: a Kimi lane's long quiet tool call, friction_3e90559c7bed, 2026-12-01)", async () => {
+  await withWorld(async ({ log, project, library, as }) => {
+    const quietMs = 30 * 60 * 1000;
+    const { park } = await arcOf(library);
+    const [quiet, exited, beatEnded] = [await park("quiet lane"), await park("exited lane"), await park("beat-ended lane")];
+    assert.ok((await claim(as("A"), quiet, "a pool lane")).ok);
+    assert.ok((await claim(as("C"), exited, "a pool lane")).ok);
+    assert.ok((await claim(as("D"), beatEnded, "a pool lane")).ok);
+    for (const session of ["A", "C", "D"]) await log.beats.beat(project, session, { lane: true });
+    const beat = (await log.beats.of(project, ["A"])).get("A")!;
+    assert.equal(beat.lane, true);
+    const at = (ms: number) => new Date(Date.parse(beat.at) + ms);
+    const own = (session: string) => ({ session, harness: session === "D" ? "codex" : "claude-code", source: "hook" }) as const;
+    await log.append(project, { ...own("A"), kind: "command-started", command: "sleep 7200", call: "long" }, { at: at(-1_000).toISOString() });
+    await log.append(project, { ...own("C"), kind: "prompt-submitted" }, { at: at(-1_000).toISOString() });
+    await log.append(project, { ...own("C"), source: "tool", kind: "turn-ended", background: 0, exits: true }, { at: at(60_000).toISOString() });
+    await log.beats.beat(project, "D", { lane: true, ended: true });
+    const now = at(2 * 60 * 60 * 1000);
+    const pulls = async () => new Map<string, OpenPull>();
+
+    const quietClaim = (await readClaims(log, project, { quietMs, now })).find(({ session }) => session === "A");
+    assert.equal(quietClaim?.holder, "idle", "quiet for two hours, its command past its limit");
+    assert.notEqual(quietClaim?.quiet?.because, "stopped", "its beats stopping is not its process stopping");
+    const worklist = await staleClaims({ log, project, folder: "." }, { quietMs, now, allOpenPulls: pulls });
+    assert.deepEqual(worklist.claims.map(({ increment, holder, route, ended }) => [increment, holder, route, ended]), [
+      [quiet, "A", "ask", undefined],
+      [exited, "C", "release", true],
+      [beatEnded, "D", "release", true],
+    ]);
+  });
+});
+
 test("5.33 a quiet holder whose claim was taken on the main line, on main or on no branch, but who worked on a branch of its own with an open pull request, is left off the worklist; one whose own branch has no open pull request is still listed (regression: friction_818dadd6a06a)", async () => {
   await withWorld(async ({ log, project, library, as }) => {
     const quietMs = 1_000;

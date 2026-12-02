@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { homedir } from "node:os";
 import path from "node:path";
 

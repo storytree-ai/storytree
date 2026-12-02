@@ -1,4 +1,3 @@
-// Capability 9 · Errors and app.log
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { format } from "node:util";
 

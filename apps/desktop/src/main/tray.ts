@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { followTaskbar, type IconColourway, type TaskbarTheme } from "./app-icon.js";
 
 export interface AppTray<Image, Menu> {

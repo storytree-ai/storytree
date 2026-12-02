@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Browser, Page } from "playwright-core";

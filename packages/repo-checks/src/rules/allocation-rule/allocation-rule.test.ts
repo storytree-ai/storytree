@@ -179,3 +179,41 @@ test("10.7 · An exception naming a path that is not a non-test file inside its 
   assert.equal(said.length, stale.length, said.join("\n"));
   for (const key of stale) assert.equal(said.filter((problem) => problem.includes(json) && problem.includes(key)).length, 1, key);
 });
+
+const DESKTOP = {
+  "packages/app/package.json": JSON.stringify({ name: "@x/app" }),
+  "packages/app/src/main.ts": "export const main = 1;\n",
+  "packages/app/src/main.test.ts": 'import { test } from "node:test";\nimport { main } from "./main.js";\ntest("1.1 · mounts", () => main);\n',
+  "apps/desktop/package.json": JSON.stringify({ name: "@x/desktop" }),
+  "apps/desktop/src/capture/shot.ts": "export const shot = () => 0;\n",
+  "apps/desktop/src/capture/shot.test.ts": 'import { test } from "node:test";\nimport { shot } from "./shot.js";\ntest("2.1 · shoots", () => shot());\n',
+};
+
+test("10.6 · a desktop file of the app story listed as an exception in two apps/desktop capability.json files, or listed in one and inherited from a nearer one, fails once, naming the file and both capability.json files", async (t: TestContext) => {
+  const top = "apps/desktop/src/capability.json";
+  const near = "apps/desktop/src/capture/capability.json";
+  const listedAbove = JSON.stringify({ capability: "1 · Lifecycle", exceptions: { "capture/shot.ts": "2 · Capture" } });
+  for (const [nearer, why] of [
+    [{ exceptions: { "shot.ts": "2 · Capture" } }, "listed as an exception in both"],
+    [{ capability: "2 · Capture" }, "listed above and inherited from the nearer one"],
+  ] as const) {
+    const said = await allocationProblems(plant(t, { ...DESKTOP, [top]: listedAbove, [near]: JSON.stringify(nearer) }), ["app"]);
+    assert.equal(said.length, 1, `${why}: ${said.join("\n")}`);
+    assert.match(said[0] ?? "", /apps\/desktop\/src\/capture\/shot\.ts\b/, why);
+    assert.ok(said[0]?.includes(top), why);
+    assert.ok(said[0]?.includes(near), why);
+  }
+  assert.deepEqual(await allocationProblems(plant(t, { ...DESKTOP, [top]: listedAbove }), ["app"]), [], "listed once, with no nearer capability.json, it has one home");
+});
+
+test("10.7 · An exception in an apps/desktop capability.json of the app story naming a path that is not a non-test file inside its folder fails, naming the capability.json and the key; one naming a file there passes", async (t: TestContext) => {
+  const json = "apps/desktop/src/capture/capability.json";
+  const stale = ["gone.ts", "../main.ts", "shot.test.ts", "missing.sh"];
+  const said = await allocationProblems(plant(t, {
+    ...DESKTOP,
+    "apps/desktop/src/capture/deploy.sh": "#!/bin/sh\necho deploy\n",
+    [json]: JSON.stringify({ capability: "2 · Capture", exceptions: { "deploy.sh": "2 · Capture", ...Object.fromEntries(stale.map((key) => [key, "2 · Capture"])) } }),
+  }), ["app"]);
+  assert.equal(said.length, stale.length, said.join("\n"));
+  for (const key of stale) assert.equal(said.filter((problem) => problem.includes(json) && problem.includes(key)).length, 1, key);
+});

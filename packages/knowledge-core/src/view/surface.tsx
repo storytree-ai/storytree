@@ -61,36 +61,9 @@ export function createKnowledgeCore(project: string, { reads: host }: { reads?: 
     history: [], drawn: [], factory: new Set(), inherited: [], version: 0, session: undefined, roster: [], pinned: undefined, dismissed: undefined, hidden: HIDDEN_AT_START, window: undefined,
   };
   let windowTimer: ReturnType<typeof setInterval> | undefined;
-  let windowOut: string | undefined;
-  const windowOutage = outageSaidOnce((line, ...error) => console.error(`knowledge-core: ${line}`, ...error));
-  const readWindow = (session: string): void => {
-    if (host === undefined || windowOut === session) return;
-    windowOut = session;
-    host.windowReading(project, session).then((window) => {
-      windowOutage.answered();
-      if (state.session === session) store.set({ window });
-    }, (error: unknown) => {
-      windowOutage.failed("the selected session's window could not be read", error);
-    }).finally(() => { if (windowOut === session) windowOut = undefined; });
-  };
-  let inheritedOut = false, inheritedAgain = false;
-  let viewers = 0, inheritedStale = true;
-  const readInherited = (): void => {
-    if (host?.inherited === undefined) return;
-    if (viewers === 0) { inheritedStale = true; return; }
-    inheritedStale = false;
-    if (inheritedOut) { inheritedAgain = true; return; }
-    inheritedOut = true;
-    host.inherited(project).then((records) => {
-      const inherited = records.map((record): Change => ({ seq: 0, recordId: record.id, type: record.type, action: "created", record: record as RecordEnvelope }));
-      store.set({ inherited, ...drawing(inherited, state.history) });
-    }, (error: unknown) => {
-      console.error("knowledge-core: the factory's notes could not be read", error);
-    }).finally(() => {
-      inheritedOut = false;
-      if (inheritedAgain) { inheritedAgain = false; readInherited(); }
-    });
-  };
+  const readWindow = windowReader(project, host, () => state, next => store.set(next));
+  const inheritedReader = readerOfInherited(project, host, () => state, next => store.set(next));
+  const readInherited = inheritedReader.read;
   const store: Store = {
     reads,
     pin: pinned => store.set({ pinned, dismissed: undefined }),
@@ -119,10 +92,7 @@ export function createKnowledgeCore(project: string, { reads: host }: { reads?: 
       return () => selections.delete(listener);
     },
     view() {
-      viewers += 1;
-      if (inheritedStale) readInherited();
-      let open = true;
-      return () => { if (open) { open = false; viewers -= 1; } };
+      return inheritedReader.view();
     },
     get: () => state,
     set(next) {
@@ -150,6 +120,49 @@ export function createKnowledgeCore(project: string, { reads: host }: { reads?: 
     },
   };
   return store;
+}
+
+function windowReader(project: string, host: CoreReads | undefined, getState: () => State, set: (next: Partial<State>) => void): (session: string) => void {
+  let windowOut: string | undefined;
+  const windowOutage = outageSaidOnce((line, ...error) => console.error(`knowledge-core: ${line}`, ...error));
+  return (session) => {
+    if (host === undefined || windowOut === session) return;
+    windowOut = session;
+    host.windowReading(project, session).then((window) => {
+      windowOutage.answered();
+      if (getState().session === session) set({ window });
+    }, (error: unknown) => {
+      windowOutage.failed("the selected session's window could not be read", error);
+    }).finally(() => { if (windowOut === session) windowOut = undefined; });
+  };
+}
+
+function readerOfInherited(project: string, host: CoreReads | undefined, getState: () => State, set: (next: Partial<State>) => void): { read(): void; view(): () => void } {
+  let inheritedOut = false, inheritedAgain = false;
+  let viewers = 0, inheritedStale = true;
+  const read = (): void => {
+    if (host?.inherited === undefined) return;
+    if (viewers === 0) { inheritedStale = true; return; }
+    inheritedStale = false;
+    if (inheritedOut) { inheritedAgain = true; return; }
+    inheritedOut = true;
+    host.inherited(project).then((records) => {
+      const inherited = records.map((record): Change => ({ seq: 0, recordId: record.id, type: record.type, action: "created", record: record as RecordEnvelope }));
+      set({ inherited, ...drawing(inherited, getState().history) });
+    }, (error: unknown) => {
+      console.error("knowledge-core: the factory's notes could not be read", error);
+    }).finally(() => {
+      inheritedOut = false;
+      if (inheritedAgain) { inheritedAgain = false; read(); }
+    });
+  };
+  const view = (): (() => void) => {
+    viewers += 1;
+    if (inheritedStale) read();
+    let open = true;
+    return () => { if (open) { open = false; viewers -= 1; } };
+  };
+  return { read, view };
 }
 
 function drawing(inherited: readonly Change[], history: readonly Change[]): Pick<State, "drawn" | "factory"> {

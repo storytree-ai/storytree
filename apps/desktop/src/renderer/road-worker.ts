@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import { createRequire } from "node:module";
 import path from "node:path";
 

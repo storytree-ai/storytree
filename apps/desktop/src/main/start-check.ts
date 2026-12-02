@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { spawn } from "node:child_process";
 
 export const START_CHECK_TIMEOUT_MS = 60_000;

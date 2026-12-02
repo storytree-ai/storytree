@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { renderMark, writePng } from "@storytree/mark";
 
 export interface TaskbarTheme {

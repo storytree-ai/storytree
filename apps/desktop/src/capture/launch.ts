@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";

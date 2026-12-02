@@ -1,0 +1,22 @@
+{
+  "capability": "1 · Lifecycle",
+  "exceptions": {
+    "bridge.ts": "8 · Page bridge",
+    "main/app-log.ts": "9 · Errors and app.log",
+    "main/bundles.ts": "4 · Updates",
+    "main/cjs-import-meta.ts": "4 · Updates",
+    "main/late-reads.ts": "8 · Page bridge",
+    "main/main-error-records.ts": "9 · Errors and app.log",
+    "main/main-errors.ts": "9 · Errors and app.log",
+    "main/packaged-build.ts": "4 · Updates",
+    "main/page-errors.ts": "9 · Errors and app.log",
+    "main/parts-list.ts": "4 · Updates",
+    "main/releases-log.ts": "4 · Updates",
+    "main/releases.ts": "4 · Updates",
+    "main/stand-ins.ts": "8 · Page bridge",
+    "main/start-check.ts": "4 · Updates",
+    "page-operations.ts": "8 · Page bridge",
+    "parts/page-channels.ts": "8 · Page bridge",
+    "preload/preload.ts": "8 · Page bridge"
+  }
+}

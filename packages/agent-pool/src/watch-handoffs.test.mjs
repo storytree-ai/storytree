@@ -1,0 +1,349 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { removeTemp } from "@storytree/test-waits";
+
+import { countEngines } from "./queue.mjs";
+import { adoptRequests, ensureWatcher, hand, handOver, handThroughLibrary, main, remoteCommand, watchOnce } from "./watch.mjs";
+import { at, minutes, SESSION, box, pull, view, red, handOff, saved } from "./testing/watch-box.mjs";
+
+test("4.1 · a handed-over pull request that merges closes its increment, releases its session's claims and is forgotten", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.calls.length = 0;
+  b.looks[41] = { state: "merged", head: "h1" };
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 merged"],
+    ["arc", "increment", "close", "increment_one", "--disposition", "landed", "--pr", "41"],
+    ["workspace", "let-go", "41", "--reason", "PR #41 merged; released by the watcher", "--merged"],
+  ]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is forgotten");
+  assert.equal(b.fixes.length, 0);
+
+  await handOff(b, 42, "increment_two");
+  b.looks[42] = { state: "merged", head: "h1" };
+  b.options.storytree = async (args) => { if (args[2] === "close") throw new Error("increment_two is already closed"); return ""; };
+  await watchOnce(b.options);
+  assert.deepEqual(await readdir(b.dir), [], "a close the library refuses is said once, not retried forever");
+  assert.ok(b.lines.some((line) => line.includes("refused: increment_two is already closed")));
+});
+
+test("4.4 · a hand-off on disk survives a watcher restart, and handing back keeps its fix count", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1);
+  await watchOnce({ ...b.options });
+  assert.equal(b.fixes.length, 1, "the running fix session is still counted");
+  await handOff(b);
+  assert.equal((await saved(b)).fixes.length, 1, "handed back, its fix count stands");
+  b.live.clear();
+  await watchOnce({ ...b.options });
+  assert.equal(b.fixes.length, 2);
+  assert.equal(b.fixes[1].n, 2);
+});
+
+test("4.5 · a hand-off parks the increment on an event wait and starts the watcher only when none runs; the watcher is no engine", async (t) => {
+  const b = await box(t);
+  let started = 0;
+  await hand({ ...b.options, pr: 41, increment: "increment_one", session: SESSION, startWatcher: async () => { started++; } });
+  assert.equal(b.calls.length, 1);
+  assert.deepEqual(b.calls[0].slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "event"]);
+  assert.match(b.calls[0][7], /PR #41/);
+  assert.deepEqual(b.calls[0].slice(8), ["--check-back", minutes(3 * 24 * 60).slice(0, 10)], "an event wait needs its check-back day");
+  assert.equal(started, 1);
+  const record = await saved(b);
+  assert.equal(record.pr, 41); assert.equal(record.increment, "increment_one"); assert.equal(record.session, SESSION);
+  assert.equal(record.handedAt, minutes(0));
+
+  const pidFile = join(b.dir, "watch.pid"), spawned = [];
+  const procs = { 7: "node /repo/packages/agent-pool/src/watch.mjs run", 8: "vim notes" };
+  const start = (pid) => ensureWatcher({ pidFile, argsOf: async (p) => procs[p] ?? "", spawn: async () => { spawned.push(pid); return pid; } });
+  await writeFile(pidFile, "7\n");
+  assert.equal(await start(9), false, "a live watcher holds the pid file");
+  await writeFile(pidFile, "8\n");
+  assert.equal(await start(9), true, "a reused pid does not");
+  assert.deepEqual(spawned, [9]);
+  assert.equal(countEngines(`  7     1 ${procs[7]}`), 0, "it takes no engine slot");
+});
+
+test("4.7 · a session on any machine hands over: on the box directly, elsewhere over ssh with its own session id, refusing plainly when the watcher is out of reach", async () => {
+  const handed = [], sshed = [];
+  const local = async (args) => { handed.push(args); };
+  const ok = async (args) => { sshed.push(args); return "PR #41 handed to the watcher\nClose out with: pnpm storytree session close-out --safe yes --why \"PR #41 open and green, handed to the watcher\"\n"; };
+  assert.equal((await handOver({ pr: 41, increment: "increment_one", session: SESSION, onBox: true, local, remote: ok })).code, 0);
+  assert.deepEqual(handed, [["hand", "41", "increment_one", "--session", SESSION]]);
+  assert.equal(sshed.length, 0, "the box hands over without ssh");
+
+  const away = await handOver({ pr: 41, increment: "increment_one", session: SESSION, onBox: false, local, remote: ok });
+  assert.equal(away.code, 0);
+  assert.deepEqual(sshed, [["hand", "41", "increment_one", "--session", SESSION]], "the laptop's own session id travels, so the watcher releases its claims");
+  assert.equal(away.lines.join("\n").match(/close-out --safe yes/g)?.length, 1, "the box's own words are relayed, with the close-out line said once");
+
+  const down = await handOver({ pr: 41, increment: "increment_one", session: SESSION, onBox: false, local,
+    remote: async () => { throw new Error("ssh: connect to host box port 22: Connection timed out"); } });
+  assert.equal(down.code, 1);
+  assert.match(down.lines.join("\n"), /could not reach the pool's watcher.*Connection timed out/s);
+  assert.match(down.lines.join("\n"), /wait for the merge yourself/i, "the session falls back to landing it itself");
+
+  const nobody = await handOver({ pr: 41, increment: "increment_one", session: "", onBox: false, local, remote: ok });
+  assert.equal(nobody.code, 1, "with no session id the watcher could not release the session's claims");
+  assert.equal(sshed.length, 1);
+});
+
+test("4.30 · a session ssh cannot reach the box from hands over through the library, and the box's watcher takes it once", async (t) => {
+  const written = [];
+  const library = async (args) => { written.push(args); return args[1] === "hold" ? "Held for PR #41 until it merges or closes: increment_one." : ""; };
+  const noSsh = async () => { throw new Error("spawn ssh ENOENT"); };
+  const away = await handOver({ pr: 41, increment: "increment_one", session: SESSION, keepOpen: true, onBox: false, local: async () => {}, remote: noSsh,
+    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-41", storytree: library, now: () => at }) });
+  assert.equal(away.code, 0, "a cloud session with no ssh still hands over");
+  assert.match(away.lines.join("\n"), /through the library/);
+  assert.match(away.lines.join("\n"), /close-out --safe yes/);
+  assert.deepEqual(written[0].slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "event"]);
+  assert.deepEqual(written[0].slice(8), ["--check-back", minutes(3 * 24 * 60).slice(0, 10)]);
+  assert.deepEqual(written[1], ["workspace", "hold", "41", "--holder", SESSION, "--branch", "claude/pr-41", "--increment", "increment_one"],
+    "its claims are held for the pull request before the session closes out");
+
+  const b = await box(t);
+  const waits = ["2 waits for you or an outside event:",
+    `  - event  ${written[0][7]} — increment_one  The one, on arc_a  An arc; check back 2026-10-13`,
+    "  - event  PR #40 is open and green and handed to the pool's watcher, which closes this on its merge or starts a fix session on a red. — increment_zero  The zero, on arc_a  An arc; check back 2026-10-13",
+    ""].join("\n");
+  b.options.storytree = async (args) => { b.calls.push(args); return args[1] === "waits" ? waits : ""; };
+  await adoptRequests(b.options);
+  const record = await saved(b);
+  assert.equal(record.increment, "increment_one"); assert.equal(record.session, SESSION); assert.equal(record.keepOpen, true);
+  assert.deepEqual(await readdir(b.dir), ["41.json"], "a wait the box's own hand-over wrote is not a request");
+  b.tick(60_000);
+  await adoptRequests(b.options);
+  assert.equal((await saved(b)).handedAt, minutes(0), "a request already taken is not taken again");
+
+  b.looks[41] = { state: "merged", head: "h1" };
+  b.calls.length = 0;
+  await watchOnce(b.options);
+  assert.ok(!b.calls.some(([, , verb]) => verb === "close"), "kept open, as the session asked");
+  assert.ok(b.calls.some(([, verb, pr]) => verb === "let-go" && pr === "41"));
+
+  const closed = await handOver({ pr: 42, increment: "increment_two", session: SESSION, onBox: false, local: async () => {}, remote: noSsh,
+    library: (request) => handThroughLibrary({ ...request, branch: "claude/pr-42", now: () => at,
+      storytree: async () => { throw new Error("increment_two is closed, and waits for nothing"); } }) });
+  assert.equal(closed.code, 1);
+  assert.match(closed.lines.join("\n"), /waits for nothing.*wait for the merge yourself/is, "a request the library refuses falls back to landing it yourself");
+});
+
+test("4.45 · on MERGED the watcher lets go of a pull request's claims as a merge, keep-open or not, so its increment's pending plan changes are applied first; a pull request closed unmerged is let go as no merge", async (t) => {
+  const b = await box(t);
+  await handOff(b, 41, "increment_one");
+  await hand({ ...b.options, pr: 42, increment: "increment_two", session: SESSION, keepOpen: true, startWatcher: async () => {} });
+  await handOff(b, 43, "increment_three");
+  b.calls.length = 0;
+  b.looks[41] = { state: "merged", head: "h1" };
+  b.looks[42] = { state: "merged", head: "h1" };
+  b.looks[43] = { state: "closed", head: "h1" };
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls.filter(([, verb]) => verb === "let-go"), [
+    ["workspace", "let-go", "41", "--reason", "PR #41 merged; released by the watcher", "--merged"],
+    ["workspace", "let-go", "42", "--reason", "PR #42 merged; released by the watcher", "--merged"],
+    ["workspace", "let-go", "43", "--reason", "PR #43 closed without merging; released by the watcher"],
+  ]);
+});
+
+test("4.47 · on MERGED a pull request handed over to keep its increment open clears its event wait marked with that pull request, so the increment's wait for the owner is listed for reading again; a merge that closes the increment marks nothing", async (t) => {
+  const b = await box(t);
+  await hand({ ...b.options, pr: 41, increment: "increment_one", session: SESSION, keepOpen: true, startWatcher: async () => {} });
+  await handOff(b, 42, "increment_two");
+  b.calls.length = 0;
+  b.looks[41] = { state: "merged", head: "h1" };
+  b.looks[42] = { state: "merged", head: "h1" };
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls.filter(([, , verb]) => verb === "unwait"), [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--merged", "41"],
+    ["arc", "increment", "unwait", "increment_two", "--for", "event", "--reason", "PR #42 merged"],
+  ]);
+});
+
+test("4.11 · a pull request handed over to keep its increment open is watched and fixed, and on MERGED leaves the increment open", async (t) => {
+  const b = await box(t);
+  await hand({ ...b.options, pr: 41, increment: "increment_one", session: SESSION, keepOpen: true, startWatcher: async () => {} });
+  assert.doesNotMatch(b.calls[0][7], /closes this/, "its wait does not promise to close the increment");
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.match(b.fixes[0].brief, /watch\.mjs hand 41 increment_one --keep-open/, "the fix session hands it back keeping it open");
+  b.live.clear();
+  b.calls.length = 0;
+  b.looks[41] = { state: "merged", head: "h2" };
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--merged", "41"],
+    ["workspace", "let-go", "41", "--reason", "PR #41 merged; released by the watcher", "--merged"],
+  ], "no close");
+  assert.match(b.lines.at(-1), /PR #41 merged: increment_one stays open/);
+  assert.deepEqual(await readdir(b.dir), []);
+
+  const handed = [];
+  await handOver({ pr: 43, increment: "increment_one", session: SESSION, keepOpen: true, onBox: false, local: async () => {},
+    remote: async (args) => { handed.push(args); return ""; } });
+  assert.deepEqual(handed, [["hand", "43", "increment_one", "--session", SESSION, "--keep-open"]], "the flag travels over ssh");
+  const outs = [];
+  await main(["hand", "44", "increment_one", "--keep-open", "--session", SESSION], { ...b.options, dir: b.dir, out: (line) => outs.push(line),
+    pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => 1 });
+  const record = await saved(b, 44);
+  assert.equal(record.keepOpen, true); assert.equal(record.session, SESSION);
+  assert.match(outs[0], /stays open/);
+});
+
+test("4.11 · a pull request handed over again through the library to keep its increment open, after the watcher took it, lands without closing it", async (t) => {
+  const b = await box(t);
+  await hand({ ...b.options, pr: 41, increment: "increment_one", session: "bbbb-session", startWatcher: async () => {} });
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  const written = [];
+  const library = async (args) => { written.push(args); return ""; };
+  const lines = await handThroughLibrary({ pr: 41, increment: "increment_one", session: SESSION, branch: "claude/pr-41", keepOpen: true, storytree: library, now: () => at });
+  assert.match(lines[0], /stays open for its next pull request/);
+  b.options.storytree = async (args) => { b.calls.push(args); return args[1] === "waits" ? `  - event  ${written[0][7]} — increment_one  The one, on arc_a  An arc; check back 2026-10-13\n` : ""; };
+  await adoptRequests(b.options);
+  const record = await saved(b);
+  assert.equal(record.keepOpen, true, "the record holds what the reply said");
+  assert.equal(record.session, SESSION, "the claims released on merge are the latest handing session's");
+  assert.equal(record.fixes.length, 1, "its fix sessions are kept");
+
+  b.live.clear();
+  b.calls.length = 0;
+  b.looks[41] = { state: "merged", head: "h2" };
+  await watchOnce(b.options);
+  assert.ok(!b.calls.some(([, , verb]) => verb === "close"), "kept open, as the repeated hand-over asked");
+  assert.match(b.lines.at(-1), /PR #41 merged: increment_one stays open/);
+});
+
+test("4.13 · a pull request handed over after its increment closed on an earlier one is watched, fixed and released, with no wait or close", async (t) => {
+  const b = await box(t);
+  const storytree = b.options.storytree;
+  b.options.storytree = async (args) => {
+    if (args[2] === "wait" || args[2] === "unwait" || args[2] === "close") throw new Error(`increment "increment_one" is closed, and waits for nothing`);
+    return storytree(args);
+  };
+  await hand({ ...b.options, pr: 42, increment: "increment_one", session: SESSION, startWatcher: async () => {} });
+  assert.equal((await saved(b, 42)).closed, true, "the hand-off stands, marked as on a closed increment");
+  b.looks[42] = { ...red, head: "h1" };
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "its red gets a fix session");
+  assert.match(b.fixes[0].brief, /already closed/, "told not to claim the closed increment");
+  assert.match(b.fixes[0].brief, /watch\.mjs hand 42 increment_one/);
+  b.live.clear();
+  b.calls.length = 0;
+  b.looks[42] = { state: "merged", head: "h2" };
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["workspace", "let-go", "42", "--reason", "PR #42 merged; released by the watcher", "--merged"],
+  ], "no wait cleared and no close tried");
+  assert.match(b.lines.at(-1), /PR #42 merged: increment_one had already closed/);
+  assert.ok(!b.lines.some((line) => line.includes("refused")), "nothing refused along the way");
+  assert.deepEqual(await readdir(b.dir), []);
+
+  await assert.rejects(hand({ ...b.options, storytree: async () => { throw new Error("increment_nope is not a live increment"); },
+    pr: 43, increment: "increment_nope", session: SESSION, startWatcher: async () => {} }), /not a live increment/, "any other refusal still stops the hand-off");
+});
+
+test("4.22 · a hand-over holds the session's claims for its pull request on its branch, and those for its increment on none, until it merges or closes, says when it could not, and a pull request closed unmerged lets them go", async (t) => {
+  const b = await box(t);
+  const outs = [];
+  await main(["hand", "41", "increment_one", "--session", SESSION], { ...b.options, dir: b.dir, out: (line) => outs.push(line),
+    pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => 1 });
+  assert.deepEqual(b.calls.at(-1), ["workspace", "hold", "41", "--holder", SESSION, "--branch", "claude/pr-41", "--increment", "increment_one"], "held on the pull request's own branch, with the claims taken on no branch for its increment");
+
+  const said = await hand({ ...b.options, pr: 42, increment: "increment_two", session: "", branch: "claude/pr-42", startWatcher: async () => {} });
+  assert.match(said.held, /no session id/);
+  const unread = await hand({ ...b.options, pr: 43, increment: "increment_three", session: SESSION, branch: "", startWatcher: async () => {} });
+  assert.match(unread.held, /branch could not be read/);
+  assert.ok(!b.calls.some(([family, verb, pr]) => family === "workspace" && verb === "hold" && pr !== "41"), "nothing to hold them by, none held");
+  const failing = { ...b.options, storytree: async (args) => { if (args[1] === "hold") throw new Error("the library is out of reach"); return ""; } };
+  const refused = await hand({ ...failing, pr: 44, increment: "increment_four", session: SESSION, branch: "claude/pr-44", startWatcher: async () => {} });
+  assert.match(refused.held, /could not be held \(the library is out of reach\)/);
+  assert.equal((await saved(b, 44)).pr, 44, "the hand-off stands, and the close-out releases the claims as before");
+
+  b.calls.length = 0;
+  b.looks[41] = { state: "closed", head: "h1" };
+  for (const pr of [42, 43, 44]) b.looks[pr] = { state: "pending", head: "h1" };
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls.filter(([, verb]) => verb === "let-go"), [["workspace", "let-go", "41", "--reason", "PR #41 closed without merging; released by the watcher"]]);
+});
+
+test("4.23 · a pull request open past three days since it was handed over gives its claims up and goes back on its arc as ready work; a red at its session cap lets them go too", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = { state: "pending", head: "h1", branch: "claude/increment-one" };
+  b.tick(3 * 86_400_000 - 60_000);
+  await watchOnce(b.options);
+  assert.ok(!b.calls.some(([, verb]) => verb === "let-go"), "within three days it holds them");
+  b.tick(120_000);
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls.slice(-3).map((call) => call.slice(0, 3)), [["arc", "increment", "edit"], ["arc", "increment", "unwait"], ["workspace", "let-go", "41"]]);
+  assert.match(b.calls.at(-1)[4], /open for 3 days/);
+  assert.deepEqual(b.calls.at(-2).slice(6), ["--reason", "PR #41 went back on its arc: it has been open for 3 days since it was handed over"], "its event wait's clear says why");
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+  assert.match(b.lines.at(-1), /PR #41 open past 3 days.*back on its arc/);
+
+  const spent = await box(t);
+  spent.options.cap = 3;
+  await handOff(spent);
+  spent.looks[41] = red;
+  for (let round = 0; round < 4; round++) { await watchOnce(spent.options); spent.live.clear(); }
+  assert.deepEqual(spent.calls.at(-3), ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 is still red after 3 sessions: it goes to the owner"], "its event wait's clear says why");
+  assert.deepEqual(spent.calls.at(-2), ["workspace", "let-go", "41", "--reason", "PR #41 still red after 3 sessions; released by the watcher"], "released before its owner wait");
+  assert.deepEqual(spent.calls.at(-1).slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "owner"]);
+});
+
+test("4.24 · a hand-over from another machine runs on the configured machine, in its checkout as written there; with none configured its ssh is refused", async (t) => {
+  assert.deepEqual(remoteCommand({ machine: "box", remoteCheckout: "~/src/shop" }, ["hand", "41", "increment_one", "--session", SESSION]),
+    ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "box", `cd ~/src/shop && node packages/agent-pool/src/watch.mjs hand 41 increment_one --session ${SESSION}`]]);
+
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-nobox-"));
+  t.after(() => removeTemp(home));
+  await writeFile(join(home, "agent-pool.json"), JSON.stringify({ lanes: join(home, "lanes") }));
+  const lines = [], written = [];
+  assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: join(home, "agent-pool.json") }, onBox: false, session: SESSION,
+    out: (line) => lines.push(line), ownViewOf: async () => view(41), here: async (args) => { written.push(args); return ""; } }), 0);
+  assert.match(lines.join("\n"), /names no machine to hand over to .*; handed over through the library instead/);
+  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
+});
+
+test("4.30 · a hand-over that finds no machine names the file to set it in; on Windows its library fallback starts storytree through node, not pnpm", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-windows-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const lines = [], started = [];
+  assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "win32",
+    exec: async (command, args) => { started.push([command, ...args]); return { stdout: "" }; },
+    out: (line) => lines.push(line), ownViewOf: async () => view(41) }), 0);
+  assert.ok(lines.join("\n").includes(`names no machine to hand over to (set "machine" and "machineCheckout" in ${file})`), lines.join("\n"));
+  assert.deepEqual(started.map((command) => command.slice(0, 7)), [
+    [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "arc", "increment", "wait"],
+    [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
+});
+
+test("4.44 · a hand-over GitHub cannot be asked about names why, a missing shared checkout or gh's own error, never a fork's refusal", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lane-watch-"));
+  t.after(() => removeTemp(dir));
+  const file = join(dir, "agent-pool.json"), checkout = join(dir, "no-checkout");
+  await writeFile(file, JSON.stringify({ checkout }));
+  const lines = [];
+  const quiet = { out: (line) => lines.push(line), env: { AGENT_POOL_CONFIG: file, LANES_DIR: join(dir, "lanes") } };
+  assert.equal(await main(["hand", "93", "increment_one", "--session", SESSION], quiet), 1);
+  assert.equal(await main(["hand", "93", "increment_one", "--session", SESSION], { ...quiet,
+    viewOf: async () => { throw Object.assign(new Error("Command failed: gh pr view 93"), { stderr: "HTTP 502: Bad Gateway\n" }); } }), 1);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^not handed over: GitHub could not be asked about PR #93: the shared checkout .*no-checkout is not on this machine/);
+  assert.match(lines[1], /^not handed over: GitHub could not be asked about PR #93: HTTP 502: Bad Gateway/);
+  assert.ok(lines.every((line) => !/is not on storytree-ai\/storytree/.test(line)), "neither reads as a fork's pull request");
+  assert.deepEqual(await readdir(join(dir, "lanes", "watch")), [], "nothing is handed over");
+  assert.equal((await handOver({ pr: 93, increment: "increment_one", session: SESSION, onBox: true, local: async () => 1 })).code, 1,
+    "on the box, hand's refusal is the hand-over's");
+});

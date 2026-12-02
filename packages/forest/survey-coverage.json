@@ -67,6 +67,9 @@
   "5": 8,
   "7": 89
  },
+ "src/view/drawn-land.ts": {
+  "3": 2
+ },
  "src/view/forest-view.tsx": {
   "3": 15,
   "7": 8
@@ -89,6 +92,9 @@
   "4": 1,
   "7": 1
  },
+ "src/view/island-land-view.tsx": {
+  "3": 50
+ },
  "src/view/island-overlays.tsx": {
   "3": 30,
   "7": 20
@@ -101,6 +107,9 @@
   "1": 23,
   "3": 63,
   "7": 23
+ },
+ "src/view/opened-capability-view.tsx": {
+  "3": 39
  },
  "src/view/panel-selection.ts": {
   "3": 14,
@@ -132,6 +141,15 @@
  "src/view/sessions-list.tsx": {
   "5": 40,
   "7": 440
+ },
+ "src/view/sheet-navigation-view.tsx": {
+  "3": 60
+ },
+ "src/view/sheet-overlay.tsx": {
+  "3": 6
+ },
+ "src/view/sheet-pointer.ts": {
+  "3": 14
  },
  "src/view/story-panel.ts": {
   "4": 212

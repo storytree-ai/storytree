@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { laneSettings } from "./engine.mjs";
-import { blind, incrementBody, pickPlan, pickPool, planState, readOnly, surveyLibrary, surveyProjects } from "./feed.mjs";
+import { blind, incrementBody, pickPlan, pickPool, planState, readOnly, surveyLibrary, surveyProjects, withLibrary } from "./feed.mjs";
 import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, holdRunner, processTable, reserveSlot, runningLanes, withLockFile, WINDOWS_PROCESSES } from "./queue.mjs";
-import { cloudCounts, cloudOverflow, cloudSecrets, whyRefused } from "./cloud.mjs";
+import { cloudCounts, cloudOverflow, cloudSecrets, readPlugins, whyRefused } from "./cloud.mjs";
 import { refusals, runLane as runEngineLane, SIGNALED } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
@@ -358,7 +358,8 @@ async function pool(b) {
   if (!runner.held) { dated(`dispatcher ${runner.by} is running: not starting`); return 1; }
   dated("dispatcher started");
   const bodyOf = async (one) => one.body ?? await b.body(one);
-  const cloud = b.cloud ?? cloudOverflow({ config: b.cloudConfig ?? { enabled: false, cap: 2 }, secrets: () => cloudSecrets(b.secretsFile), file: join(L, "pool-cloud.json"), now: b.now, say: dated, body: bodyOf });
+  const cloud = b.cloud ?? cloudOverflow({ config: b.cloudConfig ?? { enabled: false, cap: 2 }, secrets: () => cloudSecrets(b.secretsFile), file: join(L, "pool-cloud.json"), now: b.now, say: dated, body: bodyOf,
+    plugins: b.plugins ?? ((one) => withLibrary(one.project ?? "storytree", (library) => readPlugins(library, one.id))) });
   let projects = b.projects();
   const survey = async () => {
     projects = b.projects();

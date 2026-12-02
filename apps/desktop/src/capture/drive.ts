@@ -1,5 +1,5 @@
 // Capability 2 · Storytree projects
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -30,7 +30,7 @@ export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenA
   const pgdata = path.join(home, "pgdata");
   const command = options.command ?? (createRequire(path.join(DESKTOP, "package.json"))("electron") as string);
   const args = options.args ?? [DESKTOP, "--no-sandbox"];
-  const child = spawn(command, [...args], { detached: true, stdio: "inherit", env: { ...process.env, ...options.env, STORYTREE_HOME: home } });
+  const child = spawn(command, [...args], { detached: true, windowsHide: true, stdio: "inherit", env: { ...process.env, ...options.env, STORYTREE_HOME: home } });
   let timer: NodeJS.Timeout | undefined;
   try {
     const failed = new Promise<never>((_, reject) => {
@@ -47,11 +47,20 @@ export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenA
 
 function groupAlive(pid: number): boolean {
   try {
-    process.kill(-pid, 0);
+    process.kill(process.platform === "win32" ? pid : -pid, 0);
     return true;
   } catch {
     return false;
   }
+}
+
+function endTree(pid: number, signal: "SIGTERM" | "SIGKILL"): Promise<void> {
+  if (process.platform !== "win32") {
+    try { process.kill(-pid, signal); } catch {}
+    return Promise.resolve();
+  }
+  const args = signal === "SIGKILL" ? ["/pid", String(pid), "/T", "/F"] : ["/pid", String(pid), "/T"];
+  return new Promise(resolve => execFile("taskkill", args, { windowsHide: true }, () => resolve()));
 }
 
 async function until(done: () => boolean, limitMs: number): Promise<boolean> {
@@ -64,9 +73,9 @@ async function until(done: () => boolean, limitMs: number): Promise<boolean> {
 async function stopApp(child: ChildProcess, pgdata: string, { graceMs = 5_000 }: { graceMs?: number } = {}): Promise<void> {
   const pid = child.pid;
   if (pid !== undefined && groupAlive(pid)) {
-    try { process.kill(-pid, "SIGTERM"); } catch {}
+    await endTree(pid, "SIGTERM");
     if (!await until(() => !groupAlive(pid), graceMs)) {
-      try { process.kill(-pid, "SIGKILL"); } catch {}
+      await endTree(pid, "SIGKILL");
       await until(() => !groupAlive(pid), graceMs);
     }
   }

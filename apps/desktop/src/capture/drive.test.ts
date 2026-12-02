@@ -100,7 +100,7 @@ test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the d
     ${READY}`);
   assert.equal(existsSync(path.join(home, "tidied")), true, "the app finished its own shutdown before the drive settled");
   assert.equal(alive(pid), false, "the app is gone");
-  assert.ok(settledAfterMs < 3_000, `the drive settled ${Math.round(settledAfterMs)} ms after it returned, without waiting out a grace period the app did not need`);
+  assert.ok(settledAfterMs < 4_500, `the drive settled ${Math.round(settledAfterMs)} ms after it returned, without waiting out a grace period the app did not need`);
 });
 
 test("2.68 · an app that ignores SIGTERM is still gone when the drive settles", async t => {

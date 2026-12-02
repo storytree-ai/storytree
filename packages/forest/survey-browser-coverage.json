@@ -156,6 +156,328 @@
    "3": 46
   }
  },
+ "forest 3.3 the planet view's opened capability view opens a capability's parts at the parts zoom": {
+  "src/agent-claims/agent-claims.ts": {
+   "3": 1
+  },
+  "src/never-hidden/never-hidden.ts": {
+   "3": 1
+  },
+  "src/planet-places/planet-places.ts": {
+   "3": 1
+  },
+  "src/planet-places/sheet-places.ts": {
+   "3": 1
+  },
+  "src/render/forest-reading.ts": {
+   "3": 8
+  },
+  "src/render/top-parts.ts": {
+   "3": 1
+  },
+  "src/sessions-list/sessions-list.ts": {
+   "3": 5
+  },
+  "src/territories/island-relief.ts": {
+   "3": 26
+  },
+  "src/territories/island-roads.ts": {
+   "3": 29
+  },
+  "src/territories/kept-layout.ts": {
+   "3": 29
+  },
+  "src/territories/link-layout.ts": {
+   "3": 83
+  },
+  "src/territories/nested-territories.ts": {
+   "3": 53
+  },
+  "src/territories/territories.ts": {
+   "3": 65
+  },
+  "src/view/build-turns.ts": {
+   "3": 11
+  },
+  "src/view/claim-flag.ts": {
+   "3": 9
+  },
+  "src/view/drawn-land.ts": {
+   "3": 2
+  },
+  "src/view/forest-view.tsx": {
+   "3": 4
+  },
+  "src/view/globe-aside.ts": {
+   "3": 5
+  },
+  "src/view/globe-guide.ts": {
+   "3": 10
+  },
+  "src/view/globe-locator.ts": {
+   "3": 2
+  },
+  "src/view/globe-picking.ts": {
+   "3": 1
+  },
+  "src/view/globe-surfaces.ts": {
+   "3": 27
+  },
+  "src/view/island-land-view.tsx": {
+   "3": 47
+  },
+  "src/view/island-overlays.tsx": {
+   "3": 22
+  },
+  "src/view/island-relief.ts": {
+   "3": 10
+  },
+  "src/view/island-roads.ts": {
+   "3": 45
+  },
+  "src/view/layout-progress.tsx": {
+   "3": 12
+  },
+  "src/view/nameplates.ts": {
+   "3": 42
+  },
+  "src/view/open-work.ts": {
+   "3": 9
+  },
+  "src/view/opened-capability-view.tsx": {
+   "3": 39
+  },
+  "src/view/opened-capability.ts": {
+   "3": 94
+  },
+  "src/view/painted-scenes.ts": {
+   "3": 1
+  },
+  "src/view/planet-navigation.ts": {
+   "3": 8
+  },
+  "src/view/planet-update.ts": {
+   "3": 10
+  },
+  "src/view/planet-view.tsx": {
+   "3": 28
+  },
+  "src/view/session-emphasis.tsx": {
+   "3": 3
+  },
+  "src/view/sessions-list.tsx": {
+   "3": 10
+  },
+  "src/view/sheet-navigation-view.tsx": {
+   "3": 30
+  },
+  "src/view/sheet-navigation.ts": {
+   "3": 19
+  },
+  "src/view/sheet-overlay.tsx": {
+   "3": 3
+  },
+  "src/view/sheet-pointer.ts": {
+   "3": 4
+  },
+  "src/view/territory-land.ts": {
+   "3": 42
+  },
+  "src/view/top-marks.ts": {
+   "3": 8
+  },
+  "src/view/zoom-detail.ts": {
+   "3": 6
+  }
+ },
+ "forest 3.3 the planet view's sheet navigation and island land views mount and run as the map opens, turns, tilts, selects and zooms": {
+  "src/actions/catalogue.ts": {
+   "3": 7
+  },
+  "src/agent-claims/agent-claims.ts": {
+   "3": 3
+  },
+  "src/capability-tree/capability-tree.ts": {
+   "3": 7
+  },
+  "src/drill-down/drill-down.ts": {
+   "3": 25
+  },
+  "src/drill-down/microscope.ts": {
+   "3": 41
+  },
+  "src/never-hidden/never-hidden.ts": {
+   "3": 1
+  },
+  "src/planet-places/island-growth.ts": {
+   "3": 2
+  },
+  "src/planet-places/planet-places.ts": {
+   "3": 2
+  },
+  "src/planet-places/sheet-places.ts": {
+   "3": 7
+  },
+  "src/render/forest-reading.ts": {
+   "3": 18
+  },
+  "src/render/forest-scene.ts": {
+   "3": 37
+  },
+  "src/render/kept-tree.ts": {
+   "3": 9
+  },
+  "src/render/scene-parts.ts": {
+   "3": 3
+  },
+  "src/render/selection-lanes.ts": {
+   "3": 4
+  },
+  "src/render/top-parts.ts": {
+   "3": 1
+  },
+  "src/sessions-list/sessions-list.ts": {
+   "3": 5
+  },
+  "src/story-nodes/story-nodes.ts": {
+   "3": 30
+  },
+  "src/territories/island-relief.ts": {
+   "3": 28
+  },
+  "src/territories/island-roads.ts": {
+   "3": 32
+  },
+  "src/territories/kept-layout.ts": {
+   "3": 30
+  },
+  "src/territories/link-layout.ts": {
+   "3": 86
+  },
+  "src/territories/nested-territories.ts": {
+   "3": 13
+  },
+  "src/territories/territories.ts": {
+   "3": 67
+  },
+  "src/view/build-turns.ts": {
+   "3": 13
+  },
+  "src/view/claim-flag.ts": {
+   "3": 9
+  },
+  "src/view/drawn-land.ts": {
+   "3": 2
+  },
+  "src/view/empty-map.tsx": {
+   "3": 1
+  },
+  "src/view/forest-top.tsx": {
+   "3": 3
+  },
+  "src/view/forest-view.tsx": {
+   "3": 22
+  },
+  "src/view/globe-aside.ts": {
+   "3": 9
+  },
+  "src/view/globe-guide.ts": {
+   "3": 25
+  },
+  "src/view/globe-locator.ts": {
+   "3": 11
+  },
+  "src/view/globe-picking.ts": {
+   "3": 1
+  },
+  "src/view/globe-surfaces.ts": {
+   "3": 15
+  },
+  "src/view/globe-switches.ts": {
+   "3": 1
+  },
+  "src/view/island-land-view.tsx": {
+   "3": 50
+  },
+  "src/view/island-overlays.tsx": {
+   "3": 26
+  },
+  "src/view/island-relief.ts": {
+   "3": 13
+  },
+  "src/view/island-roads.ts": {
+   "3": 47
+  },
+  "src/view/layout-progress.tsx": {
+   "3": 16
+  },
+  "src/view/library-opening.tsx": {
+   "3": 5
+  },
+  "src/view/microscope.ts": {
+   "3": 45
+  },
+  "src/view/nameplates.ts": {
+   "3": 49
+  },
+  "src/view/open-work.ts": {
+   "3": 12
+  },
+  "src/view/opened-capability.ts": {
+   "3": 11
+  },
+  "src/view/painted-scenes.ts": {
+   "3": 3
+  },
+  "src/view/panel-folds.ts": {
+   "3": 5
+  },
+  "src/view/panel-selection.ts": {
+   "3": 9
+  },
+  "src/view/planet-navigation.ts": {
+   "3": 17
+  },
+  "src/view/planet-update.ts": {
+   "3": 12
+  },
+  "src/view/planet-view.tsx": {
+   "3": 55
+  },
+  "src/view/session-emphasis.tsx": {
+   "3": 4
+  },
+  "src/view/sessions-list.tsx": {
+   "3": 22
+  },
+  "src/view/sheet-drag.ts": {
+   "3": 1
+  },
+  "src/view/sheet-navigation-view.tsx": {
+   "3": 57
+  },
+  "src/view/sheet-navigation.ts": {
+   "3": 37
+  },
+  "src/view/sheet-overlay.tsx": {
+   "3": 5
+  },
+  "src/view/sheet-pointer.ts": {
+   "3": 14
+  },
+  "src/view/story-panel.ts": {
+   "3": 14
+  },
+  "src/view/territory-land.ts": {
+   "3": 42
+  },
+  "src/view/top-marks.ts": {
+   "3": 4
+  },
+  "src/view/zoom-detail.ts": {
+   "3": 8
+  }
+ },
  "forest 4.11 the capability tree's own space opens fitted, fits again after a drag, chooses a clicked card, and closes": {
   "src/capability-tree/capability-tree.ts": {
    "4": 7

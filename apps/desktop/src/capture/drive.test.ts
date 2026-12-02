@@ -76,31 +76,27 @@ test("2.68 · a drive that runs past its limit is rejected naming the limit, and
   await waitUntil(() => !alive(postmaster), 5_000, "the embedded Postgres to be gone");
 });
 
-async function driveScript(t: TestContext, script: string): Promise<{ home: string; pid: number; settledAfterMs: number }> {
+async function driveScript(t: TestContext, script: string, graceMs?: number): Promise<{ home: string; pid: number }> {
   const { driveApp } = await import("./drive.js");
   const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
   t.after(() => removeTemp(home));
   let pid = 0;
-  let returned = 0;
-  await driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script] }, async app => {
+  await driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script], ...(graceMs === undefined ? {} : { graceMs }) }, async app => {
     pid = app.process.pid ?? assert.fail("the app has no pid");
     await waitUntil(() => existsSync(path.join(home, "ready")), 30_000, "the stand-in app to be ready");
-    returned = performance.now();
   });
-  const settledAfterMs = performance.now() - returned;
   t.after(() => { try { process.kill(-pid, "SIGKILL"); } catch {} });
-  return { home, pid, settledAfterMs };
+  return { home, pid };
 }
 
 const READY = `require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/ready", "1"); setInterval(() => {}, 1000);`;
 
-test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the drive settles as soon as it has exited", async t => {
-  const { home, pid, settledAfterMs } = await driveScript(t, `
+test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the drive settles as soon as it has exited", { timeout: 60_000 }, async t => {
+  const { home, pid } = await driveScript(t, `
     process.on("SIGTERM", () => setTimeout(() => { require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/tidied", "1"); process.exit(0); }, 300));
-    ${READY}`);
+    ${READY}`, 600_000);
   assert.equal(existsSync(path.join(home, "tidied")), true, "the app finished its own shutdown before the drive settled");
   assert.equal(alive(pid), false, "the app is gone");
-  assert.ok(settledAfterMs < 4_500, `the drive settled ${Math.round(settledAfterMs)} ms after it returned, without waiting out a grace period the app did not need`);
 });
 
 test("2.68 · an app that ignores SIGTERM is still gone when the drive settles", async t => {

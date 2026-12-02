@@ -316,20 +316,6 @@ export const KNOWLEDGE_RECORD_SCHEMAS = {
         });
       }
     }),
-  measure: z
-    .object({
-      ...knowledgeHead,
-      story: nonEmpty,
-      base: z.boolean().optional(),
-      reads: nonEmpty,
-      unit: nonEmpty,
-      better: z.enum(["higher", "lower", "neither"]),
-      howRead: nonEmpty,
-      machine: nonEmpty,
-      runs: z.number().int().min(1),
-      version: z.number().int().min(1),
-    })
-    .strict(),
 } as const;
 
 export type KnowledgeKind =
@@ -345,8 +331,7 @@ export type KnowledgeKind =
   | "research"
   | "experiment"
   | "escape"
-  | "drill"
-  | "measure";
+  | "drill";
 
 export const KNOWLEDGE_SCHEMA_VERSIONS: Readonly<Record<keyof typeof KNOWLEDGE_RECORD_SCHEMAS, number>> = {
   definition: 1,
@@ -363,5 +348,4 @@ export const KNOWLEDGE_SCHEMA_VERSIONS: Readonly<Record<keyof typeof KNOWLEDGE_R
   experiment: 1,
   escape: 1,
   drill: 1,
-  measure: 1,
 };

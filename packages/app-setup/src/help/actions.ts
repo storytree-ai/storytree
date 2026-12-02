@@ -31,7 +31,7 @@ function sentenceOf(anchor: { what?: string | undefined; audience?: string | und
   return { ...(anchor?.what === undefined ? {} : { what: anchor.what }), ...(anchor?.audience === undefined ? {} : { audience: anchor.audience }) };
 }
 
-export function setupHelpActions(options: {
+interface ActionOptions {
   licenseFile: string;
   storytreeHome: string;
   codexHome?: string;
@@ -42,11 +42,39 @@ export function setupHelpActions(options: {
   agentTools?: string;
   connections?: Pick<ConnectionOptions, "home" | "env" | "run"> & { probeTimeoutMs?: number };
   projectRecords?: readonly ProjectRecords[];
-}): SetupHelpBridge {
+}
+
+export function setupHelpActions(options: ActionOptions): SetupHelpBridge {
   makeFactoryFolder(options.storytreeHome);
-  const installed = () => deliveredCommand(options.storytreeHome, options.agentTools ?? options.storytreeHome);
   return {
     readSetupLicense: () => readShippedLicense(options.licenseFile),
+    ...agentActions(options),
+    async checkSetupFolder() {
+      const folder = await options.chooseFolder();
+      if (folder === undefined) return null;
+      return (await runSetupCheck({ folder, storytreeHome: options.storytreeHome, openWaitMs: 2_000, unnamedPlugins: () => unnamedPlugins(readStandIns(options.storytreeHome)) })).lines;
+    },
+    async factoryFolder() {
+      return factoryFolder(options.storytreeHome);
+    },
+    async chooseFactory() {
+      const folder = await options.chooseFolder();
+      if (folder === undefined) return null;
+      const chosen = setFactory(folder, options.storytreeHome, { through: "desktop app" });
+      return { status: chosen.status, folder: chosen.folder };
+    },
+    ...projectActions(options),
+    openFeedbackDraft: (draft) => openFeedbackDraft(draft, options.openExternal),
+    async copyHelpText(text) {
+      if (typeof text !== "string") throw new Error("Only prepared text can be copied.");
+      await options.copyText(text);
+    },
+  };
+}
+
+function agentActions(options: ActionOptions): Pick<SetupHelpBridge, "agentConnections" | "agentsToConnect" | "connectAgent"> {
+  const installed = () => deliveredCommand(options.storytreeHome, options.agentTools ?? options.storytreeHome);
+  return {
     async agentConnections() {
       const codexHome = options.codexHome ?? (process.env.CODEX_HOME || path.join(homedir(), ".codex"));
       const trust = codexHookTrust({ storytreeHome: options.storytreeHome, codexHome });
@@ -66,20 +94,11 @@ export function setupHelpActions(options: {
       const [result] = await connectAgents({ ...options.connections, harnesses: [harness as Harness], installed: installed() });
       return { agent: watchedHarness(harness)?.label ?? harness, connected: result!.tools !== "not connected", next: result!.next, ...(result!.where === undefined ? {} : { where: result!.where }) };
     },
-    async checkSetupFolder() {
-      const folder = await options.chooseFolder();
-      if (folder === undefined) return null;
-      return (await runSetupCheck({ folder, storytreeHome: options.storytreeHome, openWaitMs: 2_000, unnamedPlugins: () => unnamedPlugins(readStandIns(options.storytreeHome)) })).lines;
-    },
-    async factoryFolder() {
-      return factoryFolder(options.storytreeHome);
-    },
-    async chooseFactory() {
-      const folder = await options.chooseFolder();
-      if (folder === undefined) return null;
-      const chosen = setFactory(folder, options.storytreeHome, { through: "desktop app" });
-      return { status: chosen.status, folder: chosen.folder };
-    },
+  };
+}
+
+function projectActions(options: ActionOptions): Pick<SetupHelpBridge, "addProject" | "removeProject" | "projectSentence" | "setProjectSentence" | "deletableProjects" | "deleteProject"> {
+  return {
     async addProject() {
       const folder = await options.chooseFolder();
       if (folder === undefined) return null;
@@ -117,11 +136,6 @@ export function setupHelpActions(options: {
       const deleted = await deleteProject(name, { confirm: typed, snapshot, home: options.storytreeHome, library: options.library(), records: options.projectRecords });
       if (deleted.status !== "deleted") throw new Error(deleted.message);
       return deleted;
-    },
-    openFeedbackDraft: (draft) => openFeedbackDraft(draft, options.openExternal),
-    async copyHelpText(text) {
-      if (typeof text !== "string") throw new Error("Only prepared text can be copied.");
-      await options.copyText(text);
     },
   };
 }

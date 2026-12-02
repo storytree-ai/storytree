@@ -16,64 +16,105 @@ export interface SetupLine {
 
 const CONNECT_FLAG: Record<Harness, string> = { "claude-code": "claude", codex: "codex", cursor: "cursor", pi: "pi", antigravity: "antigravity" };
 
+type Hooks = NonNullable<SetupReport["hooks"]>;
+
 export function setupLines(report: Omit<SetupReport, "lines">): SetupLine[] {
   const { storytree, hooks, codexServer, codexHooks, command, gh, machine, project } = report;
-  const lines: SetupLine[] = [storytree.state === "not running"
+  const lines: SetupLine[] = [storytreeLine(storytree)];
+
+  lines.push(...hooksLines(hooks, codexHooks));
+  lines.push(...hooksReleaseLines(report.hooksRelease));
+  lines.push(...codexServerLines(codexServer));
+  lines.push(...codexHooksLines(report.codexHooks));
+  lines.push(...elevatedLines(machine));
+  lines.push(commandLine(command));
+  lines.push(ghLine(gh));
+  lines.push(...machineLines(machine, report.serverEntry, report.connected));
+  lines.push(archivesLine(report.archives));
+  for (const { plugin, part } of report.unnamedPlugins ?? []) lines.push({
+    check: "factory",
+    state: "needs-attention",
+    message: `This computer's factory holds the plugin ${plugin}, which no module setting names, so nothing of it is mounted.`,
+    fix: `Only after the user says yes, name it with \`storytree settings set module ${part} plugin ${plugin}\`, then start a new session.`,
+  });
+  lines.push(projectLine(project));
+  if (report.firstCommit !== undefined) lines.push(firstCommitLine(report.firstCommit));
+  if (report.repository !== undefined) lines.push(repositoryLine(report.repository));
+  if (report.rootMarker !== undefined) lines.push(rootMarkerLine(report.rootMarker));
+  return lines;
+}
+
+function storytreeLine(storytree: SetupReport["storytree"]): SetupLine {
+  return storytree.state === "not running"
     ? { check: "storytree", state: "needs-attention", message: storytree.message, fix: "Open the storytree app and run the setup check again." }
-    : { check: "storytree", state: storytree.state === "opened" ? "fixed" : "ok", message: storytree.state === "opened" ? "storytree was closed, so it has been opened." : "storytree is running." }];
+    : { check: "storytree", state: storytree.state === "opened" ? "fixed" : "ok", message: storytree.state === "opened" ? "storytree was closed, so it has been opened." : "storytree is running." };
+}
 
-  if (hooks === undefined) {
-    lines.push({ check: "hooks", state: "skipped", message: "This check has no installed storytree hook command to register.", fix: "Run the check from an installed storytree." });
-  } else {
-    const names = (harnesses: readonly Harness[]) => {
-      const labels = harnesses.map((harness) => watchedHarness(harness)?.label ?? harness);
-      return labels.length < 3 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
-    };
-    const registered = HARNESS_IDS.filter((harness) => hooks[harness] === "registered");
-    const present = HARNESS_IDS.filter((harness) => hooks[harness] === "registered" || hooks[harness] === "already registered");
-    const replaced = [...new Set(Object.values(hooks.replaced ?? {}).flat())];
-    const wanting = HARNESS_IDS.filter((harness) => hooks[harness] === "would register");
-    if (wanting.length > 0) lines.push({
-      check: "hooks",
-      state: "needs-attention",
-      message: `storytree's hooks are not registered for ${names(wanting)}${replaced.length > 0 ? `: theirs run another build's, ${replaced.join(" and ")}` : ""}. This check changed none of their files.`,
-      fix: "Run `storytree doctor --repair` to register them.",
-    });
-    else lines.push({ check: "hooks", state: registered.length > 0 ? "fixed" : "ok", message: registered.length > 0
-      ? `storytree's hooks were registered for ${names(registered)}${replaced.length > 0 ? `, replacing another build's hooks, which ran ${replaced.join(" and ")}` : ""}.`
-      : present.length > 0
-        ? `storytree's hooks are registered for ${names(present)}; receiving them is verified inside a session.`
-        : `No harness here has storytree's hooks: none of ${names(HARNESS_IDS)} is on this machine and connected.` });
-    if (present.length > 0) {
-      lines.push({ check: "transcripts", state: "ok", message: "This check sends nothing of the session. storytree's hooks send each session's transcript into the library's shared log as the session works, so every machine's app can read it" +
-        `${codexHooks === "waiting" ? "; in Codex they send nothing until the user trusts them" : ""}. ` +
-        "Obvious secrets (API keys, bearer and OAuth tokens, private keys, connection-string passwords) are scrubbed before they leave this machine; " +
-        "the scrub is best-effort, not a guarantee, so a secret in another shape can still reach the log. Raw transcript records are kept 180 days." });
-    }
-    for (const harness of HARNESS_IDS.filter((each) => hooks[each] === "not connected")) {
-      const agent = watchedHarness(harness)?.label ?? harness;
-      lines.push({ check: "hooks", state: "note", message: `${agent} is on this computer and not connected to storytree, so its hooks were left alone. To connect it: Help → Connect ${agent} in the app, or \`storytree setup connect --${CONNECT_FLAG[harness]}\`.` });
-    }
-    if (hooks.statusLine === "not here") {
-    } else if (hooks.statusLine === "would install") lines.push({ check: "status-line", state: "needs-attention", message: "storytree's status line is not installed in Claude Code. This check changed nothing.", fix: "Run `storytree doctor --repair` to install it." });
-    else lines.push({ check: "status-line", state: hooks.statusLine === "installed" ? "fixed" : "ok", message: hooks.statusLine === "installed"
-      ? "storytree's status line was installed in Claude Code: it shows from the next session."
-      : hooks.statusLine === "the user's own kept"
-        ? "The user has a Claude Code status line of their own, so storytree's was not installed: storytree never replaces it."
-        : "storytree's status line is installed in Claude Code." });
+function hooksLines(hooks: SetupReport["hooks"], codexHooks: SetupReport["codexHooks"]): SetupLine[] {
+  if (hooks === undefined) return [{ check: "hooks", state: "skipped", message: "This check has no installed storytree hook command to register.", fix: "Run the check from an installed storytree." }];
+  const lines: SetupLine[] = [hooksRegistrationLine(hooks)];
+  const present = HARNESS_IDS.filter((harness) => hooks[harness] === "registered" || hooks[harness] === "already registered");
+  if (present.length > 0) {
+    lines.push({ check: "transcripts", state: "ok", message: "This check sends nothing of the session. storytree's hooks send each session's transcript into the library's shared log as the session works, so every machine's app can read it" +
+      `${codexHooks === "waiting" ? "; in Codex they send nothing until the user trusts them" : ""}. ` +
+      "Obvious secrets (API keys, bearer and OAuth tokens, private keys, connection-string passwords) are scrubbed before they leave this machine; " +
+      "the scrub is best-effort, not a guarantee, so a secret in another shape can still reach the log. Raw transcript records are kept 180 days." });
   }
+  for (const harness of HARNESS_IDS.filter((each) => hooks[each] === "not connected")) {
+    const agent = watchedHarness(harness)?.label ?? harness;
+    lines.push({ check: "hooks", state: "note", message: `${agent} is on this computer and not connected to storytree, so its hooks were left alone. To connect it: Help → Connect ${agent} in the app, or \`storytree setup connect --${CONNECT_FLAG[harness]}\`.` });
+  }
+  lines.push(...statusLineLines(hooks));
+  return lines;
+}
 
-  const { running, latest } = report.hooksRelease;
-  if (running !== undefined && latest !== undefined) lines.push(compareVersions(running, latest) < 0
+function hooksRegistrationLine(hooks: Hooks): SetupLine {
+  const names = (harnesses: readonly Harness[]) => {
+    const labels = harnesses.map((harness) => watchedHarness(harness)?.label ?? harness);
+    return labels.length < 3 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+  };
+  const registered = HARNESS_IDS.filter((harness) => hooks[harness] === "registered");
+  const present = HARNESS_IDS.filter((harness) => hooks[harness] === "registered" || hooks[harness] === "already registered");
+  const replaced = [...new Set(Object.values(hooks.replaced ?? {}).flat())];
+  const wanting = HARNESS_IDS.filter((harness) => hooks[harness] === "would register");
+  if (wanting.length > 0) return {
+    check: "hooks",
+    state: "needs-attention",
+    message: `storytree's hooks are not registered for ${names(wanting)}${replaced.length > 0 ? `: theirs run another build's, ${replaced.join(" and ")}` : ""}. This check changed none of their files.`,
+    fix: "Run `storytree doctor --repair` to register them.",
+  };
+  return { check: "hooks", state: registered.length > 0 ? "fixed" : "ok", message: registered.length > 0
+    ? `storytree's hooks were registered for ${names(registered)}${replaced.length > 0 ? `, replacing another build's hooks, which ran ${replaced.join(" and ")}` : ""}.`
+    : present.length > 0
+      ? `storytree's hooks are registered for ${names(present)}; receiving them is verified inside a session.`
+      : `No harness here has storytree's hooks: none of ${names(HARNESS_IDS)} is on this machine and connected.` };
+}
+
+function statusLineLines(hooks: Hooks): SetupLine[] {
+  if (hooks.statusLine === "not here") return [];
+  if (hooks.statusLine === "would install") return [{ check: "status-line", state: "needs-attention", message: "storytree's status line is not installed in Claude Code. This check changed nothing.", fix: "Run `storytree doctor --repair` to install it." }];
+  return [{ check: "status-line", state: hooks.statusLine === "installed" ? "fixed" : "ok", message: hooks.statusLine === "installed"
+    ? "storytree's status line was installed in Claude Code: it shows from the next session."
+    : hooks.statusLine === "the user's own kept"
+      ? "The user has a Claude Code status line of their own, so storytree's was not installed: storytree never replaces it."
+      : "storytree's status line is installed in Claude Code." }];
+}
+
+function hooksReleaseLines({ running, latest }: SetupReport["hooksRelease"]): SetupLine[] {
+  if (running === undefined || latest === undefined) return [];
+  return [compareVersions(running, latest) < 0
     ? {
         check: "hooks-release",
         state: "needs-attention",
         message: `storytree's hooks run v${running}, but v${latest} is out: fixes since have not reached them, because the desktop app updates its hooks only while it runs.`,
         fix: "Open the storytree app and leave it running until it has updated.",
       }
-    : { check: "hooks-release", state: "ok", message: `storytree's hooks run v${running}, the latest release.` });
+    : { check: "hooks-release", state: "ok", message: `storytree's hooks run v${running}, the latest release.` }];
+}
 
-  if (codexServer !== undefined) lines.push(codexServer.state === "registered"
+function codexServerLines(codexServer: SetupReport["codexServer"]): SetupLine[] {
+  if (codexServer === undefined) return [];
+  return [codexServer.state === "registered"
     ? { check: "codex-server", state: "ok", message: `Codex has storytree's tool server here, from ${codexServer.config}.` }
     : codexServer.state === "broken"
       ? {
@@ -87,72 +128,64 @@ export function setupLines(report: Omit<SetupReport, "lines">): SetupLine[] {
           state: "needs-attention",
           message: `Codex has no storytree tool server ([mcp_servers.storytree] in ${codexServer.config}), so Codex sessions get no storytree tools.`,
           fix: "Run `storytree setup connect --codex`, then start a new Codex session.",
-        });
+        }];
+}
 
-  if (report.codexHooks !== undefined) lines.push(report.codexHooks === "running"
+function codexHooksLines(codexHooks: SetupReport["codexHooks"]): SetupLine[] {
+  if (codexHooks === undefined) return [];
+  return [codexHooks === "running"
     ? { check: "codex-hooks", state: "ok", message: "Codex runs storytree's hooks: one has reached storytree since they were registered." }
     : {
         check: "codex-hooks",
         state: "needs-attention",
         message: "Codex has storytree's hooks but has not run one yet: Codex runs them only once you have trusted them, so until then storytree cannot see Codex's work.",
         fix: CODEX_TRUST_STEP,
-      });
+      }];
+}
 
-  if (machine.elevated === true && machine.codex !== "missing") lines.push({
+function elevatedLines(machine: MachineState): SetupLine[] {
+  if (machine.elevated !== true || machine.codex === "missing") return [];
+  return [{
     check: "elevated",
     state: "needs-attention",
     message: "This runs in an administrator (elevated) terminal, and Codex cannot run commands from one: its Windows sandbox times out on every command, so storytree never sees them.",
     fix: "Close this terminal, open a normal one (not \"Run as administrator\"), and start Codex from there.",
-  });
+  }];
+}
 
+function commandLine(command: SetupReport["command"]): SetupLine {
   switch (command) {
     case "installed":
-      lines.push({ check: "command", state: "fixed", message: "storytree put its storytree command on the user's path." });
-      break;
+      return { check: "command", state: "fixed", message: "storytree put its storytree command on the user's path." };
     case "already installed":
-      lines.push({ check: "command", state: "ok", message: "The storytree command is on the user's path." });
-      break;
+      return { check: "command", state: "ok", message: "The storytree command is on the user's path." };
     case "another storytree kept":
-      lines.push({ check: "command", state: "needs-attention", message: "There is already a storytree command of the user's own on their path, so storytree did not put its own there.", fix: "Choose which storytree command to keep before running the setup check again." });
-      break;
+      return { check: "command", state: "needs-attention", message: "There is already a storytree command of the user's own on their path, so storytree did not put its own there.", fix: "Choose which storytree command to keep before running the setup check again." };
     case "no folder of the user's on the path":
-      lines.push({ check: "command", state: "needs-attention", message: "storytree found no writable folder of the user's own on their PATH.", fix: "Add a writable folder inside your home to PATH (such as ~/.local/bin), then run the setup check again." });
-      break;
+      return { check: "command", state: "needs-attention", message: "storytree found no writable folder of the user's own on their PATH.", fix: "Add a writable folder inside your home to PATH (such as ~/.local/bin), then run the setup check again." };
     case "would install":
-      lines.push({ check: "command", state: "needs-attention", message: "The storytree command is not on the user's path. This check put nothing there.", fix: "Run `storytree doctor --repair` to put it there." });
-      break;
+      return { check: "command", state: "needs-attention", message: "The storytree command is not on the user's path. This check put nothing there.", fix: "Run `storytree doctor --repair` to put it there." };
     case undefined:
-      lines.push({ check: "command", state: "skipped", message: "No command installation was requested." });
-      break;
+      return { check: "command", state: "skipped", message: "No command installation was requested." };
     default:
-      if (command.startsWith("would replace ")) {
-        lines.push({ check: "command", state: "needs-attention", message: `storytree's command on the user's path runs another build: it ${command}. This check changed nothing.`, fix: "Run `storytree doctor --repair` to repoint it." });
-        break;
-      }
-      lines.push({ check: "command", state: "fixed", message: `storytree put its storytree command on the user's path: ${command}.` });
+      if (command.startsWith("would replace ")) return { check: "command", state: "needs-attention", message: `storytree's command on the user's path runs another build: it ${command}. This check changed nothing.`, fix: "Run `storytree doctor --repair` to repoint it." };
+      return { check: "command", state: "fixed", message: `storytree put its storytree command on the user's path: ${command}.` };
   }
+}
 
+function ghLine(gh: SetupReport["gh"]): SetupLine {
   const ghNow = gh === "not answering" ? "did not answer whether it is signed in" : gh === "missing" ? "is not installed" : "is not signed in";
-  lines.push(gh === "signed in"
+  return gh === "signed in"
     ? { check: "gh", state: "ok", message: "GitHub's gh command is signed in." }
-    : { check: "gh", state: "note", message: `GitHub's gh command ${ghNow}. storytree works without it: only a claim ending by itself when its pull request merges needs it.` });
-  lines.push(...machineLines(machine, report.serverEntry, report.connected));
-  lines.push(archivesLine(report.archives));
-  for (const { plugin, part } of report.unnamedPlugins ?? []) lines.push({
-    check: "factory",
-    state: "needs-attention",
-    message: `This computer's factory holds the plugin ${plugin}, which no module setting names, so nothing of it is mounted.`,
-    fix: `Only after the user says yes, name it with \`storytree settings set module ${part} plugin ${plugin}\`, then start a new session.`,
-  });
-  lines.push(project.status === "set up"
+    : { check: "gh", state: "note", message: `GitHub's gh command ${ghNow}. storytree works without it: only a claim ending by itself when its pull request merges needs it.` };
+}
+
+function projectLine(project: SetupReport["project"]): SetupLine {
+  return project.status === "set up"
     ? { check: "project", state: "ok", message: `This folder is storytree project ${JSON.stringify(project.name)}.` }
     : project.status === "missing"
       ? { check: "project", state: "needs-attention", message: missingProjectReading(project.name), fix: `Only after the user says yes, set this folder up here as a new project (it replaces the marker), as ${JSON.stringify(project.name)} or a name they choose; if ${JSON.stringify(project.name)} is in another library they can reach, point this computer's library setting at that library and join it instead.` }
-      : { check: "project", state: "needs-attention", message: "This folder isn't a storytree project yet.", fix: `Only after the user says yes, set up project ${JSON.stringify(project.suggestion)} or a name they choose (lower-case letters, digits and hyphens).` });
-  if (report.firstCommit !== undefined) lines.push(firstCommitLine(report.firstCommit));
-  if (report.repository !== undefined) lines.push(repositoryLine(report.repository));
-  if (report.rootMarker !== undefined) lines.push(rootMarkerLine(report.rootMarker));
-  return lines;
+      : { check: "project", state: "needs-attention", message: "This folder isn't a storytree project yet.", fix: `Only after the user says yes, set up project ${JSON.stringify(project.suggestion)} or a name they choose (lower-case letters, digits and hyphens).` };
 }
 
 function rootMarkerLine({ both, tracked }: RootMarker): SetupLine {

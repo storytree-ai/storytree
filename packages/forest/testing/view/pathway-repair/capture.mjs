@@ -17,7 +17,8 @@ const owners = Object.fromEntries(seed.tree.stories.flatMap(story => story.capab
 const links = seed.tree.stories.flatMap(story => story.capabilities.flatMap(cap => cap.dependsOn.map(to => ({ from: cap.id, to }))));
 const relevant = links.filter(link => owners[link.from] !== owners[link.to] && [owners[link.from], owners[link.to]].includes(selected));
 
-await withCapture({ folder: output, dist }, async ({ browser, origin, out, settle }) => {
+
+const openPage = async (browser, origin, settle) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: 'dark', reducedMotion: 'no-preference' });
   const errors = [], warnings = [];
   page.on('pageerror', error => errors.push(String(error)));
@@ -50,78 +51,78 @@ await withCapture({ folder: output, dist }, async ({ browser, origin, out, settl
   await page.evaluate(() => { for (const menu of document.querySelectorAll('[popover]')) if (menu.matches(':popover-open')) menu.hidePopover(); });
   await settle(page, 6);
   console.log(`${label}: desktop ready`);
+  return { page, bridge, errors, warnings };
+};
 
-  await page.evaluate(() => {
-    const state = window.__globe;
-    window.__pathwayEvidence = { phase: 'setup', frames: [], events: [] };
-    const distances = new Map();
-    window.__readPathways = () => {
-      const { scene } = window.__globe;
-      const group = scene.getObjectByName('pathways:selection-lanes');
-      const lanes = [], roads = [];
-      scene.traverse(object => {
-        if (!object.isMesh || !(object.name.startsWith('lane:') || object.name.startsWith('pathway:'))) return;
-        const geometry = object.geometry, count = geometry.index?.count ?? geometry.attributes.position.count;
-        const item = { name: object.name, count, drawn: Math.min(count, geometry.drawRange.count), visible: object.visible, geometry: geometry.uuid };
-        if (object.name.startsWith('lane:')) {
-          const [, dir, link] = object.name.split(':'), [from, to] = link.split('->');
-          const info = group?.userData.lanes?.find(lane => lane.from === from && lane.to === to);
-          item.dir = dir; item.seconds = info?.seconds; item.length = info?.length;
-          item.reveal = geometry.userData.pathwayReveal ? { ...geometry.userData.pathwayReveal } : undefined;
-          if (item.reveal) item.physicalFraction = item.reveal.drawnLength / item.reveal.totalLength;
-          else {
-            if (!distances.has(geometry.uuid)) {
-              const position = geometry.attributes.position, along = [0];
-              let previous;
-              for (let i = 0; i < position.count; i += 2) {
-                const point = [0, 1, 2].map(axis => (position.array[i * 3 + axis] + position.array[(i + 1) * 3 + axis]) / 2);
-                if (previous) along.push(along.at(-1) + Math.hypot(...point.map((value, axis) => value - previous[axis])));
-                previous = point;
-              }
-              distances.set(geometry.uuid, along);
+const installProbes = page => page.evaluate(() => {
+  const state = window.__globe;
+  window.__pathwayEvidence = { phase: 'setup', frames: [], events: [] };
+  const distances = new Map();
+  window.__readPathways = () => {
+    const { scene } = window.__globe;
+    const group = scene.getObjectByName('pathways:selection-lanes');
+    const lanes = [], roads = [];
+    scene.traverse(object => {
+      if (!object.isMesh || !(object.name.startsWith('lane:') || object.name.startsWith('pathway:'))) return;
+      const geometry = object.geometry, count = geometry.index?.count ?? geometry.attributes.position.count;
+      const item = { name: object.name, count, drawn: Math.min(count, geometry.drawRange.count), visible: object.visible, geometry: geometry.uuid };
+      if (object.name.startsWith('lane:')) {
+        const [, dir, link] = object.name.split(':'), [from, to] = link.split('->');
+        const info = group?.userData.lanes?.find(lane => lane.from === from && lane.to === to);
+        item.dir = dir; item.seconds = info?.seconds; item.length = info?.length;
+        item.reveal = geometry.userData.pathwayReveal ? { ...geometry.userData.pathwayReveal } : undefined;
+        if (item.reveal) item.physicalFraction = item.reveal.drawnLength / item.reveal.totalLength;
+        else {
+          if (!distances.has(geometry.uuid)) {
+            const position = geometry.attributes.position, along = [0];
+            let previous;
+            for (let i = 0; i < position.count; i += 2) {
+              const point = [0, 1, 2].map(axis => (position.array[i * 3 + axis] + position.array[(i + 1) * 3 + axis]) / 2);
+              if (previous) along.push(along.at(-1) + Math.hypot(...point.map((value, axis) => value - previous[axis])));
+              previous = point;
             }
-            const along = distances.get(geometry.uuid);
-            item.physicalFraction = along[Math.min(along.length - 1, Math.floor(item.drawn / 6))] / along.at(-1);
+            distances.set(geometry.uuid, along);
           }
-          lanes.push(item);
-        } else roads.push(item);
-      });
-      return { lanes, roads };
-    };
-    const render = state.gl.render;
-    state.gl.render = function (...args) {
-      const probe = window.__pathwayEvidence;
-      const at = performance.now();
-      const reading = window.__readPathways();
-      const value = render.apply(this, args);
-      probe.frames.push({ phase: probe.phase, at, submittedMs: performance.now() - at, ...reading });
-      return value;
-    };
-    document.addEventListener('pointerup', () => window.__pathwayEvidence.events.push({ type: 'pointerup', at: performance.now() }), true);
-    window.__facePathwayStory = id => {
-      const { camera, scene } = window.__globe, { rotation, onRotate } = window.__nav;
-      scene.updateMatrixWorld(true);
-      const V = camera.position.constructor, Q = camera.quaternion.constructor;
-      const centre = scene.getObjectByName(`planet:${id}`).getWorldPosition(new V()).normalize();
-      const eye = new V(-Math.sin(0.18), 0, Math.cos(0.18)).applyQuaternion(camera.quaternion);
-      onRotate(new Q().setFromUnitVectors(centre, eye).multiply(rotation));
-    };
-    window.__pathwayTarget = id => {
-      const { camera, scene } = window.__globe;
-      scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
-      const rect = document.querySelector('canvas').getBoundingClientRect();
-      const position = scene.getObjectByName(`planet:${id}`).getWorldPosition(camera.position.clone()).project(camera);
-      return { x: rect.left + (position.x + 1) / 2 * rect.width, y: rect.top + (1 - position.y) / 2 * rect.height };
-    };
-  });
-  const phase = name => page.evaluate(name => { window.__pathwayEvidence.phase = name; window.__pathwayEvidence.events.push({ type: name, at: performance.now() }); }, name);
-  const select = async () => { const target = await page.evaluate(id => window.__pathwayTarget(id), selected); await page.mouse.click(target.x, target.y); await page.mouse.move(2, 2); };
-  const deselect = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(250); assert.equal((await page.evaluate(() => window.__readPathways())).lanes.length, 0); };
-  await page.evaluate(id => window.__facePathwayStory(id), selected);
-  await settle(page, 6);
-  await page.mouse.move(2, 2);
-  await page.screenshot({ path: path.join(out, 'unselected.png'), timeout: 180000 });
+          const along = distances.get(geometry.uuid);
+          item.physicalFraction = along[Math.min(along.length - 1, Math.floor(item.drawn / 6))] / along.at(-1);
+        }
+        lanes.push(item);
+      } else roads.push(item);
+    });
+    return { lanes, roads };
+  };
+  const render = state.gl.render;
+  state.gl.render = function (...args) {
+    const probe = window.__pathwayEvidence;
+    const at = performance.now();
+    const reading = window.__readPathways();
+    const value = render.apply(this, args);
+    probe.frames.push({ phase: probe.phase, at, submittedMs: performance.now() - at, ...reading });
+    return value;
+  };
+  document.addEventListener('pointerup', () => window.__pathwayEvidence.events.push({ type: 'pointerup', at: performance.now() }), true);
+  window.__facePathwayStory = id => {
+    const { camera, scene } = window.__globe, { rotation, onRotate } = window.__nav;
+    scene.updateMatrixWorld(true);
+    const V = camera.position.constructor, Q = camera.quaternion.constructor;
+    const centre = scene.getObjectByName(`planet:${id}`).getWorldPosition(new V()).normalize();
+    const eye = new V(-Math.sin(0.18), 0, Math.cos(0.18)).applyQuaternion(camera.quaternion);
+    onRotate(new Q().setFromUnitVectors(centre, eye).multiply(rotation));
+  };
+  window.__pathwayTarget = id => {
+    const { camera, scene } = window.__globe;
+    scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+    const rect = document.querySelector('canvas').getBoundingClientRect();
+    const position = scene.getObjectByName(`planet:${id}`).getWorldPosition(camera.position.clone()).project(camera);
+    return { x: rect.left + (position.x + 1) / 2 * rect.width, y: rect.top + (1 - position.y) / 2 * rect.height };
+  };
+});
 
+const phase = (page, name) => page.evaluate(name => { window.__pathwayEvidence.phase = name; window.__pathwayEvidence.events.push({ type: name, at: performance.now() }); }, name);
+const select = async page => { const target = await page.evaluate(id => window.__pathwayTarget(id), selected); await page.mouse.click(target.x, target.y); await page.mouse.move(2, 2); };
+const deselect = async page => { await page.keyboard.press('Escape'); await page.waitForTimeout(250); assert.equal((await page.evaluate(() => window.__readPathways())).lanes.length, 0); };
+
+const recordNormal = async (page, out) => {
   const cdp = await page.context().newCDPSession(page);
   const framesDir = path.join(out, 'normal-frames'); mkdirSync(framesDir, { recursive: true });
   const screencast = [];
@@ -132,27 +133,29 @@ await withCapture({ folder: output, dist }, async ({ browser, origin, out, settl
     void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: 1440, maxHeight: 960, everyNthFrame: 1 });
-  await phase('normal-selection');
-  await select();
+  await phase(page, 'normal-selection');
+  await select(page);
   await page.waitForTimeout(3500);
   await cdp.send('Page.stopScreencast');
   const normal = await page.evaluate(() => window.__readPathways());
   assert.equal(normal.lanes.length, relevant.length, 'the selected story keeps every real cross-story link');
   await page.screenshot({ path: path.join(out, 'selected.png'), timeout: 180000 });
   console.log(`${label}: normal motion recorded (${screencast.length} compositor frames)`);
+  return { normal, screencast, framesDir };
+};
 
-  await phase('irrelevant-update');
+const updateStages = async page => {
+  await phase(page, 'irrelevant-update');
   await page.setViewportSize({ width: 1441, height: 960 });
   await page.evaluate(() => window.__nav.onRotate(window.__nav.rotation.clone()));
   await page.waitForTimeout(1600);
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.waitForTimeout(300);
-
   const beforeUpdate = await page.evaluate(() => ({ reads: window.captureTreeReads, ...window.__readPathways() }));
   const involved = new Set(relevant.flatMap(link => [owners[link.from], owners[link.to]]));
   const unrelatedStory = seed.tree.stories.find(story => !involved.has(story.id) && survey[story.id]?.files.some(file => file.capability));
   const unrelatedCapability = unrelatedStory.capabilities.find(cap => survey[unrelatedStory.id].files.some(file => file.capability === cap.id));
-  await phase('polled-description-update');
+  await phase(page, 'polled-description-update');
   const mutation = await page.evaluate(({ storyId, capabilityId }) => {
     const capability = window.captureSeed.tree.stories.find(story => story.id === storyId).capabilities.find(cap => cap.id === capabilityId);
     const previous = [...window.captureSeed.changes.changes].reverse().find(change => change.recordId === capabilityId)?.record;
@@ -168,69 +171,76 @@ await withCapture({ folder: output, dist }, async ({ browser, origin, out, settl
   await page.waitForFunction(reads => window.captureTreeReads > reads, beforeUpdate.reads, { timeout: 15000 });
   await page.waitForTimeout(3500);
   const afterUpdate = await page.evaluate(() => ({ reads: window.captureTreeReads, ...window.__readPathways() }));
+  return { beforeUpdate, mutation, afterUpdate };
+};
 
-  const geometryReading = await page.evaluate(owners => {
-    const { scene } = window.__globe;
-    scene.updateMatrixWorld(true);
-    const V = scene.position.constructor;
-    const centres = object => {
-      const position = object.geometry.attributes.position, points = [];
-      for (let i = 0; i < position.count; i += 2) points.push(new V().fromBufferAttribute(position, i).add(new V().fromBufferAttribute(position, i + 1)).multiplyScalar(0.5).applyMatrix4(object.matrixWorld));
-      return points;
-    };
-    const lanes = [], roads = [];
-    scene.traverse(object => {
-      if (object.name.startsWith('lane:')) {
-        const [, dir, link] = object.name.split(':'), [from, to] = link.split('->');
-        lanes.push({ name: object.name, dir, link, from, to, points: centres(object) });
-      }
-      if (object.name.startsWith('pathway:')) roads.push({ name: object.name, links: object.userData.links, points: centres(object) });
-    });
-    const closest = (points, target) => {
-      let found, distance = Infinity;
-      for (let i = 1; i < points.length; i++) {
-        const delta = points[i].clone().sub(points[i - 1]);
-        const t = Math.max(0, Math.min(1, target.clone().sub(points[i - 1]).dot(delta) / (delta.lengthSq() || 1)));
-        const candidate = points[i - 1].clone().addScaledVector(delta, t), gap = candidate.distanceToSquared(target);
-        if (gap < distance) { found = candidate; distance = gap; }
-      }
-      return found;
-    };
-    const shared = roads.flatMap(road => {
-      const up = lanes.filter(lane => lane.dir === 'up' && road.links.includes(lane.link));
-      const down = lanes.filter(lane => lane.dir === 'down' && road.links.includes(lane.link));
-      if (!up.length || !down.length) return [];
-      const target = road.points[Math.floor(road.points.length / 2)];
-      const separations = up.flatMap(a => down.map(b => closest(a.points, target).distanceTo(closest(b.points, target))));
-      return [{ road: road.name, up: up.map(lane => lane.link), down: down.map(lane => lane.link), minimumColourSeparation: Math.min(...separations) }];
-    });
-    const directions = lanes.map(lane => {
-      const dependency = scene.getObjectByName('planet:' + owners[lane.to]).getWorldPosition(new V());
-      const dependent = scene.getObjectByName('planet:' + owners[lane.from]).getWorldPosition(new V());
-      return { link: lane.link, startsAtDependency: lane.points[0].distanceTo(dependency) < lane.points[0].distanceTo(dependent),
-        endsAtDependent: lane.points.at(-1).distanceTo(dependent) < lane.points.at(-1).distanceTo(dependency) };
-    });
-    return { shared, directions };
-  }, owners);
-  await phase('deselect');
-  await deselect();
+const readGeometry = page => page.evaluate(owners => {
+  const { scene } = window.__globe;
+  scene.updateMatrixWorld(true);
+  const V = scene.position.constructor;
+  const centres = object => {
+    const position = object.geometry.attributes.position, points = [];
+    for (let i = 0; i < position.count; i += 2) points.push(new V().fromBufferAttribute(position, i).add(new V().fromBufferAttribute(position, i + 1)).multiplyScalar(0.5).applyMatrix4(object.matrixWorld));
+    return points;
+  };
+  const lanes = [], roads = [];
+  scene.traverse(object => {
+    if (object.name.startsWith('lane:')) {
+      const [, dir, link] = object.name.split(':'), [from, to] = link.split('->');
+      lanes.push({ name: object.name, dir, link, from, to, points: centres(object) });
+    }
+    if (object.name.startsWith('pathway:')) roads.push({ name: object.name, links: object.userData.links, points: centres(object) });
+  });
+  const closest = (points, target) => {
+    let found, distance = Infinity;
+    for (let i = 1; i < points.length; i++) {
+      const delta = points[i].clone().sub(points[i - 1]);
+      const t = Math.max(0, Math.min(1, target.clone().sub(points[i - 1]).dot(delta) / (delta.lengthSq() || 1)));
+      const candidate = points[i - 1].clone().addScaledVector(delta, t), gap = candidate.distanceToSquared(target);
+      if (gap < distance) { found = candidate; distance = gap; }
+    }
+    return found;
+  };
+  const shared = roads.flatMap(road => {
+    const up = lanes.filter(lane => lane.dir === 'up' && road.links.includes(lane.link));
+    const down = lanes.filter(lane => lane.dir === 'down' && road.links.includes(lane.link));
+    if (!up.length || !down.length) return [];
+    const target = road.points[Math.floor(road.points.length / 2)];
+    const separations = up.flatMap(a => down.map(b => closest(a.points, target).distanceTo(closest(b.points, target))));
+    return [{ road: road.name, up: up.map(lane => lane.link), down: down.map(lane => lane.link), minimumColourSeparation: Math.min(...separations) }];
+  });
+  const directions = lanes.map(lane => {
+    const dependency = scene.getObjectByName('planet:' + owners[lane.to]).getWorldPosition(new V());
+    const dependent = scene.getObjectByName('planet:' + owners[lane.from]).getWorldPosition(new V());
+    return { link: lane.link, startsAtDependency: lane.points[0].distanceTo(dependency) < lane.points[0].distanceTo(dependent),
+      endsAtDependent: lane.points.at(-1).distanceTo(dependent) < lane.points.at(-1).distanceTo(dependency) };
+  });
+  return { shared, directions };
+}, owners);
+
+const finishStages = async (page, out) => {
+  await phase(page, 'deselect');
+  await deselect(page);
   await page.screenshot({ path: path.join(out, 'deselected.png'), timeout: 180000 });
 
   await page.evaluate(() => { const { camera, invalidate } = window.__globe; camera.zoom *= 2.1; camera.updateProjectionMatrix(); invalidate(); });
   await settle(page, 4);
   await page.screenshot({ path: path.join(out, 'unselected-detail.png'), timeout: 180000 });
-  await phase('detail-selection'); await select(); await page.waitForTimeout(3500);
+  await phase(page, 'detail-selection'); await select(page); await page.waitForTimeout(3500);
   await page.screenshot({ path: path.join(out, 'selected-detail.png'), timeout: 180000 });
-  await deselect();
+  await deselect(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await phase('reduced-selection'); await select(); await page.waitForTimeout(1000);
+  await phase(page, 'reduced-selection'); await select(page); await page.waitForTimeout(1000);
   await page.screenshot({ path: path.join(out, 'reduced-motion.png'), timeout: 180000 });
+};
 
-  const observation = await page.evaluate(() => {
-    const { gl } = window.__globe, context = gl.getContext(), debug = context.getExtension('WEBGL_debug_renderer_info');
-    return { ...window.__pathwayEvidence, polls: window.capturePolls, renderer: debug ? context.getParameter(debug.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER),
-      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, frameloop: window.__globe.frameloop };
-  });
+const observe = page => page.evaluate(() => {
+  const { gl } = window.__globe, context = gl.getContext(), debug = context.getExtension('WEBGL_debug_renderer_info');
+  return { ...window.__pathwayEvidence, polls: window.capturePolls, renderer: debug ? context.getParameter(debug.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER),
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, frameloop: window.__globe.frameloop };
+});
+
+const summarise = ({ observation, normal, beforeUpdate, afterUpdate, mutation, geometryReading }) => {
   const trace = observation.frames.filter(frame => frame.phase === 'normal-selection' && frame.lanes.length > 0);
   const reduced = observation.frames.filter(frame => frame.phase === 'reduced-selection' && frame.lanes.length > 0);
   const updates = observation.frames.filter(frame => frame.phase === 'irrelevant-update' && frame.lanes.length > 0);
@@ -251,11 +261,31 @@ await withCapture({ folder: output, dist }, async ({ browser, origin, out, settl
     sharedCrossRoads: geometryReading.shared.length, minimumSharedColourSeparation: Math.min(...geometryReading.shared.map(road => road.minimumColourSeparation)),
     colouredLaneCount: normal.lanes.length, beigeRoadsInitiallyWhole: observation.frames[0]?.roads.every(road => road.drawn === road.count),
   };
+  return summary;
+};
+
+const report = async ({ browser, out, bridge, errors, warnings, summary, mutation, beforeUpdate, afterUpdate, geometryReading, screencast, framesDir, observation }) => {
   writeFileSync(path.join(out, 'measurements.json'), JSON.stringify({ label, dist, browser: await browser.version(), selected, expectedLinks: relevant, errors,
     warnings: [...new Set(warnings)], bridgeDefaulted: bridge.defaulted, summary, mutation, beforeUpdate, afterUpdate, geometryReading, screencast, ...observation }, null, 2) + '\n');
   const concat = screencast.flatMap((frame, i) => [`file '${frame.name}'`, `duration ${Math.max(0.001, (screencast[i + 1]?.timestamp ?? frame.timestamp + 0.4) - frame.timestamp).toFixed(6)}`]);
   if (screencast.length) concat.push(`file '${screencast.at(-1).name}'`);
   writeFileSync(path.join(framesDir, 'frames.ffconcat'), `ffconcat version 1.0\n${concat.join('\n')}\n`);
+};
+
+await withCapture({ folder: output, dist }, async ({ browser, origin, out, settle }) => {
+  const { page, bridge, errors, warnings } = await openPage(browser, origin, settle);
+  await installProbes(page);
+  await page.evaluate(id => window.__facePathwayStory(id), selected);
+  await settle(page, 6);
+  await page.mouse.move(2, 2);
+  await page.screenshot({ path: path.join(out, 'unselected.png'), timeout: 180000 });
+  const { normal, screencast, framesDir } = await recordNormal(page, out);
+  const { beforeUpdate, mutation, afterUpdate } = await updateStages(page);
+  const geometryReading = await readGeometry(page);
+  await finishStages(page, out);
+  const observation = await observe(page);
+  const summary = summarise({ observation, normal, beforeUpdate, afterUpdate, mutation, geometryReading });
+  await report({ browser, out, bridge, errors, warnings, summary, mutation, beforeUpdate, afterUpdate, geometryReading, screencast, framesDir, observation });
   console.log(JSON.stringify(summary));
   assert.deepEqual(errors, []);
   await page.close();

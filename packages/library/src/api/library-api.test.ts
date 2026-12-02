@@ -138,7 +138,6 @@ const LIBRARY_API = [
   "frontCovers",
   "decision",
   "decisions",
-  "measures",
   "composeStatement",
   "moveNarrowsToClauses",
   "supersessionPairs",

@@ -1,4 +1,3 @@
-// Capability 2 · Listing and restarting services
 import { verb, VerbRefusal, type VerbFamily } from "@storytree/library/verbs";
 import type { Service } from "../running/supervise.js";
 

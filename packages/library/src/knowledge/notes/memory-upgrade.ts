@@ -4,9 +4,8 @@ import type { RecordEnvelope } from "../../records/index.js";
 import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS } from "../decisions/schema.js";
 import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS } from "../schema.js";
 import type { NoteType } from "./knowledge.js";
-import { KNOWLEDGE_KINDS, REFERENCE_FIELD_NAMES } from "./knowledge.js";
-
-const KINDS: readonly string[] = ["decision", "definition", ...KNOWLEDGE_KINDS];
+import { handedNoteKind } from "../../records/index.js";
+import { noteTypes, REFERENCE_FIELD_NAMES } from "./knowledge.js";
 
 const NOTE_SCHEMAS = { ...KNOWLEDGE_RECORD_SCHEMAS, decision: DECISION_RECORD_SCHEMAS.decision };
 
@@ -75,14 +74,15 @@ function classify(record: RecordEnvelope): Pick<RecordEnvelope, "type" | "versio
       return undefined;
     }
   }
-  if (!KINDS.includes(kind)) return undefined;
+  if (!(noteTypes() as readonly string[]).includes(kind)) return undefined;
   if (record.fields.links !== undefined) {
     if (fields.links !== undefined && JSON.stringify(fields.links) !== JSON.stringify(record.fields.links)) return undefined;
     fields.links = record.fields.links;
   }
   if (["frontCoverOf", "number", ...REFERENCE_FIELD_NAMES.filter((key) => key !== "links")].some((key) => key in fields)) return undefined;
   if (fields.links !== undefined && JSON.stringify(fields.links) !== JSON.stringify(record.fields.links)) return undefined;
-  const type = kind as NoteType;
-  if (!NOTE_SCHEMAS[type].safeParse(fields).success) return undefined;
-  return { type, version: NOTE_VERSIONS[type], fields };
+  const handed = handedNoteKind(kind);
+  const schema = handed?.schema ?? NOTE_SCHEMAS[kind as NoteType];
+  if (!schema.safeParse(fields).success) return undefined;
+  return { type: kind as NoteType, version: handed?.version ?? NOTE_VERSIONS[kind as NoteType], fields };
 }

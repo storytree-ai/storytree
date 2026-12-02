@@ -22,6 +22,11 @@ export function mapControls(host: ParentNode): Box[] {
   return [...host.querySelectorAll<HTMLElement>(".whole-map, .sheet-compass")].map(control => control.getBoundingClientRect());
 }
 
+export function markerKeepOut(host: ParentNode, canvas: { left: number; top: number }): Box[] {
+  const covering = [...mapControls(host), ...[...host.querySelectorAll<HTMLElement>(".forest-views")].map(control => control.getBoundingClientRect())];
+  return covering.map(box => ({ left: box.left - canvas.left, top: box.top - canvas.top, right: box.right - canvas.left, bottom: box.bottom - canvas.top }));
+}
+
 export const NAMEPLATE_GAP = 3;
 
 export function facing(plate: Quaternion, eye: Quaternion): number {

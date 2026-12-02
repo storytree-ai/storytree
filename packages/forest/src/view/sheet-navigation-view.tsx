@@ -10,6 +10,7 @@ import { compassNorth, libraryTilt, opensBare, seesUnderside, sheetHome, sheetKe
 import { NavigationOverlay, type Compass, type ScreenMarker } from "./sheet-overlay.js";
 import { bindPointer, type GlobeGuide, type Hover, type Point, type PointerEnv } from "./sheet-pointer.js";
 import { reducedMotion } from "./island-overlays.js";
+import { markerKeepOut } from "./nameplates.js";
 
 export const NAVIGATION_SEAM = "__storytreeCaptureNavigation";
 export type CapturedNavigation = { rotation: Quaternion; onRotate: (rotation: Quaternion, offset?: [number, number, number]) => void };
@@ -79,7 +80,7 @@ export function Navigation({ islands, radius, titles, rotation, onRotate, onPose
     return () => { onControls?.(undefined); };
   }, [onControls]);
   useEffect(() => () => guide.current!.cancel(), []);
-  const markers = useEdgeMarkers({ three: { camera, scene, size }, guiding, turning, compass, islands, mode, showFailures });
+  const markers = useEdgeMarkers({ three: { camera, gl, scene, size }, guiding, turning, compass, islands, mode, showFailures });
   const hover = usePointer({ three: { camera, gl, scene }, modeNow, arcNow, guide, turn, titles, holdTilt: tilting.holdTilt, touch, spinBy: spinning.spinBy, spinTiltBy: spinning.spinTiltBy, panBy, middleOfView, turnTo, onPick, onGate, onNote, onStore }, sheet);
   const show = (marker: ScreenMarker): void => {
     guide.current!.cancel();
@@ -320,7 +321,7 @@ function useSheetKeys({ host, turning, spinning, tilting, guiding, touch, goHome
   }, []);
 }
 
-function useEdgeMarkers({ three: { camera, scene, size }, guiding, turning, compass, islands, mode, showFailures }: { three: Pick<Three, "camera" | "scene" | "size">; guiding: Guiding; turning: Turning; compass: RefObject<Compass>; islands: readonly FacingIsland[]; mode: ForestMode; showFailures: boolean }): ScreenMarker[] {
+function useEdgeMarkers({ three: { camera, gl, scene, size }, guiding, turning, compass, islands, mode, showFailures }: { three: Pick<Three, "camera" | "gl" | "scene" | "size">; guiding: Guiding; turning: Turning; compass: RefObject<Compass>; islands: readonly FacingIsland[]; mode: ForestMode; showFailures: boolean }): ScreenMarker[] {
   const { guide, guideFrameAt } = guiding;
   const lastMarkers = useRef("");
   const [markers, setMarkers] = useState<ScreenMarker[]>([]);
@@ -333,10 +334,12 @@ function useEdgeMarkers({ three: { camera, scene, size }, guiding, turning, comp
     hidden.push(...sheetPointerMarkers(scene, islands, drawn, size, mode));
     const reading = Math.round(compassNorth(turning.heading.current, seesUnderside(turning.tilt.current)) * 1800 / Math.PI);
     if (reading !== compass.current.reading) { compass.current.reading = reading; compass.current.follow?.(reading); }
+    const host = gl.domElement.closest("[data-forest-mode]") ?? gl.domElement.parentElement;
+    const keepOut = hidden.length === 0 || host === null ? [] : markerKeepOut(host, gl.domElement.getBoundingClientRect());
     const next = markersApart(hidden.map(marker => {
-      const spot = markerSpot(marker, size);
+      const spot = markerSpot(marker, size, keepOut);
       return { story: marker.story, turn: marker.turn, left: Math.round(spot.left), top: Math.round(spot.top), ...(marker.pointer === undefined ? {} : { pointer: marker.pointer, colour: marker.colour }) };
-    }), size);
+    }), size, keepOut);
     const key = JSON.stringify(next);
     if (key !== lastMarkers.current) {
       lastMarkers.current = key;

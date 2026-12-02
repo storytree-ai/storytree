@@ -1,7 +1,7 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import { judgedState, type KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
-import { ARTIFACT_KINDS } from "./kinds.js";
+import { ARTIFACT_KINDS, knowledgeKinds } from "./kinds.js";
 import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionNumberPlan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
 import { MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";
@@ -15,7 +15,8 @@ const SUPERSESSION_FIELDS: readonly string[] = ["supersedes", "supersedesClauses
 const LINK_FIELDS = REFERENCE_FIELD_NAMES.filter((field) => !SUPERSESSION_FIELDS.includes(field));
 
 export type NoteType = "decision" | "definition" | KnowledgeKind;
-export type NewKnowledge<K extends KnowledgeKind = KnowledgeKind> = K extends "friction" ? Omit<FieldsOf<K>, "state"> : FieldsOf<K>;
+export type WrittenKind = KnowledgeKind | (keyof StoryNoteKinds & RecordType);
+export type NewKnowledge<K extends WrittenKind = KnowledgeKind> = K extends "friction" ? Omit<FieldsOf<K>, "state"> : FieldsOf<K>;
 export type Note = SchemaRecord<NoteType>;
 export interface Ranking {
   readonly embedder: EmbedderSource;
@@ -65,11 +66,20 @@ export type NoteEdit = {
 
 export const KNOWLEDGE_KINDS: readonly KnowledgeKind[] = Object.keys(ARTIFACT_KINDS) as KnowledgeKind[];
 
-const NOTE_TYPES: readonly NoteType[] = ["decision", "definition", ...KNOWLEDGE_KINDS];
+export function noteTypes(): readonly NoteType[] {
+  return ["decision", "definition", ...knowledgeKinds()] as NoteType[];
+}
+
 const PLAN_KINDS: readonly PlanKind[] = ["story", "capability", "contract", "arc", "increment"];
-const FINDABLE_KINDS: readonly (NoteType | PlanKind)[] = [...NOTE_TYPES, ...PLAN_KINDS];
 const HISTORY_KINDS: readonly string[] = ["resteer", "friction"];
-const PHRASE_KINDS: readonly PhraseKind[] = [...NOTE_TYPES, ...PLAN_KINDS, "question"];
+
+function findableKinds(): readonly (NoteType | PlanKind)[] {
+  return [...noteTypes(), ...PLAN_KINDS];
+}
+
+function phraseKinds(): readonly PhraseKind[] {
+  return [...noteTypes(), ...PLAN_KINDS, "question"];
+}
 
 const REFERENCE_FIELDS: ReadonlySet<string> = new Set([
   "links",
@@ -124,27 +134,9 @@ function refuseFrozenEdit(note: Note, change: object): void {
   }
 }
 
-const MEASURE_READING = ["reads", "howRead", "unit", "better", "machine", "runs", "base", "story"] as const;
-
-function refuseUnversionedEdit(note: Note, change: object): void {
-  if (note.type !== "measure") return;
-  const before = note.fields as FieldsOf<"measure">;
-  const edit = change as Partial<Record<keyof FieldsOf<"measure">, unknown>>;
-  const version = "version" in edit ? edit.version : before.version;
-  const raised = typeof version === "number" && version > before.version;
-  if (typeof version === "number" && version < before.version) {
-    throw new SchemaError("measure", [{ field: "version", problem: `measure ${note.id} is at version ${before.version}: its version never falls, not to ${version}` }]);
-  }
-  const changed = MEASURE_READING.filter((field) => field in edit && edit[field] !== before[field]);
-  if (changed.length > 0 && !raised) {
-    throw new SchemaError("measure", [{ field: "version", problem: `changing what measure ${note.id} reads (${changed.map((field) => JSON.stringify(field)).join(", ")}) raises its version above ${before.version}` }]);
-  }
-}
-
-const NOTE: Expected = artifactsOnly(NOTE_TYPES);
+const NOTE: Expected = artifactsOnly(noteTypes);
 const ENFORCEABLE: Expected = { name: "principle or guardrail", types: ["principle", "guardrail"], why: "a check enforces the principle or guardrail note that carries its rule's reason" };
 const REPLANTABLE: Expected = { name: "escape pattern", types: ["escape"], why: "a drill replants a harvested escape pattern" };
-const MEASURED: Expected = { name: "story", types: ["story"], why: "a measure is of the story whose package reads it" };
 
 export class Knowledge {
   readonly #records: SchemaRecords;
@@ -229,11 +221,11 @@ export class Knowledge {
     return decision;
   }
 
-  async writeKnowledge<K extends KnowledgeKind>(kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K>> {
-    if (!KNOWLEDGE_KINDS.includes(kind)) {
-      throw new RangeError(`writeKnowledge writes ${KNOWLEDGE_KINDS.join(", ")}, not ${JSON.stringify(kind)}`);
+  async writeKnowledge<K extends WrittenKind>(kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K>> {
+    if (!knowledgeKinds().includes(kind)) {
+      throw new RangeError(`writeKnowledge writes ${knowledgeKinds().join(", ")}, not ${JSON.stringify(kind)}`);
     }
-    await this.#checkNoteReferences(fields);
+    await this.#checkNoteReferences(fields, kind);
     if (kind === "friction") {
       if ("state" in fields) throw new RangeError(UNNAMED_STATE);
       return this.#records.create(kind, { ...fields, state: "open" } as FieldsOf<K>, options);
@@ -260,13 +252,13 @@ export class Knowledge {
   }
 
   async refile<K extends KnowledgeKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K> | null> {
-    if (!KNOWLEDGE_KINDS.includes(kind) || kind === "friction" || kind === "resteer") {
-      throw new RangeError(`refile writes ${KNOWLEDGE_KINDS.filter((one) => one !== "friction" && one !== "resteer").join(", ")}, not ${JSON.stringify(kind)}`);
+    if (!knowledgeKinds().includes(kind) || kind === "friction" || kind === "resteer") {
+      throw new RangeError(`refile writes ${knowledgeKinds().filter((one) => one !== "friction" && one !== "resteer").join(", ")}, not ${JSON.stringify(kind)}`);
     }
-    const note = await liveRecord(this.#records, id, NOTE_TYPES);
+    const note = await liveRecord(this.#records, id, noteTypes());
     if (note === null) return null;
     refuseFrozenEdit(note as Note, { type: kind });
-    await this.#checkNoteReferences(fields);
+    await this.#checkNoteReferences(fields, kind);
     await this.#refuseLinkLoop(id, fields);
     const refiled = await this.#records.create(kind, fields as FieldsOf<K>, { ...options, id });
     if (kind === "research" && note.type !== "research") await this.#offerResearch(refiled as SchemaRecord<"research">, options);
@@ -282,14 +274,14 @@ export class Knowledge {
   async #editNote(id: string, fields: NoteEdit, options: EditOptions | undefined, checked: (stored: object, edit: NoteEdit) => NoteEdit): Promise<Note | null> {
     const own = Object.keys(fields).find((field) => Object.hasOwn(OWN_VERBS, field));
     if (own !== undefined) throw new RangeError(`editNote does not change ${JSON.stringify(own)}: ${OWN_VERBS[own]}`);
-    const note = await liveRecord(this.#records, id, NOTE_TYPES);
+    const note = await liveRecord(this.#records, id, noteTypes());
     if (note === null) return null;
     if (note.type === "friction") {
       if ("state" in fields) throw new RangeError(UNNAMED_STATE);
       fields = frictionMove(note.fields, fields as FrictionEdit);
     }
     const references = checked(note.fields, fields);
-    await this.#checkNoteReferences(references);
+    await this.#checkNoteReferences(references, note.type);
     if (LINK_FIELDS.some((field) => field in fields)) await this.#refuseLinkLoop(id, { ...note.fields, ...fields });
     if ("frontCoverOf" in fields) await this.#checkFrontCover(fields.frontCoverOf);
     if ("supersedes" in fields) {
@@ -303,7 +295,7 @@ export class Knowledge {
       ...writer,
       checkCurrent: (current) => {
         refuseFrozenEdit(current as Note, fields);
-        refuseUnversionedEdit(current as Note, fields);
+        handedNoteKind(current.type)?.note.checkEdit?.(current, fields);
         checkCurrent?.(current as Note);
       },
     })) as Note | null;
@@ -340,7 +332,7 @@ export class Knowledge {
 
   async rankAll(query: string, options: RankOptions = {}): Promise<Ranked<Findable>> {
     const { kinds, history = false } = options;
-    for (const kind of kinds ?? []) if (!FINDABLE_KINDS.includes(kind)) throw new RangeError(`unknown kind to search: ${kind}; one of ${FINDABLE_KINDS.join(", ")}`);
+    for (const kind of kinds ?? []) if (!findableKinds().includes(kind)) throw new RangeError(`unknown kind to search: ${kind}; one of ${findableKinds().join(", ")}`);
     const narrowedBy = new Map<string, NarrowingDecision[]>();
     const closed = new Set<string>();
     const ranked = await this.#rankAmong(async () => {
@@ -368,8 +360,8 @@ export class Knowledge {
     if (phrase.length === 0 || unstorable(phrase) !== undefined) throw new RangeError("a phrase must be nonempty storable text");
     const limit = options.limit ?? RANK_LIMIT;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError("phrase limit must be a whole number from 1 to 100");
-    const kinds = options.kinds ?? PHRASE_KINDS;
-    for (const kind of kinds) if (!PHRASE_KINDS.includes(kind)) throw new RangeError(`unknown phrase kind: ${kind}`);
+    const kinds = options.kinds ?? phraseKinds();
+    for (const kind of kinds) if (!phraseKinds().includes(kind)) throw new RangeError(`unknown phrase kind: ${kind}`);
     if (options.after !== undefined && (options.after.length === 0 || unstorable(options.after) !== undefined)) throw new RangeError("phrase after must be a nonempty record id");
     for (const field of options.fields ?? []) if (field.length === 0 || unstorable(field) !== undefined) throw new RangeError("phrase fields must be nonempty field names");
     const found = await this.#records.list(kinds, {
@@ -396,11 +388,6 @@ export class Knowledge {
     const lifted = liftByTitle(await rankByMeaning(notes.map((note) => ({ item: note, text: renderNote(note) })), query, embedder, this.#ranking.vectors), query);
     const ranked = openFirst(lifted, ({ item }) => isClosed(item));
     return { by: "meaning", hits: ranked.slice(0, limit).map(({ item, score }) => ({ note: item, score })) };
-  }
-
-  async measures(story?: string): Promise<SchemaRecord<"measure">[]> {
-    const measures = (await this.#records.list("measure")).sort(byCreation);
-    return story === undefined ? measures : measures.filter(({ fields }) => fields.story === story);
   }
 
   async definitions(): Promise<SchemaRecord<"definition">[]> {
@@ -444,11 +431,11 @@ export class Knowledge {
   }
 
   async #notes(): Promise<Note[]> {
-    const lists = await Promise.all(NOTE_TYPES.map((type) => this.#records.list(type)));
+    const lists = await Promise.all(noteTypes().map((type) => this.#records.list(type)));
     return lists.flat().sort(byCreation);
   }
 
-  async #checkNoteReferences(fields: object): Promise<void> {
+  async #checkNoteReferences(fields: object, kind: string): Promise<void> {
     const at = fields as Record<string, unknown>;
     for (const field of ["links", "context", "rules", "antiPatterns"]) {
       await checkReferences(this.#records, field, at[field], NOTE);
@@ -457,7 +444,9 @@ export class Knowledge {
     for (const edge of listOf(at["branchEdges"])) await checkReference(this.#records, "branchEdges", fieldOf(edge, "to"), NOTE);
     await checkReferences(this.#records, "enforces", at["enforces"], ENFORCEABLE);
     await checkReference(this.#records, "pattern", at["pattern"], REPLANTABLE);
-    await checkReference(this.#records, "story", at["story"], MEASURED);
+    for (const { field, types, why } of handedNoteKind(kind)?.note.references ?? []) {
+      await checkReference(this.#records, field, at[field], { name: types.join(" or "), types: types as RecordType[], why });
+    }
   }
 
   #checkLinks(links: unknown): Promise<void> {

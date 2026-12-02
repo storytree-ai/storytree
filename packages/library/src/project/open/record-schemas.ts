@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-import { withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind } from "../../records/index.js";
+import { handedStoryKinds, handStoryKinds, withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind } from "../../records/index.js";
 import { PLAN_RECORD_SCHEMAS, PLAN_SCHEMA_VERSIONS } from "../../plan/schema.js";
 import { WORK_RECORD_SCHEMAS, WORK_SCHEMA_VERSIONS } from "../../work/schema.js";
 import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../health/schema.js";
@@ -51,7 +51,6 @@ export const RECORD_SCHEMAS = {
   experiment: KNOWLEDGE_RECORD_SCHEMAS.experiment,
   escape: KNOWLEDGE_RECORD_SCHEMAS.escape,
   drill: KNOWLEDGE_RECORD_SCHEMAS.drill,
-  measure: KNOWLEDGE_RECORD_SCHEMAS.measure,
   increment: WORK_RECORD_SCHEMAS.increment,
   question: WORK_RECORD_SCHEMAS.question,
   prediction: WORK_RECORD_SCHEMAS.prediction,
@@ -83,7 +82,6 @@ export const SCHEMA_VERSIONS: Readonly<Record<ComposedType, number>> & Readonly<
   experiment: KNOWLEDGE_SCHEMA_VERSIONS.experiment,
   escape: KNOWLEDGE_SCHEMA_VERSIONS.escape,
   drill: KNOWLEDGE_SCHEMA_VERSIONS.drill,
-  measure: KNOWLEDGE_SCHEMA_VERSIONS.measure,
   increment: WORK_SCHEMA_VERSIONS.increment,
   question: WORK_SCHEMA_VERSIONS.question,
   prediction: WORK_SCHEMA_VERSIONS.prediction,
@@ -102,14 +100,13 @@ export function pluginSchema(kinds: readonly PluginRecordKind[], base: LibrarySc
   return withPluginKinds(base, kinds);
 }
 
-let storyKinds: readonly StoryRecordKind[] = [];
-
 export function useStoryKinds(kinds: readonly StoryRecordKind[]): void {
+  const storyKinds = handedStoryKinds();
   const next = [...storyKinds, ...kinds.filter((kind) => !storyKinds.includes(kind))];
   withStoryKinds(LIBRARY_SCHEMA, next);
-  storyKinds = next;
+  handStoryKinds(next);
 }
 
 export function storySchema(): LibrarySchema {
-  return withStoryKinds(LIBRARY_SCHEMA, storyKinds);
+  return withStoryKinds(LIBRARY_SCHEMA, handedStoryKinds());
 }

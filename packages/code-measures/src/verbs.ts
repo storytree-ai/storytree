@@ -2,6 +2,7 @@ import type { Library } from "@storytree/library";
 import { verb, VerbRefusal, type Verb, type VerbContext, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { MutationPart } from "./measures.js";
+import { measuresOf } from "./kind.js";
 import { DEFAULT_DAYS } from "./read.js";
 
 const OVER_TIME_DAYS = 30;
@@ -50,7 +51,7 @@ const PAIR = verb({
   },
   async act({ json }, context: VerbContext) {
     const { measureReadersOf, pairMeasures, pairingText } = await import("./pair.js");
-    const [records, readers, stories] = await Promise.all([context.library.measures(), measureReadersOf(context.folder), context.library.list("story")]);
+    const [records, readers, stories] = await Promise.all([measuresOf(context.library), measureReadersOf(context.folder), context.library.list("story")]);
     const pairings = pairMeasures(records.map(({ id, fields }) => ({ id, fields })), readers);
     if (json) return { text: JSON.stringify(pairings, null, 2), raw: true };
     const titles = new Map<string, string>([...stories, ...records].map(({ id, fields }) => [id, String((fields as { title?: unknown }).title ?? id)]));
@@ -76,7 +77,7 @@ const RECORD = verb({
     if (machine === undefined) throw new VerbRefusal("Give --machine <name>: the machine whose base measures this records.", { misuse: true });
     if (context.server === undefined) throw new VerbRefusal("Measure readings are kept beside the library, and this door has no library server open.");
     const [{ measureReadersOf }, { recordMeasures }, { measureReadingsPool }] = await Promise.all([import("./pair.js"), import("./record.js"), import("./readings.js")]);
-    const [records, readers, stories] = await Promise.all([context.library.measures(), measureReadersOf(context.folder), storiesOf(context.library)]);
+    const [records, readers, stories] = await Promise.all([measuresOf(context.library), measureReadersOf(context.folder), storiesOf(context.library)]);
     const db = await measureReadingsPool(context.server);
     return { text: await recordMeasures({ folder: context.folder, project: context.project, machine, stories, records: records.map(({ id, fields }) => ({ id, fields })), readers, db, plan: () => context.library.projectTree(), library: context.library, server: context.server }) };
   },
@@ -97,7 +98,7 @@ const MUTATION = verb({
     if (machine === undefined) throw new VerbRefusal("Give --machine <name>: the machine whose sampled base measures this records.", { misuse: true });
     if (context.server === undefined) throw new VerbRefusal("Measure readings are kept beside the library, and this door has no library server open.");
     const [{ measureReadersOf }, { recordSampled }, { measureReadingsPool }] = await Promise.all([import("./pair.js"), import("./record.js"), import("./readings.js")]);
-    const [records, readers, stories, parts] = await Promise.all([context.library.measures(), measureReadersOf(context.folder), storiesOf(context.library), context.projectRecords?.() ?? []]);
+    const [records, readers, stories, parts] = await Promise.all([measuresOf(context.library), measureReadersOf(context.folder), storiesOf(context.library), context.projectRecords?.() ?? []]);
     const db = await measureReadingsPool(context.server);
     return { text: await recordSampled({ folder: context.folder, project: context.project, machine, stories, records: records.map(({ id, fields }) => ({ id, fields })), readers, db, parts }) };
   },
@@ -124,7 +125,7 @@ const STORY = verb({
     const stories = (await storiesOf(context.library)).filter(({ id, title }) => story === undefined || story === id || story === title);
     if (stories.length === 0) throw new VerbRefusal(`No story in the plan is "${story}": name one by its id or title.`, { misuse: true });
     const db = await measureReadingsPool(context.server);
-    const [records, series, lanes] = await Promise.all([context.library.measures(), seriesIn(db, { project: context.project, ...window }), storyLaneMeasures(context as Parameters<typeof storyLaneMeasures>[0], window)]);
+    const [records, series, lanes] = await Promise.all([measuresOf(context.library), seriesIn(db, { project: context.project, ...window }), storyLaneMeasures(context as Parameters<typeof storyLaneMeasures>[0], window)]);
     const besides = Object.fromEntries(BASE_MEASURE_READERS.flatMap(({ measure, beside }) => (beside === undefined ? [] : [[measure, beside]])));
     const report = storiesOverTime({ stories, records: records.map(({ id, fields }) => ({ id, fields: fields as Record<string, unknown> })), series, lanes, besides });
     if (json) return { text: JSON.stringify({ window, stories: report }, null, 2), raw: true };

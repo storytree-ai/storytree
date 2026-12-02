@@ -1,4 +1,3 @@
-// Capability 4 · Keeping the factory current
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";

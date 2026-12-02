@@ -1,4 +1,3 @@
-// Capability 3 · Keeping the host running
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";

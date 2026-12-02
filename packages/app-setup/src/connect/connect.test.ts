@@ -1,54 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
 import { noteCodexHookRan } from "@storytree/session-management";
 
-import { launcherFile, registerHooks, runSetupCheck, verifyHooks } from "../setup/index.js";
+import { registerHooks, runSetupCheck, verifyHooks } from "../setup/index.js";
 import { agentsOnThisComputer, connectAgents, disconnectAgents, installedToolServerCommand, type RunHarness } from "./index.js";
-import { connectedText, deliveredCommand } from "./installed.js";
-import { makeDevHome, removeDevHome } from "./dev-home.js";
-
-const legacy = '# user comment\nmodel = "kept"\n[mcp_servers.legacy]\ncommand = "storytree-02"\n';
-
-const run: RunHarness = async (executable, args, options) => {
-  if (args[0] === "--version") return "test harness";
-  assert.equal(executable, "codex");
-  const file = path.join(options.env.CODEX_HOME!, "config.toml");
-  let source = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (source.includes("INVALID")) throw new Error("invalid TOML");
-  const block = /\n?\[mcp_servers\.storytree\]\ncommand = (.+)\nargs = (.+)\n(?:env = \{ CODEX_HOME = (.+) \}\n)?(?:tool_timeout_sec = (\d+)\n)?/.exec(source);
-  const env = block?.[3] === undefined ? null : { CODEX_HOME: JSON.parse(block[3]) };
-  const server = block === null ? undefined : { name: "storytree", enabled: true, transport: { type: "stdio", command: JSON.parse(block[1]!), args: JSON.parse(block[2]!), env, env_vars: [], cwd: null }, enabled_tools: null, disabled_tools: [], tool_timeout_sec: block[4] === undefined ? null : Number(block[4]) };
-  if (args[1] === "list") return JSON.stringify(server === undefined ? [] : [server]);
-  if (args[1] === "get") return JSON.stringify(server);
-  if (args[1] === "add") {
-    source += `\n[mcp_servers.storytree]\ncommand = ${JSON.stringify(args[4])}\nargs = ${JSON.stringify(args.slice(5))}\n`;
-  } else if (args[1] === "remove") source = source.replace(block![0], "");
-  else throw new Error(`Unexpected command ${args.join(" ")}`);
-  writeFileSync(file, source);
-  return "";
-};
-
-function fixture(t: { after(fn: () => void): void }) {
-  const home = mkdtempSync(path.join(tmpdir(), "storytree connect "));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const claude = path.join(home, ".claude");
-  const codex = path.join(home, ".codex");
-  const bin = path.join(home, "bin");
-  const tools = path.join(home, "installed tools");
-  for (const dir of [claude, codex, bin, tools]) mkdirSync(dir);
-  const script = path.join(tools, "storytree-mcp.mjs");
-  writeFileSync(script, "// installed tool server\n");
-  const installed = installedToolServerCommand(process.execPath, script);
-  const options = { installed, home, env: { PATH: bin }, run };
-  const claudeFile = path.join(home, ".claude.json");
-  const codexFile = path.join(codex, "config.toml");
-  return { home, claude, codex, bin, tools, script, options, claudeFile, codexFile };
-}
+import { connectedText } from "./installed.js";
+import { legacy, fixture, run } from "./testing/connect-fixture.js";
 
 for (const harnesses of [["claude-code"], ["codex"], ["claude-code", "codex"]] as const) {
   test(`2.1/2.3 choosing ${harnesses.join(" and ")} preserves settings and repeats once`, async (t) => {
@@ -580,74 +541,4 @@ test("2.4 invalid hook settings block only that harness; missing installed tools
   const missing = await connectAgents({ ...f.options, harnesses: ["codex"] });
   assert.equal(missing[0]!.tools, "not connected");
   assert.match(missing[0]!.next, /installer.*bundled Node/);
-});
-
-test("2.1 before finish has recorded the delivery, connect uses the tools installed beside its own helper", (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree unfinished "));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const tools = path.join(dir, "resources", "agent-tools");
-  mkdirSync(tools, { recursive: true });
-  const node = path.join(tools, process.platform === "win32" ? "node.exe" : "node");
-  const mcp = path.join(tools, "storytree-mcp.mjs");
-  for (const file of [node, mcp]) writeFileSync(file, "installed");
-  const home = path.join(dir, "home without a delivery record");
-  assert.deepEqual(deliveredCommand(home, tools), installedToolServerCommand(node, mcp));
-  rmSync(mcp);
-  assert.throws(() => deliveredCommand(home, tools), /finish/);
-});
-
-test("2.2 a dev build connects its own commands to a throwaway Codex home with its own database, reading nothing of the user's but the sign-in", async (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree dev home "));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const signedIn = path.join(dir, "the user's codex");
-  mkdirSync(signedIn);
-  writeFileSync(path.join(signedIn, "auth.json"), '{"signed":"in"}');
-  writeFileSync(path.join(signedIn, "config.toml"), legacy);
-  const build = async (outdir: string) => {
-    mkdirSync(outdir, { recursive: true });
-    const names = ["storytree-mcp", "storytree-hook", "storytree-setup", "storytree"];
-    for (const name of names) writeFileSync(path.join(outdir, `${name}.mjs`), `// ${name}\n`);
-    writeFileSync(path.join(outdir, "storytree-launcher.exe"), "a stand-in launcher program");
-    return Object.fromEntries(names.map((name) => [name, path.join(outdir, `${name}.mjs`)]));
-  };
-  const rig = path.join(dir, "rig");
-  const made = await makeDevHome({ dir: rig, harnesses: ["codex"], signedIn: { codex: signedIn }, build, run });
-  assert.deepEqual(made.results.map((r) => r.tools), ["connected"]);
-  const codexHome = made.env.CODEX_HOME!;
-  assert.ok(codexHome.startsWith(rig) && made.env.HOME!.startsWith(rig) && made.env.STORYTREE_HOME!.startsWith(rig));
-  assert.equal(readFileSync(path.join(codexHome, "auth.json"), "utf8"), '{"signed":"in"}');
-  const config = readFileSync(path.join(codexHome, "config.toml"), "utf8");
-  assert.ok(config.includes(JSON.stringify(path.join(rig, "tools", "storytree-mcp.mjs"))), "Codex starts the dev build's own tool server");
-  assert.ok(readFileSync(path.join(codexHome, "hooks.json"), "utf8").includes("storytree-hook.mjs"));
-  assert.match(readFileSync(path.join(codexHome, "AGENTS.md"), "utf8"), /check_setup/);
-  assert.equal(readFileSync(path.join(signedIn, "config.toml"), "utf8"), legacy, "the user's own Codex home is only read");
-  const app = JSON.parse(readFileSync(path.join(made.env.STORYTREE_HOME!, "app.json"), "utf8"));
-  assert.equal(app.command, process.execPath);
-  const envFile = readFileSync(made.envFile, "utf8");
-  for (const name of ["HOME", "CODEX_HOME", "STORYTREE_HOME"]) assert.ok(envFile.includes(made.env[name]!), name);
-  assert.ok(existsSync(path.join(made.env.PATH!.split(path.delimiter)[0]!, launcherFile())));
-});
-
-test("2.2 a dev home never copies Claude Code's sign-in, and hands a Codex sign-in refreshed inside it back to the user's own, so its refresh cannot end the user's", async (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree dev home sign-in "));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const codex = path.join(dir, "the user's codex");
-  const claude = path.join(dir, "the user's claude");
-  for (const folder of [codex, claude]) mkdirSync(folder);
-  writeFileSync(path.join(codex, "auth.json"), '{"refresh":"one"}');
-  writeFileSync(path.join(claude, ".credentials.json"), '{"refresh":"one"}');
-  const build = async (outdir: string) => {
-    mkdirSync(outdir, { recursive: true });
-    const names = ["storytree-mcp", "storytree-hook", "storytree-setup", "storytree"];
-    for (const name of names) writeFileSync(path.join(outdir, `${name}.mjs`), `// ${name}\n`);
-    writeFileSync(path.join(outdir, "storytree-launcher.exe"), "a stand-in launcher program");
-    return Object.fromEntries(names.map((name) => [name, path.join(outdir, `${name}.mjs`)]));
-  };
-  const rig = path.join(dir, "rig");
-  const made = await makeDevHome({ dir: rig, harnesses: ["codex", "claude-code"], signedIn: { codex }, build, run });
-  assert.equal(existsSync(path.join(made.env.CLAUDE_CONFIG_DIR!, ".credentials.json")), false, "a copied Claude Code sign-in refreshes on its own and ends the user's");
-  writeFileSync(path.join(made.env.CODEX_HOME!, "auth.json"), '{"refresh":"two"}');
-  await removeDevHome(rig);
-  assert.equal(readFileSync(path.join(codex, "auth.json"), "utf8"), '{"refresh":"two"}');
-  assert.equal(existsSync(rig), false);
 });

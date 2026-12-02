@@ -1,4 +1,3 @@
-// Capability 1 · Running services
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 

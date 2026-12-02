@@ -1,4 +1,3 @@
-// Capability 1 · Running services
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

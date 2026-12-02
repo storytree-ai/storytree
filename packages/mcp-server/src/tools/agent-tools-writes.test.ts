@@ -910,6 +910,26 @@ test("10.8 add_remedies adds live friction to a parked increment's remedies, kee
   });
 });
 
+test("10.23 park_increment parks an increment with the live friction it remedies, so a tool route accepts that friction with no add_remedies call; friction that is not live is refused with nothing parked", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const slow = await recordFriction(library, { title: "Slow mail", description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait" });
+      const parkedOn = async () => (await library.arcView(arc))?.increments.length;
+
+      const before = await parkedOn();
+      const refused = await agent.call("park_increment", { arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: ["friction_000000000000"] });
+      assert.equal(refused.isError, true, refused.text);
+      assert.equal(await parkedOn(), before, "nothing was parked");
+
+      const parked = await agent.call("park_increment", { arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: [slow.id] });
+      assert.equal(parked.isError, false, parked.text);
+      assert.deepEqual(((await library.get(idOf(parked)))?.fields as { remedies?: string[] } | undefined)?.remedies, [slow.id]);
+      assert.equal((await route(library, slow.id, "tool", "Its fix is parked")).fields.route, "tool");
+    });
+  });
+});
+
 test("10.9 park_increment takes an increment's capabilities and links, and edit_plan replaces either, or its objective and body, after parking; a story given as a capability is refused with nothing written (ADR-0949 D2)", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

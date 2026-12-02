@@ -41,6 +41,8 @@ harness() {
   printf '%s' "$1" > "$HOME_DIR/friction-title.txt"; printf '%s\n' "$2" > "$HOME_DIR/friction-statement.txt"
   st friction new --title "@$HOME_DIR/friction-title.txt" --description "@$HOME_DIR/friction-statement.txt" --statement "@$HOME_DIR/friction-statement.txt" \
     --evidence "@$3" --impact "No build is judged for stable until the routine runs again; the next timer tries again." --links "$NOTE" --none-match | tee -a "$LOG"
+  local filed=${PIPESTATUS[0]}
+  if (( filed != 0 )); then log "the friction \"$1\" was not filed (st friction new exit $filed)"; fi
 }
 for attempt in 1 2 3; do
   found=$(st release candidate 2>&1); asked=$?

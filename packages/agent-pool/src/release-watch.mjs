@@ -135,44 +135,45 @@ export async function raisedSince(storytree, { title, since }) {
   return undefined;
 }
 
-export async function watchReleases({ dir, readReleases, rerun, tail, alive, room, questionOpen, waitHolds, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
-  const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} releases: ${message}`);
-  const { release, reruns, alarm } = await readReleases();
-  let state = await load(dir);
-  if (state?.starting) {
-    const { stamp, n, entry } = state.starting;
-    const found = await startedAs({ name: `release-fix-${stamp}-${n}`, since: entry.at });
-    if (found) {
-      state.fixing = found.pid ? { pid: found.pid } : null;
-      state.fixes.push({ ...entry, ...(found.pid ? { pid: found.pid } : {}), log: found.log });
-    }
-    delete state.starting;
-    await save(dir, state);
-    dated(`fix session ${n} ${found ? "had started before the watcher stopped, and is counted" : "never started before the watcher stopped"}`);
+const firstLine = (error) => error.message.split("\n")[0];
+
+async function adoptStarted({ dir, state, startedAs, dated }) {
+  const { stamp, n, entry } = state.starting;
+  const found = await startedAs({ name: `release-fix-${stamp}-${n}`, since: entry.at });
+  if (found) {
+    state.fixing = found.pid ? { pid: found.pid } : null;
+    state.fixes.push({ ...entry, ...(found.pid ? { pid: found.pid } : {}), log: found.log });
   }
-  if (state && state.stop !== release.tag) {
-    if (state.wait) {
-      try { await storytree?.(["arc", "increment", "close", state.wait, "--disposition", "withdrawn", "--note", `${release.tag} published: the outside stop it waited out is over`]); }
-      catch (error) { dated(`closing ${state.wait} failed (${error.message.split("\n")[0]})`); }
-    }
-    await rm(statePath(dir), { force: true });
-    dated(`${release.tag} published: the stop after ${state.stop} ended`);
-    state = null;
+  delete state.starting;
+  await save(dir, state);
+  dated(`fix session ${n} ${found ? "had started before the watcher stopped, and is counted" : "never started before the watcher stopped"}`);
+}
+
+async function endStop({ dir, state, release, storytree, dated }) {
+  if (state.wait) {
+    try { await storytree?.(["arc", "increment", "close", state.wait, "--disposition", "withdrawn", "--note", `${release.tag} published: the outside stop it waited out is over`]); }
+    catch (error) { dated(`closing ${state.wait} failed (${firstLine(error)})`); }
   }
+  await rm(statePath(dir), { force: true });
+  dated(`${release.tag} published: the stop after ${state.stop} ended`);
+}
+
+async function rerunAll({ reruns, rerun, storytree, dated }) {
   for (const { what, run, why } of reruns) {
     try { await rerun(run); dated(`${why}: rerun once`); }
-    catch (error) { dated(`${why}: the rerun was refused (${error.message.split("\n")[0]})`); continue; }
+    catch (error) { dated(`${why}: the rerun was refused (${firstLine(error)})`); continue; }
     try { await storytree?.(["workspace", "rerun", String(run.id), "--repo", run.repo, "--attempt", String(run.attempt + 1), "--what", what]); }
-    catch (error) { dated(`recording the rerun of ${run.id} failed (${error.message.split("\n")[0]})`); }
+    catch (error) { dated(`recording the rerun of ${run.id} failed (${firstLine(error)})`); }
   }
-  if (!alarm) return;
-  state ??= { stop: release.tag, since: release.at, fixes: [], fixing: null, pr: null, wait: null, question: null };
-  if (state.fixing && await alive(state.fixing.pid)) return;
+}
+
+async function stillHeld({ dir, state, alive, waitHolds, questionOpen, raised, dated }) {
+  if (state.fixing && await alive(state.fixing.pid)) return true;
   if (state.fixing) { state.fixing = null; await save(dir, state); }
-  if (state.pr && existsSync(join(dir, `${state.pr}.json`))) return;
+  if (state.pr && existsSync(join(dir, `${state.pr}.json`))) return true;
   if (state.pr) { state.pr = null; await save(dir, state); }
   if (state.wait) {
-    if (await waitHolds(state.wait)) return;
+    if (await waitHolds(state.wait)) return true;
     dated(`${state.wait}'s wait no longer holds: the alarm may start fix sessions again`);
     Object.assign(state, { wait: null, fixes: [] });
     await save(dir, state);
@@ -186,43 +187,49 @@ export async function watchReleases({ dir, readReleases, rerun, tail, alive, roo
     dated(found ? `${found} had been raised before the watcher stopped, and is adopted` : `"${title}" was never raised before the watcher stopped`);
   }
   if (state.question) {
-    if (await questionOpen(state.question)) return;
+    if (await questionOpen(state.question)) return true;
     dated(`${state.question} is settled: the alarm may start fix sessions again`);
     Object.assign(state, { question: null, fixes: [] });
     await save(dir, state);
   }
-  const name = stopName(state.since);
-  const ask = async (question) => {
+  return false;
+}
+
+function asker({ dir, state, raise, now }) {
+  return async (question) => {
     state.asking = { title: question.title, since: new Date(now()).toISOString() };
     await save(dir, state);
     state.question = await raise(question);
     delete state.asking;
     await save(dir, state);
   };
-  if (alarm.run.security?.length) {
-    const checks = alarm.run.security.join(", ");
-    await ask({
+}
+
+function securityQuestion(alarm) {
+  const checks = alarm.run.security.join(", ");
+  return {
+    checks,
+    question: {
       title: `Releases stopped on a failed security check (${checks})`,
       stakes: "No release publishes until it passes, and the watcher starts no fix session for it, since a fix session's commits and pull request are public.",
       statement: `Run ${alarm.run.id} failed the security check ${checks}. What should be done about it?`,
       context: `The pool's watcher reads ${checks} as a security check (4.41): it puts no log or alert text anywhere and asks you instead. Read the run on GitHub, signed in.`,
       options: "A. Fix it yourself, privately. B. Judge it a false alarm and dismiss it on GitHub.",
-    });
-    dated(`run ${alarm.run.id} failed the security check ${checks}: asked the owner in ${state.question}, with no fix session`);
-    return;
-  }
-  if (state.fixes.length >= limit) {
-    await ask({
-      title: `${name}, and ${limit} fix sessions could not move it`,
-      stakes: "Every platform's development builds stay where they are, and no urgent fix can reach a stable install, until a release publishes again.",
-      statement: `No release has published since ${release.tag} (${release.at}): ${alarm.why}. The failing run: ${alarm.run.url}${alarm.run.job ? ` (${alarm.run.job})` : ""}. What should move it?`,
-      context: `The pool's watcher reran the failing runs once and started ${limit} fix sessions; their logs: ${state.fixes.map((fix) => fix.log).join(", ")}. It starts no other until this is settled (ADR-1032 D2).`,
-      options: "A. Name what only you can do (a secret, a sign-in, an outside party) and do it. B. Say what a next fix session should try.",
-    });
-    dated(`${alarm.why}; ${limit} fix sessions ran: asked the owner in ${state.question}`);
-    return;
-  }
-  if (!(await room())) return;
+    },
+  };
+}
+
+function exhaustedQuestion({ name, limit, release, alarm, state }) {
+  return {
+    title: `${name}, and ${limit} fix sessions could not move it`,
+    stakes: "Every platform's development builds stay where they are, and no urgent fix can reach a stable install, until a release publishes again.",
+    statement: `No release has published since ${release.tag} (${release.at}): ${alarm.why}. The failing run: ${alarm.run.url}${alarm.run.job ? ` (${alarm.run.job})` : ""}. What should move it?`,
+    context: `The pool's watcher reran the failing runs once and started ${limit} fix sessions; their logs: ${state.fixes.map((fix) => fix.log).join(", ")}. It starts no other until this is settled (ADR-1032 D2).`,
+    options: "A. Name what only you can do (a secret, a sign-in, an outside party) and do it. B. Say what a next fix session should try.",
+  };
+}
+
+async function launchFix({ dir, state, release, alarm, tail, limit, name, folders, startFix, now, dated }) {
   const n = state.fixes.length + 1;
   const brief = localBrief(fixBrief({ release, alarm, tail: await tail(alarm.run).catch(() => ""), n, limit, name }), folders);
   const entry = { at: new Date(now()).toISOString(), run: alarm.run.id };
@@ -234,6 +241,36 @@ export async function watchReleases({ dir, readReleases, rerun, tail, alive, roo
   delete state.starting;
   await save(dir, state);
   dated(`${alarm.why}: fix session ${n} of ${limit} started, log ${fix.log}`);
+}
+
+export async function watchReleases({ dir, readReleases, rerun, tail, alive, room, questionOpen, waitHolds, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
+  const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} releases: ${message}`);
+  const { release, reruns, alarm } = await readReleases();
+  let state = await load(dir);
+  if (state?.starting) await adoptStarted({ dir, state, startedAs, dated });
+  if (state && state.stop !== release.tag) {
+    await endStop({ dir, state, release, storytree, dated });
+    state = null;
+  }
+  await rerunAll({ reruns, rerun, storytree, dated });
+  if (!alarm) return;
+  state ??= { stop: release.tag, since: release.at, fixes: [], fixing: null, pr: null, wait: null, question: null };
+  if (await stillHeld({ dir, state, alive, waitHolds, questionOpen, raised, dated })) return;
+  const name = stopName(state.since);
+  const ask = asker({ dir, state, raise, now });
+  if (alarm.run.security?.length) {
+    const { checks, question } = securityQuestion(alarm);
+    await ask(question);
+    dated(`run ${alarm.run.id} failed the security check ${checks}: asked the owner in ${state.question}, with no fix session`);
+    return;
+  }
+  if (state.fixes.length >= limit) {
+    await ask(exhaustedQuestion({ name, limit, release, alarm, state }));
+    dated(`${alarm.why}; ${limit} fix sessions ran: asked the owner in ${state.question}`);
+    return;
+  }
+  if (!(await room())) return;
+  await launchFix({ dir, state, release, alarm, tail, limit, name, folders, startFix, now, dated });
 }
 
 export async function recordFix({ dir, pr, wait, question }) {

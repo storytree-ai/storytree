@@ -101,109 +101,147 @@ export async function laneOnce({ increment, project, brief, log, err, addDirs, r
   } finally { await slot.release(); }
 }
 
-export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes = async () => [], exists = async (path) => existsSync(path),
-  plans = { load: async () => new Map(), save: async () => {} }, codeVersion = async () => undefined, refresh = async () => {}, pace = async () => undefined,
-  sleep = (ms, options) => wait(ms, undefined, options), intervalMs = 15 * 60_000, idleMs = 2 * 60_000, pollMs = 60_000, now = Date.now, say = console.log, machineOnly = false, cloud }) {
-  const dated = (message) => say(`${stamp(now)} ${message}`);
-  const attempts = new Map(), running = new Map(), starting = new Set(), refused = new Map();
-  const planned = await plans.load();
-  let ending, planning, changed, change = new Promise((go) => { changed = go; });
-  const wake = () => { changed(); change = new Promise((go) => { changed = go; }); };
+const firstLine = (error) => String(error.message).split("\n")[0];
+
+function armChange(pool) {
+  pool.change = new Promise((go) => { pool.changed = go; });
+}
+
+function wakePool(pool) {
+  pool.changed();
+  armChange(pool);
+}
+
+async function watchCode({ codeVersion, refresh, pool, dated }) {
   const version = () => Promise.resolve().then(codeVersion).catch(() => undefined);
   const began = await version();
   const codeChanged = async () => {
     const current = began && await version();
     if (!current || current === began) return false;
-    ending ??= { code: RESTART, message: `dev loop code changed (${began} → ${current}): restarting` };
+    pool.ending ??= { code: RESTART, message: `dev loop code changed (${began} → ${current}): restarting` };
     return true;
   };
   const freshen = async () => {
-    if (!began || starting.size) return false;
+    if (!began || pool.starting.size) return false;
     try { await refresh(); }
-    catch (error) { dated(`checkout update failed (${String(error.message).split("\n")[0]})`); }
+    catch (error) { dated(`checkout update failed (${firstLine(error)})`); }
     return codeChanged();
   };
-  const start = (one) => {
-    if (one.plan) planning = one.id;
-    else attempts.set(one.id, { at: now() });
-    starting.add(one.id);
-    running.set(one.id, (async () => {
+  return { codeChanged, freshen };
+}
+
+function starter({ pool, launch, now, dated }) {
+  return (one) => {
+    if (one.plan) pool.planning = one.id;
+    else pool.attempts.set(one.id, { at: now() });
+    pool.starting.add(one.id);
+    pool.running.set(one.id, (async () => {
       try {
-        const code = await launch(one, { engineUp: () => starting.delete(one.id) });
-        if (code === NOT_STARTED) attempts.delete(one.id);
-        if (code === SIGNALED) { attempts.delete(one.id); dated(`stopped by a signal: requeued ${one.id}`); }
-        if (code === 75) ending ??= { code: 75, message: `pool stopped: engine failing at once on ${one.id}` };
-      } catch (error) { ending ??= { error }; }
-      finally { if (planning === one.id) planning = undefined; starting.delete(one.id); running.delete(one.id); wake(); }
+        const code = await launch(one, { engineUp: () => pool.starting.delete(one.id) });
+        if (code === NOT_STARTED) pool.attempts.delete(one.id);
+        if (code === SIGNALED) { pool.attempts.delete(one.id); dated(`stopped by a signal: requeued ${one.id}`); }
+        if (code === 75) pool.ending ??= { code: 75, message: `pool stopped: engine failing at once on ${one.id}` };
+      } catch (error) { pool.ending ??= { error }; }
+      finally { if (pool.planning === one.id) pool.planning = undefined; pool.starting.delete(one.id); pool.running.delete(one.id); wakePool(pool); }
     })());
   };
+}
+
+function pacer({ pace, dated }) {
   let paceKey = "clear";
-  const paced = async () => {
+  return async () => {
     let held, key, line;
     try { held = await pace(); }
-    catch (error) { key = "unread"; line = `box readings unread (${String(error.message).split("\n")[0]}): dispatching as usual`; }
+    catch (error) { key = "unread"; line = `box readings unread (${firstLine(error)}): dispatching as usual`; }
     if (held) { key = `${held.hold} ${held.windows}`; line = `holding back dispatch: ${held.reason}`; }
     else if (!key) { key = "clear"; line = "box clear: dispatching up to the cap"; }
     if (key !== paceKey) { paceKey = key; dated(line); }
     return held;
   };
-  const cloudLive = async (found) => (cloud ? cloud.live(found).catch((error) => { dated(`cloud lanes unread (${String(error.message).split("\n")[0]})`); return []; }) : []);
+}
+
+function spiller({ cloud, machineOnly, idleMs, now, survey, lanes, pool, dated }) {
   let spilled = -Infinity;
-  const spill = async () => {
+  return async () => {
     if (!cloud || machineOnly || now() - spilled < idleMs || !await cloud.wants().catch(() => false)) return;
     spilled = now();
     try {
       const found = await survey();
-      await cloud.overflow(found, { attempts, running: [...new Set([...running.keys(), ...await lanes().catch(() => [])])] });
-    } catch (error) { dated(`cloud overflow skipped (${String(error.message).split("\n")[0]})`); }
+      await cloud.overflow(found, { attempts: pool.attempts, running: [...new Set([...pool.running.keys(), ...await lanes().catch(() => [])])] });
+    } catch (error) { dated(`cloud overflow skipped (${firstLine(error)})`); }
   };
-  const pause = async (ms) => {
-    const look = new AbortController();
-    await Promise.race([change, Promise.resolve(sleep(ms, { signal: look.signal })).catch(() => {})]);
-    look.abort();
-  };
-  for (;;) {
-    if (!ending) await codeChanged();
-    if (ending || await exists(stopFile)) {
-      const last = ending ?? { code: 0, message: `stopped by ${stopFile.split(/[\\/]/).pop()}` };
-      await Promise.all(running.values());
-      if (last.error) throw last.error;
-      dated(last.message);
-      return last.code;
+}
+
+async function pauseFor({ pool, sleep, ms }) {
+  const look = new AbortController();
+  await Promise.race([pool.change, Promise.resolve(sleep(ms, { signal: look.signal })).catch(() => {})]);
+  look.abort();
+}
+
+function noteRefusals({ pool, dated }) {
+  for (const [id, attempt] of pool.attempts) {
+    if (attempt.refusedBy && pool.refused.get(id) !== attempt.refusedBy) { pool.refused.set(id, attempt.refusedBy); dated(`refused ${id}: claimed by live session ${attempt.refusedBy}; retried once that claim clears`); }
+  }
+}
+
+function idler({ pool, plans, machineOnly, now, dated, start, pause, freshen, pollMs, idleMs }) {
+  return async ({ found, free, skipped }) => {
+    const arc = pool.planning || machineOnly ? undefined : pickPlan(found, { planned: pool.planned, now: now() });
+    if (arc) {
+      pool.planned.set(arc.id, arc.state);
+      try { await plans.save(pool.planned); }
+      catch (error) { dated(`planned arcs not saved (${firstLine(error)}); a restart may plan ${arc.id} again`); }
+      dated(`nothing ready: planning ${arc.id} (${arc.title})`);
+      start({ id: arc.id, title: arc.title, plan: true, ...(arc.project ? { project: arc.project } : {}) });
+      await pause(pollMs);
+      return;
     }
+    if (await freshen()) return;
+    dated(`nothing ready for ${free} free slot${free === 1 ? "" : "s"} (${skipped.length} skipped); looking again in ${Math.round(idleMs / 60_000)} min`);
+    await pause(idleMs);
+  };
+}
+
+async function finishPool({ pool, stopFile, dated }) {
+  const last = pool.ending ?? { code: 0, message: `stopped by ${stopFile.split(/[\\/]/).pop()}` };
+  await Promise.all(pool.running.values());
+  if (last.error) throw last.error;
+  dated(last.message);
+  return last.code;
+}
+
+export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes = async () => [], exists = async (path) => existsSync(path),
+  plans = { load: async () => new Map(), save: async () => {} }, codeVersion = async () => undefined, refresh = async () => {}, pace = async () => undefined,
+  sleep = (ms, options) => wait(ms, undefined, options), intervalMs = 15 * 60_000, idleMs = 2 * 60_000, pollMs = 60_000, now = Date.now, say = console.log, machineOnly = false, cloud }) {
+  const dated = (message) => say(`${stamp(now)} ${message}`);
+  const pool = { attempts: new Map(), running: new Map(), starting: new Set(), refused: new Map(), planned: await plans.load() };
+  armChange(pool);
+  const { codeChanged, freshen } = await watchCode({ codeVersion, refresh, pool, dated });
+  const start = starter({ pool, launch, now, dated });
+  const paced = pacer({ pace, dated });
+  const spill = spiller({ cloud, machineOnly, idleMs, now, survey, lanes, pool, dated });
+  const cloudLive = async (found) => (cloud ? cloud.live(found).catch((error) => { dated(`cloud lanes unread (${firstLine(error)})`); return []; }) : []);
+  const pause = (ms) => pauseFor({ pool, sleep, ms });
+  const idle = idler({ pool, plans, machineOnly, now, dated, start, pause, freshen, pollMs, idleMs });
+  for (;;) {
+    if (!pool.ending) await codeChanged();
+    if (pool.ending || await exists(stopFile)) return finishPool({ pool, stopFile, dated });
     const cap = await maxLanes();
-    let free = cap - await count() - starting.size;
+    let free = cap - await count() - pool.starting.size;
     if (free > 0 && await paced()) { free = 0; await spill(); }
     if (free <= 0) { await pause(pollMs); continue; }
     if (await codeChanged()) continue;
     let found;
     try { found = await survey(); }
     catch (error) {
-      dated(`library survey failed (${String(error.message).split("\n")[0]}); looking again in ${Math.round(intervalMs / 60_000)} min`);
+      dated(`library survey failed (${firstLine(error)}); looking again in ${Math.round(intervalMs / 60_000)} min`);
       if (await freshen()) continue;
       await pause(intervalMs);
       continue;
     }
-    const { picks, skipped } = pickPool(found, { attempts, running: [...new Set([...running.keys(), ...await lanes().catch(() => []), ...await cloudLive(found)])], max: free, machineOnly });
-    for (const [id, attempt] of attempts) {
-      if (attempt.refusedBy && refused.get(id) !== attempt.refusedBy) { refused.set(id, attempt.refusedBy); dated(`refused ${id}: claimed by live session ${attempt.refusedBy}; retried once that claim clears`); }
-    }
-    if (!picks.length) {
-      const arc = planning || machineOnly ? undefined : pickPlan(found, { planned, now: now() });
-      if (arc) {
-        planned.set(arc.id, arc.state);
-        try { await plans.save(planned); }
-        catch (error) { dated(`planned arcs not saved (${String(error.message).split("\n")[0]}); a restart may plan ${arc.id} again`); }
-        dated(`nothing ready: planning ${arc.id} (${arc.title})`);
-        start({ id: arc.id, title: arc.title, plan: true, ...(arc.project ? { project: arc.project } : {}) });
-        await pause(pollMs);
-        continue;
-      }
-      if (await freshen()) continue;
-      dated(`nothing ready for ${free} free slot${free === 1 ? "" : "s"} (${skipped.length} skipped); looking again in ${Math.round(idleMs / 60_000)} min`);
-      await pause(idleMs);
-      continue;
-    }
+    const { picks, skipped } = pickPool(found, { attempts: pool.attempts, running: [...new Set([...pool.running.keys(), ...await lanes().catch(() => []), ...await cloudLive(found)])], max: free, machineOnly });
+    noteRefusals({ pool, dated });
+    if (!picks.length) { await idle({ found, free, skipped }); continue; }
     for (const one of picks) start(one);
     await pause(pollMs);
   }

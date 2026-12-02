@@ -1,5 +1,5 @@
 import { byCreation, checkReference, type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { routesTo } from "./routing.js";
+import { routesTo } from "../routing.js";
 import type { Wait, WaitFor } from "./waits.js";
 
 export class WaitLoopError extends Error {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -265,6 +265,31 @@ test("1.47 · a family only a factory plugin this computer does not name declare
   writeFileSync(path.join(home, "settings.json"), "{ not json");
   const unread = await invoke(["my-extra", "hello"]);
   assert.match(unread.stderr, /storytree has no "my-extra"\n/, "a settings file that cannot be read names no plugin, and the word is refused as before");
+});
+
+test("1.55 · a family asked for while a factory plugin this computer names cannot be loaded is refused naming that plugin, why it failed, and `pnpm storytree` with the same words and --checkout the git top-level of the folder it ran in, to be run from the storytree checkout that folder's `storytree` link resolves to", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-unloadable-")));
+  t.after(() => removeTemp(dir));
+  const home = path.join(dir, "home");
+  const folder = healthPlugin(dir, "my-broken");
+  writeFileSync(path.join(folder, "plugins", "my-broken", "verbs.js"), `import "./missing-helper.js";\nexport const families = [];\n`);
+  const storytreeCheckout = path.join(dir, "storytree-checkout");
+  const worktree = path.join(dir, "worktree");
+  const inside = path.join(worktree, "packages", "deep");
+  mkdirSync(storytreeCheckout);
+  mkdirSync(inside, { recursive: true });
+  symlinkSync(storytreeCheckout, path.join(worktree, "storytree"), "junction");
+  execFileSync("git", ["init", "-q", worktree], { stdio: "ignore" });
+  const invoke = (args: string[], cwd: string) => storytree(command.script, args, { cwd, home });
+  assert.equal((await invoke(["settings", "set", "factory", folder], dir)).code, 0);
+  assert.equal((await invoke(["settings", "set", "module", "ci-health", "plugin", "my-broken"], dir)).code, 0);
+
+  const refused = await invoke(["quality", "brief", "increment_x", "--slice", "code"], inside);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /my-broken/);
+  assert.match(refused.stderr, /missing-helper/);
+  assert.ok(refused.stderr.includes(`pnpm storytree quality brief increment_x --slice code --checkout ${worktree}`), refused.stderr);
+  assert.ok(refused.stderr.includes(storytreeCheckout), refused.stderr);
 });
 
 test("plugin-loader 5.25 · a command a factory plugin adds, run from a factory clone 2 commits behind origin/main with 3 changed paths, says so first on standard error with STORYTREE_FACTORY=<worktree>, and still answers as it would; a built-in command says nothing", async (t) => {

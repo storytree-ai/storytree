@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { SchemaError, type Library, type Storytree, type WriteOptions } from "../index.js";
+import { isPluginKind } from "../records/index.js";
 import { fieldValue, VerbRefusal, type DoorWords, type VerbContext } from "../verbs/verb.js";
 import { ARTIFACT_KINDS, recordDecision, WRITTEN_KINDS, type HeldClaim } from "../knowledge/index.js";
 import { RECORD_SCHEMAS } from "../project/index.js";
@@ -95,6 +96,7 @@ export const ELSEWHERE: Readonly<Record<string, string>> = Object.fromEntries(
 export async function dormantSaid(context: LibraryVerbContext, words: DoorWords, kinds?: readonly string[]): Promise<string[]> {
   const dormant = (await context.library.dormantKinds()).filter(({ kind }) => kinds === undefined || kinds.includes(kind));
   return Promise.all(dormant.map(async ({ kind, count }) => {
+    if (!isPluginKind(kind)) return `${count} ${kind} ${count === 1 ? "record is" : "records are"} dormant here: ${count === 1 ? "its" : "their"} story ${count === 1 ? "is" : "are"} not connected on this computer.`;
     const plugin = kind.slice(0, kind.indexOf("."));
     const mount = words.say({ command: `settings set module ${plugin} plugin ${plugin}` });
     const how = await context.pluginInFactory?.(plugin) === false ? `${plugin} is not in this computer's factory, so it cannot be mounted here` : `mount it with ${mount}`;

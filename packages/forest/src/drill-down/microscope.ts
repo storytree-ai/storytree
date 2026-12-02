@@ -61,15 +61,28 @@ function clip(parts: readonly SurveyedPart[], shared: ReadonlySet<string>): Clip
   return clipped;
 }
 
-export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, ScopeSurvey>>): Microscope {
-  const { story } = plan;
-  const survey = surveys[story];
-  const lines = new Map((survey?.files ?? []).map((file) => [file.path, file.lines]));
-  const sum = (files: Iterable<string>) => Math.max(1, [...files].reduce((total, file) => total + (lines.get(file) ?? 0), 0));
-  const levels: Record<string, ScopeLevel> = {};
-  const title = (id: string) => plan.names.get(id) ?? id;
+type Edge = { readonly from: string; readonly to: string; readonly files: CodeEdge["files"] };
+type Scope = {
+  readonly plan: ScopePlan;
+  readonly story: string;
+  readonly survey: ScopeSurvey | undefined;
+  readonly sum: (files: Iterable<string>) => number;
+  readonly title: (id: string) => string;
+  readonly edges: readonly Edge[];
+  readonly storyOf: ReadonlyMap<string, string>;
+  readonly mine: ReadonlySet<string>;
+  readonly neighbour: (capability: string) => string;
+  readonly parentOf: ReadonlyMap<string, string>;
+  readonly above: (id: string) => string[];
+  readonly top: (id: string) => string;
+  readonly kin: (id: string) => ReadonlySet<string>;
+  readonly familyOf: (id: string) => ReadonlySet<string>;
+  readonly ownFiles: ReadonlyMap<string, string[]>;
+  readonly familyFiles: (id: string) => Set<string>;
+};
 
-  const edges: { from: string; to: string; files: CodeEdge["files"] }[] = [];
+function collectEdges(story: string, survey: ScopeSurvey | undefined, surveys: Readonly<Record<string, ScopeSurvey>>): { edges: Edge[]; storyOf: Map<string, string> } {
+  const edges: Edge[] = [];
   const storyOf = new Map<string, string>();
   for (const edge of survey?.edges ?? []) if (edge.from !== undefined && edge.to !== undefined && edge.from !== edge.to) {
     edges.push({ from: edge.from, to: edge.to, files: edge.files });
@@ -80,12 +93,10 @@ export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, Sco
     edges.push({ from: edge.from, to: edge.to, files: edge.files });
     storyOf.set(edge.from, other);
   }
-  const mine = new Set(plan.capabilities.map(({ id }) => id));
-  const neighbour = (capability: string): string => {
-    const other = storyOf.get(capability);
-    return other === undefined || other === story ? title(capability) : title(other);
-  };
+  return { edges, storyOf };
+}
 
+function hierarchyOf(plan: ScopePlan, mine: ReadonlySet<string>) {
   const parentOf = new Map(plan.capabilities.flatMap(({ id, parent }) => (parent !== undefined && parent !== id && mine.has(parent) ? [[id, parent] as const] : [])));
   const above = (id: string): string[] => {
     const chain: string[] = [];
@@ -95,10 +106,30 @@ export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, Sco
   const top = (id: string): string => above(id)[0] ?? id;
   const kin = (id: string): ReadonlySet<string> => new Set(plan.capabilities.map((other) => other.id).filter((other) => other === id || above(other).includes(id)));
   const familyOf = (id: string): ReadonlySet<string> => new Set(plan.capabilities.map((other) => other.id).filter((other) => top(other) === top(id)));
+  return { parentOf, above, top, kin, familyOf };
+}
+
+function scopeOf(plan: ScopePlan, surveys: Readonly<Record<string, ScopeSurvey>>): Scope {
+  const { story } = plan;
+  const survey = surveys[story];
+  const lines = new Map((survey?.files ?? []).map((file) => [file.path, file.lines]));
+  const sum = (files: Iterable<string>) => Math.max(1, [...files].reduce((total, file) => total + (lines.get(file) ?? 0), 0));
+  const title = (id: string) => plan.names.get(id) ?? id;
+  const { edges, storyOf } = collectEdges(story, survey, surveys);
+  const mine = new Set(plan.capabilities.map(({ id }) => id));
+  const neighbour = (capability: string): string => {
+    const other = storyOf.get(capability);
+    return other === undefined || other === story ? title(capability) : title(other);
+  };
+  const { parentOf, above, top, kin, familyOf } = hierarchyOf(plan, mine);
   const ownFiles = new Map(plan.capabilities.map(({ id }) => [id, (survey?.files ?? []).filter((file) => file.capability === id).map((file) => file.path)]));
   const familyFiles = (id: string): Set<string> => new Set([...kin(id)].flatMap((member) => ownFiles.get(member) ?? []));
+  return { plan, story, survey, sum, title, edges, storyOf, mine, neighbour, parentOf, above, top, kin, familyOf, ownFiles, familyFiles };
+}
 
-  const capabilityNodes = new Map(plan.capabilities.map(({ id, title: name }): [string, Node] => {
+function capabilityNodesOf(scope: Scope): Map<string, Node> {
+  const { plan, survey, kin, familyOf, ownFiles, familyFiles } = scope;
+  return new Map(plan.capabilities.map(({ id, title: name }): [string, Node] => {
     const raw = survey?.parts?.capabilities[id] ?? [];
     const shared = new Set([...familyOf(id)].filter((other) => other !== id).flatMap((other) => foldersOf(survey?.parts?.capabilities[other] ?? [])));
     const clipped = clip(raw, shared);
@@ -107,6 +138,10 @@ export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, Sco
     const own = [...ownFiles.get(id)!.filter((file) => !inParts.has(file)), ...clipped.files].filter((file) => !(parent && clipped.entries.includes(file)));
     return [id, { id, title: name, own, parts: clipped.parts, all: new Set(parent ? familyFiles(id) : ownFiles.get(id)) }];
   }));
+}
+
+function storyLevelOf(scope: Scope): ScopeLevel {
+  const { plan, story, title, edges, storyOf, mine, top, sum, familyFiles } = scope;
   const storyGates = new Map<string, Set<string>>();
   for (const { from, to } of edges) {
     const [inner, outer] = mine.has(from) && !mine.has(to) ? [from, to] : mine.has(to) && !mine.has(from) ? [to, from] : [undefined, undefined];
@@ -115,7 +150,7 @@ export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, Sco
     storyGates.set(name, (storyGates.get(name) ?? new Set()).add(top(inner)));
   }
   const tops = plan.capabilities.filter(({ id }) => top(id) === id);
-  levels[story] = {
+  return {
     id: story,
     path: [story],
     titles: [plan.title],
@@ -123,66 +158,107 @@ export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, Sco
     roads: pairs([...plan.edges, ...edges].filter(({ from, to }) => mine.has(from) && mine.has(to) && top(from) !== top(to)).map(({ from, to }) => `${top(from)}\n${top(to)}`)),
     gates: gatesFrom(storyGates),
   };
+}
 
-  const fileCapability = new Map((survey?.files ?? []).flatMap((file) => (file.capability === undefined ? [] : [[file.path, file.capability] as const])));
-  for (const capability of plan.capabilities) {
-    const family = kin(capability.id);
-    const named = above(capability.id);
-    const capabilityChildren = plan.capabilities.filter(({ id }) => parentOf.get(id) === capability.id).map((child): Node => ({ id: child.id, title: child.title, own: [], parts: [], all: familyFiles(child.id), capability: child }));
-    const levelOf = (node: Node) => node.capability !== undefined || node.id === capability.id ? node.id : `${capability.id}:${node.id}`;
-    const visit = (at: Node, ancestors: readonly Node[]): void => {
-      const children = ancestors.length === 0 && capabilityChildren.length > 0 ? [...capabilityChildren, ...at.parts.map(partNode), ...ownNode(at)] : childrenOf(at);
-      const childOf = new Map<string, string>();
-      for (const child of children) for (const file of child.all) childOf.set(file, child.id);
-      const roads: string[] = [];
-      for (const { from, to } of survey?.imports ?? []) {
-        const [a, b] = [childOf.get(from), childOf.get(to)];
-        if (a !== undefined && b !== undefined && a !== b) roads.push(`${a}\n${b}`);
-      }
-      const gates = new Map<string, Set<string>>();
-      const reach = (name: string, file: string | undefined) => {
-        const child = file === undefined ? undefined : childOf.get(file);
-        if (child !== undefined) gates.set(name, (gates.get(name) ?? new Set()).add(child));
-      };
-      const beside = (file: string): string | undefined => {
-        const up = [...ancestors].reverse().find((node) => node.all.has(file));
-        return up === undefined ? undefined : childrenOf(up).find((child) => child.all.has(file))?.title;
-      };
-      if (ancestors.length > 0) for (const { from, to } of survey?.imports ?? []) {
-        if (at.all.has(from) === at.all.has(to)) continue;
-        const [inside, outside] = at.all.has(from) ? [from, to] : [to, from];
-        const name = fileCapability.get(outside) === capability.id ? beside(outside) : undefined;
-        if (name !== undefined) reach(name, inside);
-      }
-      for (const edge of edges) {
-        if (family.has(edge.from) && !family.has(edge.to)) for (const file of edge.files) reach(neighbour(edge.to), file.from);
-        if (family.has(edge.to) && !family.has(edge.from)) for (const file of edge.files) reach(neighbour(edge.from), file.to);
-      }
-      if (ancestors.length === 0) for (const { from, to } of plan.edges) {
-        const other = family.has(from) && !family.has(to) ? to : family.has(to) && !family.has(from) ? from : undefined;
-        if (other !== undefined && !gates.has(neighbour(other))) gates.set(neighbour(other), new Set());
-      }
-      levels[levelOf(at)] = {
-        id: levelOf(at),
-        path: [story, ...named, ...ancestors.map(levelOf), levelOf(at)],
-        titles: [plan.title, ...named.map((id) => plan.capabilities.find((other) => other.id === id)!.title), ...ancestors.map(({ title: name }) => name), at.title],
-        word: capability.status,
-        ...(capability.parked === true ? { parked: true as const } : {}),
-        children: children.map((child) => ({
-          id: child.id,
-          title: child.title,
-          lines: sum(child.all),
-          ...(child.capability !== undefined ? { opens: child.id, word: child.capability.status } : child.id !== at.id && opens(child) ? { opens: levelOf(child) } : {}),
-          ...(child.capability?.parked === true ? { parked: true as const } : {}),
-        })),
-        roads: pairs(roads),
-        gates: gatesFrom(gates),
-      };
-      for (const child of children) if (child.capability === undefined && child.id !== at.id && opens(child)) visit(child, [...ancestors, at]);
-    };
-    visit(capabilityNodes.get(capability.id)!, []);
+type Walk = {
+  readonly scope: Scope;
+  readonly capability: ScopePlan["capabilities"][number];
+  readonly family: ReadonlySet<string>;
+  readonly named: readonly string[];
+  readonly capabilityChildren: readonly Node[];
+  readonly fileCapability: ReadonlyMap<string, string>;
+  readonly levels: Record<string, ScopeLevel>;
+};
+
+const levelOf = (walk: Walk, node: Node): string => node.capability !== undefined || node.id === walk.capability.id ? node.id : `${walk.capability.id}:${node.id}`;
+
+function childrenAt(walk: Walk, at: Node, ancestors: readonly Node[]): Node[] {
+  return ancestors.length === 0 && walk.capabilityChildren.length > 0 ? [...walk.capabilityChildren, ...at.parts.map(partNode), ...ownNode(at)] : childrenOf(at);
+}
+
+function roadsAmong(scope: Scope, childOf: ReadonlyMap<string, string>): string[] {
+  const roads: string[] = [];
+  for (const { from, to } of scope.survey?.imports ?? []) {
+    const [a, b] = [childOf.get(from), childOf.get(to)];
+    if (a !== undefined && b !== undefined && a !== b) roads.push(`${a}\n${b}`);
   }
-  return { story, levels };
+  return roads;
+}
+
+function gatesAt(walk: Walk, at: Node, ancestors: readonly Node[], childOf: ReadonlyMap<string, string>): Map<string, Set<string>> {
+  const { scope, capability, family, fileCapability } = walk;
+  const { survey, plan, edges, neighbour } = scope;
+  const gates = new Map<string, Set<string>>();
+  const reach = (name: string, file: string | undefined) => {
+    const child = file === undefined ? undefined : childOf.get(file);
+    if (child !== undefined) gates.set(name, (gates.get(name) ?? new Set()).add(child));
+  };
+  const beside = (file: string): string | undefined => {
+    const up = [...ancestors].reverse().find((node) => node.all.has(file));
+    return up === undefined ? undefined : childrenOf(up).find((child) => child.all.has(file))?.title;
+  };
+  if (ancestors.length > 0) for (const { from, to } of survey?.imports ?? []) {
+    if (at.all.has(from) === at.all.has(to)) continue;
+    const [inside, outside] = at.all.has(from) ? [from, to] : [to, from];
+    const name = fileCapability.get(outside) === capability.id ? beside(outside) : undefined;
+    if (name !== undefined) reach(name, inside);
+  }
+  for (const edge of edges) {
+    if (family.has(edge.from) && !family.has(edge.to)) for (const file of edge.files) reach(neighbour(edge.to), file.from);
+    if (family.has(edge.to) && !family.has(edge.from)) for (const file of edge.files) reach(neighbour(edge.from), file.to);
+  }
+  if (ancestors.length === 0) for (const { from, to } of plan.edges) {
+    const other = family.has(from) && !family.has(to) ? to : family.has(to) && !family.has(from) ? from : undefined;
+    if (other !== undefined && !gates.has(neighbour(other))) gates.set(neighbour(other), new Set());
+  }
+  return gates;
+}
+
+function levelAt(walk: Walk, at: Node, ancestors: readonly Node[], children: readonly Node[], roads: readonly string[], gates: ReadonlyMap<string, ReadonlySet<string>>): ScopeLevel {
+  const { scope, capability, named } = walk;
+  const { plan, story, sum } = scope;
+  return {
+    id: levelOf(walk, at),
+    path: [story, ...named, ...ancestors.map((node) => levelOf(walk, node)), levelOf(walk, at)],
+    titles: [plan.title, ...named.map((id) => plan.capabilities.find((other) => other.id === id)!.title), ...ancestors.map(({ title: name }) => name), at.title],
+    word: capability.status,
+    ...(capability.parked === true ? { parked: true as const } : {}),
+    children: children.map((child) => ({
+      id: child.id,
+      title: child.title,
+      lines: sum(child.all),
+      ...(child.capability !== undefined ? { opens: child.id, word: child.capability.status } : child.id !== at.id && opens(child) ? { opens: levelOf(walk, child) } : {}),
+      ...(child.capability?.parked === true ? { parked: true as const } : {}),
+    })),
+    roads: pairs(roads),
+    gates: gatesFrom(gates),
+  };
+}
+
+function visit(walk: Walk, at: Node, ancestors: readonly Node[]): void {
+  const children = childrenAt(walk, at, ancestors);
+  const childOf = new Map<string, string>();
+  for (const child of children) for (const file of child.all) childOf.set(file, child.id);
+  const roads = roadsAmong(walk.scope, childOf);
+  const gates = gatesAt(walk, at, ancestors, childOf);
+  walk.levels[levelOf(walk, at)] = levelAt(walk, at, ancestors, children, roads, gates);
+  for (const child of children) if (child.capability === undefined && child.id !== at.id && opens(child)) visit(walk, child, [...ancestors, at]);
+}
+
+function walkCapability(scope: Scope, capability: ScopePlan["capabilities"][number], nodes: ReadonlyMap<string, Node>, fileCapability: ReadonlyMap<string, string>, levels: Record<string, ScopeLevel>): void {
+  const capabilityChildren = scope.plan.capabilities.filter(({ id }) => scope.parentOf.get(id) === capability.id).map((child): Node => ({ id: child.id, title: child.title, own: [], parts: [], all: scope.familyFiles(child.id), capability: child }));
+  const walk: Walk = { scope, capability, family: scope.kin(capability.id), named: scope.above(capability.id), capabilityChildren, fileCapability, levels };
+  visit(walk, nodes.get(capability.id)!, []);
+}
+
+export function microscope(plan: ScopePlan, surveys: Readonly<Record<string, ScopeSurvey>>): Microscope {
+  const scope = scopeOf(plan, surveys);
+  const levels: Record<string, ScopeLevel> = {};
+  const nodes = capabilityNodesOf(scope);
+  levels[scope.story] = storyLevelOf(scope);
+  const fileCapability = new Map((scope.survey?.files ?? []).flatMap((file) => (file.capability === undefined ? [] : [[file.path, file.capability] as const])));
+  for (const capability of plan.capabilities) walkCapability(scope, capability, nodes, fileCapability, levels);
+  return { story: scope.story, levels };
 }
 
 function gatesFrom(gates: ReadonlyMap<string, ReadonlySet<string>>): ScopeGate[] {

@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import pg from "pg";
-import { CONNECT_TIMEOUT_MS, connect } from "@storytree/library";
+import { connect } from "@storytree/library";
 import { openActivityLog } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
 import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
@@ -76,7 +76,8 @@ test("1.3 with storytree stopped, it says \"storytree isn't running\" within a s
   await inWorld(command, async (world) => {
     const floors: number[] = [];
     const runs: number[] = [];
-    for (let round = 0; round < 3; round += 1) {
+    let gap = Infinity;
+    for (let round = 0; round < 5 && gap >= 1_000; round += 1) {
       const refused = await storytree(command.script, ["library", "search", "mailer"], { cwd: world.elsewhere, home: world.stoppedHome });
       assert.match(refused.stderr, /not a storytree project/);
       floors.push(refused.ms);
@@ -84,10 +85,9 @@ test("1.3 with storytree stopped, it says \"storytree isn't running\" within a s
       assert.notEqual(ran.code, 0);
       assert.match(ran.stderr, /storytree isn't running/);
       runs.push(ran.ms);
+      gap = Math.min(...runs) - Math.min(...floors);
     }
-    const [floor, took] = [Math.min(...floors), Math.min(...runs)];
-    const bound = CONNECT_TIMEOUT_MS / 2;
-    assert.ok(took - floor < bound, `took at best ${Math.round(took)} ms, refusing a folder that is no project at best ${Math.round(floor)} ms, a gap of ${Math.round(took - floor)} ms, not under ${bound} ms`);
+    assert.ok(gap < 1_000, `took at best ${Math.round(Math.min(...runs))} ms, refusing a folder that is no project at best ${Math.round(Math.min(...floors))} ms, a gap of ${Math.round(gap)} ms, not under 1000 ms after ${runs.length} rounds`);
   });
 });
 

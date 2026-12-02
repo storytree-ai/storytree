@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";

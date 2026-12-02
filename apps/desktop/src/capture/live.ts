@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { pageReads } from "@storytree/app";
 import { PAGE_READS_CHANNELS } from "@storytree/app/surfaces";
 import type { Change, Changes, Storytree } from "@storytree/library";

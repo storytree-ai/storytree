@@ -1,4 +1,3 @@
-// Capability 8 · Page bridge
 import { readFileSync } from "node:fs";
 
 import type { SurfaceDeclaration } from "@storytree/app";

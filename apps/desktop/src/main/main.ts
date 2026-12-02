@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { smokeArcSurface } from "@storytree/arc-surface";
 import { logReading } from "@storytree/session-management/readings";
 import { mkdirSync, writeFileSync } from "node:fs";

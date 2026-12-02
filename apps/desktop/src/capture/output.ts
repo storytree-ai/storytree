@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

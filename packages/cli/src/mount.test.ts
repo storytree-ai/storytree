@@ -114,6 +114,32 @@ test("1.23 · the command line mounts a declared family with the families within
     error instanceof Refusal && error.code === 1 && error.message === "no weeds grow here" && JSON.stringify(error.next) === JSON.stringify([{ command: "storytree garden look", why: "look again" }]));
 });
 
+const sweep = verb({
+  command: { family: "garden", name: "sweep", summary: "see what needs sweeping, and sweep it with --tidy" },
+  tool: { absent: "a test verb" },
+  inputs: { tidy: { kind: "switch", describe: "sweep it" } },
+  writes: { when: "tidy" },
+  async act({ tidy }, context: CommandCaller) {
+    return { text: tidy ? `swept in ${context.library.name} by ${context.writer!.actor}` : `leaves in ${context.library.name}` };
+  },
+});
+
+test("1.56 · a command that writes only under a switch reads without a write target when the switch is off, and is refused for a missing --project, --arc or --increment, with its usage, when the switch is given; named, it writes in that library", async () => {
+  const sweeping = command(sweep);
+  assert.ok(sweeping.usage.includes("[--project <project>] [--arc <arc>] [--increment <increment>]"), "its usage still offers where a write goes");
+
+  const reading = contextOf();
+  assert.deepEqual(await sweeping.act(parseArgs([], ["tidy"], "/work"), reading.context), { text: "leaves in p" });
+  assert.equal(reading.writers.length, 0, "a plain run names no writer");
+
+  await assert.rejects(sweeping.act(parseArgs(["--tidy"], ["tidy"], "/work"), contextOf().context), (error: unknown) =>
+    error instanceof Refusal && error.code === 2 && error.message.startsWith("A write names where it goes (ADR-1348 D3): ") && error.message.endsWith(`\nusage: storytree ${sweeping.usage}`));
+
+  const writing = contextOf();
+  assert.deepEqual(await sweeping.act(parseArgs(["--tidy", "--project", "p"], ["tidy"], "/work"), writing.context), { text: "swept in p by session:claude-1" });
+  assert.equal(writing.writers.length, 1, "the switched run is handed the writer");
+});
+
 const runtime = { record: () => {} };
 const noLibrary = (): never => { throw new Error("the library was opened"); };
 const context = {

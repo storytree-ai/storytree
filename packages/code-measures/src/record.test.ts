@@ -7,11 +7,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbContext, type VerbInputs } from "@storytree/library/verbs";
-import { connect, type Library, type Storytree } from "@storytree/library";
+import { connect, useStoryKinds, type Library, type Storytree } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 
 import * as codeMeasures from "./index.js";
+import { measureKinds, measuresOf } from "./kind.js";
 import { CODE_MEASURES_FAMILIES } from "./verbs.js";
+
+useStoryKinds(measureKinds);
 
 interface ReadingsDb {
   query(text: string, values?: unknown[]): Promise<{ rows: object[] }>;
@@ -198,7 +201,7 @@ test("3.3 · recordMeasures reads each paired non-base measure of the given mach
   const first = repo.commitAsOrigin("2026-11-10T12:00:00Z");
 
   const db = await codeMeasures.measureReadingsPool(storytree);
-  const records = (await library.measures()).map(({ id, fields }) => ({ id, fields }));
+  const records = (await measuresOf(library)).map(({ id, fields }) => ({ id, fields }));
   const readers = await codeMeasures.measureReadersOf(repo.folder);
   const stories = [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }];
   const plan = { arcs: [], stories: [{ id: alpha.id, title: "Alpha tools", capabilities: [] }], marker: name };
@@ -300,7 +303,7 @@ test("3.4 · recordMeasures hands each dedicated measure's sample the folder, or
   const head = repo.commitAsOrigin("2026-11-10T12:00:00Z");
 
   const db = await codeMeasures.measureReadingsPool(storytree);
-  const byId = new Map((await library.measures()).map(({ id, fields }) => [id, { id, fields }]));
+  const byId = new Map((await measuresOf(library)).map(({ id, fields }) => [id, { id, fields }]));
   const records = [byId.get(nothing.id)!, byId.get(wall.id)!];
   const readers = await codeMeasures.measureReadersOf(repo.folder);
   const plan = { arcs: [], stories: [{ id: alpha.id, title: "Alpha tools", capabilities: [] }], marker: name };
@@ -408,7 +411,7 @@ test("3.5 · recordMeasures's daily run leaves out a base measure whose reader o
   const head = repo.commitAsOrigin("2026-11-10T12:00:00Z");
 
   const db = await codeMeasures.measureReadingsPool(storytree);
-  const records = (await library.measures()).map(({ id, fields }) => ({ id, fields }));
+  const records = (await measuresOf(library)).map(({ id, fields }) => ({ id, fields }));
   const readers = await codeMeasures.measureReadersOf(repo.folder);
   const answer = await codeMeasures.recordMeasures({
     folder: repo.folder, project: library.name, machine: "mint", stories: [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }], records, readers, db,
@@ -445,7 +448,7 @@ test("3.5 · recordSampled records, through the readings writer, each story's va
   const recordSampled = (codeMeasures as unknown as SampledSeam).recordSampled;
   assert.equal(typeof recordSampled, "function", "code measures exports recordSampled");
   const db = await codeMeasures.measureReadingsPool(storytree);
-  const records = (await library.measures()).map(({ id, fields }) => ({ id, fields }));
+  const records = (await measuresOf(library)).map(({ id, fields }) => ({ id, fields }));
   const readers = await codeMeasures.measureReadersOf(repo.folder);
   const stories = [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }, { id: "story_c3c3c3c3c3c3", title: "Gamma bare" }];
   let load = { load: 0.5, cpus: 4 };
@@ -554,7 +557,7 @@ test("3.6 · recordMeasures leaves a paired dedicated measure whose reader names
   const first = repo.commitAsOrigin("2026-11-10T12:00:00Z");
 
   const db = await codeMeasures.measureReadingsPool(storytree);
-  const records = (await library.measures()).map(({ id, fields }) => ({ id, fields }));
+  const records = (await measuresOf(library)).map(({ id, fields }) => ({ id, fields }));
   const readers = await codeMeasures.measureReadersOf(repo.folder);
   const record = (only: readonly string[] = records.map(({ id }) => id)) => codeMeasures.recordMeasures({
     folder: repo.folder, project: library.name, machine: "mint", stories: [{ id: alpha.id, title: "Alpha tools" }], records: records.filter(({ id }) => only.includes(id)), readers, db,
@@ -684,7 +687,7 @@ test("3.7 · recordMeasures given no library records no tree reading, still reco
   const db = await codeMeasures.measureReadingsPool(storytree);
   const answer = await codeMeasures.recordMeasures({
     folder: repo.folder, project: library.name, machine: "mint", stories: [{ id: alpha.id, title: "Alpha tools" }, { id: beta.id, title: "Beta kit" }],
-    records: (await library.measures()).map(({ id, fields }) => ({ id, fields })), readers: await codeMeasures.measureReadersOf(repo.folder), db,
+    records: (await measuresOf(library)).map(({ id, fields }) => ({ id, fields })), readers: await codeMeasures.measureReadersOf(repo.folder), db,
     plan: async () => ({ arcs: [], stories: [] }),
     load: () => ({ load: 0.5, cpus: 4 }),
   });

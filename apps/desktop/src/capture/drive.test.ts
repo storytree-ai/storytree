@@ -103,3 +103,11 @@ test("2.68 · an app that ignores SIGTERM is still gone when the drive settles",
   const { pid } = await driveScript(t, `process.on("SIGTERM", () => {}); ${READY}`);
   assert.equal(alive(pid), false, "the app is gone");
 });
+
+test("2.68 · an app still tidying up when its graceMs runs out is ended before it finishes, and is gone", async t => {
+  const { home, pid } = await driveScript(t, `
+    process.on("SIGTERM", () => setTimeout(() => { require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/tidied", "1"); process.exit(0); }, 2_500));
+    ${READY}`, 200);
+  assert.equal(alive(pid), false, "the app is gone");
+  assert.equal(existsSync(path.join(home, "tidied")), false, "the app was ended before it finished tidying");
+});

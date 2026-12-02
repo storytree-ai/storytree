@@ -1,4 +1,3 @@
-// Capability 3 · Feedback record
 import type { DeclaredSurface } from "../naming/resolve.js";
 
 export interface FeedbackSetup {

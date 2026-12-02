@@ -1,4 +1,3 @@
-// Capability 3 · Dropping a throwaway test database
 import pg from "pg";
 
 const TEST_TOKEN = /t-[0-9a-f]{8}/;

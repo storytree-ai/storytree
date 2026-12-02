@@ -53,7 +53,15 @@ export async function fireCloud({ trigger, token, text, fetch = globalThis.fetch
   return { session: body.claude_code_session_id, url: body.claude_code_session_url };
 }
 
-export function judgeLanes(lanes, found, now) {
+const REPORT_HEAD = /^\s*Cloud lane report/;
+const reportLine = (body) => (String(body ?? "").split(/\n\s*\n/).filter((paragraph) => REPORT_HEAD.test(paragraph)).pop() ?? "").trim().split("\n")[0];
+
+export async function claimHistory(log, project, increment, since) {
+  const lines = await log.lines(project, { kinds: ["claimed"], where: { increment }, since });
+  return lines.map((line) => ({ session: line.session, at: line.at }));
+}
+
+export function judgeLanes(lanes, found, now, seen = {}) {
   const byId = new Map(found.increments.map((one) => [one.id, one]));
   return lanes.map((lane) => {
     if (lane.state === "landed" || lane.state === "failed") return lane;
@@ -65,7 +73,12 @@ export function judgeLanes(lanes, found, now) {
     const claim = found.claims.find((held) => held.increment === one.id && Date.parse(held.since) >= Date.parse(lane.at));
     if (claim?.holder === "live") return lane.claimed ? lane : { ...lane, claimed: claim.session };
     if (claim) return { ...lane, state: "failed", why: `its holder ${claim.session} reads idle` };
-    if (lane.claimed) return { ...lane, state: "failed", why: "its claim was released with no hand-over" };
+    const past = seen[one.id];
+    const claimed = lane.claimed ?? past?.history?.[0]?.session;
+    if (claimed) {
+      const report = reportLine(past?.body);
+      return { ...lane, claimed, state: "failed", why: report ? `ended without a hand-over: ${report}` : "its claim was released with no hand-over" };
+    }
     if (now - Date.parse(lane.at) > CLAIM_GRACE_MS) return { ...lane, state: "failed", why: `no claim within ${CLAIM_GRACE_MS / 60_000} minutes of its fire` };
     return lane;
   });
@@ -84,7 +97,7 @@ export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")
 }
 
 export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = Date.now, say, body = async (one) => one.body ?? "",
-  plugins = async () => [],
+  plugins = async () => [], history = async () => [],
   read = (path) => readFile(path, "utf8"), write = (path, text) => writeFile(path, text) }) {
   const at = (ms) => new Date(ms).toISOString();
   let ledger, until = 0, said = new Set(), counted;
@@ -93,9 +106,17 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   const once = (key, line = key) => { if (!said.has(key)) { said.add(key); say(line); } };
   const recount = () => { const line = cloudCounts(ledger); if (line !== counted) { counted = line; say(line); } };
   const liveOnes = () => ledger.lanes.filter((lane) => lane.state === "live");
+  const lookBack = async (found) => {
+    const seen = {};
+    const stands = (lane) => found.claims.some((held) => held.increment === lane.increment && Date.parse(held.since) >= Date.parse(lane.at));
+    for (const lane of liveOnes().filter((one) => !stands(one))) {
+      seen[lane.increment] = { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") };
+    }
+    return seen;
+  };
   const live = async (found) => {
     await load();
-    const judged = judgeLanes(ledger.lanes, found, now());
+    const judged = judgeLanes(ledger.lanes, found, now(), await lookBack(found));
     if (JSON.stringify(judged) !== JSON.stringify(ledger.lanes)) {
       for (const [i, lane] of judged.entries()) if (lane.state !== ledger.lanes[i].state) say(`cloud lane for ${lane.increment} ${lane.state}${lane.why ? `: ${lane.why}` : ""}`);
       ledger.lanes = judged;

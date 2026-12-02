@@ -1,4 +1,3 @@
-// Capability 1 · Running services
 import type { Clock } from "../running/supervise.js";
 
 export function handClock(): Clock & { move(ms: number): Promise<void> } {

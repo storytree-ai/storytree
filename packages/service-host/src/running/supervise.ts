@@ -1,4 +1,3 @@
-// Capability 1 · Running services
 import type { ServiceRun } from "@storytree/plugin-loader";
 
 export interface Clock {

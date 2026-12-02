@@ -1,4 +1,3 @@
-// Capability 1 · Running services
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

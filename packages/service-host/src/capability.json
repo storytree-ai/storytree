@@ -1,0 +1,6 @@
+{
+  "capability": "1 · Running services",
+  "exceptions": {
+    "testing/factory-repo.ts": "4 · Keeping the factory current"
+  }
+}

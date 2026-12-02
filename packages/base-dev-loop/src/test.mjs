@@ -13,7 +13,7 @@ import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
 import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs.mjs";
-import { clearUnitLimit, DEADLINE_GRACE_MS, defaultUnitLimit, killTree, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, TEST_LIMIT_MS, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
+import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
 
 let root;
 let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
@@ -284,8 +284,9 @@ function keepReds(runs) {
 }
 
 async function runNodeTest(env, files, unit) {
-  const limit = withinDeadline(unit === undefined ? defaultUnitLimit() : unitLimit(unit, { jobs }), deadline);
-  const testLimit = unit === undefined ? { ms: TEST_LIMIT_MS, source: "default" } : unitTestLimit(unit);
+  const named = unit === undefined ? namedFilesLimit(testArgs.filter((arg) => !arg.startsWith("-")).map((arg) => path.relative(root, path.resolve(root, arg)).replaceAll("\\", "/")), { jobs }) : undefined;
+  const limit = withinDeadline(unit === undefined ? named.unit : unitLimit(unit, { jobs }), deadline);
+  const testLimit = unit === undefined ? named.test : unitTestLimit(unit);
   let spawned;
   try {
     const evidence = env.STORYTREE_TEST_EVIDENCE ? { directory: path.resolve(root, env.STORYTREE_TEST_EVIDENCE), unit: unit ?? "files" } : undefined;

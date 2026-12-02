@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/caller";
 
+import * as unitRun from "./unit-run.mjs";
 import { CAPTURE_LIMIT_MS, clearUnitLimit, DEADLINE_GRACE_MS, recentPassTimes, recordTimings, runUnit, setUnitLimit, TEST_LIMIT_MS, testLimit, TIMING_ROWS_KEPT, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_FLOOR_MS, UNIT_LIMIT_MS, unitLimit, unitReason, unitTestLimit, withMacRetry } from "./unit-run.mjs";
 
 function fixture(t, files) {
@@ -607,6 +608,59 @@ test("4.24 · a unit's tests run under the largest of its tests' limits, naming 
   assert.deepEqual(unitTestLimit("packages/voice", { home, ...machine }), { ms: 150_000, source: `learned for ${real} › 1.1 › answers` });
   assert.deepEqual(unitTestLimit("packages/cli", { home, ...machine }), { ms: TEST_LIMIT_MS, source: "default" });
   assert.deepEqual(unitTestLimit(real, { home, ...machine }), { ms: 150_000, source: `learned for ${real} › 1.1 › answers` }, "a file run alone is a unit of its own");
+});
+
+function namedHistory(t, units, tests = []) {
+  const home = history(t, units);
+  const at = "2026-12-02T00:00:00.000Z";
+  const lines = tests.map(([file, name, result, ms, timedOut = false]) => JSON.stringify({ at, platform: "win32", arch: "arm64", file, test: name, result, ms, timedOut }));
+  if (lines.length > 0) writeFileSync(path.join(home, "test-timings.jsonl"), `${lines.join("\n")}\n`, { flag: "a" });
+  return home;
+}
+const smoke = "packages/forest/src/view/desktop-renderer-smoke.test.ts";
+const unitRows = [...passes("packages/forest", ...Array(5).fill(200_000)), ...passes(smoke, ...Array(5).fill(100_000)), ...passes("packages/cli", ...Array(5).fill(300_000)), ...passes("packages/voice", ...Array(5).fill(50_000))];
+
+test("4.37 · files named on the command line take the deadline of the unit each belongs to: the most specific unit in this machine's history that is the file or a folder holding it, and the largest of them", (t) => {
+  const home = namedHistory(t, unitRows);
+  const limit = (files, env = {}) => unitRun.namedFilesLimit(files, { home, ...machine, env }).unit;
+  const folder = limit(["packages/forest/src/other.test.ts"]);
+  assert.equal(folder.ms, 400_000);
+  assert.match(folder.source, /packages\/forest(?![-\w/])/);
+  const own = limit([smoke]);
+  assert.equal(own.ms, 200_000, "a file with a unit of its own takes that, not its folder's");
+  assert.match(own.source, /desktop-renderer-smoke\.test\.ts/);
+  const both = ["packages/forest/src/other.test.ts", "packages/cli/src/run.test.ts"];
+  for (const files of [both, both.toReversed()]) {
+    const largest = limit(files);
+    assert.equal(largest.ms, 600_000);
+    assert.match(largest.source, /packages\/cli/);
+  }
+  assert.equal(limit(["packages/voice/src/a.test.ts", "packages/forest/src/other.test.ts"]).ms, 400_000);
+  assert.equal(limit(["packages/voice/src/a.test.ts"]).ms, UNIT_LIMIT_MS, "never under the default deadline");
+  assert.equal(limit(["packages/voice/src/a.test.ts"], { STORYTREE_UNIT_LIMIT_MS: "360000" }).ms, 360_000, "nor under the run's own default");
+  assert.equal(limit(["packages/forest-extra/src/a.test.ts"]).ms, UNIT_LIMIT_MS, "a folder whose name only begins like a unit's is not in it");
+});
+
+test("4.37 · files named on the command line take the largest learned test limit among those files only, not their unit's other files", (t) => {
+  const door = "packages/voice/src/door.test.ts";
+  const big = "packages/voice/src/big.test.ts";
+  const home = namedHistory(t, unitRows, [...testPasses(real, "1.1 › answers", ...Array(5).fill(50_000)), ...testPasses(door, "1.9 · hangs up", ...Array(5).fill(30_000)), ...testPasses(big, "2.1 · huge", ...Array(5).fill(90_000))]);
+  for (const files of [[real, door], [door, real]]) {
+    const limit = unitRun.namedFilesLimit(files, { home, ...machine }).test;
+    assert.equal(limit.ms, 150_000);
+    assert.match(limit.source, /1\.1 › answers/);
+  }
+  assert.equal(unitRun.namedFilesLimit([door], { home, ...machine }).test.ms, 90_000);
+  assert.deepEqual(unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine }).test, { ms: TEST_LIMIT_MS, source: "default" });
+});
+
+test("4.37 · files named on the command line with nothing learned keep the default deadline and its row says STORYTREE_UNIT_LIMIT_MS raises it; with that set it is that value", (t) => {
+  const home = namedHistory(t, []);
+  const bare = unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine }).unit;
+  assert.equal(bare.ms, UNIT_LIMIT_MS);
+  assert.match(bare.source, /^default/);
+  assert.match(bare.source, /STORYTREE_UNIT_LIMIT_MS/);
+  assert.equal(unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine, env: { STORYTREE_UNIT_LIMIT_MS: "360000" } }).unit.ms, 360_000);
 });
 
 test("4.24 · a run records the tests that could need more than 60 s, and every run of a test it already holds, kept per test; units' own rows are unchanged", (t) => {

@@ -43,19 +43,14 @@ function resolveTsForJs(): void {
       const loaded = next(url, context);
       const format = loaded.format as string | null | undefined;
       if (format !== "module-typescript" && format !== "commonjs-typescript") return loaded;
-      const source = loaded.source ?? readFileSync(new URL(url));
-      return { ...loaded, format: format === "module-typescript" ? "module" : "commonjs", source: stripped(Buffer.from(source as ArrayBufferView as Uint8Array).toString("utf8"), url) };
+      return { ...loaded, format: format === "module-typescript" ? "module" : "commonjs", source: stripped(Buffer.from(loaded.source as Uint8Array).toString("utf8"), url) };
     },
   });
 }
 
 function stripped(code: string, sourceUrl: string): string {
   const emit = process.emitWarning;
-  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-    const type = typeof rest[0] === "string" ? rest[0] : (rest[0] as { type?: string } | undefined)?.type;
-    if (type === "ExperimentalWarning" && String(typeof warning === "string" ? warning : warning.message).includes("stripTypeScriptTypes")) return;
-    (emit as (...args: unknown[]) => void).call(process, warning, ...rest);
-  }) as typeof process.emitWarning;
+  process.emitWarning = () => undefined;
   try {
     return stripTypeScriptTypes(code, { mode: "transform", sourceUrl });
   } finally {

@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 import { pluginSchema, type PluginRecords } from "@storytree/library";
+import { removeTemp } from "@storytree/test-waits";
 
 import { writePartsList } from "./compose/parts-list.js";
 import { checkPlugin } from "./factory/contract.js";
@@ -600,7 +601,7 @@ test("5.26 · bundled and run by plain node with no tsx, `plugin check` loads a 
   mkdirSync(path.join(folder, "plugins", "ts-health", "checks"), { recursive: true });
   writeFileSync(path.join(folder, "plugins", "ts-health", "checks", "verbs.ts"), `class Typed {\n  constructor(readonly start: boolean, readonly scratch: string) {}\n}\nexport const name: string = new Typed(true, "typed-family").scratch;\n`);
   const out = mkdtempSync(path.join(tmpdir(), "storytree-bundle-"));
-  t.after(() => rmSync(out, { recursive: true, force: true }));
+  t.after(() => removeTemp(out));
   const here = path.dirname(fileURLToPath(import.meta.url));
   const entry = path.join(out, "entry.ts");
   writeFileSync(entry, `import { checkPlugin } from ${JSON.stringify(path.join(here, "factory", "contract.ts"))};\nimport { pluginParts } from ${JSON.stringify(path.join(here, "factory", "factory.ts"))};\nconst folder = process.argv[2];\nconst said = (run: () => unknown) => { try { return run(); } catch (error) { return String(error); } };\nconsole.log(JSON.stringify({ checked: checkPlugin(folder, "ts-health"), parts: said(() => pluginParts(folder, "ts-health", "verbs")) }));\n`);

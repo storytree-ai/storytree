@@ -1,4 +1,3 @@
-// Capability 1 · Running services
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

@@ -1,4 +1,3 @@
-// Capability 2 · Listing and restarting services
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

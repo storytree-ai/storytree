@@ -11,6 +11,8 @@ import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTER
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
 
+export const LIBRARY_POOL = { idleMs: 0, maxConnections: 4 };
+
 export type ClaimContext = {
   readonly log: ActivityLog;
   readonly library: Library;
@@ -521,7 +523,7 @@ class Opened {
   #connection(): Promise<Storytree> {
     return (this.#storytree ??= (async () => {
       const { connect } = await import("@storytree/library");
-      return connect({ ...this.#routed().library, onWait: this.#say });
+      return connect({ ...this.#routed().library, ...LIBRARY_POOL, onWait: this.#say });
     })());
   }
 

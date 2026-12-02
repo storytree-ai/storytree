@@ -1,4 +1,3 @@
-// Capability 2 · Build-time composition
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

@@ -1,4 +1,3 @@
-// Capability 1 · Manifests
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 

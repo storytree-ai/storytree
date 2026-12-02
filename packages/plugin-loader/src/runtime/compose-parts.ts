@@ -1,4 +1,3 @@
-// Capability 3 · Run-time composition
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

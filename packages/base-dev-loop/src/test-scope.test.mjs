@@ -299,7 +299,7 @@ test("2.1 a package the renderer bundles reaching another by a relative path doe
   });
   const ws = readWorkspace(root);
   assert.deepEqual(classify(["packages/tool/src/tool.ts"], ws).dirs, ["apps/desktop", "packages/forest", "packages/tool"]);
-  assert.deepEqual(classify(["packages/forest/src/forest.ts"], ws).dirs, ["packages/core", "packages/forest"]);
+  assert.deepEqual(classify(["packages/forest/src/forest.ts"], ws).dirs, ["apps/desktop", "packages/core", "packages/forest"]);
 });
 
 test("2.1 a type-only import is erased before a test runs, so a path reaching it depends on nothing through it; typecheck, which runs in full, reads it", (t) => {

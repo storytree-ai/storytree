@@ -90,7 +90,7 @@ function start(app: App, clock: Clock) {
   return { reading, news, ticks, errors };
 }
 
-test("it reads everything at once, then asks about every two seconds from where it got to, and hands on only what is new", async () => {
+test("4.57 · it reads everything at once, then asks about every two seconds from where it got to, and hands on only what is new", async () => {
   const app = new App();
   app.story("Visitor can sign up");
   app.claim("cap_a");
@@ -114,7 +114,7 @@ test("it reads everything at once, then asks about every two seconds from where 
   assert.equal(app.asked.length, asks, "once stopped it asks nothing");
 });
 
-test("it re-reads the clock once a minute even when nothing is new", async () => {
+test("4.57 · it re-reads the clock once a minute even when nothing is new", async () => {
   const app = new App();
   const clock = new Clock();
   const began = clock.now();
@@ -128,7 +128,7 @@ test("it re-reads the clock once a minute even when nothing is new", async () =>
   reading.stop();
 });
 
-test("a read that fails is reported, and the next ask tries again from the same place", async () => {
+test("4.57 · a read that fails is reported, and the next ask tries again from the same place", async () => {
   const app = new App();
   app.claim("cap_a");
   const clock = new Clock();
@@ -147,7 +147,7 @@ test("a read that fails is reported, and the next ask tries again from the same 
   reading.stop();
 });
 
-test("one page reading asks once per tick however many surfaces hear it, and each hears the same news", async () => {
+test("4.58 · one page reading asks once per tick however many surfaces hear it, and each hears the same news", async () => {
   const app = new App();
   app.story("Visitor can sign up");
   app.claim("cap_a");
@@ -168,7 +168,7 @@ test("one page reading asks once per tick however many surfaces hear it, and eac
   reading.stop();
 });
 
-test("a surface that starts listening late first hears everything the page reading holds", async () => {
+test("4.58 · a surface that starts listening late first hears everything the page reading holds", async () => {
   const app = new App();
   app.story("Visitor can sign up");
   app.claim("cap_a");
@@ -189,7 +189,7 @@ test("a surface that starts listening late first hears everything the page readi
   reading.stop();
 });
 
-test("a surface whose handling fails hears that news again with the next, while the others hear it once", async () => {
+test("4.58 · a surface whose handling fails hears that news again with the next, while the others hear it once", async () => {
   const app = new App();
   app.claim("cap_a");
   const clock = new Clock();
@@ -216,7 +216,7 @@ test("a surface whose handling fails hears that news again with the next, while 
   reading.stop();
 });
 
-test("the surfaces hearing one news share one read of the project's tree", async () => {
+test("4.58 · the surfaces hearing one news share one read of the project's tree", async () => {
   let reads = 0;
   const tree = joinedReads({ projectTree: async (project: string) => { reads++; await settle(); return project; } });
   const [a, b] = await Promise.all([tree.projectTree("shop"), tree.projectTree("shop")]);
@@ -226,7 +226,7 @@ test("the surfaces hearing one news share one read of the project's tree", async
   assert.equal(reads, 2, "a read asked once the last has landed reads again");
 });
 
-test("the shared tree read works over the desktop's bridge, whose functions are read-only", async () => {
+test("4.58 · the shared tree read works over the desktop's bridge, whose functions are read-only", async () => {
   let reads = 0;
   const bridge = Object.freeze({ projectTree: async (project: string) => { reads++; await settle(); return project; } });
   const tree = joinedReads(bridge);
@@ -236,7 +236,7 @@ test("the shared tree read works over the desktop's bridge, whose functions are 
   assert.equal(reads, 1);
 });
 
-test("what the page reading holds keeps only what a surface reads: each reported health state once, and a running command's shown words", async () => {
+test("4.55 · what the page reading holds keeps only what a surface reads: each reported health state once, and a running command's shown words", async () => {
   const app = new App();
   const at = new Date(0).toISOString();
   const health = (seq: number, column: string, state: string): Change => ({ seq, recordId: "health_1", type: "health", action: "updated",
@@ -260,7 +260,7 @@ test("what the page reading holds keeps only what a surface reads: each reported
   reading.stop();
 });
 
-test("what the page reading holds of a record keeps only the fields a surface reads: an increment without its body, an agent's role without its workflow", async () => {
+test("4.55 · what the page reading holds of a record keeps only the fields a surface reads: an increment without its body, an agent's role without its workflow", async () => {
   const app = new App();
   const at = new Date(0).toISOString();
   const change = (seq: number, type: string, fields: Record<string, unknown>): Change => ({ seq, recordId: `${type}_1`, type, action: "updated",
@@ -286,7 +286,7 @@ test("what the page reading holds of a record keeps only the fields a surface re
   reading.stop();
 });
 
-test("the page reading holds the log's sessions and claims folded, and drops every line no surface reads one by one", async () => {
+test("4.55 · the page reading holds the log's sessions and claims folded, and drops every line no surface reads one by one", async () => {
   const app = new App();
   const at = new Date(0).toISOString();
   const common = { session: "s1", source: "hook", project: "shop", at } as const;
@@ -366,7 +366,7 @@ class KeptStandIn implements KeptReading {
   async clear(): Promise<void> { this.pieces = []; this.fold = undefined; this.last = undefined; }
 }
 
-test("the kept reading keeps the log's fold and only the lines a surface reads one by one, and the next start reads the same sessions and claims from it", async () => {
+test("4.59 · the kept reading keeps the log's fold and only the lines a surface reads one by one, and the next start reads the same sessions and claims from it", async () => {
   const app = new App();
   const at = new Date(0).toISOString();
   const common = { session: "s1", source: "hook", project: "shop", at } as const;
@@ -400,7 +400,7 @@ test("the kept reading keeps the log's fold and only the lines a surface reads o
   next.stop();
 });
 
-test("a page reading keeps what it reads, and the next start hears the kept reading at once and asks the library only from where it got to", async () => {
+test("4.59 · a page reading keeps what it reads, and the next start hears the kept reading at once and asks the library only from where it got to", async () => {
   const app = new App();
   app.story("Visitor can sign up");
   app.story("Visitor can pay");
@@ -428,7 +428,7 @@ test("a page reading keeps what it reads, and the next start hears the kept read
   next.stop();
 });
 
-test("a kept reading the library does not know is dropped, and the page reads from the start", async () => {
+test("4.59 · a kept reading the library does not know is dropped, and the page reads from the start", async () => {
   const app = new App();
   app.story("Visitor can sign up");
   app.story("Visitor can pay");

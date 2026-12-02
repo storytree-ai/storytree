@@ -1,4 +1,4 @@
-import type { Library } from "@storytree/library";
+import type { Library, Line } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";
 import type { PlacedFile } from "../claims/file-owners.js";
@@ -127,12 +127,186 @@ function touched(list: ReadonlyMap<string, string>, files: ReadonlyMap<string, s
   return [...ids].map((id) => ({ id, title: list.get(id) ?? files.get(id)!, by: list.has(id) ? (files.has(id) ? "both" : "list") : "files" }));
 }
 
-export async function laneRows(context: { log: ActivityLog; library: Library; project: string }, window: LaneWindow, sources: LaneSources = {}): Promise<LaneRow[]> {
-  const { log, library, project } = context;
-  const closed = (await library.list("increment")).filter((one) => {
+type CapabilityOf = ReadonlyMap<string, { readonly title: string; readonly story: { readonly id: string; readonly title: string } }>;
+type Closed = Awaited<ReturnType<typeof closedIn>>[number];
+
+interface Shared {
+  readonly sessionsOf: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly spends: ReadonlyMap<string, Map<string, Spend> | undefined>;
+  readonly drove: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  readonly rounds: ReadonlyMap<string, number> | undefined;
+  readonly capabilityOf: CapabilityOf;
+  readonly sources: LaneSources;
+  readonly filesOf: ReadonlyMap<number, readonly string[] | undefined>;
+  readonly placedOf: ReadonlyMap<string, PlacedFile>;
+  readonly reds: readonly Line[];
+  readonly queued: readonly Line[];
+}
+
+async function closedIn(library: Library, window: LaneWindow) {
+  return (await library.list("increment")).filter((one) => {
     const day = one.fields.outcome?.date;
     return day !== undefined && day >= window.from && day <= window.to;
   });
+}
+
+function sessionsByIncrement(lines: readonly Line[]): Map<string, Set<string>> {
+  const sessionsOf = new Map<string, Set<string>>();
+  for (const line of lines) {
+    if (line.kind !== "claimed" || line.harness === "watcher" || PULL_HOLDER.test(line.session)) continue;
+    const increment = line.increment ?? line.under;
+    if (increment === undefined) continue;
+    const set = sessionsOf.get(increment) ?? new Set<string>();
+    set.add(line.session);
+    sessionsOf.set(increment, set);
+  }
+  return sessionsOf;
+}
+
+async function firstClaims(log: ActivityLog, project: string, allSessions: readonly string[]): Promise<Map<string, Map<string, number>>> {
+  const drove = new Map<string, Map<string, number>>();
+  if (allSessions.length === 0) return drove;
+  for (const line of await log.lines(project, { kinds: ["claimed"], sessions: [...allSessions] })) {
+    if (line.kind !== "claimed") continue;
+    const increment = line.increment ?? line.under;
+    if (increment === undefined) continue;
+    const first = drove.get(line.session) ?? new Map<string, number>();
+    const at = Date.parse(line.at);
+    const seen = first.get(increment);
+    if (seen === undefined || at < seen) first.set(increment, at);
+    drove.set(line.session, first);
+  }
+  return drove;
+}
+
+async function spendsOf(log: ActivityLog, project: string, allSessions: readonly string[], drove: ReadonlyMap<string, ReadonlyMap<string, number>>): Promise<Map<string, Map<string, Spend> | undefined>> {
+  const spends = new Map<string, Map<string, Spend> | undefined>();
+  const queue = [...allSessions];
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+    for (let session = queue.shift(); session !== undefined; session = queue.shift()) {
+      const claims = [...drove.get(session)!].sort((a, b) => a[1] - b[1]);
+      spends.set(session, await sessionSpend(log, project, session, claims));
+    }
+  }));
+  return spends;
+}
+
+async function filesByPr(closed: readonly Closed[], sources: LaneSources): Promise<Map<number, readonly string[] | undefined>> {
+  const filesOf = new Map<number, readonly string[] | undefined>();
+  if (sources.prFiles === undefined) return filesOf;
+  for (const pr of new Set(closed.map((one) => prNumber(one.fields.outcome!.pr)))) if (pr !== undefined) filesOf.set(pr, await sources.prFiles(pr));
+  return filesOf;
+}
+
+async function placedFiles(filesOf: ReadonlyMap<number, readonly string[] | undefined>, sources: LaneSources): Promise<Map<string, PlacedFile>> {
+  const allFiles = [...new Set([...filesOf.values()].flatMap((files) => files ?? []))];
+  return new Map(sources.placeFiles === undefined || allFiles.length === 0 ? [] : (await sources.placeFiles(allFiles)).map((placed) => [placed.file, placed] as const));
+}
+
+function priceSpend(found: readonly Spend[], unattributed: Unattributed): number | undefined {
+  if (found.some((spend) => spend.bill === undefined)) {
+    unattributed.dollars = "a session's harness names no per-model split of its spend";
+    return undefined;
+  }
+  const bill = new Map<string, ModelUsage>();
+  for (const spend of found) for (const [model, usage] of spend.bill!) bill.set(model, add(bill.get(model), usage));
+  const priced = dollarsOf(bill);
+  if ("dollars" in priced) return priced.dollars;
+  unattributed.dollars = `no list price for ${priced.unpriced.join(", ")}`;
+  return undefined;
+}
+
+function spendNotes(read: readonly string[], unread: readonly string[], drove: ReadonlyMap<string, ReadonlyMap<string, number>>): string[] {
+  return [
+    ...read.filter((session) => drove.get(session)!.size > 1).map((session) => `session ${session} drove ${drove.get(session)!.size} increments; each request is counted toward the increment it had claimed most recently`),
+    ...unread.map((session) => `a lower bound: session ${session} has no transcript stored in the log`),
+  ];
+}
+
+function spentOn(increment: string, sessions: readonly string[], shared: Shared, unattributed: Unattributed, caveats: Caveats): { tokens: number | undefined; dollars: number | undefined } {
+  const { spends, drove } = shared;
+  const read = sessions.filter((session) => spends.get(session) !== undefined);
+  const unread = sessions.filter((session) => spends.get(session) === undefined);
+  if (sessions.length === 0) {
+    unattributed.tokens = unattributed.dollars = "no agent session claimed it";
+    return { tokens: undefined, dollars: undefined };
+  }
+  if (read.length === 0) {
+    unattributed.tokens = unattributed.dollars = `session ${unread[0]} has no transcript stored in the log`;
+    return { tokens: undefined, dollars: undefined };
+  }
+  const notes = spendNotes(read, unread, drove);
+  if (notes.length > 0) caveats.tokens = notes.join("; ");
+  const found = read.map((session) => spends.get(session)!.get(increment)!);
+  const tokens = found.reduce((sum, spend) => sum + spend.tokens, 0);
+  const dollars = priceSpend(found, unattributed);
+  if (dollars !== undefined && caveats.tokens !== undefined) caveats.dollars = caveats.tokens;
+  return { tokens, dollars };
+}
+
+function listedTouched(ids: readonly string[], capabilityOf: CapabilityOf): { capabilities: Map<string, string>; stories: Map<string, string> } {
+  const capabilities = new Map<string, string>();
+  const stories = new Map<string, string>();
+  for (const id of ids) {
+    const found = capabilityOf.get(id);
+    if (found === undefined) continue;
+    capabilities.set(id, found.title);
+    stories.set(found.story.id, found.story.title);
+  }
+  return { capabilities, stories };
+}
+
+function filesTouched(pr: number | undefined, shared: Shared, unattributed: Unattributed): { capabilities: Map<string, string>; stories: Map<string, string> } {
+  const { sources, filesOf, placedOf, capabilityOf } = shared;
+  const capabilities = new Map<string, string>();
+  const stories = new Map<string, string>();
+  const files = pr === undefined ? undefined : filesOf.get(pr);
+  if (pr === undefined) unattributed.files = "its outcome names no pull request";
+  else if (sources.prFiles === undefined || sources.placeFiles === undefined) unattributed.files = "no git history or map placement was handed in";
+  else if (files === undefined) unattributed.files = `pull request #${pr}'s merge is not on the checkout's main line`;
+  else {
+    for (const placed of files.map((file) => placedOf.get(file)).filter((one) => one !== undefined)) {
+      if (placed.story !== undefined) stories.set(placed.story.id, placed.story.title);
+      if (placed.capability !== undefined) capabilities.set(placed.capability, capabilityOf.get(placed.capability)?.title ?? placed.capability);
+    }
+  }
+  return { capabilities, stories };
+}
+
+function rowOf(increment: Closed, shared: Shared): LaneRow {
+  const outcome = increment.fields.outcome!;
+  const pr = prNumber(outcome.pr);
+  const sessions = [...(shared.sessionsOf.get(increment.id) ?? [])].sort();
+  const unattributed: Unattributed = {};
+  const caveats: Caveats = {};
+  const { tokens, dollars } = spentOn(increment.id, sessions, shared, unattributed, caveats);
+  const { rounds } = shared;
+  const round = rounds?.get(increment.id) ?? (rounds === undefined ? undefined : 0);
+  if (round === undefined) unattributed.rounds = "no part keeping a QA ledger is mounted here";
+  const listed = listedTouched(increment.fields.capabilities ?? [], shared.capabilityOf);
+  const filed = filesTouched(pr, shared, unattributed);
+  return {
+    increment: increment.id,
+    title: increment.fields.title,
+    closed: outcome.date,
+    disposition: outcome.disposition,
+    ...(pr === undefined ? {} : { pr }),
+    sessions,
+    ...(tokens === undefined ? {} : { tokens }),
+    ...(dollars === undefined ? {} : { dollars }),
+    ...(round === undefined ? {} : { rounds: round }),
+    fixSessions: shared.reds.filter((line) => line.kind === "pr-red" && line.increment === increment.id).length,
+    queueReds: shared.queued.filter((line) => line.kind === "queue-red" && line.increment === increment.id).length,
+    stories: touched(listed.stories, filed.stories),
+    capabilities: touched(listed.capabilities, filed.capabilities),
+    unattributed,
+    caveats,
+  };
+}
+
+export async function laneRows(context: { log: ActivityLog; library: Library; project: string }, window: LaneWindow, sources: LaneSources = {}): Promise<LaneRow[]> {
+  const { log, library, project } = context;
+  const closed = await closedIn(library, window);
   if (closed.length === 0) return [];
   const ids = closed.map((one) => one.id);
   const tree = await library.projectTree();
@@ -144,119 +318,13 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
     log.lines(project, { kinds: ["pr-red"], where: { increment: ids } }),
     log.lines(project, { kinds: ["queue-red"], where: { increment: ids } }),
   ]);
-  const sessionsOf = new Map<string, Set<string>>();
-  for (const line of [...own, ...under]) {
-    if (line.kind !== "claimed" || line.harness === "watcher" || PULL_HOLDER.test(line.session)) continue;
-    const increment = line.increment ?? line.under;
-    if (increment === undefined) continue;
-    const set = sessionsOf.get(increment) ?? new Set<string>();
-    set.add(line.session);
-    sessionsOf.set(increment, set);
-  }
+  const sessionsOf = sessionsByIncrement([...own, ...under]);
   const allSessions = [...new Set([...sessionsOf.values()].flatMap((set) => [...set]))];
-  const drove = new Map<string, Map<string, number>>();
-  if (allSessions.length > 0) {
-    for (const line of await log.lines(project, { kinds: ["claimed"], sessions: allSessions })) {
-      if (line.kind !== "claimed") continue;
-      const increment = line.increment ?? line.under;
-      if (increment === undefined) continue;
-      const first = drove.get(line.session) ?? new Map<string, number>();
-      const at = Date.parse(line.at);
-      const seen = first.get(increment);
-      if (seen === undefined || at < seen) first.set(increment, at);
-      drove.set(line.session, first);
-    }
-  }
-  const spends = new Map<string, Map<string, Spend> | undefined>();
-  const queue = [...allSessions];
-  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-    for (let session = queue.shift(); session !== undefined; session = queue.shift()) {
-      const claims = [...drove.get(session)!].sort((a, b) => a[1] - b[1]);
-      spends.set(session, await sessionSpend(log, project, session, claims));
-    }
-  }));
+  const drove = await firstClaims(log, project, allSessions);
+  const spends = await spendsOf(log, project, allSessions, drove);
   const rounds = sources.reviewRounds === undefined ? undefined : await sources.reviewRounds(ids);
-  const filesOf = new Map<number, readonly string[] | undefined>();
-  if (sources.prFiles !== undefined) {
-    for (const pr of new Set(closed.map((one) => prNumber(one.fields.outcome!.pr)))) if (pr !== undefined) filesOf.set(pr, await sources.prFiles(pr));
-  }
-  const allFiles = [...new Set([...filesOf.values()].flatMap((files) => files ?? []))];
-  const placedOf = new Map(sources.placeFiles === undefined || allFiles.length === 0 ? [] : (await sources.placeFiles(allFiles)).map((placed) => [placed.file, placed] as const));
-
-  const rows: LaneRow[] = [];
-  for (const increment of closed) {
-    const outcome = increment.fields.outcome!;
-    const pr = prNumber(outcome.pr);
-    const sessions = [...(sessionsOf.get(increment.id) ?? [])].sort();
-    const unattributed: Unattributed = {};
-
-    let tokens: number | undefined;
-    let dollars: number | undefined;
-    const caveats: Caveats = {};
-    const read = sessions.filter((session) => spends.get(session) !== undefined);
-    const unread = sessions.filter((session) => spends.get(session) === undefined);
-    if (sessions.length === 0) unattributed.tokens = unattributed.dollars = "no agent session claimed it";
-    else if (read.length === 0) unattributed.tokens = unattributed.dollars = `session ${unread[0]} has no transcript stored in the log`;
-    else {
-      const notes = [
-        ...read.filter((session) => drove.get(session)!.size > 1).map((session) => `session ${session} drove ${drove.get(session)!.size} increments; each request is counted toward the increment it had claimed most recently`),
-        ...unread.map((session) => `a lower bound: session ${session} has no transcript stored in the log`),
-      ];
-      if (notes.length > 0) caveats.tokens = notes.join("; ");
-      const found = read.map((session) => spends.get(session)!.get(increment.id)!);
-      tokens = found.reduce((sum, spend) => sum + spend.tokens, 0);
-      if (found.some((spend) => spend.bill === undefined)) unattributed.dollars = "a session's harness names no per-model split of its spend";
-      else {
-        const bill = new Map<string, ModelUsage>();
-        for (const spend of found) for (const [model, usage] of spend.bill!) bill.set(model, add(bill.get(model), usage));
-        const priced = dollarsOf(bill);
-        if ("dollars" in priced) dollars = priced.dollars;
-        else unattributed.dollars = `no list price for ${priced.unpriced.join(", ")}`;
-      }
-      if (dollars !== undefined && caveats.tokens !== undefined) caveats.dollars = caveats.tokens;
-    }
-
-    const round = rounds?.get(increment.id) ?? (rounds === undefined ? undefined : 0);
-    if (round === undefined) unattributed.rounds = "no part keeping a QA ledger is mounted here";
-
-    const listCapabilities = new Map<string, string>();
-    const listStories = new Map<string, string>();
-    for (const id of increment.fields.capabilities ?? []) {
-      const found = capabilityOf.get(id);
-      if (found === undefined) continue;
-      listCapabilities.set(id, found.title);
-      listStories.set(found.story.id, found.story.title);
-    }
-    const fileCapabilities = new Map<string, string>();
-    const fileStories = new Map<string, string>();
-    const files = pr === undefined ? undefined : filesOf.get(pr);
-    if (pr === undefined) unattributed.files = "its outcome names no pull request";
-    else if (sources.prFiles === undefined || sources.placeFiles === undefined) unattributed.files = "no git history or map placement was handed in";
-    else if (files === undefined) unattributed.files = `pull request #${pr}'s merge is not on the checkout's main line`;
-    else {
-      for (const placed of files.map((file) => placedOf.get(file)).filter((one) => one !== undefined)) {
-        if (placed.story !== undefined) fileStories.set(placed.story.id, placed.story.title);
-        if (placed.capability !== undefined) fileCapabilities.set(placed.capability, capabilityOf.get(placed.capability)?.title ?? placed.capability);
-      }
-    }
-
-    rows.push({
-      increment: increment.id,
-      title: increment.fields.title,
-      closed: outcome.date,
-      disposition: outcome.disposition,
-      ...(pr === undefined ? {} : { pr }),
-      sessions,
-      ...(tokens === undefined ? {} : { tokens }),
-      ...(dollars === undefined ? {} : { dollars }),
-      ...(round === undefined ? {} : { rounds: round }),
-      fixSessions: reds.filter((line) => line.kind === "pr-red" && line.increment === increment.id).length,
-      queueReds: queued.filter((line) => line.kind === "queue-red" && line.increment === increment.id).length,
-      stories: touched(listStories, fileStories),
-      capabilities: touched(listCapabilities, fileCapabilities),
-      unattributed,
-      caveats,
-    });
-  }
-  return rows.sort((a, b) => a.closed.localeCompare(b.closed) || a.increment.localeCompare(b.increment));
+  const filesOf = await filesByPr(closed, sources);
+  const placedOf = await placedFiles(filesOf, sources);
+  const shared: Shared = { sessionsOf, spends, drove, rounds, capabilityOf, sources, filesOf, placedOf, reds, queued };
+  return closed.map((increment) => rowOf(increment, shared)).sort((a, b) => a.closed.localeCompare(b.closed) || a.increment.localeCompare(b.increment));
 }

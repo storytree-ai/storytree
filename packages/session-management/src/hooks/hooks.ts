@@ -274,27 +274,130 @@ export function atDeadline(): void {
   }
 }
 
-async function writeLines(harness: string, input: string, flags: readonly string[], made: HookLines, delivered: DeliveredEvent, handOff: HookInput["handOff"], merges: MergeWatch | undefined, locate: LocateOptions | undefined, failed: (stage: HookFailure["stage"], error: unknown) => void, guarded = false, clock?: HookClock, git: Git = runGit): Promise<void> {
+type RoutedWhere = Extract<Route, { status: "routed" }>;
+type HookFailed = (stage: HookFailure["stage"], error: unknown) => void;
+
+interface Opened {
+  readonly storytree: Storytree;
+  readonly log: ActivityLog;
+}
+
+interface Writing {
+  readonly harness: string;
+  readonly input: string;
+  readonly made: HookLines;
+  readonly where: RoutedWhere;
+  readonly delivered: DeliveredEvent;
+  readonly handOff: HookInput["handOff"];
+  readonly merges: MergeWatch | undefined;
+  readonly locate: LocateOptions | undefined;
+  readonly failed: HookFailed;
+  readonly git: Git;
+  readonly clock: HookClock | undefined;
+  readonly home: string;
+  readonly queue: typeof import("./queue.js");
+  readonly firstLine: NewLine | undefined;
+  readonly written: { count: number };
+}
+
+async function coveredByTool(harness: string, flags: readonly string[], made: HookLines, delivered: DeliveredEvent, locate: LocateOptions | undefined, guarded: boolean, failed: HookFailed, git: Git): Promise<boolean> {
+  const grace = flags.includes(AFTER_TOOL) ? TOOL_GRACE_MS : harness === "claude-code" ? 0 : undefined;
+  if (grace === undefined || !(await deliveredByTool(storytreeHome(), delivered.key, grace))) return false;
+  const where = route(made.folder, locate);
+  const { due } = await import("../claims/merges.js");
+  if (where.status === "routed" && due(`${where.project}-after-tool`, UPKEEP_EVERY_MS)) return false;
+  const { worktreeRoot } = await import("../activity/branch.js");
+  const [root, first] = [worktreeRoot(made.folder), made.lines[0]];
+  if (guarded && root !== undefined && first !== undefined && where.status !== "not-a-project" && approvedHere(where.project, made.folder, homeOf(locate))) watchWorktree(storytreeHome(), root, first, failed, git);
+  return true;
+}
+
+async function logOpener(): Promise<(where: RoutedWhere, locate: LocateOptions | undefined) => Promise<Opened>> {
+  const [{ openActivityLog, thisMachine, currentBranch }, { connect }] = await Promise.all([import("../activity/index.js"), import("@storytree/library")]);
+  const machine = thisMachine();
+  return async (where, locate) => {
+    const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
+    const log = await (async () => {
+      await requireApproval(storytree, where.project, where.folder, homeOf(locate));
+      return openActivityLog(storytree, { connectTimeoutMs: CONNECT_TIMEOUT_MS, branchOf: currentBranch, ...(machine === undefined ? {} : { machine }) });
+    })().catch(async (error: unknown) => {
+      await storytree.close();
+      throw error;
+    });
+    return { storytree, log };
+  };
+}
+
+async function recordStart(home: string, log: ActivityLog, project: string, by: NewLine | undefined): Promise<void> {
+  if (by === undefined) return;
+  const { recordMachineStart } = await import("../sessions/machine-start.js");
+  await recordMachineStart(home, log, project, { session: by.session, ...(by.harness === undefined ? {} : { harness: by.harness }) }).catch(() => undefined);
+}
+
+async function afterDelivery(w: Writing, { storytree, log }: Opened): Promise<void> {
+  const { where, made, merges, handOff } = w;
+  const [first] = made.lines;
+  if (first === undefined || first.kind === "tool-requested" || first.kind === "prompt-submitted") return;
+  const library = () => openNamedProject(storytree, where.project, where.identity);
+  const watcher = { log, project: where.project, folder: made.folder, session: first.session, ...(first.harness === undefined ? {} : { harness: first.harness }), source: "hook", library } as const;
+  const looks = first.kind !== "session-ended";
+  if (looks && handOff !== undefined) {
+    const { due } = await import("../claims/merges.js");
+    if (due(`${where.project}-upkeep`, merges?.everyMs ?? UPKEEP_EVERY_MS)) await handOff(w.harness, w.input, [UPKEEP]);
+  }
+  const { endMergedClaims } = await import("../claims/index.js");
+  await endMergedClaims(watcher, merges);
+  if (first.transcript !== undefined) {
+    const { shipTranscript } = await import("../transcripts/index.js");
+    await shipTranscript(log, where.project, first.session, first.transcript);
+  }
+  if (looks && handOff === undefined) await lookAround(watcher, merges);
+}
+
+async function deliver(w: Writing, opened: Opened): Promise<void> {
+  const { storytree, log } = opened;
+  const { where, made, home, locate, failed, git, firstLine } = w;
+  if (where.identity !== undefined && (await storytree.projectIdentities())[where.project] !== where.identity) {
+    leaveWaiting = undefined;
+    return;
+  }
+  if (firstLine !== undefined) await watchImports(storytree, where.project, homeOf(locate), home, firstLine, failed, git);
+  await w.queue.uploadQueued(home, log, async (project, folder) => rememberedImports(home, project).some((place) => place.folder === folder) || approved(storytree, project, folder, homeOf(locate)));
+  await recordStart(home, log, where.project, made.lines[0]);
+  await appendEvent(log, where.project, made.lines, w.delivered, w.written);
+  leaveWaiting = undefined;
+  await afterDelivery(w, opened);
+}
+
+async function writeOpened(w: Writing, opened: Opened): Promise<void> {
+  const { clock } = w;
+  const writing = performance.now();
+  const handing = clock?.spent("handoff") ?? 0;
+  try {
+    await deliver(w, opened);
+  } catch (error) {
+    leaveWaiting = undefined;
+    w.failed("write", error);
+    w.queue.enqueue(w.home, w.where.project, w.made.lines.slice(w.written.count), w.delivered);
+  } finally {
+    clock?.add("write", performance.now() - writing - ((clock?.spent("handoff") ?? 0) - handing));
+    await opened.log.close();
+    await opened.storytree.close();
+  }
+}
+
+async function writeLines(harness: string, input: string, flags: readonly string[], made: HookLines, delivered: DeliveredEvent, handOff: HookInput["handOff"], merges: MergeWatch | undefined, locate: LocateOptions | undefined, failed: HookFailed, guarded = false, clock?: HookClock, git: Git = runGit): Promise<void> {
   let turn: (() => void) | undefined;
   try {
     if (made.lines.length === 0) return;
-    const grace = flags.includes(AFTER_TOOL) ? TOOL_GRACE_MS : harness === "claude-code" ? 0 : undefined;
-    if (grace !== undefined && (await deliveredByTool(storytreeHome(), delivered.key, grace))) {
-      const where = route(made.folder, locate);
-      const { due } = await import("../claims/merges.js");
-      if (where.status !== "routed" || !due(`${where.project}-after-tool`, UPKEEP_EVERY_MS)) {
-        const { worktreeRoot } = await import("../activity/branch.js");
-        const [root, first] = [worktreeRoot(made.folder), made.lines[0]];
-        if (guarded && root !== undefined && first !== undefined && where.status !== "not-a-project" && approvedHere(where.project, made.folder, homeOf(locate))) watchWorktree(storytreeHome(), root, first, failed, git);
-        return;
-      }
-    }
+    if (await coveredByTool(harness, flags, made, delivered, locate, guarded, failed, git)) return;
     const placed = await place(made, locate);
     if (placed === undefined) return;
     const { where } = placed;
     made = placed.made;
     const home = storytreeHome();
-    const { enqueue, uploadQueued } = await import("./queue.js");
+    const queue = await import("./queue.js");
+    const { enqueue } = queue;
     const written = { count: 0 };
     leaveWaiting = () => {
       failed("write", new Error(`cut off at its deadline with ${made.lines.length - written.count} of its ${made.lines.length} lines unwritten`));
@@ -309,7 +412,7 @@ async function writeLines(harness: string, input: string, flags: readonly string
     }
     if (flags.includes(BACKGROUND) && handOff !== undefined) {
       await handOff(harness, input);
-      return undefined;
+      return;
     }
     const remote = remoteAddress(where.library.address);
     turn = remote ? takeTurn(home) : undefined;
@@ -318,20 +421,11 @@ async function writeLines(harness: string, input: string, flags: readonly string
       enqueue(home, where.project, made.lines, delivered);
       return;
     }
-    const [{ openActivityLog, thisMachine, currentBranch }, { connect }] = await Promise.all([import("../activity/index.js"), import("@storytree/library")]);
-    const machine = thisMachine();
-    let opened;
+    const open = await logOpener();
+    let opened: Opened;
     const connecting = performance.now();
     try {
-      const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
-      const log = await (async () => {
-        await requireApproval(storytree, where.project, where.folder, homeOf(locate));
-        return openActivityLog(storytree, { connectTimeoutMs: CONNECT_TIMEOUT_MS, branchOf: currentBranch, ...(machine === undefined ? {} : { machine }) });
-      })().catch(async (error: unknown) => {
-        await storytree.close();
-        throw error;
-      });
-      opened = { storytree, log };
+      opened = await open(where, locate);
     } catch (error) {
       leaveWaiting = undefined;
       if (error instanceof ProjectFolderError) return;
@@ -341,46 +435,7 @@ async function writeLines(harness: string, input: string, flags: readonly string
     } finally {
       clock?.add("connect", performance.now() - connecting);
     }
-    const { storytree, log } = opened;
-    const writing = performance.now();
-    const handing = clock?.spent("handoff") ?? 0;
-    try {
-      if (where.identity !== undefined && (await storytree.projectIdentities())[where.project] !== where.identity) return void (leaveWaiting = undefined);
-      if (firstLine !== undefined) await watchImports(storytree, where.project, homeOf(locate), home, firstLine, failed, git);
-      await uploadQueued(home, log, async (project, folder) => rememberedImports(home, project).some((place) => place.folder === folder) || approved(storytree, project, folder, homeOf(locate)));
-      const [by] = made.lines;
-      if (by !== undefined) {
-        const { recordMachineStart } = await import("../sessions/machine-start.js");
-        await recordMachineStart(home, log, where.project, { session: by.session, ...(by.harness === undefined ? {} : { harness: by.harness }) }).catch(() => undefined);
-      }
-      await appendEvent(log, where.project, made.lines, delivered, written);
-      leaveWaiting = undefined;
-      const [first] = made.lines;
-      if (first !== undefined && first.kind !== "tool-requested" && first.kind !== "prompt-submitted") {
-        const library = () => openNamedProject(storytree, where.project, where.identity);
-        const watcher = { log, project: where.project, folder: made.folder, session: first.session, ...(first.harness === undefined ? {} : { harness: first.harness }), source: "hook", library } as const;
-        const looks = first.kind !== "session-ended";
-        if (looks && handOff !== undefined) {
-          const { due } = await import("../claims/merges.js");
-          if (due(`${where.project}-upkeep`, merges?.everyMs ?? UPKEEP_EVERY_MS)) await handOff(harness, input, [UPKEEP]);
-        }
-        const { endMergedClaims } = await import("../claims/index.js");
-        await endMergedClaims(watcher, merges);
-        if (first.transcript !== undefined) {
-          const { shipTranscript } = await import("../transcripts/index.js");
-          await shipTranscript(log, where.project, first.session, first.transcript);
-        }
-        if (looks && handOff === undefined) await lookAround(watcher, merges);
-      }
-    } catch (error) {
-      leaveWaiting = undefined;
-      failed("write", error);
-      enqueue(home, where.project, made.lines.slice(written.count), delivered);
-    } finally {
-      clock?.add("write", performance.now() - writing - ((clock?.spent("handoff") ?? 0) - handing));
-      await log.close();
-      await storytree.close();
-    }
+    await writeOpened({ harness, input, made, where, delivered, handOff, merges, locate, failed, git, clock, home, queue, firstLine, written }, opened);
   } catch (error) {
     failed("write", error);
   } finally {

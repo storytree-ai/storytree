@@ -25,6 +25,8 @@ export type ConnectOptions = (
   readonly statementTimeoutMs?: number;
   readonly waitMs?: number;
   readonly onWait?: (what: string) => void;
+  readonly idleMs?: number;
+  readonly maxConnections?: number;
 };
 
 export const PASSWORD_KEY = "postgres";

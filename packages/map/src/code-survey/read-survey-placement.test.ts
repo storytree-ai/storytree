@@ -18,7 +18,8 @@ test("8.17 a changed file is placed by its own declaration, a test file's by its
   try {
     const src = path.join(folder, "packages/shop/src");
     await mkdir(src, { recursive: true });
-    await writeFile(path.join(src, "cart.ts"), "// Capability 4 · Cart.\nexport const cart = 1;\n");
+    await writeFile(path.join(src, "cart.ts"), "export const cart = 1;\n");
+    await writeFile(path.join(src, "capability.json"), JSON.stringify({ exceptions: { "cart.ts": "4 · Cart" } }));
     await writeFile(path.join(src, "claim.ts"), "export const claim = 1;\n");
     await writeFile(path.join(src, "claim.test.ts"), 'import { claim } from "./claim.js";\ntest("3.1 a claim", () => claim);\n');
     await writeFile(path.join(src, "loose.ts"), "export const loose = 1;\n");
@@ -48,17 +49,22 @@ test("8.70 a file under plugins/<plugin>/ is placed in that plugin's story by th
     { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-shop-tools", title: "2 · The read tools" }] },
     { id: "story-voice", title: "Talk to storytree by voice", plugin: "voice", capabilities: [{ id: "cap-listen", title: "1 · Listening" }, { id: "cap-read-tools", title: "2 · The read tools" }] },
   ] } as unknown as AnnotatedTree;
-  const header = "// Capability 2 · The read tools\nexport const tools = 1;\n";
+  const declaration = JSON.stringify({ exceptions: { "tools.ts": "2 · The read tools" } });
   const texts: Record<string, string> = {
-    "plugins/voice/src/tools.ts": header,
+    "plugins/voice/src/capability.json": declaration,
+    "plugins/voice/src/tools.ts": "export const tools = 1;\n",
     "plugins/voice/src/tools.test.ts": 'import { tools } from "./tools.js";\ntest("2.1 the read tools", () => tools);\n',
     "plugins/voice/src/plain.ts": "export const plain = 1;\n",
-    "plugins/voicemail/src/tools.ts": header,
-    "plugins/shop/src/tools.ts": header,
-    "plugins/other/src/tools.ts": header,
-    "packages/shop/src/tools.ts": header,
+    "plugins/voicemail/src/capability.json": declaration,
+    "plugins/voicemail/src/tools.ts": "export const tools = 1;\n",
+    "plugins/shop/src/capability.json": declaration,
+    "plugins/shop/src/tools.ts": "export const tools = 1;\n",
+    "plugins/other/src/capability.json": declaration,
+    "plugins/other/src/tools.ts": "export const tools = 1;\n",
+    "packages/shop/src/capability.json": declaration,
+    "packages/shop/src/tools.ts": "export const tools = 1;\n",
   };
-  const owners = await capabilitiesOfFiles("/nowhere", Object.keys(texts), plan, { readText: (file) => texts[file], survey: async () => ({}) });
+  const owners = await capabilitiesOfFiles("/nowhere", Object.keys(texts).filter((file) => !file.endsWith("capability.json")), plan, { readText: (file) => texts[file], survey: async () => ({}) });
   assert.deepEqual([...owners], [
     ["plugins/voice/src/tools.ts", { capability: "cap-read-tools", inferred: false }],
     ["plugins/voice/src/tools.test.ts", { capability: "cap-read-tools", inferred: false }],
@@ -66,14 +72,31 @@ test("8.70 a file under plugins/<plugin>/ is placed in that plugin's story by th
   ]);
 });
 
-test("8.59 a file whose statements are only re-exports is placed in no capability, whatever its header declares, while a file with any other statement keeps its capability", async () => {
+test("8.15 a changed file opening with a \"Capability N · title\" header and covered by no capability.json is not placed by it: the survey's inference places it, or nowhere", async () => {
+  const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-cart", title: "4 · Cart" }] }] } as unknown as AnnotatedTree;
+  const texts: Record<string, string> = {
+    "packages/shop/src/block.ts": "/**\n * Capability 4 · Cart.\n */\nexport const block = 1;\n",
+    "packages/shop/src/line.ts": "#!/usr/bin/env node\n// Capability 4 · Cart\nexport const line = 1;\n",
+    "packages/shop/src/lone.ts": "// Capability 4 · Cart\nexport const lone = 1;\n",
+  };
+  const owners = await capabilitiesOfFiles("/nowhere", Object.keys(texts), plan, {
+    readText: (file) => texts[file],
+    survey: async () => ({ "story-shop": { files: ["src/block.ts", "src/line.ts"].map((path) => ({ path, lines: 1, capability: "cap-claims" })) } }) as never,
+  });
+  assert.deepEqual([...owners], [
+    ["packages/shop/src/block.ts", { capability: "cap-claims", inferred: true }],
+    ["packages/shop/src/line.ts", { capability: "cap-claims", inferred: true }],
+  ]);
+});
+
+test("8.59 a file whose statements are only re-exports is placed in no capability, whatever its capability.json declares, while a file with any other statement keeps its capability", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "code-survey-barrels-"));
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-cart", title: "4 · Cart" }] }] } as unknown as AnnotatedTree;
   try {
     const src = path.join(folder, "packages/shop/src");
     await mkdir(src, { recursive: true });
+    await writeFile(path.join(src, "capability.json"), JSON.stringify({ capability: "4 · Cart" }));
     await writeFile(path.join(src, "index.ts"), [
-      "/** Capability 4 · Cart. */",
       '/// <reference path="./assets.d.ts" />',
       "// The shop's entry.",
       'export { cart, type Cart } from "./cart.js";',
@@ -85,9 +108,9 @@ test("8.59 a file whose statements are only re-exports is placed in no capabilit
       '} from "./loose.js"',
       "",
     ].join("\n"));
-    await writeFile(path.join(src, "mixed.ts"), '// Capability 4 · Cart.\nexport { cart } from "./cart.js";\nexport const total = 1;\n');
-    await writeFile(path.join(src, "local.ts"), '// Capability 4 · Cart.\nimport { cart } from "./cart.js";\nexport { cart };\n');
-    await writeFile(path.join(src, "notes.ts"), '// Capability 4 · Cart.\n/// <reference path="./assets.d.ts" />\n');
+    await writeFile(path.join(src, "mixed.ts"), 'export { cart } from "./cart.js";\nexport const total = 1;\n');
+    await writeFile(path.join(src, "local.ts"), 'import { cart } from "./cart.js";\nexport { cart };\n');
+    await writeFile(path.join(src, "notes.ts"), '/// <reference path="./assets.d.ts" />\n');
     const owners = await capabilitiesOfFiles(folder, ["packages/shop/src/index.ts", "packages/shop/src/mixed.ts", "packages/shop/src/local.ts", "packages/shop/src/notes.ts"], plan, {
       survey: async () => ({ "story-shop": { files: [{ path: "src/index.ts", lines: 4, capability: "cap-claims" }] } }) as never,
     });
@@ -110,7 +133,8 @@ test("8.38 each path given is placed in its checkout: its story and package, the
     await mkdir(path.join(folder, "packages/shop/src"), { recursive: true });
     await mkdir(path.join(folder, "packages/shop/scripts"), { recursive: true });
     await mkdir(path.join(folder, "apps/desktop"), { recursive: true });
-    await writeFile(path.join(folder, "packages/shop/src/cart.ts"), "// Capability 4 · Cart.\nexport const cart = 1;\n");
+    await writeFile(path.join(folder, "packages/shop/src/cart.ts"), "export const cart = 1;\n");
+    await writeFile(path.join(folder, "packages/shop/src/capability.json"), JSON.stringify({ capability: "4 · Cart" }));
     await writeFile(path.join(folder, "packages/shop/scripts/run.mjs"), "console.log(1);\n");
     await writeFile(path.join(folder, "apps/desktop/packaged-app.mjs"), "export {};\n");
     const cart = path.join(folder, "packages/shop/src/cart.ts");
@@ -134,7 +158,8 @@ test("8.38 a path inside a worktree nested in the folder's checkout is placed in
   const plan = { arcs: [], stories: [shop] } as unknown as AnnotatedTree;
   try {
     await mkdir(path.join(folder, "packages/shop/src"), { recursive: true });
-    await writeFile(path.join(folder, "packages/shop/src/cart.ts"), "// Capability 4 · Cart.\nexport const cart = 1;\n");
+    await writeFile(path.join(folder, "packages/shop/src/cart.ts"), "export const cart = 1;\n");
+    await writeFile(path.join(folder, "packages/shop/src/capability.json"), JSON.stringify({ capability: "4 · Cart" }));
     const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "pipe", windowsHide: true });
     git("init");
     git("add", ".");
@@ -155,11 +180,12 @@ test("8.38 a path inside a worktree nested in the folder's checkout is placed in
   }
 });
 
-test("8.29 a declaration whose title is not the title of its number's capability in the file's story, a capability.json's, its exception's or a header's carried from another story, declares nothing: the file is placed by inference, or nowhere; a title that is its capability's declares", async () => {
+test("8.29 a declaration whose title is not the title of its number's capability in the file's story, a capability.json's capability or exception carried from another story, declares nothing: the file is placed by inference, or nowhere; a title that is its capability's declares", async () => {
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-settings", title: "2 · Settings" }, { id: "cap-caller", title: "3 · The caller" }] }] } as unknown as AnnotatedTree;
   const texts: Record<string, string> = {
-    "packages/shop/src/caller.ts": "/**\n * Capability 2 · Agent activity log: who called.\n */\nexport const caller = 1;\n",
-    "packages/shop/src/settings.ts": "// Capability 2 · settings, read and written.\nexport const settings = 1;\n",
+    "packages/shop/src/capability.json": JSON.stringify({ exceptions: { "caller.ts": "2 · Agent activity log: who called", "settings.ts": "2 · settings, read and written" } }),
+    "packages/shop/src/caller.ts": "export const caller = 1;\n",
+    "packages/shop/src/settings.ts": "export const settings = 1;\n",
     "packages/shop/src/moved/capability.json": JSON.stringify({ capability: "2 · Agent activity log", exceptions: { "kept.ts": "2 · SETTINGS, read", "stale.ts": "3 · Agent caller" } }),
     "packages/shop/src/moved/log.ts": "export const log = 1;\n",
     "packages/shop/src/moved/kept.ts": "export const kept = 1;\n",
@@ -208,13 +234,14 @@ test("8.30 a story that owns several packages has each package's files surveyed 
   try {
     await mkdir(path.join(folder, "packages/shop/src"), { recursive: true });
     await mkdir(path.join(folder, "packages/shop-store/src"), { recursive: true });
-    await writeFile(path.join(folder, "packages/shop/src/cart.ts"), "// Capability 1 · Cart.\nexport const cart = 1;\n");
+    await writeFile(path.join(folder, "packages/shop/src/cart.ts"), "export const cart = 1;\n");
+    await writeFile(path.join(folder, "packages/shop/src/capability.json"), JSON.stringify({ capability: "1 · Cart" }));
     await writeFile(path.join(folder, "packages/shop-store/src/store.ts"), "export const store = 1;\n");
     await writeFile(path.join(folder, "packages/shop-store/src/store.test.ts"), 'import { store } from "./store.js";\ntest("2.1 a store", () => store);\ntest("shop-store 2.2 a store, named by its package", () => store);\n');
     const survey = await codeSurveyReader({ alsoOwned }).read(folder, plan);
     assert.deepEqual([...survey["story-shop"]!.files].sort((a, b) => a.path.localeCompare(b.path)), [
       { path: "../shop-store/src/store.ts", lines: 1, capability: "cap-store" },
-      { path: "src/cart.ts", lines: 2, declared: 1, reachedBy: [] },
+      { path: "src/cart.ts", lines: 1, declared: 1, declaredIn: "src/capability.json", reachedBy: [] },
     ]);
     assert.deepEqual(survey["story-shop"]!.tests?.map((test) => [test.path, test.titles.map((title) => title.number)]), [["../shop-store/src/store.test.ts", ["2.1", "2.2"]]]);
     const owners = await capabilitiesOfFiles(folder, ["packages/shop-store/src/store.ts", "packages/shop-store/src/store.test.ts"], plan, { alsoOwned });

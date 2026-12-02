@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { declarationOf, surveyStory } from "./code-survey.js";
+import { surveyStory } from "./code-survey.js";
 import { manifestFrom } from "./survey-source.js";
 
 const capabilities = [
@@ -386,20 +386,19 @@ test("8.15 a source file's declaration, its nearest capability.json's exception 
   assert.deepEqual(surveyStory(hookFiles("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]), hookCaps).files.map(({ path }) => path), ["src/hooks/hooks.ts"]);
 });
 
-test("8.71 while no capability.json covers a source file, its opening \"Capability N · …\" header, after a shebang, declares it and records no declaredIn; a capability.json above it wins over its header, and one in another folder covers nothing", () => {
+test("8.15 a source file opening with a \"Capability N · title\" header and covered by no capability.json is undeclared: it records no declared, and inference places it, whatever the header's form, number or reach", () => {
   assert.deepEqual(surveyedHooks("/**\n * Capability 4 · Hooks: the edit hook.\n */"),
-    { path: "src/hooks/hooks.ts", lines: 4, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a header declares, and reached, the declaration wins");
+    { path: "src/hooks/hooks.ts", lines: 4, capability: "cap-claims" }, "a block header declares nothing, and the most tests win");
   assert.deepEqual(surveyedHooks("#!/usr/bin/env node\n// Capability 4 · Hooks"),
-    { path: "src/hooks/hooks.ts", lines: 3, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a line comment after a shebang declares");
+    { path: "src/hooks/hooks.ts", lines: 3, capability: "cap-claims" }, "a line header after a shebang declares nothing");
   assert.deepEqual(surveyedHooks("/** Capability 5 · Merges */"),
-    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, reachedBy: [3, 4] }, "a header no test of it reaches is inferred instead");
-  assert.equal(surveyedHooks("/** Capability 5 · Merges */", [{ path: "src/merges.test.ts", text: 'import "./hooks/hooks.js";\ntest("5.1 merges", () => {});\n' }])?.capability, "cap-merges", "reached, a header holds");
-  assert.equal(surveyedHooks("const x = 1;\n/** Capability 4 · Hooks */")?.declared, undefined, "only the opening comment declares");
-  assert.equal(surveyedHooks("/** See Capability 4 · Hooks */")?.declared, undefined, "the comment must begin with it");
-  assert.deepEqual(surveyedHooks("// Capability 4 · Hooks", [capabilityJson("src/capability.json", { capability: "3 · Claims" })]),
-    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 3, declaredIn: "src/capability.json", reachedBy: [3, 4] }, "a capability.json above the file wins over its header");
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims" }, "a header naming a capability no test reaches declares nothing");
+  assert.deepEqual(surveyedHooks("/** Capability 5 · Merges */", [{ path: "src/merges.test.ts", text: 'import "./hooks/hooks.js";\ntest("5.1 merges", () => {});\n' }]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims" }, "a header naming a capability whose test reaches it declares nothing either");
   assert.deepEqual(surveyedHooks("// Capability 4 · Hooks", [capabilityJson("src/other/capability.json", { capability: "3 · Claims" })]),
-    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-hooks", declared: 4, reachedBy: [3, 4] }, "a capability.json in a sibling folder covers nothing here");
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims" }, "a capability.json in a sibling folder covers nothing, and the header still declares nothing");
+  assert.deepEqual(surveyedHooks("// Capability 4 · Hooks", [capabilityJson("src/capability.json", { capability: "3 · Claims" })]),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 3, declaredIn: "src/capability.json", reachedBy: [3, 4] }, "the capability.json above the file is its only declaration");
 });
 
 test("8.41 deciding which strings are a call's first argument reads text in proportion to the file, not to its strings times its length", () => {
@@ -422,10 +421,4 @@ test("8.41 deciding which strings are a call's first argument reads text in prop
   const read = readBy(text);
   assert.ok(read < 10 * text.length, `${read} characters read for a ${text.length}-character file`);
   assert.deepEqual(surveyStory([{ path: "src/claims/claim.ts", text: "export const claim = () => 1;\n" }, file(3)], capabilities).tests?.[0]?.titles?.map(({ number }) => number), ["3.2", "3.3", "3.4"]);
-});
-
-test("8.15 an opening comment of hundreds of thousands of stars that never names a capability is read as no declaration without stalling", { timeout: 20_000 }, async () => {
-  assert.equal(declarationOf(`/*${"*".repeat(300_000)}`), undefined);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(declarationOf("/*** \n * Capability 4 ·\tHooks */")?.title, "Hooks */");
 });

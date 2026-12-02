@@ -267,7 +267,7 @@ function rendererClosure(packages, { bundled }) {
     grew = false;
     for (const pkg of packages) {
       if (!closure.has(pkg.dir)) continue;
-      for (const dir of [...pkg.deps.map((name) => packages.find((p) => p.name === name)?.dir), ...pkg.through.dirs]) {
+      for (const dir of pkg.deps.map((name) => packages.find((p) => p.name === name)?.dir)) {
         if (dir && !closure.has(dir)) {
           closure.add(dir);
           grew = true;

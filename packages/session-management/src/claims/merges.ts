@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import { statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

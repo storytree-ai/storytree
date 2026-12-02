@@ -1,4 +1,3 @@
-// Capability 3 · Cards and journal on screen
 import { cardOf, KINDS, type Card, type Kind } from "../cards.js";
 import { encounters, type Encounter, type MapReading, type Target } from "../encounters.js";
 import type { Journal } from "../journal.js";

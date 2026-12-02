@@ -1,5 +1,3 @@
-// Capability 9 · Context readings
-
 import type { Line } from "@storytree/library";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
 import { labelOf } from "../readings.js";

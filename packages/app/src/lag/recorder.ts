@@ -42,119 +42,147 @@ const answered = (start: PageState, page: PageState) => page.progress || page.se
 
 type Turning = { at: number; view: "forest" | "library"; moved: boolean; frames: number[]; movedAt: number; stirred: boolean; ended?: { at: number; frames: number } };
 
-export function createRecorder(options: RecorderOptions) {
-  const actions = fieldActions(options.catalogue);
-  const turnActions = options.catalogue.filter((action): action is LagAction & { field: string } => action.turns !== undefined && action.field !== undefined);
-  const limitMs = Math.max(0, ...actions.map((action) => action.limitMs));
-  let events: Entry[] = [];
-  let frames: Entry[] = [];
-  let readings: LagReading[] = [];
-  let pending: Pending | undefined;
-  let turning: Turning | undefined;
-  let flushWanted = false;
+type RecorderState = {
+  options: RecorderOptions;
+  actions: (LagAction & { field: string })[];
+  turnActions: (LagAction & { field: string })[];
+  limitMs: number;
+  events: Entry[];
+  frames: Entry[];
+  readings: LagReading[];
+  pending?: Pending | undefined;
+  turning?: Turning | undefined;
+  flushWanted: boolean;
+};
 
-  function send(): void {
-    flushWanted = false;
-    if (readings.length === 0) return;
-    const batch = readings;
-    readings = [];
-    void options.send(batch).catch(() => { });
-  }
+function sendReadings(s: RecorderState): void {
+  s.flushWanted = false;
+  if (s.readings.length === 0) return;
+  const batch = s.readings;
+  s.readings = [];
+  void s.options.send(batch).catch(() => { });
+}
 
-  function end(): void {
-    pending = undefined;
-    if (flushWanted && turning === undefined) send();
-  }
+function endPending(s: RecorderState): void {
+  s.pending = undefined;
+  if (s.flushWanted && s.turning === undefined) sendReadings(s);
+}
 
-  function endTurn(done: Turning): void {
-    turning = undefined;
-    const action = turnActions.find((one) => one.turns === done.view), ended = done.ended;
-    if (done.moved && ended !== undefined && action !== undefined) {
-      const loaf = frames.filter((e) => e.start + e.duration >= done.at && e.start <= ended.at);
-      const read = turnFrames(done.frames, action.budget.frameMs);
-      readings.push({
-        name: action.field, response: 0, longFrames: loaf.length, longestFrame: Math.round(Math.max(0, ...loaf.map((e) => e.duration))), settled: 0, progress: false,
-        frames: { p50: Math.round(read.p50), p95: Math.round(read.p95), max: Math.round(read.max), over: read.over },
-      });
-    }
-    if (flushWanted && pending === undefined) send();
-  }
-
-  function finish(done: NonNullable<Pending["settled"]>, from: Pending): void {
-    const ev = events.filter((e) => e.start >= from.at && e.start <= done.at);
-    const loaf = frames.filter((e) => e.start + e.duration >= from.at && e.start <= done.at);
-    const size = done.island === undefined ? undefined : options.size?.(done.island);
-    readings.push({
-      name: done.action.field,
-      response: Math.round(Math.max(0, ...ev.map((e) => e.duration))),
-      longFrames: loaf.length,
-      longestFrame: Math.round(Math.max(0, ...loaf.map((e) => e.duration))),
-      settled: Math.round(done.at - from.at),
-      progress: from.progress,
-      ...(size === undefined ? {} : { size }),
+function endTurn(s: RecorderState, done: Turning): void {
+  s.turning = undefined;
+  const action = s.turnActions.find((one) => one.turns === done.view), ended = done.ended;
+  if (done.moved && ended !== undefined && action !== undefined) {
+    const loaf = s.frames.filter((e) => e.start + e.duration >= done.at && e.start <= ended.at);
+    const read = turnFrames(done.frames, action.budget.frameMs);
+    s.readings.push({
+      name: action.field, response: 0, longFrames: loaf.length, longestFrame: Math.round(Math.max(0, ...loaf.map((e) => e.duration))), settled: 0, progress: false,
+      frames: { p50: Math.round(read.p50), p95: Math.round(read.p95), max: Math.round(read.max), over: read.over },
     });
   }
+  if (s.flushWanted && s.pending === undefined) sendReadings(s);
+}
+
+function finish(s: RecorderState, done: NonNullable<Pending["settled"]>, from: Pending): void {
+  const ev = s.events.filter((e) => e.start >= from.at && e.start <= done.at);
+  const loaf = s.frames.filter((e) => e.start + e.duration >= from.at && e.start <= done.at);
+  const size = done.island === undefined ? undefined : s.options.size?.(done.island);
+  s.readings.push({
+    name: done.action.field,
+    response: Math.round(Math.max(0, ...ev.map((e) => e.duration))),
+    longFrames: loaf.length,
+    longestFrame: Math.round(Math.max(0, ...loaf.map((e) => e.duration))),
+    settled: Math.round(done.at - from.at),
+    progress: from.progress,
+    ...(size === undefined ? {} : { size }),
+  });
+}
+
+function turnFrame(s: RecorderState, at: number): void {
+  const under = s.turning;
+  if (under === undefined) return;
+  if (under.ended !== undefined) {
+    if (++under.ended.frames >= FRAMES_AFTER_SETTLED) endTurn(s, under);
+    return;
+  }
+  if (under.stirred) [under.movedAt, under.stirred] = [at, false];
+  if (at - under.movedAt > s.limitMs) endTurn(s, under);
+  else under.frames.push(at);
+}
+
+function pageFrame(s: RecorderState, at: number, page: PageState): void {
+  const under = s.pending;
+  if (under === undefined) return;
+  if (under.settled !== undefined) {
+    if (++under.settled.frames < FRAMES_AFTER_SETTLED) return;
+    finish(s, under.settled, under);
+    endPending(s);
+    return;
+  }
+  if (page.progress) under.progress = true;
+  if (answered(under.start, page)) under.answered = true;
+  under.last = page;
+  for (const action of s.actions) {
+    const settled = settledFrom(action, under.start, page);
+    if (settled === false) continue;
+    under.settled = { action, at, frames: 0, ...settled };
+    return;
+  }
+  if (at - under.at > s.limitMs) endPending(s);
+}
+
+function observeEntries(s: RecorderState, entries: { events?: readonly Entry[]; frames?: readonly Entry[] }): void {
+  const latest = Math.max(0, ...[...(entries.events ?? []), ...(entries.frames ?? [])].map((e) => e.start));
+  const kept = (e: Entry) => e.start >= latest - KEEP_ENTRIES_MS;
+  s.events = [...s.events, ...(entries.events ?? [])].filter(kept);
+  s.frames = [...s.frames, ...(entries.frames ?? [])].filter(kept);
+}
+
+export function createRecorder(options: RecorderOptions) {
+  const actions = fieldActions(options.catalogue);
+  const s: RecorderState = {
+    options,
+    actions,
+    turnActions: options.catalogue.filter((action): action is LagAction & { field: string } => action.turns !== undefined && action.field !== undefined),
+    limitMs: Math.max(0, ...actions.map((action) => action.limitMs)),
+    events: [],
+    frames: [],
+    readings: [],
+    flushWanted: false,
+  };
 
   return {
     get pending(): boolean {
-      return pending !== undefined || turning !== undefined;
+      return s.pending !== undefined || s.turning !== undefined;
     },
     turnStart(at: number, view: "forest" | "library"): void {
-      turning = { at, view, moved: false, frames: [], movedAt: at, stirred: false };
+      s.turning = { at, view, moved: false, frames: [], movedAt: at, stirred: false };
     },
     turnMove(): void {
-      if (turning !== undefined && turning.ended === undefined) turning.moved = turning.stirred = true;
+      if (s.turning !== undefined && s.turning.ended === undefined) s.turning.moved = s.turning.stirred = true;
     },
     turnFrame(at: number): void {
-      const under = turning;
-      if (under === undefined) return;
-      if (under.ended !== undefined) {
-        if (++under.ended.frames >= FRAMES_AFTER_SETTLED) endTurn(under);
-        return;
-      }
-      if (under.stirred) [under.movedAt, under.stirred] = [at, false];
-      if (at - under.movedAt > limitMs) endTurn(under);
-      else under.frames.push(at);
+      turnFrame(s, at);
     },
     turnEnd(at: number): void {
-      if (turning !== undefined && turning.ended === undefined) turning.ended = { at, frames: 0 };
+      if (s.turning !== undefined && s.turning.ended === undefined) s.turning.ended = { at, frames: 0 };
     },
     input(at: number, start: PageState): void {
+      const pending = s.pending;
       const working = pending !== undefined && pending.answered && pending.last !== undefined && (!pending.last.still || pending.last.progress);
-      if (pending?.settled === undefined && !working) pending = { at, start, progress: false, answered: false };
+      if (pending?.settled === undefined && !working) s.pending = { at, start, progress: false, answered: false };
     },
     scripted(): void {
-      if (pending !== undefined && pending.settled === undefined) end();
+      if (s.pending !== undefined && s.pending.settled === undefined) endPending(s);
     },
     frame(at: number, page: PageState): void {
-      const under = pending;
-      if (under === undefined) return;
-      if (under.settled !== undefined) {
-        if (++under.settled.frames < FRAMES_AFTER_SETTLED) return;
-        finish(under.settled, under);
-        end();
-        return;
-      }
-      if (page.progress) under.progress = true;
-      if (answered(under.start, page)) under.answered = true;
-      under.last = page;
-      for (const action of actions) {
-        const settled = settledFrom(action, under.start, page);
-        if (settled === false) continue;
-        under.settled = { action, at, frames: 0, ...settled };
-        return;
-      }
-      if (at - under.at > limitMs) end();
+      pageFrame(s, at, page);
     },
     observe(entries: { events?: readonly Entry[]; frames?: readonly Entry[] }): void {
-      const latest = Math.max(0, ...[...(entries.events ?? []), ...(entries.frames ?? [])].map((e) => e.start));
-      const kept = (e: Entry) => e.start >= latest - KEEP_ENTRIES_MS;
-      events = [...events, ...(entries.events ?? [])].filter(kept);
-      frames = [...frames, ...(entries.frames ?? [])].filter(kept);
+      observeEntries(s, entries);
     },
     flush(): void {
-      if (pending === undefined && turning === undefined) send();
-      else flushWanted = true;
+      if (s.pending === undefined && s.turning === undefined) sendReadings(s);
+      else s.flushWanted = true;
     },
   };
 }

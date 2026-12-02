@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { holdsName, normalisedWords } from "@storytree/library/whole-words";
 import { freshIds, notYetGivenIds } from "./given-once.js";
 

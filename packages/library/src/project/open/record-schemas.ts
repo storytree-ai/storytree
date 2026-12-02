@@ -100,11 +100,12 @@ export function pluginSchema(kinds: readonly PluginRecordKind[], base: LibrarySc
   return withPluginKinds(base, kinds);
 }
 
-export function useStoryKinds(kinds: readonly StoryRecordKind[]): void {
+export function useStoryKinds(kinds: readonly StoryRecordKind[]): () => void {
   const storyKinds = handedStoryKinds();
   const next = [...storyKinds, ...kinds.filter((kind) => !storyKinds.includes(kind))];
   withStoryKinds(LIBRARY_SCHEMA, next);
   handStoryKinds(next);
+  return () => handStoryKinds(storyKinds);
 }
 
 export function storySchema(): LibrarySchema {

@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import type { Line, SchemaRecord } from "@storytree/library";
 import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 

@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
 import type { LinesStart } from "../activity/index.js";
 

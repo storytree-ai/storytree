@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { Library, WriteOptions } from "@storytree/library";
 import { VerbRefusal, writtenLibrary, type Consumer } from "@storytree/library/verbs";
 import { locateStorytree, type LocateOptions } from "@storytree/project-and-caller";

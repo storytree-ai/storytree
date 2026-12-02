@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import { spawn } from "node:child_process";
 
 export type Answer = { readonly answered: false } | { readonly answered: true; readonly code: number; readonly out: string };

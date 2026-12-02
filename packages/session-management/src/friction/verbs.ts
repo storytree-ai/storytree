@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import type { FieldsOf } from "@storytree/library";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
 

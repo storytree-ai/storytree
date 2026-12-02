@@ -36,130 +36,155 @@ function dayWindow(window: unknown): DayWindow {
   return { from, to };
 }
 
-export function pageReads({ storytree, transcriptCacheHome, home, kinds }: PageReadsOptions): PageReads {
-  const libraries = new Map<string, Promise<Library>>();
-  const caches = new Map<string, Promise<TranscriptCache>>();
-  let log: Promise<ActivityLog> | undefined;
-  let looking: Promise<void> | undefined;
+interface Reading {
+  storytree: Storytree;
+  transcriptCacheHome: string | undefined;
+  home: string | undefined;
+  kinds: readonly PluginRecordKind[] | undefined;
+  libraries: Map<string, Promise<Library>>;
+  caches: Map<string, Promise<TranscriptCache>>;
+  log: Promise<ActivityLog> | undefined;
+  looking: Promise<void> | undefined;
+}
 
-  async function project(name: unknown): Promise<string> {
-    if (typeof name !== "string" || !(await storytree.listProjects()).includes(name)) {
-      throw new Error(`there is no project called ${JSON.stringify(name)}`);
-    }
-    return name;
+async function known(r: Reading, name: unknown): Promise<string> {
+  if (typeof name !== "string" || !(await r.storytree.listProjects()).includes(name)) {
+    throw new Error(`there is no project called ${JSON.stringify(name)}`);
   }
+  return name;
+}
 
-  function library(name: string): Promise<Library> {
-    let open = libraries.get(name);
-    if (open === undefined) {
-      open = kinds === undefined ? storytree.openProject(name) : storytree.openProject(name, { kinds });
-      libraries.set(name, open);
-      open.catch(() => libraries.delete(name));
-    }
-    return open;
+function libraryOf(r: Reading, name: string): Promise<Library> {
+  let open = r.libraries.get(name);
+  if (open === undefined) {
+    open = r.kinds === undefined ? r.storytree.openProject(name) : r.storytree.openProject(name, { kinds: r.kinds });
+    r.libraries.set(name, open);
+    open.catch(() => r.libraries.delete(name));
   }
+  return open;
+}
 
-  async function read<T>(name: unknown, use: (library: Library) => T | Promise<T>): Promise<T> {
-    const known = await project(name);
-    const open = library(known);
-    try {
-      return await use(await open);
-    } catch (error) {
-      if (!(error instanceof Error && POOL_ENDED.test(error.message))) throw error;
-      if (libraries.get(known) === open) libraries.delete(known);
-      return use(await library(known));
-    }
+async function read<T>(r: Reading, name: unknown, use: (library: Library) => T | Promise<T>): Promise<T> {
+  const project = await known(r, name);
+  const open = libraryOf(r, project);
+  try {
+    return await use(await open);
+  } catch (error) {
+    if (!(error instanceof Error && POOL_ENDED.test(error.message))) throw error;
+    if (r.libraries.get(project) === open) r.libraries.delete(project);
+    return use(await libraryOf(r, project));
   }
+}
 
-  function transcripts(name: string): Promise<TranscriptCache> {
-    let cache = caches.get(name);
-    if (cache === undefined) {
-      cache = transcriptCacheHome === undefined
-        ? Promise.resolve(new TranscriptCache())
-        : storytree.projectIdentities().then((identities) => new TranscriptCache(path.join(transcriptCacheHome, `${name}-${identities[name] ?? "unknown"}`)));
-      caches.set(name, cache);
-      cache.catch(() => caches.delete(name));
-    }
-    return cache;
+function transcriptsOf(r: Reading, name: string): Promise<TranscriptCache> {
+  let cache = r.caches.get(name);
+  if (cache === undefined) {
+    const home = r.transcriptCacheHome;
+    cache = home === undefined
+      ? Promise.resolve(new TranscriptCache())
+      : r.storytree.projectIdentities().then((identities) => new TranscriptCache(path.join(home, `${name}-${identities[name] ?? "unknown"}`)));
+    r.caches.set(name, cache);
+    cache.catch(() => r.caches.delete(name));
   }
+  return cache;
+}
 
-  function activityLog(): Promise<ActivityLog> {
-    if (log === undefined) {
-      const opening = openActivityLog(storytree);
-      log = opening;
-      opening.catch(() => {
-        if (log === opening) log = undefined;
-      });
-      opening.then((opened) => pruneTranscripts(opened)).catch(() => {});
-    }
-    return log;
+function activityLogOf(r: Reading): Promise<ActivityLog> {
+  if (r.log === undefined) {
+    const opening = openActivityLog(r.storytree);
+    r.log = opening;
+    opening.catch(() => {
+      if (r.log === opening) r.log = undefined;
+    });
+    opening.then((opened) => pruneTranscripts(opened)).catch(() => {});
   }
+  return r.log;
+}
 
+function libraryReads(r: Reading): Pick<PageReads, "projectTree" | "changesSince" | "inherited" | "frontCovers" | "relatedNotes" | "standingDelegations" | "arcViews" | "boardArcs" | "closedArcs" | "holds" | "prCutover" | "pins" | "projectLineage"> {
   return {
-    listProjects: () => storytree.listProjects(),
-    projectTree: (name) => read(name, (library) => library.projectTree()),
-    changesSince: (name, cursor, filter) => read(name, (library) => library.changesSince(cursor as number, (filter ?? {}) as ChangesFilter)),
+    projectTree: (name) => read(r, name, (library) => library.projectTree()),
+    changesSince: (name, cursor, filter) => read(r, name, (library) => library.changesSince(cursor as number, (filter ?? {}) as ChangesFilter)),
+    inherited: (name) => read(r, name, (library) => library.inherited()),
+    frontCovers: (name, nodeId) => read(r, name, (library) => library.frontCovers(nodeId as string)),
+    relatedNotes: (name, noteId) => read(r, name, (library) => library.relatedNotes(noteId as string)),
+    standingDelegations: (name) => read(r, name, standingDelegations),
+    arcViews: (name) => read(r, name, (library) => library.arcViews()),
+    boardArcs: (name, closed) => read(r, name, (library) => library.boardArcs(dayWindow(closed))),
+    closedArcs: (name, window) => read(r, name, (library) => library.closedArcs(dayWindow(window))),
+    holds: (name) => read(r, name, (library) => library.holds()),
+    prCutover: (name) => read(r, name, (library) => library.prCutover()),
+    pins: (name) => read(r, name, (library) => pinRecords(library)),
+    projectLineage: (name) => read(r, name, (library) => library.factory()),
+  };
+}
+
+function logReads(r: Reading): Pick<PageReads, "linesSince" | "linesStart" | "sessionLines" | "contextReadings" | "windowReading" | "projectFolder"> {
+  return {
     linesSince: async (name, cursor) => {
-      const known = await project(name);
-      return (await activityLog()).since(known, cursor as number);
+      const project = await known(r, name);
+      return (await activityLogOf(r)).since(project, cursor as number);
     },
     linesStart: async (name, kinds) => {
-      const known = await project(name);
-      return (await activityLog()).start(known, { kinds: kinds as LineKind[] });
+      const project = await known(r, name);
+      return (await activityLogOf(r)).start(project, { kinds: kinds as LineKind[] });
     },
     sessionLines: async (name, sessions) => {
-      const known = await project(name);
-      return (await activityLog()).sessionLines(known, sessions as string[]);
+      const project = await known(r, name);
+      return (await activityLogOf(r)).sessionLines(project, sessions as string[]);
     },
-    inherited: (name) => read(name, (library) => library.inherited()),
-    frontCovers: (name, nodeId) => read(name, (library) => library.frontCovers(nodeId as string)),
-    relatedNotes: (name, noteId) => read(name, (library) => library.relatedNotes(noteId as string)),
-    standingDelegations: (name) => read(name, standingDelegations),
-    arcViews: (name) => read(name, (library) => library.arcViews()),
-    boardArcs: (name, closed) => read(name, (library) => library.boardArcs(dayWindow(closed))),
-    closedArcs: (name, window) => read(name, (library) => library.closedArcs(dayWindow(window))),
-    holds: (name) => read(name, (library) => library.holds()),
-    prCutover: (name) => read(name, (library) => library.prCutover()),
     contextReadings: async (name, sessions) => {
-      const known = await project(name);
+      const project = await known(r, name);
       if (!Array.isArray(sessions) || !sessions.every((one) => typeof one === "string")) throw new Error("sessions must be a list of session ids");
-      const opened = await activityLog();
-      const lines = await readingLines(opened, known, sessions);
-      const cache = await transcripts(known);
-      return Promise.all(sessions.map((session: string) => storedContextReading(opened, known, lines, session, { cache })));
+      const opened = await activityLogOf(r);
+      const lines = await readingLines(opened, project, sessions);
+      const cache = await transcriptsOf(r, project);
+      return Promise.all(sessions.map((session: string) => storedContextReading(opened, project, lines, session, { cache })));
     },
+    windowReading: async (name, session) => {
+      const project = await known(r, name);
+      if (typeof session !== "string") throw new Error("session must be a session id");
+      const opened = await activityLogOf(r);
+      const lines = await readingLines(opened, project, [session]);
+      return storedSessionWindow(opened, project, lines, session, { cache: await transcriptsOf(r, project) });
+    },
+    projectFolder: async (name) => projectFolder(await activityLogOf(r), await known(r, name)),
+  };
+}
+
+function lookAround(r: Reading): Promise<void> {
+  r.looking ??= (async () => {
+    try {
+      const opened = await activityLogOf(r);
+      for (const name of await r.storytree.listProjects()) await lookAsApp(opened, name).catch(() => []);
+    } catch {
+    } finally {
+      r.looking = undefined;
+    }
+  })();
+  return r.looking;
+}
+
+async function close(r: Reading): Promise<void> {
+  const opened = [...r.libraries.values(), ...(r.log === undefined ? [] : [r.log])];
+  r.libraries.clear();
+  r.log = undefined;
+  await Promise.all(opened.map((open) => open.then((it) => it.close()).catch(() => {})));
+}
+
+export function pageReads({ storytree, transcriptCacheHome, home, kinds }: PageReadsOptions): PageReads {
+  const r: Reading = { storytree, transcriptCacheHome, home, kinds, libraries: new Map(), caches: new Map(), log: undefined, looking: undefined };
+
+  return {
+    ...libraryReads(r),
+    ...logReads(r),
+    listProjects: () => storytree.listProjects(),
     idleAfterMs: async () => idleAfterMs(),
     leaveAfterMs: async () => leaveAfterMs(),
-    windowReading: async (name, session) => {
-      const known = await project(name);
-      if (typeof session !== "string") throw new Error("session must be a session id");
-      const opened = await activityLog();
-      const lines = await readingLines(opened, known, [session]);
-      return storedSessionWindow(opened, known, lines, session, { cache: await transcripts(known) });
-    },
-    projectFolder: async (name) => projectFolder(await activityLog(), await project(name)),
-    pins: (name) => read(name, (library) => pinRecords(library)),
-    projectLineage: (name) => read(name, (library) => library.factory()),
-    projectBuildsItself: async (name) => (await trunkedProjects(storytree)).has(await project(name)),
-    projectImports: async (name) => (await importsOf(storytree, await project(name), machineOf(home ?? storytreeHome()).id))
+    projectBuildsItself: async (name) => (await trunkedProjects(storytree)).has(await known(r, name)),
+    projectImports: async (name) => (await importsOf(storytree, await known(r, name), machineOf(home ?? storytreeHome()).id))
       .map(({ folder, repository }) => ({ folder, ...(repository === undefined ? {} : { repository }) })),
-    lookAround: () => {
-      looking ??= (async () => {
-        try {
-          const opened = await activityLog();
-          for (const name of await storytree.listProjects()) await lookAsApp(opened, name).catch(() => []);
-        } catch {
-        } finally {
-          looking = undefined;
-        }
-      })();
-      return looking;
-    },
-    close: async () => {
-      const opened = [...libraries.values(), ...(log === undefined ? [] : [log])];
-      libraries.clear();
-      log = undefined;
-      await Promise.all(opened.map((open) => open.then((it) => it.close()).catch(() => {})));
-    },
+    lookAround: () => lookAround(r),
+    close: () => close(r),
   };
 }

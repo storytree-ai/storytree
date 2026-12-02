@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Line } from "@storytree/library";
 import { ENDING_KINDS, ends } from "./claims/endings.js";
 import { tierOf, WATCHED_HARNESSES, type Tier } from "@storytree/project-and-caller/caller";

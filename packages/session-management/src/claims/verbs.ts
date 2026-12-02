@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import { verb, VerbRefusal, writtenLibrary, type VerbFamily } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";

@@ -1,73 +1,59 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { settingsActions } from "@storytree/project-and-caller/settings";
-import { Window, type HTMLButtonElement, type HTMLElement as DomElement, type HTMLSelectElement } from "happy-dom";
+import { type HTMLButtonElement, type HTMLElement as DomElement } from "happy-dom";
 import { mountAppMenu } from "./index.js";
-import { removeTemp } from "@storytree/test-waits";
-import { fakeBridge } from "../../../../apps/desktop/src/capture/index.js";
+import { barOf, releaseOnEnd, stageMenu } from "./testing/menu-stage.js";
 
-test("2.7 clicking the mounted menu sections switches their content and preserves settings, updates and Help actions", async (t) => {
-  const window = new Window();
-  const home = mkdtempSync(path.join(tmpdir(), "storytree-menu-"));
-  const globals = { document: window.document, CSSStyleSheet: window.CSSStyleSheet, HTMLElement: window.HTMLElement };
-  const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  Object.assign(globalThis, globals);
-  const host = window.document.createElement("header");
-  const background = window.document.createElement("main");
-  window.document.body.append(host, background);
-  const bridge = fakeBridge({
-    standingDelegations: async () => "The owner chooses the design.",
-    saveSurface: async () => { throw new Error("not changing surfaces in this test"); },
-  });
-  Object.assign(window, { storytree: {
-    ...settingsActions(home),
-    standingDelegations: (...args: unknown[]) => bridge.call("standingDelegations", args),
-    readSurfaces: (...args: unknown[]) => bridge.call("readSurfaces", args),
-    saveSurface: (...args: unknown[]) => bridge.call("saveSurface", args),
-  } });
-  const updates: string[] = [];
-  const help: string[] = [];
-  const sharing: string[] = [];
-  const menu = mountAppMenu(host as unknown as HTMLElement, {
-    background: background as unknown as HTMLElement,
+type Stage = ReturnType<typeof stageMenu>;
+
+function shownSections(stage: Stage) {
+  return [...stage.host.querySelectorAll(".app-menu-content > section")].filter((node) => !node.hasAttribute("hidden")).map((node) => node.id);
+}
+
+function openedSection(stage: Stage) {
+  return async (name: string) => {
+    const tab = stage.host.querySelector<HTMLButtonElement>(`[data-app-section="${name}"]`)!;
+    tab.click();
+    await setImmediate();
+    assert.equal(tab.getAttribute("aria-pressed"), "true");
+    assert.deepEqual(shownSections(stage), [`app-${name}`]);
+  };
+}
+
+function mountSectionsMenu(stage: Stage, seen: { updates: string[]; help: string[]; sharing: string[] }) {
+  return mountAppMenu(stage.host as unknown as HTMLElement, {
+    background: stage.background as unknown as HTMLElement,
     async chooseProject() { throw new Error("not switching projects in this test"); },
     onChosen() {}, onError(error) { throw error; }, onSurfacesChanged() {},
     mountJourney(target) {
       target.textContent = "The journey story mounts here";
-      return { open() { sharing.push("open"); }, close() { sharing.push("close"); }, stop() { sharing.push("stop"); } };
+      return { open() { seen.sharing.push("open"); }, close() { seen.sharing.push("close"); }, stop() { seen.sharing.push("stop"); } };
     },
     mountHelp(target) {
       target.textContent = "The Help story mounts here";
-      return { open() { help.push("open"); }, close() { help.push("close"); }, stop() { help.push("stop"); } };
+      return { open() { seen.help.push("open"); }, close() { seen.help.push("close"); }, stop() { seen.help.push("stop"); } };
     },
     async checkForUpdates(action) {
-      updates.push(action);
+      seen.updates.push(action);
       return { phase: action === "status" ? "idle" : "up-to-date", runningBuild: "0.3.test" };
     },
   });
-  t.after(async () => {
-    menu.stop();
-    for (const key of Object.keys(globals)) {
-      const descriptor = previous[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    await window.happyDOM.close();
-    rmSync(home, { recursive: true, force: true });
+}
+
+test("2.7 clicking the mounted menu sections switches their content and preserves settings, updates and Help actions", async (t) => {
+  const stage = stageMenu({
+    standingDelegations: async () => "The owner chooses the design.",
+    saveSurface: async () => { throw new Error("not changing surfaces in this test"); },
   });
+  const { host, window } = stage;
+  const seen = { updates: [] as string[], help: [] as string[], sharing: [] as string[] };
+  const { updates, help, sharing } = seen;
+  const menu = mountSectionsMenu(stage, seen);
+  releaseOnEnd(t, stage, menu);
   menu.update({ projects: ["first", "second"], current: "second" });
   assert.equal(host.querySelector("select")?.value, "second");
-  const section = async (name: string) => {
-    const tab = host.querySelector<HTMLButtonElement>(`[data-app-section="${name}"]`)!;
-    tab.click();
-    await setImmediate();
-    assert.equal(tab.getAttribute("aria-pressed"), "true");
-    assert.deepEqual([...host.querySelectorAll(".app-menu-content > section")].filter((node) => !node.hasAttribute("hidden")).map((node) => node.id), [`app-${name}`]);
-  };
+  const section = openedSection(stage);
   await section("sessions");
   assert.equal(host.querySelectorAll('#app-sessions form[data-setting]').length, 3);
   assert.match(host.querySelector("[data-delegations]")!.textContent, /The owner chooses the design/);
@@ -97,57 +83,28 @@ test("2.7 clicking the mounted menu sections switches their content and preserve
   assert.equal(sharing.at(-1), "stop");
 });
 
-test("2.15 the app bar's factory icon switches straight to the factory, its Projects tab switches products and offers Add a project…, and the product on show is named with a copy button", async (t) => {
-  const window = new Window();
-  const home = mkdtempSync(path.join(tmpdir(), "storytree-menu-"));
-  const copied: string[] = [];
-  const globals = { document: window.document, CSSStyleSheet: window.CSSStyleSheet, HTMLElement: window.HTMLElement, navigator: { clipboard: { writeText: async (text: string) => { copied.push(text); } } } };
-  const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  const host = window.document.createElement("header");
-  const background = window.document.createElement("main");
-  window.document.body.append(host, background);
-  const bridge = fakeBridge({});
-  Object.assign(window, { storytree: {
-    ...settingsActions(home),
-    standingDelegations: (...args: unknown[]) => bridge.call("standingDelegations", args),
-    readSurfaces: (...args: unknown[]) => bridge.call("readSurfaces", args),
-    saveSurface: (...args: unknown[]) => bridge.call("saveSurface", args),
-  } });
-  const chosen: string[] = [];
-  const errors: unknown[] = [];
-  let refused = false;
-  let shown = 0;
-  let adds = 0;
-  const menu = mountAppMenu(host as unknown as HTMLElement, {
-    background: background as unknown as HTMLElement,
-    async chooseProject(name) { if (refused) throw new Error("the library is not reachable"); chosen.push(name); },
-    onChosen() { shown++; }, onError(error) { errors.push(error); }, onSurfacesChanged() {},
+function mountSwitchingMenu(stage: Stage, seen: { chosen: string[]; errors: unknown[]; refused: boolean; shown: number; adds: number }) {
+  return mountAppMenu(stage.host as unknown as HTMLElement, {
+    background: stage.background as unknown as HTMLElement,
+    async chooseProject(name) { if (seen.refused) throw new Error("the library is not reachable"); seen.chosen.push(name); },
+    onChosen() { seen.shown++; }, onError(error) { seen.errors.push(error); }, onSurfacesChanged() {},
     mountHelp() { return { open() {}, close() {}, stop() {} }; },
-    mountAddProject() { return { stop() {}, add() { adds++; } }; },
+    mountAddProject() { return { stop() {}, add() { seen.adds++; } }; },
     async checkForUpdates() { return { phase: "idle", runningBuild: "0.3.test" }; },
   });
-  t.after(async () => {
-    menu.stop();
-    for (const key of Object.keys(globals)) {
-      const descriptor = previous[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    await window.happyDOM.close();
-    rmSync(home, { recursive: true, force: true });
-  });
+}
+
+test("2.15 the app bar's factory icon switches straight to the factory, its Projects tab switches products and offers Add a project…, and the product on show is named with a copy button", async (t) => {
+  const copied: string[] = [];
+  const stage = stageMenu({}, { navigator: { clipboard: { writeText: async (text: string) => { copied.push(text); } } } });
+  const { host } = stage;
+  const seen = { chosen: [] as string[], errors: [] as unknown[], refused: false, shown: 0, adds: 0 };
+  const { chosen, errors } = seen;
+  const menu = mountSwitchingMenu(stage, seen);
+  releaseOnEnd(t, stage, menu);
   let opened = 0;
   Object.assign(host.querySelector("#app-menu")!, { showPopover() { opened++; }, hidePopover() {} });
-  const bar = () => host.querySelector(".app-bar")!;
-  const select = () => bar().querySelector<HTMLSelectElement>("select")!;
-  const choose = async (value: string) => {
-    select().value = value;
-    select().dispatchEvent(new window.Event("change"));
-    await setImmediate();
-  };
-  const factoryTab = () => bar().querySelector<HTMLButtonElement>("[data-app-factory-tab]")!;
-  const projectsTab = () => bar().querySelector("[data-app-projects-tab]")!;
+  const { bar, select, choose, pickAdd, factoryTab, projectsTab } = barOf(stage);
   const projects = ["my-factory", "my-site", "other-site"];
   menu.update({ projects, current: "my-site", factory: { place: "product", factory: "my-factory" } });
   assert.ok(select(), "the dropdown is in the always-visible bar, outside the gear's overlay");
@@ -165,7 +122,7 @@ test("2.15 the app bar's factory icon switches straight to the factory, its Proj
   factoryTab().click();
   await setImmediate();
   assert.deepEqual(chosen, ["my-factory"], "the factory icon switches straight to the factory, with no dropdown");
-  assert.equal(shown, 1);
+  assert.equal(seen.shown, 1);
   menu.update({ projects, current: "my-factory", factory: { place: "factory", product: "my-site" } });
   assert.equal(factoryTab().getAttribute("aria-current"), "true");
   assert.equal(projectsTab().hasAttribute("aria-current"), false);
@@ -183,55 +140,44 @@ test("2.15 the app bar's factory icon switches straight to the factory, its Proj
   factoryTab().click();
   await setImmediate();
   assert.deepEqual(chosen, ["my-factory", "other-site"], "a greyed factory icon switches nothing");
-  select().selectedIndex = select().options.length - 1;
-  select().dispatchEvent(new window.Event("change"));
+  host.querySelector<HTMLButtonElement>('[data-app-section="help"]')!.click();
   await setImmediate();
-  assert.equal(adds, 1);
+  assert.equal(host.querySelector("#app-projects")!.hasAttribute("hidden"), true, "the overlay was left on Help");
+  await pickAdd();
+  assert.equal(seen.adds, 1);
   assert.equal(opened, 1, "the gear's overlay opens");
   assert.equal(select().value, "other-site");
-  assert.equal(host.querySelector("#app-projects")!.hasAttribute("hidden"), false);
+  assert.equal(host.querySelector("#app-projects")!.hasAttribute("hidden"), false, "on Projects");
   assert.deepEqual(chosen, ["my-factory", "other-site"], "Add a project… switches nothing by itself");
-  refused = true;
+  await refusalThenAdds(stage, seen, menu);
+});
+
+async function refusalThenAdds(stage: Stage, seen: { chosen: string[]; errors: unknown[]; refused: boolean; adds: number }, menu: ReturnType<typeof mountAppMenu>) {
+  const { bar, select, choose, pickAdd } = barOf(stage);
+  seen.refused = true;
   await choose("my-site");
-  assert.equal(errors.length, 1);
+  assert.equal(seen.errors.length, 1);
   assert.match(bar().querySelector("[data-app-project-error]")!.textContent, /Couldn’t switch project: the library is not reachable/);
   assert.equal(select().disabled, false);
   assert.equal(select().value, "other-site");
-  select().selectedIndex = select().options.length - 1;
-  select().dispatchEvent(new window.Event("change"));
-  await setImmediate();
-  assert.equal(adds, 2);
+  await pickAdd();
+  assert.equal(seen.adds, 2);
   assert.equal(bar().querySelector("[data-app-project-error]")!.hasAttribute("hidden"), true, "Add a project… clears the refusal's reason");
-  refused = false;
+  seen.refused = false;
   await choose("my-site");
-  assert.deepEqual(chosen, ["my-factory", "other-site", "my-site"]);
+  assert.deepEqual(seen.chosen, ["my-factory", "other-site", "my-site"]);
   assert.equal(bar().querySelector("[data-app-project-error]")!.hasAttribute("hidden"), true);
   menu.update({ projects: [], current: undefined });
   assert.deepEqual([...select().options].map((option) => option.textContent), ["Add a project…"]);
   select().selectedIndex = 0;
-  select().dispatchEvent(new window.Event("change"));
+  select().dispatchEvent(new stage.window.Event("change"));
   await setImmediate();
-  assert.equal(adds, 3);
-});
+  assert.equal(seen.adds, 3);
+}
 
-test("4.47 the gear's update dot names the build waiting, on its hover and as the menu's first row, which opens Updates and is hidden while Updates is on show", async (t) => {
-  const window = new Window();
-  const home = mkdtempSync(path.join(tmpdir(), "storytree-menu-"));
-  const globals = { document: window.document, CSSStyleSheet: window.CSSStyleSheet, HTMLElement: window.HTMLElement };
-  const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  Object.assign(globalThis, globals);
-  const host = window.document.createElement("header");
-  const background = window.document.createElement("main");
-  window.document.body.append(host, background);
-  const bridge = fakeBridge({});
-  Object.assign(window, { storytree: {
-    ...settingsActions(home),
-    standingDelegations: (...args: unknown[]) => bridge.call("standingDelegations", args),
-    readSurfaces: (...args: unknown[]) => bridge.call("readSurfaces", args),
-    saveSurface: (...args: unknown[]) => bridge.call("saveSurface", args),
-  } });
-  const menu = mountAppMenu(host as unknown as HTMLElement, {
-    background: background as unknown as HTMLElement,
+function mountUpdateDotMenu(stage: Stage) {
+  return mountAppMenu(stage.host as unknown as HTMLElement, {
+    background: stage.background as unknown as HTMLElement,
     async chooseProject() { throw new Error("not switching projects in this test"); },
     onChosen() {}, onError(error) { throw error; }, onSurfacesChanged() {},
     mountHelp() { return { open() {}, close() {}, stop() {} }; },
@@ -245,16 +191,13 @@ test("4.47 the gear's update dot names the build waiting, on its hover and as th
         : { phase: "restarting", runningBuild: "0.3.2700", nextBuild: "0.3.2741" };
     },
   });
-  t.after(async () => {
-    menu.stop();
-    for (const key of Object.keys(globals)) {
-      const descriptor = previous[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    await window.happyDOM.close();
-    await removeTemp(home);
-  });
+}
+
+test("4.47 the gear's update dot names the build waiting, on its hover and as the menu's first row, which opens Updates and is hidden while Updates is on show", async (t) => {
+  const stage = stageMenu({});
+  const { host } = stage;
+  const menu = mountUpdateDotMenu(stage);
+  releaseOnEnd(t, stage, menu);
   await setImmediate();
   const gear = host.querySelector<HTMLButtonElement>(".app-gear")!;
   const row = host.querySelector<HTMLButtonElement>("[data-app-update-ready]")!;
@@ -266,7 +209,7 @@ test("4.47 the gear's update dot names the build waiting, on its hover and as th
   assert.ok(host.querySelector(".app-menu-window")!.firstElementChild === row, "the line is the menu's first row");
   row.click();
   await setImmediate();
-  assert.deepEqual([...host.querySelectorAll(".app-menu-content > section")].filter((node) => !node.hasAttribute("hidden")).map((node) => node.id), ["app-updates"]);
+  assert.deepEqual(shownSections(stage), ["app-updates"]);
   assert.equal(row.hidden, true, "with Updates on show its own status line names the build, so the row that opens it steps aside");
   host.querySelector<HTMLButtonElement>('[data-app-section="projects"]')!.click();
   assert.equal(row.hidden, false, "away from Updates the row is back");
@@ -279,47 +222,48 @@ test("4.47 the gear's update dot names the build waiting, on its hover and as th
 });
 
 test("2.58 the app menu opens on Help when asked from outside the gear, as the empty map's First-run guide button asks", async (t) => {
-  const window = new Window();
-  const home = mkdtempSync(path.join(tmpdir(), "storytree-menu-"));
-  const globals = { document: window.document, CSSStyleSheet: window.CSSStyleSheet, HTMLElement: window.HTMLElement };
-  const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  Object.assign(globalThis, globals);
-  const host = window.document.createElement("header");
-  const background = window.document.createElement("main");
-  window.document.body.append(host, background);
-  const bridge = fakeBridge({});
-  Object.assign(window, { storytree: {
-    ...settingsActions(home),
-    standingDelegations: (...args: unknown[]) => bridge.call("standingDelegations", args),
-    readSurfaces: (...args: unknown[]) => bridge.call("readSurfaces", args),
-    saveSurface: (...args: unknown[]) => bridge.call("saveSurface", args),
-  } });
+  const stage = stageMenu({});
+  const { host } = stage;
   const help: string[] = [];
   const menu = mountAppMenu(host as unknown as HTMLElement, {
-    background: background as unknown as HTMLElement,
+    background: stage.background as unknown as HTMLElement,
     async chooseProject() { throw new Error("not switching projects in this test"); },
     onChosen() {}, onError(error) { throw error; }, onSurfacesChanged() {},
     mountHelp() { return { open() { help.push("open"); }, close() { help.push("close"); }, stop() {} }; },
     async checkForUpdates() { return { phase: "idle", runningBuild: "0.3.test" }; },
   });
-  t.after(async () => {
-    menu.stop();
-    for (const key of Object.keys(globals)) {
-      const descriptor = previous[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    await window.happyDOM.close();
-    await removeTemp(home);
-  });
+  releaseOnEnd(t, stage, menu);
   const popover = host.querySelector("#app-menu")!;
   let open = false, shown = 0;
   Object.assign(popover, { showPopover: () => { open = true; shown++; }, matches: (selector: string) => selector === ":popover-open" && open });
   menu.openHelp();
   assert.equal(shown, 1, "the menu opens");
-  assert.deepEqual([...host.querySelectorAll(".app-menu-content > section")].filter((node) => !node.hasAttribute("hidden")).map((node) => node.id), ["app-help"]);
+  assert.deepEqual(shownSections(stage), ["app-help"]);
   assert.equal(host.querySelector('[data-app-section="help"]')!.getAttribute("aria-pressed"), "true");
   assert.deepEqual(help, ["open"], "on Help, which draws its guide");
   menu.openHelp();
   assert.equal(shown, 1, "an open menu is not opened again");
+});
+
+test("2.6 the gear's overlay makes the app behind it inert while it is open, returns focus to the gear when it closes, and opens again on the section it was left on", async (t) => {
+  const stage = stageMenu({});
+  const { host, background } = stage;
+  const seen = { updates: [] as string[], help: [] as string[], sharing: [] as string[] };
+  const menu = mountSectionsMenu(stage, seen);
+  releaseOnEnd(t, stage, menu);
+  const gear = host.querySelector<HTMLButtonElement>(".app-gear")!;
+  const toggled = (newState: string) => host.querySelector("#app-menu")!.dispatchEvent(Object.assign(new stage.window.Event("beforetoggle"), { newState }));
+  await openedSection(stage)("help");
+  assert.deepEqual(seen.help, ["open"]);
+  toggled("closed");
+  assert.deepEqual(seen.help, ["open", "close"], "closing the overlay closes its section");
+  assert.ok(stage.window.document.activeElement === gear, "focus returns to the gear");
+  toggled("open");
+  assert.deepEqual(seen.help, ["open", "close", "open"], "opening it again reopens the section it was left on");
+  assert.deepEqual(shownSections(stage), ["app-help"]);
+  assert.equal(gear.getAttribute("aria-expanded"), "true");
+  assert.equal(Boolean(background.inert), true, "the app behind it is inert");
+  toggled("closed");
+  assert.equal(gear.getAttribute("aria-expanded"), "false");
+  assert.equal(Boolean(background.inert), false, "and not once it closes");
 });

@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 export { ACTIVITY_DATABASE, cachedLines, currentBranch, forgetProjectActivity, fullLineText, lineText, openActivityLog, thisMachine } from "./activity/index.js";
 export type { ActivityLog, LinesCache, LinesStart, LockedLog, OpenOptions } from "./activity/index.js";
 export { closeOut, labelOf, nameRefusal, nameSession, SESSION_NAME_LIMIT, lookAsApp, projectFolder, QUIET_MS, readSessions, sessionsFrom, sessionsListing } from "./sessions/index.js";

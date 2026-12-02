@@ -235,28 +235,44 @@ function stronglyConnected(members: readonly string[], edges: ReadonlyMap<string
   return sets;
 }
 
-export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?: ReadonlyMap<string, readonly string[]>, outside: readonly OutsideImport[] = [], lines: ReadonlyMap<string, number> = new Map()): TreeStructure {
-  const ids = new Set(tree.nodes.map(({ id }) => id));
-  const parentOf = new Map(tree.nodes.flatMap(({ id, parent }) => (parent !== undefined && ids.has(parent) ? [[id, parent] as const] : [])));
+type Owned = Import & { readonly fromNode: string; readonly toNode: string };
+type Met = Owned & { readonly depth: number; readonly mine?: string; readonly sibling?: string };
+type Chains = ReadonlyMap<string, readonly string[]>;
+type SiblingEdges = ReadonlyMap<string, ReadonlySet<string>>;
+type Lookups = {
+  readonly filesOf: (id: string, nested: boolean) => string[];
+  readonly namesIn: (files: readonly string[]) => Set<string>;
+  readonly entryOfNode: (id: string, entry: string | undefined) => string | null;
+};
+
+function chainsOf(tree: Tree, parentOf: ReadonlyMap<string, string>): Map<string, string[]> {
   const chainOf = (id: string): string[] => {
     const chain = [id];
     for (let at = parentOf.get(id); at !== undefined && !chain.includes(at); at = parentOf.get(at)) chain.unshift(at);
     return chain;
   };
-  const chains = new Map(tree.nodes.map(({ id }) => [id, chainOf(id)]));
-  const owned = imports.flatMap((edge) => {
+  return new Map(tree.nodes.map(({ id }) => [id, chainOf(id)]));
+}
+
+function ownedOf(tree: Tree, imports: readonly Import[], chains: Chains): Owned[] {
+  return imports.flatMap((edge) => {
     const from = tree.ownerOf[edge.from];
     const to = tree.ownerOf[edge.to];
     return from === undefined || to === undefined || !chains.has(from) || !chains.has(to) ? [] : [{ ...edge, fromNode: from, toNode: to }];
   });
+}
 
-  const met = owned.map((edge) => {
+function metOf(owned: readonly Owned[], chains: Chains): Met[] {
+  return owned.map((edge) => {
     const a = chains.get(edge.fromNode)!;
     const b = chains.get(edge.toNode)!;
     let depth = 0;
     while (depth < a.length && depth < b.length && a[depth] === b[depth]) depth++;
     return { ...edge, depth, ...(depth < a.length && depth < b.length ? { mine: a[depth]!, sibling: b[depth]! } : {}) };
   });
+}
+
+function siblingEdgesOf(met: readonly Met[]): Map<string, Set<string>> {
   const siblingEdges = new Map<string, Set<string>>();
   for (const { mine, sibling } of met) {
     if (mine === undefined || sibling === undefined) continue;
@@ -264,14 +280,12 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
     out.add(sibling);
     siblingEdges.set(mine, out);
   }
+  return siblingEdges;
+}
 
-  const groups = new Map<string | null, string[]>();
-  for (const { id } of tree.nodes) {
-    const parent = parentOf.get(id) ?? null;
-    groups.set(parent, [...(groups.get(parent) ?? []), id]);
-  }
+function fanInCounter(tree: Tree, owned: readonly Owned[], outside: readonly OutsideImport[], chains: Chains): (id: string) => number {
   const fanIns = new Map<string, number>();
-  const fanInOf = (id: string): number => {
+  return (id) => {
     const kept = fanIns.get(id);
     if (kept !== undefined) return kept;
     const inside = (node: string): boolean => chains.get(node)!.includes(id);
@@ -283,45 +297,60 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
     fanIns.set(id, importers.size + stories.size);
     return importers.size + stories.size;
   };
-  const beneath = (from: string, to: string): Boundary[] => {
-    const found = new Map<string, { from: string; to: string; types: Set<string> }>();
-    for (const { fromNode, toNode, mine, sibling, types = [] } of met) {
-      if (mine !== from || sibling !== to) continue;
-      const key = `${fromNode}\u0000${toNode}`;
-      const pair = found.get(key) ?? { from: fromNode, to: toNode, types: new Set<string>() };
-      for (const name of types) pair.types.add(name);
-      found.set(key, pair);
-    }
-    return [...found.values()].map(({ from, to, types }) => ({ from, to, types: [...types].sort() })).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
-  };
+}
 
+function beneathOf(met: readonly Met[], from: string, to: string): Boundary[] {
+  const found = new Map<string, { from: string; to: string; types: Set<string> }>();
+  for (const { fromNode, toNode, mine, sibling, types = [] } of met) {
+    if (mine !== from || sibling !== to) continue;
+    const key = `${fromNode}\u0000${toNode}`;
+    const pair = found.get(key) ?? { from: fromNode, to: toNode, types: new Set<string>() };
+    for (const name of types) pair.types.add(name);
+    found.set(key, pair);
+  }
+  return [...found.values()].map(({ from, to, types }) => ({ from, to, types: [...types].sort() })).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+}
+
+function levelsOf(sets: readonly string[][], siblingEdges: SiblingEdges, level: Map<string, number>): void {
+  const setOf = new Map(sets.flatMap((set, which) => set.map((id) => [id, which] as const)));
+  const setLevel = new Map<number, number>();
+  for (const [which, set] of sets.entries()) {
+    let highest = 0;
+    for (const id of set) for (const next of siblingEdges.get(id) ?? []) {
+      const theirs = setOf.get(next)!;
+      if (theirs !== which) highest = Math.max(highest, setLevel.get(theirs)!);
+    }
+    setLevel.set(which, highest + 1);
+    for (const id of set) level.set(id, highest + 1);
+  }
+}
+
+function layersOf(tree: Tree, parentOf: ReadonlyMap<string, string>, siblingEdges: SiblingEdges, met: readonly Met[], fanInOf: (id: string) => number): { cycles: Cycle[]; inversions: Inversion[]; level: Map<string, number> } {
+  const groups = new Map<string | null, string[]>();
+  for (const { id } of tree.nodes) {
+    const parent = parentOf.get(id) ?? null;
+    groups.set(parent, [...(groups.get(parent) ?? []), id]);
+  }
   const cycles: Cycle[] = [];
   const inversions: Inversion[] = [];
   const level = new Map<string, number>();
   for (const [parent, members] of groups) {
     const sets = stronglyConnected(members, siblingEdges);
-    const setOf = new Map(sets.flatMap((set, which) => set.map((id) => [id, which] as const)));
     for (const set of sets) {
       if (set.length < 2) continue;
       cycles.push({ parent, members: set });
       for (const from of set) for (const to of siblingEdges.get(from) ?? []) {
         if (!set.includes(to) || fanInOf(from) <= fanInOf(to)) continue;
-        inversions.push({ parent, from, to, fanIn: { from: fanInOf(from), to: fanInOf(to) }, imports: beneath(from, to) });
+        inversions.push({ parent, from, to, fanIn: { from: fanInOf(from), to: fanInOf(to) }, imports: beneathOf(met, from, to) });
       }
     }
-    const setLevel = new Map<number, number>();
-    for (const [which, set] of sets.entries()) {
-      let highest = 0;
-      for (const id of set) for (const next of siblingEdges.get(id) ?? []) {
-        const theirs = setOf.get(next)!;
-        if (theirs !== which) highest = Math.max(highest, setLevel.get(theirs)!);
-      }
-      setLevel.set(which, highest + 1);
-      for (const id of set) level.set(id, highest + 1);
-    }
+    levelsOf(sets, siblingEdges, level);
   }
+  return { cycles, inversions, level };
+}
 
-  const nodes = tree.nodes.map(({ id }): NodeStructure => {
+function nodeStructuresOf(tree: Tree, chains: Chains, owned: readonly Owned[], level: ReadonlyMap<string, number>): NodeStructure[] {
+  return tree.nodes.map(({ id }): NodeStructure => {
     const inside = (node: string): boolean => chains.get(node)!.includes(id);
     const importers = new Map<string, Set<string>>();
     const reached = new Set<string>();
@@ -345,14 +374,25 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
     const coupled = afferent.size + efferent.size;
     return { id, commonReuse: importers.size === 0 ? null : partial / importers.size, level: level.get(id)!, instability: coupled === 0 ? null : efferent.size / coupled };
   });
+}
 
+function depthsOf(tree: Tree, chains: Chains, siblingEdges: SiblingEdges): Depth[] {
   const byDepth = new Map<number, Depth>();
   for (const { id } of tree.nodes) {
     const depth = chains.get(id)!.length;
     const was = byDepth.get(depth) ?? { depth, nodes: 0, edges: 0 };
     byDepth.set(depth, { depth, nodes: was.nodes + 1, edges: was.edges + (siblingEdges.get(id)?.size ?? 0) });
   }
+  return [...byDepth.values()].sort((a, b) => a.depth - b.depth);
+}
 
+function meetDepthsOf(met: readonly Met[]): MeetDepth[] {
+  const meetCounts = new Map<number, number>();
+  for (const { depth } of met) meetCounts.set(depth, (meetCounts.get(depth) ?? 0) + 1);
+  return [...meetCounts].map(([depth, count]) => ({ depth, imports: count })).sort((a, b) => a.depth - b.depth);
+}
+
+function boundariesOf(owned: readonly Owned[]): Boundary[] {
   const crossings = new Map<string, { from: string; to: string; types: Set<string> }>();
   for (const { fromNode, toNode, types = [] } of owned) {
     if (fromNode === toNode) continue;
@@ -361,7 +401,10 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
     for (const name of types) boundary.types.add(name);
     crossings.set(key, boundary);
   }
+  return [...crossings.values()].map(({ from, to, types }) => ({ from, to, types: [...types].sort() })).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+}
 
+function lookupsOf(tree: Tree, chains: Chains, imports: readonly Import[], exports: ReadonlyMap<string, readonly string[]> | undefined): Lookups {
   const namesOf = new Map<string, readonly string[]>(exports ?? []);
   for (const { from, to, exported } of imports) {
     if (exported === undefined) continue;
@@ -370,26 +413,47 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
   }
   const filesOf = (id: string, nested: boolean): string[] => Object.entries(tree.ownerOf).filter(([, owner]) => chains.has(owner) && (nested ? chains.get(owner)!.includes(id) : owner === id)).map(([file]) => file);
   const namesIn = (files: readonly string[]): Set<string> => new Set(files.flatMap((file) => namesOf.get(file) ?? []));
-
-  const meetCounts = new Map<number, number>();
-  for (const { depth } of met) meetCounts.set(depth, (meetCounts.get(depth) ?? 0) + 1);
-
-  const across = met.flatMap(({ from, to, sibling }) => (sibling === undefined ? [] : [{ from, to, sibling }]));
   const entryOfNode = (id: string, entry: string | undefined): string | null => entry ?? filesOf(id, true).filter((file) => INDEX.test(file)).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0] ?? null;
+  return { filesOf, namesIn, entryOfNode };
+}
+
+function entriesOf(tree: Tree, met: readonly Met[], { filesOf, namesIn, entryOfNode }: Lookups): Entries {
+  const across = met.flatMap(({ from, to, sibling }) => (sibling === undefined ? [] : [{ from, to, sibling }]));
   const entryOf = new Map<string, string | null>();
   for (const { id, entry } of tree.nodes) if (across.some(({ sibling }) => sibling === id)) entryOf.set(id, entryOfNode(id, entry));
   const offenders = across.filter(({ to, sibling }) => entryOf.get(sibling) !== to);
   const through = across.length - offenders.length;
+  return {
+    share: across.length === 0 ? null : through / across.length,
+    through,
+    total: across.length,
+    offenders,
+    nodes: [...entryOf].map(([id, entry]) => ({ id, entry, exported: entry === null ? 0 : namesIn([entry]).size, behind: namesIn(filesOf(id, true).filter((file) => file !== entry)).size })),
+  };
+}
 
+function deepModulesOf(tree: Tree, chains: Chains, lines: ReadonlyMap<string, number>, { filesOf, namesIn, entryOfNode }: Lookups): DeepModules {
   const linesIn = (files: readonly string[]): number => files.reduce((total, file) => total + (lines.get(file) ?? 0), 0);
-  const deepNodes = tree.nodes.map(({ id, entry: declared }) => {
+  const nodes = tree.nodes.map(({ id, entry: declared }) => {
     const entry = entryOfNode(id, declared);
     const entryFiles = entry === null ? [] : [entry];
     return { id, entry, exported: namesIn(entryFiles).size, entryLines: linesIn(entryFiles), behindLines: linesIn(filesOf(id, true).filter((file) => file !== entry)) };
   });
-  const distinctEntries = [...new Set(deepNodes.flatMap(({ entry }) => (entry === null ? [] : [entry])))];
+  const distinctEntries = [...new Set(nodes.flatMap(({ entry }) => (entry === null ? [] : [entry])))];
   const placed = Object.keys(tree.ownerOf).filter((file) => chains.has(tree.ownerOf[file]!));
+  return {
+    nodes,
+    summary: {
+      nodes: nodes.length,
+      withEntry: nodes.filter(({ entry }) => entry !== null).length,
+      exported: distinctEntries.reduce((total, entry) => total + namesIn([entry]).size, 0),
+      entryLines: linesIn(distinctEntries),
+      behindLines: linesIn(placed.filter((file) => !distinctEntries.includes(file))),
+    },
+  };
+}
 
+function reuseOf(owned: readonly Owned[], { filesOf, namesIn }: Lookups): Reuse[] {
   const used = new Map<string, { consumer: string; dependency: string; names: Set<string> }>();
   for (const { fromNode, toNode, used: names = [] } of owned) {
     if (fromNode === toNode) continue;
@@ -398,41 +462,40 @@ export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?
     for (const name of names) pair.names.add(name);
     used.set(key, pair);
   }
-  const reuse = [...used.values()].map(({ consumer, dependency, names }): Reuse => {
+  return [...used.values()].map(({ consumer, dependency, names }): Reuse => {
     const exported = namesIn(filesOf(dependency, false));
     const count = [...names].filter((name) => exported.has(name)).length;
     return { consumer, dependency, used: count, exported: exported.size, share: exported.size === 0 ? null : count / exported.size };
   }).sort((a, b) => a.consumer.localeCompare(b.consumer) || a.dependency.localeCompare(b.dependency));
+}
 
+function technicalNamesOf(tree: Tree, parentOf: ReadonlyMap<string, string>): { id: string; word: string }[] {
+  return tree.nodes.flatMap(({ id, title }) => {
+    const word = parentOf.has(id) ? null : TECHNICAL.exec(title.replace(/^\s*\d+\s*·\s*/, ""));
+    return word === null ? [] : [{ id, word: word[1]!.toLowerCase() }];
+  });
+}
+
+export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?: ReadonlyMap<string, readonly string[]>, outside: readonly OutsideImport[] = [], lines: ReadonlyMap<string, number> = new Map()): TreeStructure {
+  const ids = new Set(tree.nodes.map(({ id }) => id));
+  const parentOf = new Map(tree.nodes.flatMap(({ id, parent }) => (parent !== undefined && ids.has(parent) ? [[id, parent] as const] : [])));
+  const chains = chainsOf(tree, parentOf);
+  const owned = ownedOf(tree, imports, chains);
+  const met = metOf(owned, chains);
+  const siblingEdges = siblingEdgesOf(met);
+  const { cycles, inversions, level } = layersOf(tree, parentOf, siblingEdges, met, fanInCounter(tree, owned, outside, chains));
+  const lookups = lookupsOf(tree, chains, imports, exports);
   return {
-    nodes,
+    nodes: nodeStructuresOf(tree, chains, owned, level),
     cycles,
     inversions,
     cycleGate: cycles.length === 0 ? "pass" : "fail",
-    depths: [...byDepth.values()].sort((a, b) => a.depth - b.depth),
-    meetDepths: [...meetCounts].map(([depth, count]) => ({ depth, imports: count })).sort((a, b) => a.depth - b.depth),
-    entries: {
-      share: across.length === 0 ? null : through / across.length,
-      through,
-      total: across.length,
-      offenders,
-      nodes: [...entryOf].map(([id, entry]) => ({ id, entry, exported: entry === null ? 0 : namesIn([entry]).size, behind: namesIn(filesOf(id, true).filter((file) => file !== entry)).size })),
-    },
-    deepModules: {
-      nodes: deepNodes,
-      summary: {
-        nodes: deepNodes.length,
-        withEntry: deepNodes.filter(({ entry }) => entry !== null).length,
-        exported: distinctEntries.reduce((total, entry) => total + namesIn([entry]).size, 0),
-        entryLines: linesIn(distinctEntries),
-        behindLines: linesIn(placed.filter((file) => !distinctEntries.includes(file))),
-      },
-    },
-    reuse,
-    technicalNames: tree.nodes.flatMap(({ id, title }) => {
-      const word = parentOf.has(id) ? null : TECHNICAL.exec(title.replace(/^\s*\d+\s*·\s*/, ""));
-      return word === null ? [] : [{ id, word: word[1]!.toLowerCase() }];
-    }),
-    boundaries: [...crossings.values()].map(({ from, to, types }) => ({ from, to, types: [...types].sort() })).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to)),
+    depths: depthsOf(tree, chains, siblingEdges),
+    meetDepths: meetDepthsOf(met),
+    entries: entriesOf(tree, met, lookups),
+    deepModules: deepModulesOf(tree, chains, lines, lookups),
+    reuse: reuseOf(owned, lookups),
+    technicalNames: technicalNamesOf(tree, parentOf),
+    boundaries: boundariesOf(owned),
   };
 }

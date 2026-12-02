@@ -17,7 +17,7 @@ const LEDGER: StoryRecordKind = {
 
 const ledger = "ledger" as RecordType;
 
-test("1.44 · with no story kind handed, a project opens and writes its core kinds, and a stored record of a kind no handed story declares reads dormant, as stored, in no list, refused a create and an edit; handed again, it reads live and listed", async () => {
+test("1.44 · with no story kind handed, a project opens and writes its core kinds, and a stored record of a kind no handed story declares reads dormant, as stored, in no list, refused a create and an edit; handed again, it reads live and listed", async (t) => {
   const name = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {
@@ -34,7 +34,7 @@ test("1.44 · with no story kind handed, a project opens and writes its core kin
     assert.deepEqual(await bare.transactions.get(stored.id), stored, "kept intact");
     await bare.close();
 
-    useStoryKinds([LEDGER]);
+    t.after(useStoryKinds([LEDGER]));
     const again = await storytree.openProject(name);
     const live = await again.records.get(stored.id);
     assert.deepEqual([live?.id, live?.type, live?.version, live?.fields, live?.dormant], [stored.id, "ledger", 1, { entry: "paid the printer", settled: true }, undefined], "handed again, it reads as before, not dormant");

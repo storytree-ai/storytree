@@ -1,4 +1,3 @@
-// Capability 1 · Project routing
 interface Reads {
   user(): Buffer;
   descriptor(file: string): Buffer;

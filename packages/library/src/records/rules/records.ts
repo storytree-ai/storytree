@@ -217,12 +217,12 @@ export class SchemaRecords {
 
   async #live(type: string): Promise<boolean> {
     if (this.#isRecordType(type)) return true;
-    if (this.isDormant(type) || (await this.#transactions.list(type, { limit: 1 })).length > 0) return false;
+    if (isPluginKind(type) || (await this.#transactions.list(type, { limit: 1 })).length > 0) return false;
     throw new UnknownTypeError(type, this.#known());
   }
 
   isDormant(type: string): boolean {
-    return isPluginKind(type) && !this.#isRecordType(type);
+    return !this.#isRecordType(type);
   }
 
   #known(): string[] {

@@ -15,7 +15,6 @@
     "@storytree/library": "workspace:*"
   },
   "devDependencies": {
-    "@storytree/agent-pool": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",
     "tsx": "^4.23.15",

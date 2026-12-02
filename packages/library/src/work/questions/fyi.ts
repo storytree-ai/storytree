@@ -1,15 +1,34 @@
 import type { FieldsOf, SchemaRecord, WriteOptions } from "../../records/index.js";
+import type { Library } from "../../api/library.js";
+import { beingDone } from "../in-flight/routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 
 interface FyiLibrary {
   recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  get: Library["get"];
+  list: Library["list"];
+  holds: Library["holds"];
 }
 
 type FyiContext = VerbContext<FyiLibrary>;
 
 const NO_TOOL = { absent: "FYIs are recorded and marked heard from the command line; what reads them to the owner calls the library itself" } as const;
+
+const RED = ["Red: ", "Still red after a fix: "];
+
+async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi">[]): Promise<SchemaRecord<"fyi">[]> {
+  if (!fyis.some(({ fields }) => RED.some((prefix) => fields.title.startsWith(prefix)))) return [...fyis];
+  const [open, holds] = await Promise.all([library.list("increment").then((all) => all.filter(({ fields }) => fields.status !== "closed")), library.holds()]);
+  return Promise.all(fyis.map(async (fyi) => {
+    if (!RED.some((prefix) => fyi.fields.title.startsWith(prefix))) return fyi;
+    const contract = await library.get(fyi.fields.about);
+    if (contract?.type !== "contract") return fyi;
+    const what = fyi.fields.what.replace(/Being done: [^\n]*$/, beingDone(open, contract.id, contract.fields.capability, holds));
+    return { ...fyi, fields: { ...fyi.fields, what } };
+  }));
+}
 
 const create = verb({
   command: {
@@ -38,10 +57,22 @@ const list = verb({
   tool: NO_TOOL,
   inputs: {},
   async act(_inputs, context: FyiContext) {
-    const unheard = await context.library.unheardFyis();
+    const unheard = await liveRouting(context.library, await context.library.unheardFyis());
     if (unheard.length === 0) return { text: "No FYIs waiting to be heard." };
     const lines = unheard.map(({ id, fields }) => `  ${fields.at.slice(0, 16).replace("T", " ")}  ${id}  ${fields.title}\n      ${fields.what.split(/\r?\n/, 1)[0]} (about ${fields.about}, by ${fields.by})`);
     return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...lines].join("\n") };
+  },
+});
+
+const read = verb({
+  command: { family: "fyi", name: "read", summary: "one FYI whole, a red one with what is being done about it as it reads now", usage: "fyi read <id>" },
+  tool: NO_TOOL,
+  inputs: { id: { kind: "text", word: 0, describe: "the FYI's id" } },
+  async act({ id }, context: FyiContext) {
+    const found = await context.library.get(id);
+    if (found?.type !== "fyi") throw new VerbRefusal(`${JSON.stringify(id)} is not an FYI`);
+    const [{ fields }] = await liveRouting(context.library, [found]) as [SchemaRecord<"fyi">];
+    return { text: [fields.title, `at ${fields.at}, about ${fields.about}, by ${fields.by}`, "", fields.what].join("\n") };
   },
 });
 
@@ -64,7 +95,7 @@ const heard = verb({
 
 export const FYI_FAMILY: VerbFamily<FyiContext> = {
   name: "fyi",
-  summary: "what the owner should know after the fact: new, list, heard",
+  summary: "what the owner should know after the fact: new, list, read, heard",
   order: 3.5,
-  verbs: [create, list, heard],
+  verbs: [create, list, read, heard],
 };

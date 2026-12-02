@@ -15,7 +15,7 @@ import type { GitHub } from "@storytree/ci-health";
 import { HARVEST_FAMILIES } from "./verbs.js";
 
 import { harvestLedger, harvestPool } from "./store.js";
-import { gitHubSource, harvest, harvestText, watcherReading, type FailedRun, type HarvestLedger, type RunJob, type HarvestSource } from "./harvest.js";
+import { gitHubSource, harvest, harvestText, type FailedRun, type HarvestLedger, type RunJob, type HarvestSource, type WatcherReading } from "./harvest.js";
 
 const NOW = new Date("2026-11-17T12:00:00Z");
 const REPO = "acme/shop";
@@ -27,6 +27,42 @@ function failed(id: number, fields: Partial<FailedRun> = {}): FailedRun {
 
 function logOf(unit: string, tests: readonly string[]): string {
   return [`2026-11-17T08:01:00Z === ${unit} ===`, ...tests.map((one) => `2026-11-17T08:02:00Z ✖ ${one} (12ms)`), `2026-11-17T08:03:00Z FAIL    ${unit}`].join("\n");
+}
+
+function watcherOf(reading: Partial<WatcherReading> = {}): WatcherReading {
+  return {
+    reachOf: (files) => new Set(files.map((file) => /^(packages\/[^/]+)\//.exec(file)?.[1]).filter((dir): dir is string => dir !== undefined)),
+    readFailures: (runs, reach) => {
+      const units = new Set<string>();
+      const tests = new Set<string>();
+      const where: Record<string, string> = {};
+      for (const job of runs.flatMap((one) => one.jobs)) {
+        let heading: string | undefined;
+        for (const line of job.log.split("\n")) {
+          heading = /\s=== (packages\/[^/\s]+) ===\s*$/.exec(line)?.[1] ?? heading;
+          const unit = /\sFAIL {4}(\S+)/.exec(line)?.[1];
+          if (unit !== undefined) units.add(unit);
+          const test = /✖ (.*) \(\d+ms\)$/.exec(line)?.[1];
+          if (test !== undefined) {
+            tests.add(test);
+            if (heading !== undefined) where[test] ??= heading;
+          }
+        }
+      }
+      return { outside: units.size > 0 && [...units].every((unit) => !reach.has(unit)), units: [...units], tests: [...tests], where };
+    },
+    queueOutcome: (red, { merged, head, reached }) => {
+      if (reached === false) return "ahead";
+      if (!merged || reached !== true || red.parents[1] === undefined) return "unknown";
+      return red.parents[1] === head ? "flake" : "real";
+    },
+    onMain: (status) => {
+      if (status === "behind" || status === "identical") return true;
+      if (status === "diverged" || status === "ahead") return false;
+      throw new Error(`compare with main read ${status}`);
+    },
+    ...reading,
+  };
 }
 
 function libraryOf(increments: object[] = [], patterns: object[] = [], arcs: object[] = []) {
@@ -95,7 +131,7 @@ test("1.1 · The harvest counts a failed run of a workflow that tests no code, o
   const read: number[] = [];
   const named: (number | undefined)[] = [];
   const source: HarvestSource = {
-    failedRuns: gitHubSource(listing, REPO, await watcherReading(), scope).failedRuns,
+    failedRuns: gitHubSource(listing, REPO, watcherOf(), scope).failedRuns,
     facts: async (run) => {
       read.push(run.id);
       if (run.id === 7) throw new Error("GitHub answered 502");
@@ -105,7 +141,7 @@ test("1.1 · The harvest counts a failed run of a workflow that tests no code, o
   };
   const { library, flakes, written } = libraryOf();
   const ledger = harvestLedger(db, project, () => NOW);
-  const watcher = await watcherReading();
+  const watcher = watcherOf();
 
   const first = await harvest({ library, source, ledger, watcher, now: NOW });
   assert.deepEqual({ runs: first.runs, infra: first.infra, ownHealth: first.ownHealth, noTest: first.noTest, already: first.already, unread: first.unread }, { runs: 6, infra: 3, ownHealth: 1, noTest: 1, already: 0, unread: 1 },
@@ -137,6 +173,7 @@ test("1.1 · The harvest counts a failed run of a workflow that tests no code, o
   assert.match((await harvestVerb.act({}, context, words)).text, /no GitHub origin, so storytree has no failed CI runs to harvest; nothing was sorted/);
   execFileSync("git", ["-C", folder, "remote", "add", "origin", "https://github.com/acme/shop.git"]);
   await assert.rejects(harvestVerb.act({}, context, words), /kept beside the library, and this door has no library server open/);
+  await assert.rejects(harvestVerb.act({}, { ...context, server: storytree }, words), /this door hands it no watcher/, "a door that hands the verb no watcher is refused, never reaching for one itself");
 });
 
 test("1.2 · The harvest sends each flaky failing test of a CI run to its one investigation, sorted by the watcher's own reading", async () => {
@@ -170,7 +207,7 @@ test("1.2 · The harvest sends each flaky failing test of a CI run to its one in
     [`${API}/pulls/10/files?per_page=100`]: [{ filename: "packages/shop/src/cart.ts" }],
     [`${API}/actions/runs?branch=ten&event=pull_request&status=success&per_page=100&page=1`]: none,
   });
-  const watcher = await watcherReading();
+  const watcher = watcherOf();
   const source = gitHubSource(github, REPO, watcher, scope);
   const investigation = { id: "arc_999999999999", fields: { title: 'The flaky test "2.2 · checkout" passes reliably' } };
   const closedOne = { id: "arc_888888888888", fields: { title: 'The flaky test "2.3 · fixed long ago" passes reliably' } };
@@ -199,6 +236,36 @@ test("1.2 · The harvest sends each flaky failing test of a CI run to its one in
   assert.match(harvestText(counts), /flakes routed: 6 flaky tests to 4 investigations/);
 });
 
+test("1.2 · The harvest sorts a failing test as the watcher it is handed reads the run, whatever the run's own log says", async () => {
+  const run = failed(61, { event: "push", branch: "main" });
+  const reading = (outside: boolean) => {
+    const asked: { runs: unknown; reach: ReadonlySet<string> }[] = [];
+    const watcher = watcherOf({
+      readFailures: (runs, reach) => (asked.push({ runs, reach }), { outside, units: ["packages/canned"], tests: ["7.7 · canned reading"], where: { "7.7 · canned reading": "packages/canned" } }),
+    });
+    return { asked, watcher };
+  };
+  const jobs: RunJob[] = [{ name: "verify on Linux", conclusion: "failure", steps: 3, log: "nothing the log names" }];
+  const facts: HarvestSource["facts"] = async () => ({ jobs, reach: new Set(["packages/elsewhere"]), passedSameHead: false });
+  const sorted = async (outside: boolean) => {
+    const { asked, watcher } = reading(outside);
+    const { library, flakes, written } = libraryOf();
+    const counts = await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher, now: NOW });
+    return { asked, flakes, written, counts };
+  };
+
+  const outside = await sorted(true);
+  assert.deepEqual(outside.flakes.map(({ test, seen }) => ({ test, seen })), [{ test: "7.7 · canned reading", seen: "run 61" }], "a reading outside what the pull request changes sends the test the watcher names to its investigation");
+  assert.match(String(outside.flakes[0]!.evidence), /since it failed outside what its pull request changes/);
+  assert.deepEqual(outside.asked, [{ runs: [{ id: 61, attempt: 1, repo: "", jobs }], reach: new Set(["packages/elsewhere"]) }], "the watcher is asked once, for the run's jobs and the reach its facts hold");
+  assert.equal(outside.counts.flakes, 1);
+
+  const inside = await sorted(false);
+  assert.deepEqual(inside.flakes, [], "a reading inside what the pull request changes sends nothing to an investigation");
+  assert.deepEqual(inside.written, [], "nor records it, while it is undecided");
+  assert.deepEqual({ flakes: inside.counts.flakes, waiting: inside.counts.waiting, real: inside.counts.real }, { flakes: 0, waiting: 1, real: 0 });
+});
+
 test("1.2 · A failed CI run on no pull request is sorted by the watcher's reading of an empty reach, with no pull request read", async () => {
   const runs = [
     failed(31, { event: "push", branch: "main" }),
@@ -212,7 +279,7 @@ test("1.2 · A failed CI run on no pull request is sorted by the watcher's readi
     [`${API}/actions/runs?head_sha=${runs[1]!.head}&status=success&per_page=100&page=1`]: none,
     [`${API}/pulls?head=acme:gone&state=all&per_page=1`]: [],
   });
-  const watcher = await watcherReading();
+  const watcher = watcherOf();
   const source = gitHubSource(github, REPO, watcher, scope);
   const { library, flakes, written } = libraryOf();
   const ledger = memoryLedger();
@@ -271,7 +338,7 @@ test("1.3 · The harvest records each real failure, and each increment fixing an
     [`${API}/compare/main...${"b".repeat(40)}`]: { status: "behind" },
     [`${API}/compare/${"e".repeat(40)}...${"f".repeat(40)}`]: { files: [{ filename: "packages/shop/src/carry.ts" }] },
   });
-  const watcher = await watcherReading();
+  const watcher = watcherOf();
   const source = gitHubSource(github, REPO, watcher, scope);
   const increments = [
     { id: "increment_eeeeeeeeeeee", fields: { title: "Fix the rounding that reached main", escape: { causedBy: "#940", commit: "abcdef1", story: "story_aaaaaaaaaaaa" } } },
@@ -324,7 +391,7 @@ test("1.4 · The harvest records each failing test of a red property-checks nigh
     [`${API}/actions/jobs/431/logs`]: "",
     [`${API}/actions/runs?head_sha=${runs[2]!.head}&status=success&per_page=100&page=1`]: { workflow_runs: [] },
   });
-  const watcher = await watcherReading();
+  const watcher = watcherOf();
   const source = gitHubSource(github, REPO, watcher, scope);
   const { library, flakes, written } = libraryOf();
   const ledger = memoryLedger();
@@ -360,7 +427,7 @@ test("1.5 · The harvest adds a run's flaky test to an earlier increment, open o
     { id: "increment_dddddddddddd", fields: { arc: "arc_dddddddddddd", status: "active", title: "Flaky: desktop 2.9 again", body: "CI run 430525462260." } },
     { id: "increment_eeeeeeeeeeee", fields: { arc: "arc_eeeeeeeeeeee", status: "active", title: `Flaky: "${UNNUMBERED}" in run 43052546227`, body: "" } },
   ]);
-  const counts = await harvest({ library, source: { failedRuns: async () => runs, facts }, ledger: memoryLedger(), watcher: await watcherReading(), now: NOW });
+  const counts = await harvest({ library, source: { failedRuns: async () => runs, facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
 
   assert.deepEqual(flakes.map(({ test, seen }) => ({ test, seen })), [
     { test: CAPTURE, seen: "run 43052546225" },
@@ -389,7 +456,7 @@ test("1.6 · The harvest reads a failed run's facts when one failed job's log Gi
     const github: GitHub = { json: base.json, text: async (route) => { if (route === `${API}/actions/jobs/${gone}/logs`) throw failure; return base.text(route); } };
     return gitHubSource(github, REPO, watcher, scope).facts(run);
   };
-  const watcher = await watcherReading();
+  const watcher = watcherOf();
   const expected = [
     { name: "verify on Linux", conclusion: "failure", steps: 1, log: "" },
     { name: "verify on Windows", conclusion: "timed_out", steps: 2, log: windowsLog },

@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { z } from "zod";
+
 import { removeTemp } from "@storytree/test-waits";
 
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
-import { connect } from "../../index.js";
+import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { type HeldClaim, type NoteRead } from "../index.js";
@@ -155,6 +157,29 @@ test("6.38 · The open tool opens a record of a plugin's kind whole, as library 
   const dormant = await openIn(await storytree.openProject(project));
   assert.match(dormant.split("\n")[0]!, /\[voice\.note\]  schema 1  dormant: its plugin is not mounted on this computer$/);
   assert.match(dormant, /words: park the globe idea/, "read as stored");
+});
+
+test("6.38 · The open tool gives a stored record of a story kind no handed story declares the same header as library read: dormant, its story not connected on this computer, read as stored", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const bare = await storytree.openProject(project);
+  useStoryKinds([{ kind: "ledger", version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() }]);
+  const written = await (await storytree.openProject(project)).createStoryRecord("ledger" as RecordType, { entry: "paid the printer", settled: true } as FieldsOf<RecordType>);
+  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")! as Verb<VerbInputs, NoteToolContext>;
+  const said = (await open.act({ id: written.id, field: undefined } as never, {
+    library: bare, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [],
+    notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  }, WORDS)).text;
+  assert.match(said.split("\n")[0]!, /\[ledger\]  schema 1  dormant: its story is not connected on this computer$/);
+  assert.doesNotMatch(said, /plugin|mounted/);
+  assert.match(said, /entry: paid the printer/, "read as stored");
 });
 
 test("6.39 · library exact and the find_text tool list every live record holding a phrase exactly, each with its id, kind, title and the fields that hold it, following the cursor to the end", async (t) => {

@@ -1,4 +1,3 @@
-// Capability 12 · Setup tools
 import { rmSync } from "node:fs";
 
 import { McpServer, type CallToolResult, type ServerContext } from "@modelcontextprotocol/server";

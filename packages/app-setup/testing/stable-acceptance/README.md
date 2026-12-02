@@ -26,6 +26,13 @@ is installed on the Mint box (`stable-acceptance.timer`), counting the fortnight
 | Phase | As whom | What |
 |---|---|---|
 | before | owner's SSH login | `state.ps1` snapshot; `user.ps1 sweep` removes any user and profile an earlier run left |
+| upgrade-user | owner's SSH login | `user.ps1 create`: a second fresh user `st-u<build>-<MMDDHHMM>` for the upgrade check, which names the previous stable (`STABLE_ACCEPTANCE_PREVIOUS`, kept in the run folder as `previous`); none named writes `UPGRADE: HARNESS:` and skips the rest of the check |
+| upgrade-prepare | the upgrade user | the same Claude Code and Node as `prepare`; no sign-in is needed |
+| upgrade-install | the upgrade user | the stable one-liner with the previous stable's version |
+| upgrade-seed | the upgrade user | the app opened and Claude Code connected with its Connect button; then `steps/upgrade-seed.ps1`: a project `~\seedlib` set up with an arc and an increment written, and `idle-after` and the arcs surface changed; a seed that fails writes `UPGRADE: HARNESS:` |
+| upgrade | the upgrade user | `steps/upgrade.ps1`: the build's own setup from its release's `latest.yml`, its sha512 checked, run over the install with the arguments the app's updater gives it (`--updated /S --force-run`); a setup that fails writes `UPGRADE: FAIL:` |
+| upgrade-check | the upgrade user | `steps/upgrade-check.ps1`: the arc and increment read back, the settings as set, `claude mcp get storytree` connected and the hooks registered; writes the run's one `UPGRADE: PASS` or `UPGRADE: FAIL:` line |
+| upgrade-after | owner's SSH login | the upgrade user's evidence fetched into `upgrade/` and the user removed |
 | user | owner's SSH login | `user.ps1 create`: a standard local user `st-<build>-<MMDDHHMM>` with a random password nobody keeps, the right to log on as a batch job, and an on-demand task `st-acc-<user>` |
 | prepare | the fresh user | Claude Code from its own installer and Node LTS from nodejs.org, both on the user's PATH; the project folder `~\tipjar` the turns start in; the run's token put in the run folder |
 | signin | the fresh user | a one-word `claude -p` call on the run's token: a user its Claude Code does not answer (a bad or expired token, a usage limit) stops the run with `PRECONDITION:` in `run.log` and exit 4, removes the user and judges nothing |
@@ -40,7 +47,9 @@ is installed on the Mint box (`stable-acceptance.timer`), counting the fortnight
 | after | owner's SSH login | the user, its task, profile, run folder and logon right removed; `state.ps1` again and diffed |
 | judge | Mint box | `judge.sh`: a separate `claude -p` (Sonnet, read-only tools) against `criteria.md`; exit 0 only on PASS |
 
-`run.sh <0.3.N> [folder] [phase…]` runs them all, or only the named ones to repair a run.
+`run.sh <0.3.N> [folder] [phase…]` runs them all, or only the named ones to repair a run. The upgrade phases keep
+their evidence in `upgrade/`, never `ev/`, and once the run's `UPGRADE:` line is written the rest of them skip themselves.
+The run exits non-zero when the judge does not pass or the last `UPGRADE:` line is not PASS.
 
 ## What the laptop taught the harness (also in process_81a7122f6849)
 
@@ -72,6 +81,10 @@ is installed on the Mint box (`stable-acceptance.timer`), counting the fortnight
 no pin question waits on the owner, it takes `storytree release candidate` and runs the acceptance run on it. A pass
 raises "Pin 0.3.N as stable?" on arc_e75e343c4afe with the evidence folder, the verdict, the cost and the release
 notes since the last pin; a yes is settled with the owner's words and that session runs `storytree release pin`.
+The upgrade check runs first, as a user of its own: the pinned build, installed with a seeded library, is upgraded to the candidate as
+the app's updater installs a release, and its records, settings and agent connection must read back (contract 1.23). A pass needs the
+judge's PASS and `UPGRADE: PASS`; an `UPGRADE: FAIL` with a judge PASS is a regression like any other, and an `UPGRADE: HARNESS` line (or none:
+the pinned build did not install or seed) files a friction about the harness, tries no other build and does not count the fortnight.
 That question is the pin's evidence: this run is the fresh-install sweep the owner asked for before each formal
 release (question_0e1c032af8b9), so `storytree release pin` refuses a build without it, unless `--expedited`, and
 records it in the pin (contract 4.25).
@@ -81,9 +94,10 @@ up to three; that friction links the Moving stable process (process_79d46c9c757d
 routine stops rather than run the same build again. A run with no verdict (the judge or the harness failed), a HARNESS verdict (every failed criterion the run's own, as `criteria.md` names them: its evidence looked outside the project, or a usage limit stopped a turn), or one stopped at its precondition (the run's user not
 signed in), is not the build's failure: it files a friction about the harness and tries no other build. A refusal from `release candidate`
 other than "no build is fit to pin" is filed as a friction too. Only a judged run counts as the fortnight's, so a run
-that could not start or be judged is tried again at the next Monday's timer. The runner is a clone of its own, which
-storytree refuses until it is approved as storytree's checkout: the routine approves it (`storytree doctor --join
-storytree`) when refused, and the judge signs in with the same token as the run's user (contract 1.17).
+that could not start or be judged is tried again at the next Monday's timer. The runner is a locked, detached worktree of the box's main
+checkout (the worktree reaper skips locked ones; the service makes it again when missing), which project routing accepts; the
+routine still approves it (`storytree doctor --join storytree`) if storytree refuses it, a friction it cannot file is said in
+`routine.log`, and the judge signs in with the same token as the run's user (contract 1.17).
 `cost.mjs` gives the minutes, tokens and list-price dollars of the user's turns and the judge.
 
 Not here: the Mac acceptance run (`mac-acceptance.yml`, after every release) and Linux's, which its arc owns.

@@ -18,6 +18,7 @@ export function whyNotCloud(one) {
   const text = `${one.title ?? ""}\n${one.body ?? ""}`;
   const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])];
   if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;
+  if (one.plugins === null) return "it stays home: nothing tells where its code lives";
   const box = text.match(BOX_ONLY);
   if (box) return `box-only: it names ${box[0]}`;
   const role = text.match(ROLES);
@@ -29,9 +30,14 @@ export async function readPlugins(library, id) {
   const record = await library.get(id);
   if (!record) return [];
   const linked = await Promise.all((record.fields.links ?? []).map((link) => library.get(link)));
-  const capabilities = new Set([...(record.fields.capabilities ?? []), ...linked.filter((one) => one?.type === "contract").map((one) => one.fields.capability)]);
-  const capabilityRecords = await Promise.all([...capabilities].filter(Boolean).map((capability) => library.get(capability)));
-  const stories = await Promise.all([...new Set(capabilityRecords.map((one) => one?.fields.story).filter(Boolean))].map((story) => library.get(story)));
+  const own = [...new Set([...(record.fields.capabilities ?? []), ...linked.filter((one) => one?.type === "contract").map((one) => one.fields.capability)].filter(Boolean))];
+  const arc = own.length || !record.fields.arc ? undefined : await library.get(record.fields.arc);
+  const siblings = arc ? (await library.naming(arc.id)).filter((one) => one.type === "increment" && one.fields.arc === arc.id && one.id !== id) : [];
+  const capabilities = own.length ? own : [...new Set(siblings.flatMap((one) => one.fields.capabilities ?? []))];
+  const capabilityRecords = await Promise.all(capabilities.map((capability) => library.get(capability)));
+  const storyIds = [...new Set([...capabilityRecords.map((one) => one?.fields.story), ...(arc?.fields.stories ?? [])].filter(Boolean))];
+  if (!own.length && !storyIds.length) return null;
+  const stories = await Promise.all(storyIds.map((story) => library.get(story)));
   return [...new Set(stories.map((one) => one?.fields.plugin).filter(Boolean))].sort();
 }
 

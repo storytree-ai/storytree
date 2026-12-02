@@ -233,6 +233,7 @@ test("12.2 check_setup from an MCP client storytree has no hooks for passes as c
         assert.equal(answer.isError, false, answer.text);
         assert.equal(answer.data.tier, "connected");
         assert.equal(answer.data.passed, true);
+        assert.equal(answer.data.verified, false);
         assert.deepEqual(answer.data.fixes, []);
         assert.equal((answer.data.lines as { state: string }[]).some((line) => line.state === "needs-attention"), false, JSON.stringify(answer.data.lines));
         for (const unseen of [/edits/, /commands/, /refuse an edit/, /context reading/, /transcript/]) assert.match(answer.text, unseen);

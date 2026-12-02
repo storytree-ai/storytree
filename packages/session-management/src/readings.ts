@@ -148,7 +148,7 @@ export interface Beat {
 export const STOPPED_MS = 60_000;
 
 function stoppedBy(beat: Beat | undefined, lastSeen: string, now: number, running = false): boolean {
-  if (beat === undefined || (running && beat.ended === undefined)) return false;
+  if (beat === undefined || ((running || beat.lane === true) && beat.ended === undefined)) return false;
   const last = beat.ended ?? beat.at;
   const after = Date.parse(lastSeen) > Date.parse(last) + (beat.ended === undefined ? STOPPED_MS : 0);
   return !after && (beat.ended !== undefined || now - Date.parse(beat.at) > STOPPED_MS);

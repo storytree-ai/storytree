@@ -38,14 +38,15 @@ const misdeclaredOf = (files: readonly SurveyedFile[]): (Misdeclared & { readonl
 
 function capabilityJsons(root: string, stories: readonly string[]): Map<string, CapabilityJson> {
   const found = new Map<string, CapabilityJson>();
-  for (const id of stories) {
-    const src = path.join(root, "packages", id, "src");
+  const sources = stories.flatMap((id) => id === "app" ? [path.posix.join("packages", id, "src"), "apps/desktop/src"] : [path.posix.join("packages", id, "src")]);
+  for (const folder of sources) {
+    const src = path.join(root, folder);
     if (!existsSync(src)) continue;
     for (const entry of readdirSync(src, { recursive: true, encoding: "utf8" })) {
       const at = entry.split(path.sep).join("/");
       if (path.posix.basename(at) !== CAPABILITY_JSON || at.split("/").includes("node_modules")) continue;
       const declared = capabilityJsonFrom(readFileSync(path.join(src, entry), "utf8"));
-      if (declared !== undefined) found.set(path.posix.join("packages", id, "src", path.posix.dirname(at)), declared);
+      if (declared !== undefined) found.set(path.posix.join(folder, path.posix.dirname(at)), declared);
     }
   }
   return found;

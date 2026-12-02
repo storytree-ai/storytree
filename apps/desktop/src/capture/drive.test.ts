@@ -91,7 +91,7 @@ async function driveScript(t: TestContext, script: string, graceMs?: number): Pr
 
 const READY = `require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/ready", "1"); setInterval(() => {}, 1000);`;
 
-test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the drive settles as soon as it has exited", { timeout: 60_000 }, async t => {
+test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the drive settles as soon as it has exited", { timeout: 60_000, skip: process.platform === "win32" && "platform:posix: Node on Windows cannot catch SIGTERM, so a Windows app is only ever force-stopped" }, async t => {
   const { home, pid } = await driveScript(t, `
     process.on("SIGTERM", () => setTimeout(() => { require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/tidied", "1"); process.exit(0); }, 300));
     ${READY}`, 600_000);

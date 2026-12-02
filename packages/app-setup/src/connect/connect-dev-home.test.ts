@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { removeTemp } from "@storytree/test-waits";
+
 import { launcherFile } from "../setup/index.js";
 import { installedToolServerCommand } from "./index.js";
 import { deliveredCommand } from "./installed.js";
@@ -12,7 +14,7 @@ import { legacy, run } from "./testing/connect-fixture.js";
 
 test("2.1 before finish has recorded the delivery, connect uses the tools installed beside its own helper", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree unfinished "));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const tools = path.join(dir, "resources", "agent-tools");
   mkdirSync(tools, { recursive: true });
   const node = path.join(tools, process.platform === "win32" ? "node.exe" : "node");
@@ -26,7 +28,7 @@ test("2.1 before finish has recorded the delivery, connect uses the tools instal
 
 test("2.2 a dev build connects its own commands to a throwaway Codex home with its own database, reading nothing of the user's but the sign-in", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree dev home "));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const signedIn = path.join(dir, "the user's codex");
   mkdirSync(signedIn);
   writeFileSync(path.join(signedIn, "auth.json"), '{"signed":"in"}');
@@ -58,7 +60,7 @@ test("2.2 a dev build connects its own commands to a throwaway Codex home with i
 
 test("2.2 a dev home never copies Claude Code's sign-in, and hands a Codex sign-in refreshed inside it back to the user's own, so its refresh cannot end the user's", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree dev home sign-in "));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const codex = path.join(dir, "the user's codex");
   const claude = path.join(dir, "the user's claude");
   for (const folder of [codex, claude]) mkdirSync(folder);

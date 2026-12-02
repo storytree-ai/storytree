@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import * as cloudModule from "./cloud.mjs";
 import { CLAIM_GRACE_MS, cloudOverflow, cloudSecrets, FIRE_BACKOFF_MS, fireCloud, judgeLanes, whyNotCloud } from "./cloud.mjs";
 import { main, runPool } from "./launch.mjs";
 
@@ -20,10 +21,10 @@ function work(ids, extra = {}) {
   };
 }
 
-function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body } = {}) {
+function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins } = {}) {
   const fires = [];
   const cloud = cloudOverflow({
-    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}),
+    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}),
     read: async () => { if (!ledger.text) throw Object.assign(new Error("none"), { code: "ENOENT" }); return ledger.text; },
     write: async (_, text) => { ledger.text = text; },
     fire: async (request) => { fires.push(request); return answer ? answer(request) : { session: `session_${request.text}`, url: `https://sessions.example/session_${request.text}` }; },
@@ -244,4 +245,50 @@ test("3.47 · switched on while a cloud lane cannot run the change-reviewer (the
   const out = [];
   assert.equal(await main(["cloud"], { lanesDir, cloudConfig: { enabled: true, cap: 2 }, out: (line) => out.push(line) }), 0);
   assert.match(out[0], /^cloud overflow on, cap 2, refused: a cloud lane cannot run the change-reviewer/);
+});
+
+test("3.49 · an increment naming a factory plugin, or a plugin's source path in its text, is not eligible for the cloud, and one with no plugins and plain text stays eligible", async () => {
+  assert.match(whyNotCloud({ id: "x", title: "quality take's mechanical checks read the brief's --diff range", body: "Make quality take read the range.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "x", plugins: ["other-plugin"] }), /other-plugin/);
+  const path = whyNotCloud({ id: "x", title: "Fix take", body: "Change plugins/micks-dev-loop/src/code-review/review/take.ts", plugins: [] });
+  assert.match(path, /factory/);
+  assert.match(path, /micks-dev-loop/);
+  assert.match(whyNotCloud({ id: "x", title: "Edit plugins/other-plugin/src/a.ts", body: "" }), /other-plugin/);
+  assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
+});
+
+test("3.49 · an increment's plugins are the sorted, unique plugins of the stories of its capabilities and its contract links' capabilities", async () => {
+  const records = {
+    inc: { id: "inc", type: "increment", fields: { capabilities: ["cap1", "gone"], links: ["con1", "note1", "con2"] } },
+    cap1: { id: "cap1", type: "capability", fields: { story: "s1" } },
+    cap2: { id: "cap2", type: "capability", fields: { story: "s2" } },
+    cap3: { id: "cap3", type: "capability", fields: { story: "s3" } },
+    con1: { id: "con1", type: "contract", fields: { capability: "cap2" } },
+    con2: { id: "con2", type: "contract", fields: { capability: "cap3" } },
+    note1: { id: "note1", type: "note", fields: { capability: "cap1", story: "s4" } },
+    s1: { id: "s1", type: "story", fields: { plugin: "micks-dev-loop" } },
+    s2: { id: "s2", type: "story", fields: { plugin: "alpha-plugin" } },
+    s3: { id: "s3", type: "story", fields: { plugin: "micks-dev-loop" } },
+    s4: { id: "s4", type: "story", fields: { plugin: "never-linked" } },
+    bare: { id: "bare", type: "increment", fields: { capabilities: ["cap3b"], links: [] } },
+    cap3b: { id: "cap3b", type: "capability", fields: { story: "s5" } },
+    s5: { id: "s5", type: "story", fields: {} },
+  };
+  const library = { get: async (id) => records[id] };
+  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["alpha-plugin", "micks-dev-loop"], "sorted, unique, from capabilities and contract links only");
+  assert.deepEqual(await cloudModule.readPlugins(library, "bare"), [], "a story with no plugin gives none");
+});
+
+test("3.49 · the overflow fires only picks whose plugins read empty, and a pick whose plugins are unread is skipped and said once in pool status", async () => {
+  const found = work(["plug", "throws", "fine", "other"]);
+  const asked = [];
+  const { cloud, fires, lines } = overflowOf({ config: { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, plugins: async (one) => {
+    asked.push(one.id);
+    if (one.id === "throws") throw new Error("library down");
+    return one.id === "plug" ? ["micks-dev-loop"] : [];
+  } });
+  await poolRun({ found, cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["fine", "other"], "the plugin-bound and the unread are not fired");
+  assert.deepEqual(asked.slice(0, 4), ["plug", "throws", "fine", "other"], "each pick's plugins are read");
+  assert.equal(lines.filter((line) => /cloud overflow skipped throws: its plugins are unread/.test(line)).length, 1, lines.join("\n"));
 });

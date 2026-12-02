@@ -108,6 +108,17 @@ async function drawn(library: Library, story: SchemaRecord<"story">, folder: str
   return drawing.capabilities.length;
 }
 
+type Drawing = Awaited<ReturnType<typeof drawImport>>;
+type Part = Drawing["capabilities"][number] & { readonly files: ReadonlySet<string> };
+type Pairing = {
+  readonly holder: Map<string, string>;
+  readonly unchanged: Set<string>;
+  readonly inherited: Set<string>;
+  readonly filesOf: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly shared: (part: Part, capability: string) => number;
+  readonly holderOf: (capability: string) => string | undefined;
+};
+
 async function redraw(library: Library, story: SchemaRecord<"story">, folder: string, stories: readonly SchemaRecord<"story">[]): Promise<Redrawn | undefined> {
   const { mapped } = story.fields;
   if (mapped === undefined) return undefined;
@@ -115,97 +126,22 @@ async function redraw(library: Library, story: SchemaRecord<"story">, folder: st
   if (drawing.capabilities.length === 0) return undefined;
   const top = mapped.package === "." ? "" : `${path.posix.normalize(mapped.package).replace(/\/$/, "")}/`;
   const pathTitle = (covers: readonly string[]): string => [...covers].sort().map((cover) => cover.slice(top.length)).join(" + ");
-  const same = (one: readonly string[], other: readonly string[]): boolean => pathTitle(one) === pathTitle(other);
   return library.inOneWrite(async () => {
     const old = (await library.list("capability")).filter((capability) => capability.fields.story === story.id).sort(byId);
-    const filesOf = new Map(old.map((capability) => [capability.id, new Set((capability.fields.covers ?? []).flatMap((cover) => filesUnder(folder, cover)))] as const));
-    const parts = drawing.capabilities.map((part) => ({ ...part, files: new Set(part.covers.flatMap((cover) => filesUnder(folder, cover))) }));
-    const shared = (part: (typeof parts)[number], capability: string): number => [...part.files].filter((file) => filesOf.get(capability)!.has(file)).length;
-    const holder = new Map<string, string>();
-    const unchanged = new Set<string>();
-    for (const part of parts) {
-      const kept = old.find((capability) => !unchanged.has(capability.id) && same(capability.fields.covers ?? [], part.covers));
-      if (kept === undefined) continue;
-      holder.set(part.title, kept.id);
-      unchanged.add(kept.id);
-    }
-    const shares = parts.filter((part) => !holder.has(part.title))
-      .flatMap((part) => old.filter((capability) => !unchanged.has(capability.id)).map((capability) => ({ part, capability, count: shared(part, capability.id) })))
-      .filter(({ count }) => count > 0)
-      .sort((a, b) => b.count - a.count || byText(a.capability.id, b.capability.id) || byText(a.part.title, b.part.title));
-    const inherited = new Set<string>();
-    for (const { part, capability } of shares) {
-      if (holder.has(part.title) || inherited.has(capability.id)) continue;
-      holder.set(part.title, capability.id);
-      inherited.add(capability.id);
-    }
-    const holderOf = (capability: string): string | undefined => parts
-      .map((part) => ({ part, count: shared(part, capability) }))
-      .filter(({ count }) => count > 0)
-      .sort((a, b) => b.count - a.count || byText(a.part.title, b.part.title))
-      .map(({ part }) => holder.get(part.title))[0];
-
+    const parts: Part[] = drawing.capabilities.map((part) => ({ ...part, files: new Set(part.covers.flatMap((cover) => filesUnder(folder, cover))) }));
+    const pairing = pairParts(old, parts, folder, pathTitle);
+    const { holder, inherited } = pairing;
     const contracts = await library.list("contract");
     const edges = await library.list("edge");
     const titles = new Map(old.map((capability) => [capability.id, capability.fields.title] as const));
-    const retired: Redrawn["retired"][number][] = [];
-    const left: Redrawn["left"] = [];
-    const gone = old.filter((capability) => !unchanged.has(capability.id) && !inherited.has(capability.id));
-    for (const capability of gone) {
-      const to = holderOf(capability.id);
-      const own = contracts.filter((contract) => contract.fields.capability === capability.id);
-      const onEdges = contracts.filter((contract) => edges.some((edge) => edge.id === contract.fields.edge && edge.fields.from === capability.id));
-      if (to === undefined && own.length + onEdges.length > 0) {
-        left.push({ id: capability.id, title: capability.fields.title, gone: [...(capability.fields.covers ?? [])] });
-        continue;
-      }
-      for (const contract of [...own, ...onEdges]) await library.editContract(contract.id, { capability: to!, title: contract.fields.title });
-      for (const edge of edges.filter((one) => one.fields.from === capability.id || one.fields.to === capability.id)) await library.retire(edge.id, `${capability.id} retires: the story is redrawn from its code`);
-      for (const dependent of (await library.list("capability")).filter((one) => one.fields.dependsOn?.includes(capability.id) === true)) {
-        const links = [...new Set(dependent.fields.dependsOn!.flatMap((id) => (id !== capability.id ? [id] : to === undefined || to === dependent.id ? [] : [to])))];
-        await library.editCapability(dependent.id, { dependsOn: links });
-      }
-      await library.retire(capability.id, "the story is redrawn from its code, and no part of the drawing is this capability");
-      retired.push({ id: capability.id, title: capability.fields.title, ...(own.length + onEdges.length === 0 || to === undefined ? {} : { contractsTo: { id: to, title: "" } }) });
-    }
-
-    const grows = ({ part, capability }: { part: (typeof parts)[number]; capability: SchemaRecord<"capability"> }): number => Number([...part.files].some((file) => !filesOf.get(capability.id)!.has(file)));
-    const moves = parts.filter((part) => inherited.has(holder.get(part.title) ?? ""))
-      .map((part) => ({ part, capability: old.find(({ id }) => id === holder.get(part.title))! }))
-      .sort((a, b) => grows(a) - grows(b));
-    for (const { part, capability } of moves) {
-      const [number, ...rest] = capability.fields.title.split(" · ");
-      const unnamed = rest.join(" · ") === pathTitle(capability.fields.covers ?? []);
-      const title = unnamed && capabilityNumbered(capability.fields.title) ? `${number} · ${part.title}` : capability.fields.title;
-      await library.editCapability(capability.id, { covers: [...part.covers], ...(title === capability.fields.title ? {} : { title }) });
-      titles.set(capability.id, title);
-    }
-    const added: Named[] = [];
-    for (const part of parts.filter((one) => !holder.has(one.title))) {
-      const created = await library.addCapability({ story: story.id, title: part.title, covers: [...part.covers], proposed: false });
-      holder.set(part.title, created.id);
-      titles.set(created.id, created.fields.title);
-      added.push({ id: created.id, title: created.fields.title });
-    }
-
-    const wanted = new Set(drawing.links.map((link) => `${holder.get(link.from)} ${holder.get(link.to)}`));
-    const live = new Set(holder.values());
-    const standing = (await library.list("edge")).filter((edge) => live.has(edge.fields.from) && live.has(edge.fields.to));
-    for (const edge of standing.filter((one) => !wanted.has(`${one.fields.from} ${one.fields.to}`))) {
-      for (const contract of contracts.filter((one) => one.fields.edge === edge.id)) await library.editContract(contract.id, { capability: edge.fields.from, title: contract.fields.title });
-      await library.retire(edge.id, "the story is redrawn from its code, and its imports no longer make this link");
-    }
-    const drawn = new Set(standing.map((edge) => `${edge.fields.from} ${edge.fields.to}`));
-    const relinked = standing.some((edge) => !wanted.has(`${edge.fields.from} ${edge.fields.to}`)) || [...wanted].some((one) => !drawn.has(one));
-    for (const link of [...wanted].filter((one) => !drawn.has(one))) {
-      const [from, to] = link.split(" ") as [string, string];
-      await library.addEdge({ from, to });
-    }
-
+    const { retired, left } = await retireGone(library, { old, parts, contracts, edges, pairing });
+    const moves = await moveInherited(library, { old, parts, pairing, titles, pathTitle });
+    const added = await addMissing(library, { story: story.id, parts, holder, titles });
+    const relinked = await relinkEdges(library, drawing.links, holder, contracts);
     const named = (id: string): Named => ({ id, title: titles.get(id)! });
-    const holdersOf = (capability: string): string[] => parts.filter((part) => shared(part, capability) > 0).map((part) => holder.get(part.title)!).sort(byText);
+    const holdersOf = (capability: string): string[] => parts.filter((part) => pairing.shared(part, capability) > 0).map((part) => holder.get(part.title)!).sort(byText);
     const merged = parts
-      .map((part) => ({ into: holder.get(part.title)!, from: old.filter((capability) => shared(part, capability.id) > 0).map(({ id }) => id) }))
+      .map((part) => ({ into: holder.get(part.title)!, from: old.filter((capability) => pairing.shared(part, capability.id) > 0).map(({ id }) => id) }))
       .filter(({ from }) => from.length > 1)
       .map(({ into, from }) => ({ into: named(into), from: from.map(named) }))
       .sort((a, b) => byText(a.into.id, b.into.id));
@@ -218,8 +154,121 @@ async function redraw(library: Library, story: SchemaRecord<"story">, folder: st
       retired: retired.map((one) => (one.contractsTo === undefined ? one : { ...one, contractsTo: named(one.contractsTo.id) })),
       left,
     };
-    return relinked || moves.length + added.length + retired.length + left.length > 0 ? changed : undefined;
+    return relinked || moves + added.length + retired.length + left.length > 0 ? changed : undefined;
   });
+}
+
+function pairParts(old: readonly SchemaRecord<"capability">[], parts: readonly Part[], folder: string, pathTitle: (covers: readonly string[]) => string): Pairing {
+  const same = (one: readonly string[], other: readonly string[]): boolean => pathTitle(one) === pathTitle(other);
+  const filesOf = new Map(old.map((capability) => [capability.id, new Set((capability.fields.covers ?? []).flatMap((cover) => filesUnder(folder, cover)))] as const));
+  const shared = (part: Part, capability: string): number => [...part.files].filter((file) => filesOf.get(capability)!.has(file)).length;
+  const holder = new Map<string, string>();
+  const unchanged = new Set<string>();
+  for (const part of parts) {
+    const kept = old.find((capability) => !unchanged.has(capability.id) && same(capability.fields.covers ?? [], part.covers));
+    if (kept === undefined) continue;
+    holder.set(part.title, kept.id);
+    unchanged.add(kept.id);
+  }
+  const shares = parts.filter((part) => !holder.has(part.title))
+    .flatMap((part) => old.filter((capability) => !unchanged.has(capability.id)).map((capability) => ({ part, capability, count: shared(part, capability.id) })))
+    .filter(({ count }) => count > 0)
+    .sort((a, b) => b.count - a.count || byText(a.capability.id, b.capability.id) || byText(a.part.title, b.part.title));
+  const inherited = new Set<string>();
+  for (const { part, capability } of shares) {
+    if (holder.has(part.title) || inherited.has(capability.id)) continue;
+    holder.set(part.title, capability.id);
+    inherited.add(capability.id);
+  }
+  const holderOf = (capability: string): string | undefined => parts
+    .map((part) => ({ part, count: shared(part, capability) }))
+    .filter(({ count }) => count > 0)
+    .sort((a, b) => b.count - a.count || byText(a.part.title, b.part.title))
+    .map(({ part }) => holder.get(part.title))[0];
+  return { holder, unchanged, inherited, filesOf, shared, holderOf };
+}
+
+async function retireGone(library: Library, scope: {
+  readonly old: readonly SchemaRecord<"capability">[];
+  readonly parts: readonly Part[];
+  readonly contracts: readonly SchemaRecord<"contract">[];
+  readonly edges: readonly SchemaRecord<"edge">[];
+  readonly pairing: Pairing;
+}): Promise<{ retired: Redrawn["retired"][number][]; left: Redrawn["left"] }> {
+  const { old, contracts, edges, pairing } = scope;
+  const retired: Redrawn["retired"][number][] = [];
+  const left: Redrawn["left"] = [];
+  const gone = old.filter((capability) => !pairing.unchanged.has(capability.id) && !pairing.inherited.has(capability.id));
+  for (const capability of gone) {
+    const to = pairing.holderOf(capability.id);
+    const own = contracts.filter((contract) => contract.fields.capability === capability.id);
+    const onEdges = contracts.filter((contract) => edges.some((edge) => edge.id === contract.fields.edge && edge.fields.from === capability.id));
+    if (to === undefined && own.length + onEdges.length > 0) {
+      left.push({ id: capability.id, title: capability.fields.title, gone: [...(capability.fields.covers ?? [])] });
+      continue;
+    }
+    for (const contract of [...own, ...onEdges]) await library.editContract(contract.id, { capability: to!, title: contract.fields.title });
+    for (const edge of edges.filter((one) => one.fields.from === capability.id || one.fields.to === capability.id)) await library.retire(edge.id, `${capability.id} retires: the story is redrawn from its code`);
+    for (const dependent of (await library.list("capability")).filter((one) => one.fields.dependsOn?.includes(capability.id) === true)) {
+      const links = [...new Set(dependent.fields.dependsOn!.flatMap((id) => (id !== capability.id ? [id] : to === undefined || to === dependent.id ? [] : [to])))];
+      await library.editCapability(dependent.id, { dependsOn: links });
+    }
+    await library.retire(capability.id, "the story is redrawn from its code, and no part of the drawing is this capability");
+    retired.push({ id: capability.id, title: capability.fields.title, ...(own.length + onEdges.length === 0 || to === undefined ? {} : { contractsTo: { id: to, title: "" } }) });
+  }
+  return { retired, left };
+}
+
+async function moveInherited(library: Library, scope: {
+  readonly old: readonly SchemaRecord<"capability">[];
+  readonly parts: readonly Part[];
+  readonly pairing: Pairing;
+  readonly titles: Map<string, string>;
+  readonly pathTitle: (covers: readonly string[]) => string;
+}): Promise<number> {
+  const { old, parts, pairing, titles, pathTitle } = scope;
+  const { holder, inherited, filesOf } = pairing;
+  const grows = ({ part, capability }: { part: Part; capability: SchemaRecord<"capability"> }): number => Number([...part.files].some((file) => !filesOf.get(capability.id)!.has(file)));
+  const moves = parts.filter((part) => inherited.has(holder.get(part.title) ?? ""))
+    .map((part) => ({ part, capability: old.find(({ id }) => id === holder.get(part.title))! }))
+    .sort((a, b) => grows(a) - grows(b));
+  for (const { part, capability } of moves) {
+    const [number, ...rest] = capability.fields.title.split(" · ");
+    const unnamed = rest.join(" · ") === pathTitle(capability.fields.covers ?? []);
+    const title = unnamed && capabilityNumbered(capability.fields.title) ? `${number} · ${part.title}` : capability.fields.title;
+    await library.editCapability(capability.id, { covers: [...part.covers], ...(title === capability.fields.title ? {} : { title }) });
+    titles.set(capability.id, title);
+  }
+  return moves.length;
+}
+
+async function addMissing(library: Library, scope: { readonly story: string; readonly parts: readonly Part[]; readonly holder: Map<string, string>; readonly titles: Map<string, string> }): Promise<Named[]> {
+  const { story, parts, holder, titles } = scope;
+  const added: Named[] = [];
+  for (const part of parts.filter((one) => !holder.has(one.title))) {
+    const created = await library.addCapability({ story, title: part.title, covers: [...part.covers], proposed: false });
+    holder.set(part.title, created.id);
+    titles.set(created.id, created.fields.title);
+    added.push({ id: created.id, title: created.fields.title });
+  }
+  return added;
+}
+
+async function relinkEdges(library: Library, links: Drawing["links"], holder: ReadonlyMap<string, string>, contracts: readonly SchemaRecord<"contract">[]): Promise<boolean> {
+  const wanted = new Set(links.map((link) => `${holder.get(link.from)} ${holder.get(link.to)}`));
+  const live = new Set(holder.values());
+  const standing = (await library.list("edge")).filter((edge) => live.has(edge.fields.from) && live.has(edge.fields.to));
+  for (const edge of standing.filter((one) => !wanted.has(`${one.fields.from} ${one.fields.to}`))) {
+    for (const contract of contracts.filter((one) => one.fields.edge === edge.id)) await library.editContract(contract.id, { capability: edge.fields.from, title: contract.fields.title });
+    await library.retire(edge.id, "the story is redrawn from its code, and its imports no longer make this link");
+  }
+  const drawn = new Set(standing.map((edge) => `${edge.fields.from} ${edge.fields.to}`));
+  const relinked = standing.some((edge) => !wanted.has(`${edge.fields.from} ${edge.fields.to}`)) || [...wanted].some((one) => !drawn.has(one));
+  for (const link of [...wanted].filter((one) => !drawn.has(one))) {
+    const [from, to] = link.split(" ") as [string, string];
+    await library.addEdge({ from, to });
+  }
+  return relinked;
 }
 
 const capabilityNumbered = (title: string): boolean => /^\d+ · /.test(title);

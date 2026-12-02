@@ -1,4 +1,3 @@
-
 import type { FieldsOf, Library, SchemaRecord, WriteOptions } from "@storytree/library";
 
 import type { GitHub } from "@storytree/ci-health";

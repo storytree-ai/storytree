@@ -9,6 +9,7 @@ import { pgCtl } from "@storytree/local-postgres";
 
 export interface DriveAppOptions {
   readonly timeoutMs: number;
+  readonly graceMs?: number;
   readonly home?: string;
   readonly command?: string;
   readonly args?: readonly string[];
@@ -39,7 +40,7 @@ export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenA
     return await Promise.race([drive({ home, pgdata, process: child }), failed]);
   } finally {
     clearTimeout(timer);
-    await stopApp(child, pgdata);
+    await stopApp(child, pgdata, { ...options.graceMs === undefined ? {} : { graceMs: options.graceMs } });
     if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
@@ -60,7 +61,7 @@ async function until(done: () => boolean, limitMs: number): Promise<boolean> {
   return done();
 }
 
-async function stopApp(child: ChildProcess, pgdata: string, { graceMs = 5_000 } = {}): Promise<void> {
+async function stopApp(child: ChildProcess, pgdata: string, { graceMs = 5_000 }: { graceMs?: number } = {}): Promise<void> {
   const pid = child.pid;
   if (pid !== undefined && groupAlive(pid)) {
     try { process.kill(-pid, "SIGTERM"); } catch {}

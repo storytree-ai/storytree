@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import type { AppArgs } from "./args.js";
 
 export type CallbackRoute = "dropped" | "kept" | "delivered";

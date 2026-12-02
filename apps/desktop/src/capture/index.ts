@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 export { fakeBridge, installedUpdates } from "./fake-bridge.js";
 export type { FakeBridge, FakeBridgeOptions } from "./fake-bridge.js";
 export { browserProcess, closeBrowser, fallbackChromium, installedChromium, launch, launchFailure, launchPlan, loadPlaywright } from "./launch.js";

@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 export interface PageWindow {
   readonly webContents: {
     on(event: "will-navigate", listener: (event: { preventDefault(): void }) => void): unknown;

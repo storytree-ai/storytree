@@ -1,4 +1,3 @@
-// Capability 8 · Page bridge
 import type { SettingsBridge } from "@storytree/project-and-caller/bridge";
 import { PAGE_READS_CHANNELS, SURFACES_CHANNELS, type PageReadsBridge } from "@storytree/app/surfaces";
 import { LIFECYCLE_CHANNELS, type LifecycleBridge } from "@storytree/app/lifecycle/bridge";

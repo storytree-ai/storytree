@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import type { ErrorChoice, ErrorMessage } from "./main-errors.js";
 
 export interface SmokeVerdict {

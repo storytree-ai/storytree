@@ -1,4 +1,3 @@
-// Capability 8 · Page bridge
 import type { AnnotatedTree, Library, Storytree } from "@storytree/library";
 import { isUnreachable, LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
 import { mount, offSaid, type Composition } from "@storytree/plugin-loader/switch";

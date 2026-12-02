@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { callbackUrls } from "@storytree/project-and-caller/identity/desktop";
 
 import { parseArgs } from "./args.js";

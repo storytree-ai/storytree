@@ -216,7 +216,7 @@ function acceptance(signin: string, phases: string[], seed: Record<string, strin
   script("ssh", `echo "ssh $*" >> "${root}/calls"; for f in "${root}"/answers/*; do [[ "$*" == *"$(basename "$f")"* ]] && cat "$f"; done; exit 0`);
   script("scp", `echo "scp $*" >> "${root}/calls"; case "$2" in *cdp-steps.txt) sed 's/^/  cdp /' "$2" >> "${root}/calls" ;; esac; exit 0`);
   script("curl", "echo STORYTREE_ACCEPTANCE_VERSION");
-  script("pnpm", "exit 0");
+  script("pnpm", `echo "pnpm $*" >> "${root}/calls"; exit 0`);
   const env = { ...process.env, STABLE_ACCEPTANCE_HOST: "laptop", STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, ...extraEnv };
   const result = spawnSync("bash", [path.join(here, "run.sh"), "0.3.2167", out, ...phases], { encoding: "utf8", env });
   const calls = readFileSync(path.join(root, "calls"), "utf8").trim().split("\n");
@@ -382,6 +382,14 @@ test("1.23 the acceptance run's default phases check the upgrade, as a user of i
     assert.equal(r.status, 0, r.log);
     const upgraders = r.calls.filter((call) => /user\.ps1 (create|remove) st-u2167-/.test(call));
     assert.equal(upgraders.length, 2, "the upgrade user is made and removed: " + r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 what the run fetches from each user's evidence folder is scrubbed where it landed: the upgrade user's in upgrade/, the main user's in ev/", { skip }, async () => {
+  const r = acceptance("", ["upgrade-install", "install"], upgrading);
+  try {
+    const scrubbed = r.calls.filter((call) => call.startsWith("pnpm ") && call.includes("scrub:evidence")).map((call) => call.split(" ").pop());
+    assert.deepEqual(scrubbed, [`${r.out}/upgrade`, `${r.out}/ev`], r.calls.join("\n"));
   } finally { await removeTemp(r.root); }
 });
 

@@ -57,7 +57,7 @@ step() {
 # What comes back is scrubbed at once (UTF-8; no home folders, machine names, session ids or connectors), as the
 # repository's evidence check wants it, so a capture copied into the repository later carries none of them either.
 REPO=$(git -C "$HERE" rev-parse --show-toplevel)
-fetch() { scp -q -r "$HOST:$RUN/ev/*" "$EV/" 2>/dev/null; (cd "$REPO" && pnpm -s scrub:evidence "$OUT/ev") >> "$OUT/run.log" 2>&1; }
+fetch() { scp -q -r "$HOST:$RUN/ev/*" "$EV/" 2>/dev/null; (cd "$REPO" && pnpm -s scrub:evidence "$EV") >> "$OUT/run.log" 2>&1; }
 # The user, its task, profile and run folder removed, and the laptop compared with before the run.
 cleanup() {
   fetch

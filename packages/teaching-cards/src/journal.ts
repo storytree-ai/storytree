@@ -1,4 +1,3 @@
-// Capability 2 · First encounters
 import { KINDS, type Kind } from "./cards.js";
 import type { Encounter } from "./encounters.js";
 

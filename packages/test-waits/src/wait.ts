@@ -1,4 +1,3 @@
-// Capability 2 · Waiting for a check
 import { setTimeout as pause } from "node:timers/promises";
 
 import { scaled } from "./factor.js";

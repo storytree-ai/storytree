@@ -9,11 +9,13 @@ export type GlobeControls = { stop(stop: CameraStop): boolean; position(target: 
   positions(targets: readonly GlobeTarget[]): (ScreenPosition | undefined)[]; cancel(): void; moving(): boolean; notes(): string[]; islands(): IslandBox[] };
 export type PlacedGlobeControls = GlobeControls & { aside(): number };
 const nearestYaw = (from: number, to: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
-export function createGlobeGuide(host: { world(): Object3D; camera(): Camera; size(): { width: number; height: number }; read(): GlobePose; write(pose: GlobePose): void; invalidate(): void;
-  opening(framing?: number): GlobePose }): GlobeControls & { frame(milliseconds: number): boolean; home(pose: GlobePose, duration?: number): boolean; slide(to: Omit<GlobePose, "turn">, duration?: number): boolean;
-    heading(): GlobePose;
-    reframe(): boolean } {
-  let motion: { from: GlobePose; to: GlobePose; elapsed: number; duration: number; slide?: boolean } | undefined;
+export interface GlobeHost { world(): Object3D; camera(): Camera; size(): { width: number; height: number }; read(): GlobePose; write(pose: GlobePose): void; invalidate(): void;
+  opening(framing?: number): GlobePose }
+export type Guide = GlobeControls & { frame(milliseconds: number): boolean; home(pose: GlobePose, duration?: number): boolean; slide(to: Omit<GlobePose, "turn">, duration?: number): boolean;
+  heading(): GlobePose; reframe(): boolean };
+type Motion = { from: GlobePose; to: GlobePose; elapsed: number; duration: number; slide?: boolean };
+export function createGlobeGuide(host: GlobeHost): Guide {
+  let motion: Motion | undefined;
   let written: GlobePose | undefined;
   let whole: CameraStop | undefined;
   const toWhole = (stop: CameraStop): boolean => {
@@ -30,11 +32,7 @@ export function createGlobeGuide(host: { world(): Object3D; camera(): Camera; si
     if (motion === undefined) return false;
     motion.elapsed += Math.max(0, milliseconds);
     const progress = Math.min(1, motion.elapsed / motion.duration);
-    const eased = progress * progress * (3 - 2 * progress);
-    const mix = (from: number, to: number) => progress === 1 ? to : from + (to - from) * eased;
-    const { from, to } = motion;
-    write({ turn: motion.slide ? host.read().turn : { yaw: mix(from.turn.yaw, to.turn.yaw), pitch: mix(from.turn.pitch, to.turn.pitch) },
-      framing: mix(from.framing, to.framing), sideOffset: mix(from.sideOffset, to.sideOffset) });
+    write(motionPose(motion, progress, host));
     if (progress === 1) motion = undefined;
     host.invalidate();
     return motion !== undefined;
@@ -46,27 +44,6 @@ export function createGlobeGuide(host: { world(): Object3D; camera(): Camera; si
     else motion = { from, to, duration, elapsed: 0, slide };
     host.invalidate();
     return true;
-  }
-  function positions(targets: readonly GlobeTarget[]): (ScreenPosition | undefined)[] {
-    const world = host.world(), camera = host.camera();
-    world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
-    const named = new Map<string, Object3D>();
-    world.traverse(object => { if (object.name !== "" && !named.has(object.name)) named.set(object.name, object); });
-    const { width, height } = host.size(), sheet = named.has("sheet:glass");
-    const centre = named.get("globe")?.getWorldPosition(new Vector3()) ?? new Vector3(), facing = camera.getWorldDirection(new Vector3());
-    return targets.map(target => {
-      const found = findTarget(world, target, name => named.get(name));
-      if (found === undefined) return undefined;
-      const projected = found.point.clone().project(camera);
-      const near = target.kind === "core" || sheet || underTheGlass(found.object) || found.point.clone().sub(centre).dot(facing) <= 0;
-      let marked = target.kind !== "story";
-      if (!marked) found.object.traverseVisible(object => {
-        const mesh = object as Mesh;
-        if (mesh.geometry && [mesh.material].flat().some(material => material?.visible && material.opacity > 0)) marked = true;
-      });
-      return { x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2,
-        visible: marked && isDrawn(found.object) && near && Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1 && Math.abs(projected.z) <= 1 };
-    });
   }
   return {
     stop(stop) {
@@ -97,8 +74,8 @@ export function createGlobeGuide(host: { world(): Object3D; camera(): Camera; si
       const now = current();
       return motion === undefined ? now : { ...now, framing: motion.to.framing, sideOffset: motion.to.sideOffset };
     },
-    position: target => positions([target])[0],
-    positions,
+    position: target => screenPositions(host, [target])[0],
+    positions: targets => screenPositions(host, targets),
     cancel() {
       whole = undefined;
       const cut = motion;
@@ -110,36 +87,69 @@ export function createGlobeGuide(host: { world(): Object3D; camera(): Camera; si
       current();
       return motion !== undefined || written !== undefined;
     },
-    notes() {
-      const notes: string[] = [];
-      host.world().traverse(object => { if (object.name.startsWith("knowledge-point:")) notes.push(object.name.slice("knowledge-point:".length)); });
-      return notes;
-    },
-    islands() {
-      const world = host.world(), camera = host.camera(), { width, height } = host.size();
-      world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
-      const centre = world.getObjectByName("globe")?.getWorldPosition(new Vector3()) ?? new Vector3(), facing = camera.getWorldDirection(new Vector3());
-      const sheet = onTheSheet(world);
-      const boxes: IslandBox[] = [];
-      world.traverse(object => {
-        if (!object.name.startsWith("planet:") || object.name === "planet:shell" || !isDrawn(object)) return;
-        const ground = object.getObjectByName("island-ground") as Mesh | undefined;
-        if (ground?.geometry === undefined || (!sheet && object.getWorldPosition(new Vector3()).sub(centre).dot(facing) > 0)) return;
-        ground.geometry.computeBoundingBox();
-        const { min, max } = ground.geometry.boundingBox ?? new Box3();
-        const xs: number[] = [], ys: number[] = [];
-        for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
-          const at = ground.localToWorld(new Vector3(x, y, z)).project(camera);
-          xs.push((at.x + 1) * width / 2); ys.push((1 - at.y) * height / 2);
-        }
-        const left = Math.min(...xs), top = Math.min(...ys);
-        boxes.push({ story: object.name.slice("planet:".length), x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top });
-      });
-      return boxes;
-    },
+    notes: () => knowledgeNotes(host),
+    islands: () => islandBoxes(host),
     reframe: () => whole !== undefined && toWhole(whole),
     frame,
   };
+}
+
+function motionPose({ from, to, slide }: Motion, progress: number, host: GlobeHost): GlobePose {
+  const eased = progress * progress * (3 - 2 * progress);
+  const mix = (a: number, b: number) => progress === 1 ? b : a + (b - a) * eased;
+  return { turn: slide ? host.read().turn : { yaw: mix(from.turn.yaw, to.turn.yaw), pitch: mix(from.turn.pitch, to.turn.pitch) },
+    framing: mix(from.framing, to.framing), sideOffset: mix(from.sideOffset, to.sideOffset) };
+}
+
+function screenPositions(host: GlobeHost, targets: readonly GlobeTarget[]): (ScreenPosition | undefined)[] {
+  const world = host.world(), camera = host.camera();
+  world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+  const named = new Map<string, Object3D>();
+  world.traverse(object => { if (object.name !== "" && !named.has(object.name)) named.set(object.name, object); });
+  const { width, height } = host.size(), sheet = named.has("sheet:glass");
+  const centre = named.get("globe")?.getWorldPosition(new Vector3()) ?? new Vector3(), facing = camera.getWorldDirection(new Vector3());
+  return targets.map(target => {
+    const found = findTarget(world, target, name => named.get(name));
+    if (found === undefined) return undefined;
+    const projected = found.point.clone().project(camera);
+    const near = target.kind === "core" || sheet || underTheGlass(found.object) || found.point.clone().sub(centre).dot(facing) <= 0;
+    let marked = target.kind !== "story";
+    if (!marked) found.object.traverseVisible(object => {
+      const mesh = object as Mesh;
+      if (mesh.geometry && [mesh.material].flat().some(material => material?.visible && material.opacity > 0)) marked = true;
+    });
+    return { x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2,
+      visible: marked && isDrawn(found.object) && near && Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1 && Math.abs(projected.z) <= 1 };
+  });
+}
+
+function knowledgeNotes(host: GlobeHost): string[] {
+  const notes: string[] = [];
+  host.world().traverse(object => { if (object.name.startsWith("knowledge-point:")) notes.push(object.name.slice("knowledge-point:".length)); });
+  return notes;
+}
+
+function islandBoxes(host: GlobeHost): IslandBox[] {
+  const world = host.world(), camera = host.camera(), { width, height } = host.size();
+  world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+  const centre = world.getObjectByName("globe")?.getWorldPosition(new Vector3()) ?? new Vector3(), facing = camera.getWorldDirection(new Vector3());
+  const sheet = onTheSheet(world);
+  const boxes: IslandBox[] = [];
+  world.traverse(object => {
+    if (!object.name.startsWith("planet:") || object.name === "planet:shell" || !isDrawn(object)) return;
+    const ground = object.getObjectByName("island-ground") as Mesh | undefined;
+    if (ground?.geometry === undefined || (!sheet && object.getWorldPosition(new Vector3()).sub(centre).dot(facing) > 0)) return;
+    ground.geometry.computeBoundingBox();
+    const { min, max } = ground.geometry.boundingBox ?? new Box3();
+    const xs: number[] = [], ys: number[] = [];
+    for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+      const at = ground.localToWorld(new Vector3(x, y, z)).project(camera);
+      xs.push((at.x + 1) * width / 2); ys.push((1 - at.y) * height / 2);
+    }
+    const left = Math.min(...xs), top = Math.min(...ys);
+    boxes.push({ story: object.name.slice("planet:".length), x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top });
+  });
+  return boxes;
 }
 
 function findTarget(world: Object3D, target: GlobeTarget, byName = (name: string) => world.getObjectByName(name)): { object: Object3D; point: Vector3 } | undefined {

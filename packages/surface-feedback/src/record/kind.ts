@@ -1,4 +1,3 @@
-// Capability 3 · Feedback record
 import { z } from "zod";
 
 import type { FieldsOf, Library, SchemaRecord, StoryRecordKind, WriteOptions } from "@storytree/library";

@@ -1,4 +1,3 @@
-// Capability 4 · Triage
 import { writeFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 

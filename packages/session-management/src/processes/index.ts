@@ -1,4 +1,3 @@
-// Capability 12 · Record who started each run
 export { launchOwned } from './launch/launch.js';
 export type { LaunchOptions, LaunchResult, LaunchDependencies } from './launch/launch.js';
 export { ledgerHome, localMachine, readLedger } from './ledger/files.js';

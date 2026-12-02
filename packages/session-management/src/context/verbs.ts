@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import { verb, type Verb, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 
 export const CONTEXT_READING: Verb<VerbInputs, VerbPlace> = verb({

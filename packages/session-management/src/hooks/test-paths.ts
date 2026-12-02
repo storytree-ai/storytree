@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 

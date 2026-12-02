@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import { ENDING_KINDS_SQL, ENDS_STANDING } from "../claims/endings.js";
 import type { LineKind } from "@storytree/library";
 

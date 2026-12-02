@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import type { FieldsOf, Library } from "@storytree/library";
 
 import type { LaneWindow } from "./lanes.js";

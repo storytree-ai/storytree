@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { editIn, refusalAnswer } from "./edit-gate.js";
 import { shellWrites } from "./shell-writes.js";
 import { isTestFile, testCodeIn } from "./test-paths.js";

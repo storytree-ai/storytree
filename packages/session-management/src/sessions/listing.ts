@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { ActivityLog } from "../activity/index.js";
 import type { MergeContext } from "../claims/merges.js";
 import type { Session, SessionOptions } from "../readings.js";

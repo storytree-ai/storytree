@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { patchFiles } from "./patch-files.js";
 import { testCodeIn } from "./test-paths.js";
 

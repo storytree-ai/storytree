@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import type { ActivityLog } from "./activity-log.js";
 import type { Line, LinesSince } from "@storytree/library";
 

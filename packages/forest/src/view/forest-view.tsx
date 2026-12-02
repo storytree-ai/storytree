@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { LanesNotice } from "@storytree/forest-world/planet";
 import type { ForestScene, SessionWisp } from "@storytree/forest";
@@ -47,13 +48,65 @@ interface Drawn {
   libraryBar: boolean;
 }
 
+interface Handlers {
+  core: KnowledgeCore;
+  opening: GlobeOpening;
+  openGuide: (() => void) | undefined;
+  pick: (story: string | undefined, capability?: string, gate?: readonly [string, string]) => void;
+  pickNote: (note: string) => void;
+  pickStore: (address: string) => void;
+  onControls: (next: PlacedGlobeControls | undefined) => void;
+  onPainted: ComponentProps<typeof PlanetView>["onPainted"];
+  onLanesNotice: (notice: LanesNotice | undefined) => void;
+  onLibraryHung: () => void;
+  turn: (face: SheetFace) => void;
+}
+
+function initialDrawn(): Drawn {
+  return {
+    face: LAUNCH_FACE, places: new Map(), scene: { islands: [] }, wisps: [], selected: undefined, capability: undefined, highlighted: undefined, circled: undefined, circledContracts: undefined, viewport: undefined, aside: 0, lanesNotice: undefined, read: false, libraryBar: false,
+  };
+}
+
+function forestTree(drawn: Drawn, layers: ReturnType<typeof sheetFaces>, h: Handlers): ReactNode {
+  return <>
+    <div className="forest-globe">
+      <PlanetView core={h.core} scene={drawn.scene} places={drawn.places} wisps={drawn.wisps}
+        selected={drawn.selected} selectedCapability={drawn.capability} highlighted={drawn.highlighted} circled={drawn.circled} circledContracts={drawn.circledContracts}
+        onPick={h.pick} onNote={h.pickNote} onStore={h.pickStore} onControls={h.onControls} onPainted={h.onPainted} mode={layers.mode} framing={globeFraming(h.opening)} aside={drawn.aside} library={layers.library}
+        onLanesNotice={h.onLanesNotice} onLibraryHung={h.onLibraryHung} />
+    </div>
+    <LibraryProgress shown={drawn.libraryBar} />
+    <ForestTop layers={layers} onTurn={h.turn} notice={drawn.lanesNotice} aside={drawn.aside} rings={openWorkCount(drawn.scene, drawn.circled, drawn.circledContracts)}
+      islands={drawn.scene.islands.map(island => ({ story: island.story, territories: island.land?.territories }))} />
+    <EmptyMap read={drawn.read} face={drawn.face} islands={drawn.scene.islands.length} onGuide={h.openGuide} />
+    {layers.mode === "library" && <KnowledgeKinds core={h.core} />}
+  </>;
+}
+
+function panelAsideOf(container: HTMLElement, panel: HTMLElement | undefined): number {
+  return panel === undefined ? 0 : panelAside(container.getBoundingClientRect(), [...panel.getClientRects()]);
+}
+
+function observeSize(container: HTMLElement, panel: HTMLElement | undefined, drawn: () => Drawn, render: (next: Partial<Drawn>) => void, measuredAside: () => number): () => void {
+  const measure = (): void => {
+    const { clientWidth: width, clientHeight: height } = container;
+    const aside = measuredAside();
+    const now = drawn();
+    if (width > 0 && height > 0 && (width !== now.viewport?.width || height !== now.viewport.height || aside !== now.aside)) render({ viewport: { width, height }, aside });
+  };
+  const observer = new ResizeObserver(measure);
+  observer.observe(container);
+  const shown = new MutationObserver(measure);
+  if (panel !== undefined) { observer.observe(panel); shown.observe(panel, { attributes: true, attributeFilter: ["hidden"] }); }
+  return () => { observer.disconnect(); shown.disconnect(); };
+}
+
 export async function openForestView(container: HTMLElement, onSelect: (selection: Selection) => void, core: KnowledgeCore,
   { library = true, opening = "whole-planet", openGuide, libraryBarAfterMs }: { library?: boolean; opening?: GlobeOpening | undefined; openGuide?: (() => void) | undefined;
     libraryBarAfterMs?: number | undefined } = {}): Promise<ForestView> {
   const root = createRoot(container);
-  let drawn: Drawn = {
-    face: LAUNCH_FACE, places: new Map(), scene: { islands: [] }, wisps: [], selected: undefined, capability: undefined, highlighted: undefined, circled: undefined, circledContracts: undefined, viewport: undefined, aside: 0, lanesNotice: undefined, read: false, libraryBar: false,
-  };
+  let drawn = initialDrawn();
   const painted = paintedScenes(drawn.scene);
   const onScreen = onScreenIsland();
 
@@ -67,19 +120,7 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
     container.dataset.surfaceId = "globe";
     container.dataset.forestMode = layers.mode;
     container.dataset.globeShown = "true";
-    root.render(<>
-      <div className="forest-globe">
-        <PlanetView core={core} scene={drawn.scene} places={drawn.places} wisps={drawn.wisps}
-          selected={drawn.selected} selectedCapability={drawn.capability} highlighted={drawn.highlighted} circled={drawn.circled} circledContracts={drawn.circledContracts}
-          onPick={pick} onNote={pickNote} onStore={pickStore} onControls={onControls} onPainted={painted.painted} mode={layers.mode} framing={globeFraming(opening)} aside={drawn.aside} library={layers.library}
-          onLanesNotice={onLanesNotice} onLibraryHung={libraryOpens.hung} />
-      </div>
-      <LibraryProgress shown={drawn.libraryBar} />
-      <ForestTop layers={layers} onTurn={turn} notice={drawn.lanesNotice} aside={drawn.aside} rings={openWorkCount(drawn.scene, drawn.circled, drawn.circledContracts)}
-        islands={drawn.scene.islands.map(island => ({ story: island.story, territories: island.land?.territories }))} />
-      <EmptyMap read={drawn.read} face={drawn.face} islands={drawn.scene.islands.length} onGuide={openGuide} />
-      {layers.mode === "library" && <KnowledgeKinds core={core} />}
-    </>);
+    root.render(forestTree(drawn, layers, { core, opening, openGuide, pick, pickNote, pickStore, onControls, onPainted: painted.painted, onLanesNotice, onLibraryHung: libraryOpens.hung, turn }));
   };
   const selection = new PanelSelection(next => {
     core.pin(next?.kind === "note" ? next.id : undefined);
@@ -106,16 +147,8 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
   window.addEventListener("keydown", onKey);
 
   const panel = container.parentElement?.querySelector<HTMLElement>(":scope > .story-panel") ?? undefined;
-  const measuredAside = (): number => panel === undefined ? 0 : panelAside(container.getBoundingClientRect(), [...panel.getClientRects()]);
-  const measure = (): void => {
-    const { clientWidth: width, clientHeight: height } = container;
-    const aside = measuredAside();
-    if (width > 0 && height > 0 && (width !== drawn.viewport?.width || height !== drawn.viewport.height || aside !== drawn.aside)) render({ viewport: { width, height }, aside });
-  };
-  const observer = new ResizeObserver(measure);
-  observer.observe(container);
-  const shown = new MutationObserver(measure);
-  if (panel !== undefined) { observer.observe(panel); shown.observe(panel, { attributes: true, attributeFilter: ["hidden"] }); }
+  const measuredAside = (): number => panelAsideOf(container, panel);
+  const stopObserving = observeSize(container, panel, () => drawn, render, measuredAside);
   const stopPicks = panel === undefined ? undefined : panelPicks(panel, selection);
 
   return {
@@ -143,8 +176,7 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
       window.removeEventListener("keydown", onKey);
       delete page.storytreeGlobe;
       core.dispose();
-      observer.disconnect();
-      shown.disconnect();
+      stopObserving();
       stopPicks?.();
       root.unmount();
       container.replaceChildren();

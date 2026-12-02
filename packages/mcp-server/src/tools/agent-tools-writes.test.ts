@@ -539,12 +539,15 @@ test("11.2 it makes a workspace for an increment: a worktree on a fresh branch f
     git(folder, "commit", "-m", "first");
     git(folder, "remote", "add", "origin", origin);
     git(folder, "push", "origin", "main");
-    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+    const asked: string[] = [];
+    const merges = { allOpenPulls: async (asking: string) => { asked.push(asking); return new Map(); } };
+    await withAgent(folder, claudeCode("claude-1", { merges }), async (agent) => {
       const { arc } = await planned(agent);
       const park = async (title: string) => idOf(await agent.call("park_increment", { arc, title, objective: `Build ${title}`, body: `${title}, red then green` }));
       const form = await park("Email form");
 
       const made = await agent.call("make_workspace", { increment: form, reason: "building the email form" });
+      assert.deepEqual(asked, [folder], "the open pull requests are asked of the server's merge seam, in the project folder, once");
 
       assert.equal(made.isError, false, made.text);
       const { folder: workspace, branch } = made.data as { folder: string; branch: string };
@@ -556,7 +559,7 @@ test("11.2 it makes a workspace for an increment: a worktree on a fresh branch f
         [{ increment: form, session: "claude-1", branch }],
       );
     });
-    await withAgent(folder, codex("codex-1"), async (agent) => {
+    await withAgent(folder, codex("codex-1", { merges }), async (agent) => {
       const [held] = (await readClaims(log, project)).map((claim) => claim.increment!);
       const refused = await agent.call("make_workspace", { increment: held, reason: "me too" });
       assert.equal(refused.isError, true);

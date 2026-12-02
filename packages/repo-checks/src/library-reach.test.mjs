@@ -102,13 +102,20 @@ test("4.47 · a check withLibrary runs opens the library's activity log by askin
   const increment = "increment_0123456789ab";
   const filter = { kinds: ["claimed"], where: { increment } };
   let log;
+  let closes;
+  let closedBeforeReadEnded;
   const sessions = await withLibrary(async (library, { activityLog }) => {
     assert.equal(typeof library.projectTree, "function");
     log = await activityLog();
+    closes = t.mock.method(log, "close");
     assert.equal(await activityLog(), log, "asking again returns the log already opened");
     await log.append(project, { folder: home, session: "earlier", harness: "claude-code", source: "tool", kind: "claimed", increment, reason: "driving it" });
-    return (await log.lines(project, filter)).map(({ session }) => session);
+    const lines = (await log.lines(project, filter)).map(({ session }) => session);
+    closedBeforeReadEnded = closes.mock.callCount();
+    return lines;
   }, "pnpm check", project);
   assert.deepEqual(sessions, ["earlier"]);
+  assert.equal(closedBeforeReadEnded, 0, "the log stays open while the check reads");
+  assert.equal(closes.mock.callCount(), 1, "the log's own close runs once when the check ends");
   await assert.rejects(log.lines(project, filter), "the log is closed when the check ends");
 });

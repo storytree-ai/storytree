@@ -1,9 +1,11 @@
 import { byCreation, type Expected, type RecordType, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
 
-export function artifactsOnly(types: readonly RecordType[]): Expected {
+export function artifactsOnly(types: () => readonly RecordType[]): Expected {
   return {
     name: "artifact",
-    types,
+    get types() {
+      return types();
+    },
     why: "artifacts link only to other artifacts: a story or capability is reached through its front covers, the decisions whose frontCoverOf names it",
   };
 }

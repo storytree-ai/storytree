@@ -5,11 +5,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbContext, type VerbInputs } from "@storytree/library/verbs";
+import { useStoryKinds } from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
 import * as codeMeasures from "./index.js";
+import { measureKinds } from "./kind.js";
 import { CODE_MEASURES_FAMILIES } from "./verbs.js";
+
+useStoryKinds(measureKinds);
 
 interface FixtureReader {
   readonly measure: string;

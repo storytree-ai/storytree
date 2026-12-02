@@ -14,7 +14,7 @@ export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "./plan/index.js";
 export { pluginSchema, useStoryKinds } from "./project/index.js";
 export type { KnowledgeKind } from "./knowledge/index.js";
 
-export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryRecordKind, StoryUpgradeStep, WriteOptions } from "./records/index.js";
+export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, WriteOptions } from "./records/index.js";
 export type { CodeEdge, EdgeFile, FileImport, PartClash, SharedStore, StoreTable, StorySurvey, SurveyedFile, SurveyedPart, SurveyedParts, SurveyedTest } from "./plan/story-survey.js";
 export type { HistoryEntry, HistoryFilter, RecordEnvelope } from "./records/index.js";
 export type {

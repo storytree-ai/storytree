@@ -4,7 +4,7 @@ import path from "node:path";
 import { SchemaError, type Library, type Storytree, type WriteOptions } from "../index.js";
 import { isPluginKind } from "../records/index.js";
 import { fieldValue, VerbRefusal, type DoorWords, type VerbContext } from "../verbs/verb.js";
-import { ARTIFACT_KINDS, recordDecision, WRITTEN_KINDS, type HeldClaim } from "../knowledge/index.js";
+import { ARTIFACT_KINDS, recordDecision, writtenKinds, type HeldClaim } from "../knowledge/index.js";
 import { RECORD_SCHEMAS } from "../project/index.js";
 
 export interface LibraryVerbContext extends VerbContext<Library, Pick<Storytree, "ownDatabase">> {
@@ -71,7 +71,7 @@ export async function withIdLists<T>(fields: Fields, write: (fields: Fields) => 
 
 type Writer = (library: Library, fields: Fields, options: WriteOptions) => Promise<{ id: string }>;
 
-export const WRITERS: Readonly<Record<string, Writer>> = {
+export const writers = (): Readonly<Record<string, Writer>> => ({
   story: (library, fields, options) => library.addStory(fields as never, options),
   capability: (library, fields, options) => library.addCapability(fields as never, options),
   contract: (library, fields, options) => library.addContract(fields as never, options),
@@ -82,12 +82,12 @@ export const WRITERS: Readonly<Record<string, Writer>> = {
   decision: (library, fields, options) => recordDecision(library, fields as never, options),
   definition: (library, fields, options) => library.defineTerm(fields as never, options),
   ...Object.fromEntries(
-    WRITTEN_KINDS.map((kind) => [
+    writtenKinds().map((kind) => [
       kind,
-      ((library, fields, options) => library.writeKnowledge(kind, fields as never, options)) satisfies Writer,
+      ((library, fields, options) => library.writeKnowledge(kind as never, fields as never, options)) satisfies Writer,
     ]),
   ),
-};
+});
 
 export const ELSEWHERE: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(ARTIFACT_KINDS).flatMap(([kind, { captured }]) => (captured === undefined ? [] : [[kind, captured.command]])),

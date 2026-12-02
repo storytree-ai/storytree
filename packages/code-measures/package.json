@@ -6,6 +6,7 @@
   "description": "Code measures (story_ed509b2d94fc, ADR-1365): each story's base code-structure measures read from a checkout's source, report-only, never a gate (ADR-1354, ADR-1238).",
   "exports": {
     ".": "./src/index.ts",
+    "./kinds": "./src/kind.ts",
     "./measures": "./src/measures.ts",
     "./verbs": "./src/verbs.ts"
   },
@@ -16,7 +17,8 @@
     "@babel/parser": "^7.29.9",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
-    "@storytree/session-management": "workspace:*"
+    "@storytree/session-management": "workspace:*",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@storytree/test-waits": "workspace:*",
@@ -25,6 +27,12 @@
     "typescript": "~7.0.2"
   },
   "storytree": {
+    "storyKinds": [
+      {
+        "from": "./kinds",
+        "export": "measureKinds"
+      }
+    ],
     "verbs": [
       {
         "from": "./verbs",

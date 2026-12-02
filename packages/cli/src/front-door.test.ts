@@ -35,6 +35,7 @@ import { HARVEST_FAMILIES } from "@storytree/ci-harvest/verbs";
 import { CODE_MEASURES_FAMILIES } from "@storytree/code-measures/verbs";
 import type { Reading } from "./usage/reading.js";
 
+import * as door from "./door.js";
 import type { Family } from "./door.js";
 import { familiesIn, inOrder } from "./families/index.js";
 import unbundled from "./parts/verbs.js";
@@ -211,6 +212,46 @@ test("1.15 a command kept waiting on the library, here for another session's wri
       await elsewhere.end();
       await waitingElsewhere;
       await unrelated.end();
+      await running;
+    }
+  });
+});
+
+test("1.53 · a command's library connection lets an idle database connection go at once, holds at most four per pool, and so leaves none idle on the server while the command waits on another session's write", async () => {
+  assert.deepEqual((door as unknown as { LIBRARY_POOL?: unknown }).LIBRARY_POOL, { idleMs: 0, maxConnections: 4 });
+  await inWorld(command, async (world) => {
+    const database = `storytree_${world.project}`;
+    const inProject = new URL(testServerUrl());
+    inProject.pathname = `/${database}`;
+    const holder = new pg.Client({ connectionString: inProject.href });
+    const watcher = new pg.Client({ connectionString: testServerUrl() });
+    let running: ReturnType<typeof world.run> | undefined;
+    await holder.connect();
+    await watcher.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT pg_advisory_xact_lock(hashtext('storytree.record-writes'))");
+      running = world.run(["library", "new", "definition", "--term", "Mailer", "--meaning", "Sends the mail.", "--project", world.project]);
+      let commandName = "";
+      await waitUntil(async () => {
+        const { rows } = await watcher.query<{ name: string }>(
+          `SELECT a.application_name AS name FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory' AND NOT l.granted AND l.database = (SELECT oid FROM pg_database WHERE datname = $1)`,
+          [database],
+        );
+        commandName = rows[0]?.name ?? "";
+        return commandName !== "";
+      }, 20_000, "the command to queue behind this project's write lock");
+
+      const { rows: idle } = await watcher.query("SELECT datname FROM pg_stat_activity WHERE state = 'idle' AND application_name = $1", [commandName]);
+      assert.deepEqual(idle, [], "the command holds no finished connection open while it waits");
+
+      await holder.query("COMMIT");
+      const ran = await running;
+      assert.equal(ran.code, 0, ran.stderr);
+    } finally {
+      await holder.end();
+      await watcher.end();
       await running;
     }
   });

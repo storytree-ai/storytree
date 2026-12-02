@@ -247,7 +247,7 @@ export class HealthRecord {
     return turns.sort((a, b) => a.seq - b.seq).map(({ turn }) => turn);
   }
 
-  async #tell(contractId: string, earlier: "passing" | "failing" | undefined, entry: HealthEntry, write: WriteOptions, { asOf, told = new Set() }: { asOf?: number; told?: ReadonlySet<string> } = {}): Promise<ToldTurn | undefined> {
+  async #tell(contractId: string, earlier: "passing" | "failing" | undefined, entry: HealthEntry, write: WriteOptions, { asOf, failedLast, told = new Set() }: { asOf?: number; failedLast?: string; told?: ReadonlySet<string> } = {}): Promise<ToldTurn | undefined> {
     const { state } = entry;
     if (state === "not-checked" || (state === "passing" && earlier !== "failing")) return undefined;
     const contract = await liveRecord(this.#records, contractId, ["contract"]);
@@ -262,7 +262,7 @@ export class HealthRecord {
     }
     const verdict = `VERDICT ${entry.at}: ${contract.fields.title} verified failing${by === "" ? "" : ` by ${by}`}${entry.note === undefined ? "." : `: ${entry.note}.`}`;
     const investigated = await this.#investigate(contract, entry, write);
-    const released = this.#flight === undefined ? [] : await this.#flight.releaseOnVerdict(contractId, contract.fields.capability, verdict, write, asOf);
+    const released = this.#flight === undefined ? [] : await this.#flight.releaseOnVerdict(contractId, contract.fields.capability, verdict, write, asOf, failedLast);
     if (earlier === "failing" && released.length === 0) return undefined;
     const title = earlier === "failing" ? `Still red after a fix: ${contract.fields.title}` : `Red: ${contract.fields.title}`;
     const already = told.has(`${contractId} ${entry.at} ${title}`);
@@ -377,7 +377,7 @@ export class HealthRecord {
     return this.#save("verified", capabilityId, state, options, "unclaimed");
   }
 
-  async recordObserved(contractId: string, state: "passing" | "failing", { machine, evidence, ...write }: { machine: string; evidence: string } & WriteOptions): Promise<HealthEntry> {
+  async recordObserved(contractId: string, state: "passing" | "failing", { machine, evidence, failedLast, ...write }: { machine: string; evidence: string; failedLast?: string } & WriteOptions): Promise<HealthEntry> {
     const contract = await liveRecord(this.#records, contractId, ["contract"]);
     if (contract === null) await this.#contract(contractId);
     const proof = (contract?.fields as FieldsOf<"contract"> | undefined)?.proof;
@@ -385,7 +385,7 @@ export class HealthRecord {
     const current = await this.#records.get(healthId(contractId, "observed"));
     const earlier = current?.type === "health" ? verdictOf(entryOf(current.fields as FieldsOf<"health">, current.updatedAt)) : undefined;
     const entry = await this.#save("verified", contractId, state, { ...write, by: proof.watcher, note: `${evidence}, taken on ${machine}`, source: "local" }, "observed");
-    await this.#tell(contractId, earlier, entry, write);
+    await this.#tell(contractId, earlier, entry, write, failedLast === undefined ? {} : { failedLast });
     return entry;
   }
 

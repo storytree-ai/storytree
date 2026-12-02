@@ -6,6 +6,7 @@ import { WORK_RECORD_SCHEMAS, WORK_SCHEMA_VERSIONS } from "../../work/schema.js"
 import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../health/schema.js";
 import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS, type KnowledgeKind } from "../../knowledge/schema.js";
 import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS } from "../../knowledge/decisions/schema.js";
+import { handClosingSteps, handedClosingSteps, type ClosingStep } from "../../work/in-flight/closing-steps.js";
 import { UPGRADES } from "./upgrades.js";
 
 type ComposedType =
@@ -100,7 +101,14 @@ export function pluginSchema(kinds: readonly PluginRecordKind[], base: LibrarySc
   return withPluginKinds(base, kinds);
 }
 
-export function useStoryKinds(kinds: readonly StoryRecordKind[]): void {
+export type StoryPart = StoryRecordKind | ClosingStep;
+
+const isKind = (part: StoryPart): part is StoryRecordKind => "kind" in part;
+
+export function useStoryKinds(parts: readonly StoryPart[]): void {
+  const kinds = parts.filter(isKind);
+  const steps = handedClosingSteps();
+  handClosingSteps([...steps, ...new Set(parts.filter((part): part is ClosingStep => !isKind(part) && !steps.includes(part)))]);
   const storyKinds = handedStoryKinds();
   const next = [...storyKinds, ...kinds.filter((kind) => !storyKinds.includes(kind))];
   withStoryKinds(LIBRARY_SCHEMA, next);

@@ -972,3 +972,65 @@ test("5.62 · claiming an increment says to close it with its pull request where
     assert.doesNotMatch(bare, /pull request/, "a project with no remote is never told of a pull request");
   });
 });
+
+test("5.82 · claiming an increment with an empty capabilities list fills it, ascending, with the plan's capability ids its body names, skips an id that is no capability, then claims them with it; a listed increment is left as it is, and a body naming none leaves the list empty", async () => {
+  await withWorld(async ({ log, library, project, site, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
+    const stray = "capability_000000000000";
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string, body: string, capabilities?: string[]) => {
+      const { id } = await library.addIncrement({ arc, title, objective: title, body });
+      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      return id;
+    };
+    const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const mine = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    const named = await increment("named", `Build it. Touches ${second}, then ${first}, and ${stray}, which is no capability.`);
+    const made = await makeWorkspace(as("A"), named, "building the named one");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(await listOf(named), [first, second]);
+    assert.deepEqual(await mine(), [first, named, second].sort());
+    assert.ok(!(await mine()).includes(stray));
+
+    const listed = await increment("listed", `Touches ${first} and ${second}.`, [second]);
+    const kept = await makeWorkspace(as("A", site), listed, "building the listed one");
+    assert.ok(kept.ok && kept.status === "ready", JSON.stringify(kept));
+    assert.deepEqual(await listOf(listed), [second]);
+
+    const none = await increment("none", "Nothing named here.");
+    const bare = await makeWorkspace(as("A", site), none, "building the bare one");
+    assert.ok(bare.ok && bare.status === "ready", JSON.stringify(bare));
+    assert.deepEqual(await listOf(none), []);
+  });
+});
+
+test("5.82 · claiming an increment whose body names a capability another live session holds is refused naming that capability and its holder, leaving no claim; an attached Codex workspace fills its empty list the same way", async () => {
+  await withWorld(async ({ dir, log, library, project, site, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string, body: string) => (await library.addIncrement({ arc, title, objective: title, body })).id;
+    const mine = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
+
+    assert.equal((await claim({ ...as("B"), branch: "codex/mail" }, second, "the mail")).ok, true);
+    const blocked = await increment("blocked", `Touches ${first} and ${second}.`);
+    const held = await makeWorkspace(as("A"), blocked, "building the blocked one");
+    assert.ok(!held.ok && held.refused === "held" && held.holder.session === "B" && "listed" in held && held.listed === second, JSON.stringify(held));
+    assert.deepEqual(await mine("A"), []);
+
+    await release(as("B"), second);
+    const codex = await increment("codex", `Touches ${second} and ${first}.`);
+    const prepared = await makeWorkspace(as("B"), codex, "building the codex one");
+    assert.ok(prepared.ok && prepared.status === "prepared", JSON.stringify(prepared));
+    const folder = path.join(dir, "app-worktree");
+    git(site, "worktree", "add", "--detach", folder, prepared.ref);
+    const attached = await workspace.attachWorkspace(as("B"), codex, "building the codex one", { folder, ref: prepared.ref, name: prepared.name });
+    assert.ok(attached.ok, JSON.stringify(attached));
+    assert.deepEqual(((await library.get(codex))?.fields as { capabilities?: string[] }).capabilities, [first, second]);
+    assert.deepEqual(await mine("B"), [codex, first, second].sort());
+  });
+});

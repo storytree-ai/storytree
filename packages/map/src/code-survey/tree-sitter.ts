@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import { Language, Parser, type Tree } from "web-tree-sitter";
 
 import { treeSitterWasm } from "./tree-sitter-wasm.js";

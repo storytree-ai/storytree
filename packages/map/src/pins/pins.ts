@@ -1,4 +1,3 @@
-// Capability 9 · Agents' pins
 import type { FieldsOf, Library, SchemaRecord, SharedStore, StoreLink, StorySurvey, SurveyedPart } from "@storytree/library";
 
 import { linkedStores } from "../code-survey/stores.js";

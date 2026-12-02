@@ -1,4 +1,3 @@
-// Capability 2 · Focus selection
 import { elsewhereSaid, normalizePath, type ChangeLabel, type MapEdge, type MapHealth, type MapNode, type NodeKind, type ProjectGraph } from "./graph.js";
 
 export type FocusMode = "counts" | "dry_run" | "show";

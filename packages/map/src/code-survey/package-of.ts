@@ -1,5 +1,3 @@
-// Capability 8 · Code survey
-
 export interface StoryNamed {
   readonly id: string;
   readonly title: string;

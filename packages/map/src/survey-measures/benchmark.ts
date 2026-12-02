@@ -1,4 +1,3 @@
-// Capability 10 · Survey run time and memory measured
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

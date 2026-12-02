@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 export const CAPABILITY_JSON = "capability.json";
 
 const folderOf = (file: string): string => {

@@ -1,5 +1,3 @@
-// Capability 8 · Code survey
-
 type Language = { readonly name: string; readonly files: RegExp; readonly read?: true };
 
 const LANGUAGES: readonly Language[] = [

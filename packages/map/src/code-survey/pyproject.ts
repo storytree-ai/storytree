@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import { parse as parseToml } from "smol-toml";
 
 import type { SurveyPackage } from "./language-reader.js";

@@ -1,4 +1,3 @@
-// Capability 10 · Survey run time and memory measured
 import type { AnnotatedTree } from "@storytree/library";
 
 import { surveyBenchmark, type SurveyBenchmark } from "./benchmark.js";

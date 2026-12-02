@@ -1,4 +1,3 @@
-// Capability 1 · Joined graph
 import type { AnnotatedTree, NodeHealth, SurveyedTest } from "@storytree/library";
 
 import { packageOf, packagesOf } from "./code-survey/code-survey.js";

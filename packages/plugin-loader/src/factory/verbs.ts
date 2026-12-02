@@ -1,4 +1,3 @@
-// Capability 5 · Factory plugins
 import path from "node:path";
 
 import { verb, VerbRefusal, type VerbContext, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";

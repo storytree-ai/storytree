@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { heldReading } from "@storytree/arc-surface";
+import { heldReading } from "@storytree/session-management/page-reading";
 
 import { encounters as encountersOf, type MapReading } from "./encounters.js";
 import { journal } from "./journal.js";

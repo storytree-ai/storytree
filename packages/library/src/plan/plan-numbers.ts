@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import type { SchemaRecord } from "../records/index.js";
 
 export function capabilityNumber(title: unknown): number | undefined {

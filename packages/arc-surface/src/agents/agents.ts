@@ -1,7 +1,6 @@
-import { logReading, pullOf, type Claim, type LogReading } from "@storytree/session-management/readings";
-import type { Line } from "@storytree/library";
+import { pullOf, type BoardClaim, type BoardLog } from "../board/board-log.js";
 
-export type BoardAgent = Claim & {
+export type BoardAgent = BoardClaim & {
   startedAt: string;
   lastSeenAt: string;
   hooksRunning: boolean;
@@ -18,9 +17,8 @@ export interface BoardAgents {
   onArc(increments: readonly ArcWork[]): BoardAgent[];
 }
 
-export function agentsOnBoard(log: readonly Line[] | LogReading, now: Date = new Date(), quietMs?: number): BoardAgents {
+export function agentsOnBoard({ fold }: BoardLog, now: Date = new Date(), quietMs?: number): BoardAgents {
   const judged = quietMs === undefined ? { now } : { now, quietMs };
-  const { fold } = logReading(log);
   const sessions = new Map(fold.sessions(judged).map((session) => [session.session, session]));
   const all = fold.claims(judged).map((claim): BoardAgent => {
     const session = sessions.get(claim.session);

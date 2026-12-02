@@ -1,4 +1,3 @@
-// Capability 35 · The librarian
 import type { Note, Related } from "../index.js";
 import type { SchemaRecord, WriteOptions } from "../../records/index.js";
 

@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import type { z } from "zod";
 
 import { isPluginKind } from "./plugin-kinds.js";

@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 
 export interface SimilarityDoc {
   readonly id: string;

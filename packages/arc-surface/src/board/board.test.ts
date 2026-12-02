@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ArcView, FieldsOf, Line, NoteWait } from "@storytree/library";
+import type { ArcView, FieldsOf, NoteWait } from "@storytree/library";
+import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
 import { boardView, type BoardSnapshot } from "./board.js";
-import { renderBoard } from "../view/render.js";
+import type { BoardClaim, BoardPull, BoardSession } from "./board-log.js";
+import { stubMarks } from "../testing/marks.js";
+import { renderBoard as drawBoard } from "../view/render.js";
+
+type Drawn = Parameters<typeof drawBoard> extends [unknown, unknown, ...infer Rest] ? Rest : never;
+const renderBoard = (board: Parameters<typeof drawBoard>[0], ...rest: Drawn): string => drawBoard(board, stubMarks, ...rest);
+
+const START = "2026-09-27T00:00:00Z";
+type Target = { increment: string } | { capability: string; under?: string };
+const held = (session: string, target: Target, since = START, holder: "live" | "idle" = "live", label = "Claude Code"): BoardClaim => ({ session, label, reason: "building", since, holder, ...target });
+const window = (session: string, label = "Claude Code", at = START): BoardSession => ({ session, label, startedAt: at, lastSeenAt: at, hooksRunning: true });
 
 const increment = (id: string, status: FieldsOf<"increment">["status"], at: string, disposition?: "landed" | "failed") => record(id, "increment", {
   arc: "a", title: id, objective: id, body: id, status, parked: at,
@@ -17,7 +28,7 @@ test("3.2 lanes show finished bars first, then oldest open work, with named coun
   const a = arc("a");
   a.increments.push(increment("new", "proposal", "2026-09-27"), increment("failed", "closed", "2026-09-26", "failed"), increment("old", "proposal", "2026-09-25"), increment("landed", "closed", "2026-09-24", "landed"));
   const snapshot: BoardSnapshot = { arcs: [a], waits: { old: [{ on: "outside", reason: "needs it", forGood: true }] }, heldOn: {} };
-  const board = boardView(snapshot, [], new Date());
+  const board = boardView(snapshot, boardLog(), new Date());
   assert.deepEqual(board.lanes[0]?.bars.map(({ id, reading }) => [id, reading.color]), [["landed", "green"], ["failed", "red"], ["old", "yellow"], ["new", "grey"]]);
   assert.equal(board.lanes[0]?.count, "1 landed · 1 not completed · 2 open");
   const html = renderBoard(board, "a");
@@ -33,17 +44,17 @@ test("3.3 lanes sort waiting, blocked, in progress, idle, quiet then recent acti
   const claimed = arc("claimed"); claimed.increments.push(record("j", "increment", { arc: "claimed", title: "Build", objective: "Build", body: "Build", status: "active" }));
   const waiting = arc("waiting"); waiting.questions.push(record("q", "question", { arc: "waiting", title: "Question", lifecycle: "open", statement: "Pick", stakes: "Matters", context: "Context", options: "A or B" }));
   const snapshot: BoardSnapshot = { arcs: [quiet, recent, idle, claimed, arc("blocked"), waiting, arc("parked", "parked"), arc("closed", "closed")], waits: { blocked: [{ on: "missing", reason: "needs it", forGood: true }] }, heldOn: {} };
-  const lines = [
-    { seq: 1, project: "p", session: "s", harness: "claude-code", source: "hook" as const, kind: "claimed" as const, increment: "i", reason: "building", at: "2026-09-27T00:00:00Z" },
-    { seq: 2, project: "p", session: "t", harness: "codex", source: "hook" as const, kind: "claimed" as const, increment: "j", reason: "building", at: "2026-09-27T00:40:00Z" },
-  ];
+  const log = boardLog({
+    claims: [held("s", { increment: "i" }, START, "idle"), held("t", { increment: "j" }, "2026-09-27T00:40:00Z", "live", "Codex")],
+    sessions: [window("s"), window("t", "Codex", "2026-09-27T00:40:00Z")],
+  });
   const now = new Date("2026-09-27T00:42:00Z");
-  const board = boardView(snapshot, lines, now);
+  const board = boardView(snapshot, log, now);
   assert.deepEqual(board.lanes.map(({ id }) => id), ["waiting", "blocked", "claimed", "idle", "recent", "quiet"]);
   assert.equal(board.lanes.find(({ id }) => id === "idle")?.chip, "in progress · idle 42 min");
   assert.equal(board.lanes.find(({ id }) => id === "claimed")?.chip, "in progress");
-  assert.deepEqual(boardView(snapshot, lines, now, "parked").lanes.map(({ id }) => id), ["parked"]);
-  assert.deepEqual(boardView(snapshot, lines, now, "closed").lanes.map(({ id }) => id), ["closed"]);
+  assert.deepEqual(boardView(snapshot, log, now, "parked").lanes.map(({ id }) => id), ["parked"]);
+  assert.deepEqual(boardView(snapshot, log, now, "closed").lanes.map(({ id }) => id), ["closed"]);
 });
 
 test("3.3 a lane whose open work all waits reads queued, ranks with blocked and names what it waits on; free work reads ready · N to take", () => {
@@ -53,8 +64,8 @@ test("3.3 a lane whose open work all waits reads queued, ranks with blocked and 
   const claimed = arc("claimed"); claimed.increments.push(work("c1", "claimed", "2026-09-27"));
   const snapshot: BoardSnapshot = { arcs: [ready, claimed, queued, arc("blocked", "active", "2026-09-19")], heldOn: {},
     waits: { blocked: [{ on: "missing", reason: "needs it", forGood: true }], q1: [{ on: "r1", reason: "needs r1", forGood: false }] } };
-  const lines = [{ seq: 1, project: "p", session: "s", harness: "codex", source: "hook" as const, kind: "claimed" as const, increment: "c1", reason: "building", at: "2026-09-27T00:40:00Z" }];
-  const board = boardView(snapshot, lines, new Date("2026-09-27T00:42:00Z"));
+  const log = boardLog({ claims: [held("s", { increment: "c1" }, "2026-09-27T00:40:00Z", "live", "Codex")], sessions: [window("s", "Codex", "2026-09-27T00:40:00Z")] });
+  const board = boardView(snapshot, log, new Date("2026-09-27T00:42:00Z"));
   assert.deepEqual(board.lanes.map(({ id, state }) => [id, state]), [["queued", "queued"], ["blocked", "blocked"], ["claimed", "in-progress"], ["ready", "ready"]]);
   const lane = (id: string) => board.lanes.find((lane) => lane.id === id)!;
   assert.equal(lane("ready").chip, "ready · 2 to take");
@@ -67,8 +78,8 @@ test("3.3 an idle claim does not hide free work: the lane reads ready and keeps 
   const mixed = arc("mixed"); mixed.increments.push(work("m1", "mixed", "active"), work("m2", "mixed"), work("m3", "mixed"));
   const free = arc("free", "active", "2026-09-20"); free.increments.push(work("f1", "free"));
   const snapshot: BoardSnapshot = { arcs: [free, mixed, only], waits: {}, heldOn: {} };
-  const claim = (seq: number, session: string, increment: string) => ({ seq, project: "p", session, harness: "claude-code", source: "hook" as const, kind: "claimed" as const, increment, reason: "building", at: "2026-09-27T00:00:00Z" });
-  const board = boardView(snapshot, [claim(1, "s1", "o1"), claim(2, "s2", "m1")], new Date("2026-09-27T00:42:00Z"));
+  const log = boardLog({ claims: [held("s1", { increment: "o1" }, START, "idle"), held("s2", { increment: "m1" }, START, "idle")], sessions: [window("s1"), window("s2")] });
+  const board = boardView(snapshot, log, new Date("2026-09-27T00:42:00Z"));
   assert.deepEqual(board.lanes.map(({ id, state }) => [id, state]), [["only", "idle"], ["mixed", "ready"], ["free", "ready"]]);
   const lane = (id: string) => board.lanes.find((lane) => lane.id === id)!;
   assert.equal(lane("only").chip, "in progress · idle 42 min");
@@ -86,8 +97,8 @@ test("2.1 a pip carries only its own increment's claim: capability claims mark n
     ...(disposition ? { outcome: { date: "2026-09-21", disposition } } : {}),
   }, "2026-09-20");
   a.increments.push(touching("done", "closed", "landed"), touching("open", "active"));
-  const claim = (seq: number, target: { increment: string } | { capability: string; under?: string }) => ({ seq, project: "p", session: "s", harness: "claude-code", source: "hook" as const, kind: "claimed" as const, ...target, reason: "building", at: "2026-09-27T00:00:00Z" });
-  const board = boardView({ arcs: [a], waits: {}, heldOn: {} }, [claim(1, { increment: "open" }), claim(2, { capability: "c1", under: "open" }), claim(3, { capability: "c2", under: "open" })], new Date("2026-09-27T00:01:00Z"));
+  const log = boardLog({ claims: [held("s", { increment: "open" }), held("s", { capability: "c1", under: "open" }), held("s", { capability: "c2", under: "open" })], sessions: [window("s")] });
+  const board = boardView({ arcs: [a], waits: {}, heldOn: {} }, log, new Date("2026-09-27T00:01:00Z"));
   const bar = (id: string) => board.lanes[0]!.bars.find((bar) => bar.id === id)!;
   assert.deepEqual(bar("done").agents, [], "a landed pip draws no mark for its capabilities' claims");
   assert.deepEqual(bar("open").agents.map((agent) => agent.increment), ["open"], "one mark: the increment's own claim");
@@ -99,19 +110,19 @@ test("3.3 an unclaimed increment listing a capability another live increment hol
   const mine = arc("mine"); mine.increments.push(work("waits", "mine", ["shared"]), work("free", "mine", ["own"]));
   const theirs = arc("theirs"); theirs.increments.push(work("holder", "theirs", ["shared"], "active"));
   const snapshot: BoardSnapshot = { arcs: [mine, theirs], waits: {}, heldOn: {} };
-  const line = (seq: number, kind: "claimed" | "closed" | "released", extra: object = {}) => ({ seq, project: "p", session: "s", harness: "claude-code", source: "tool", kind, increment: "holder", reason: "building", at: "2026-09-27T00:00:00Z", ...extra }) as Line;
   const now = new Date("2026-09-27T00:01:00Z");
-  const bar = (lines: Line[], id: string) => boardView(snapshot, lines, now).lanes.flatMap(({ bars }) => bars).find((bar) => bar.id === id)!.reading;
-  assert.deepEqual([bar([line(1, "claimed")], "waits").state, bar([line(1, "claimed")], "waits").blockedBy], ["blocked", "holder"]);
-  assert.equal(bar([line(1, "claimed")], "free").state, "open");
-  assert.equal(bar([line(1, "claimed"), line(2, "released")], "waits").state, "open", "released, it holds nothing");
-  assert.equal(bar([line(1, "claimed"), line(2, "closed", { disposition: "landed" })], "waits").state, "open", "closed, it holds nothing");
-  const byCapability = [{ ...line(1, "claimed", { increment: undefined, capability: "shared", under: "holder" }) }];
-  assert.equal(bar(byCapability, "waits").blockedBy, "holder", "a capability claim blocks on behalf of the increment it was taken under");
-  const blocked = boardView(snapshot, [line(1, "claimed")], now).lanes.find(({ id }) => id === "mine")!;
+  const log = (...claims: BoardClaim[]) => boardLog({ claims, sessions: [window("s")] });
+  const bar = (claims: BoardClaim[], id: string) => boardView(snapshot, log(...claims), now).lanes.flatMap(({ bars }) => bars).find((bar) => bar.id === id)!.reading;
+  const holder = held("s", { increment: "holder" });
+  assert.deepEqual([bar([holder], "waits").state, bar([holder], "waits").blockedBy], ["blocked", "holder"]);
+  assert.equal(bar([holder], "free").state, "open");
+  assert.equal(bar([], "waits").state, "open", "released or closed, it holds nothing");
+  const byCapability = held("s", { capability: "shared", under: "holder" });
+  assert.equal(bar([byCapability], "waits").blockedBy, "holder", "a capability claim blocks on behalf of the increment it was taken under");
+  const blocked = boardView(snapshot, log(holder), now).lanes.find(({ id }) => id === "mine")!;
   assert.equal(blocked.state, "ready", "the free increment beside it is still to take");
   assert.equal(blocked.chip, "ready · 1 to take");
-  assert.match(renderBoard(boardView(snapshot, [line(1, "claimed")], now), "mine"), /title="Build waits\nblocked · planned\nBlocked by Build holder \(theirs\), which holds a capability it lists"/);
+  assert.match(renderBoard(boardView(snapshot, log(holder), now), "mine"), /title="Build waits\nblocked · planned\nBlocked by Build holder \(theirs\), which holds a capability it lists"/);
 });
 
 const ownerWait: NoteWait = { releaser: "owner", note: "approve the spend", holds: true };
@@ -121,7 +132,7 @@ const noted = (id: string, arcId: string) => record(id, "increment", { arc: arcI
 
 test("3.3 a ready lane's increments held by a note wait are not 'to take', and the lane names them (ADR-0938)", () => {
   const ready = arc("ready"); ready.increments.push(noted("r1", "ready"), noted("r2", "ready"), noted("r3", "ready"), noted("r4", "ready"));
-  const board = boardView({ arcs: [ready], heldOn: {}, waits: {}, waitsFor: { r2: [ownerWait], r3: [eventWait], r4: [passedWait] } }, [], new Date());
+  const board = boardView({ arcs: [ready], heldOn: {}, waits: {}, waitsFor: { r2: [ownerWait], r3: [eventWait], r4: [passedWait] } }, boardLog(), new Date());
   const lane = board.lanes[0]!;
   assert.deepEqual([lane.state, lane.chip], ["ready", "ready · 2 to take"], "the free increment and the one whose check-back passed");
   assert.deepEqual(lane.bars.map(({ id, reading }) => [id, reading.state, reading.color]), [["r1", "open", "grey"], ["r2", "waiting-on-you", "yellow"], ["r3", "queued", "yellow"], ["r4", "open", "grey"]]);
@@ -133,7 +144,7 @@ test("3.3 a ready lane's increments held by a note wait are not 'to take', and t
 test("3.3 a lane whose only open work waits for the owner or an event reads queued and names what for; a wait on work and a note wait both count", () => {
   const owner = arc("owner"); owner.increments.push(noted("o1", "owner"));
   const mixed = arc("mixed"); mixed.increments.push(noted("m1", "mixed"), noted("m2", "mixed"));
-  const board = boardView({ arcs: [owner, mixed], heldOn: {}, waits: { m1: [{ on: "o1", reason: "needs o1", forGood: false }] }, waitsFor: { o1: [ownerWait], m2: [eventWait] } }, [], new Date());
+  const board = boardView({ arcs: [owner, mixed], heldOn: {}, waits: { m1: [{ on: "o1", reason: "needs o1", forGood: false }] }, waitsFor: { o1: [ownerWait], m2: [eventWait] } }, boardLog(), new Date());
   const lane = (id: string) => board.lanes.find((lane) => lane.id === id)!;
   assert.deepEqual([lane("owner").state, lane("owner").chip], ["queued", "queued"]);
   assert.deepEqual(lane("owner").waits, []);
@@ -145,7 +156,7 @@ test("3.3 a lane whose only open work waits for the owner or an event reads queu
 
 test("3.3 a snapshot without note waits (a board kept by an older build) reads as before", () => {
   const ready = arc("ready"); ready.increments.push(noted("r1", "ready"));
-  const lane = boardView({ arcs: [ready], heldOn: {}, waits: {} }, [], new Date()).lanes[0]!;
+  const lane = boardView({ arcs: [ready], heldOn: {}, waits: {} }, boardLog(), new Date()).lanes[0]!;
   assert.deepEqual([lane.chip, lane.noteWaits, lane.bars[0]?.noteWaits], ["ready · 1 to take", [], []]);
 });
 
@@ -155,7 +166,7 @@ test("3.3 a bar waiting on work that is held on your question reads waiting on y
   const owner = arc("owner"); owner.increments.push(noted("o1", "owner"));
   owner.questions.push(record("q1", "question", { arc: "owner", title: "Which vendor?", lifecycle: "open" } as never));
   const on = (id: string) => [{ on: id, reason: `needs ${id}`, forGood: false }];
-  const board = boardView({ arcs: [mine, middle, owner], heldOn: { o1: ["q1"] }, waits: { m1: on("w1"), w1: on("o1") } }, [], new Date());
+  const board = boardView({ arcs: [mine, middle, owner], heldOn: { o1: ["q1"] }, waits: { m1: on("w1"), w1: on("o1") } }, boardLog(), new Date());
   const lane = board.lanes.find((lane) => lane.id === "mine")!;
   const bar = lane.bars[0]!;
   assert.equal(lane.chip, "ready · 1 to take", "work behind your question is not to take");
@@ -171,7 +182,7 @@ test("3.3 lanes sort by the arc's priority first, 1 first and unranked last, kee
   const waiting = ranked("waiting"); waiting.questions.push(record("q", "question", { arc: "waiting", title: "Question", lifecycle: "open", statement: "Pick", stakes: "Matters", context: "Context", options: "A or B" }));
   const snapshot: BoardSnapshot = { arcs: [waiting, ranked("second", 2), ranked("first-old", 1, "2026-09-20"), ranked("first-new", 1, "2026-09-26"), ranked("blocked", 2)], heldOn: {},
     waits: { blocked: [{ on: "missing", reason: "needs it", forGood: true }] } };
-  const board = boardView(snapshot, [], new Date("2026-09-27T00:00:00Z"));
+  const board = boardView(snapshot, boardLog(), new Date("2026-09-27T00:00:00Z"));
   assert.deepEqual(board.lanes.map(({ id }) => id), ["first-new", "first-old", "blocked", "second", "waiting"]);
   assert.deepEqual(board.lanes.map(({ priority }) => priority), [1, 1, 2, 2, undefined]);
   const html = renderBoard(board, "waiting");
@@ -184,7 +195,7 @@ test("3.3 a ready lane's chip counts untagged work to take and names work tagged
   const laptop = arc("laptop"); laptop.increments.push(tagged("l1", "laptop", "laptop"), tagged("l2", "laptop", "laptop"));
   const mixed = arc("mixed"); mixed.increments.push(tagged("m1", "mixed"), tagged("m2", "mixed", "laptop"), tagged("m3", "mixed", "desk"), tagged("m4", "mixed"));
   const held = arc("held"); held.increments.push(tagged("h1", "held"), tagged("h2", "held", "laptop"));
-  const board = boardView({ arcs: [laptop, mixed, held], heldOn: {}, waits: {}, waitsFor: { h1: [ownerWait] } }, [], new Date());
+  const board = boardView({ arcs: [laptop, mixed, held], heldOn: {}, waits: {}, waitsFor: { h1: [ownerWait] } }, boardLog(), new Date());
   const chip = (id: string) => board.lanes.find((lane) => lane.id === id)!.chip;
   assert.equal(chip("laptop"), "ready · on laptop");
   assert.equal(chip("mixed"), "ready · 2 to take · on desk · on laptop");
@@ -197,12 +208,10 @@ test("3.34 a pull request in CI draws a two-leg bar on its arc's lane: its check
   const ci = arc("ci"); ci.increments.push(record("shipping", "increment", { arc: "ci", title: "Ship the bar", objective: "o", body: "b", status: "active" }, "2026-11-10"), noted("free", "ci"));
   const merging: NoteWait = { releaser: "event", note: "PR #12 merges", checkBack: "2999-01-01", holds: true };
   const snapshot: BoardSnapshot = { arcs: [ci], heldOn: {}, waits: {}, waitsFor: { shipping: [merging] } };
-  let seq = 0;
-  const line = (fields: object, at: string) => ({ project: "p", source: "tool", seq: ++seq, at, ...fields }) as Line;
-  const handedOver = line({ kind: "claimed", harness: "watcher", session: "pull-request-12", increment: "shipping", reason: "handed over" }, ago(20));
-  const state = (fields: object, seenAgo = 3) => line({ kind: "branch-state", session: "observer", of: "claude/ship", open: true, how: "ahead", pr: 12, ...fields }, ago(seenAgo));
+  const handedOver: BoardClaim = { session: "pull-request-12", label: "Watcher", increment: "shipping", reason: "handed over", since: ago(20), holder: "live" };
+  const state = (fields: Partial<BoardPull>, seenAgo = 3): BoardPull => ({ number: 12, draft: false, queued: false, at: ago(seenAgo), ...fields });
   const expected = { checks: 14, queue: 15 };
-  const view = (lines: Line[], medians: object = expected) => boardView(snapshot, [handedOver, ...lines], now, "active", undefined, medians);
+  const view = (pulls: BoardPull[], medians: object = expected) => boardView(snapshot, boardLog({ claims: [handedOver], pulls }), now, "active", undefined, medians);
   const leg = (html: string, name: string) => html.match(new RegExp(`<g class="arc-ci-leg arc-ci-${name} .*?</g>`))?.[0] ?? "";
 
   const running = view([state({ checks: "pending", checksSince: ago(7) })]);
@@ -254,13 +263,11 @@ test("3.35 a pull request in CI with its own checks estimate draws its checks le
   const ci = arc("ci"); ci.increments.push(record("shipping", "increment", { arc: "ci", title: "Ship the bar", objective: "o", body: "b", status: "active" }, "2026-11-10"), noted("free", "ci"));
   const merging: NoteWait = { releaser: "event", note: "PR #12 merges", checkBack: "2999-01-01", holds: true };
   const snapshot: BoardSnapshot = { arcs: [ci], heldOn: {}, waits: {}, waitsFor: { shipping: [merging] } };
-  let seq = 0;
-  const line = (fields: object, at: string) => ({ project: "p", source: "tool", seq: ++seq, at, ...fields }) as Line;
-  const handedOver = line({ kind: "claimed", harness: "watcher", session: "pull-request-12", increment: "shipping", reason: "handed over" }, ago(20));
-  const checking = line({ kind: "branch-state", session: "observer", of: "claude/ship", open: true, how: "ahead", pr: 12, checks: "pending", checksSince: ago(7) }, ago(3));
+  const handedOver: BoardClaim = { session: "pull-request-12", label: "Watcher", increment: "shipping", reason: "handed over", since: ago(20), holder: "live" };
+  const checking: BoardPull = { number: 12, draft: false, queued: false, checks: "pending", checksSince: ago(7), at: ago(3) };
   const hoverOf = (html: string) => html.match(/<span class="arc-ci"[^>]*title="([^"]*)"/)?.[1] ?? "";
   const draw = (expected: object) => {
-    const view = boardView(snapshot, [handedOver, checking], now, "active", undefined, expected);
+    const view = boardView(snapshot, boardLog({ claims: [handedOver], pulls: [checking] }), now, "active", undefined, expected);
     return { legs: view.lanes[0]!.ci[0]!.legs, hover: hoverOf(renderBoard(view, "ci")) };
   };
 

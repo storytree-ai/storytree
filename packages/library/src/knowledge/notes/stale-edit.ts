@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import type { SchemaRecords, WriteOptions } from "../../records/index.js";
 import { VerbRefusal } from "../../verbs/verb.js";
 

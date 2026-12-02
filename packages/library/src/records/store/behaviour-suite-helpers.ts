@@ -1,4 +1,3 @@
-// Capability 2 · The store
 import assert from "node:assert/strict";
 
 import type { HistoryEntry, RecordEnvelope, Transactions } from "./types.js";

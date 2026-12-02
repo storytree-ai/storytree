@@ -1,6 +1,7 @@
 import type { Library, PluginRecordKind, Storytree, SurveyedPart } from "@storytree/library";
 import type { Composition, PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
+import { arcSessions } from "@storytree/session-management/arc-sessions";
 import { consumersOf, mounted, VerbRefusal, WHERE_INPUTS, whereOf, writtenLibrary, type DoorWords, type Verb, type VerbContext, type VerbFamilies, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 
 import { Refusal, type Next } from "./answer.js";
@@ -14,7 +15,7 @@ const WORDS: DoorWords = {
   say: (step) => step.command === undefined ? `the ${step.tool!} tool` : `storytree ${step.command}`,
 };
 
-export type CommandCaller = VerbContext & Pick<ClaimContext, "log">;
+export type CommandCaller = VerbContext & Pick<ClaimContext, "log"> & { readonly sessions: ReturnType<typeof arcSessions> };
 
 export interface CommandPlace extends VerbPlace {
   readonly script?: string;
@@ -138,7 +139,8 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const input = Object.fromEntries(Object.entries(given).filter(([key]) => !(where as readonly string[]).includes(key)));
         if (declared.agentOnly !== undefined && commandSession() === undefined) throw new Refusal(`Run storytree ${face.family} ${face.name} from the agent's shell: ${declared.agentOnly}.`);
         const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent) };
-        const opened = declared.callerless ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...await context.activityContext() };
+        const activity = declared.callerless ? undefined : await context.activityContext();
+        const opened = activity === undefined ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...activity, sessions: arcSessions(activity.log) };
         const written = !declared.writes || declared.callerless ? undefined : await writtenLibrary(opened.library, named);
         const caller = written === undefined ? opened : { ...opened, library: written, claims: () => context.claims(written.name) };
         const answer = await declared.act(input, declared.writes ? writing(caller, context) : caller, WORDS);

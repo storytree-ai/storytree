@@ -1,4 +1,3 @@
-// Capability 34 · Projects
 export { connectionString, PASSWORD_KEY } from "./shared/address.js";
 export { ConnectionError } from "./shared/connection-error.js";
 export { InheritedRecords } from "./open/factory.js";

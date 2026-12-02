@@ -1,5 +1,5 @@
-import { inCi, logReading, pullOf, type LogReading } from "@storytree/session-management/readings";
-import type { BoardArcView, Hold, Line, NoteWait, PrCutover } from "@storytree/library";
+import type { BoardArcView, Hold, NoteWait, PrCutover } from "@storytree/library";
+import { inCi, pullOf, type BoardLog } from "./board-log.js";
 import type { ClosedRange } from "./closed-range.js";
 import { ciEstimate, ciLegs, type CiBar, type CiExpected } from "./ci-bars.js";
 import { agentsOnBoard, type ArcWork, type BoardAgent } from "../agents/agents.js";
@@ -85,8 +85,7 @@ export function openContracts(view: Pick<BoardArcView, "increments">): string[] 
   return [...new Set(view.increments.filter(({ fields }) => fields.status !== "closed").flatMap(({ fields }) => (fields.links ?? []).filter((id) => id.startsWith("contract_"))))].sort();
 }
 
-export function boardView(snapshot: BoardSnapshot, log: readonly Line[] | LogReading, now: Date, scope: BoardScope = "active", quietMs?: number, expected: CiExpected = {}): BoardView {
-  const logged = logReading(log);
+export function boardView(snapshot: BoardSnapshot, logged: BoardLog, now: Date, scope: BoardScope = "active", quietMs?: number, expected: CiExpected = {}): BoardView {
   const { lines } = logged;
   const agents = agentsOnBoard(logged, now, quietMs);
   const claimed = claimedNow(agents.all, snapshot.arcs.flatMap(({ increments }) => increments));

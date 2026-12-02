@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import { judgedState, type KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";

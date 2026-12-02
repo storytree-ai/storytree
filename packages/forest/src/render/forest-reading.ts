@@ -1,4 +1,4 @@
-import { ASK_EVERY_MS, pageReading, type LiveReading, type LiveReads, type News, type PageReading, type Timers } from "@storytree/arc-surface";
+import { ASK_EVERY_MS, pageReading, type LiveReading, type LiveReads, type News, type PageReading, type Timers } from "@storytree/session-management/page-reading";
 import type { AnnotatedTree } from "@storytree/library";
 
 import type { StorySurvey } from "@storytree/library";

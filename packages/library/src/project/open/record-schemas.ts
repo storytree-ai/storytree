@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import type { z } from "zod";
 
 import { withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind } from "../../records/index.js";

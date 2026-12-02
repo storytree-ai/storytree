@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import { randomUUID } from "node:crypto";
 
 import type { z } from "zod";

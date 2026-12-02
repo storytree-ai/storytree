@@ -1,4 +1,3 @@
-// Capability 26 · Rounds
 import type { Related } from "../../index.js";
 import type { SchemaRecord } from "../../../records/index.js";
 

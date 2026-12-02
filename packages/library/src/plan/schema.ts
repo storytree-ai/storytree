@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import { z } from "zod";
 
 import { day, ids, nonEmpty, scale } from "../records/rules/fields.js";

@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import { connect, LIBRARY_SCHEMA } from "../../../project/index.js";
 import { MemoryTransactions, SchemaRecords, type Transactions } from "../../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";

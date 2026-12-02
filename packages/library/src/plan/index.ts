@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 export { CONTRACT_PROOFS, FRESHNESS, STORE_LINK_DIRECTIONS } from "./schema.js";
 export { beforeCutover, PR_CUTOVER_ID, pullRepository, pullSaid } from "./pr-cutover.js";
 export type { PrCutover } from "./pr-cutover.js";

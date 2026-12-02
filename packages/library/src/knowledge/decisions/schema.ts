@@ -1,4 +1,3 @@
-// Capability 31 · Decisions
 import { z } from "zod";
 
 import { ids, nonEmpty } from "../../records/rules/fields.js";

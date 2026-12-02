@@ -1,4 +1,3 @@
-// Capability 33 · Knowledge
 import { z } from "zod";
 
 import { day, ids, nonEmpty } from "../records/rules/fields.js";

@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 import { hostname } from "node:os";
 
 import pg from "pg";

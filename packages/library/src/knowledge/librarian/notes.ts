@@ -1,4 +1,3 @@
-// Capability 35 · The librarian
 import { referenceEdgesOf, type DecisionLibrary, type Knowledge, type Note } from "../index.js";
 import type { SchemaRecord, SchemaRecords, WriteOptions } from "../../records/index.js";
 

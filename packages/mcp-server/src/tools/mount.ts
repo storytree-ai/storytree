@@ -6,6 +6,7 @@ import type { Line } from "@storytree/library";
 import { placeFiles } from "@storytree/map/code-survey";
 import type { NoteRead, NoteToolContext } from "@storytree/library/commands";
 import { currentBranch, presentersOf, readClaims } from "@storytree/session-management";
+import { arcSessions } from "@storytree/session-management/arc-sessions";
 import { consumersOf, mounted, VerbRefusal, type DoorWords, type Verb, type VerbAnswer, type VerbFamilies, type VerbInput, type VerbInputs } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
 import type { Composition } from "@storytree/plugin-loader";
@@ -43,6 +44,7 @@ function schemaOf(input: VerbInput): z.ZodType {
 }
 
 export type ToolContext = SessionVerbContext & NoteToolContext & {
+  readonly sessions: ReturnType<typeof arcSessions>;
   hostVerbs?(): Promise<Composition<ProvidingFamily>>;
 };
 
@@ -71,6 +73,7 @@ export function mountTools(define: Define, verbs: readonly Verb<VerbInputs, Tool
       try {
         return answerOf(await declared.act(toolInput(declared, args), {
           log, library, project, ...lineOf(caller), folder, writer,
+          sessions: arcSessions(log),
           ...(branch === undefined ? {} : { branch }),
           ...(home === undefined ? {} : { home }),
           ...(composed === undefined ? {} : { hostVerbs: async () => composed }),

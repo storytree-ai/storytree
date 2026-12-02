@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Claim } from "@storytree/session-management";
+import type { BoardClaim } from "../board/board-log.js";
 import type { FieldsOf, Hold, NoteWait } from "@storytree/library";
 import { arcState, incrementState, questionsBehind } from "./board-states.js";
 
 const open: FieldsOf<"increment"> = { arc: "a", title: "Build", objective: "Build it", body: "Build it", status: "proposal" };
-const held: Claim = { increment: "i", session: "s", label: "Codex", reason: "building", since: "2026-09-27T00:00:00Z", holder: "idle" };
+const held: BoardClaim = { increment: "i", session: "s", label: "Codex", reason: "building", since: "2026-09-27T00:00:00Z", holder: "idle" };
 const waits: Hold[] = [{ on: "other", reason: "needs it", forGood: false }];
 
 test("1.4 only a recorded landing or pull request makes a closed increment green; every other close keeps its reason, a withdrawal grey and a failed or unrecorded close red", () => {
@@ -118,7 +118,7 @@ test("1.6 an idle claim does not hide free work: free work reads ready beside it
 test("1.7 an increment whose handed-over pull request is in CI reads in CI, before the watcher's event wait would read it queued; its arc reads in progress", () => {
   const active = { ...open, status: "active" as const };
   const merging: NoteWait = { releaser: "event", note: "PR #12 merges", checkBack: "2999-01-01", holds: true };
-  const handedOver: Claim = { ...held, session: "pull-request-12", holder: "live" };
+  const handedOver: BoardClaim = { ...held, session: "pull-request-12", holder: "live" };
   assert.equal(incrementState(active, { waitsFor: [merging], claim: handedOver }).state, "queued", "out of CI, the watcher's wait reads queued");
   const inCi = incrementState(active, { waitsFor: [merging], claim: handedOver, inCi: true });
   assert.deepEqual(inCi, { state: "in-ci", color: "grey", progress: "in-progress" });

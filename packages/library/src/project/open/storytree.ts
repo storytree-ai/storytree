@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";

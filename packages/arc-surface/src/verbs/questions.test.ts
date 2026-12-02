@@ -4,9 +4,9 @@ import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
-import { openActivityLog } from "@storytree/session-management";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
+import { stubSessions } from "../testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -18,17 +18,15 @@ async function opened(t: TestContext): Promise<{ library: Library; context: ArcV
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
     }
   });
   const family = ARC_FAMILIES.find((one) => one.name === "question")!;
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const run = async (name: string, input: Record<string, unknown>): Promise<string> => {
     const verb = family.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
     return (await verb.act(input as never, context, WORDS)).text;
@@ -157,10 +155,8 @@ test("3.42 · question list and show and arc list and show read the factory's li
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
   const [factoryName, productName, outsideName] = [0, 1, 2].map(() => `t-${randomBytes(4).toString("hex")}`) as [string, string, string];
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       for (const name of [productName, factoryName, outsideName]) await storytree.dropProject(name).catch(() => undefined);
     } finally {
       await storytree.close();
@@ -174,7 +170,7 @@ test("3.42 · question list and show and arc list and show read the factory's li
   const siteArc = await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
   const siteQuestion = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
   const toolArc = await factory.createArc({ title: "The factory's tooling", intent: "Tools", endState: "Tooled" });
-  const contextOf = (library: Library): ArcVerbContext => ({ library, log, project: library.name, session: "person:test", folder: "/work" });
+  const contextOf = (library: Library): ArcVerbContext => ({ library, sessions: stubSessions(), project: library.name, session: "person:test", folder: "/work" });
   const run = async (family: string, name: string, input: Record<string, unknown>, context: ArcVerbContext): Promise<string> => {
     const verb = ARC_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
     return (await verb.act(input as never, context, WORDS)).text;
@@ -199,10 +195,8 @@ test("3.43 · question list and arc waits with --project all read every library 
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
   const [factoryName, productName] = [0, 1].map(() => `t-${randomBytes(4).toString("hex")}`) as [string, string];
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       for (const name of [productName, factoryName]) await storytree.dropProject(name).catch(() => undefined);
     } finally {
       await storytree.close();
@@ -218,7 +212,7 @@ test("3.43 · question list and arc waits with --project all read every library 
   await product.addWaitFor(domain.id, { releaser: "owner", note: "Buy the domain", why: "the site needs it" });
   const toolArc = await factory.createArc({ title: "The factory's tooling", intent: "Tools", endState: "Tooled" });
   const toolQuestion = await factory.raiseQuestion({ arc: toolArc.id, ...ASK, title: "Which runner?" });
-  const context: ArcVerbContext = { library: factory, log, project: factoryName, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const context: ArcVerbContext = { library: factory, sessions: stubSessions(), project: factoryName, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const run = async (family: string, name: string, input: Record<string, unknown>): Promise<string> => {
     const verb = ARC_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
     return (await verb.act(input as never, context, WORDS)).text;

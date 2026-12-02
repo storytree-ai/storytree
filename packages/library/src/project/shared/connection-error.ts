@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 
 export type ConnectionProblem =
   | "config"

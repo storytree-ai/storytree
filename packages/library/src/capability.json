@@ -1,0 +1,8 @@
+{
+  "capability": "3 · Record rules",
+  "exceptions": {
+    "knowledge/schema.ts": "33 · Knowledge",
+    "verbs/verb.ts": "16 · Commands protocol",
+    "work/schema.ts": "32 · Work"
+  }
+}

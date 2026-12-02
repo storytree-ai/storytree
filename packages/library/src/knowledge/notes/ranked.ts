@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import { KNOWLEDGE_KINDS, type Findable, type Knowledge, type NarrowingDecision, type NoteType, type PlanKind, type Ranked } from "./knowledge.js";
 import { VerbRefusal } from "../../verbs/verb.js";
 

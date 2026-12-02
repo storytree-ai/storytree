@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import { isDeepStrictEqual } from "node:util";
 
 import { type FieldsOf, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";

@@ -1,13 +1,14 @@
 import { queueRun } from "../waits/waits.js";
+import type { BoardLog } from "../board/board-log.js";
 import { boardView } from "../board/board.js";
 import { windowOf } from "../board/closed-range.js";
 import { readBoard, type BoardReads } from "../board/reads.js";
 import { arcSmokeProblems, type ArcDrawn } from "../board/smoke.js";
 
-export async function smokeArcSurface(page: { executeJavaScript(code: string): Promise<unknown> }, project: string, reads: BoardReads): Promise<string[]> {
+export async function smokeArcSurface(page: { executeJavaScript(code: string): Promise<unknown> }, project: string, reads: BoardReads, log: () => Promise<BoardLog>): Promise<string[]> {
   const snapshot = await readBoard(project, reads);
   if (!snapshot.arcs.length) return [];
-  const { lines } = await reads.linesSince(project, 0);
+  const logged = await log();
   await page.executeJavaScript(`(() => {
     if (!document.querySelector('.arc-rail')) throw new Error('the arc surface is not mounted');
     return new Promise((resolve, reject) => {
@@ -33,7 +34,7 @@ export async function smokeArcSurface(page: { executeJavaScript(code: string): P
     })()`) as ArcDrawn;
     const today = windowOf({ preset: "today" }, Date.now());
     const shown = scope !== "closed" ? snapshot : { ...snapshot, arcs: snapshot.arcs.filter(({ closed }) => closed !== undefined && closed >= today.from && closed < today.to) };
-    const board = boardView(shown, lines, new Date(), scope);
+    const board = boardView(shown, logged, new Date(), scope);
     const rows = new Set(board.queues.map(({ arc }) => arc.id));
     const chips = new Set(board.queues.flatMap((queue) => queueRun(queue).chips.map(({ id }) => id)));
     const visible = { ...board, lanes: board.lanes.filter(({ id }) => rows.has(id) || chips.has(id))

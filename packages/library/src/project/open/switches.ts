@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import { type CreateOptions, type FieldsOf, type HistoryEntry, type HistoryFilter, type LibrarySchema, type ListFilter, type RecordType, type SchemaRecord, SchemaRecords, type Transactions } from "../../records/index.js";
 import { SYSTEM_KINDS } from "./factory.js";
 

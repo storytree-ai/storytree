@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 
 import type { Kept } from "../live-reading/kept.js";
+import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
 import type { BoardSnapshot } from "./board.js";
 import { isBoardSnapshot, watchBoard, type BoardState } from "./live-board.js";
@@ -33,7 +34,7 @@ function until(check: () => boolean): Promise<boolean> {
 test("the board draws its kept last state at once, marked refreshing, and keeps the fresh one when the read lands", async () => {
   const states: BoardState[] = [];
   const store = kept(snapshot);
-  const watcher = watchBoard({ project: "p", reads: reads(() => false), timers, kept: store, onState: (state) => states.push(state) });
+  const watcher = watchBoard({ project: "p", reading: scriptedReading(), reads: reads(() => false), timers, kept: store, onState: (state) => states.push(state) });
   try {
     assert.equal(states[0]?.status, "refreshing");
     assert.deepEqual(states[0]?.board?.lanes.map(({ id }) => id), ["arc_1"]);
@@ -44,7 +45,7 @@ test("the board draws its kept last state at once, marked refreshing, and keeps 
 
 test("a refresh that fails keeps the kept board on show with the error", async () => {
   const states: BoardState[] = [];
-  const watcher = watchBoard({ project: "p", reads: reads(() => true), timers, kept: kept(snapshot), onState: (state) => states.push(state) });
+  const watcher = watchBoard({ project: "p", reading: scriptedReading(), reads: reads(() => true), timers, kept: kept(snapshot), onState: (state) => states.push(state) });
   try {
     await until(() => states.at(-1)?.status === "error");
     assert.match(states.at(-1)?.error ?? "", /timeout exceeded/);
@@ -54,7 +55,7 @@ test("a refresh that fails keeps the kept board on show with the error", async (
 
 test("nothing kept is loading as before; a kept value of another shape is not a board", () => {
   const states: BoardState[] = [];
-  watchBoard({ project: "p", reads: reads(() => true), timers, kept: kept(), onState: (state) => states.push(state) }).stop();
+  watchBoard({ project: "p", reading: scriptedReading(), reads: reads(() => true), timers, kept: kept(), onState: (state) => states.push(state) }).stop();
   assert.equal(states[0]?.status, "loading");
   assert.equal(isBoardSnapshot(snapshot), true);
   assert.equal(isBoardSnapshot({ arcs: [{}], waits: {} }), false);
@@ -65,7 +66,7 @@ test("a kept board's first draw is already at the starting scope, so a parked pi
   const parked = record("arc_2", "arc", { title: "Later", intent: "Wait", endState: "Done" });
   const both: BoardSnapshot = { ...snapshot, arcs: [...snapshot.arcs, { arc: parked, increments: [], questions: [], state: "parked" }] };
   const states: BoardState[] = [];
-  watchBoard({ project: "p", reads: reads(() => true), timers, kept: kept(both), scope: "parked", onState: (state) => states.push(state) }).stop();
+  watchBoard({ project: "p", reading: scriptedReading(), reads: reads(() => true), timers, kept: kept(both), scope: "parked", onState: (state) => states.push(state) }).stop();
   assert.equal(states[0]?.board?.scope, "parked");
   assert.deepEqual(states[0]?.board?.lanes.map(({ id }) => id), ["arc_2"]);
 });

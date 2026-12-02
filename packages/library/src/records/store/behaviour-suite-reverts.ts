@@ -1,4 +1,3 @@
-// Capability 2 · The store
 import assert from "node:assert/strict";
 
 import { assertTimestamp, changesOf, type ContractEntry } from "./behaviour-suite-helpers.js";

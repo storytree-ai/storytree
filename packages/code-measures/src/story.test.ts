@@ -242,8 +242,11 @@ const MUTATION_SCORE = "measure_7ceaf1a4061a";
 function withMeasures(library: Library, records: readonly { id: string; fields: Record<string, unknown> }[]): Library {
   return new Proxy(library, {
     get(target, key) {
-      if (key === "measures") return async () => records;
       const value = Reflect.get(target, key) as unknown;
+      if (key === "list") {
+        return async (kind: string, ...rest: unknown[]) =>
+          kind === "measure" ? records : (value as (...args: unknown[]) => unknown).call(target, kind, ...rest);
+      }
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });

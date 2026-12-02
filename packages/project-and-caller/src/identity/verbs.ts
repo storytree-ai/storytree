@@ -1,4 +1,3 @@
-// Capability 6 · Social sign-in and session
 import path from "node:path";
 
 import { verb, type Verb, type VerbFamily, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";

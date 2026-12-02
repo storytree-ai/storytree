@@ -1,4 +1,3 @@
-// Capability 2 · Settings
 import { VerbRefusal } from "@storytree/library/verbs";
 
 import { storytreeHome } from "../routing/index.js";

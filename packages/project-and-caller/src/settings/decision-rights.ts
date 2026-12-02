@@ -1,5 +1,3 @@
-// Capability 2 · Settings
-
 export interface DecisionRights {
   decides: readonly string[];
   asks: readonly string[];

@@ -1,4 +1,3 @@
-// Capability 2 · Settings
 import type { Library } from "@storytree/library";
 
 export const STANDING_DELEGATION = "Standing delegation";

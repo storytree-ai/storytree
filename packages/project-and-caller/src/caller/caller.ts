@@ -1,4 +1,3 @@
-// Capability 3 · The caller
 import type { Agent, Line } from "@storytree/library";
 import { watchedHarness } from "./harnesses.js";
 

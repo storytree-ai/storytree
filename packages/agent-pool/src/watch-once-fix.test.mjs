@@ -138,6 +138,22 @@ test("4.37 · a review session's one verdict decides the red: retried, retried a
   assert.deepEqual((await saved(b)).fixes.at(-1).verdict, { kind: "elsewhere", summary: "3.19 is slow on Windows", parked: "increment_slow" });
 });
 
+test("4.37 · the watcher's log says what a retried red's review judged: random for a flake, a test elsewhere (with its parked investigation) for another, and how it was retried", async (t) => {
+  const logged = async (kind, parked) => {
+    const b = await box(t);
+    b.options.rerun = async () => {};
+    await handOff(b);
+    b.looks[41] = flaky({ outside: false });
+    for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
+    await recordVerdict({ dir: b.dir, pr: 41, kind, summary: "random timing on a loaded runner", ...(parked ? { parked } : {}) });
+    await watchOnce(b.options);
+    return b.lines.at(-1);
+  };
+  assert.match(await logged("flake"), / PR #41 red, which its review judged random: its failed runs rerun$/);
+  assert.match(await logged("elsewhere"), / PR #41 red, which its review judged a test elsewhere: its failed runs rerun$/);
+  assert.match(await logged("elsewhere", "increment_slow"), / PR #41 red, which its review judged a test elsewhere \(parked as increment_slow\): its failed runs rerun$/);
+});
+
 test("4.12 · a pull request that conflicts with main past the fix limit gets one more fix session, and no owner wait", async (t) => {
   const b = await box(t);
   await handOff(b);

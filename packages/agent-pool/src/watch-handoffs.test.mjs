@@ -300,6 +300,18 @@ test("4.23 · a pull request open past three days since it was handed over gives
   assert.deepEqual(spent.calls.at(-1).slice(0, 6), ["arc", "increment", "wait", "increment_one", "--for", "owner"]);
 });
 
+test("4.23 · a red pull request open past three days since it was handed over starts no fix session: it goes back on its arc, once", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  b.tick(3 * 86_400_000 + 60_000);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0);
+  assert.equal(b.reviews.length, 0);
+  assert.equal(b.calls.filter(([, verb]) => verb === "let-go").length, 1);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
 test("4.24 · a hand-over from another machine runs on the configured machine, in its checkout as written there; with none configured its ssh is refused", async (t) => {
   assert.deepEqual(remoteCommand({ machine: "box", remoteCheckout: "~/src/shop" }, ["hand", "41", "increment_one", "--session", SESSION]),
     ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "box", `cd ~/src/shop && node packages/agent-pool/src/watch.mjs hand 41 increment_one --session ${SESSION}`]]);

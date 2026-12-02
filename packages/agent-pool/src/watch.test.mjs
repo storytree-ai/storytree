@@ -8,7 +8,9 @@ import { promisify } from "node:util";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { main, RESTART } from "./watch.mjs";
+import { codeVersion } from "./queue.mjs";
+import { main, RESTART, WATCH_CODE } from "./watch.mjs";
+import { versionsAfterEachEdit } from "./testing/code-repo.mjs";
 import { at, box, red, handOff } from "./testing/watch-box.mjs";
 
 test("4.10 · a watcher whose code changes between two looks ends with the restart code, starting no fix session, and its keeper starts it again", async (t) => {
@@ -77,4 +79,12 @@ test("4.42 · the look loop reads main's changes to the secret-check exemptions 
   assert.equal(await main(["watch"], watching), RESTART);
   assert.deepEqual(read.map((when) => (when - at) / 60_000), [0, 60], "read at its first look and an hour later");
   assert.equal(told.length, 1, "the change is told once");
+});
+
+test("4.10 · an edit to any module the watcher is built from changes the code version its look loop compares, so it restarts", async (t) => {
+  const edits = await versionsAfterEachEdit(t, ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs"], (repo) => codeVersion({ repo, paths: WATCH_CODE }));
+  for (const { name, before, after } of edits) {
+    assert.ok(before, `${name}: the watcher's code is read`);
+    assert.notEqual(after, before, `${name}: editing it changes the version`);
+  }
 });

@@ -64,6 +64,7 @@ test("1.20 · A lane cut off by a lost connection is held until the library and 
   options.offline.clock = () => 100 * (readFileSync(options.log, "utf8").match(/^working /gm)?.length ?? 0);
   assert.equal(await runLane(options), 0, "a log that keeps growing for longer than the quiet time is not stopped, even offline");
   assert.equal((await calls()).length, 1);
+  assert.equal(script.answers.length, 100, "the network was never asked about while the log kept growing");
   delete options.offline.clock;
 
   await reset();

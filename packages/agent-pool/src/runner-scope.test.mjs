@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -93,7 +93,7 @@ test("1.31 · a lane killed out of memory leaves residue naming its scope's larg
 
 test("1.31 · a scope's reading keeps its five largest processes by resident and swapped memory together, largest first, and is discarded once memory.events shows an out-of-memory kill", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "holders-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeTemp(root));
   const scope = join(root, "scope"), proc = join(root, "proc");
   await mkdir(scope);
   const sizes = { 1: [100, 0], 2: [50, 300], 3: [200, 0], 4: [10, 0], 5: [20, 5], 6: [30, 0] };

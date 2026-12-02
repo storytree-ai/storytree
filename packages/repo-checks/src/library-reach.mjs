@@ -49,7 +49,7 @@ export async function withLibrary(read, command, project) {
       return await read(library, { activityLog });
     } finally {
       try {
-        if (opened !== undefined) await (await opened).close();
+        await (await opened?.catch(() => undefined))?.close();
       } finally {
         await library.close();
       }

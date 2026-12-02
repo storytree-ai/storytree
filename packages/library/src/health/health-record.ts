@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { byCreation, couldBeId, type FieldsOf, liveRecord, MissingReferenceError, recordNamed, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
 import { type Anchor, type ArcNode, type CapabilityNode, type ContractNode, type EdgeNode, type ProjectTree, type StoryNode, type WorkModel } from "../plan/index.js";
 import type { Holds, ParkedOn, WorkInFlight } from "../work/index.js";
-import { beingDone, NO_HOLDS } from "../work/in-flight/routing.js";
+import { beingDone, NO_HOLDS } from "../work/routing.js";
 import { capabilityStatus, capabilityWhy, counted, entryOf, failingInside, healthId, nestedIn, ownHealth, PENDING, rolledUp, unclaimedOf, verdictOf, waitingOn, waitingOnMerge, waitingOnNamed, waitingOnPlugin } from "./health-reading.js";
 
 export type HealthState = FieldsOf<"health">["state"];

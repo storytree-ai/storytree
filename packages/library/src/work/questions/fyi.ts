@@ -1,15 +1,14 @@
-import type { FieldsOf, SchemaRecord, WriteOptions } from "../../records/index.js";
-import type { Library } from "../../api/library.js";
-import { beingDone } from "../in-flight/routing.js";
+import type { FieldsOf, RecordType, SchemaRecord, WriteOptions } from "../../records/index.js";
+import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 
 interface FyiLibrary {
   recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
-  get: Library["get"];
-  list: Library["list"];
-  holds: Library["holds"];
+  get(id: string): Promise<SchemaRecord | null>;
+  list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
+  holds(): Promise<Holds>;
 }
 
 type FyiContext = VerbContext<FyiLibrary>;

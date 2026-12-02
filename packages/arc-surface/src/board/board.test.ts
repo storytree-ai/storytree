@@ -5,7 +5,11 @@ import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
 import { boardView, type BoardSnapshot } from "./board.js";
 import type { BoardClaim, BoardPull, BoardSession } from "./board-log.js";
-import { renderBoard } from "../view/render.js";
+import { stubMarks } from "../testing/marks.js";
+import { renderBoard as drawBoard } from "../view/render.js";
+
+type Drawn = Parameters<typeof drawBoard> extends [unknown, unknown, ...infer Rest] ? Rest : never;
+const renderBoard = (board: Parameters<typeof drawBoard>[0], ...rest: Drawn): string => drawBoard(board, stubMarks, ...rest);
 
 const START = "2026-09-27T00:00:00Z";
 type Target = { increment: string } | { capability: string; under?: string };

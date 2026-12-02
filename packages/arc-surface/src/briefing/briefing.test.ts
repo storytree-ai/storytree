@@ -4,7 +4,11 @@ import type { FieldsOf } from "@storytree/library";
 import { boardView } from "../board/board.js";
 import type { BoardClaim, BoardSession } from "../board/board-log.js";
 import { boardLog } from "../testing/board-log.js";
-import { renderBoard } from "../view/render.js";
+import { stubMarks } from "../testing/marks.js";
+import { renderBoard as drawBoard } from "../view/render.js";
+
+type Drawn = Parameters<typeof drawBoard> extends [unknown, unknown, ...infer Rest] ? Rest : never;
+const renderBoard = (board: Parameters<typeof drawBoard>[0], ...rest: Drawn): string => drawBoard(board, stubMarks, ...rest);
 import { record } from "../testing/records.js";
 import { briefing, incrementRows, questionReading } from "./briefing.js";
 

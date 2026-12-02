@@ -1,7 +1,7 @@
 // Capability 17 · Commands
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { z } from "zod";
 
@@ -12,9 +12,9 @@ import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolCon
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
-async function storedUnhanded(storytree: Awaited<ReturnType<typeof connect>>, project: string, kind: string, entries: readonly string[]) {
+async function storedUnhanded(t: TestContext, storytree: Awaited<ReturnType<typeof connect>>, project: string, kind: string, entries: readonly string[]) {
   const bare = await storytree.openProject(project);
-  useStoryKinds([{ kind, version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() } as StoryRecordKind]);
+  t.after(useStoryKinds([{ kind, version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() } as StoryRecordKind]));
   const handed = await storytree.openProject(project);
   const written = [];
   for (const entry of entries) written.push(await handed.createStoryRecord(kind as RecordType, { entry, settled: true } as FieldsOf<RecordType>));
@@ -299,7 +299,7 @@ test("17.6 · library read of a stored record of a story kind no handed story de
       await storytree.close();
     }
   });
-  const { bare, written } = await storedUnhanded(storytree, project, "ledger", ["paid the printer"]);
+  const { bare, written } = await storedUnhanded(t, storytree, project, "ledger", ["paid the printer"]);
   const read = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
   const said = (await read.act({ ids: [written[0]!.id], linked: false, field: undefined } as never, {
     library: bare, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
@@ -319,7 +319,7 @@ test("17.14 · library list, search, phrase and exact count a stored story kind 
       await storytree.close();
     }
   });
-  const { bare } = await storedUnhanded(storytree, project, "journal", ["park the globe idea"]);
+  const { bare } = await storedUnhanded(t, storytree, project, "journal", ["park the globe idea"]);
   const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
   const verbOf = (name: string) => family.verbs.find((one) => mounted(one.command) && one.command.name === name)! as Verb<VerbInputs, LibraryVerbContext>;
   const contextOf = (inFactory: boolean): LibraryVerbContext => ({

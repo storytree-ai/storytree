@@ -1,6 +1,6 @@
 // Capability 2 · Storytree projects
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,21 +69,10 @@ async function stopApp(child: ChildProcess, pgdata: string, { graceMs = 5_000 } 
       await until(() => !groupAlive(pid), graceMs);
     }
   }
-  child.unref();
   await stopPostgres(pgdata);
 }
 
 async function stopPostgres(pgdata: string, { graceMs = 10_000 } = {}): Promise<void> {
-  const pidFile = path.join(pgdata, "postmaster.pid");
-  if (!existsSync(pidFile)) return;
-  const postmaster = Number(readFileSync(pidFile, "utf8").split("\n")[0]);
+  if (!existsSync(path.join(pgdata, "postmaster.pid"))) return;
   await pgCtl(pgdata, ["stop", "-m", "immediate", "-w"], { timeoutMs: graceMs }).catch(() => undefined);
-  if (!Number.isInteger(postmaster) || postmaster <= 0) return;
-  const alive = (): boolean => {
-    try { process.kill(postmaster, 0); return true; } catch { return false; }
-  };
-  if (!await until(() => !alive(), 2_000)) {
-    try { process.kill(postmaster, "SIGKILL"); } catch {}
-    await until(() => !alive(), 2_000);
-  }
 }

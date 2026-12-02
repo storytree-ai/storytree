@@ -8,7 +8,7 @@ export interface HookFailure {
   readonly event?: string;
   readonly session?: string;
   readonly toolUseId?: string;
-  readonly stage: "reach" | "write" | "observe" | "hook";
+  readonly stage: "reach" | "write" | "observe" | "hook" | "lane-import" | "lane-connect" | "lane-take";
   readonly error: { readonly class: string; readonly message: string };
 }
 

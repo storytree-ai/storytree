@@ -125,13 +125,13 @@ async function answerHook({ argv, input: given, handOff: handing, merges, locate
     if (flags.includes(ASK_SETUP)) return;
     if (flags.includes(BIG_INJECTION)) return void (await fileBigInjection(parsed));
     if (flags.includes(CLOSE_OUT_REMINDER)) {
-      const lane = event === "Stop" ? codexLaneMessages(harness, parsed, "stop", { locate, home: homeOf(locate), connectMs: guardMs ?? CONNECT_TIMEOUT_MS, ...(guardMs === undefined ? {} : { limitMs: guardMs }) }) : undefined;
+      const lane = event === "Stop" ? codexLaneMessages(harness, parsed, "stop", { locate, home: homeOf(locate), connectMs: guardMs ?? CONNECT_TIMEOUT_MS, failed, ...(guardMs === undefined ? {} : { limitMs: guardMs }) }) : undefined;
       return withFollowUps(toolsStoppedAtTurnEnd(harness, parsed, storytreeHome()) ?? closeOutReminder(harness, parsed, git), await lane);
     }
     if (flags.includes(TEST_GUARD)) return testGuard(harness, parsed, flags);
     if (flags.includes(EDIT_GATE)) return await editGate(harness, parsed, declaredCapabilities, locate, homeOf(locate), failed, guardMs, readsCode, isCode);
     if (flags.includes(SHELL_GUARD)) {
-      const lane = event === "PostToolUse" ? codexLaneMessages(harness, parsed, "tool", { locate, home: homeOf(locate), connectMs: guardMs ?? CONNECT_TIMEOUT_MS, ...(guardMs === undefined ? {} : { limitMs: guardMs }) }) : undefined;
+      const lane = event === "PostToolUse" ? codexLaneMessages(harness, parsed, "tool", { locate, home: homeOf(locate), connectMs: guardMs ?? CONNECT_TIMEOUT_MS, failed, ...(guardMs === undefined ? {} : { limitMs: guardMs }) }) : undefined;
       const guarded = await shellGuard(harness, parsed, hookLines(harness, parsed), locate, homeOf(locate), storytreeHome(), failed, declaredCapabilities, guardMs, git, isCode);
       return withSteers(guarded, await lane);
     }

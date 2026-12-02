@@ -1,5 +1,3 @@
-// Capability 3 · Hooks
-
 export const AFTER_TOOL = "--after-tool";
 export const BACKGROUND = "--background";
 export const HANDED = "--handed";

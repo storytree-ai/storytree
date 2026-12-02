@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import type { Storytree } from "@storytree/library";
 import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 

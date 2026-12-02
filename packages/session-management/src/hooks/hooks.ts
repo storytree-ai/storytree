@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { Harness } from "@storytree/project-and-caller/caller";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";

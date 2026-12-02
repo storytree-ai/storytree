@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { spawn } from "node:child_process";
 
 import { storytreeHome } from "@storytree/project-and-caller";

@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import type pg from "pg";
 
 import { withTestClient } from "@storytree/library/testing/pg";

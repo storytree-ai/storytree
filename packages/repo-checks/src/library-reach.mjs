@@ -4,6 +4,7 @@ import { locateLibrary, readExperiment, readLibrary } from "@storytree/project-a
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
 import { DataDirInUseError, start } from "@storytree/local-postgres";
+import { openActivityLog } from "@storytree/session-management";
 
 import { appHome } from "../../../apps/desktop/src/home.ts";
 
@@ -42,10 +43,16 @@ export async function withLibrary(read, command, project) {
       return undefined;
     }
     const library = await storytree.openProject(project);
+    let opened;
+    const activityLog = () => (opened ??= openActivityLog(storytree));
     try {
-      return await read(library);
+      return await read(library, { activityLog });
     } finally {
-      await library.close();
+      try {
+        await (await opened?.catch(() => undefined))?.close();
+      } finally {
+        await library.close();
+      }
     }
   } finally {
     await storytree.close();

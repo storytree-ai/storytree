@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import path from "node:path";
 
 import { verb, VerbRefusal, type Verb, type VerbContext, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";

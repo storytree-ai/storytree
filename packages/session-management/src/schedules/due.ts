@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import { OWNER_TIME_ZONE, parseSchedule, type ScheduleRule } from "@storytree/library";
 
 const MINUTE = 60_000;

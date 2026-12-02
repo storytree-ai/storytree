@@ -214,6 +214,72 @@ const STARTER_CHECKS = ["Hidden skip", "Module mock", "Proxy assertion", "Tautol
 
 const STARTER_ROLE_TITLES = ["blind-reviewer", "change-reviewer", "corpus-investigator", "explorer", "frontend-builder", "librarian", "orchestrator", "story-author"];
 
+function starterPackProbes(storytree: Storytree, project: string) {
+  const pack = async () => {
+    const library = await storytree.openProject(project);
+    try {
+      const roles = await library.list("agent");
+      const checks = await library.list("check");
+      const linked = new Set([
+        ...roles.flatMap((role) => [...role.fields.context, ...(role.fields.rules ?? []), ...(role.fields.antiPatterns ?? [])]),
+        ...checks.flatMap((check) => check.fields.enforces),
+      ]);
+      for (const id of linked) {
+        assert.ok(["principle", "guardrail", "pattern", "process"].includes((await library.get(id))?.type ?? "none"), `${id} is a live principle, guardrail, pattern or process`);
+      }
+      const kinds = ["principle", "guardrail", "pattern", "process"] as const;
+      const notes = (await Promise.all(kinds.map(async (kind) => (await library.list(kind)).map((note) => `${kind}: ${note.fields.title}`)))).flat();
+      return { roles: roles.map((role) => role.fields.title).sort(), checks: checks.map((check) => check.fields.title).sort(), notes: notes.sort() };
+    } finally {
+      await library.close();
+    }
+  };
+  const standsOn = async (title: string) => {
+    const library = await storytree.openProject(project);
+    try {
+      const role = (await library.list("agent")).find((agent) => agent.fields.title === title)!;
+      const titles = async (ids: readonly string[] = []) =>
+        Promise.all(ids.map(async (id) => {
+          const fields = (await library.get(id))?.fields;
+          return fields !== undefined && "title" in fields ? fields.title : `${id} (not a live note)`;
+        }));
+      return { reading: await titles(role.fields.context), rules: await titles(role.fields.rules), refuse: await titles(role.fields.antiPatterns) };
+    } finally {
+      await library.close();
+    }
+  };
+  const take = async (include: readonly string[]) => {
+    const library = await storytree.openProject(project);
+    try {
+      await takeStarterPack(library, storytree, include);
+    } finally {
+      await library.close();
+    }
+  };
+  return { pack, standsOn, take };
+}
+
+const FACTORY_NOTES = [
+  "principle: Price the deferral",
+  "principle: Durable notes carry intent, not implementation surface",
+  "principle: Tightening a shared contract needs a full sweep",
+  "principle: A story's proof proves the goal, not the surface",
+  "principle: Cold rebuild",
+  "principle: Stateless graduates, stateful stays",
+  "principle: An escape sequence in a tool argument becomes a real byte",
+  "principle: The same file in another tree is a different file",
+  "principle: A human's words are stored verbatim, or not at all",
+  "principle: A user-approved reference is repo-resident",
+  "principle: De-noising promotes a signal, never drops it",
+  "guardrail: Types stay honest",
+  "pattern: A measured claim carries the method that produced it",
+  "process: Grill me: walk the user through their open questions",
+  "process: Stage the user's look",
+  "process: Attempt privileged actions, approve inline",
+  "process: Justify a new check",
+  "process: Migrate a schema: expand, migrate, contract",
+];
+
 test("6.7 setting a new project up gives its factory the bare bones, no role, check or note (ADR-1094 D1), and joining or a retry adds none; each part left out is taken in by its title with the notes it links, and taking every one gives the library, read through its factory, every starter role, the six test-quality checks a review's brief lists, and the notes they stand on", async () => {
   const [project, factory] = [uniqueProjectName(), uniqueProjectName()];
   await withTempDir(async (dir) => {
@@ -222,39 +288,7 @@ test("6.7 setting a new project up gives its factory the bare bones, no role, ch
     mkdirSync(onLaptop, { recursive: true });
     mkdirSync(onBox, { recursive: true });
     await withStorytree([project, factory], async (storytree) => {
-      const pack = async () => {
-        const library = await storytree.openProject(project);
-        try {
-          const roles = await library.list("agent");
-          const checks = await library.list("check");
-          const linked = new Set([
-            ...roles.flatMap((role) => [...role.fields.context, ...(role.fields.rules ?? []), ...(role.fields.antiPatterns ?? [])]),
-            ...checks.flatMap((check) => check.fields.enforces),
-          ]);
-          for (const id of linked) {
-            assert.ok(["principle", "guardrail", "pattern", "process"].includes((await library.get(id))?.type ?? "none"), `${id} is a live principle, guardrail, pattern or process`);
-          }
-          const kinds = ["principle", "guardrail", "pattern", "process"] as const;
-          const notes = (await Promise.all(kinds.map(async (kind) => (await library.list(kind)).map((note) => `${kind}: ${note.fields.title}`)))).flat();
-          return { roles: roles.map((role) => role.fields.title).sort(), checks: checks.map((check) => check.fields.title).sort(), notes: notes.sort() };
-        } finally {
-          await library.close();
-        }
-      };
-      const standsOn = async (title: string) => {
-        const library = await storytree.openProject(project);
-        try {
-          const role = (await library.list("agent")).find((agent) => agent.fields.title === title)!;
-          const titles = async (ids: readonly string[] = []) =>
-            Promise.all(ids.map(async (id) => {
-              const fields = (await library.get(id))?.fields;
-              return fields !== undefined && "title" in fields ? fields.title : `${id} (not a live note)`;
-            }));
-          return { reading: await titles(role.fields.context), rules: await titles(role.fields.rules), refuse: await titles(role.fields.antiPatterns) };
-        } finally {
-          await library.close();
-        }
-      };
+      const { pack, standsOn, take } = starterPackProbes(storytree, project);
       assert.equal(await userFactory(storytree, factory, []), factory, "the test's own factory is made under its own name, so setup finds it by that name");
       const choice = path.join(laptop, "project-choice.json");
       mkdirSync(choice, { recursive: true });
@@ -272,14 +306,6 @@ test("6.7 setting a new project up gives its factory the bare bones, no role, ch
       await setUpProject({ folder: onBox, project, storytree, storytreeHome: box, join: true, factory });
       assert.deepEqual(await pack(), bare, "nor does joining");
 
-      const take = async (include: readonly string[]) => {
-        const library = await storytree.openProject(project);
-        try {
-          await takeStarterPack(library, storytree, include);
-        } finally {
-          await library.close();
-        }
-      };
       await take(["explorer", "Proxy assertion"]);
       assert.deepEqual(await pack(), {
         roles: ["explorer"],
@@ -299,32 +325,12 @@ test("6.7 setting a new project up gives its factory the bare bones, no role, ch
         rules: ["Delegate exploration to digest-returning subagents", "Reference, don't restate", "Plain language first", "No claim without evidence"],
         refuse: ["Escalate up when blocked or out of scope"],
       });
-      const factoryNotes = [
-        "principle: Price the deferral",
-        "principle: Durable notes carry intent, not implementation surface",
-        "principle: Tightening a shared contract needs a full sweep",
-        "principle: A story's proof proves the goal, not the surface",
-        "principle: Cold rebuild",
-        "principle: Stateless graduates, stateful stays",
-        "principle: An escape sequence in a tool argument becomes a real byte",
-        "principle: The same file in another tree is a different file",
-        "principle: A human's words are stored verbatim, or not at all",
-        "principle: A user-approved reference is repo-resident",
-        "principle: De-noising promotes a signal, never drops it",
-        "guardrail: Types stay honest",
-        "pattern: A measured claim carries the method that produced it",
-        "process: Grill me: walk the user through their open questions",
-        "process: Stage the user's look",
-        "process: Attempt privileged actions, approve inline",
-        "process: Justify a new check",
-        "process: Migrate a schema: expand, migrate, contract",
-      ];
-      await take([...STARTER_ROLE_TITLES, ...STARTER_CHECKS, ...factoryNotes.map((note) => note.replace(/^[a-z]+: /, ""))]);
+      await take([...STARTER_ROLE_TITLES, ...STARTER_CHECKS, ...FACTORY_NOTES.map((note) => note.replace(/^[a-z]+: /, ""))]);
       const seeded = await pack();
       assert.deepEqual({ roles: seeded.roles, checks: seeded.checks }, { roles: STARTER_ROLE_TITLES, checks: STARTER_CHECKS }, "every part is reachable, with no second copy of what was taken before");
       assert.equal(new Set(seeded.notes.map((note) => note.replace(/^[a-z]+: /, ""))).size, seeded.notes.length, "no second copy of a note");
       assert.deepEqual((await standsOn("orchestrator")).reading, ["Merge ceremony", "Pre-merge librarian pass", "Library edit ceremony", "Pull-based context architecture", "Decompose by testability; delegate the glue", "Parallel build-lane fan-out", "Friction earns durable guidance by supporting evidence, not by being reported"]);
-      assert.deepEqual(factoryNotes.filter((note) => !seeded.notes.includes(note)), [], "every note the factory's contents mark in is taken");
+      assert.deepEqual(FACTORY_NOTES.filter((note) => !seeded.notes.includes(note)), [], "every note the factory's contents mark in is taken");
       assert.deepEqual((await standsOn("corpus-investigator")).rules.slice(-2), ["The same file in another tree is a different file", "A measured claim carries the method that produced it"]);
 
       const library = await storytree.openProject(project);

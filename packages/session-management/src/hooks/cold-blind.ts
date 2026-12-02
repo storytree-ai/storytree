@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";

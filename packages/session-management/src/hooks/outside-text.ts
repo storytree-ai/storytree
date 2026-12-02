@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { NewLine } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";

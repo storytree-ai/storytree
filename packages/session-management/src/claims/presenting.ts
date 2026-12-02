@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { Library, SchemaRecord } from "@storytree/library";
 
 import { readSessions } from "../sessions/sessions.js";

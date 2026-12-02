@@ -1,4 +1,3 @@
-// Capability 13 · Keep sight of unfinished runs
 import { readLinuxProcess } from "./linux.js";
 
 export interface ProcessIdentity {

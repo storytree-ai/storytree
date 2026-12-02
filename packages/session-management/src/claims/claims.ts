@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import { statSync } from "node:fs";
 import { uptime } from "node:os";
 import path from "node:path";

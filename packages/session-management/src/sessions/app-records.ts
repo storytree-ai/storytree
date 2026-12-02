@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";

@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { NewLine } from "@storytree/library";
 import type { HookLines } from "./hooks.js";
 import { outsideTextLine } from "./outside-text.js";

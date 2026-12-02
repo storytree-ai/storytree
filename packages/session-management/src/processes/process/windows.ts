@@ -1,4 +1,3 @@
-// Capability 13 · Keep sight of unfinished runs
 import koffi from "koffi";
 import type { ProcessReading } from "./index.js";
 

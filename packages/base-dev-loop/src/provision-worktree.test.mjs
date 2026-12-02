@@ -684,6 +684,34 @@ test("3.8 outside a cloud container, or at the floor, the session's path is left
   assert.equal(existsSync(envFile), false);
 });
 
+async function serveNode(root, options) {
+  const given = [];
+  const code = await serve({ root, waitMs: 0, log: () => {}, start: async (...args) => (given.push(args), 0), ...options });
+  assert.equal(code, 0);
+  assert.equal(given.length, 1);
+  assert.equal(given[0][0], root);
+  return given[0][1];
+}
+
+test("3.14 in a cloud container whose Node is below the floor, the tool server starts under the newest installed Node meeting it, and the session's path file is not written", async (t) => {
+  const { root, envFile } = floored(t);
+  const env = { CLAUDE_CODE_REMOTE: "true", CLAUDE_ENV_FILE: envFile };
+  const node = await serveNode(root, { env, version: "v22.23.4", nodes: [...INSTALLED.keys()], versionOf });
+  assert.equal(node, path.join("/opt", "node26", "bin", "node"));
+  assert.equal(existsSync(envFile), false);
+});
+
+test("3.14 outside a cloud container, at or above the floor, or with no installed Node meeting it, the tool server starts under the Node that runs serve", async (t) => {
+  const { root, envFile } = floored(t);
+  const nodes = [...INSTALLED.keys()];
+  const cloud = { CLAUDE_CODE_REMOTE: "true", CLAUDE_ENV_FILE: envFile };
+  assert.equal(await serveNode(root, { env: { CLAUDE_ENV_FILE: envFile }, version: "v22.23.4", nodes, versionOf }), process.execPath, "not a cloud container");
+  assert.equal(await serveNode(root, { env: cloud, version: "v24.20.0", nodes, versionOf }), process.execPath, "at the floor");
+  const below = [path.join("/opt", "node22", "bin", "node"), path.join("/opt", "node24old", "bin", "node")];
+  assert.equal(await serveNode(root, { env: cloud, version: "v22.23.4", nodes: below, versionOf }), process.execPath, "none meeting it");
+  assert.equal(existsSync(envFile), false);
+});
+
 test("3.8 each installed Node's version is read by running it", (t) => {
   const { root, envFile } = floored(t, ">=1.0.0");
   const result = cloudNode({ root, env: { CLAUDE_CODE_REMOTE: "true", CLAUDE_ENV_FILE: envFile }, version: "v0.12.0", nodes: [process.execPath, path.join(root, "no-node-here")] });

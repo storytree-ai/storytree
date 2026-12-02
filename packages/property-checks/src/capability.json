@@ -1,0 +1,7 @@
+{
+  "capability": "1 · Writing a check",
+  "exceptions": {
+    "nightly.ts": "3 · Nightly tier",
+    "quick-tier.ts": "2 · Quick tier"
+  }
+}

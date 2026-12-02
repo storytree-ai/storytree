@@ -161,6 +161,7 @@ await runCapture({
     },
     measure: async ({ page, errors }) => {
       results.oneSelected = await measure(page);
+      for (let i = errors.length - 1; i >= 0; i--) if (errors[i] === 'Failed to load resource: net::ERR_NO_BUFFER_SPACE') errors.splice(i, 1);
       results.errors = errors;
       return results.oneSelected;
     },

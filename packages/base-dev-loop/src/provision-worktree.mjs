@@ -204,20 +204,26 @@ function newer(a, b) {
   return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
 }
 
-export function cloudNode({ root = repoRoot, env = process.env, version = process.version, nodes, versionOf = nodeVersion, log = () => {} } = {}) {
+function chooseNode({ root, env, version, nodes, versionOf }) {
   const refusal = inCloud(env) ? floorRefusal(version, root) : undefined;
   if (refusal === undefined) return {};
   const meeting = (nodes ?? installedNodes(env))
     .map((bin) => ({ bin, version: versionOf(bin) }))
     .filter((node) => /^v?\d+\.\d+\.\d+/.test(node.version ?? "") && floorRefusal(node.version, root) === undefined)
     .sort((a, b) => newer(a.version, b.version));
-  if (meeting.length === 0) {
+  return { refusal, chosen: meeting[0] };
+}
+
+export function cloudNode({ root = repoRoot, env = process.env, version = process.version, nodes, versionOf = nodeVersion, log = () => {} } = {}) {
+  const { refusal, chosen } = chooseNode({ root, env, version, nodes, versionOf });
+  if (refusal === undefined) return {};
+  if (chosen === undefined) {
     return { message: `${refusal} In this cloud container no installed Node.js meets it (searched /opt/*/bin and the path).` };
   }
-  const dir = path.dirname(meeting[0].bin);
+  const dir = path.dirname(chosen.bin);
   const line = `export PATH='${dir.replaceAll("'", "'\\''")}':"$PATH"`;
   if (!env.CLAUDE_ENV_FILE) {
-    return { dir, message: `${refusal} Node.js ${meeting[0].version} is installed at ${dir}: run \`${line}\` before any pnpm or node command.` };
+    return { dir, message: `${refusal} Node.js ${chosen.version} is installed at ${dir}: run \`${line}\` before any pnpm or node command.` };
   }
   let written = "";
   try {
@@ -225,7 +231,7 @@ export function cloudNode({ root = repoRoot, env = process.env, version = proces
   } catch {
   }
   if (!written.split("\n").includes(line)) writeFileSync(env.CLAUDE_ENV_FILE, `${written}${written && !written.endsWith("\n") ? "\n" : ""}${line}\n`);
-  log(`provision-worktree: cloud container's Node.js ${version} is below the engines floor; Node.js ${meeting[0].version} at ${dir} put first on the session's path`);
+  log(`provision-worktree: cloud container's Node.js ${version} is below the engines floor; Node.js ${chosen.version} at ${dir} put first on the session's path`);
   return { dir };
 }
 
@@ -480,9 +486,9 @@ export function provision({ root = repoRoot, install = pnpmInstall, retries = 1,
   return { ok: false, condition, code: last.code || 1 };
 }
 
-function startServer(root) {
+function startServer(root, node = process.execPath) {
   const server = path.join(root, "packages", "mcp-server", "src", "bins", "storytree-mcp.ts");
-  const child = spawn(process.execPath, ["--import", "tsx", server], { cwd: root, stdio: "inherit" });
+  const child = spawn(node, ["--import", "tsx", server], { cwd: root, stdio: "inherit" });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
   return new Promise((resolve) => {
     child.on("error", () => resolve(1));
@@ -490,7 +496,7 @@ function startServer(root) {
   });
 }
 
-export async function serve({ root = repoRoot, start = startServer, pollMs = 500, waitMs = 240_000, log = (line) => process.stderr.write(`${line}\n`), update = {} } = {}) {
+export async function serve({ root = repoRoot, start = startServer, pollMs = 500, waitMs = 240_000, log = (line) => process.stderr.write(`${line}\n`), update = {}, env = process.env, version = process.version, nodes, versionOf = nodeVersion } = {}) {
   const refusal = updateCheckout(root, { ...update, log });
   if (refusal) {
     log(refusal);
@@ -498,7 +504,7 @@ export async function serve({ root = repoRoot, start = startServer, pollMs = 500
   }
   const until = Date.now() + waitMs;
   while (conditionOf(root) !== undefined && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, pollMs));
-  return start(root);
+  return start(root, chooseNode({ root, env, version, nodes, versionOf }).chosen?.bin ?? process.execPath);
 }
 
 const WHAT_HAPPENED = {

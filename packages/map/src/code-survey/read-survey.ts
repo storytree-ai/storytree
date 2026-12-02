@@ -4,26 +4,23 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { gitText, importedSource, manifestFrom, noMergedMain, SKIPPED, surveySourceReader, type SurveySource } from "./survey-source.js";
+import { gitText, importedSource, noMergedMain, surveySourceReader, type SurveySource } from "./survey-source.js";
 import { mappedCode, mappedSurveyReader, type ImportedFolder, type MappedStory } from "./mapped-survey.js";
 import { usePythonParser } from "./python-reader.js";
-import { pyprojectFrom } from "./pyproject.js";
 import { parsePythonNow, pythonLanguage } from "./tree-sitter.js";
 import { pytestTestedNumbers } from "./python-tests.js";
 import { folderLanguages } from "./folder-languages.js";
 import { drawImportedStory, manifestsOf, type Drawing } from "./drawing.js";
-import { nestedParts } from "./nested-parts.js";
+import { declaredPlumbing, surveyOwnStory, withDerivedEdges, type Kept, type SurveyedStory } from "./story-reading.js";
 import { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, homeOf, isCapabilityJson, sameTitle, titleNumber, type CapabilityJson } from "./capability-json.js";
 
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 
-import { ALSO_OWNED, declaredNumberOf, declaresTitle, dependenciesOf, isCodeFile, isTestFile, packageOf, packagesOf, readersReady, readsFile, storyEdges, surveyStory, type CoverageMap, type SourceFile, type SurveyPackage } from "./code-survey.js";
+import { ALSO_OWNED, declaredNumberOf, declaresTitle, isCodeFile, isTestFile, packageOf, packagesOf, readersReady, surveyStory, type SourceFile } from "./code-survey.js";
 
 usePythonParser({ load: pythonLanguage, parse: parsePythonNow });
 
 export type ProjectSurvey = Readonly<Record<string, StorySurvey>>;
-
-const COVERAGE_MAP = "survey-coverage.json";
 
 export { declaredNumberOf, folderLanguages, noMergedMain, packageOf, packagesOf };
 export { isCodeFile, isTestFile };
@@ -253,22 +250,11 @@ export function untestedContracts(tree: AnnotatedTree, capability: string, teste
   }).map((contract) => contract.title);
 }
 
-type Kept = { readonly version: string; readonly file: SourceFile };
-
 export interface CodeSurveyReader {
   read(folder: string, tree: AnnotatedTree, imports?: readonly ImportedFolder[]): Promise<ProjectSurvey>;
 }
 
 export type { ImportedFolder };
-
-function coverageFrom(text: string): CoverageMap {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as CoverageMap) : {};
-  } catch {
-    return {};
-  }
-}
 
 export interface SurveyKeep {
   readonly folder: string;
@@ -348,6 +334,70 @@ export function surveyCodeName(at: string | URL = import.meta.url): string | und
   }
 }
 
+type CurrentKeepOptions = {
+  readonly checkoutScope: "main" | "current";
+  readonly codeName: (() => string | undefined) | undefined;
+  readonly alsoOwned: AlsoOwned;
+  readonly gitDirectories: Map<string, Promise<string | undefined>>;
+  readonly memo: { code?: { readonly name: string | undefined } };
+};
+
+const planKey = (tree: AnnotatedTree): unknown => tree.stories.map(({ id, title, capabilities }) => [id, title, capabilities.map((part) => [part.id, part.title])]);
+
+async function currentKeep({ checkoutScope, codeName, alsoOwned, gitDirectories, memo }: CurrentKeepOptions, checkout: string, tree: AnnotatedTree): Promise<{ file: string; key: string } | undefined> {
+  if (checkoutScope !== "current" || codeName === undefined || tree.stories.some((story) => story.mapped !== undefined)) return undefined;
+  memo.code ??= { name: codeName() };
+  if (memo.code.name === undefined) return undefined;
+  if (!gitDirectories.has(checkout)) gitDirectories.set(checkout, gitText(checkout, ["rev-parse", "--path-format=absolute", "--git-dir"]).catch(() => undefined));
+  const gitDirectory = await gitDirectories.get(checkout)!;
+  if (gitDirectory === undefined) return undefined;
+  return {
+    file: path.join(gitDirectory, "storytree", "current-survey.json"),
+    key: hashOf(JSON.stringify([memo.code.name, alsoOwned, planKey(tree)])),
+  };
+}
+
+async function reusableCurrent(keptCurrent: Map<string, KeptSurvey>, current: { file: string; key: string } | undefined, opened: SurveySource): Promise<ProjectSurvey | undefined> {
+  if (current === undefined) return undefined;
+  const last = keptCurrent.get(current.file) ?? await keptSurvey(current.file);
+  if (last?.key !== current.key || last.witness === undefined || !await stillWitnessed(opened, last.witness)) return undefined;
+  keptCurrent.set(current.file, last);
+  return last.survey;
+}
+
+function keepingOf(keep: SurveyKeep | undefined, source: SurveySource, checkout: string, tree: AnnotatedTree): { file: string; key: string } | undefined {
+  if (keep === undefined || source.commit === undefined || tree.stories.some((story) => story.mapped !== undefined)) return undefined;
+  return {
+    file: path.join(keep.folder, `${hashOf(checkout).slice(0, 16)}.json`),
+    key: hashOf(JSON.stringify([keep.code, source.commit, planKey(tree)])),
+  };
+}
+
+async function keptAnswer(keptKeys: Map<string, string>, keeping: { file: string; key: string } | undefined): Promise<ProjectSurvey | undefined> {
+  if (keeping === undefined) return undefined;
+  const found = keptKeys.get(keeping.file) === keeping.key || !keptKeys.has(keeping.file) ? await keptSurvey(keeping.file) : undefined;
+  if (found?.key !== keeping.key) return undefined;
+  keptKeys.set(keeping.file, keeping.key);
+  return found.survey;
+}
+
+async function rememberAnswer(
+  memos: { readonly keptKeys: Map<string, string>; readonly keptCurrent: Map<string, KeptSurvey> },
+  { keeping, current, recording }: { readonly keeping: { file: string; key: string } | undefined; readonly current: { file: string; key: string } | undefined; readonly recording: { witness(): Witness } | undefined },
+  answer: ProjectSurvey,
+): Promise<void> {
+  if (keeping !== undefined && memos.keptKeys.get(keeping.file) !== keeping.key) {
+    memos.keptKeys.set(keeping.file, keeping.key);
+    await keepSurvey(keeping.file, { key: keeping.key, survey: answer });
+  }
+  if (current !== undefined) {
+    const now: KeptSurvey = { key: current.key, survey: answer, witness: recording!.witness() };
+    const last = memos.keptCurrent.get(current.file);
+    memos.keptCurrent.set(current.file, now);
+    if (last?.key !== now.key || JSON.stringify(last.witness) !== JSON.stringify(now.witness)) await keepSurvey(current.file, now);
+  }
+}
+
 export function codeSurveyReader({ readFile: readText = (file: string) => readFile(file, "utf8"), checkout: checkoutScope = "main", keep, codeName, startFromFetched = false, alsoOwned = ALSO_OWNED }: {
   readFile?(file: string): Promise<string>;
   alsoOwned?: AlsoOwned;
@@ -359,211 +409,39 @@ export function codeSurveyReader({ readFile: readText = (file: string) => readFi
   const sourceAt = surveySourceReader(checkoutScope, readText, startFromFetched);
   const kept = new Map<string, Kept>();
   const positioned = new WeakMap<SourceFile, SourceFile>();
-  const surveyed = new Map<string, { readonly files: readonly SourceFile[]; readonly capabilities: string; readonly packages: string; readonly survey: StorySurvey }>();
+  const surveyed = new Map<string, SurveyedStory>();
   const running = new Map<string, Promise<ProjectSurvey>>();
   const edged = new Map<string, { readonly base: StorySurvey; readonly survey: StorySurvey }>();
   const mappedReader = mappedSurveyReader(readText);
 
-  async function fileAt(source: SurveySource, root: string, full: string, seen: Map<string, Kept>, testSupport?: true): Promise<SourceFile | undefined> {
-    const found = await source.file(full);
-    if (found === undefined) return undefined;
-    const { version } = found;
-    const last = kept.get(full);
-    const now = last !== undefined && last.version === version && last.file.testSupport === testSupport
-      ? last
-      : { version, file: { path: path.relative(root, full).split(path.sep).join("/"), text: await found.read(), ...(testSupport ? { testSupport } : {}) } };
-    seen.set(full, now);
-    return now.file;
-  }
-
-  async function filesUnder(source: SurveySource, root: string, dir: string, seen: Map<string, Kept>): Promise<SourceFile[]> {
-    const entries = await source.entries(dir);
-    const found = await Promise.all(entries.map(async (entry): Promise<SourceFile[]> => {
-      const full = path.join(dir, entry.name);
-      if (entry.directory) return SKIPPED.has(entry.name) ? [] : filesUnder(source, root, full, seen);
-      if (!readsFile(entry.name) && entry.name !== CAPABILITY_JSON) return [];
-      const file = await fileAt(source, root, full, seen);
-      return file === undefined ? [] : [file];
-    }));
-    return found.flat();
-  }
-
-  async function codeBeside(source: SurveySource, root: string, dir: string): Promise<string[]> {
-    const entries = await source.entries(dir);
-    const found = await Promise.all(entries.map(async (entry): Promise<string[]> => {
-      const full = path.join(dir, entry.name);
-      if (entry.directory) return SKIPPED.has(entry.name) || (dir === root && entry.name === "src") ? [] : codeBeside(source, root, full);
-      return entry.file && readsFile(entry.name) ? [full] : [];
-    }));
-    return found.flat();
-  }
-
-async function declaredPlumbing(source: SurveySource, checkout: string): Promise<ReadonlyMap<string, "build step" | "cleanup">> {
-  const found = await source.file(path.join(checkout, "storytree.check.json"));
-  if (found === undefined) return new Map();
-  let declared: unknown;
-  try {
-    declared = JSON.parse(await found.read());
-  } catch {
-    return new Map();
-  }
-  const calls = (declared as { placement?: { plumbing?: unknown } } | null)?.placement?.plumbing;
-  if (!Array.isArray(calls)) return new Map();
-  return new Map(calls.flatMap((call: { from?: unknown; to?: unknown; kind?: unknown }) =>
-    typeof call?.from === "string" && typeof call.to === "string" && (call.kind === "build step" || call.kind === "cleanup")
-      ? [[`${path.posix.normalize(call.from)} packages/${call.to}`, call.kind] as const] : []));
-}
-
   const keptKeys = new Map<string, string>();
   const keptCurrent = new Map<string, KeptSurvey>();
   const gitDirectories = new Map<string, Promise<string | undefined>>();
-  let code: { readonly name: string | undefined } | undefined;
-
-  async function currentKeep(checkout: string, tree: AnnotatedTree): Promise<{ file: string; key: string } | undefined> {
-    if (checkoutScope !== "current" || codeName === undefined || tree.stories.some((story) => story.mapped !== undefined)) return undefined;
-    code ??= { name: codeName() };
-    if (code.name === undefined) return undefined;
-    if (!gitDirectories.has(checkout)) gitDirectories.set(checkout, gitText(checkout, ["rev-parse", "--path-format=absolute", "--git-dir"]).catch(() => undefined));
-    const gitDirectory = await gitDirectories.get(checkout)!;
-    if (gitDirectory === undefined) return undefined;
-    return {
-      file: path.join(gitDirectory, "storytree", "current-survey.json"),
-      key: hashOf(JSON.stringify([code.name, alsoOwned, tree.stories.map(({ id, title, capabilities }) => [id, title, capabilities.map((part) => [part.id, part.title])])])),
-    };
-  }
+  const memo: { code?: { readonly name: string | undefined } } = {};
 
   async function survey(folder: string, tree: AnnotatedTree, imports: readonly ImportedFolder[]): Promise<ProjectSurvey> {
     const opened = await sourceAt(folder);
     const checkout = opened.root;
-    const current = await currentKeep(checkout, tree);
-    if (current !== undefined) {
-      const last = keptCurrent.get(current.file) ?? await keptSurvey(current.file);
-      if (last?.key === current.key && last.witness !== undefined && await stillWitnessed(opened, last.witness)) {
-        keptCurrent.set(current.file, last);
-        return last.survey;
-      }
-    }
+    const current = await currentKeep({ checkoutScope, codeName, alsoOwned, gitDirectories, memo }, checkout, tree);
+    const reused = await reusableCurrent(keptCurrent, current, opened);
+    if (reused !== undefined) return reused;
     const recording = current === undefined ? undefined : witnessing(opened);
     const source = recording?.source ?? opened;
-    const keeping = keep === undefined || source.commit === undefined || tree.stories.some((story) => story.mapped !== undefined) ? undefined : {
-      file: path.join(keep.folder, `${hashOf(checkout).slice(0, 16)}.json`),
-      key: hashOf(JSON.stringify([keep.code, source.commit, tree.stories.map(({ id, title, capabilities }) => [id, title, capabilities.map((part) => [part.id, part.title])])])),
-    };
-    if (keeping !== undefined) {
-      const found = keptKeys.get(keeping.file) === keeping.key || !keptKeys.has(keeping.file) ? await keptSurvey(keeping.file) : undefined;
-      if (found?.key === keeping.key) {
-        keptKeys.set(keeping.file, keeping.key);
-        return found.survey;
-      }
-    }
+    const keeping = keepingOf(keep, source, checkout, tree);
+    const found = await keptAnswer(keptKeys, keeping);
+    if (found !== undefined) return found;
     const seen = new Map<string, Kept>();
     const mapped = mappedReader.read(tree.stories, imports);
     mapped.catch(() => {});
-    const surveys = await Promise.all(tree.stories.filter((story) => story.mapped === undefined).map(async (story) => {
-      const owned = packagesOf(story, alsoOwned);
-      const storyPackage = owned[0]!;
-      const root = path.join(checkout, "packages", storyPackage);
-      const roots = owned.map((name) => path.join(checkout, "packages", name));
-      const sources = (await Promise.all(roots.map((dir) => filesUnder(source, root, path.join(dir, "src"), seen)))).flat();
-      if (storyPackage === "app") sources.push(...await filesUnder(source, root, path.join(checkout, "apps", "desktop", "src"), seen));
-      if (sources.length === 0) return [];
-      const beside = (await Promise.all(roots.map((dir) => codeBeside(source, dir, dir)))).flat();
-      const manifestPaths = [...roots.map((dir) => path.join(dir, "package.json")), ...(storyPackage === "app" ? [path.join(checkout, "apps", "desktop", "package.json")] : [])];
-      const manifests = await Promise.all(manifestPaths.map((file) => fileAt(source, root, file, seen)));
-      const pyprojects = await Promise.all(roots.map((dir) => fileAt(source, root, path.join(dir, "pyproject.toml"), seen)));
-      const maps = await Promise.all(roots.map((dir) => fileAt(source, root, path.join(dir, COVERAGE_MAP), seen)));
-      const capabilities = JSON.stringify(story.capabilities.map(({ id, title }) => [id, title]));
-      const last = surveyed.get(story.id);
-      const read = manifests.flatMap((file) => {
-        const manifest = file === undefined ? undefined : manifestFrom(file.text);
-        return manifest === undefined ? [] : [{ ...manifest, root: path.posix.dirname(path.posix.normalize(`packages/${storyPackage}/${file!.path}`)) + "/" }];
-      }).concat(pyprojects.flatMap((file) => {
-        const project = file === undefined ? undefined : pyprojectFrom(file.text);
-        return project === undefined ? [] : [{ ...project, imports: {}, parts: {}, root: path.posix.dirname(path.posix.normalize(`packages/${storyPackage}/${file!.path}`)) + "/" }];
-      }));
-      const base = `packages/${storyPackage}`;
-      const inCheckout = (file: string) => path.posix.normalize(`${base}/${file}`);
-      const inPackage = (file: string) => path.posix.relative(base, file);
-      const inRepository = (file: SourceFile): SourceFile => {
-        let located = positioned.get(file);
-        if (located === undefined) {
-          located = { ...file, path: inCheckout(file.path) };
-          positioned.set(file, located);
-        }
-        return located;
-      };
-      const outside = new Map(beside.map(full => [path.relative(checkout, full).split(path.sep).join("/"), full]));
-      const loaded = new Map(sources.map(file => [inCheckout(file.path), file]));
-      const paths = new Set([...loaded.keys(), ...outside.keys()].filter(isCodeFile));
-      await readersReady(paths);
-      const queue = [...paths].filter(isTestFile);
-      const visited = new Set(queue);
-      for (const name of queue) {
-        let file = loaded.get(name);
-        if (file === undefined) {
-          file = await fileAt(source, root, outside.get(name)!, seen, true);
-          if (file === undefined) continue;
-          loaded.set(name, file);
-          sources.push(file);
-        }
-        for (const dependency of dependenciesOf(inRepository(file), paths, read)) {
-          if (visited.has(dependency)) continue;
-          visited.add(dependency);
-          queue.push(dependency);
-        }
-      }
-      const files = [...sources, ...maps.flatMap((map) => map === undefined ? [] : [map])];
-      const packages = JSON.stringify(read.filter(pkg => Object.keys(pkg.exports).length > 0 || Object.keys(pkg.imports).length > 0).map(({ root, name, exports, imports }) => ({ root, name, exports, imports })));
-      if (last !== undefined && last.capabilities === capabilities && last.packages === packages && last.files.length === files.length && last.files.every((file, at) => file === files[at])) return [[story.id, last.survey, read, sources.map(inRepository), base] as const];
-      const coverage = Object.fromEntries(maps.flatMap((map, at) => map === undefined ? [] : Object.entries(coverageFrom(map.text)).map(([file, counts]) => [path.posix.normalize(`packages/${owned[at]}/${file}`), counts] as const)));
-      const measured = surveyStory(sources.map(inRepository), story.capabilities, coverage, owned, read);
-      const relativeImport = ({ from, to }: { from: string; to: string }) => ({ from: inPackage(from), to: inPackage(to) });
-      const fresh: StorySurvey = {
-        files: measured.files.map((file) => ({ ...file, path: inPackage(file.path), ...(file.declaredIn === undefined ? {} : { declaredIn: inPackage(file.declaredIn) }) })),
-        imports: measured.imports.map(relativeImport),
-        tests: (measured.tests ?? []).map((file) => ({ ...file, path: inPackage(file.path), imports: file.imports.map(relativeImport) })),
-      };
-      const parts = nestedParts(fresh, read.length === 0 ? [""] : read.map((pkg) => inPackage(pkg.root)));
-      if (parts !== undefined) Object.assign(fresh, { parts });
-      surveyed.set(story.id, { files, capabilities, packages, survey: fresh });
-      return [[story.id, fresh, read, sources.map(inRepository), base] as const];
-    }));
+    const context = { source, checkout, seen, kept, positioned, surveyed, alsoOwned };
+    const surveys = (await Promise.all(tree.stories.filter((story) => story.mapped === undefined).map((story) => surveyOwnStory(context, story)))).flat();
     const mappedRead = await mapped;
-    const storyOf = new Map([...mappedRead.storyOf, ...surveys.flat().flatMap(([id, , read]) => read.map(({ name }) => [name, id] as const))]);
-    const baseOf = new Map(surveys.flat().map(([id, , , , base]) => [id, base] as const));
-    const plumbingOf = await declaredPlumbing(source, checkout);
-    const derived = storyEdges(surveys.flat().map(([id, survey, read, files, base]) => ({
-      id, files, packages: read,
-      owners: new Map(survey.files.flatMap((file) => file.capability === undefined ? [] : [[path.posix.normalize(`${base}/${file.path}`), file.capability] as const])),
-    })));
-    const withEdges = surveys.flat().map(([id, base, read]) => {
-      const dependsOn = read.length === 0 ? undefined : [...new Set(read.flatMap(({ deps }) => deps).flatMap((dep) => { const other = storyOf.get(dep); return other === undefined || other === id ? [] : [other]; }))];
-      const edges = (derived.get(id) ?? []).map((edge) => ({
-        ...edge,
-        files: edge.files.map((file) => {
-          const plumbing = plumbingOf.get(`${file.from} ${baseOf.get(edge.story)}`);
-          return { ...file, from: path.posix.relative(baseOf.get(id)!, file.from), ...(file.to === undefined ? {} : { to: path.posix.relative(baseOf.get(edge.story)!, file.to) }), ...(plumbing === undefined ? {} : { plumbing }) };
-        }),
-      }));
-      const last = edged.get(id);
-      if (last !== undefined && last.base === base && JSON.stringify([last.survey.dependsOn, last.survey.edges]) === JSON.stringify([dependsOn, edges])) return [id, last.survey] as const;
-      const survey = { ...base, edges, ...(dependsOn === undefined ? {} : { dependsOn }) };
-      edged.set(id, { base, survey });
-      return [id, survey] as const;
-    });
+    const storyOf = new Map([...mappedRead.storyOf, ...surveys.flatMap(([id, , read]) => read.map(({ name }) => [name, id] as const))]);
+    const withEdges = withDerivedEdges(surveys, storyOf, await declaredPlumbing(source, checkout), edged);
     for (const full of kept.keys()) if (full.startsWith(checkout + path.sep) && !seen.has(full)) kept.delete(full);
     for (const [full, now] of seen) kept.set(full, now);
     const answer = { ...Object.fromEntries(withEdges), ...Object.fromEntries(mappedRead.surveys) };
-    if (keeping !== undefined && keptKeys.get(keeping.file) !== keeping.key) {
-      keptKeys.set(keeping.file, keeping.key);
-      await keepSurvey(keeping.file, { key: keeping.key, survey: answer });
-    }
-    if (current !== undefined) {
-      const now: KeptSurvey = { key: current.key, survey: answer, witness: recording!.witness() };
-      const last = keptCurrent.get(current.file);
-      keptCurrent.set(current.file, now);
-      if (last?.key !== now.key || JSON.stringify(last.witness) !== JSON.stringify(now.witness)) await keepSurvey(current.file, now);
-    }
+    await rememberAnswer({ keptKeys, keptCurrent }, { keeping, current, recording }, answer);
     return answer;
   }
 

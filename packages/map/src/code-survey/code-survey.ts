@@ -474,114 +474,147 @@ export type EdgeStory = {
   readonly owners: ReadonlyMap<string, string>;
 };
 
-export function storyEdges(stories: readonly EdgeStory[]): Map<string, CodeEdge[]> {
+type EdgeGroup = { story: string; from?: string; to?: string; files: Map<string, EdgeFile> };
+
+type EdgeLookup = { readonly byPath: ReadonlyMap<string, SourceFile>; readonly paths: ReadonlySet<string> };
+
+type EdgeIndex = {
+  readonly byName: ReadonlyMap<string, { readonly story: EdgeStory; readonly pkg: SurveyPackage }>;
+  readonly lookups: ReadonlyMap<string, EdgeLookup>;
+  readonly otherFiles: ReadonlyMap<string, ReadonlyMap<string, SourceFile>>;
+};
+
+function edgeIndex(stories: readonly EdgeStory[]): EdgeIndex {
   const byName = new Map(stories.flatMap((story) => story.packages.map((pkg) => [pkg.name, { story, pkg }] as const)));
   const lookups = new Map(stories.map((story) => {
     const code = story.files.filter((file) => isCodeFile(file.path));
     return [story.id, { byPath: new Map(code.filter((file) => CODE_FILE.test(file.path)).map((file) => [file.path, file])), paths: new Set(code.map((file) => file.path)) }] as const;
   }));
-
   const otherFiles = new Map(stories.map((story) => [story.id, new Map(story.files.map((file) => [file.path, file]))] as const));
+  return { byName, lookups, otherFiles };
+}
 
-  const definer = (story: EdgeStory, path: string, name: string, seen: Set<string>): string | undefined => {
-    const { byPath, paths } = lookups.get(story.id)!;
-    const file = byPath.get(path);
-    if (file === undefined || seen.has(path)) return undefined;
-    seen.add(path);
-    const { offers } = readingOf(file);
-    if (offers.local.has(name)) return path;
-    const passed = offers.from.get(name);
-    if (passed !== undefined) {
-      const next = resolve(path, passed.specifier, paths, story.packages);
-      if (next === undefined) return path;
-      return passed.name === undefined ? next : definer(story, next, passed.name, seen) ?? next;
-    }
-    for (const specifier of offers.star) {
-      const next = resolve(path, specifier, paths, story.packages);
-      const found = next === undefined ? undefined : definer(story, next, name, seen);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  };
-
-  const bound = (story: EdgeStory, path: string, name: string, seen: Set<string>): string | undefined => {
-    const file = otherFiles.get(story.id)!.get(path);
-    const offersOf = file === undefined ? undefined : readerOf(path)?.offersOf;
-    if (file === undefined || offersOf === undefined || seen.has(path)) return undefined;
-    seen.add(path);
-    const offers = offersOf(file, lookups.get(story.id)!.paths, story.packages);
-    if (offers.local.has(name)) return path;
-    const passed = offers.from.get(name);
-    if (passed !== undefined) return passed.name === undefined ? passed.to : bound(story, passed.to, passed.name, seen) ?? passed.to;
-    for (const next of offers.star) {
-      const found = bound(story, next, name, seen);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  };
-
-  const packageNamed = (specifier: string) => [...byName].filter(([name]) => specifier === name || specifier.startsWith(name + "/")).sort(([a], [b]) => b.length - a.length)[0]?.[1];
-
-  const exported = (story: EdgeStory, pkg: SurveyPackage, subpath: string) => {
-    const target = pkg.exports[subpath];
-    return target === undefined ? undefined : resolve(pkg.root + "package.json", target, lookups.get(story.id)!.paths, []);
-  };
-
-  const edges = new Map<string, CodeEdge[]>();
-  for (const story of stories) {
-    const grouped = new Map<string, { story: string; from?: string; to?: string; files: Map<string, EdgeFile> }>();
-    for (const file of story.files) {
-      if (isTestCode(file) || !isCodeFile(file.path)) continue;
-      if (!CODE_FILE.test(file.path)) {
-        const fromCapability = story.owners.get(file.path);
-        if (fromCapability === undefined) continue;
-        for (const { to: named, typeOnly, names } of readerOf(file.path)!.edgesOf(file, lookups.get(story.id)!.paths, story.packages)) for (const to of names === "all" ? [named] : new Set(names.map(([name]) => bound(story, named, name, new Set()) ?? named))) {
-          const toCapability = story.owners.get(to);
-          if (toCapability === undefined || toCapability === fromCapability) continue;
-          const key = JSON.stringify([story.id, fromCapability, toCapability]);
-          const group = grouped.get(key) ?? { story: story.id, from: fromCapability, to: toCapability, files: new Map() };
-          grouped.set(key, group);
-          const pair = JSON.stringify([file.path, to]);
-          group.files.set(pair, { from: file.path, to, typeOnly: typeOnly && (group.files.get(pair)?.typeOnly ?? true) });
-        }
-        continue;
-      }
-      const { imports, ownCode, composes } = readingOf(file);
-      const sources = new Set(imports.map(({ specifier }) => packageNamed(specifier)?.story.id));
-      const forwarder = !ownCode && imports.length > 0 && sources.size === 1 && !sources.has(undefined) && !sources.has(story.id);
-      const fromCapability = story.owners.get(file.path);
-      const take = (target: EdgeStory, start: string | undefined, name: string | undefined, typeOnly: boolean) => {
-        const to = start === undefined || name === undefined ? start : definer(target, start, name, new Set()) ?? start;
-        const toCapability = to === undefined ? undefined : target.owners.get(to);
-        if (target === story && (fromCapability === undefined || toCapability === undefined || fromCapability === toCapability)) return;
-        const key = JSON.stringify([target.id, fromCapability ?? null, toCapability ?? null]);
-        const group = grouped.get(key) ?? { story: target.id, ...(fromCapability === undefined ? {} : { from: fromCapability }), ...(toCapability === undefined ? {} : { to: toCapability }), files: new Map() };
-        grouped.set(key, group);
-        const pair = JSON.stringify([file.path, to ?? null]);
-        const before = group.files.get(pair);
-        group.files.set(pair, { from: file.path, ...(to === undefined ? {} : { to }), typeOnly: typeOnly && (before?.typeOnly ?? true), ...(forwarder && target !== story ? { forwarder: true as const } : {}) });
-      };
-      for (const { specifier, names } of imports) {
-        const named = packageNamed(specifier);
-        const own = named === undefined || named.story.id === story.id;
-        const start = own ? resolve(file.path, specifier, lookups.get(story.id)!.paths, story.packages)
-          : exported(named.story, named.pkg, specifier === named.pkg.name ? "." : "." + specifier.slice(named.pkg.name.length));
-        if (own && start === undefined) continue;
-        const taken = "all" in names ? [[undefined, names.all] as const] : names;
-        for (const [name, typeOnly] of taken) take(own ? story : named.story, start, name, typeOnly);
-      }
-      const host = story.packages.filter((pkg) => file.path.startsWith(pkg.root)).sort((a, b) => b.root.length - a.root.length)[0];
-      for (const kind of composes) for (const dep of host?.deps ?? []) {
-        const named = byName.get(dep);
-        for (const part of named?.pkg.parts?.[kind] ?? []) take(named!.story, exported(named!.story, named!.pkg, part.from), part.export, false);
-      }
-    }
-    edges.set(story.id, [...grouped].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, { files, ...edge }]) => {
-      const behind = [...files.values()];
-      return { ...edge, typeOnly: behind.every((one) => one.typeOnly), files: behind };
-    }));
+function definerIn(index: EdgeIndex, story: EdgeStory, path: string, name: string, seen: Set<string>): string | undefined {
+  const { byPath, paths } = index.lookups.get(story.id)!;
+  const file = byPath.get(path);
+  if (file === undefined || seen.has(path)) return undefined;
+  seen.add(path);
+  const { offers } = readingOf(file);
+  if (offers.local.has(name)) return path;
+  const passed = offers.from.get(name);
+  if (passed !== undefined) {
+    const next = resolve(path, passed.specifier, paths, story.packages);
+    if (next === undefined) return path;
+    return passed.name === undefined ? next : definerIn(index, story, next, passed.name, seen) ?? next;
   }
-  return edges;
+  for (const specifier of offers.star) {
+    const next = resolve(path, specifier, paths, story.packages);
+    const found = next === undefined ? undefined : definerIn(index, story, next, name, seen);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function boundIn(index: EdgeIndex, story: EdgeStory, path: string, name: string, seen: Set<string>): string | undefined {
+  const file = index.otherFiles.get(story.id)!.get(path);
+  const offersOf = file === undefined ? undefined : readerOf(path)?.offersOf;
+  if (file === undefined || offersOf === undefined || seen.has(path)) return undefined;
+  seen.add(path);
+  const offers = offersOf(file, index.lookups.get(story.id)!.paths, story.packages);
+  if (offers.local.has(name)) return path;
+  const passed = offers.from.get(name);
+  if (passed !== undefined) return passed.name === undefined ? passed.to : boundIn(index, story, passed.to, passed.name, seen) ?? passed.to;
+  for (const next of offers.star) {
+    const found = boundIn(index, story, next, name, seen);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+const packageNamedIn = (index: EdgeIndex, specifier: string) => [...index.byName].filter(([name]) => specifier === name || specifier.startsWith(name + "/")).sort(([a], [b]) => b.length - a.length)[0]?.[1];
+
+const exportedFrom = (index: EdgeIndex, story: EdgeStory, pkg: SurveyPackage, subpath: string) => {
+  const target = pkg.exports[subpath];
+  return target === undefined ? undefined : resolve(pkg.root + "package.json", target, index.lookups.get(story.id)!.paths, []);
+};
+
+function otherLanguageEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, fromCapability: string, grouped: Map<string, EdgeGroup>): void {
+  for (const { to: named, typeOnly, names } of readerOf(file.path)!.edgesOf(file, index.lookups.get(story.id)!.paths, story.packages)) for (const to of names === "all" ? [named] : new Set(names.map(([name]) => boundIn(index, story, named, name, new Set()) ?? named))) {
+    const toCapability = story.owners.get(to);
+    if (toCapability === undefined || toCapability === fromCapability) continue;
+    const key = JSON.stringify([story.id, fromCapability, toCapability]);
+    const group = grouped.get(key) ?? { story: story.id, from: fromCapability, to: toCapability, files: new Map() };
+    grouped.set(key, group);
+    const pair = JSON.stringify([file.path, to]);
+    group.files.set(pair, { from: file.path, to, typeOnly: typeOnly && (group.files.get(pair)?.typeOnly ?? true) });
+  }
+}
+
+type Taker = (target: EdgeStory, start: string | undefined, name: string | undefined, typeOnly: boolean) => void;
+
+function takerFor(index: EdgeIndex, story: EdgeStory, file: SourceFile, forwarder: boolean, grouped: Map<string, EdgeGroup>): Taker {
+  const fromCapability = story.owners.get(file.path);
+  return (target, start, name, typeOnly) => {
+    const to = start === undefined || name === undefined ? start : definerIn(index, target, start, name, new Set()) ?? start;
+    const toCapability = to === undefined ? undefined : target.owners.get(to);
+    if (target === story && (fromCapability === undefined || toCapability === undefined || fromCapability === toCapability)) return;
+    const key = JSON.stringify([target.id, fromCapability ?? null, toCapability ?? null]);
+    const group = grouped.get(key) ?? { story: target.id, ...(fromCapability === undefined ? {} : { from: fromCapability }), ...(toCapability === undefined ? {} : { to: toCapability }), files: new Map() };
+    grouped.set(key, group);
+    const pair = JSON.stringify([file.path, to ?? null]);
+    const before = group.files.get(pair);
+    group.files.set(pair, { from: file.path, ...(to === undefined ? {} : { to }), typeOnly: typeOnly && (before?.typeOnly ?? true), ...(forwarder && target !== story ? { forwarder: true as const } : {}) });
+  };
+}
+
+function importEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, imports: ReturnType<typeof readingOf>["imports"], take: Taker): void {
+  for (const { specifier, names } of imports) {
+    const named = packageNamedIn(index, specifier);
+    const own = named === undefined || named.story.id === story.id;
+    const start = own ? resolve(file.path, specifier, index.lookups.get(story.id)!.paths, story.packages)
+      : exportedFrom(index, named.story, named.pkg, specifier === named.pkg.name ? "." : "." + specifier.slice(named.pkg.name.length));
+    if (own && start === undefined) continue;
+    const taken = "all" in names ? [[undefined, names.all] as const] : names;
+    for (const [name, typeOnly] of taken) take(own ? story : named.story, start, name, typeOnly);
+  }
+}
+
+function composedEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, composes: readonly string[], take: Taker): void {
+  const host = story.packages.filter((pkg) => file.path.startsWith(pkg.root)).sort((a, b) => b.root.length - a.root.length)[0];
+  for (const kind of composes) for (const dep of host?.deps ?? []) {
+    const named = index.byName.get(dep);
+    for (const part of named?.pkg.parts?.[kind] ?? []) take(named!.story, exportedFrom(index, named!.story, named!.pkg, part.from), part.export, false);
+  }
+}
+
+function codeFileEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, grouped: Map<string, EdgeGroup>): void {
+  const { imports, ownCode, composes } = readingOf(file);
+  const sources = new Set(imports.map(({ specifier }) => packageNamedIn(index, specifier)?.story.id));
+  const forwarder = !ownCode && imports.length > 0 && sources.size === 1 && !sources.has(undefined) && !sources.has(story.id);
+  const take = takerFor(index, story, file, forwarder, grouped);
+  importEdges(index, story, file, imports, take);
+  composedEdges(index, story, file, composes, take);
+}
+
+function edgesOfStory(index: EdgeIndex, story: EdgeStory): CodeEdge[] {
+  const grouped = new Map<string, EdgeGroup>();
+  for (const file of story.files) {
+    if (isTestCode(file) || !isCodeFile(file.path)) continue;
+    if (CODE_FILE.test(file.path)) codeFileEdges(index, story, file, grouped);
+    else {
+      const fromCapability = story.owners.get(file.path);
+      if (fromCapability !== undefined) otherLanguageEdges(index, story, file, fromCapability, grouped);
+    }
+  }
+  return [...grouped].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, { files, ...edge }]) => {
+    const behind = [...files.values()];
+    return { ...edge, typeOnly: behind.every((one) => one.typeOnly), files: behind };
+  });
+}
+
+export function storyEdges(stories: readonly EdgeStory[]): Map<string, CodeEdge[]> {
+  const index = edgeIndex(stories);
+  return new Map(stories.map((story) => [story.id, edgesOfStory(index, story)] as const));
 }
 
 const CODE_LAYOUT_GUIDANCE = [

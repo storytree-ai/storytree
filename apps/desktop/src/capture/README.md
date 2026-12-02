@@ -142,3 +142,9 @@ retained. When the Chromium Playwright pins is not installed (a cloud container'
 browsers folder holds another revision), the newest one in that folder is launched and
 named on stderr; when none is, the launch fails naming `CAPTURE_CHROMIUM` and what the
 folder holds. No script needs a home-directory path or another server/launcher copy.
+
+A drive of the real app (Electron and the embedded Postgres it starts) launches it through
+`driveApp({ timeoutMs }, async app => { ... })`, never with a bare `spawn`: it runs the app in its own
+process group on a scratch `STORYTREE_HOME` (or the `home` you pass), and however the drive ends, by
+returning, throwing or passing `timeoutMs` (rejected naming the limit), it ends that group and stops
+the Postgres on the home's `pgdata`, so nothing outlives the drive.

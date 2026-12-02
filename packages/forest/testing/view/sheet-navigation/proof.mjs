@@ -1,6 +1,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitUntil } from '../../../../test-waits/src/index.ts';
 import { buildCapture, buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 import { readCodeSurvey } from '../../../src/code-survey/read-survey.ts';
 import { sceneParts } from '../../../src/render/scene-parts.ts';
@@ -112,18 +113,25 @@ const readSheet = (page, ids) => page.evaluate(({ radius, clearance, ids }) => {
 
 function driver(page, settle, ids) {
   const read = () => readSheet(page, ids);
-  const same = (a, b) => JSON.stringify([a.tilt, a.north, a.middle, a.eye, a.islands]) === JSON.stringify([b.tilt, b.north, b.middle, b.eye, b.islands]);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const steady = async () => {
     await page.waitForFunction(() => window.storytreeGlobe.still(), undefined, { timeout: 120000 });
     let last = await read();
-    for (let rest = 0; rest < 60; rest++) {
+    await waitUntil(async () => {
       await settle(page, 4);
-      await page.waitForTimeout(250);
       const now = await read();
-      if (same(last, now)) return now;
+      const rest = same(last, now);
       last = now;
-    }
-    throw new Error('the sheet never came to rest');
+      return rest ? now : undefined;
+    }, 30000, 'the sheet to come to rest');
+    return last;
+  };
+  const until = async (ready, what) => {
+    let state = await steady();
+    try {
+      await waitUntil(async () => { if (ready(state)) return true; state = await steady(); return ready(state); }, 30000, what);
+    } catch {}
+    return state;
   };
   const zoomTo = async zoom => {
     await page.evaluate(({ zoom, radius, clearance, fov }) => {
@@ -135,18 +143,24 @@ function driver(page, settle, ids) {
     await settle(page, 12);
   };
   const press = async key => { await page.keyboard.press(key); return steady(); };
-  const hold = async (key, ms) => { await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key); return steady(); };
+  const hold = async (key, before) => {
+    await page.keyboard.down(key);
+    try {
+      await waitUntil(async () => { const by = moved(before, await read()); return by.count >= 2 && Math.hypot(by.dx, by.dy) > 20; }, 30000, `${key} to pan the sheet`);
+    } finally { await page.keyboard.up(key); }
+    return steady();
+  };
   const drag = async (from, by, { button = 'left', control = false } = {}) => {
     if (control) await page.keyboard.down('Control');
     await page.mouse.move(from.x, from.y);
     await page.mouse.down({ button });
-    for (let step = 1; step <= 8; step++) { await page.mouse.move(from.x + by.x * step / 8, from.y + by.y * step / 8); await page.waitForTimeout(40); }
+    for (let step = 1; step <= 8; step++) { await page.mouse.move(from.x + by.x * step / 8, from.y + by.y * step / 8); await settle(page, 2); }
     await page.mouse.up({ button });
     if (control) await page.keyboard.up('Control');
     return steady();
   };
   const click = (selector, ...arg) => page.evaluate(({ selector, arg }) => document.querySelector(selector.replace('$', arg[0] ?? '')).click(), { selector, arg });
-  return { page, settle, read, steady, zoomTo, press, hold, drag, click };
+  return { page, settle, read, steady, until, zoomTo, press, hold, drag, click };
 }
 
 function moved(before, after) {
@@ -206,7 +220,7 @@ async function keysPan({ read, hold }, tilted) {
   phase('WASD and the arrows pan the way they point on the window');
   for (const [key, axis, sign, way] of [['d', 'x', -1, 'left'], ['w', 'y', 1, 'down'], ['ArrowLeft', 'x', 1, 'right'], ['ArrowDown', 'y', -1, 'up']]) {
     const before = await read();
-    const after = await hold(key, 500);
+    const after = await hold(key, before);
     const by = moved(before, after);
     const along = axis === 'x' ? by.dx : by.dy, across = axis === 'x' ? by.dy : by.dx;
     check(by.count >= 2 && along * sign > 15 && Math.abs(across) < Math.abs(along) * 0.3, `3.57 ${key} pans the sheet ${way} on the window, turned and tilted`, by);
@@ -281,30 +295,31 @@ async function selectsAStory({ page, steady }, { library }) {
   check(state.panel === library.title, '3.3 a click on a story\'s name selects it and opens its story panel', { panel: state.panel });
 }
 
-async function marksFailingIslands({ page, steady, zoomTo, press, click }, { library, failingIds }) {
+async function marksFailingIslands({ page, steady, until, zoomTo, press, click }, { library, failingIds }) {
   phase('edge markers of failing islands, and Library');
   await page.evaluate(story => window.storytreeGlobe.face({ kind: 'story', story }), library.id);
   await steady();
   await zoomTo(DETAIL_ZOOM.near * 4);
-  let state = await steady();
+  const pastWindow = state => failingIds.filter(id => !state.inWindow[id]).sort();
+  let state = await until(now => sameOrder(now.markers, pastWindow(now)), 'the failing islands\' markers to show');
   const hidden = failingIds.filter(id => !state.inWindow[id]).sort();
   check(hidden.length >= 2, '3.11 the zoomed view has failing islands past the window', { hidden });
   check(sameOrder(state.markers, hidden), '3.11 each failing island past the window edge has a marker, no other island has one', { markers: state.markers, hidden });
   const stories = state;
   await click('[data-globe-switch=library]');
-  state = await steady();
+  state = await until(now => now.pressed.library === 'true' && now.markers.length === 0, 'Library to hide the markers');
   near(state.tilt, SHEET_TILT * 180 / Math.PI, 0.4, '3.55 Library eases the sheet from straight down to the tabletop tilt');
   check(turnBetween(state.north, stories.north) < 0.2 && farBetween(state.middle, stories.middle) < 0.01 && Math.abs(state.eye - stories.eye) < 1e-6, '3.55 Library keeps heading, pan and zoom', { north: state.north });
   check(state.pressed.library === 'true' && state.pressed.stories === 'false' && state.markers.length === 0, '3.11 Library is the viewer\'s choice to hide failure markers; one look is pressed', { pressed: state.pressed, markers: state.markers });
   const library3 = state;
   await click('[data-globe-switch=stories]');
-  state = await steady();
+  state = await until(now => now.pressed.stories === 'true' && sameOrder(now.markers, pastWindow(now)), 'Stories to bring the markers back');
   near(state.tilt, library3.tilt, 0.3, '3.55 Stories moves no camera');
   check(state.pressed.stories === 'true' && state.pressed.library === 'false', '3.55 the pressed button follows the press alone', state.pressed);
   check(sameOrder(state.markers, failingIds.filter(id => !state.inWindow[id]).sort()) && state.markers.length >= 2, '3.11 returning from Library restores the failing islands\' markers', { markers: state.markers });
   const target = state.markers[0];
   await click('.planet-edge-marker[data-failing-story="$"]', target);
-  state = await steady();
+  state = await until(now => now.inWindow[target] === true && !now.markers.includes(target), 'the marker\'s island to come into view');
   check(state.inWindow[target] === true && !state.markers.includes(target), '3.11 a click on a failing island\'s marker pans it into view and the marker goes', { inWindow: state.inWindow[target], markers: state.markers });
   await press('Home');
 }

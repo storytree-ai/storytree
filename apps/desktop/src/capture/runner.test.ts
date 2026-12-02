@@ -5,7 +5,7 @@ import { get } from "node:http";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { chromium, errors, type Browser, type Page } from "playwright-core";
 
 import { connect } from "@storytree/library";
@@ -13,7 +13,8 @@ import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { openActivityLog } from "@storytree/session-management";
 import { removeTemp } from "@storytree/test-waits";
 
-import { browserProcess, captureSeed, closeBrowser, fakeBridge, outputFolder, pageStorage, runCapture, settle, settledMap, withCapture } from "./index.js";
+import type { CaptureView } from "./runner.js";
+import { browserProcess, captureSeed, closeBrowser, fakeBridge, outputFolder, pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } from "./index.js";
 import { liveAnswers } from "./live.js";
 
 async function launchChrome(): Promise<Browser> {
@@ -251,6 +252,85 @@ test("2.54 · a capture whose page never reaches ready fails naming the errors t
     assert.match(error.message, /a projectTree read failed/, "the page's console error is named");
     return true;
   });
+});
+
+const NO_BUFFER_SPACE = "Failed to load resource: net::ERR_NO_BUFFER_SPACE";
+
+async function captureLogging(t: TestContext, log: (handlers: Record<string, (event: unknown) => void>) => void, view: Partial<CaptureView> = {}): Promise<unknown[]> {
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-logging-"));
+  writeFileSync(path.join(folder, "index.html"), "<body>logging</body>");
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const page = {
+    on(event: string, handler: (event: unknown) => void) {
+      const earlier = handlers[event];
+      handlers[event] = earlier === undefined ? handler : (message: unknown) => { earlier(message); handler(message); };
+      return page;
+    },
+    async exposeFunction() {},
+    async addInitScript() {},
+    async goto() { log(handlers); },
+    async waitForFunction() {},
+    async evaluate() {},
+    async close() {},
+  } as unknown as Page;
+  const browser = Object.assign(new EventEmitter(), { isConnected: () => true, async newPage() { return page; }, async close() {} }) as unknown as Browser;
+  const launch = t.mock.method(chromium, "launch", async () => browser);
+  const seed = { projects: ["sample"], tree: { stories: [], arcs: [] }, changes: { changes: [], cursor: 0 }, lines: { lines: [], cursor: 0 }, covers: {} };
+  try {
+    return await runCapture({ folder, dist: folder, seed, views: [{ name: "quiet", picture: false, ...view }] });
+  } finally {
+    launch.mock.restore();
+    await removeTemp(folder);
+    await removeTemp(outputFolder(folder));
+  }
+}
+
+const consoleLine = (type: string, text: string) => ({ type: () => type, text: () => text });
+
+test("2.69 · a capture ignores the page's net::ERR_NO_BUFFER_SPACE console line, and still fails on any other console error or script error", async t => {
+  assert.deepEqual(await captureLogging(t, handlers => handlers.console!(consoleLine("error", NO_BUFFER_SPACE))), [undefined],
+    "the exact resource-exhaustion line does not fail the capture");
+
+  await captureLogging(t, handlers => {
+    handlers.console!(consoleLine("warning", "a deprecated call"));
+    handlers.console!(consoleLine("error", NO_BUFFER_SPACE));
+    handlers.console!(consoleLine("log", "a plain log"));
+  }, { expect: (_, { warnings, errors }) => {
+    assert.deepEqual(warnings, ["a deprecated call"], "a view's context holds the page's console warnings");
+    assert.deepEqual(errors, [], "and none of its errors");
+  } });
+
+  await assert.rejects(captureLogging(t, handlers => handlers.console!(consoleLine("error", "Failed to load resource: net::ERR_CONNECTION_REFUSED"))),
+    /the captured page has no script or console errors/, "another failed-resource line still fails it");
+  await assert.rejects(captureLogging(t, handlers => handlers.console!(consoleLine("error", `${NO_BUFFER_SPACE} (extra)`))),
+    /the captured page has no script or console errors/, "only that exact line is ignored");
+  await assert.rejects(captureLogging(t, handlers => handlers.pageerror!(new Error(NO_BUFFER_SPACE))),
+    /the captured page has no script or console errors/, "a script error carrying the same words still fails it");
+  await assert.rejects(captureLogging(t, handlers => {
+    handlers.console!(consoleLine("error", NO_BUFFER_SPACE));
+    handlers.console!(consoleLine("error", "a projectTree read failed"));
+  }), /a projectTree read failed/, "an ignored line does not hide the error beside it");
+});
+
+test("2.69 · a script's own page collects its script errors and console errors, except the net::ERR_NO_BUFFER_SPACE line, and no warning", () => {
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const page = { on(event: string, handler: (event: unknown) => void) { handlers[event] = handler; return page; } } as unknown as Page;
+  const errors = pageErrors(page);
+  assert.deepEqual(errors, [], "nothing is collected before the page logs");
+
+  handlers.console!(consoleLine("error", NO_BUFFER_SPACE));
+  handlers.console!(consoleLine("warning", "a deprecated call"));
+  handlers.console!(consoleLine("log", "a plain log"));
+  assert.deepEqual(errors, [], "the ignored line, a warning and a log are not collected");
+
+  handlers.console!(consoleLine("error", "a projectTree read failed"));
+  handlers.console!(consoleLine("error", "Failed to load resource: net::ERR_CONNECTION_REFUSED"));
+  handlers.pageerror!(new Error("the forest of storytree could not be read"));
+  assert.deepEqual(errors, [
+    "a projectTree read failed",
+    "Failed to load resource: net::ERR_CONNECTION_REFUSED",
+    "Error: the forest of storytree could not be read",
+  ], "other console errors and script errors are collected in order, in the array handed back");
 });
 
 test("2.38 · a capture on a live library answers the page with the app's own reads, its first activity read bounded to the newest lines and its changes folded and thinned by the page's filter", async t => {

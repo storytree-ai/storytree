@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";

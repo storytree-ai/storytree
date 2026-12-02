@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Library, Line } from "@storytree/library";
 import type { CloseOutContext } from "./close-out.js";
 

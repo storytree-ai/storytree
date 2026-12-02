@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Change, ChangesFilter, Line } from "@storytree/library";
 import type { LinesStart } from "../activity/index.js";
 import { LogFold, type LogFoldSnapshot, type LogReading } from "../readings.js";

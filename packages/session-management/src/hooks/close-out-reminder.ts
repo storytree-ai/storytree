@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { currentBranch } from "../activity/branch.js";
 import { runGit, type Git } from "../activity/git.js";
 import { approvedHere, route } from "@storytree/project-and-caller";

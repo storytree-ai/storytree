@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { ConnectOptions } from "@storytree/library";
 
 import { withConnectTimeout } from "@storytree/project-and-caller";

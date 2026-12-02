@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import type { Library } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";

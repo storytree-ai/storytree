@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import { isCount, isRecord, jsonLines, SYNTHETIC, type JsonRecord } from "./transcript.js";
 
 export const CHARS_PER_TOKEN = 3.8;

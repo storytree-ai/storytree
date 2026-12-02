@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { Agent, NewLine } from "@storytree/library";
 
 export const STORYTREE_TOOLS = "mcp__storytree__";

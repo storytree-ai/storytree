@@ -1,4 +1,3 @@
-// Capability 14 · See what remains
 import { verb, VerbRefusal, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 
 function callerOf(place: VerbPlace): { session: string; harness?: string } | undefined {

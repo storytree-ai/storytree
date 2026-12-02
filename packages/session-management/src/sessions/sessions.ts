@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { ActivityLog } from "../activity/index.js";
 import type { Line } from "@storytree/library";
 import { holdersOf, LogFold, LONGEST_COMMAND_MS, sessionsFrom, type Session, type SessionOptions } from "../readings.js";

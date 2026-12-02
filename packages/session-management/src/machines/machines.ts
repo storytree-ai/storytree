@@ -1,4 +1,3 @@
-// Capability 11 · Machines
 import { hostname } from "node:os";
 
 import type { Storytree } from "@storytree/library";

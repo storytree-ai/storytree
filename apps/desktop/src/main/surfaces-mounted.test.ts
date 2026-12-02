@@ -84,7 +84,7 @@ test("3.1, 3.4–3.6 the open overlay reads the app's database, retries a failed
     assert.deepEqual(await library.history(), history, "all overlay actions left the library unchanged");
     stop();
     assert.equal(ticks.size, 0, "closing stops both timers");
-    assert.equal(boardView({ arcs: [], waits: {}, heldOn: {} }, [], new Date()).lanes.length, 0);
+    assert.equal(boardView({ arcs: [], waits: {}, heldOn: {} }, { lines: [], fold: { sessions: () => [], claims: () => [], openPull: () => undefined } }, new Date()).lanes.length, 0);
   } finally {
     stop(); await reads.close(); await log.close();
     try { await store.dropProject(project); } finally { await store.close(); }

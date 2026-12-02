@@ -5,6 +5,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
 import { claim, openActivityLog, readClaims, release, type ActivityLog } from "@storytree/session-management";
+import { logReading } from "@storytree/session-management/readings";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
 import { boardView } from "../board/board.js";
@@ -169,7 +170,7 @@ test("3.25 · the board, `arc show` and `arc waits` read a wait on a capability'
   const waiting = async () => (await verbNamed("waits").act({}, context, WORDS)).text;
   const bar = async () => {
     const [arcs, holds, { lines }] = await Promise.all([library.boardArcs(recentWindow(Date.now())), library.holds(), log.since(project, 0)]);
-    const board = boardView({ arcs: [...arcs], waits: { ...holds.waits }, heldOn: { ...holds.heldOn }, waitsFor: { ...holds.waitsFor } }, lines, new Date());
+    const board = boardView({ arcs: [...arcs], waits: { ...holds.waits }, heldOn: { ...holds.heldOn }, waitsFor: { ...holds.waitsFor } }, logReading(lines), new Date());
     return board.lanes.flatMap(({ bars }) => bars).find(({ id }) => id === fix.id)!;
   };
   assert.match(await shown(), new RegExp(`waits on ${surface.id}: refused: another session holds it`));
@@ -209,7 +210,7 @@ test("3.26 · a wait on a capability's claim reads cleared on the board, in `arc
   const line = async () => (await status.act({}, context, WORDS)).text.split("\n").find((one) => one.includes(arc.id))!;
   const bar = async () => {
     const [arcs, holds, { lines }] = await Promise.all([library.boardArcs(recentWindow(Date.now())), library.holds(), log.since(project, 0)]);
-    const board = boardView({ arcs: [...arcs], waits: { ...holds.waits }, heldOn: { ...holds.heldOn }, waitsFor: { ...holds.waitsFor } }, lines, new Date());
+    const board = boardView({ arcs: [...arcs], waits: { ...holds.waits }, heldOn: { ...holds.heldOn }, waitsFor: { ...holds.waitsFor } }, logReading(lines), new Date());
     return board.lanes.flatMap(({ bars }) => bars).find(({ id }) => id === fix.id)!;
   };
 

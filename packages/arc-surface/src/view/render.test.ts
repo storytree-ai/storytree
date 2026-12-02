@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
+import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
+import type { BoardClaim, BoardSession } from "../board/board-log.js";
 import { boardView, type BoardSnapshot } from "../board/board.js";
 import { renderBoard } from "./render.js";
 
@@ -17,7 +19,7 @@ const snapshot: BoardSnapshot = {
   waits: { release: [{ on: "build", reason: "Board first", forGood: false }], follow: [{ on: "release", reason: "Release first", forGood: false }], other: [{ on: "release", reason: "Release first", forGood: false }] },
   heldOn: {},
 };
-const board = boardView(snapshot, [], new Date());
+const board = boardView(snapshot, boardLog(), new Date());
 
 test("3.3 · lane rows hide queued chips until their blocker's caret opens, with downstream +N", () => {
   const closed = renderBoard(board, "build");
@@ -58,7 +60,7 @@ test("4.1 · selecting a queued arc's chip draws that arc's expansion under the 
 test("5.5 · the increments table follows the questions: a row per open increment opens in place to its detail, and landed ones fold behind one row", () => {
   const work = (id: string, status: "proposal" | "closed" = "proposal") => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: `Objective of ${id}`, body: "planning body", status, ...(status === "closed" ? { outcome: { date: "2026-09-20", disposition: "landed" as const, pr: "7" } } : {}) });
   const a = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("l1", "closed"), work("l2", "closed"), work("o1")] };
-  const panel = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {} }, [], new Date()), undefined, new Set(["a"]));
+  const panel = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {} }, boardLog(), new Date()), undefined, new Set(["a"]));
   assert.match(panel, /<details class="arc-increment" data-fold-key="rail:a:increment:o1"><summary><span class="arc-swatch arc-grey"[^>]*><\/span><span class="arc-increment-title"[^>]*>Build o1<\/span>.*?to take.*?<\/summary>.*?Objective of o1/s);
   assert.match(panel, /<details class="arc-fold arc-landed-fold" data-fold-key="rail:a:landed"><summary>2 landed<\/summary>.*?data-fold-key="rail:a:increment:l1".*?#7/s);
   assert.ok(panel.indexOf("rail:a:increment:o1") < panel.indexOf("rail:a:landed"));
@@ -87,7 +89,7 @@ const rowOf = (html: string, id: string) => html.split("<section").find((part) =
 test("3.2 a lane's second line is its bars alone: the count is spoken on the bars' label, never shown, and no sentence sits beside them", () => {
   const work = (id: string, status: "proposal" | "closed" = "proposal") => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: id, body: id, status, ...(status === "closed" ? { outcome: { date: "2026-09-20", disposition: "landed" as const } } : {}) });
   const a = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("i1", "closed"), work("i2"), work("i3")] };
-  const html = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: { i2: [{ on: "i1", reason: "after i1", forGood: false }] }, waitsFor: { i3: [{ releaser: "event", note: "vendor ships the part", checkBack: "2999-01-02", holds: true }] } }, [], new Date()), "a");
+  const html = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: { i2: [{ on: "i1", reason: "after i1", forGood: false }] }, waitsFor: { i3: [{ releaser: "event", note: "vendor ships the part", checkBack: "2999-01-02", holds: true }] } }, boardLog(), new Date()), "a");
   const track = html.match(/<span class="arc-track">(.*?)<\/span>\s*<\/button>/s)![1]!;
   assert.match(track, /^<span class="arc-bars" role="group" aria-label="Increments: 1 landed · 2 open">(<span class="arc-bar[^>]*>[^<]*<\/span>)+<\/span>$/);
   assert.doesNotMatch(html, /arc-count|arc-waits-on|arc-note-marker|arc-idle-marker|>1 landed/);
@@ -96,9 +98,12 @@ test("3.2 a lane's second line is its bars alone: the count is spoken on the bar
 test("3.2 a claimed increment's oval carries its holder's flag in the session's colour, furled and greyed while the holder is idle; an unclaimed one carries none", () => {
   const work = (id: string) => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: id, body: id, status: "proposal" });
   const a = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("i1"), work("i2"), work("i3")] };
-  const claim = (session: string, increment: string, at: string) => ({ seq: 1, project: "p", session, harness: "claude-code", source: "hook" as const, kind: "claimed" as const, increment, reason: `Build ${increment}`, at });
-  const lanes = (claims: ReturnType<typeof claim>[]) => renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {} }, claims, new Date("2026-09-27T00:42:00Z")), "a");
-  const html = lanes([claim("idle-one", "i1", "2026-09-27T00:00:00Z"), claim("live-one", "i2", "2026-09-27T00:41:00Z")]);
+  const holding = (session: string, increment: string, at: string, holder: "live" | "idle"): [BoardClaim, BoardSession] => [
+    { session, label: "Claude Code", increment, reason: `Build ${increment}`, since: at, holder },
+    { session, label: "Claude Code", startedAt: at, lastSeenAt: at, hooksRunning: true },
+  ];
+  const lanes = (held: [BoardClaim, BoardSession][]) => renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {} }, boardLog({ claims: held.map(([claim]) => claim), sessions: held.map(([, session]) => session) }), new Date("2026-09-27T00:42:00Z")), "a");
+  const html = lanes([holding("idle-one", "i1", "2026-09-27T00:00:00Z", "idle"), holding("live-one", "i2", "2026-09-27T00:41:00Z", "live")]);
   const bar = (id: string) => html.match(new RegExp(`<span class="arc-bar[^"]*"[^>]*data-increment-id="${id}".*?</span>`, "s"))![0];
   const fill = (id: string) => bar(id).match(/<path class="arc-flag-pennant" d="M[^"]+Z" fill="([^"]+)"/)?.[1];
   const tipOut = (id: string) => Math.max(...[...bar(id).match(/d="M([^"]+)Z"/)![1]!.matchAll(/(?<![\d.])(-?[\d.]+),/g)].map(([, x]) => Number(x)));
@@ -118,7 +123,7 @@ test("3.2 a long arc's strip stops at four rows: past them its landed ovals fold
   const many = (prefix: string, count: number, status?: "closed") => Array.from({ length: count }, (_, index) => work(`${prefix}${String(index).padStart(2, "0")}`, status));
   const strip = (increments: ReturnType<typeof work>[], perRow?: number) => {
     const a = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments };
-    return renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {} }, [], new Date()), undefined, new Set(), perRow).match(/<span class="arc-bars"[^>]*>.*?<\/span><\/span>\s*<\/button>/s)![0];
+    return renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {} }, boardLog(), new Date()), undefined, new Set(), perRow).match(/<span class="arc-bars"[^>]*>.*?<\/span><\/span>\s*<\/button>/s)![0];
   };
   const ovals = (html: string) => [...html.matchAll(/data-increment-id="([^"]+)"/g)].map(([, id]) => id);
   const short = [...many("l", 10, "closed"), ...many("o", 10)];
@@ -188,7 +193,7 @@ test("3.21 · an arc row's caret opens under the row its intent, then its questi
     { arc: record("b", "arc", { title: "Arc b", intent: "Intent of b", endState: "Done" }), state: "active" as const, questions: [], increments: [work("b", "b1")] },
     { arc: record("c", "arc", { title: "Arc c", intent: "Intent of c", endState: "Done" }), state: "active" as const, questions: [], increments: [work("c", "c1")] },
   ];
-  const shown = boardView({ arcs, heldOn: {}, waits: { c1: [{ on: "o1", reason: "after o1", forGood: false }] } }, [], new Date());
+  const shown = boardView({ arcs, heldOn: {}, waits: { c1: [{ on: "o1", reason: "after o1", forGood: false }] } }, boardLog(), new Date());
   const closed = renderBoard(shown);
   assert.match(rowOf(closed, "b"), /data-arc-queue="b"[^>]*aria-expanded="false"/, "an arc with increments and nothing queued has a caret");
   assert.doesNotMatch(closed, /data-rail-question|arc-increment|arc-intent/, "nothing opens until the caret does");

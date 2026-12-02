@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FieldsOf, Line } from "@storytree/library";
+import type { FieldsOf } from "@storytree/library";
 import { boardView } from "../board/board.js";
+import type { BoardClaim, BoardSession } from "../board/board-log.js";
+import { boardLog } from "../testing/board-log.js";
 import { renderBoard } from "../view/render.js";
 import { record } from "../testing/records.js";
 import { briefing, incrementRows, questionReading } from "./briefing.js";
@@ -29,7 +31,7 @@ test("5.4 a parked arc's briefing says once that its open questions are parked w
   assert.equal(briefing("Intent", [question], { parked: false }).parkedNote, undefined);
   assert.equal(briefing("Intent", [], { parked: true }).parkedNote, undefined);
   const parked = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "parked" as const, increments: [], questions: [record("q", "question", fields)] };
-  const under = renderBoard(boardView({ arcs: [parked], waits: {}, heldOn: {} }, [], new Date(), "parked"), undefined, new Set(["a"]));
+  const under = renderBoard(boardView({ arcs: [parked], waits: {}, heldOn: {} }, boardLog(), new Date(), "parked"), undefined, new Set(["a"]));
   assert.equal(under.match(/arc-parked-note/g)?.length, 1);
   assert.ok(under.indexOf("arc-parked-note") < under.indexOf("arc-rail-questions"));
 });
@@ -64,7 +66,7 @@ test("5.2 a question is read statement first with trade-offs, a non-binding reco
 test("5.3 a settled question published with only its title and answer opens on those two, with no empty headings", () => {
   const kept = record("kept", "question", { arc: "a", title: "Which way?", lifecycle: "settled", answer: "The short way" } as FieldsOf<"question">);
   const arc = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, increments: [], questions: [kept] };
-  const under = renderBoard(boardView({ arcs: [arc], waits: {}, heldOn: {} }, [], new Date()), undefined, new Set(["a"]));
+  const under = renderBoard(boardView({ arcs: [arc], waits: {}, heldOn: {} }, boardLog(), new Date()), undefined, new Set(["a"]));
   const reading = under.match(/<details class="arc-question-row" data-rail-question="kept"[^]*?<\/article><\/details>/)![0];
   assert.match(reading, /<summary>.*?Which way\?.*?settled.*?<\/summary><article[^>]*><div class="arc-answer">.*?The short way/s);
   assert.doesNotMatch(reading, /<h4>|diagram stored|arc-fold|(?<!\d)\d+ words|undefined/i);
@@ -78,10 +80,14 @@ test("5.5 the increments table gives each increment one short cell of chips, ope
     questions: [record("q1", "question", { arc: "a", title: "Which release?", lifecycle: "open", statement: "s", stakes: "s", context: "c", options: "o" })],
     increments: [closed("l1", "landed", "storytree-ai/storytree#131"), closed("l2", "landed"), closed("f1", "failed"), work("free"), work("held"), work("owner", { heldOn: ["q1"] }),
       work("other"), work("event"), work("passed"), work("blocked", { capabilities: ["c1"] }), work("holder", { capabilities: ["c1"] }), work("busy")] };
-  const claim = (increment: string, session: string, at = "2026-09-27T00:00:00Z") => ({ seq: 1, project: "p", session, harness: "claude-code", source: "hook" as const, kind: "claimed" as const, increment, reason: "Working", at });
+  const claim = (increment: string, session: string, at = "2026-09-27T00:00:00Z"): [BoardClaim, BoardSession] => [
+    { session, label: "Claude Code", increment, reason: "Working", since: at, holder: "live" },
+    { session, label: "Claude Code", startedAt: at, lastSeenAt: at, hooksRunning: true },
+  ];
+  const claimed = [claim("held", "s1"), claim("holder", "s2"), claim("busy", "s3", "2026-09-27T00:11:40Z")];
   const board = boardView({ arcs: [arc], heldOn: { owner: ["q1"] }, waits: { other: [{ on: "event", reason: "after event", forGood: false }, { on: "free", reason: "after free", forGood: false }] },
     waitsFor: { event: [{ releaser: "event", note: "vendor ships", checkBack: "2999-01-02", holds: true }], passed: [{ releaser: "event", note: "review window", checkBack: "2020-01-01", holds: false }] } },
-    [claim("held", "s1"), claim("holder", "s2"), claim("busy", "s3", "2026-09-27T00:11:40Z")], new Date("2026-09-27T00:12:00Z"));
+    boardLog({ claims: claimed.map(([held]) => held), sessions: claimed.map(([, window]) => window) }), new Date("2026-09-27T00:12:00Z"));
   const rows = incrementRows(board.lanes[0]!);
   const cells = Object.fromEntries(rows.map(({ id, chips }) => [id, chips.map(({ text }) => text)]));
   assert.deepEqual(cells.owner, ["you"]);
@@ -120,11 +126,11 @@ test("5.6 opening an increment row reads its objective, each wait by name with i
 test("5.6 a wait or a claim with no reason, as the website's snapshot keeps them, reads by name alone in the opened row and the bar's hover", () => {
   const arc = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("w1"), work("w2")] };
   const at = new Date().toISOString();
-  const lines: Line[] = [
-    { seq: 1, project: "p", session: "s", harness: "codex", source: "hook", kind: "session-started", at },
-    { seq: 2, project: "p", session: "s", harness: "codex", source: "tool", kind: "claimed", increment: "w2", reason: "", at },
-  ];
-  const board = boardView({ arcs: [arc], heldOn: {}, waits: { w1: [{ on: "w2", reason: "", forGood: false }] } }, lines, new Date());
+  const log = boardLog({
+    claims: [{ session: "s", label: "Codex", increment: "w2", reason: "", since: at, holder: "live" }],
+    sessions: [{ session: "s", label: "Codex", startedAt: at, lastSeenAt: at, hooksRunning: true }],
+  });
+  const board = boardView({ arcs: [arc], heldOn: {}, waits: { w1: [{ on: "w2", reason: "", forGood: false }] } }, log, new Date());
   const rows = new Map(incrementRows(board.lanes[0]!).map((row) => [row.id, row]));
   assert.deepEqual(rows.get("w1")!.detail.waits, ["Build w2 (Arc a)"]);
   assert.deepEqual(rows.get("w2")!.detail.holdsUp, ["Build w1 (Arc a)"]);
@@ -141,13 +147,13 @@ test("5.5 and 5.6 a landed closure dated before the repository cut-over names th
   const landed = (id: string, date: string, pr: string) => work(id, { status: "closed", outcome: { date, disposition: "landed", pr } });
   const arc = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [],
     increments: [landed("old", "2026-09-19", "131"), landed("new", "2026-09-20", "#12"), landed("gone", "2026-09-19", "7")] };
-  const rows = (before: string | null) => new Map(incrementRows(boardView({ arcs: [arc], waits: {}, heldOn: {}, cutover: { ...cutover, before } }, [], new Date()).lanes[0]!).map((row) => [row.id, row]));
+  const rows = (before: string | null) => new Map(incrementRows(boardView({ arcs: [arc], waits: {}, heldOn: {}, cutover: { ...cutover, before } }, boardLog(), new Date()).lanes[0]!).map((row) => [row.id, row]));
   const read = rows(cutover.before);
   assert.deepEqual(read.get("old")!.chips.map(({ text }) => text), ["storytree-ai/storytree-history#131"]);
   assert.equal(read.get("old")!.detail.close, "landed · PR storytree-ai/storytree-history#131");
   assert.deepEqual(read.get("new")!.chips.map(({ text }) => text), ["#12"]);
   assert.equal(read.get("new")!.detail.close, "landed · PR #12");
   assert.deepEqual(rows(null).get("gone")!.chips.map(({ text }) => text), ["#7, in a deleted repository"]);
-  const none = new Map(incrementRows(boardView({ arcs: [arc], waits: {}, heldOn: {} }, [], new Date()).lanes[0]!).map((row) => [row.id, row]));
+  const none = new Map(incrementRows(boardView({ arcs: [arc], waits: {}, heldOn: {} }, boardLog(), new Date()).lanes[0]!).map((row) => [row.id, row]));
   assert.deepEqual(none.get("old")!.chips.map(({ text }) => text), ["#131"], "a library with no cut-over says every number as it is");
 });

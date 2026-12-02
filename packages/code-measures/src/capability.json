@@ -2,6 +2,7 @@
   "capability": "1 · Base structure measures",
   "exceptions": {
     "co-change.ts": "5 · Capability tree scorecard",
+    "kind.ts": "6 · Measure record",
     "measures.ts": "2 · Measures paired with their readers",
     "over-time.ts": "4 · Measures over time per story",
     "pair.ts": "2 · Measures paired with their readers",

@@ -4,7 +4,7 @@ export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reach
 
 export { CONNECT_TIMEOUT_MS, ConnectionError, connectionString, explainConnectTimeout, ProjectGoneError, ProjectNameError, RestoreRefusedError, SEED_CONNECTION } from "./project/index.js";
 export { knowledgeGuidance, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "./knowledge/index.js";
-export { DependencyLoopError, MissingReferenceError } from "./records/index.js";
+export { byCreation, DependencyLoopError, MissingReferenceError } from "./records/index.js";
 export { NumberTakenError } from "./records/index.js";
 export type { Counts, KindCount, RecentChange, TitleHit } from "./api/index.js";
 export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, pullSaid } from "./plan/index.js";
@@ -14,7 +14,7 @@ export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "./plan/index.js";
 export { pluginSchema, useStoryKinds } from "./project/index.js";
 export type { KnowledgeKind } from "./knowledge/index.js";
 
-export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryRecordKind, StoryUpgradeStep, WriteOptions } from "./records/index.js";
+export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, WriteOptions } from "./records/index.js";
 export type { CodeEdge, EdgeFile, FileImport, PartClash, SharedStore, StoreTable, StorySurvey, SurveyedFile, SurveyedPart, SurveyedParts, SurveyedTest } from "./plan/story-survey.js";
 export type { HistoryEntry, HistoryFilter, RecordEnvelope } from "./records/index.js";
 export type {

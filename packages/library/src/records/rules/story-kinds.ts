@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import { isPluginKind } from "./plugin-kinds.js";
+import type { SchemaRecord } from "./records.js";
 import type { LibrarySchema } from "./schema.js";
 
 export interface StoryUpgradeStep {
@@ -10,11 +11,41 @@ export interface StoryUpgradeStep {
   up(fields: Record<string, unknown>): Record<string, unknown>;
 }
 
+export interface StoryNoteKind {
+  readonly name: string;
+  readonly shelf?: string;
+  readonly references?: readonly { readonly field: string; readonly types: readonly string[]; readonly why: string }[];
+  checkEdit?(current: SchemaRecord, change: Readonly<Record<string, unknown>>): void;
+}
+
+export interface StoryNoteKinds {}
+
 export interface StoryRecordKind {
   readonly kind: string;
   readonly version: number;
   readonly schema: z.ZodType;
   readonly upgrades?: readonly StoryUpgradeStep[];
+  readonly note?: StoryNoteKind;
+}
+
+export type HandedNoteKind = StoryRecordKind & { readonly note: StoryNoteKind };
+
+let handed: readonly StoryRecordKind[] = [];
+
+export function handStoryKinds(kinds: readonly StoryRecordKind[]): void {
+  handed = kinds;
+}
+
+export function handedStoryKinds(): readonly StoryRecordKind[] {
+  return handed;
+}
+
+export function handedNoteKinds(): readonly HandedNoteKind[] {
+  return handed.filter((one): one is HandedNoteKind => one.note !== undefined);
+}
+
+export function handedNoteKind(kind: string): HandedNoteKind | undefined {
+  return handedNoteKinds().find((one) => one.kind === kind);
 }
 
 export function withStoryKinds(base: LibrarySchema, kinds: readonly StoryRecordKind[]): LibrarySchema {

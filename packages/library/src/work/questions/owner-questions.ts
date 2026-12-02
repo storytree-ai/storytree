@@ -1,6 +1,6 @@
 import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, liveRecord, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { VERDICTS } from "../schema.js";
-import { KNOWLEDGE_KINDS } from "../../knowledge/index.js";
+import { noteTypes } from "../../knowledge/index.js";
 
 export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt">;
 
@@ -84,11 +84,13 @@ const QUESTION_WORDING: ReadonlySet<string> = new Set(["title", "stakes", "state
 
 const AFTER_ANSWER: ReadonlySet<string> = new Set(["links", "unbuilt"]);
 
-export const EVIDENCE_TYPES: readonly RecordType[] = ["decision", "definition", ...KNOWLEDGE_KINDS, "increment", "question"];
+export const evidenceTypes = (): readonly RecordType[] => [...noteTypes(), "increment", "question"];
 
 const EVIDENCE: Expected = {
   name: "library record",
-  types: EVIDENCE_TYPES,
+  get types() {
+    return evidenceTypes();
+  },
   why: "a question links the evidence it cites: notes, decisions, research, increments and other questions, never the plan or an arc",
 };
 
@@ -130,7 +132,7 @@ export async function linkNamedEvidence(records: SchemaRecords, id: string, opti
 async function namedEvidence(records: SchemaRecords, words: Partial<Record<(typeof NAMING_FIELDS)[number], string | undefined>>): Promise<string[]> {
   const named = new Set(NAMING_FIELDS.flatMap((field) => words[field]?.match(NAMED_ID) ?? []));
   const live: string[] = [];
-  for (const id of named) if ((await liveRecord(records, id, EVIDENCE_TYPES)) !== null) live.push(id);
+  for (const id of named) if ((await liveRecord(records, id, evidenceTypes())) !== null) live.push(id);
   return live;
 }
 

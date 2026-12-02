@@ -11,7 +11,7 @@ import { MEDIA_FAMILY } from "./media.js";
 export { mediaGuidance } from "./media.js";
 import { ADR_FAMILY, attachedTo, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, rankedSearch, recordLines, refuseStaleEdit, supersededLines, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext } from "../knowledge/index.js";
 import { LaterWriterError, StaleRevertError } from "../records/index.js";
-import { countOf, dormantSaid, ELSEWHERE, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, WRITERS, type Fields, type LibraryVerbContext } from "./inputs.js";
+import { countOf, dormantSaid, ELSEWHERE, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "../knowledge/index.js";
 
@@ -158,8 +158,9 @@ const create = verb({
     if (kind === "memory") throw new VerbRefusal("memory belongs to the agent harness, not the library (ADR-0650); write an artifact kind such as decision, definition or principle", { misuse: true });
     const elsewhere = ELSEWHERE[kind];
     if (elsewhere !== undefined) throw new VerbRefusal(`a ${kind} is written with \`${elsewhere}\`, under its evidence rules`, { misuse: true });
-    const write = WRITERS[kind];
-    if (write === undefined) throw new VerbRefusal(`storytree library new writes ${Object.keys(WRITERS).join(", ")}; not "${kind}"`, { misuse: true });
+    const known = writers();
+    const write = Object.hasOwn(known, kind) ? known[kind] : undefined;
+    if (write === undefined) throw new VerbRefusal(`storytree library new writes ${Object.keys(known).join(", ")}; not "${kind}"`, { misuse: true });
     const fields = placedOnly(kind, fieldsOf(values));
     if (kind === "decision" && fields.status === "accepted" && fields.authority === undefined) {
       throw new VerbRefusal("an accepted decision carries its authority, whose call it was: record it with `storytree adr new … --basis <owner-directed|owner-ratified|agent-derived|agent-flipped> [--owner-said …]`, or give --authority @file holding its JSON", { misuse: true });

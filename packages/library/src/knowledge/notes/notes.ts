@@ -1,7 +1,7 @@
-import { isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { handedNoteKind, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
-import { ARTIFACT_KINDS, WRITTEN_KINDS } from "./kinds.js";
-import { KNOWLEDGE_KINDS, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
+import { ARTIFACT_KINDS, artifactName, capturedOf, knowledgeKinds, WRITTEN_KINDS, writtenKinds } from "./kinds.js";
+import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
 import { justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
 import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { narrowedSaid, rankedSearch } from "./ranked.js";
@@ -77,7 +77,6 @@ export interface NoteToolContext<L extends NotesLibrary = NotesLibrary, S = unkn
 
 type Findable = Note | SchemaRecord<"story" | "capability" | "contract" | "arc" | "increment">;
 type Linking = Findable | SchemaRecord<"question">;
-const NOTE_KINDS: readonly string[] = ["decision", "definition", ...KNOWLEDGE_KINDS];
 
 const NO_COMMAND = (instead: string) => ({ absent: `a person does this with \`storytree library ${instead}\`, which records no reads` });
 
@@ -243,7 +242,7 @@ async function openRecord(id: string, context: NoteToolContext): Promise<VerbAns
   if (record?.type === "question") return openQuestion(record as SchemaRecord<"question">, context);
   if (record !== null && isPluginKind(record.type)) return { text: recordLines(record) };
   const notes = await library.search("");
-  const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && (KNOWLEDGE_KINDS as readonly string[]).includes(record.type) ? (record as Note) : undefined);
+  const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && knowledgeKinds().includes(record.type) ? (record as Note) : undefined);
   if (note === undefined) {
     const arc = tree.arcs.some((node) => node.id === id);
     throw new VerbRefusal(arc ? `${id} is an arc: open a story, a capability, a contract, a question or an artifact.` : `Nothing in this project has the id ${id}.`);
@@ -253,7 +252,7 @@ async function openRecord(id: string, context: NoteToolContext): Promise<VerbAns
   const linkedFrom = (await library.linkingIn(id)) as Linking[];
   await context.recordReads([
     { note: id, found, read: "whole" },
-    ...[...linksTo, ...linkedFrom.filter((shown) => NOTE_KINDS.includes(shown.type))].map((shown) => ({ note: shown.id, found: "link" as const, read: "peek" as const })),
+    ...[...linksTo, ...linkedFrom.filter((shown) => noteTypes().includes(shown.type as never))].map((shown) => ({ note: shown.id, found: "link" as const, read: "peek" as const })),
   ]);
   const out = [wholeOf(note), ...(await supersededLines(library, note))];
   const justified = (target: Findable): string => (note.type === "decision" ? justificationSaid(note.fields, target.id, " — ") : "");
@@ -268,7 +267,7 @@ async function openField(id: string, field: string, context: NoteToolContext): P
   const fields = record.fields as Readonly<Record<string, unknown>>;
   const value = Object.hasOwn(fields, field) ? fields[field] : undefined;
   if (value === undefined) throw new VerbRefusal(`${id} has no field "${field}"; its fields are ${Object.keys(fields).join(", ")}`);
-  if (["decision", "definition", ...KNOWLEDGE_KINDS].includes(record.type)) await context.recordReads([{ note: id, found: await howFound(context, id), read: "whole" }]);
+  if (noteTypes().includes(record.type as never)) await context.recordReads([{ note: id, found: await howFound(context, id), read: "whole" }]);
   return { text: typeof value === "string" ? value : JSON.stringify(value, null, 2) };
 }
 
@@ -372,10 +371,10 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
   const fields = Object.keys(args.fields).length === 0 ? undefined : args.fields;
   const links = args.links.length === 0 ? undefined : [...args.links];
   if (args.kind === "memory") throw new VerbRefusal("memory belongs to the agent harness, not the library (ADR-0650); write a proper artifact kind such as decision, definition or principle.");
-  const captured = (KNOWLEDGE_KINDS as readonly string[]).includes(args.kind) ? ARTIFACT_KINDS[args.kind as KnowledgeKind].captured : undefined;
+  const captured = capturedOf(args.kind);
   if (captured !== undefined) throw new VerbRefusal(`Use ${captured.tool} to write this artifact under its evidence rules.`);
-  const further = (WRITTEN_KINDS as readonly string[]).includes(args.kind);
-  if (!further && args.kind !== "decision" && args.kind !== "definition") throw new VerbRefusal(`Unknown artifact kind ${quoted(args.kind)}; use ${listed(["decision", "definition", ...WRITTEN_KINDS], "or")}.`);
+  const further = writtenKinds().includes(args.kind);
+  if (!further && args.kind !== "decision" && args.kind !== "definition") throw new VerbRefusal(`Unknown artifact kind ${quoted(args.kind)}; use ${listed(["decision", "definition", ...writtenKinds()], "or")}.`);
   const needs: readonly string[] = further ? [] : FIELDS[args.kind as keyof typeof FIELDS];
   if (further && fields === undefined) throw new VerbRefusal(`Give the required fields for a ${args.kind} in fields.`);
   if (!further && fields !== undefined) throw new VerbRefusal(`A ${args.kind} takes ${needs.join(" and ")} directly.`);
@@ -401,9 +400,10 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
   };
   let placed = "where you named";
   let emptyShelf: string | undefined;
-  if (args.kind === "measure") {
+  const shelf = handedNoteKind(args.kind)?.note.shelf;
+  if (shelf !== undefined) {
     place = { links: [...args.links] };
-    placed = `on the shelf of its story ${String((fields as { story?: unknown } | undefined)?.story)}`;
+    placed = `on the shelf of its ${shelf} ${String((fields as Record<string, unknown> | undefined)?.[shelf])}`;
   } else if (links === undefined && args.front_cover_of === undefined) {
     const holding = await heldCapabilities(context);
     if (holding.length > 1) {
@@ -512,7 +512,7 @@ function wholeOf(note: Note): string {
     default: {
       const { title, description, ...rest } = note.fields as Record<string, unknown>;
       const fields = Object.entries(rest).flatMap(([name, value]) => (typeof value === "string" ? [`${name}: ${value}`] : []));
-      return [`${ARTIFACT_KINDS[note.type].name} ${quoted(String(title))} (${note.id}):`, String(description), ...fields].join("\n");
+      return [`${artifactName(note.type)} ${quoted(String(title))} (${note.id}):`, String(description), ...fields].join("\n");
     }
   }
 }

@@ -1,5 +1,4 @@
-import type { LogReading } from "@storytree/session-management/readings";
-import type { Line } from "@storytree/library";
+import type { BoardLog } from "./board-log.js";
 import type { Kept } from "../live-reading/kept.js";
 import type { Timers } from "../live-reading/live-reading.js";
 import { pageReading, type PageReading } from "../live-reading/page-reading.js";
@@ -14,6 +13,8 @@ export interface WatchBoardOptions { project: string; reads: BoardReads; timers?
   reading?: PageReading;
   startAfter?: PromiseLike<unknown> }
 
+const emptyLog: BoardLog = { lines: [], fold: { sessions: () => [], claims: () => [], openPull: () => undefined } };
+
 const WORK_TYPES: ReadonlySet<string> = new Set(["arc", "increment", "question"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,7 +26,7 @@ export function isBoardSnapshot(value: unknown): value is BoardSnapshot {
 export function watchBoard({ project, reads, timers, kept, scope: startScope = "active", onState, reading: page, closedRange = { preset: "today" }, startAfter }: WatchBoardOptions) {
   let snapshot = kept?.read();
   let fresh = false;
-  let log: readonly Line[] | LogReading = [];
+  let log: BoardLog = emptyLog;
   let now = timers?.now() ?? Date.now();
   let scope: BoardScope = startScope;
   let stopped = false;

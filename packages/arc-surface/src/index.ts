@@ -14,6 +14,8 @@ export { arcQueues, queueRun, waitsOnBoard } from "./waits/waits.js";
 export type { ArcQueue, BoardWaits, NamedWait, QueueArc, QueueChip, QueueRun, WorkName } from "./waits/waits.js";
 export { briefing, questionReading } from "./briefing/briefing.js";
 export type { Briefing, Option, Question, QuestionReading } from "./briefing/briefing.js";
+export { inCi, pullOf } from "./board/board-log.js";
+export type { BoardClaim, BoardFold, BoardLog, BoardPull, BoardSession } from "./board/board-log.js";
 export { boardView, openCapabilities, openContracts } from "./board/board.js";
 export type { Bar, BoardScope, BoardSnapshot, BoardView, Lane } from "./board/board.js";
 export { readBoard } from "./board/reads.js";

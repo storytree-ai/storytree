@@ -12,14 +12,12 @@ import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolCon
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
-const LEDGER: StoryRecordKind = { kind: "ledger", version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() };
-
-async function ledgerStoredUnhanded(storytree: Awaited<ReturnType<typeof connect>>, project: string, entries: readonly string[]) {
+async function storedUnhanded(storytree: Awaited<ReturnType<typeof connect>>, project: string, kind: string, entries: readonly string[]) {
   const bare = await storytree.openProject(project);
-  useStoryKinds([LEDGER]);
+  useStoryKinds([{ kind, version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() } as StoryRecordKind]);
   const handed = await storytree.openProject(project);
   const written = [];
-  for (const entry of entries) written.push(await handed.createStoryRecord("ledger" as RecordType, { entry, settled: true } as FieldsOf<RecordType>));
+  for (const entry of entries) written.push(await handed.createStoryRecord(kind as RecordType, { entry, settled: true } as FieldsOf<RecordType>));
   return { bare, written };
 }
 
@@ -301,7 +299,7 @@ test("17.6 · library read of a stored record of a story kind no handed story de
       await storytree.close();
     }
   });
-  const { bare, written } = await ledgerStoredUnhanded(storytree, project, ["paid the printer"]);
+  const { bare, written } = await storedUnhanded(storytree, project, "ledger", ["paid the printer"]);
   const read = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
   const said = (await read.act({ ids: [written[0]!.id], linked: false, field: undefined } as never, {
     library: bare, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
@@ -321,7 +319,7 @@ test("17.14 · library list, search, phrase and exact count a stored story kind 
       await storytree.close();
     }
   });
-  const { bare } = await ledgerStoredUnhanded(storytree, project, ["park the globe idea"]);
+  const { bare } = await storedUnhanded(storytree, project, "journal", ["park the globe idea"]);
   const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
   const verbOf = (name: string) => family.verbs.find((one) => mounted(one.command) && one.command.name === name)! as Verb<VerbInputs, LibraryVerbContext>;
   const contextOf = (inFactory: boolean): LibraryVerbContext => ({
@@ -329,19 +327,19 @@ test("17.14 · library list, search, phrase and exact count a stored story kind 
     pluginInFactory: async () => inFactory,
   });
   await assert.rejects(verbOf("list").act({ kind: "widget", where: [], all: false } as never, contextOf(true), WORDS), /widget/);
-  const one = "1 ledger record is dormant here: its story is not connected on this computer.";
-  const two = "2 ledger records are dormant here: their story is not connected on this computer.";
+  const one = "1 journal record is dormant here: its story is not connected on this computer.";
+  const two = "2 journal records are dormant here: their story is not connected on this computer.";
   for (const inFactory of [true, false]) {
-    assert.equal((await verbOf("list").act({ kind: "ledger", where: [], all: false } as never, contextOf(inFactory), WORDS)).text, one);
+    assert.equal((await verbOf("list").act({ kind: "journal", where: [], all: false } as never, contextOf(inFactory), WORDS)).text, one);
   }
-  await (await storytree.openProject(project)).createStoryRecord("ledger" as RecordType, { entry: "keep the globe", settled: false } as FieldsOf<RecordType>);
+  await (await storytree.openProject(project)).createStoryRecord("journal" as RecordType, { entry: "keep the globe", settled: false } as FieldsOf<RecordType>);
   const here = contextOf(true);
-  assert.equal((await verbOf("list").act({ kind: "ledger", where: [], all: true } as never, here, WORDS)).text, two);
+  assert.equal((await verbOf("list").act({ kind: "journal", where: [], all: true } as never, here, WORDS)).text, two);
   const searched = await verbOf("search").act({ words: ["globe"], limit: undefined } as never, here, WORDS);
   assert.ok(searched.text.split("\n").includes(two), searched.text);
   for (const name of ["phrase", "exact"]) {
     await assert.rejects(
-      verbOf(name).act({ phrase: ["globe"], kind: ["ledger"], field: [], limit: undefined, after: undefined } as never, here, WORDS),
+      verbOf(name).act({ phrase: ["globe"], kind: ["journal"], field: [], limit: undefined, after: undefined } as never, here, WORDS),
       (error: unknown) => error instanceof VerbRefusal && error.message === two,
     );
   }

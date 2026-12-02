@@ -15,15 +15,15 @@ const TALLY: StoryRecordKind = {
   schema: z.object({ count: z.number().int() }).strict(),
 };
 
-test("3.24 · a story kind is refused, naming it and why, when its name is a core kind's or <plugin>.<kind>, its version is not a whole number from 1, or another handed story kind has its name with a different declaration; the same declaration handed twice is taken once", async () => {
+test("3.24 · a story kind is refused, naming it and why, when its name is a core kind's or <plugin>.<kind>, its version is not a whole number from 1, or another handed story kind has its name with a different declaration; the same declaration handed twice is taken once", async (t) => {
   assert.throws(() => useStoryKinds([{ ...TALLY, kind: "decision" }]), /"decision".*core/);
   assert.throws(() => useStoryKinds([{ ...TALLY, kind: "voice.note" }]), /"voice\.note".*<plugin>\.<kind>/);
   for (const version of [0, -1, 1.5]) {
     assert.throws(() => useStoryKinds([{ ...TALLY, version }]), /"tally".*whole number from 1/, `version ${version}`);
   }
 
-  useStoryKinds([TALLY]);
-  useStoryKinds([TALLY, TALLY]);
+  t.after(useStoryKinds([TALLY, TALLY]));
+  t.after(useStoryKinds([TALLY]));
   assert.throws(() => useStoryKinds([{ ...TALLY, schema: z.object({ total: z.number() }).strict() }]), /"tally".*different/);
   assert.throws(() => useStoryKinds([{ ...TALLY, version: 2, upgrades: [{ from: 1, name: "count-becomes-total", up: ({ count }) => ({ total: count }) }] }]), /"tally".*different/);
 

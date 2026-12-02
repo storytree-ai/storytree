@@ -89,9 +89,9 @@ test("7.24 editPluginRecord changes the named fields of a record of a plugin's k
   });
 });
 
-test("7.32 · editStoryRecord changes the named fields of a record of a story kind the process handed, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core or plugin kind's record and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async () => {
+test("7.32 · editStoryRecord changes the named fields of a record of a story kind the process handed, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core or plugin kind's record and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async (t) => {
   const errand: StoryRecordKind = { kind: "errand", version: 1, schema: z.object({ words: z.string().min(1), takenBy: z.string().min(1).optional() }).strict() };
-  useStoryKinds([errand]);
+  t.after(useStoryKinds([errand]));
   const name = uniqueProjectName();
   const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" }, takenBy: { type: "string" } }, required: ["words"], additionalProperties: false }, writers: ["storytree_voice"] };
   await withStorytree([name], async (storytree) => {

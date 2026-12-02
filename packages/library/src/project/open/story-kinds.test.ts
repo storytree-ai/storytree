@@ -19,8 +19,8 @@ const LEDGER: StoryRecordKind = {
 const ledger = "ledger" as RecordType;
 const fields = (value: Record<string, unknown>) => value as FieldsOf<RecordType>;
 
-test("1.43 · a story kind handed with useStoryKinds is written, read and listed under its own name by a project opened afterwards and by its factory reached from it, a write outside its schema is refused, and a record stored on its older version reads upgraded by its steps", async () => {
-  useStoryKinds([LEDGER]);
+test("1.43 · a story kind handed with useStoryKinds is written, read and listed under its own name by a project opened afterwards and by its factory reached from it, a write outside its schema is refused, and a record stored on its older version reads upgraded by its steps", async (t) => {
+  t.after(useStoryKinds([LEDGER]));
   const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
   const storytree = await connect({ url: testServerUrl() });
   try {

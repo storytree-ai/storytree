@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,6 +108,71 @@ test("1.17 when a build's regression friction cannot be filed, the routine stops
   try {
     assert.deepEqual(r.runs, ["0.3.2164"]);
   } finally { await done(r); }
+});
+
+test("1.17 when the friction about a refusal cannot be filed, routine.log says so, naming the friction's title", { skip }, async () => {
+  const r = routine([{ text: "the library at mint:5432 does not answer", status: 1 }], { filing: 1 });
+  try {
+    const log = readFileSync(path.join(r.home, "storytree-lanes", "stable-acceptance", "routine.log"), "utf8");
+    assert.ok(log.split("\n").some((line) => /not filed/.test(line) && line.includes("The stable routine could not ask for a candidate")), log);
+  } finally { await done(r); }
+});
+
+interface Box { root: string; main: string; lane: string; home: string; runner: string; env: NodeJS.ProcessEnv }
+
+function box(): Box {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-stable-install-")));
+  const origin = path.join(root, "origin.git"), main = path.join(root, "main"), lane = path.join(root, "lane"), home = path.join(root, "home"), bin = path.join(root, "bin");
+  for (const dir of [home, bin, path.join(home, "storytree-lanes", "stable-acceptance")]) mkdirSync(dir, { recursive: true });
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USER: "mint", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const git = (cwd: string, ...args: string[]) => { const x = spawnSync("git", args, { cwd, encoding: "utf8", env }); assert.equal(x.status, 0, x.stderr); };
+  git(root, "init", "-q", "--bare", "-b", "main", origin);
+  git(root, "clone", "-q", "--", origin, main);
+  mkdirSync(path.join(main, "harness"));
+  copyFileSync(path.join(harness, "install-timer.sh"), path.join(main, "harness", "install-timer.sh"));
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "harness");
+  git(main, "push", "-q", "origin", "HEAD:main");
+  git(main, "worktree", "add", "-q", "-b", "lane", lane);
+  const script = (name: string, body: string) => { writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
+  script("loginctl", "echo Linger=yes");
+  script("systemctl", "exit 0");
+  script("pnpm", "exit 0");
+  return { root, main, lane, home, runner: path.join(home, "storytree-lanes", "stable-acceptance", "runner"), env };
+}
+
+function lockedWorktreeOf(b: Box): { common: string; locked: boolean; detached: boolean } {
+  const common = spawnSync("git", ["-C", b.runner, "rev-parse", "--git-common-dir"], { encoding: "utf8", env: b.env });
+  assert.equal(common.status, 0, `the runner is not a git checkout: ${common.stderr}`);
+  const listed = spawnSync("git", ["-C", b.main, "worktree", "list", "--porcelain"], { encoding: "utf8", env: b.env }).stdout;
+  const entry = listed.split("\n\n").find((one) => one.startsWith(`worktree ${b.runner}\n`)) ?? "";
+  return { common: realpathSync(path.resolve(b.runner, common.stdout.trim())), locked: /^locked/m.test(entry), detached: /^detached$/m.test(entry) };
+}
+
+test("1.17 install-timer.sh run from a lane worktree makes the runner a locked, detached linked worktree of the main checkout, replacing a plain clone there", { skip }, async () => {
+  const b = box();
+  try {
+    const cloned = spawnSync("git", ["clone", "-q", "--", path.join(b.root, "origin.git"), b.runner], { encoding: "utf8", env: b.env });
+    assert.equal(cloned.status, 0, cloned.stderr);
+    const ran = spawnSync("bash", [path.join(b.lane, "harness", "install-timer.sh")], { encoding: "utf8", env: b.env });
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+    assert.deepEqual(lockedWorktreeOf(b), { common: path.join(b.main, ".git"), locked: true, detached: true });
+  } finally { await removeTemp(b.root); }
+});
+
+test("1.17 the stable service's pre-start steps make the runner again, as a locked worktree of the main checkout, when it is missing", { skip }, async () => {
+  const b = box();
+  try {
+    const unit = spawnSync("bash", [path.join(b.lane, "harness", "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: b.env });
+    assert.equal(unit.status, 0, unit.stdout + unit.stderr);
+    const steps = unit.stdout.split("\n").filter((line) => line.startsWith("ExecStartPre=")).map((line) => line.replace(/^ExecStartPre=-?/, ""));
+    assert.ok(steps.length > 0, unit.stdout);
+    for (const step of steps) {
+      const x = spawnSync("sh", ["-c", step], { cwd: b.root, encoding: "utf8", env: b.env });
+      assert.equal(x.status, 0, `${step}\n${x.stdout}${x.stderr}`);
+    }
+    assert.deepEqual(lockedWorktreeOf(b), { common: path.join(b.main, ".git"), locked: true, detached: true });
+  } finally { await removeTemp(b.root); }
 });
 
 test("1.17 a passed build raises its pin question on the arc open for it", { skip }, async () => {

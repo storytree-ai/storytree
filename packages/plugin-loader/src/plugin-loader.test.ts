@@ -587,7 +587,7 @@ test("5.20 · a plugin's manifest declares arm checks and run holds: `plugin che
   assert.match(text, /^  runHolds \(mounted by the base dev loop, for a project's gate and test commands\): \{ name, take\(\{ root, what, stopped \}\)/m);
 });
 
-test("5.26 · bundled and run by plain node with no tsx, `plugin check` loads a factory plugin whose verbs.ts imports ./checks/verbs.js that exists only as checks/verbs.ts, and the family it adds is read from the .ts", async (t) => {
+test("5.26 · bundled and run by plain node with no tsx, `plugin check` loads a factory plugin whose verbs.ts imports ./checks/verbs.js that exists only as checks/verbs.ts, which uses a constructor parameter property; the family it adds is read from the .ts and nothing is printed on standard error", async (t) => {
   const folder = factory(t, {
     "ts-health": {
       exports: { "./verbs": "./verbs.ts" },
@@ -598,7 +598,7 @@ test("5.26 · bundled and run by plain node with no tsx, `plugin check` loads a 
     },
   });
   mkdirSync(path.join(folder, "plugins", "ts-health", "checks"), { recursive: true });
-  writeFileSync(path.join(folder, "plugins", "ts-health", "checks", "verbs.ts"), `export const name: string = "typed-family";\n`);
+  writeFileSync(path.join(folder, "plugins", "ts-health", "checks", "verbs.ts"), `class Typed {\n  constructor(readonly start: boolean, readonly scratch: string) {}\n}\nexport const name: string = new Typed(true, "typed-family").scratch;\n`);
   const out = mkdtempSync(path.join(tmpdir(), "storytree-bundle-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -617,5 +617,6 @@ test("5.26 · bundled and run by plain node with no tsx, `plugin check` loads a 
   });
   const ran = spawnSync(process.execPath, [path.join(out, "bundle.mjs"), folder], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" } });
   assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stderr, "", "no warning reaches the user");
   assert.deepEqual(JSON.parse(ran.stdout), { checked: { loads: true, adds: { verbs: 1 }, problems: [] }, parts: [{ name: "typed-family", summary: "typed", order: 40, verbs: [] }] });
 });

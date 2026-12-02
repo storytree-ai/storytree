@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { build } from "esbuild";
 
 import { pluginSchema, type PluginRecords } from "@storytree/library";
 
@@ -583,4 +585,37 @@ test("5.20 · a plugin's manifest declares arm checks and run holds: `plugin che
   const { text } = await act({});
   assert.match(text, /^  armChecks \(mounted by the command line and the MCP server\): \{ name, verdict\(door, verb, home\?\)/m);
   assert.match(text, /^  runHolds \(mounted by the base dev loop, for a project's gate and test commands\): \{ name, take\(\{ root, what, stopped \}\)/m);
+});
+
+test("5.26 · bundled and run by plain node with no tsx, `plugin check` loads a factory plugin whose verbs.ts imports ./checks/verbs.js that exists only as checks/verbs.ts, and the family it adds is read from the .ts", async (t) => {
+  const folder = factory(t, {
+    "ts-health": {
+      exports: { "./verbs": "./verbs.ts" },
+      manifest: { interface: PLUGIN_INTERFACE, verbs: [{ from: "./verbs", export: "families" }] },
+      files: {
+        "verbs.ts": `import { name } from "./checks/verbs.js";\nexport const families = [{ name, summary: "typed", order: 40, verbs: [] }];\n`,
+      },
+    },
+  });
+  mkdirSync(path.join(folder, "plugins", "ts-health", "checks"), { recursive: true });
+  writeFileSync(path.join(folder, "plugins", "ts-health", "checks", "verbs.ts"), `export const name: string = "typed-family";\n`);
+  const out = mkdtempSync(path.join(tmpdir(), "storytree-bundle-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const entry = path.join(out, "entry.ts");
+  writeFileSync(entry, `import { checkPlugin } from ${JSON.stringify(path.join(here, "factory", "contract.ts"))};\nimport { pluginParts } from ${JSON.stringify(path.join(here, "factory", "factory.ts"))};\nconst folder = process.argv[2];\nconst said = (run: () => unknown) => { try { return run(); } catch (error) { return String(error); } };\nconsole.log(JSON.stringify({ checked: checkPlugin(folder, "ts-health"), parts: said(() => pluginParts(folder, "ts-health", "verbs")) }));\n`);
+  await build({
+    entryPoints: { bundle: entry },
+    outdir: out,
+    outExtension: { ".js": ".mjs" },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node24",
+    logLevel: "silent",
+    banner: { js: `import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);` },
+  });
+  const ran = spawnSync(process.execPath, [path.join(out, "bundle.mjs"), folder], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(JSON.parse(ran.stdout), { checked: { loads: true, adds: { verbs: 1 }, problems: [] }, parts: [{ name: "typed-family", summary: "typed", order: 40, verbs: [] }] });
 });

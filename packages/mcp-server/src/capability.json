@@ -3,6 +3,7 @@
   "exceptions": {
     "parts/guidance.ts": "7 · Instructions (the habits card)",
     "tools/plan-tools.ts": "9 · Plan tools",
+    "tools/plan-view.ts": "9 · Plan tools",
     "tools/setup-tools.ts": "12 · Setup tools",
     "tools/work-tools.ts": "10 · Work tools",
     "usage/tool-use.ts": "8 · Reading the tools' use"

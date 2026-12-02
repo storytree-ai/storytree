@@ -156,6 +156,197 @@
    "3": 46
   }
  },
+ "forest 3.3 a click on a story name opens its panel; 3.11 a failing island past the window edge has a marker whose click pans it in, and Library hides them; 3.32 pointing at a territory names it with its description; 3.52 a drag or a sideways scroll pans the sheet keeping the place grabbed; 3.53 Home returns to the opening; 3.55 Library eases to the tabletop tilt and Stories moves nothing; 3.57 WASD and the arrows pan the way they point; 3.58 Q and E spin a quarter turn; 3.59 a right-drag or Ctrl+drag spins and tilts; 3.60 the compass returns to the opening; 3.61 R and F tilt a step; 3.64 a tilt keeps the heading and the middle; 3.106 the Whole map button returns to the opening; 3.112 an opened capability draws its parts with roads and gates": {
+  "src/actions/catalogue.ts": {
+   "3": 7
+  },
+  "src/agent-claims/agent-claims.ts": {
+   "3": 3
+  },
+  "src/capability-tree/capability-tree.ts": {
+   "3": 7
+  },
+  "src/drill-down/drill-down.ts": {
+   "3": 31
+  },
+  "src/drill-down/microscope.ts": {
+   "3": 55
+  },
+  "src/never-hidden/never-hidden.ts": {
+   "3": 1
+  },
+  "src/planet-places/island-growth.ts": {
+   "3": 2
+  },
+  "src/planet-places/planet-places.ts": {
+   "3": 2
+  },
+  "src/planet-places/sheet-places.ts": {
+   "3": 7
+  },
+  "src/render/forest-reading.ts": {
+   "3": 19
+  },
+  "src/render/forest-scene.ts": {
+   "3": 37
+  },
+  "src/render/kept-tree.ts": {
+   "3": 9
+  },
+  "src/render/scene-parts.ts": {
+   "3": 22
+  },
+  "src/render/selection-lanes.ts": {
+   "3": 4
+  },
+  "src/render/top-parts.ts": {
+   "3": 1
+  },
+  "src/sessions-list/sessions-list.ts": {
+   "3": 5
+  },
+  "src/story-nodes/story-nodes.ts": {
+   "3": 31
+  },
+  "src/territories/island-relief.ts": {
+   "3": 28
+  },
+  "src/territories/island-roads.ts": {
+   "3": 32
+  },
+  "src/territories/kept-layout.ts": {
+   "3": 34
+  },
+  "src/territories/link-layout.ts": {
+   "3": 96
+  },
+  "src/territories/nested-territories.ts": {
+   "3": 54
+  },
+  "src/territories/territories.ts": {
+   "3": 68
+  },
+  "src/view/build-turns.ts": {
+   "3": 13
+  },
+  "src/view/claim-flag.ts": {
+   "3": 9
+  },
+  "src/view/drawn-land.ts": {
+   "3": 2
+  },
+  "src/view/empty-map.tsx": {
+   "3": 1
+  },
+  "src/view/forest-top.tsx": {
+   "3": 3
+  },
+  "src/view/forest-view.tsx": {
+   "3": 22
+  },
+  "src/view/globe-aside.ts": {
+   "3": 9
+  },
+  "src/view/globe-guide.ts": {
+   "3": 25
+  },
+  "src/view/globe-locator.ts": {
+   "3": 11
+  },
+  "src/view/globe-picking.ts": {
+   "3": 1
+  },
+  "src/view/globe-surfaces.ts": {
+   "3": 28
+  },
+  "src/view/globe-switches.ts": {
+   "3": 1
+  },
+  "src/view/island-land-view.tsx": {
+   "3": 50
+  },
+  "src/view/island-overlays.tsx": {
+   "3": 26
+  },
+  "src/view/island-relief.ts": {
+   "3": 13
+  },
+  "src/view/island-roads.ts": {
+   "3": 46
+  },
+  "src/view/layout-progress.tsx": {
+   "3": 16
+  },
+  "src/view/library-opening.tsx": {
+   "3": 5
+  },
+  "src/view/microscope.ts": {
+   "3": 48
+  },
+  "src/view/nameplates.ts": {
+   "3": 49
+  },
+  "src/view/open-work.ts": {
+   "3": 12
+  },
+  "src/view/opened-capability-view.tsx": {
+   "3": 39
+  },
+  "src/view/opened-capability.ts": {
+   "3": 96
+  },
+  "src/view/painted-scenes.ts": {
+   "3": 3
+  },
+  "src/view/panel-folds.ts": {
+   "3": 5
+  },
+  "src/view/panel-selection.ts": {
+   "3": 9
+  },
+  "src/view/planet-navigation.ts": {
+   "3": 17
+  },
+  "src/view/planet-update.ts": {
+   "3": 14
+  },
+  "src/view/planet-view.tsx": {
+   "3": 55
+  },
+  "src/view/session-emphasis.tsx": {
+   "3": 4
+  },
+  "src/view/sessions-list.tsx": {
+   "3": 23
+  },
+  "src/view/sheet-drag.ts": {
+   "3": 1
+  },
+  "src/view/sheet-navigation-view.tsx": {
+   "3": 60
+  },
+  "src/view/sheet-navigation.ts": {
+   "3": 39
+  },
+  "src/view/sheet-overlay.tsx": {
+   "3": 6
+  },
+  "src/view/sheet-pointer.ts": {
+   "3": 14
+  },
+  "src/view/story-panel.ts": {
+   "3": 14
+  },
+  "src/view/territory-land.ts": {
+   "3": 42
+  },
+  "src/view/top-marks.ts": {
+   "3": 12
+  },
+  "src/view/zoom-detail.ts": {
+   "3": 8
+  }
+ },
  "forest 4.11 the capability tree's own space opens fitted, fits again after a drag, chooses a clicked card, and closes": {
   "src/capability-tree/capability-tree.ts": {
    "4": 7

@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { waitUntil } from "@storytree/test-waits";
+
+import { OBSERVED } from "../../health/testing/health-record.js";
 import { SchemaError } from "../../records/index.js";
 import { withCountedProject } from "../../testing/pg.js";
 import { WaitLoopError } from "../index.js";
@@ -371,6 +374,38 @@ for (const backend of BACKENDS) {
     assert.deepEqual(released, [stood.id], "only the wait that stood since the verdict is released");
     assert.equal(((await records.get(stood.id))?.fields as { waitsFor?: unknown[] }).waitsFor, undefined);
     for (const kept of [rewaited, later]) assert.equal(((await records.get(kept.id))?.fields as { waitsFor?: unknown[] }).waitsFor?.length, 1, `${kept.fields.title} keeps its wait`);
+  });
+
+  contract("10.70", "a failing live reading that gives the time of the latest failure it counted releases no increment whose event wait was set after that time: the wait and the body stay as they were, while one whose wait was set before it, or a reading giving no time, releases as 10.44 says", async ({ work, flight, health, records }) => {
+    const story = await work.addStory({ title: "Map" });
+    const render = await work.addCapability({ title: "Story node render", story: story.id });
+    const lag = await work.addContract({ title: "3.49 · A fresh start opens within its bound", capability: render.id, proof: OBSERVED });
+    const arc = await flight.createArc(ARC);
+    const day = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
+    const event = { releaser: "event" as const, note: "the next lag run", checkBack: day(1) };
+    const tick = async () => { const now = Date.now(); await waitUntil(() => Date.now() > now, 5_000, "the clock to move on"); };
+    const fields = async (id: string) => (await records.get(id))?.fields as { body: string; waitsFor?: unknown[] };
+    const before = await flight.addIncrement({ arc: arc.id, title: "Re-measure 3.49", ...BARE_WORK, links: [lag.id], waitsFor: [event] });
+    await tick();
+    const failedLast = new Date().toISOString();
+    await tick();
+    const after = await flight.addIncrement({ arc: arc.id, title: "Re-check 3.49", ...BARE_WORK, capabilities: [render.id], waitsFor: [event] });
+    const rewaited = await flight.addIncrement({ arc: arc.id, title: "Fix the render", ...BARE_WORK, links: [lag.id], waitsFor: [{ ...event, note: "the run before the fix" }] });
+    await flight.addWaitFor(rewaited.id, { ...event, note: "the run after PR #600", checkBack: day(2) });
+
+    await health.recordObserved(lag.id, "failing", { machine: "mint", evidence: "the box's lines did not reach the laptop", failedLast });
+    assert.equal((await fields(before.id)).waitsFor, undefined, "a wait set before the latest failure is released");
+    assert.ok((await fields(before.id)).body.includes("the box's lines did not reach the laptop"), "with the verdict written on its body");
+    for (const kept of [after, rewaited]) {
+      assert.equal((await fields(kept.id)).waitsFor?.length, 1, `${kept.fields.title} keeps its wait`);
+      assert.equal((await fields(kept.id)).body, BARE_WORK.body, `${kept.fields.title} keeps its body as it was`);
+    }
+
+    await health.recordObserved(lag.id, "failing", { machine: "mint", evidence: "the box's lines still did not reach the laptop" });
+    for (const released of [after, rewaited]) {
+      assert.equal((await fields(released.id)).waitsFor, undefined, `${released.fields.title} is released by a reading giving no time`);
+      assert.ok((await fields(released.id)).body.includes("still did not reach"), "with the verdict written on its body");
+    }
   });
 }
 

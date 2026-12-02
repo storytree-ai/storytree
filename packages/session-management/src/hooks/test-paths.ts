@@ -4,7 +4,7 @@ import path from "node:path";
 
 const TEST_PATH = /(^|\/)(tests?|__tests__)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)conftest\.py$|\.(test|spec)\.[^/]+$/;
 
-const TEST_CODE = /(^|\/)(tests?|__tests__|testing|fixtures|test-changes)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)conftest\.py$|\.(test|spec)\.[^/]+$/;
+const TEST_CODE = /(^|\/)(tests?|__tests__|testing|fixtures|test-changes)\/|(^|[/-])suite(-[^/.]*)?\.[^/]+$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)conftest\.py$|\.(test|spec)\.[^/]+$/;
 
 function within(file: string, folder: string | undefined): string {
   const relative = folder === undefined ? file : path.relative(folder, file);

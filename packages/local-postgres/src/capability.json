@@ -1,0 +1,6 @@
+{
+  "capability": "2 · A server on a data directory",
+  "exceptions": {
+    "binaries.ts": "1 · Postgres binaries"
+  }
+}

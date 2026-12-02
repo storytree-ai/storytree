@@ -428,3 +428,42 @@ test("17.39 · library new research given --increment and principle given --arc 
   const parked = await create.act({ "<kind>": "increment", "<fields>": { arc: arc.id, title: "Draw the banner", objective: "Show it", body: "Red then green" } }, context, WORDS);
   assert.equal(((await library.get(writtenId(parked.text, "increment")))?.fields as { arc?: string } | undefined)?.arc, arc.id, "an increment keeps the arc it was given");
 });
+
+test("17.40 · library edit given --increment as the write's naming writes a frozen experiment's --outcome and an increment's --body, with no increment field stored on either", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const arc = await library.createArc({ title: "Cookie banner", intent: "Ask before tracking", endState: "Visitors choose" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Read the rules", objective: "Know the law", body: "Read, then write it up" });
+  const plan = {
+    title: "Twin build",
+    description: "Does the Map help agents?",
+    arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+    hypotheses: ["Lanes with Map reads spend fewer tokens"],
+    measures: ["Tokens per landed increment"],
+    criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+    budget: "The owner's subscription",
+    stopRules: ["Stop at 14 days"],
+    frozen: "2026-11-05T03:00:00.000Z",
+  };
+  const experiment = await library.writeKnowledge("experiment", plan);
+
+  const outcome = "The on arm spent 12% fewer tokens";
+  await edit.act({ "<id>": experiment.id, "<fields>": { outcome, increment: increment.id } }, context, WORDS);
+  assert.deepEqual((await library.get(experiment.id))?.fields, { ...plan, outcome }, "the frozen experiment gained its outcome and holds no increment");
+
+  const body = "Read, then write it up, then draw the banner";
+  await edit.act({ "<id>": increment.id, "<fields>": { body, increment: increment.id } }, context, WORDS);
+  const stored = (await library.get(increment.id))?.fields as Record<string, unknown>;
+  assert.equal(stored.body, body, "the increment's body was written");
+  assert.equal(Object.hasOwn(stored, "increment"), false, "the increment stores no increment field");
+});

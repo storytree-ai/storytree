@@ -7,6 +7,7 @@ export const CLAIM_GRACE_MS = 30 * 60_000;
 export const FIRE_BACKOFF_MS = 30 * 60_000;
 
 const BOX_ONLY = /\binfra\/|\bsystemd\b|\bssh mint\b|\bmint box\b|\bthe box\b|\bwatcher\b|\bdispatcher\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b|\blaptop\b|\bwindows\b|\bmacos\b|\bfactory\b/i;
+const PLUGIN_PATH = /\bplugins\/([\w.-]+)\//g;
 const ROLES = /\bagent roles?\b|\.claude\/agents\b|\bguidance\b|\bhabits card\b/i;
 
 export function whyNotCloud(one) {
@@ -15,11 +16,23 @@ export function whyNotCloud(one) {
   if (one.machine) return `it needs ${one.machine}`;
   if (readOnly(one.body ?? "") || blind(one.body ?? "")) return "read-only or blind work: the cloud task briefs builds only";
   const text = `${one.title ?? ""}\n${one.body ?? ""}`;
+  const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])];
+  if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;
   const box = text.match(BOX_ONLY);
   if (box) return `box-only: it names ${box[0]}`;
   const role = text.match(ROLES);
   if (role) return `it may edit agent roles: it names ${role[0]}`;
   return undefined;
+}
+
+export async function readPlugins(library, id) {
+  const record = await library.get(id);
+  if (!record) return [];
+  const linked = await Promise.all((record.fields.links ?? []).map((link) => library.get(link)));
+  const capabilities = new Set([...(record.fields.capabilities ?? []), ...linked.filter((one) => one?.type === "contract").map((one) => one.fields.capability)]);
+  const capabilityRecords = await Promise.all([...capabilities].filter(Boolean).map((capability) => library.get(capability)));
+  const stories = await Promise.all([...new Set(capabilityRecords.map((one) => one?.fields.story).filter(Boolean))].map((story) => library.get(story)));
+  return [...new Set(stories.map((one) => one?.fields.plugin).filter(Boolean))].sort();
 }
 
 export const whyRefused = (config) => (config.enabled === true && config.reviews !== true
@@ -71,6 +84,7 @@ export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")
 }
 
 export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = Date.now, say, body = async (one) => one.body ?? "",
+  plugins = async () => [],
   read = (path) => readFile(path, "utf8"), write = (path, text) => writeFile(path, text) }) {
   const at = (ms) => new Date(ms).toISOString();
   let ledger, until = 0, said = new Set(), counted;
@@ -112,6 +126,8 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
         let one;
         try { one = { ...pick, body: await body(pick) }; }
         catch (error) { once(`body unread: ${pick.id}`, `cloud overflow skipped ${pick.id}: its body is unread (${String(error.message).split("\n")[0]})`); continue; }
+        try { one.plugins = await plugins(pick); }
+        catch (error) { once(`plugins unread: ${pick.id}`, `cloud overflow skipped ${pick.id}: its plugins are unread (${String(error.message).split("\n")[0]})`); continue; }
         if (whyNotCloud(one)) continue;
         sent += 1;
         try {

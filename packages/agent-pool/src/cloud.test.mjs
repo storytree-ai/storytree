@@ -297,7 +297,10 @@ test("3.49 · the overflow fires only picks whose plugins read empty, and a pick
 });
 
 const arcLibrary = (records) => ({
-  get: async (id) => records[id],
+  get: async (id) => {
+    if (id === undefined) throw new Error("get needs an id");
+    return records[id];
+  },
   naming: async (id) => Object.values(records).filter((one) => one.fields.arc === id),
 });
 
@@ -322,6 +325,7 @@ test("3.51 · an increment with no capabilities and no contract links reads its 
     inc: { id: "inc", type: "increment", fields: { arc: "arc1" } },
     arc1: { id: "arc1", type: "arc", fields: { stories: ["storyB"] } },
     sib: { id: "sib", type: "increment", fields: { arc: "arc1", capabilities: ["cap1"] } },
+    bare: { id: "bare", type: "increment", fields: { arc: "arc1" } },
     capnote: { id: "capnote", type: "note", fields: { arc: "arc1", capabilities: ["capX"] } },
     elsewhere: { id: "elsewhere", type: "increment", fields: { arc: "arc2", capabilities: ["capX"] } },
     cap1: { id: "cap1", type: "capability", fields: { story: "storyA" } },
@@ -338,6 +342,23 @@ test("3.51 · an increment with no capabilities and no contract links reads its 
   records.arc1.fields.stories = ["storyA"];
   assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["micks-dev-loop"], "an arc story alone");
   assert.match(whyNotCloud({ id: "inc", title: "Sort", body: "x", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+});
+
+test("3.51 · an increment that lists capabilities or links a contract reads its plugins from them alone, not from its arc's other work", async () => {
+  const library = arcLibrary({
+    own: { id: "own", type: "increment", fields: { arc: "arc1", capabilities: ["capO"] } },
+    linked: { id: "linked", type: "increment", fields: { arc: "arc1", links: ["conO"] } },
+    sib: { id: "sib", type: "increment", fields: { arc: "arc1", capabilities: ["cap1"] } },
+    arc1: { id: "arc1", type: "arc", fields: { stories: ["storyB"] } },
+    conO: { id: "conO", type: "contract", fields: { capability: "capO" } },
+    capO: { id: "capO", type: "capability", fields: { story: "storyO" } },
+    cap1: { id: "cap1", type: "capability", fields: { story: "storyA" } },
+    storyO: { id: "storyO", type: "story", fields: { plugin: "own-plugin" } },
+    storyA: { id: "storyA", type: "story", fields: { plugin: "micks-dev-loop" } },
+    storyB: { id: "storyB", type: "story", fields: { plugin: "alpha-plugin" } },
+  });
+  assert.deepEqual(await cloudModule.readPlugins(library, "own"), ["own-plugin"]);
+  assert.deepEqual(await cloudModule.readPlugins(library, "linked"), ["own-plugin"]);
 });
 
 test("3.51 · an increment with no capabilities and no contract links on an arc whose work is all storytree's reads no plugins and stays eligible, and the overflow fires it", async () => {

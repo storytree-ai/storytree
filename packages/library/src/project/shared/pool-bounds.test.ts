@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect, type Storytree } from "@storytree/library";
-import { waitUntil } from "@storytree/test-waits";
+import { quietFor, waitUntil } from "@storytree/test-waits";
 import pg from "pg";
 
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
@@ -12,6 +12,7 @@ const HELD = "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1
 
 async function withWatcher<T>(body: (held: (database: string) => Promise<number>) => Promise<T>): Promise<T> {
   const watcher = new pg.Client({ connectionString: testServerUrl() });
+  watcher.on("error", () => {});
   await watcher.connect();
   try {
     return await body(async (database) => (await watcher.query<{ n: number }>(HELD, [database, `storytree % ${process.pid}%`])).rows[0]!.n);
@@ -79,7 +80,7 @@ test("28.31 · a connection given neither bound keeps a finished read's connecti
     withOwnDatabase({}, async (own, storytree) => {
       const pool = await storytree.ownDatabase(own);
       await pool.query("SELECT 1");
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await quietFor(async () => (await held(own)) === 0, 300, "the finished read's connection closing");
       assert.equal(await held(own), 1);
 
       const most = await mostHeldDuring(held, own, () => Promise.all(Array.from({ length: 12 }, () => pool.query("SELECT pg_sleep(0.3)"))));

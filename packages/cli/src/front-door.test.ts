@@ -226,6 +226,8 @@ test("1.53 · a command's library connection lets an idle database connection go
     const holder = new pg.Client({ connectionString: inProject.href });
     const watcher = new pg.Client({ connectionString: testServerUrl() });
     let running: ReturnType<typeof world.run> | undefined;
+    holder.on("error", () => {});
+    watcher.on("error", () => {});
     await holder.connect();
     await watcher.connect();
     try {

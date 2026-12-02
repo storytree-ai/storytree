@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";

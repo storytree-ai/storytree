@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import { execFile } from "node:child_process";
 
 import { mounted, type Verb, type VerbInputs } from "@storytree/library/verbs";

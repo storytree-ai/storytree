@@ -1,4 +1,3 @@
-// Capability 10 · Work tools
 import type { Library, Storytree } from "@storytree/library";
 import { z } from "zod";
 

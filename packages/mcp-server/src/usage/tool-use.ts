@@ -1,4 +1,3 @@
-// Capability 8 · Reading the tools' use
 import { judgedByLines, type Consumer } from "@storytree/library/verbs";
 
 export interface ToolLine {

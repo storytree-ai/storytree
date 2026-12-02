@@ -1,5 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
-
 import { z } from "zod";
 
 import type { Line } from "@storytree/library";

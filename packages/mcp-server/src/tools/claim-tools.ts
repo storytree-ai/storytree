@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import { refusalOf } from "./answers.js";
 import { untestedOf } from "./plan-tools.js";
 import type { Call, ClaimCheck, Landing, ToolExtension, ToolHost } from "./server.js";

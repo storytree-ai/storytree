@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import type { VerbFamily } from "@storytree/library/verbs";
 import { composeParts } from "@storytree/plugin-loader";
 

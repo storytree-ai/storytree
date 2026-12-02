@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import { VerbRefusal, type InputOf, type VerbInput, type VerbInputs, type Verb, type VerbValue } from "@storytree/library/verbs";
 
 export function toolInput(declared: Verb<VerbInputs, never>, args: Readonly<Record<string, unknown>>): InputOf<VerbInputs> {

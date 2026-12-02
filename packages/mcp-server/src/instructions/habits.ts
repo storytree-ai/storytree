@@ -1,4 +1,3 @@
-// Capability 7 · Instructions (the habits card)
 import { CONTRACT_DEFINITION } from "@storytree/library";
 import { mount, standIn, type StandIns } from "@storytree/plugin-loader";
 import { CONCEPTS } from "@storytree/shown-words";

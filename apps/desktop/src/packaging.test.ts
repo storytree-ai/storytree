@@ -93,6 +93,20 @@ test("4.6 the release workflow's script loads under plain Node, so a source it i
   assert.match(run.stderr, /Use source, draft, upload, publish, rehearse or rehearse-publish/);
 });
 
+test("4.6 a release run started by a CI run that did not succeed takes a group of its own, so it never replaces a green commit's waiting release", () => {
+  const workflow = readFileSync(new URL("../../../.github/workflows/release.yml", import.meta.url), "utf8");
+  const expression = /^concurrency:\n  group: \$\{\{ (.+) \}\}$/m.exec(workflow)?.[1];
+  assert.ok(expression, "release.yml's concurrency group is an expression of the CI run's conclusion");
+  const format = (template: string, ...values: unknown[]) => template.replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)]));
+  const groupFor = (conclusion: string, runId: number) =>
+    new Function("github", "format", `return ${expression};`)({ event: { workflow_run: { conclusion } }, run_id: runId }, format) as string;
+  assert.equal(groupFor("success", 1), groupFor("success", 2));
+  for (const conclusion of ["failure", "cancelled"]) {
+    assert.notEqual(groupFor(conclusion, 3), groupFor("success", 3));
+    assert.notEqual(groupFor(conclusion, 3), groupFor(conclusion, 4));
+  }
+});
+
 test("4.6 with the Mac's build missing, the others publish and the Mac keeps its last good build's feed and app; once every build is in, nothing is carried", {
   skip: process.platform === "win32" && "platform:posix: GitHub's command line is stood in for by a shell script",
 }, () => {

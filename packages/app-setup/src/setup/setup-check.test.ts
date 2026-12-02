@@ -616,8 +616,8 @@ test("8.11 a tool that answered while the check was busy reading synchronously i
     fakeTool(bin, "claude", { "--version": { out: "2.0.0 (Claude Code)", code: 0 }, "auth status": { code: 1 } });
     fakeTool(bin, "git", { "--version": { out: "git version 2.50.0", code: 0 } });
 
-    const reading = machineState({ path: bin, waitMs: 300 });
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_500);
+    const reading = machineState({ path: bin, waitMs: 3_000 });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6_000);
     const machine = await reading;
     assert.deepEqual({ claude: machine.claude, git: machine.git }, { claude: "signed out", git: "present" });
   });

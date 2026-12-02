@@ -1,5 +1,3 @@
-import { pathToFileURL } from "node:url";
-
 import type { Library, PluginRecordKind, Storytree, SurveyedPart } from "@storytree/library";
 import type { Composition, PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
@@ -109,8 +107,8 @@ async function levelsBehindOf(cwd: string, library: Library, story: string, pare
 }
 
 async function watcher(): Promise<unknown> {
-  const { agentRunnerEntry } = await import("@storytree/agent-pool/interface");
-  return import(pathToFileURL(agentRunnerEntry("./watch")).href);
+  const { agentRunnerWatcher } = await import("@storytree/agent-pool/interface");
+  return agentRunnerWatcher();
 }
 
 async function pluginInFactory(plugin: string): Promise<boolean> {

@@ -99,7 +99,7 @@ test("28.31 · a connection given maxConnections 1 completes a read that waits f
     const pool = await storytree.ownDatabase(own);
 
     const reads = await Promise.all([
-      pool.query<{ n: number }>("SELECT pg_sleep(1.2), 1::int AS n"),
+      pool.query<{ n: number }>("SELECT 1::int AS n FROM pg_sleep(1.2)"),
       pool.query<{ n: number }>("SELECT 2::int AS n"),
     ]);
 

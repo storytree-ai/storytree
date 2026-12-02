@@ -48,62 +48,77 @@ export function createIdentityClient(config: ClientConfiguration) {
     active = true;
     try { return await act(); } finally { active = false; }
   };
+  const deps: Exchange = { store: config.store, now, wait, post, resolve };
   return {
-    signIn: (show: (prompt: DevicePrompt) => void | Promise<void>, signal?: AbortSignal): Promise<SignedInUser> => exclusive(async () => {
-      if (signal?.aborted) throw cancelled();
-      await config.store.clear();
-      const authorization = await post("authorize/device", {}, signal);
-      if (!authorization.ok) throw unavailable();
-      const { device_code: deviceCode, user_code: userCode, verification_uri: verificationUri, expires_in: lifetime } = authorization.data;
-      let interval = authorization.data.interval ?? 5;
-      if (!text(deviceCode) || !text(userCode) || !httpsUrl(verificationUri, true)
-        || !seconds(lifetime) || lifetime > 3600 || !seconds(interval)) throw refused();
-      const deadline = now() + lifetime * 1000;
-      const timeout = AbortSignal.timeout(lifetime * 1000);
-      const pending = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      await show({ userCode, verificationUri });
-      try {
-        for (;;) {
-          if (signal?.aborted) throw cancelled();
-          if (now() + interval * 1000 >= deadline) throw expired();
-          await wait(interval * 1000, pending);
-          if (pending.aborted || now() >= deadline) throw expired();
-          const result = await post("authenticate", { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: deviceCode }, pending);
-          if (result.ok) {
-            const { refreshToken } = tokens(result.data);
-            const user = await resolve(result.data);
-            pending.throwIfAborted();
-            await config.store.write(refreshToken);
-            return user;
-          }
-          if (result.data.error === "authorization_pending") continue;
-          if (result.data.error === "slow_down") { interval += 5; continue; }
-          if (result.data.error === "access_denied") throw new SignInError("Sign-in was denied. Storytree still works without an account.");
-          if (result.data.error === "expired_token") throw expired();
-          throw unavailable();
-        }
-      } catch (error) {
-        if (signal?.aborted) throw cancelled();
-        if (timeout.aborted) throw expired();
-        throw error instanceof SignInError ? error : unavailable();
-      }
-    }),
-    status: (): Promise<SignedInUser | null> => exclusive(async () => {
-      const saved = await config.store.read();
-      if (saved === undefined) return null;
-      const result = await post("authenticate", { grant_type: "refresh_token", refresh_token: saved });
-      if (result.data.error === "invalid_grant" && result.status === 400) { await config.store.clear(); return null; }
-      if (!result.ok) throw unavailable();
-      const { refreshToken } = tokens(result.data);
-      await config.store.write(refreshToken);
-      try { return await resolve(result.data); }
-      catch (error) {
-        if (isRefused(error)) { await config.store.clear(); return null; }
-        throw error;
-      }
-    }),
+    signIn: (show: (prompt: DevicePrompt) => void | Promise<void>, signal?: AbortSignal): Promise<SignedInUser> => exclusive(() => deviceSignIn(deps, show, signal)),
+    status: (): Promise<SignedInUser | null> => exclusive(() => refreshStatus(deps)),
     signOut: (): Promise<void> => exclusive(() => config.store.clear()),
   };
+}
+
+interface Exchange {
+  readonly store: SessionStore;
+  readonly now: () => number;
+  readonly wait: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  readonly post: (path: string, fields: Record<string, string>, signal?: AbortSignal) => ReturnType<ReturnType<typeof caller>>;
+  readonly resolve: (data: Record<string, unknown>) => Promise<SignedInUser>;
+}
+
+async function deviceSignIn(deps: Exchange, show: (prompt: DevicePrompt) => void | Promise<void>, signal?: AbortSignal): Promise<SignedInUser> {
+  const { store, now, wait, post, resolve } = deps;
+  if (signal?.aborted) throw cancelled();
+  await store.clear();
+  const authorization = await post("authorize/device", {}, signal);
+  if (!authorization.ok) throw unavailable();
+  const { device_code: deviceCode, user_code: userCode, verification_uri: verificationUri, expires_in: lifetime } = authorization.data;
+  let interval = authorization.data.interval ?? 5;
+  if (!text(deviceCode) || !text(userCode) || !httpsUrl(verificationUri, true)
+    || !seconds(lifetime) || lifetime > 3600 || !seconds(interval)) throw refused();
+  const deadline = now() + lifetime * 1000;
+  const timeout = AbortSignal.timeout(lifetime * 1000);
+  const pending = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  await show({ userCode, verificationUri });
+  try {
+    for (;;) {
+      if (signal?.aborted) throw cancelled();
+      if (now() + interval * 1000 >= deadline) throw expired();
+      await wait(interval * 1000, pending);
+      if (pending.aborted || now() >= deadline) throw expired();
+      const result = await post("authenticate", { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: deviceCode }, pending);
+      if (result.ok) {
+        const { refreshToken } = tokens(result.data);
+        const user = await resolve(result.data);
+        pending.throwIfAborted();
+        await store.write(refreshToken);
+        return user;
+      }
+      if (result.data.error === "authorization_pending") continue;
+      if (result.data.error === "slow_down") { interval += 5; continue; }
+      if (result.data.error === "access_denied") throw new SignInError("Sign-in was denied. Storytree still works without an account.");
+      if (result.data.error === "expired_token") throw expired();
+      throw unavailable();
+    }
+  } catch (error) {
+    if (signal?.aborted) throw cancelled();
+    if (timeout.aborted) throw expired();
+    throw error instanceof SignInError ? error : unavailable();
+  }
+}
+
+async function refreshStatus(deps: Exchange): Promise<SignedInUser | null> {
+  const { store, post, resolve } = deps;
+  const saved = await store.read();
+  if (saved === undefined) return null;
+  const result = await post("authenticate", { grant_type: "refresh_token", refresh_token: saved });
+  if (result.data.error === "invalid_grant" && result.status === 400) { await store.clear(); return null; }
+  if (!result.ok) throw unavailable();
+  const { refreshToken } = tokens(result.data);
+  await store.write(refreshToken);
+  try { return await resolve(result.data); }
+  catch (error) {
+    if (isRefused(error)) { await store.clear(); return null; }
+    throw error;
+  }
 }
 
 function caller(request: typeof fetch) {

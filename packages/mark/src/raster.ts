@@ -1,4 +1,3 @@
-// Capability 2 · Fixed-colour icon files
 import { BOX, SHAPES, TILE_RADIUS, resolveColours, type MarkColours, type Shape } from "./drawing.js";
 
 type Rgb = readonly [number, number, number];

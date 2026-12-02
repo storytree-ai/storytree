@@ -1,5 +1,3 @@
-// Capability 1 · Master drawing and colour roles
-
 export interface MarkRoles {
   edge: string;
   sheet: string;

@@ -27,6 +27,31 @@ export function isBoardSnapshot(value: unknown): value is BoardSnapshot {
     && value.arcs.every((view) => isRecord(view) && isRecord(view.arc) && Array.isArray(view.increments) && Array.isArray(view.questions) && typeof view.state === "string");
 }
 
+type RangeAsked = { key: string; arcs?: BoardSnapshot["arcs"] };
+interface BoardInputs { scope: BoardScope; log: BoardLog; now: number; range: ClosedRange; quietMs: number | undefined; expected: CiExpected; rangeAsked: RangeAsked | undefined }
+
+const keyOf = ({ from, to }: { from: string; to: string }) => `${from}/${to}`;
+
+function closedArcs(shown: BoardSnapshot, { range, now, rangeAsked }: BoardInputs): { arcs: BoardSnapshot["arcs"]; reading: boolean } {
+  const window = windowOf(range, now);
+  if (covers(recentWindow(now), window)) return { arcs: shown.arcs.filter(({ closed }) => closed !== undefined && closed >= window.from && closed < window.to), reading: false };
+  return rangeAsked?.key === keyOf(window) && rangeAsked.arcs ? { arcs: rangeAsked.arcs, reading: false } : { arcs: [], reading: true };
+}
+
+function viewOf(shown: BoardSnapshot, given: BoardInputs): BoardView {
+  const { scope, log, now, range, quietMs, expected } = given;
+  if (scope !== "closed") return boardView(shown, log, new Date(now), scope, quietMs, expected);
+  const { arcs, reading } = closedArcs(shown, given);
+  const window = windowOf(range, now);
+  return { ...boardView({ ...shown, arcs }, log, new Date(now), scope, quietMs), closed: { range, from: window.from, to: dayOf(Date.parse(`${window.to}T12:00:00`), -1), reading } };
+}
+
+function withWaiting(shown: BoardSnapshot, given: BoardInputs) {
+  const board = viewOf(shown, given);
+  const { scope, log, now, quietMs } = given;
+  return { board, waiting: waitingOnYou(scope === "active" ? board : boardView(shown, log, new Date(now), "active", quietMs)) };
+}
+
 export function watchBoard({ project, reads, timers, kept, scope: startScope = "active", onState, reading, closedRange = { preset: "today" }, startAfter }: WatchBoardOptions) {
   let snapshot = kept?.read();
   let fresh = false;
@@ -38,13 +63,8 @@ export function watchBoard({ project, reads, timers, kept, scope: startScope = "
   let quietMs: number | undefined;
   let range = closedRange;
   let expected: CiExpected = {};
-  let rangeAsked: { key: string; arcs?: BoardSnapshot["arcs"] } | undefined;
-  const keyOf = ({ from, to }: { from: string; to: string }) => `${from}/${to}`;
-  const closedArcs = (shown: BoardSnapshot): { arcs: BoardSnapshot["arcs"]; reading: boolean } => {
-    const window = windowOf(range, now);
-    if (covers(recentWindow(now), window)) return { arcs: shown.arcs.filter(({ closed }) => closed !== undefined && closed >= window.from && closed < window.to), reading: false };
-    return rangeAsked?.key === keyOf(window) && rangeAsked.arcs ? { arcs: rangeAsked.arcs, reading: false } : { arcs: [], reading: true };
-  };
+  let rangeAsked: RangeAsked | undefined;
+  const inputs = (): BoardInputs => ({ scope, log, now, range, quietMs, expected, rangeAsked });
   const askClosed = () => {
     const window = windowOf(range, now);
     if (scope !== "closed" || covers(recentWindow(now), window) || rangeAsked?.key === keyOf(window)) return;
@@ -58,19 +78,9 @@ export function watchBoard({ project, reads, timers, kept, scope: startScope = "
       rangeAsked = undefined; error = cause instanceof Error ? cause.message : String(cause); draw();
     });
   };
-  const viewOf = (shown: BoardSnapshot): BoardView => {
-    if (scope !== "closed") return boardView(shown, log, new Date(now), scope, quietMs, expected);
-    const { arcs, reading } = closedArcs(shown);
-    const window = windowOf(range, now);
-    return { ...boardView({ ...shown, arcs }, log, new Date(now), scope, quietMs), closed: { range, from: window.from, to: dayOf(Date.parse(`${window.to}T12:00:00`), -1), reading } };
-  };
-  const withWaiting = (shown: BoardSnapshot) => {
-    const board = viewOf(shown);
-    return { board, waiting: waitingOnYou(scope === "active" ? board : boardView(shown, log, new Date(now), "active", quietMs)) };
-  };
   const draw = () => {
     if (stopped) return;
-    const board = snapshot ? withWaiting(snapshot) : {};
+    const board = snapshot ? withWaiting(snapshot, inputs()) : {};
     onState(error ? { status: "error", ...board, error } : !snapshot ? { status: "loading" } : { status: fresh ? "ready" : "refreshing", ...board });
   };
   draw();

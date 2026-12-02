@@ -118,17 +118,52 @@ interface Ears {
 
 const joined = (a: News | undefined, b: News): News => a === undefined ? b : { changes: [...a.changes, ...b.changes], lines: [...a.lines, ...b.lines] };
 
-export function pageReading({ project, reads, timers, kept }: PageReadingOptions): PageReading {
-  const clock = timers ?? pageTimers;
-  const everyone = new Set<Ears>();
-  const held = new Held();
-  let read = false;
-  let stopped = false;
-  let reading: LiveReading | undefined;
-  let asks = 0;
+function sameHead(change: Change | undefined, line: Line | undefined, changes: readonly Change[], lines: readonly Line[]): boolean {
+  return (change === undefined || (changes[0]?.seq === change.seq && changes[0].recordId === change.recordId))
+    && (line === undefined || (lines[0]?.seq === line.seq && lines[0].session === line.session && lines[0].kind === line.kind));
+}
 
-  async function hand(ears: Ears): Promise<void> {
-    if (ears.busy || ears.owed === undefined || stopped) return;
+async function untilDone(clock: Timers, stopped: () => boolean, failed: (error: unknown) => void, once: () => Promise<boolean>): Promise<void> {
+  let trying = false;
+  const attempt = async (): Promise<boolean> => {
+    if (trying || stopped()) return stopped();
+    trying = true;
+    try {
+      return await once();
+    } catch (error) {
+      failed(error);
+      return false;
+    } finally {
+      trying = false;
+    }
+  };
+  if (await attempt()) return;
+  const stopTrying = clock.every(ASK_EVERY_MS, () => void attempt().then((done) => { if (done) stopTrying(); }));
+}
+
+class Pager {
+  readonly everyone = new Set<Ears>();
+  readonly held = new Held();
+  readonly clock: Timers;
+  readonly project: string;
+  readonly reads: LiveReads;
+  readonly timers: Timers | undefined;
+  readonly kept: KeptReading | undefined;
+  read = false;
+  stopped = false;
+  reading: LiveReading | undefined;
+  asks = 0;
+
+  constructor({ project, reads, timers, kept }: PageReadingOptions) {
+    this.project = project;
+    this.reads = reads;
+    this.timers = timers;
+    this.kept = kept;
+    this.clock = timers ?? pageTimers;
+  }
+
+  async hand(ears: Ears): Promise<void> {
+    if (ears.busy || ears.owed === undefined || this.stopped) return;
     const news = ears.owed;
     ears.owed = undefined;
     ears.busy = true;
@@ -136,142 +171,126 @@ export function pageReading({ project, reads, timers, kept }: PageReadingOptions
       await ears.listener.onNews(news);
     } catch (error) {
       ears.owed = joined(news, ears.owed ?? { changes: [], lines: [] });
-      ears.failedAt = asks;
-      if (!stopped) ears.listener.onError?.(error);
+      ears.failedAt = this.asks;
+      if (!this.stopped) ears.listener.onError?.(error);
     } finally {
       ears.busy = false;
     }
   }
 
-  async function catchUp(sessionLines: NonNullable<LiveReads["sessionLines"]>, strangers: string[], lines: readonly Line[]): Promise<void> {
-    const earlier = await sessionLines.call(reads, project, strangers);
+  async catchUp(sessionLines: NonNullable<LiveReads["sessionLines"]>, strangers: string[], lines: readonly Line[]): Promise<void> {
+    const earlier = await sessionLines.call(this.reads, this.project, strangers);
     const from = Math.min(...lines.map(({ seq }) => seq));
-    if (!stopped) held.fold.foldEarlier(earlier.filter(({ seq }) => seq < from).map(heldLine));
+    if (!this.stopped) this.held.fold.foldEarlier(earlier.filter(({ seq }) => seq < from).map(heldLine));
   }
 
-  async function heard(news: News, whole: News = news): Promise<void> {
-    if (read && whole.changes.length === 0 && whole.lines.length === 0) return;
+  async heard(news: News, whole: News = news): Promise<void> {
+    if (this.read && whole.changes.length === 0 && whole.lines.length === 0) return;
+    const { reads, held, kept } = this;
     const strangers = reads.sessionLines === undefined ? [] : held.fold.strangers(news.lines);
-    if (strangers.length > 0) await catchUp(reads.sessionLines!, strangers, news.lines);
+    if (strangers.length > 0) await this.catchUp(reads.sessionLines!, strangers, news.lines);
     const added = held.add(news);
-    read = true;
+    this.read = true;
     if (kept !== undefined && (added.changes.length > 0 || added.lines.length > 0)) {
       const piece: Keeping = { changes: added.changes, lines: added.lines.filter(({ kind }) => READ_ONE_BY_ONE.has(kind)) };
       kept.add(added.lines.length === 0 ? piece : { ...piece, fold: held.fold.snapshot(), ...(held.last === undefined ? {} : { last: held.last }) })
         .catch(() => {});
     }
-    await Promise.all([...everyone].map((ears) => {
+    await Promise.all([...this.everyone].map((ears) => {
       ears.owed = joined(ears.owed, whole);
-      return hand(ears);
+      return this.hand(ears);
     }));
   }
 
-  const failed = (error: unknown): void => {
-    if (!stopped) for (const { listener } of everyone) listener.onError?.(error);
+  readonly failed = (error: unknown): void => {
+    if (!this.stopped) for (const { listener } of this.everyone) listener.onError?.(error);
   };
 
-  function live(from?: { changes: number; lines: number }): void {
-    if (stopped) return;
-    reading = liveReading({
-      project,
-      reads,
-      ...(timers ? { timers } : {}),
+  live(from?: { changes: number; lines: number }): void {
+    if (this.stopped) return;
+    this.reading = liveReading({
+      project: this.project,
+      reads: this.reads,
+      ...(this.timers ? { timers: this.timers } : {}),
       ...(from ? { from } : {}),
-      onNews: (news) => heard(news),
-      onAsked() {
-        asks++;
-        for (const ears of everyone) if (ears.failedAt < asks - 1) void hand(ears);
+      onNews: (news) => this.heard(news),
+      onAsked: () => {
+        this.asks++;
+        for (const ears of this.everyone) if (ears.failedAt < this.asks - 1) void this.hand(ears);
       },
-      onClock(now) {
-        for (const { listener } of everyone) listener.onClock?.(now);
+      onClock: (now) => {
+        for (const { listener } of this.everyone) listener.onClock?.(now);
       },
-      onError: failed,
+      onError: this.failed,
     });
   }
 
-  async function resume(): Promise<void> {
-    const last = await kept!.read().catch(() => undefined);
-    if (stopped) return;
-    if (last === undefined || (last.changes.length === 0 && last.lines.length === 0 && last.last === undefined)) return begin();
+  async resume(): Promise<void> {
+    const kept = this.kept!;
+    const last = await kept.read().catch(() => undefined);
+    if (this.stopped) return;
+    if (last === undefined || (last.changes.length === 0 && last.lines.length === 0 && last.last === undefined)) return this.begin();
     const change = last.changes.at(-1);
     const line = last.last ?? last.lines.at(-1);
     const from = { changes: Math.max(0, (change?.seq ?? 0) - 1), lines: Math.max(0, (line?.seq ?? 0) - 1) };
     let unheard: Keeping | undefined = last;
-    let trying = false;
-    const attempt = async (): Promise<boolean> => {
-      if (trying || stopped) return stopped;
-      trying = true;
-      try {
-        const [changes, lines] = await Promise.all([reads.changesSince(project, from.changes), reads.linesSince(project, from.lines)]);
-        if (stopped) return true;
-        const knows = (change === undefined || (changes.changes[0]?.seq === change.seq && changes.changes[0].recordId === change.recordId))
-          && (line === undefined || (lines.lines[0]?.seq === line.seq && lines.lines[0].session === line.session && lines.lines[0].kind === line.kind));
-        if (!knows) {
-          unheard = undefined;
-          await kept!.clear().catch(() => {});
-          void begin();
-          return true;
-        }
-        if (unheard !== undefined) held.restore(unheard);
+    await untilDone(this.clock, () => this.stopped, this.failed, async () => {
+      const [changes, lines] = await Promise.all([this.reads.changesSince(this.project, from.changes), this.reads.linesSince(this.project, from.lines)]);
+      if (this.stopped) return true;
+      if (!sameHead(change, line, changes.changes, lines.lines)) {
         unheard = undefined;
-        const news = { changes: changes.changes.filter(({ seq }) => seq > (change?.seq ?? 0)), lines: lines.lines.filter(({ seq }) => seq > (line?.seq ?? 0)) };
-        await heard(news, { changes: [...held.changes, ...news.changes], lines: [...held.lines, ...news.lines] });
-        live({ changes: changes.cursor, lines: lines.cursor });
+        await kept.clear().catch(() => {});
+        void this.begin();
         return true;
-      } catch (error) {
-        failed(error);
-        return false;
-      } finally {
-        trying = false;
       }
-    };
-    if (await attempt()) return;
-    const stopTrying = clock.every(ASK_EVERY_MS, () => void attempt().then((done) => { if (done) stopTrying(); }));
+      if (unheard !== undefined) this.held.restore(unheard);
+      unheard = undefined;
+      const news = { changes: changes.changes.filter(({ seq }) => seq > (change?.seq ?? 0)), lines: lines.lines.filter(({ seq }) => seq > (line?.seq ?? 0)) };
+      await this.heard(news, { changes: [...this.held.changes, ...news.changes], lines: [...this.held.lines, ...news.lines] });
+      this.live({ changes: changes.cursor, lines: lines.cursor });
+      return true;
+    });
   }
 
-  async function begin(): Promise<void> {
-    const linesStart = reads.linesStart;
-    if (linesStart === undefined) return live();
-    let trying = false;
-    const attempt = async (): Promise<boolean> => {
-      if (trying || stopped) return stopped;
-      trying = true;
-      try {
-        const [changes, start] = await Promise.all([reads.changesSince(project, 0, START_CHANGES), linesStart.call(reads, project, [...READ_ONE_BY_ONE])]);
-        if (stopped) return true;
-        held.begin(changes.changes, start);
-        kept?.add({ changes: [...held.changes], lines: [...held.lines], fold: held.fold.snapshot(), ...(held.last === undefined ? {} : { last: held.last }) })
-          .catch(() => {});
-        await heard({ changes: [], lines: [] }, { changes: [...held.changes], lines: [...held.lines] });
-        live({ changes: changes.cursor, lines: start.cursor });
-        return true;
-      } catch (error) {
-        failed(error);
-        return false;
-      } finally {
-        trying = false;
-      }
-    };
-    if (await attempt()) return;
-    const stopTrying = clock.every(ASK_EVERY_MS, () => void attempt().then((done) => { if (done) stopTrying(); }));
+  async begin(): Promise<void> {
+    const linesStart = this.reads.linesStart;
+    if (linesStart === undefined) return this.live();
+    await untilDone(this.clock, () => this.stopped, this.failed, async () => {
+      const { reads, project, held } = this;
+      const [changes, start] = await Promise.all([reads.changesSince(project, 0, START_CHANGES), linesStart.call(reads, project, [...READ_ONE_BY_ONE])]);
+      if (this.stopped) return true;
+      held.begin(changes.changes, start);
+      this.kept?.add({ changes: [...held.changes], lines: [...held.lines], fold: held.fold.snapshot(), ...(held.last === undefined ? {} : { last: held.last }) })
+        .catch(() => {});
+      await this.heard({ changes: [], lines: [] }, { changes: [...held.changes], lines: [...held.lines] });
+      this.live({ changes: changes.cursor, lines: start.cursor });
+      return true;
+    });
   }
 
-  if (kept === undefined) void begin();
-  else void resume();
+  subscribe(listener: NewsListener): () => void {
+    const { held } = this;
+    const ears: Ears = { listener, owed: this.read ? { changes: [...held.changes], lines: [...held.lines] } : undefined, busy: false, failedAt: -Infinity };
+    this.everyone.add(ears);
+    void this.hand(ears);
+    return () => { this.everyone.delete(ears); };
+  }
 
+  stop(): void {
+    this.stopped = true;
+    this.everyone.clear();
+    this.reading?.stop();
+  }
+}
+
+export function pageReading(options: PageReadingOptions): PageReading {
+  const pager = new Pager(options);
+  if (options.kept === undefined) void pager.begin();
+  else void pager.resume();
   return {
-    subscribe(listener) {
-      const ears: Ears = { listener, owed: read ? { changes: [...held.changes], lines: [...held.lines] } : undefined, busy: false, failedAt: -Infinity };
-      everyone.add(ears);
-      void hand(ears);
-      return () => { everyone.delete(ears); };
-    },
-    held: () => held,
-    stop() {
-      stopped = true;
-      everyone.clear();
-      reading?.stop();
-    },
+    subscribe: (listener) => pager.subscribe(listener),
+    held: () => pager.held,
+    stop: () => pager.stop(),
   };
 }
 

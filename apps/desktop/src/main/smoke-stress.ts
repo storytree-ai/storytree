@@ -1,4 +1,10 @@
 // Capability 1 · Lifecycle
+import type { AnnotatedTree } from "@storytree/library";
+
+export interface LoadingWindow {
+  webContents: { isLoading(): boolean; executeJavaScript(code: string): Promise<unknown> };
+}
+
 export interface StressSteps<W> {
   open(): W;
   loaded(window: W): Promise<void>;
@@ -47,4 +53,20 @@ export function windowSteps<W extends StressedWindow>({ windows, reopen, loaded,
     }),
     log,
   };
+}
+
+export async function pageState(window: LoadingWindow): Promise<string> {
+  for (;;) {
+    const state = window.webContents.isLoading()
+      ? "loading"
+      : String(await window.webContents.executeJavaScript("document.body?.dataset.state ?? 'loading'"));
+    if (state !== "loading") return state;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+export function drewText(tree: AnnotatedTree, drew: string | undefined): string {
+  const { surface } = JSON.parse(drew ?? "{}") as { surface?: string };
+  const capabilities = tree.stories.reduce((sum, story) => sum + story.capabilities.length, 0);
+  return `the ${surface ?? "surface"} drew ${tree.stories.map((story) => `story "${story.title}"`).join(", ")} and all ${capabilities} capabilities`;
 }

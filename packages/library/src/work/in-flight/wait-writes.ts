@@ -1,4 +1,5 @@
 import { byCreation, checkReference, type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { routesTo } from "./routing.js";
 import type { Wait, WaitFor } from "./waits.js";
 
 export class WaitLoopError extends Error {
@@ -110,7 +111,7 @@ export async function releaseOnVerdict(records: SchemaRecords, contract: string,
   const open = await records.select("increment", ["body", "links", "capabilities", "waitsFor"], { not: { status: "closed" } });
   const waiting = open
     .filter(({ fields }) => fields.waitsFor?.some((wait) => wait.releaser === "event") === true)
-    .filter(({ fields }) => fields.links?.includes(contract) === true || (capability !== undefined && fields.capabilities?.includes(capability) === true))
+    .filter((increment) => routesTo(increment, contract, capability))
     .sort(byCreation);
   const stood = asOf === undefined ? waiting.map(() => true) : await Promise.all(waiting.map(({ id, fields }) => stoodSince(records, id, eventWaitOf(fields.waitsFor), asOf)));
   const about = waiting.filter((_, index) => stood[index]);

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { byCreation, couldBeId, type FieldsOf, liveRecord, MissingReferenceError, recordNamed, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
 import { type Anchor, type ArcNode, type CapabilityNode, type ContractNode, type EdgeNode, type ProjectTree, type StoryNode, type WorkModel } from "../plan/index.js";
 import type { Holds, ParkedOn, WorkInFlight } from "../work/index.js";
+import { beingDone, NO_HOLDS } from "../work/in-flight/routing.js";
 import { capabilityStatus, capabilityWhy, counted, entryOf, failingInside, healthId, nestedIn, ownHealth, PENDING, rolledUp, unclaimedOf, verdictOf, waitingOn, waitingOnMerge, waitingOnNamed, waitingOnPlugin } from "./health-reading.js";
 
 export type HealthState = FieldsOf<"health">["state"];
@@ -267,10 +268,8 @@ export class HealthRecord {
     const already = told.has(`${contractId} ${entry.at} ${title}`);
     if (already && released.length === 0) return undefined;
     if (!already) {
-      const routed = (await this.#records.select("increment", ["title", "links", "capabilities"], { not: { status: "closed" } }))
-        .filter(({ fields }) => fields.links?.includes(contractId) === true || (contract.fields.capability !== undefined && fields.capabilities?.includes(contract.fields.capability) === true))
-        .sort(byCreation);
-      const doing = routed.length === 0 ? "Being done: nothing routed, as no open increment lists its capability or links it." : `Being done: routed to ${routed.map(({ id, fields }) => `${id} (${fields.title})`).join(", ")}.`;
+      const open = await this.#records.select("increment", ["title", "status", "links", "capabilities"], { not: { status: "closed" } });
+      const doing = beingDone(open, contractId, contract.fields.capability, (await this.#flight?.holds()) ?? NO_HOLDS);
       const after = released.length === 0 ? "" : ` It was still failing on the run ${released.join(", ")} waited for, so that work is ready again.`;
       await this.#records.create("fyi", { ...fyi, title, what: `${verdict}${after} ${doing}` }, write);
     }

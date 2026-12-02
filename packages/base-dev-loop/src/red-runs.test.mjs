@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -114,4 +114,31 @@ test("4.39 · a run on a detached HEAD that keeps reds says they were kept out o
 
   assert.ok(!recordReds(detached, { tests: [{ file: "a.test.mjs", name: "9.9 · passes", result: "pass" }] }));
   assert.ok(!recordReds(branched, red));
+});
+
+test("4.39 · pnpm test's own output carries the notice when a run on a detached HEAD keeps reds, and none when the run is on a branch", (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "red-runs-print-")));
+  t.after(() => removeTemp(dir));
+  const clone = path.join(dir, "clone");
+  const git = (cwd, ...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+  mkdirSync(clone);
+  git(clone, "init", "-q");
+  git(clone, "commit", "-q", "--allow-empty", "-m", "base");
+  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const env = { ...process.env, STORYTREE_HOME: path.join(dir, "home"), STORYTREE_TEST_PG_URL: "postgres://unused" };
+  for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "NODE_TEST_CONTEXT"]) delete env[name];
+  const runIn = (worktree) => {
+    writeFileSync(path.join(worktree, "package.json"), JSON.stringify({ name: "fixture", private: true }));
+    writeFileSync(path.join(worktree, "failing.test.mjs"), `import { test } from "node:test";\ntest("9.1 · fails until built", () => { throw new Error("not built"); });\n`);
+    const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ["failing.test.mjs"], root: ${JSON.stringify(worktree)} });`;
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: root, env, encoding: "utf8", timeout: 120_000 });
+    return result.stdout + result.stderr;
+  };
+  const detached = path.join(dir, "detached");
+  const branched = path.join(dir, "branched");
+  git(clone, "worktree", "add", "-q", "--detach", detached);
+  git(clone, "worktree", "add", "-q", "-b", "lane", branched);
+
+  assert.match(runIn(detached), /test harness: .*not added to the shared.*review.*git worktree add -b/s);
+  assert.doesNotMatch(runIn(branched), /git worktree add -b/);
 });

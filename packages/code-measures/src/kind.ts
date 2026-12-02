@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { byCreation, SchemaError, type FieldsOf, type Library, type SchemaRecord, type StoryRecordKind } from "@storytree/library";
+import { SchemaError, type FieldsOf, type Library, type SchemaRecord, type StoryRecordKind } from "@storytree/library";
 
 const nonEmpty = z.string().min(1);
 
@@ -59,7 +59,12 @@ export const measureKinds: readonly StoryRecordKind[] = [
   },
 ];
 
+function oldestFirst(a: SchemaRecord, b: SchemaRecord): number {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  return a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+}
+
 export async function measuresOf(library: Pick<Library, "list">, story?: string): Promise<SchemaRecord<"measure">[]> {
-  const measures = (await library.list("measure")).sort(byCreation);
+  const measures = (await library.list("measure")).sort(oldestFirst);
   return story === undefined ? measures : measures.filter(({ fields }) => fields.story === story);
 }

@@ -4,7 +4,7 @@ export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reach
 
 export { CONNECT_TIMEOUT_MS, ConnectionError, connectionString, explainConnectTimeout, ProjectGoneError, ProjectNameError, RestoreRefusedError, SEED_CONNECTION } from "./project/index.js";
 export { knowledgeGuidance, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "./knowledge/index.js";
-export { byCreation, DependencyLoopError, MissingReferenceError } from "./records/index.js";
+export { DependencyLoopError, MissingReferenceError } from "./records/index.js";
 export { NumberTakenError } from "./records/index.js";
 export type { Counts, KindCount, RecentChange, TitleHit } from "./api/index.js";
 export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, pullSaid } from "./plan/index.js";

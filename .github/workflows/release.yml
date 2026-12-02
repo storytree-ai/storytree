@@ -15,9 +15,11 @@ on:
     branches: [main]
 
 # One release at a time, never cancelled once started. GitHub keeps one waiting run; a newer main
-# commit replacing an older waiting one is right, since its release contains the older.
+# commit replacing an older waiting one is right, since its release contains the older. A run from a CI
+# run that did not succeed releases nothing, so it takes its own group and never replaces a green
+# commit's waiting run.
 concurrency:
-  group: installed-app-release
+  group: ${{ github.event.workflow_run.conclusion == 'success' && 'installed-app-release' || format('installed-app-release-unreleased-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions:

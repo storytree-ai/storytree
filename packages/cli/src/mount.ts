@@ -1,3 +1,5 @@
+import { pathToFileURL } from "node:url";
+
 import type { Library, PluginRecordKind, Storytree, SurveyedPart } from "@storytree/library";
 import type { Composition, PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
@@ -30,6 +32,7 @@ export interface CommandPlace extends VerbPlace {
   placeFiles(paths: readonly string[]): Promise<readonly FilePlaceOf[]>;
   pluginInFactory(plugin: string): Promise<boolean>;
   levelsBehind(story: string, parent: string): Promise<string[]>;
+  watcher(): Promise<unknown>;
 }
 
 type FilePlaceOf = Awaited<ReturnType<typeof import("@storytree/map/code-survey").placeFiles>>[number];
@@ -105,6 +108,11 @@ async function levelsBehindOf(cwd: string, library: Library, story: string, pare
   return folders(survey[story]?.parts?.capabilities[parent] ?? []);
 }
 
+async function watcher(): Promise<unknown> {
+  const { agentRunnerEntry } = await import("@storytree/agent-pool/interface");
+  return import(pathToFileURL(agentRunnerEntry("./watch")).href);
+}
+
 async function pluginInFactory(plugin: string): Promise<boolean> {
   const [{ factoryFolder }, { pluginFor }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
   try {
@@ -138,7 +146,7 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const named = whereOf({ ...fieldsOf(declared, given), ...given });
         const input = Object.fromEntries(Object.entries(given).filter(([key]) => !(where as readonly string[]).includes(key)));
         if (declared.agentOnly !== undefined && commandSession() === undefined) throw new Refusal(`Run storytree ${face.family} ${face.name} from the agent's shell: ${declared.agentOnly}.`);
-        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent) };
+        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent), watcher };
         const activity = declared.callerless ? undefined : await context.activityContext();
         const opened = activity === undefined ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...activity, sessions: arcSessions(activity.log) };
         const written = !declared.writes || declared.callerless ? undefined : await writtenLibrary(opened.library, named);

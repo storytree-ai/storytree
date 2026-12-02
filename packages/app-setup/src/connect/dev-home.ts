@@ -147,24 +147,29 @@ function windowsPermissions(entries: { file: string; kind: "create" | "directory
   const script = `
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
-$entries = ConvertFrom-Json ([Console]::In.ReadToEnd())
+$lines = [Console]::In.ReadToEnd().Split([char]10)
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
-foreach ($entry in $entries) {
-  $directory = $entry.kind -ne 'file'
+foreach ($line in $lines) {
+  $line = $line.TrimEnd([char]13)
+  if ($line.Length -eq 0) { continue }
+  $tab = $line.IndexOf([char]9)
+  $kind = $line.Substring(0, $tab)
+  $file = $line.Substring($tab + 1)
+  $directory = $kind -ne 'file'
   $acl = if ($directory) { [Security.AccessControl.DirectorySecurity]::new() } else { [Security.AccessControl.FileSecurity]::new() }
   $acl.SetOwner($owner)
   $acl.SetAccessRuleProtection($true, $false)
   $inherit = if ($directory) { 'ContainerInherit,ObjectInherit' } else { 'None' }
   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', $inherit, 'None', 'Allow'))
-  if ($entry.kind -eq 'create') { [void][IO.Directory]::CreateDirectory($entry.file, $acl) }
-  elseif ($directory) { [IO.Directory]::SetAccessControl($entry.file, $acl) }
-  else { [IO.File]::SetAccessControl($entry.file, $acl) }
+  if ($kind -eq 'create') { [void][IO.Directory]::CreateDirectory($file, $acl) }
+  elseif ($directory) { [IO.Directory]::SetAccessControl($file, $acl) }
+  else { [IO.File]::SetAccessControl($file, $acl) }
 }`;
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.toUpperCase() === "PSMODULEPATH") delete env[key];
   execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
     ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-    { input: JSON.stringify(entries), env, windowsHide: true, timeout: 30_000, stdio: ["pipe", "pipe", "pipe"] });
+    { input: entries.map(entry => `${entry.kind}\t${entry.file}`).join("\n"), env, windowsHide: true, timeout: 30_000, stdio: ["pipe", "pipe", "pipe"] });
 }
 
 async function waitForExit(pid: number, dir: string): Promise<void> {

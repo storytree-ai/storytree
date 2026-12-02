@@ -1,5 +1,3 @@
-import { pathToFileURL } from "node:url";
-
 import type { FieldsOf, Library, SchemaRecord, WriteOptions } from "@storytree/library";
 
 import type { GitHub } from "@storytree/ci-health";
@@ -54,11 +52,6 @@ export interface WatcherReading {
   reachOf(files: readonly string[]): Set<string>;
   queueOutcome(red: { parents: readonly string[] }, at: { merged: boolean; head?: string; reached?: boolean }): "flake" | "real" | "ahead" | "unknown";
   onMain(status: string): boolean;
-}
-
-export async function watcherReading(): Promise<WatcherReading> {
-  const { agentRunnerEntry } = await import("@storytree/agent-pool/interface");
-  return (await import(pathToFileURL(agentRunnerEntry("./watch")).href)) as WatcherReading;
 }
 
 export type SortedTest = { readonly test: string; readonly unit?: string } & (

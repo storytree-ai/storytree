@@ -305,7 +305,7 @@ function pluginRecordMethods(project: Project): Pick<Library, "createPluginRecor
       return now;
     },
     async dormantKinds() {
-      const { rows } = await project.pool.query<{ type: string; count: string }>("SELECT type, count(*) AS count FROM record WHERE strpos(type, '.') > 0 GROUP BY type ORDER BY type");
+      const { rows } = await project.pool.query<{ type: string; count: string }>("SELECT type, count(*) AS count FROM record GROUP BY type ORDER BY type");
       return rows.filter(({ type }) => project.records.isDormant(type)).map(({ type, count }) => ({ kind: type, count: Number(count) }));
     },
   };

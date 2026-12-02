@@ -12,9 +12,10 @@ export interface LaneReach {
   readonly connectMs: number;
   readonly env?: NodeJS.ProcessEnv;
   readonly started?: number;
+  readonly limitMs?: number;
 }
 
-export async function codexLaneMessages(harness: string, input: unknown, at: TakenAt, { locate, home, connectMs, env = process.env, started = Date.now() }: LaneReach): Promise<string | undefined> {
+export async function codexLaneMessages(harness: string, input: unknown, at: TakenAt, { locate, home, connectMs, env = process.env, started = Date.now(), limitMs }: LaneReach): Promise<string | undefined> {
   if (harness !== "codex" || !env[LANE_RUN] || typeof input !== "object" || input === null) return undefined;
   const { session_id: session, cwd: folder } = input as Record<string, unknown>;
   if (typeof session !== "string" || session === "" || typeof folder !== "string" || folder === "") return undefined;
@@ -27,7 +28,7 @@ export async function codexLaneMessages(harness: string, input: unknown, at: Tak
       const log = await openActivityLog(storytree, { connectTimeoutMs: connectMs });
       try {
         await log.messages.mark(where.project, session);
-        const text = deliveryText(await log.messages.take(where.project, session, at, started + LANE_TAKE_MS));
+        const text = deliveryText(await log.messages.take(where.project, session, at, started + (limitMs ?? LANE_TAKE_MS)));
         return text === "" ? undefined : text;
       } finally {
         await log.close();

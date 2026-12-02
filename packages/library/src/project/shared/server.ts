@@ -99,12 +99,16 @@ export interface WaitBounds {
   readonly statementTimeoutMs?: number;
   readonly waitMs?: number;
   readonly onWait?: (what: string) => void;
+  readonly idleMs?: number;
+  readonly maxConnections?: number;
 }
 
 export type WaitingPoolConfig = PoolConfig & PoolWaits;
 
-export function statementBound({ statementTimeoutMs, waitMs, onWait }: WaitBounds = {}): WaitingPoolConfig {
+export function statementBound({ statementTimeoutMs, waitMs, onWait, idleMs, maxConnections }: WaitBounds = {}): WaitingPoolConfig {
   return {
+    ...(idleMs === undefined ? {} : { idleTimeoutMillis: Math.max(idleMs, 1) }),
+    ...(maxConnections === undefined ? {} : { max: maxConnections }),
     ...(statementTimeoutMs === undefined ? {} : { statement_timeout: statementTimeoutMs }),
     ...(waitMs === undefined ? {} : { waitMs }),
     ...(onWait === undefined ? {} : { onWait }),

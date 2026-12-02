@@ -28,6 +28,11 @@ export function judgedState(route: string, dischargedBy: string | undefined): Fr
   return dischargedBy === undefined ? "routed" : "resolved";
 }
 
+const replayVerdict = z
+  .object({ verdict: z.enum(["passed", "failed", "inconclusive"]), why: nonEmpty.optional() })
+  .strict()
+  .refine((fields) => fields.verdict === "passed" || fields.why !== undefined, "a failed or inconclusive verdict carries its why");
+
 const provenance = z
   .object({ branch: nonEmpty, date: nonEmpty, source: z.enum(["retro", "run-analysis"]) })
   .strict();
@@ -228,9 +233,21 @@ export const KNOWLEDGE_RECORD_SCHEMAS = {
       rungWhy: nonEmpty.optional(),
       defences: ids.optional(),
       plants: ids.optional(),
+      replay: z
+        .object({
+          commit: z.string().regex(/^[0-9a-f]{7,40}$/, "a commit, 7 to 40 hex characters"),
+          check: nonEmpty,
+          driveAgent: replayVerdict,
+          reader: replayVerdict,
+        })
+        .strict()
+        .optional(),
     })
     .strict()
     .superRefine((fields, context) => {
+      if (fields.replay !== undefined && fields.caughtAt !== "escaped") {
+        context.addIssue({ code: "custom", path: ["replay"], message: "a replay is recorded only on a pattern that escaped" });
+      }
       if (fields.caughtAt === "escaped" && fields.instance.escape === undefined) {
         context.addIssue({ code: "custom", path: ["instance", "escape"], message: "an escaped pattern names the increment carrying its escape link" });
       }

@@ -1,4 +1,3 @@
-// Capability 5 · Factory plugins
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";

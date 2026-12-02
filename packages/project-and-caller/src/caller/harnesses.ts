@@ -1,5 +1,3 @@
-// Capability 3 · The caller
-
 export interface WatchedHarness {
   readonly id: string;
   readonly label: string;

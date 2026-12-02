@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";

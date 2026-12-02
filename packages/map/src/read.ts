@@ -1,4 +1,3 @@
-// Capability 3 · Counts before detail
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";

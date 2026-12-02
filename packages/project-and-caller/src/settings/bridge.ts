@@ -1,4 +1,3 @@
-// Capability 2 · Settings
 import type { LibraryReading, SettingGroup, SettingsReading } from "./settings.js";
 
 export type SettingsResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };

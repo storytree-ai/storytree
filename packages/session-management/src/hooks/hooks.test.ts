@@ -24,7 +24,7 @@ import { SHELL_GUARD } from "./shell-guard.js";
 import { hookFailures, hookFailuresFile } from "./failures.js";
 import { BACKGROUND, hookLines, runHook as runHookHere, type ReachLog } from "./hooks.js";
 import { CLOSE_OUT_REMINDER } from "./close-out-reminder.js";
-import { withFollowUps, withSteers } from "./codex-lane.js";
+import { codexLaneMessages, withFollowUps, withSteers } from "./codex-lane.js";
 import { runGit, type Git } from "../activity/git.js";
 import { hookTools } from "./tools.js";
 import { AFTER_TOOL, codexToolArguments } from "./codex-delivery.js";
@@ -1901,7 +1901,7 @@ test("3.61 · In a Codex pool lane (STORYTREE_LANE_RUN set) the hook after a she
         assert.equal((await runHook("codex", input("stop"), home, [CLOSE_OUT_REMINDER], outside)).stdout.trim(), "");
         assert.equal(await log.messages.marked(project, session), false, "a session outside a lane is not marked one");
 
-        const lane = { STORYTREE_LANE_RUN: "lane-run-1" };
+        const lane = { STORYTREE_LANE_RUN: "lane-run-1", STORYTREE_TEST_GUARD_MS: "30000" };
         const after = JSON.parse((await runHook("codex", input("post-tool-use-bash"), home, [SHELL_GUARD], lane)).stdout) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
         assert.equal(after.hookSpecificOutput.hookEventName, "PostToolUse");
         assert.match(after.hookSpecificOutput.additionalContext, /owner-terminal[\s\S]*Use the SES client\./);
@@ -1912,6 +1912,10 @@ test("3.61 · In a Codex pool lane (STORYTREE_LANE_RUN set) the hook after a she
         assert.equal(end.decision, "block", "Codex keeps the turn going with the reason as its next prompt");
         assert.match(end.reason, /Then write the docs\./);
         assert.equal((await runHook("codex", input("stop"), home, [CLOSE_OUT_REMINDER], lane)).stdout.trim(), "", "each is handed once");
+
+        await log.messages.queue(project, { session, increment: "increment_1", mode: "steer", text: "Use the SQS queue.", sender: "owner-terminal" });
+        const given = await codexLaneMessages("codex", { session_id: session, cwd: folder }, "tool", { locate: { home }, home, connectMs: 2_000, env: { STORYTREE_LANE_RUN: "lane-run-1" }, started: Date.now() - 10_000, limitMs: 30_000 });
+        assert.match(given ?? "", /Use the SQS queue\./, "a limit given to the take replaces the default budget, already spent");
 
         assert.deepEqual(JSON.parse(withSteers(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "[storytree] Your last shell command changed a.ts" } }), "Use the SES client.")!),
           { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "[storytree] Your last shell command changed a.ts\n\nUse the SES client." } });

@@ -1,5 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
-
 export function shutdownOnce(options: {
   input: NodeJS.ReadableStream & { destroy(): void };
   work: () => Promise<unknown>[];

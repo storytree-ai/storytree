@@ -1,4 +1,3 @@
-// Capability 2 · Settings
 /// <reference lib="dom" />
 import { decisionRights } from "../settings/decision-rights.js";
 import { escape } from "./render.js";

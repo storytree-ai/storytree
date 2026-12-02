@@ -1,5 +1,3 @@
-// Capability 4 · Switching a module off
-
 export type PartsGraph = Readonly<Record<string, readonly string[]>>;
 
 export interface Composition<Part> {

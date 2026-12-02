@@ -1,4 +1,3 @@
-// Capability 1 · Project routing
 import { execFileSync } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, type Stats } from "node:fs";
 import path from "node:path";

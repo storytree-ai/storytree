@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import type { PathAliases } from "./tsconfig.js";
 
 export type SourceFile = { readonly path: string; readonly text: string; readonly testSupport?: boolean };

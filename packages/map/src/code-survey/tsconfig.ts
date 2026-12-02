@@ -1,5 +1,3 @@
-// Capability 8 · Code survey
-
 export type PathAliases = readonly { readonly before: string; readonly after?: string; readonly targets: readonly string[] }[];
 
 export function jsonc(text: string): unknown {

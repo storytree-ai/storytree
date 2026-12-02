@@ -3,7 +3,9 @@
 You are the judge of one acceptance run of storytree, a desktop app with tools for coding agents. A fresh Windows user
 on the old laptop installed one build with the stable one-liner, opened the app, connected Claude Code and added its
 project in the app's first-open setup, and a model-driven user (a headless Claude Code session given a user's goal) built a small project, then wrote feedback that
-the run put into the app's Send feedback page. You did not take part in the run. Judge only from the evidence in this
+the run put into the app's Send feedback page. Before that, a second fresh user installed the previous stable, connected Claude Code,
+seeded a library (an arc and an increment) and two settings, and the run upgraded that install to the same build as the app's updater
+installs a release, then checked what carried over. You did not take part in the run. Judge only from the evidence in this
 folder, and say which file shows each thing. When the evidence does not show a criterion, it fails.
 
 The evidence (paths relative to this folder):
@@ -16,6 +18,10 @@ The evidence (paths relative to this folder):
 - `ev/tests.txt`: the project's tests, run again by the run itself with the command the user named.
 - `ev/library-tree.txt`, `ev/library-arcs.txt`: what storytree's library holds for the project afterwards.
 - `ev/project.txt`: the folder the run looked in for the project. `ev/project-files.txt`: the project's files. `run.log`: each phase's output, including what the run did on the app's screens and what they said.
+- `upgrade/`: the upgrade user's evidence: `install.transcript.txt` (the previous stable's one-liner), `upgrade-seed.txt` (the
+  seed commands and what they said), `upgrade.txt` (the candidate's setup, its sha512 check and exit), `upgrade-after.txt` (what the
+  upgraded install read back), `shots/` (the previous stable's app with Claude Code connected). `previous`: the previous stable.
+  `run.log`'s `UPGRADE:` line is the run's own answer to criterion 8.
 - `state-diff.txt`: how the laptop differs from before the run (empty means as it was).
 
 The criteria, each PASS or FAIL:
@@ -55,4 +61,9 @@ or, when every criterion that failed failed on the run itself:
 VERDICT: HARNESS: <the criteria numbers, and in a few words what the run failed to see>
 or otherwise:
 VERDICT: FAIL: <the criteria numbers that failed, and in a few words why>
-PASS only when all seven pass.
+8. UPGRADED AND CARRIED OVER: `run.log`'s `UPGRADE:` line says PASS, and `upgrade/upgrade-after.txt` shows the seeded arc and increment
+   read back ("Seeded before the upgrade", "Kept across the upgrade"), the settings as set (idle-after 45m, the arcs surface off), and
+   Claude Code's storytree server connected after the upgrade to `version`, with storytree's hooks registered. An `UPGRADE: HARNESS`
+   line is the run's own failure (the previous stable did not install or seed), so it fails this criterion on the run itself; an
+   `UPGRADE: FAIL` line is the build's.
+PASS only when all eight pass.

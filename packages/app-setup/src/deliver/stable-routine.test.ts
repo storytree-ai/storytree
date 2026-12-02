@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,9 +11,10 @@ const harness = fileURLToPath(new URL("../../testing/stable-acceptance/harness/"
 const skip = process.platform === "win32" && "platform:posix: the routine runs under bash on the Mint box, which Windows CI does not provide";
 const NONE = "No build newer than stable's 0.3.1482 is fit to pin yet.";
 const UNAPPROVED = `/home/u/runner names storytree project "storytree", but it is not approved as "storytree"'s checkout on this machine, so storytree opens nothing and records nothing here.`;
+const UPGRADED = "UPGRADE: PASS (0.3.1482 upgraded to 0.3.2164: library, settings and agent connection carried over)\n";
 const CANDIDATE = { text: "Stable candidate: storytree 0.3.2164 (stable is 0.3.1482).\n  Published 30 hours ago.\n\nPin it with: storytree release pin 0.3.2164\n\n# notes" };
 
-interface Routine { root: string; home: string; calls: string[]; runs: string[] }
+interface Routine { root: string; home: string; calls: string[]; runs: string[]; previous: string[] }
 
 function routine(candidates: { text: string; status?: number }[], { runLog = "", runStatus = 1, filing = 0 } = {}): Routine {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-routine-"));
@@ -33,12 +34,12 @@ case "$*" in
     f="${stub}/candidate-$n"; [[ -f $f ]] || f="${stub}/candidate-${candidates.length}"; cat "$f"; exit $(cat "$f.status") ;;
   *"friction new"*) echo "filed"; exit ${filing} ;;
 esac`);
-  script(path.join(repo, "run.sh"), `echo "$1" >> "${stub}/runs"; mkdir -p "$2"; cp "${stub}/run.log" "$2/run.log"; exit ${runStatus}`);
+  script(path.join(repo, "run.sh"), `echo "$1" >> "${stub}/runs"; echo "$STABLE_ACCEPTANCE_PREVIOUS" >> "${stub}/previous"; mkdir -p "$2"; cp "${stub}/run.log" "$2/run.log"; exit ${runStatus}`);
   const env = { ...process.env, HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
   const result = spawnSync("bash", [path.join(repo, "fortnight.sh"), "--now"], { encoding: "utf8", env });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const lines = (file: string) => existsSync(path.join(stub, file)) ? readFileSync(path.join(stub, file), "utf8").trim().split("\n") : [];
-  return { root, home, calls: lines("calls"), runs: lines("runs") };
+  return { root, home, calls: lines("calls"), runs: lines("runs"), previous: lines("previous") };
 }
 
 const lastRun = (r: Routine) => existsSync(path.join(r.home, "storytree-lanes", "stable-acceptance", "last-run"));
@@ -92,7 +93,7 @@ test("1.17 a judge's HARNESS verdict, every failed criterion the run's own, file
 });
 
 test("1.17 a build the judge failed files a regression friction linking a note the library accepts, counts the fortnight, and asks for the next candidate", { skip }, async () => {
-  const r = routine([CANDIDATE, { text: NONE }], { runLog: "VERDICT: FAIL: criterion 3, no test passed\n" });
+  const r = routine([CANDIDATE, { text: NONE }], { runLog: "VERDICT: FAIL: criterion 3, no test passed\n" + UPGRADED });
   try {
     assert.equal(filed(r).length, 1, r.calls.join("\n"));
     assert.match(fileOf(filed(r)[0]!, "title"), /a regression in 0\.3\.2164/);
@@ -103,19 +104,134 @@ test("1.17 a build the judge failed files a regression friction linking a note t
 });
 
 test("1.17 when a build's regression friction cannot be filed, the routine stops rather than run the same build again", { skip }, async () => {
-  const r = routine([CANDIDATE], { runLog: "VERDICT: FAIL: criterion 3, no test passed\n", filing: 1 });
+  const r = routine([CANDIDATE], { runLog: "VERDICT: FAIL: criterion 3, no test passed\n" + UPGRADED, filing: 1 });
   try {
     assert.deepEqual(r.runs, ["0.3.2164"]);
   } finally { await done(r); }
 });
 
+test("1.17 when the friction about a refusal cannot be filed, routine.log says so, naming the friction's title", { skip }, async () => {
+  const r = routine([{ text: "the library at mint:5432 does not answer", status: 1 }], { filing: 1 });
+  try {
+    const log = readFileSync(path.join(r.home, "storytree-lanes", "stable-acceptance", "routine.log"), "utf8");
+    assert.ok(log.split("\n").some((line) => /not filed/.test(line) && line.includes("The stable routine could not ask for a candidate")), log);
+  } finally { await done(r); }
+});
+
+interface Box { root: string; main: string; lane: string; home: string; runner: string; env: NodeJS.ProcessEnv }
+
+function box(): Box {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-stable-install-")));
+  const origin = path.join(root, "origin.git"), main = path.join(root, "main"), lane = path.join(root, "lane"), home = path.join(root, "home"), bin = path.join(root, "bin");
+  for (const dir of [home, bin, path.join(home, "storytree-lanes", "stable-acceptance")]) mkdirSync(dir, { recursive: true });
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USER: "mint", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const git = (cwd: string, ...args: string[]) => { const x = spawnSync("git", args, { cwd, encoding: "utf8", env }); assert.equal(x.status, 0, x.stderr); };
+  git(root, "init", "-q", "--bare", "-b", "main", origin);
+  git(root, "clone", "-q", "--", origin, main);
+  mkdirSync(path.join(main, "harness"));
+  copyFileSync(path.join(harness, "install-timer.sh"), path.join(main, "harness", "install-timer.sh"));
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "harness");
+  git(main, "push", "-q", "origin", "HEAD:main");
+  git(main, "worktree", "add", "-q", "-b", "lane", lane);
+  const script = (name: string, body: string) => { writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
+  script("loginctl", "echo Linger=yes");
+  script("systemctl", "exit 0");
+  script("pnpm", "exit 0");
+  return { root, main, lane, home, runner: path.join(home, "storytree-lanes", "stable-acceptance", "runner"), env };
+}
+
+function lockedWorktreeOf(b: Box): { common: string; locked: boolean; detached: boolean } {
+  const common = spawnSync("git", ["-C", b.runner, "rev-parse", "--git-common-dir"], { encoding: "utf8", env: b.env });
+  assert.equal(common.status, 0, `the runner is not a git checkout: ${common.stderr}`);
+  const listed = spawnSync("git", ["-C", b.main, "worktree", "list", "--porcelain"], { encoding: "utf8", env: b.env }).stdout;
+  const entry = listed.split("\n\n").find((one) => one.startsWith(`worktree ${b.runner}\n`)) ?? "";
+  return { common: realpathSync(path.resolve(b.runner, common.stdout.trim())), locked: /^locked/m.test(entry), detached: /^detached$/m.test(entry) };
+}
+
+test("1.17 install-timer.sh run from a lane worktree makes the runner a locked, detached linked worktree of the main checkout, replacing a plain clone there", { skip }, async () => {
+  const b = box();
+  try {
+    const cloned = spawnSync("git", ["clone", "-q", "--", path.join(b.root, "origin.git"), b.runner], { encoding: "utf8", env: b.env });
+    assert.equal(cloned.status, 0, cloned.stderr);
+    const ran = spawnSync("bash", [path.join(b.lane, "harness", "install-timer.sh")], { encoding: "utf8", env: b.env });
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+    assert.deepEqual(lockedWorktreeOf(b), { common: path.join(b.main, ".git"), locked: true, detached: true });
+  } finally { await removeTemp(b.root); }
+});
+
+test("1.17 the stable service's pre-start steps make the runner again, as a locked worktree of the main checkout, when it is missing", { skip }, async () => {
+  const b = box();
+  try {
+    const unit = spawnSync("bash", [path.join(b.lane, "harness", "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: b.env });
+    assert.equal(unit.status, 0, unit.stdout + unit.stderr);
+    const steps = unit.stdout.split("\n").filter((line) => line.startsWith("ExecStartPre=")).map((line) => line.replace(/^ExecStartPre=-?/, ""));
+    assert.ok(steps.length > 0, unit.stdout);
+    for (const step of steps) {
+      const x = spawnSync("sh", ["-c", step], { cwd: b.root, encoding: "utf8", env: b.env });
+      assert.equal(x.status, 0, `${step}\n${x.stdout}${x.stderr}`);
+    }
+    assert.deepEqual(lockedWorktreeOf(b), { common: path.join(b.main, ".git"), locked: true, detached: true });
+  } finally { await removeTemp(b.root); }
+});
+
 test("1.17 a passed build raises its pin question on the arc open for it", { skip }, async () => {
-  const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n", runStatus: 0 });
+  const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n" + UPGRADED, runStatus: 0 });
   try {
     const questions = r.calls.filter((call) => call.includes("question new"));
     assert.equal(questions.length, 1, r.calls.join("\n"));
     assert.match(questions[0]!, /--arc arc_e75e343c4afe /);
     assert.equal(lastRun(r), true);
+  } finally { await done(r); }
+});
+
+test("1.23 a build the judge passed whose upgrade from the previous stable failed a carry-over check raises no pin question, files a regression friction naming the failed check, and counts the fortnight", { skip }, async () => {
+  for (const runStatus of [1, 0]) {
+    const r = routine([CANDIDATE, { text: NONE }], { runLog: "VERDICT: PASS\nUPGRADE: FAIL: settings: idle-after reads 30m (default)\n", runStatus });
+    try {
+      assert.deepEqual(r.calls.filter((call) => call.includes("question new")), [], `run.sh exit ${runStatus}: ` + r.calls.join("\n"));
+      assert.equal(filed(r).length, 1, r.calls.join("\n"));
+      assert.match(fileOf(filed(r)[0]!, "title"), /a regression in 0\.3\.2164/);
+      assert.match(fileOf(filed(r)[0]!, "statement"), /VERDICT: PASS/);
+      assert.match(fileOf(filed(r)[0]!, "statement"), /UPGRADE: FAIL: settings: idle-after reads 30m \(default\)/);
+      assert.equal(asked(r), 2);
+      assert.equal(lastRun(r), true);
+    } finally { await done(r); }
+  }
+});
+
+test("1.23 a build that passed the judge and the upgrade check raises its pin question naming that the previous stable upgraded to it, with the upgrade's line in the context", { skip }, async () => {
+  const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n" + UPGRADED, runStatus: 0 });
+  try {
+    const questions = r.calls.filter((call) => call.includes("question new"));
+    assert.equal(questions.length, 1, r.calls.join("\n"));
+    assert.deepEqual(filed(r), []);
+    assert.match(fileOf(questions[0]!, "statement"), /0\.3\.1482[^.]*upgraded to 0\.3\.2164/);
+    assert.ok(fileOf(questions[0]!, "context").includes(UPGRADED.trim()), fileOf(questions[0]!, "context"));
+  } finally { await done(r); }
+});
+
+test("1.23 an upgrade check the run could not make, or a run that wrote none, files a friction about the harness, not a regression, raises no pin question, tries no other build and does not count the fortnight", { skip }, async () => {
+  const lines = { "UPGRADE: HARNESS: the previous stable 0.3.1482 did not install or seed (seeded: no (storytree not found))\n": /did not install or seed/, "": /UPGRADE/ };
+  for (const [upgrade, said] of Object.entries(lines)) {
+    const r = routine([CANDIDATE, { text: NONE }], { runLog: "VERDICT: PASS\n" + upgrade, runStatus: upgrade ? 1 : 0 });
+    try {
+      assert.deepEqual(r.runs, ["0.3.2164"], "one run only");
+      assert.deepEqual(r.calls.filter((call) => call.includes("question new")), []);
+      assert.equal(filed(r).length, 1, r.calls.join("\n"));
+      const title = fileOf(filed(r)[0]!, "title"), statement = fileOf(filed(r)[0]!, "statement");
+      assert.doesNotMatch(title + statement, /regress/i);
+      assert.match(title, /0\.3\.2164/);
+      assert.match(statement, said);
+      assert.equal(lastRun(r), false);
+    } finally { await done(r); }
+  }
+});
+
+test("1.23 the routine hands the acceptance run the pinned build it measured the candidate against as the previous stable", { skip }, async () => {
+  const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n" + UPGRADED, runStatus: 0 });
+  try {
+    assert.deepEqual(r.previous, ["0.3.1482"]);
   } finally { await done(r); }
 });
 
@@ -148,23 +264,25 @@ test("1.17 a run whose acceptance user's Claude Code is not signed in files a fr
   } finally { await done(r); }
 });
 
-function acceptance(signin: string, phases: string[], seed: Record<string, string> = {}) {
+function acceptance(signin: string, phases: string[], seed: Record<string, string> = {}, answers: Record<string, string> = {}, extraEnv: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-run-"));
   const here = path.join(root, "harness"), bin = path.join(root, "bin"), out = path.join(root, "out");
   for (const dir of [here, path.join(here, "steps"), bin]) mkdirSync(dir, { recursive: true });
   spawnSync("git", ["init", "-q", here]);
-  for (const file of ["run.sh", "user.ps1", "state.ps1", "steps/prepare.ps1", "steps/signin.ps1", "steps/install.ps1", "steps/cdp.ps1", "steps/project.ps1", "steps/verify.ps1"]) copyFileSync(path.join(harness, file), path.join(here, file));
+  for (const file of ["run.sh", "user.ps1", "state.ps1", ...readdirSync(path.join(harness, "steps")).map((name) => `steps/${name}`)]) copyFileSync(path.join(harness, file), path.join(here, file));
+  mkdirSync(path.join(root, "answers"));
+  for (const [step, text] of Object.entries({ "signin.ps1": signin, ...answers })) writeFileSync(path.join(root, "answers", step), text + "\n");
   mkdirSync(out, { recursive: true });
   for (const [file, text] of Object.entries(seed)) writeFileSync(path.join(out, file), text);
   writeFileSync(path.join(here, "judge.sh"), `echo judged >> "${root}/calls"; echo "VERDICT: PASS" | tee -a "$1/run.log"`);
   const token = path.join(root, "token");
   writeFileSync(token, "sk-ant-oat01-abc\n");
   const script = (name: string, body: string) => { writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(path.join(bin, name), 0o755); };
-  script("ssh", `echo "ssh $*" >> "${root}/calls"; case "$*" in *signin.ps1*) printf '%s\\n' ${JSON.stringify(signin)} ;; esac; exit 0`);
+  script("ssh", `echo "ssh $*" >> "${root}/calls"; for f in "${root}"/answers/*; do [[ "$*" == *"$(basename "$f")"* ]] && cat "$f"; done; exit 0`);
   script("scp", `echo "scp $*" >> "${root}/calls"; case "$2" in *cdp-steps.txt) sed 's/^/  cdp /' "$2" >> "${root}/calls" ;; esac; exit 0`);
   script("curl", "echo STORYTREE_ACCEPTANCE_VERSION");
-  script("pnpm", "exit 0");
-  const env = { ...process.env, STABLE_ACCEPTANCE_HOST: "laptop", STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  script("pnpm", `echo "pnpm $*" >> "${root}/calls"; exit 0`);
+  const env = { ...process.env, STABLE_ACCEPTANCE_HOST: "laptop", STABLE_ACCEPTANCE_TOKEN_FILE: token, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, ...extraEnv };
   const result = spawnSync("bash", [path.join(here, "run.sh"), "0.3.2167", out, ...phases], { encoding: "utf8", env });
   const calls = readFileSync(path.join(root, "calls"), "utf8").trim().split("\n");
   return { root, out, status: result.status, calls, log: readFileSync(path.join(out, "run.log"), "utf8") };
@@ -227,6 +345,116 @@ test("1.17 the acceptance run's user connects Claude Code and adds its project i
     assert.ok(connect >= 0, "the app's Connect Claude Code is pressed: " + r.calls.join("\n"));
     assert.ok(added > connect, "the project is added once Claude Code is connected: " + r.calls.join("\n"));
     assert.ok(r.calls.slice(added).some((call) => /^ {2}cdp shot:/.test(call)), "the app is pictured with the project added: " + r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+const UPGRADER = "st-u2167-12011200";
+const upgrading = { "upgrade-user": UPGRADER + "\n", previous: "0.3.1482\n" };
+const upgradeLines = (r: { log: string }) => r.log.split("\n").filter((line) => line.startsWith("UPGRADE:"));
+const stepsFor = (calls: string[], user: string) => calls.filter((call) => call.startsWith("ssh ") && call.includes(`user.ps1 step ${user} `));
+
+test("1.23 the acceptance run's upgrade check ends a failed carry-over as one UPGRADE: FAIL line holding the check's reason, and the run exits non-zero", { skip }, async () => {
+  const r = acceptance("", ["upgrade-check"], upgrading, { "upgrade-check.ps1": "carried over: no (settings: idle-after reads 30m (default))" });
+  try {
+    assert.deepEqual(upgradeLines(r), ["UPGRADE: FAIL: settings: idle-after reads 30m (default)"], r.log);
+    assert.notEqual(r.status, 0, r.log);
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 the acceptance run's upgrade check ends a carried-over upgrade as one UPGRADE: PASS line naming the previous stable and the candidate, and the run exits zero", { skip }, async () => {
+  const r = acceptance("", ["upgrade-check"], upgrading, { "upgrade-check.ps1": "library: yes\nsettings: yes\nagent: yes\ncarried over: yes" });
+  try {
+    assert.deepEqual(upgradeLines(r), ["UPGRADE: PASS (0.3.1482 upgraded to 0.3.2167: library, settings and agent connection carried over)"], r.log);
+    assert.equal(r.status, 0, r.log);
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 a candidate whose setup does not upgrade the previous stable ends the run's upgrade check as UPGRADE: FAIL with the setup's reason, and sends no carry-over check", { skip }, async () => {
+  const r = acceptance("", ["upgrade", "upgrade-check"], upgrading, { "upgrade.ps1": "upgraded: no (setup exit 5)", "upgrade-check.ps1": "carried over: yes" });
+  try {
+    assert.deepEqual(upgradeLines(r), ["UPGRADE: FAIL: setup exit 5"], r.log);
+    assert.notEqual(r.status, 0, r.log);
+    assert.ok(!r.calls.some((call) => call.includes("upgrade-check.ps1") && call.startsWith("ssh")), r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 a previous stable that did not seed ends the run's upgrade check as UPGRADE: HARNESS, and the upgrade and carry-over steps are never sent", { skip }, async () => {
+  const r = acceptance("", ["upgrade-seed", "upgrade", "upgrade-check"], upgrading, { "upgrade-seed.ps1": "seeded: no (storytree doctor --set-up failed)", "upgrade.ps1": "upgraded: yes", "upgrade-check.ps1": "carried over: yes" });
+  try {
+    const lines = upgradeLines(r);
+    assert.equal(lines.length, 1, r.log);
+    assert.match(lines[0]!, /^UPGRADE: HARNESS: .*storytree doctor --set-up failed/);
+    assert.notEqual(r.status, 0, r.log);
+    assert.ok(stepsFor(r.calls, UPGRADER).some((call) => call.includes("upgrade-seed.ps1")), "the seed was sent: " + r.calls.join("\n"));
+    assert.ok(!r.calls.some((call) => /^ssh .*upgrade(-check)?\.ps1/.test(call)), "no later step is sent: " + r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 a run with no previous stable named ends its upgrade check as UPGRADE: HARNESS and installs nothing for it", { skip }, async () => {
+  const r = acceptance("", ["upgrade-user", "upgrade-prepare", "upgrade-install", "upgrade-seed", "upgrade", "upgrade-check"]);
+  try {
+    const lines = upgradeLines(r);
+    assert.equal(lines.length, 1, r.log);
+    assert.match(lines[0]!, /^UPGRADE: HARNESS: /);
+    assert.ok(!r.calls.some((call) => /^ssh .*(install|upgrade|upgrade-seed|upgrade-check)\.ps1/.test(call)), r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 the acceptance run installs the previous stable named by its environment for a user of its own, keeps the name for a repair, and fetches that user's evidence apart from the run's", { skip }, async () => {
+  const r = acceptance("", ["upgrade-user", "upgrade-install"], {}, {}, { STABLE_ACCEPTANCE_PREVIOUS: "0.3.1482" });
+  try {
+    assert.equal(readFileSync(path.join(r.out, "previous"), "utf8").trim(), "0.3.1482");
+    const who = readFileSync(path.join(r.out, "upgrade-user"), "utf8").trim();
+    assert.match(who, /^st-u2167-\d{8}$/);
+    assert.notEqual(who, readFileSync(path.join(r.out, "user"), "utf8").trim());
+    assert.ok(r.calls.some((call) => call.startsWith("ssh ") && call.includes(`user.ps1 create ${who}`)), r.calls.join("\n"));
+    const installs = stepsFor(r.calls, who).filter((call) => call.includes("install.ps1"));
+    assert.equal(installs.length, 1, r.calls.join("\n"));
+    const sent = readFileSync(path.join(r.out, "steps", "install.ps1"), "utf8");
+    assert.match(sent, /STORYTREE_ACCEPTANCE_VERSION = '0\.3\.1482'/);
+    assert.doesNotMatch(sent, /0\.3\.2167/);
+    assert.ok(r.calls.some((call) => call.startsWith("scp ") && call.includes(`${who}/ev/`) && call.endsWith(`${r.out}/upgrade/`)), r.calls.join("\n"));
+    assert.ok(!r.calls.some((call) => call.startsWith("scp ") && call.endsWith(`${r.out}/ev/`)), "the main run's evidence folder is untouched: " + r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 the acceptance run reads the previous stable back from its folder when no environment names it", { skip }, async () => {
+  const r = acceptance("", ["upgrade-install"], upgrading);
+  try {
+    assert.match(readFileSync(path.join(r.out, "steps", "install.ps1"), "utf8"), /STORYTREE_ACCEPTANCE_VERSION = '0\.3\.1482'/);
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 the previous stable's user connects Claude Code with the app's Connect button before its library is seeded, as a user of its own", { skip }, async () => {
+  const r = acceptance("", ["upgrade-seed"], upgrading, { "upgrade-seed.ps1": "seeded: yes" });
+  try {
+    const at = (pattern: RegExp) => r.calls.findIndex((call) => pattern.test(call));
+    const opened = at(/^ssh .*user\.ps1 step st-u2167-12011200 .*app\.ps1/), connect = at(/^ {2}cdp mouse:Connect Claude Code$/), seeded = at(/^ssh .*user\.ps1 step st-u2167-12011200 .*upgrade-seed\.ps1/);
+    assert.ok(opened >= 0 && connect > opened, "the app is opened, then Connect Claude Code pressed: " + r.calls.join("\n"));
+    assert.ok(seeded > connect, "the library is seeded once Claude Code is connected: " + r.calls.join("\n"));
+    assert.ok(stepsFor(r.calls, UPGRADER).length >= 3, "the app is opened, driven and seeded as the upgrade user: " + r.calls.join("\n"));
+    assert.deepEqual(upgradeLines(r), []);
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 the acceptance run's default phases check the upgrade, as a user of its own, before the main user's install, and end zero when it carried over", { skip }, async () => {
+  const r = acceptance("signed in: yes", [], {}, { "upgrade-seed.ps1": "seeded: yes", "upgrade.ps1": "upgraded: yes (app 0.3.2167)", "upgrade-check.ps1": "carried over: yes" }, { STABLE_ACCEPTANCE_PREVIOUS: "0.3.1482" });
+  try {
+    const phases = [...r.log.matchAll(/^\[[^\]]*\] phase (\S+)$/gm)].map((m) => m[1]);
+    assert.deepEqual(phases.slice(0, 15), ["before", "upgrade-user", "upgrade-prepare", "upgrade-install", "upgrade-seed", "upgrade", "upgrade-check", "upgrade-after", "user", "prepare", "signin", "install", "app", "setup", "turn1"]);
+    assert.equal(upgradeLines(r).length, 1, r.log);
+    assert.match(upgradeLines(r)[0]!, /^UPGRADE: PASS/);
+    assert.equal(r.status, 0, r.log);
+    const upgraders = r.calls.filter((call) => /user\.ps1 (create|remove) st-u2167-/.test(call));
+    assert.equal(upgraders.length, 2, "the upgrade user is made and removed: " + r.calls.join("\n"));
+  } finally { await removeTemp(r.root); }
+});
+
+test("1.23 what the run fetches from each user's evidence folder is scrubbed where it landed: the upgrade user's in upgrade/, the main user's in ev/", { skip }, async () => {
+  const r = acceptance("", ["upgrade-install", "install"], upgrading);
+  try {
+    const scrubbed = r.calls.filter((call) => call.startsWith("pnpm ") && call.includes("scrub:evidence")).map((call) => call.split(" ").pop());
+    assert.deepEqual(scrubbed, [`${r.out}/upgrade`, `${r.out}/ev`], r.calls.join("\n"));
   } finally { await removeTemp(r.root); }
 });
 

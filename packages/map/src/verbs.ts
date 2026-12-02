@@ -1,4 +1,3 @@
-// Capability 3 · Counts before detail
 import type { Verb, VerbContext, VerbFamily, VerbInputs } from "@storytree/library/verbs";
 import type { FocusOptions } from "./focus.js";
 import type { NodeKind } from "./graph.js";

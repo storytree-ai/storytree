@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import type { PartClash, StorySurvey, SurveyedPart, SurveyedParts } from "@storytree/library";
 
 const ENTRY = /^(?:index\.[cm]?[jt]sx?|__init__\.py)$/;

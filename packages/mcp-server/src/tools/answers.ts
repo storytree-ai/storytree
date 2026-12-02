@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
   ConnectionError,

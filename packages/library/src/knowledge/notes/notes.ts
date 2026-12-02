@@ -240,7 +240,7 @@ async function openRecord(id: string, context: NoteToolContext): Promise<VerbAns
   }
   const record = await library.get(id);
   if (record?.type === "question") return openQuestion(record as SchemaRecord<"question">, context);
-  if (record !== null && isPluginKind(record.type)) return { text: recordLines(record) };
+  if (record !== null && (record.dormant === true || isPluginKind(record.type))) return { text: recordLines(record) };
   const notes = await library.search("");
   const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && knowledgeKinds().includes(record.type) ? (record as Note) : undefined);
   if (note === undefined) {
@@ -535,7 +535,7 @@ export function labelOf(fields: Readonly<Record<string, unknown>>): string {
 
 export function recordLines(record: SchemaRecord): string {
   const fields = Object.entries(record.fields).filter(([key]) => key !== "pending").map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value, null, 2)}`);
-  const dormant = record.dormant === true ? "  dormant: its plugin is not mounted on this computer" : "";
+  const dormant = record.dormant === true ? `  dormant: its ${isPluginKind(record.type) ? "plugin is not mounted" : "story is not connected"} on this computer` : "";
   return [`${record.id}  [${record.type}]  schema ${record.version}${dormant}`, `Created: ${record.createdAt}`, `Updated: ${record.updatedAt}`, "", ...fields].join("\n");
 }
 

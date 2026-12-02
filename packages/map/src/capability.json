@@ -1,0 +1,16 @@
+{
+  "capability": "8 · Code survey",
+  "exceptions": {
+    "affected.ts": "4 · Diff impact",
+    "capability-tree.ts": "3 · Counts before detail",
+    "code-survey/crossings.ts": "3 · Counts before detail",
+    "code-survey/links.ts": "3 · Counts before detail",
+    "focus.ts": "2 · Focus selection",
+    "graph.ts": "1 · Joined graph",
+    "impact.ts": "4 · Diff impact",
+    "index.ts": "1 · Joined graph",
+    "read.ts": "3 · Counts before detail",
+    "tools.ts": "2 · Focus selection",
+    "verbs.ts": "3 · Counts before detail"
+  }
+}

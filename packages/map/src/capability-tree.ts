@@ -1,4 +1,3 @@
-// Capability 3 · Counts before detail
 import type { AnnotatedTree, CapabilityStatus, CapabilityWhy } from "@storytree/library";
 import { PLACES } from "@storytree/shown-words";
 

@@ -1,0 +1,9 @@
+{
+  "capability": "6 · Social sign-in and session",
+  "exceptions": {
+    "http.ts": "5 · Portable user identity",
+    "index.ts": "5 · Portable user identity",
+    "service.ts": "5 · Portable user identity",
+    "store.ts": "5 · Portable user identity"
+  }
+}

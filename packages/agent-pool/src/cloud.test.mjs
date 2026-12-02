@@ -21,10 +21,10 @@ function work(ids, extra = {}) {
   };
 }
 
-function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins } = {}) {
+function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins, history } = {}) {
   const fires = [];
   const cloud = cloudOverflow({
-    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}),
+    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}), ...(history ? { history } : {}),
     read: async () => { if (!ledger.text) throw Object.assign(new Error("none"), { code: "ENOENT" }); return ledger.text; },
     write: async (_, text) => { ledger.text = text; },
     fire: async (request) => { fires.push(request); return answer ? answer(request) : { session: `session_${request.text}`, url: `https://sessions.example/session_${request.text}` }; },
@@ -294,4 +294,94 @@ test("3.49 · the overflow fires only picks whose plugins read empty, and a pick
   assert.deepEqual(fires.map((fire) => fire.text), ["fine", "other"], "the plugin-bound and the unread are not fired");
   assert.deepEqual(asked.slice(0, 4), ["plug", "throws", "fine", "other"], "each pick's plugins are read");
   assert.equal(lines.filter((line) => /cloud overflow skipped throws: its plugins are unread/.test(line)).length, 1, lines.join("\n"));
+});
+
+const REPORT = "Fault text.\n\nCloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.\nMore detail line.";
+const REPORT_WHY = "ended without a hand-over: Cloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.";
+
+function liveLane(extra = {}) {
+  return { increment: "a", session: "session_a", at: new Date(T0).toISOString(), state: "live", ...extra };
+}
+
+test("3.50 · a cloud lane whose increment was claimed after its fire and released between two surveys fails with its own report's first line, or with the release when there is no report, whatever the grace", async () => {
+  const claimedAt = new Date(T0 + 60_000).toISOString();
+  for (const late of [10 * 60_000, CLAIM_GRACE_MS + 60 * 60_000]) {
+    const asked = [], read = [];
+    const { cloud, lines, ledger } = overflowOf({
+      ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + late,
+      history: async (lane) => { asked.push([lane.increment, lane.at]); return [{ session: "session_cloud", at: claimedAt }]; },
+      body: async (one) => { read.push(one); return REPORT; },
+    });
+    assert.deepEqual(await cloud.live(work(["a"])), [], "no longer live");
+    const [lane] = JSON.parse(ledger.text).lanes;
+    assert.deepEqual([lane.state, lane.claimed, lane.why], ["failed", "session_cloud", REPORT_WHY], `after ${late} ms`);
+    assert.deepEqual(asked, [["a", new Date(T0).toISOString()]], "the history is asked of the increment since the fire");
+    assert.deepEqual(read, [{ id: "a" }], "the body is read by id");
+    assert.ok(lines.includes(`cloud lane for a failed: ${REPORT_WHY}`), lines.join("\n"));
+  }
+
+  const bare = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + CLAIM_GRACE_MS + 1,
+    history: async () => [{ session: "session_cloud", at: claimedAt }], body: async () => "Fault text.\n\nNo report here." });
+  await bare.cloud.live(work(["a"]));
+  const [none] = JSON.parse(bare.ledger.text).lanes;
+  assert.deepEqual([none.state, none.claimed, none.why], ["failed", "session_cloud", "its claim was released with no hand-over"]);
+});
+
+test("3.50 · the report read is the last paragraph that starts with Cloud lane report, its first line only; a mention inside another paragraph is not a report", async () => {
+  const body = "Cloud lane report (2026-11-29). Earlier try.\nearlier detail\n\nSee the Cloud lane report above.\n\nCloud lane report (2026-11-30). Second try: red.\nlater detail\n\nNote: closing Cloud lane report text mentioned inline.";
+  const { cloud, ledger } = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + 60 * 60_000,
+    history: async () => [{ session: "session_cloud", at: new Date(T0 + 60_000).toISOString() }], body: async () => body });
+  await cloud.live(work(["a"]));
+  assert.equal(JSON.parse(ledger.text).lanes[0].why, "ended without a hand-over: Cloud lane report (2026-11-30). Second try: red.");
+});
+
+test("3.50 · a lane seen claimed whose claim is gone reads its report as well, one with no standing claim and no history keeps the grace, and a standing live claim is still live", async () => {
+  const seen = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane({ claimed: "session_cloud" })], fireErrors: 0 }) }, clock: () => T0 + 20 * 60_000, body: async () => REPORT });
+  assert.deepEqual(await seen.cloud.live(work(["a"])), []);
+  const [lane] = JSON.parse(seen.ledger.text).lanes;
+  assert.deepEqual([lane.state, lane.claimed, lane.why], ["failed", "session_cloud", REPORT_WHY]);
+
+  const quiet = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + 10 * 60_000, history: async () => [], body: async () => REPORT });
+  assert.deepEqual(await quiet.cloud.live(work(["a"])), ["a"], "no claim yet, within the grace: still live");
+  assert.equal(JSON.parse(quiet.ledger.text).lanes[0].claimed, undefined);
+  const clock = { now: T0 + CLAIM_GRACE_MS + 1 };
+  const late = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => clock.now, history: async () => [], body: async () => REPORT });
+  assert.deepEqual(await late.cloud.live(work(["a"])), []);
+  assert.equal(JSON.parse(late.ledger.text).lanes[0].why, "no claim within 30 minutes of its fire");
+
+  const standing = work(["a"], { claims: [{ increment: "a", session: "session_cloud", holder: "live", since: new Date(T0 + 60_000).toISOString() }] });
+  const held = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + 2 * CLAIM_GRACE_MS,
+    history: async () => [{ session: "session_cloud", at: new Date(T0 + 60_000).toISOString() }], body: async () => REPORT });
+  assert.deepEqual(await held.cloud.live(standing), ["a"], "claimed and held now: live, whatever the history says");
+  assert.equal(JSON.parse(held.ledger.text).lanes[0].claimed, "session_cloud");
+});
+
+test("3.50 · claimHistory asks the log for the claimed lines of the increment since the fire, in the project, and answers each claim's session and time", async () => {
+  const asked = [];
+  const log = { lines: async (project, query) => {
+    asked.push([project, query]);
+    return [{ kind: "claimed", session: "s1", at: "2026-11-30T22:01:00.000Z", increment: "a" }, { kind: "claimed", session: "s2", at: "2026-11-30T22:30:00.000Z", increment: "a", extra: 1 }];
+  } };
+  const since = "2026-11-30T21:59:00.000Z";
+  assert.deepEqual(await cloudModule.claimHistory(log, "storytree", "a", since), [{ session: "s1", at: "2026-11-30T22:01:00.000Z" }, { session: "s2", at: "2026-11-30T22:30:00.000Z" }]);
+  assert.deepEqual(asked, [["storytree", { kinds: ["claimed"], where: { increment: "a" }, since }]]);
+  assert.deepEqual(await cloudModule.claimHistory({ lines: async () => [] }, "storytree", "a", since), []);
+});
+
+test("3.50 · another increment's standing claim does not stand for this lane: its history is read and it is judged by its report, while a claim of its own is not looked back past", async () => {
+  const claimedAt = new Date(T0 + 60_000).toISOString();
+  const asked = [];
+  const found = work(["a", "b"], { claims: [{ increment: "b", session: "session_other", holder: "live", since: claimedAt }] });
+  const other = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + CLAIM_GRACE_MS + 60_000,
+    history: async (lane) => { asked.push(lane.increment); return [{ session: "session_cloud", at: claimedAt }]; }, body: async () => REPORT });
+  assert.deepEqual(await other.cloud.live(found), []);
+  const [lane] = JSON.parse(other.ledger.text).lanes;
+  assert.deepEqual([lane.state, lane.claimed, lane.why], ["failed", "session_cloud", REPORT_WHY]);
+  assert.deepEqual(asked, ["a"]);
+
+  const own = work(["a"], { claims: [{ increment: "a", session: "session_cloud", holder: "live", since: claimedAt }] });
+  const mine = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + CLAIM_GRACE_MS + 60_000,
+    history: async (lane) => { asked.push(lane.increment); return []; }, body: async () => REPORT });
+  assert.deepEqual(await mine.cloud.live(own), ["a"]);
+  assert.deepEqual(asked, ["a"], "a lane with its own standing claim is not looked back on");
 });

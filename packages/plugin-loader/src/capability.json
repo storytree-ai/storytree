@@ -1,0 +1,10 @@
+{
+  "capability": "5 · Factory plugins",
+  "exceptions": {
+    "compose/parts-list.ts": "2 · Build-time composition",
+    "index.ts": "1 · Manifests",
+    "manifests/manifests.ts": "1 · Manifests",
+    "runtime/compose-parts.ts": "3 · Run-time composition",
+    "switch/switch.ts": "4 · Switching a module off"
+  }
+}

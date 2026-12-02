@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import { parse } from "@babel/parser";
 
 import type { CodeEdge, EdgeFile, StorySurvey, SurveyedFile, SurveyedTest } from "@storytree/library";

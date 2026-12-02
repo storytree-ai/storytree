@@ -391,7 +391,7 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
   for (const dir of ["packages/app-setup", "packages/teaching-cards"]) assert.ok(!scope("packages/ci-health/src/index.ts").includes(dir), dir);
-  for (const dir of runners) assert.ok(!scope("packages/agent-pool/src/watch.mjs").includes(dir), dir);
+  for (const dir of runners) assert.ok(!scope("packages/ci-harvest/src/harvest.ts").includes(dir), dir);
 });
 
 test("the real workspace's undeclared reach is found: app-setup builds cli's bin by path", () => {

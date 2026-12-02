@@ -35,7 +35,8 @@
     "@storytree/map": "workspace:*",
     "@storytree/mcp-server": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
-    "@storytree/surface-feedback": "workspace:*"
+    "@storytree/surface-feedback": "workspace:*",
+    "@storytree/agent-pool": "workspace:*"
   },
   "devDependencies": {
     "@storytree/local-postgres": "workspace:*",

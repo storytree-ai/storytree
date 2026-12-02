@@ -425,6 +425,23 @@ export function unitTestLimit(unit, { home = defaultHome(), platform = process.p
   return largest;
 }
 
+export function namedFilesLimit(files, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
+  const units = new Set(readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit !== undefined && row.platform === platform && row.arch === arch).map((row) => row.unit));
+  const base = defaultUnitLimit(env);
+  let unit = base.source === "default" ? { ms: base.ms, source: "default; STORYTREE_UNIT_LIMIT_MS raises it" } : base;
+  let test = { ms: TEST_LIMIT_MS, source: "default" };
+  for (const file of files) {
+    const owner = [...units].filter((name) => name === file || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0];
+    if (owner !== undefined) {
+      const learned = unitLimit(owner, { home, platform, arch, env, jobs });
+      if (learned.ms > unit.ms) unit = { ms: learned.ms, source: `${learned.source} for ${owner}` };
+    }
+    const own = unitTestLimit(file, { home, platform, arch });
+    if (own.ms > test.ms) test = own;
+  }
+  return { unit, test };
+}
+
 const testRows = (home, platform, arch) => readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.test !== undefined && row.platform === platform && row.arch === arch);
 
 function limitFrom(rows) {

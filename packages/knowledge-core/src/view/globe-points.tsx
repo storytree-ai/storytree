@@ -3,7 +3,7 @@ import { noteMoments, noteShown } from "../shelves/growing.js";
 import type { RecordEnvelope } from "@storytree/library";
 import { Billboard } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, SphereGeometry, type InterleavedBufferAttribute } from "three";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
@@ -54,20 +54,13 @@ const trailKey = (trail: Trail) => `${trail.colour} ${trail.from} ${trail.to}`;
 
 export interface CoreGrowth { now(): number; moment(date: string): number }
 
-export function GlobePoints({ points, radius, notes, sizes, lit = new Map(), trails = [], window, replay = false, growth: grows, quiet, shaded = false }: {
-  points: readonly GlobePoint[]; radius: number; notes: ReadonlyMap<string, RecordEnvelope>;
-  quiet?: ReadonlySet<string> | undefined;
-  shaded?: boolean;
-  sizes?: ReadonlyMap<string, number> | undefined;
-  lit?: ReadonlyMap<string, Lighting>;
-  trails?: readonly Trail[];
-  window?: (WindowView & { colour: string }) | undefined;
-  replay?: boolean;
-  growth?: CoreGrowth | undefined;
-}) {
-  const at = useMemo(() => new Map<string, Point>([...points.map((point): [string, Point] => [point.id, point.at])]), [points]);
-  const invalidate = useThree(state => state.invalidate);
-  const group = useRef<Group>(null);
+type Invalidate = () => void;
+type Replaying = ReplayMoment<Trail> & { keys: Set<string> };
+
+function useGrowthPass({ grows, points, notes, radius, group, invalidate }: {
+  grows: CoreGrowth | undefined; points: readonly GlobePoint[]; notes: ReadonlyMap<string, RecordEnvelope>; radius: number;
+  group: RefObject<Group | null>; invalidate: Invalidate;
+}): void {
   const moments = useMemo(() => grows === undefined ? undefined : noteMoments(points, notes, date => grows.moment(date)), [grows, points, notes]);
   const grownAt = useRef(Number.NaN);
   useEffect(() => { grownAt.current = Number.NaN; });
@@ -85,9 +78,12 @@ export function GlobePoints({ points, radius, notes, sizes, lit = new Map(), tra
     }
     if (growing) invalidate();
   });
+}
+
+function useReplay(trails: readonly Trail[], replay: boolean, invalidate: Invalidate): { replaying: boolean; unreached: (id: string) => boolean; replayed: ((trail: Trail) => number) | undefined } {
   const replaying = replay && !reducedMotion();
   const clock = useRef(performance.now());
-  const moment = useRef<(ReplayMoment<Trail> & { keys: Set<string> }) | undefined>(undefined);
+  const moment = useRef<Replaying | undefined>(undefined);
   const [, reach] = useState(0);
   useFrame(() => {
     if (!replaying) return;
@@ -107,9 +103,13 @@ export function GlobePoints({ points, radius, notes, sizes, lit = new Map(), tra
     if (now.head !== undefined && trailKey(now.head.step) === trailKey(trail)) return now.head.t * now.head.t * (3 - 2 * now.head.t);
     return now.keys.has(trailKey(trail)) ? 1 : 0;
   }, [replaying]);
+  return { replaying, unreached, replayed };
+}
+
+function useTrailStarts(trails: readonly Trail[], replaying: boolean): ReadonlyMap<string, number> {
   const history = useRef<number | undefined>(undefined);
   const growth = useRef<{ starts: Map<string, number>; busy: Map<string, number> }>({ starts: new Map(), busy: new Map() });
-  const starts = useMemo(() => {
+  return useMemo(() => {
     if (trails.length === 0 || replaying) return growth.current.starts;
     if (history.current === undefined) {
       history.current = Math.max(...trails.map(({ seq }) => seq));
@@ -123,6 +123,9 @@ export function GlobePoints({ points, radius, notes, sizes, lit = new Map(), tra
     growth.current = { starts: new Map([...growth.current.starts, ...plan.starts]), busy: plan.busy };
     return growth.current.starts;
   }, [trails]);
+}
+
+function useArrivals(trails: readonly Trail[], starts: ReadonlyMap<string, number>, lit: ReadonlyMap<string, Lighting>): ReadonlyMap<string, Lighting> {
   const shown = useRef<ReadonlySet<string>>(new Set());
   const [, arrive] = useState(0);
   const now = performance.now();
@@ -138,32 +141,58 @@ export function GlobePoints({ points, radius, notes, sizes, lit = new Map(), tra
     const timer = setTimeout(() => arrive(tick => tick + 1), next - performance.now() + 16);
     return () => clearTimeout(timer);
   });
+  return showing;
+}
+
+function pointMesh({ point, notes, window, lit, showing, hidden, quiet, sizes, shaded, radius }: {
+  point: GlobePoint; notes: ReadonlyMap<string, RecordEnvelope>; window: (WindowView & { colour: string }) | undefined;
+  lit: ReadonlyMap<string, Lighting>; showing: ReadonlyMap<string, Lighting>; hidden: boolean;
+  quiet: ReadonlySet<string> | undefined; sizes: ReadonlyMap<string, number> | undefined; shaded: boolean; radius: number;
+}) {
+  const state = hidden ? null : noteState(window, point.id);
+  const lighting = hidden ? undefined : showing.get(point.id);
+  const colour = dotColour(notes.get(point.id)?.type, state === "faded" ? lighter(window!.colour) : lighting?.colour ?? (state === null ? undefined : window!.colour));
+  const opacity = dotOpacity({ state, lit: lighting !== undefined, anyLit: lit.size > 0, quiet: quiet?.has(point.id) === true });
+  const size = sizes?.get(point.id) ?? DOT_FLOOR;
+  const drawn = dotDrawing({ shaded, colour, opacity, size, radius });
+  return <mesh key={point.id} name={`knowledge-point:${point.id}`} geometry={drawn.geometry} material={drawn.material} scale={drawn.scale}
+  position={[point.at.x, point.at.y, point.at.z]} raycast={noRaycast}
+  userData={{ id: point.id, size, title: notes.has(point.id) ? noteTitle(notes.get(point.id)!) : point.id, depth: point.depth ?? null, home: point.home ?? null, toward: point.toward ?? null,
+    lit: lighting?.colour ?? null, window: state, colour, opacity }}>
+  {state === "in-window" && <Billboard name={`knowledge-window:${point.id}`}>
+    <mesh raycast={noRaycast}>
+      <torusGeometry args={[drawn.ring.radius, drawn.ring.tube, 8, 28]} />
+      <meshBasicMaterial color={IN_VIEW} transparent opacity={0.9} depthWrite={false} />
+    </mesh>
+  </Billboard>}
+</mesh>;
+}
+
+export function GlobePoints({ points, radius, notes, sizes, lit = new Map(), trails = [], window, replay = false, growth: grows, quiet, shaded = false }: {
+  points: readonly GlobePoint[]; radius: number; notes: ReadonlyMap<string, RecordEnvelope>;
+  quiet?: ReadonlySet<string> | undefined;
+  shaded?: boolean;
+  sizes?: ReadonlyMap<string, number> | undefined;
+  lit?: ReadonlyMap<string, Lighting>;
+  trails?: readonly Trail[];
+  window?: (WindowView & { colour: string }) | undefined;
+  replay?: boolean;
+  growth?: CoreGrowth | undefined;
+}) {
+  const at = useMemo(() => new Map<string, Point>([...points.map((point): [string, Point] => [point.id, point.at])]), [points]);
+  const invalidate = useThree(state => state.invalidate);
+  const group = useRef<Group>(null);
+  useGrowthPass({ grows, points, notes, radius, group, invalidate });
+  const { replaying, unreached, replayed } = useReplay(trails, replay, invalidate);
+  const starts = useTrailStarts(trails, replaying);
+  const showing = useArrivals(trails, starts, lit);
   return <group name="knowledge-points" ref={group}>
     {trails.map(trail => {
       const from = at.get(trail.from), to = at.get(trail.to);
       return from === undefined || to === undefined ? null
         : <TrailCurve key={trailKey(trail)} trail={trail} from={from} to={to} grow={starts.get(trailKey(trail))} radius={radius} replayed={replayed} />;
     })}
-    {points.map(point => {
-      const hidden = unreached(point.id);
-      const state = hidden ? null : noteState(window, point.id);
-      const lighting = hidden ? undefined : showing.get(point.id);
-      const colour = dotColour(notes.get(point.id)?.type, state === "faded" ? lighter(window!.colour) : lighting?.colour ?? (state === null ? undefined : window!.colour));
-      const opacity = dotOpacity({ state, lit: lighting !== undefined, anyLit: lit.size > 0, quiet: quiet?.has(point.id) === true });
-      const size = sizes?.get(point.id) ?? DOT_FLOOR;
-      const drawn = dotDrawing({ shaded, colour, opacity, size, radius });
-      return <mesh key={point.id} name={`knowledge-point:${point.id}`} geometry={drawn.geometry} material={drawn.material} scale={drawn.scale}
-      position={[point.at.x, point.at.y, point.at.z]} raycast={noRaycast}
-      userData={{ id: point.id, size, title: notes.has(point.id) ? noteTitle(notes.get(point.id)!) : point.id, depth: point.depth ?? null, home: point.home ?? null, toward: point.toward ?? null,
-        lit: lighting?.colour ?? null, window: state, colour, opacity }}>
-      {state === "in-window" && <Billboard name={`knowledge-window:${point.id}`}>
-        <mesh raycast={noRaycast}>
-          <torusGeometry args={[drawn.ring.radius, drawn.ring.tube, 8, 28]} />
-          <meshBasicMaterial color={IN_VIEW} transparent opacity={0.9} depthWrite={false} />
-        </mesh>
-      </Billboard>}
-    </mesh>;
-    })}
+    {points.map(point => pointMesh({ point, notes, window, lit, showing, hidden: unreached(point.id), quiet, sizes, shaded, radius }))}
   </group>;
 }
 

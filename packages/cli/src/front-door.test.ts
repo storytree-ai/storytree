@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import pg from "pg";
-import { connect } from "@storytree/library";
+import { CONNECT_TIMEOUT_MS, connect } from "@storytree/library";
 import { openActivityLog } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
 import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
@@ -86,7 +86,8 @@ test("1.3 with storytree stopped, it says \"storytree isn't running\" within a s
       runs.push(ran.ms);
     }
     const [floor, took] = [Math.min(...floors), Math.min(...runs)];
-    assert.ok(took - floor < 1_000, `took at best ${Math.round(took)} ms, refusing a folder that is no project at best ${Math.round(floor)} ms`);
+    const bound = CONNECT_TIMEOUT_MS / 2;
+    assert.ok(took - floor < bound, `took at best ${Math.round(took)} ms, refusing a folder that is no project at best ${Math.round(floor)} ms, a gap of ${Math.round(took - floor)} ms, not under ${bound} ms`);
   });
 });
 

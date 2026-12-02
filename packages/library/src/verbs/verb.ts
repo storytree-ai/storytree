@@ -94,7 +94,7 @@ export interface Verb<I extends VerbInputs = VerbInputs, C extends VerbPlace = V
   readonly agentOnly?: string;
   readonly consumers?: readonly Consumer[];
   readonly callerless?: true;
-  readonly writes?: true;
+  readonly writes?: true | { readonly when: string };
   act(input: InputOf<I>, context: C, words: DoorWords): Promise<VerbAnswer>;
 }
 

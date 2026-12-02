@@ -68,285 +68,302 @@ function propertyName(member) {
 
 const keyName = (property) => property.key.name ?? property.key.value;
 
-function domReader({ parents, nodes, imports }) {
-  const declared = new Set(nodes.flatMap((node) => (/^(?:TSInterfaceDeclaration|TSTypeAliasDeclaration|TSEnumDeclaration|ClassDeclaration)$/.test(node.type) && node.id ? [node.id.name] : [])));
-  const fromHappyDom = (name) => HAPPY_DOM.test(imports.get(name) ?? "");
-  const domTypeName = (name) => fromHappyDom(name) || (DOM_TYPE.test(name) && !imports.has(name) && !declared.has(name));
-  const assignments = nodes.filter((node) => node.type === "AssignmentExpression" && node.left.type === "Identifier");
-  const returns = nodes.filter((node) => node.type === "ReturnStatement" && node.argument !== null);
-  const seen = new Set();
-  const following = new Set();
+function fromHappyDom(c, name) {
+  return HAPPY_DOM.test(c.imports.get(name) ?? "");
+}
 
-  function isDomType(type) {
-    if (type === null || type === undefined) return false;
-    switch (type.type) {
-      case "TSTypeAnnotation": return isDomType(type.typeAnnotation);
-      case "TSTypeReference":
-        return (type.typeName.type === "Identifier" && domTypeName(type.typeName.name)) || (type.typeArguments?.params ?? type.typeParameters?.params ?? []).some(isDomType);
-      case "TSArrayType": return isDomType(type.elementType);
-      case "TSUnionType": case "TSIntersectionType": return type.types.some(isDomType);
-      case "TSTupleType": return type.elementTypes.some((element) => isDomType(element.type === "TSNamedTupleMember" ? element.elementType : element));
-      case "TSTypeOperator": case "TSOptionalType": case "TSRestType": return isDomType(type.typeAnnotation);
-      case "TSTypeLiteral": return type.members.some((member) => isDomType(member.typeAnnotation));
-      default: return false;
-    }
+function domTypeName(c, name) {
+  return fromHappyDom(c, name) || (DOM_TYPE.test(name) && !c.imports.has(name) && !c.declared.has(name));
+}
+
+function isDomType(c, type) {
+  if (type === null || type === undefined) return false;
+  const some = (types) => types.some((member) => isDomType(c, member));
+  switch (type.type) {
+    case "TSTypeAnnotation": return isDomType(c, type.typeAnnotation);
+    case "TSTypeReference":
+      return (type.typeName.type === "Identifier" && domTypeName(c, type.typeName.name)) || some(type.typeArguments?.params ?? type.typeParameters?.params ?? []);
+    case "TSArrayType": return isDomType(c, type.elementType);
+    case "TSUnionType": case "TSIntersectionType": return some(type.types);
+    case "TSTupleType": return some(type.elementTypes.map((element) => (element.type === "TSNamedTupleMember" ? element.elementType : element)));
+    case "TSTypeOperator": case "TSOptionalType": case "TSRestType": return isDomType(c, type.typeAnnotation);
+    case "TSTypeLiteral": return some(type.members.map((member) => member.typeAnnotation));
+    default: return false;
   }
+}
 
-  function isDom(node) {
-    if (node === null || node === undefined || seen.has(node)) return false;
-    seen.add(node);
-    try {
-      return domExpression(node);
-    } finally {
-      seen.delete(node);
-    }
+function isDom(c, node) {
+  if (node === null || node === undefined || c.seen.has(node)) return false;
+  c.seen.add(node);
+  try {
+    return domExpression(c, node);
+  } finally {
+    c.seen.delete(node);
   }
+}
 
-  function domExpression(node) {
-    switch (node.type) {
-      case "ChainExpression": case "TSNonNullExpression": case "TSSatisfiesExpression": case "AwaitExpression":
-        return isDom(node.expression ?? node.argument);
-      case "TSAsExpression": case "TSTypeAssertion":
-        return isDomType(node.typeAnnotation) || isDom(node.expression);
-      case "NewExpression":
-        return (node.callee.type === "Identifier" && (node.callee.name === "Window" || fromHappyDom(node.callee.name))) || (node.callee.type === "MemberExpression" && isDom(node.callee.object));
-      case "CallExpression":
-        return callIsDom(node);
-      case "MemberExpression": {
-        const name = propertyName(node);
-        if (name !== undefined && NODE_PROPS.has(name)) return true;
-        if (name !== undefined && !HELD_PROPS.has(name)) return false;
-        return isDom(node.object);
-      }
-      case "Identifier":
-        return identifierIsDom(node);
-      case "ArrayExpression":
-        return node.elements.some((element) => element !== null && isDom(element.type === "SpreadElement" ? element.argument : element));
-      case "ObjectExpression":
-        return node.properties.some((property) => (property.type === "SpreadElement" ? isDom(property.argument) : property.type === "Property" && isDom(property.value)));
-      case "ConditionalExpression":
-        return isDom(node.consequent) || isDom(node.alternate);
-      case "LogicalExpression":
-        return isDom(node.left) || isDom(node.right);
-      case "SequenceExpression":
-        return isDom(node.expressions.at(-1));
-      case "AssignmentExpression":
-        return isDom(node.right);
-      default:
-        return false;
-    }
-  }
-
-  function callIsDom(node) {
-    const callee = unchained(node.callee);
-    if (callee.type === "MemberExpression") {
-      const name = propertyName(callee);
-      if (name !== undefined && QUERIES.has(name)) return true;
-      if (name !== undefined && KEEPS.has(name)) return isDom(callee.object);
-      if (name === "from" && callee.object.type === "Identifier" && callee.object.name === "Array") return node.arguments.length === 1 && isDom(node.arguments[0]);
-    }
-    const fn = functionOf(callee);
-    return fn !== undefined && returnsDom(fn);
-  }
-
-  function bindingInit(binding) {
-    return binding.pattern === binding.id ? binding.declarator.init : readOf(binding.declarator.init, binding.pattern, binding.id);
-  }
-
-  function functionOf(node) {
-    if (node === null || node === undefined || following.has(node)) return undefined;
-    following.add(node);
-    try {
-      if (FUNCTIONS.has(node.type)) return node;
-      if (WRAPPERS.has(node.type)) return functionOf(node.expression);
-      if (node.type === "Identifier") {
-        const binding = resolve(node);
-        if (binding?.kind === "function") return binding.fn;
-        return binding?.kind === "var" ? functionOf(bindingInit(binding)) : undefined;
-      }
-      if (node.type !== "MemberExpression") return undefined;
+function domExpression(c, node) {
+  switch (node.type) {
+    case "ChainExpression": case "TSNonNullExpression": case "TSSatisfiesExpression": case "AwaitExpression":
+      return isDom(c, node.expression ?? node.argument);
+    case "TSAsExpression": case "TSTypeAssertion":
+      return isDomType(c, node.typeAnnotation) || isDom(c, node.expression);
+    case "NewExpression":
+      return (node.callee.type === "Identifier" && (node.callee.name === "Window" || fromHappyDom(c, node.callee.name))) || (node.callee.type === "MemberExpression" && isDom(c, node.callee.object));
+    case "CallExpression":
+      return callIsDom(c, node);
+    case "MemberExpression": {
       const name = propertyName(node);
-      return name === undefined ? undefined : functionOf(propertyValue(node.object, name));
-    } finally {
-      following.delete(node);
+      if (name !== undefined && NODE_PROPS.has(name)) return true;
+      if (name !== undefined && !HELD_PROPS.has(name)) return false;
+      return isDom(c, node.object);
     }
+    case "Identifier":
+      return identifierIsDom(c, node);
+    case "ArrayExpression":
+      return node.elements.some((element) => element !== null && isDom(c, element.type === "SpreadElement" ? element.argument : element));
+    case "ObjectExpression":
+      return node.properties.some((property) => (property.type === "SpreadElement" ? isDom(c, property.argument) : property.type === "Property" && isDom(c, property.value)));
+    case "ConditionalExpression":
+      return isDom(c, node.consequent) || isDom(c, node.alternate);
+    case "LogicalExpression":
+      return isDom(c, node.left) || isDom(c, node.right);
+    case "SequenceExpression":
+      return isDom(c, node.expressions.at(-1));
+    case "AssignmentExpression":
+      return isDom(c, node.right);
+    default:
+      return false;
   }
+}
 
-  function propertyValue(object, name) {
-    if (object === null || object === undefined || following.has(object)) return undefined;
-    following.add(object);
-    try {
-      if (WRAPPERS.has(object.type) || object.type === "AwaitExpression") return propertyValue(object.expression ?? object.argument, name);
-      switch (object.type) {
-        case "ObjectExpression":
-          return object.properties.findLast((candidate) => candidate.type === "Property" && candidate.kind === "init" && !candidate.computed && keyName(candidate) === name)?.value;
-        case "Identifier": {
-          const binding = resolve(object);
-          return binding?.kind === "var" ? propertyValue(bindingInit(binding), name) : undefined;
-        }
-        case "MemberExpression": {
-          const key = propertyName(object);
-          return key === undefined ? undefined : propertyValue(propertyValue(object.object, key), name);
-        }
-        case "CallExpression": {
-          const fn = functionOf(object.callee);
-          if (fn === undefined) return undefined;
-          if (fn.body.type !== "BlockStatement") return propertyValue(fn.body, name);
-          for (const node of returns) {
-            if (enclosingFunction(node) !== fn) continue;
-            const value = propertyValue(node.argument, name);
-            if (value !== undefined) return value;
-          }
-          return undefined;
-        }
-        default:
-          return undefined;
+function callIsDom(c, node) {
+  const callee = unchained(node.callee);
+  if (callee.type === "MemberExpression") {
+    const name = propertyName(callee);
+    if (name !== undefined && QUERIES.has(name)) return true;
+    if (name !== undefined && KEEPS.has(name)) return isDom(c, callee.object);
+    if (name === "from" && callee.object.type === "Identifier" && callee.object.name === "Array") return node.arguments.length === 1 && isDom(c, node.arguments[0]);
+  }
+  const fn = functionOf(c, callee);
+  return fn !== undefined && returnsDom(c, fn);
+}
+
+function bindingInit(binding) {
+  return binding.pattern === binding.id ? binding.declarator.init : readOf(binding.declarator.init, binding.pattern, binding.id);
+}
+
+function functionOf(c, node) {
+  if (node === null || node === undefined || c.following.has(node)) return undefined;
+  c.following.add(node);
+  try {
+    if (FUNCTIONS.has(node.type)) return node;
+    if (WRAPPERS.has(node.type)) return functionOf(c, node.expression);
+    if (node.type === "Identifier") {
+      const binding = resolve(c, node);
+      if (binding?.kind === "function") return binding.fn;
+      return binding?.kind === "var" ? functionOf(c, bindingInit(binding)) : undefined;
+    }
+    if (node.type !== "MemberExpression") return undefined;
+    const name = propertyName(node);
+    return name === undefined ? undefined : functionOf(c, propertyValue(c, node.object, name));
+  } finally {
+    c.following.delete(node);
+  }
+}
+
+function returnedProperty(c, object, name) {
+  const fn = functionOf(c, object.callee);
+  if (fn === undefined) return undefined;
+  if (fn.body.type !== "BlockStatement") return propertyValue(c, fn.body, name);
+  for (const node of c.returns) {
+    if (enclosingFunction(c, node) !== fn) continue;
+    const value = propertyValue(c, node.argument, name);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+function propertyValue(c, object, name) {
+  if (object === null || object === undefined || c.following.has(object)) return undefined;
+  c.following.add(object);
+  try {
+    if (WRAPPERS.has(object.type) || object.type === "AwaitExpression") return propertyValue(c, object.expression ?? object.argument, name);
+    switch (object.type) {
+      case "ObjectExpression":
+        return object.properties.findLast((candidate) => candidate.type === "Property" && candidate.kind === "init" && !candidate.computed && keyName(candidate) === name)?.value;
+      case "Identifier": {
+        const binding = resolve(c, object);
+        return binding?.kind === "var" ? propertyValue(c, bindingInit(binding), name) : undefined;
       }
-    } finally {
-      following.delete(object);
+      case "MemberExpression": {
+        const key = propertyName(object);
+        return key === undefined ? undefined : propertyValue(c, propertyValue(c, object.object, key), name);
+      }
+      case "CallExpression":
+        return returnedProperty(c, object, name);
+      default:
+        return undefined;
     }
+  } finally {
+    c.following.delete(object);
   }
+}
 
-  function returnsDom(fn) {
-    if (seen.has(fn)) return false;
-    seen.add(fn);
-    try {
-      if (isDomType(fn.returnType)) return true;
-      if (fn.body.type !== "BlockStatement") return isDom(fn.body);
-      return returns.some((node) => enclosingFunction(node) === fn && isDom(node.argument));
-    } finally {
-      seen.delete(fn);
+function returnsDom(c, fn) {
+  if (c.seen.has(fn)) return false;
+  c.seen.add(fn);
+  try {
+    if (isDomType(c, fn.returnType)) return true;
+    if (fn.body.type !== "BlockStatement") return isDom(c, fn.body);
+    return c.returns.some((node) => enclosingFunction(c, node) === fn && isDom(c, node.argument));
+  } finally {
+    c.seen.delete(fn);
+  }
+}
+
+function enclosingFunction(c, node) {
+  for (let at = c.parents.get(node); at !== undefined; at = c.parents.get(at)) if (FUNCTIONS.has(at.type)) return at;
+  return undefined;
+}
+
+function varIsDom(c, node, binding) {
+  const { declarator, pattern, id } = binding;
+  if (isDomType(c, id.typeAnnotation)) return true;
+  if (c.assignments.some((assignment) => assignment.left.name === node.name && resolve(c, assignment.left)?.declarator === declarator && isDom(c, assignment.right))) return true;
+  if (pattern === id) return declarator.init !== null && !FUNCTIONS.has(declarator.init?.type) && isDom(c, declarator.init);
+  return destructuredIsDom(c, declarator.init, pattern, id);
+}
+
+function paramIsDom(c, binding) {
+  const { fn, pattern, id } = binding;
+  if (isDomType(c, id.typeAnnotation) || (pattern.type === "AssignmentPattern" && isDom(c, pattern.right))) return true;
+  const call = c.parents.get(fn);
+  if (pattern !== fn.params[0] || call?.type !== "CallExpression" || call.arguments[0] !== fn || call.callee.type !== "MemberExpression") return false;
+  return VISITS.has(propertyName(call.callee)) && isDom(c, call.callee.object);
+}
+
+function identifierIsDom(c, node) {
+  const binding = resolve(c, node);
+  if (binding === undefined) return node.name === "document" || node.name === "window";
+  if (binding.kind === "var") return varIsDom(c, node, binding);
+  if (binding.kind === "param") return paramIsDom(c, binding);
+  return binding.kind === "loop" && isDom(c, binding.right);
+}
+
+function destructuredIsDom(c, init, pattern, id) {
+  if (init === null || init === undefined) return false;
+  if (pattern.type === "ArrayPattern") return isDom(c, init);
+  const step = pattern.type === "ObjectPattern" ? propertyRead(init, pattern, id) : undefined;
+  if (step === undefined) return false;
+  return step.inner === id ? isDom(c, step.read) : destructuredIsDom(c, step.read, step.inner, id);
+}
+
+function readOf(init, pattern, id) {
+  if (init === null || init === undefined || pattern.type !== "ObjectPattern") return undefined;
+  const step = propertyRead(init, pattern, id);
+  if (step === undefined) return undefined;
+  return step.inner === id ? step.read : readOf(step.read, step.inner, id);
+}
+
+function propertyRead(init, pattern, id) {
+  const property = pattern.properties.find((candidate) => candidate.type === "Property" && contains(candidate.value, id));
+  if (property === undefined || property.computed) return undefined;
+  const read = { type: "MemberExpression", object: init, property: { type: "Identifier", name: keyName(property) }, computed: false };
+  return { read, inner: property.value.type === "AssignmentPattern" ? property.value.left : property.value };
+}
+
+function contains(pattern, id) {
+  if (pattern === id) return true;
+  switch (pattern?.type) {
+    case "ObjectPattern": return pattern.properties.some((property) => contains(property.type === "RestElement" ? property.argument : property.value, id));
+    case "ArrayPattern": return pattern.elements.some((element) => element !== null && contains(element, id));
+    case "AssignmentPattern": return contains(pattern.left, id);
+    case "RestElement": return contains(pattern.argument, id);
+    default: return false;
+  }
+}
+
+function resolve(c, node) {
+  for (let at = c.parents.get(node); at !== undefined; at = c.parents.get(at)) {
+    const found = declaredIn(at, node.name);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function declaredIn(scope, name) {
+  if (FUNCTIONS.has(scope.type)) {
+    for (const param of scope.params) {
+      const id = bound(param, name);
+      if (id !== undefined) return { kind: "param", fn: scope, pattern: param, id };
     }
-  }
-
-  function enclosingFunction(node) {
-    for (let at = parents.get(node); at !== undefined; at = parents.get(at)) if (FUNCTIONS.has(at.type)) return at;
+    if (scope.type === "FunctionExpression" && scope.id?.name === name) return { kind: "function", fn: scope };
     return undefined;
   }
-
-  function identifierIsDom(node) {
-    const binding = resolve(node);
-    if (binding === undefined) return node.name === "document" || node.name === "window";
-    if (binding.kind === "var") {
-      const { declarator, pattern, id } = binding;
-      if (isDomType(id.typeAnnotation)) return true;
-      if (assignments.some((assignment) => assignment.left.name === node.name && resolve(assignment.left)?.declarator === declarator && isDom(assignment.right))) return true;
-      if (pattern === id) return declarator.init !== null && !FUNCTIONS.has(declarator.init?.type) && isDom(declarator.init);
-      return destructuredIsDom(declarator.init, pattern, id);
-    }
-    if (binding.kind === "param") {
-      const { fn, pattern, id } = binding;
-      if (isDomType(id.typeAnnotation) || (pattern.type === "AssignmentPattern" && isDom(pattern.right))) return true;
-      const call = parents.get(fn);
-      if (pattern !== fn.params[0] || call?.type !== "CallExpression" || call.arguments[0] !== fn || call.callee.type !== "MemberExpression") return false;
-      return VISITS.has(propertyName(call.callee)) && isDom(call.callee.object);
-    }
-    return binding.kind === "loop" && isDom(binding.right);
+  if (scope.type === "ForOfStatement" || scope.type === "ForInStatement") {
+    const id = scope.left.type === "VariableDeclaration" ? bound(scope.left.declarations[0].id, name) : undefined;
+    if (id === undefined) return undefined;
+    return scope.type === "ForOfStatement" && id === scope.left.declarations[0].id ? { kind: "loop", right: scope.right } : { kind: "other" };
   }
-
-  function destructuredIsDom(init, pattern, id) {
-    if (init === null || init === undefined) return false;
-    if (pattern.type === "ArrayPattern") return isDom(init);
-    const step = pattern.type === "ObjectPattern" ? propertyRead(init, pattern, id) : undefined;
-    if (step === undefined) return false;
-    return step.inner === id ? isDom(step.read) : destructuredIsDom(step.read, step.inner, id);
-  }
-
-  function readOf(init, pattern, id) {
-    if (init === null || init === undefined || pattern.type !== "ObjectPattern") return undefined;
-    const step = propertyRead(init, pattern, id);
-    if (step === undefined) return undefined;
-    return step.inner === id ? step.read : readOf(step.read, step.inner, id);
-  }
-
-  function propertyRead(init, pattern, id) {
-    const property = pattern.properties.find((candidate) => candidate.type === "Property" && contains(candidate.value, id));
-    if (property === undefined || property.computed) return undefined;
-    const read = { type: "MemberExpression", object: init, property: { type: "Identifier", name: keyName(property) }, computed: false };
-    return { read, inner: property.value.type === "AssignmentPattern" ? property.value.left : property.value };
-  }
-
-  function contains(pattern, id) {
-    if (pattern === id) return true;
-    switch (pattern?.type) {
-      case "ObjectPattern": return pattern.properties.some((property) => contains(property.type === "RestElement" ? property.argument : property.value, id));
-      case "ArrayPattern": return pattern.elements.some((element) => element !== null && contains(element, id));
-      case "AssignmentPattern": return contains(pattern.left, id);
-      case "RestElement": return contains(pattern.argument, id);
-      default: return false;
-    }
-  }
-
-  function resolve(node) {
-    for (let at = parents.get(node); at !== undefined; at = parents.get(at)) {
-      const found = declaredIn(at, node.name);
+  if (scope.type === "ForStatement" && scope.init?.type === "VariableDeclaration") return varIn(scope.init, name);
+  if (scope.type === "CatchClause") return scope.param !== null && bound(scope.param, name) !== undefined ? { kind: "other" } : undefined;
+  if (scope.type !== "Program" && scope.type !== "BlockStatement" && scope.type !== "StaticBlock") return undefined;
+  for (const raw of scope.body) {
+    const statement = raw.type === "ExportNamedDeclaration" || raw.type === "ExportDefaultDeclaration" ? raw.declaration ?? raw : raw;
+    if (statement.type === "VariableDeclaration") {
+      const found = varIn(statement, name);
       if (found !== undefined) return found;
+    } else if (statement.type === "FunctionDeclaration" && statement.id?.name === name) {
+      return { kind: "function", fn: statement };
+    } else if ((statement.type === "ClassDeclaration" && statement.id?.name === name) || (statement.type === "ImportDeclaration" && statement.specifiers.some((specifier) => specifier.local.name === name))) {
+      return { kind: "other" };
     }
-    return undefined;
   }
+  return undefined;
+}
 
-  function declaredIn(scope, name) {
-    if (FUNCTIONS.has(scope.type)) {
-      for (const param of scope.params) {
-        const id = bound(param, name);
-        if (id !== undefined) return { kind: "param", fn: scope, pattern: param, id };
+function varIn(declaration, name) {
+  for (const declarator of declaration.declarations) {
+    const id = bound(declarator.id, name);
+    if (id !== undefined) return { kind: "var", declarator, pattern: declarator.id, id };
+  }
+  return undefined;
+}
+
+function bound(pattern, name) {
+  switch (pattern?.type) {
+    case "Identifier": return pattern.name === name ? pattern : undefined;
+    case "ObjectPattern":
+      for (const property of pattern.properties) {
+        const id = bound(property.type === "RestElement" ? property.argument : property.value, name);
+        if (id !== undefined) return id;
       }
-      if (scope.type === "FunctionExpression" && scope.id?.name === name) return { kind: "function", fn: scope };
       return undefined;
-    }
-    if (scope.type === "ForOfStatement" || scope.type === "ForInStatement") {
-      const id = scope.left.type === "VariableDeclaration" ? bound(scope.left.declarations[0].id, name) : undefined;
-      if (id === undefined) return undefined;
-      return scope.type === "ForOfStatement" && id === scope.left.declarations[0].id ? { kind: "loop", right: scope.right } : { kind: "other" };
-    }
-    if (scope.type === "ForStatement" && scope.init?.type === "VariableDeclaration") return varIn(scope.init, name);
-    if (scope.type === "CatchClause") return scope.param !== null && bound(scope.param, name) !== undefined ? { kind: "other" } : undefined;
-    if (scope.type !== "Program" && scope.type !== "BlockStatement" && scope.type !== "StaticBlock") return undefined;
-    for (const raw of scope.body) {
-      const statement = raw.type === "ExportNamedDeclaration" || raw.type === "ExportDefaultDeclaration" ? raw.declaration ?? raw : raw;
-      if (statement.type === "VariableDeclaration") {
-        const found = varIn(statement, name);
-        if (found !== undefined) return found;
-      } else if (statement.type === "FunctionDeclaration" && statement.id?.name === name) {
-        return { kind: "function", fn: statement };
-      } else if ((statement.type === "ClassDeclaration" && statement.id?.name === name) || (statement.type === "ImportDeclaration" && statement.specifiers.some((specifier) => specifier.local.name === name))) {
-        return { kind: "other" };
+    case "ArrayPattern":
+      for (const element of pattern.elements) {
+        const id = element === null ? undefined : bound(element, name);
+        if (id !== undefined) return id;
       }
-    }
-    return undefined;
+      return undefined;
+    case "AssignmentPattern": return bound(pattern.left, name);
+    case "RestElement": return bound(pattern.argument, name);
+    case "TSParameterProperty": return bound(pattern.parameter, name);
+    default: return undefined;
   }
+}
 
-  function varIn(declaration, name) {
-    for (const declarator of declaration.declarations) {
-      const id = bound(declarator.id, name);
-      if (id !== undefined) return { kind: "var", declarator, pattern: declarator.id, id };
-    }
-    return undefined;
-  }
-
-  function bound(pattern, name) {
-    switch (pattern?.type) {
-      case "Identifier": return pattern.name === name ? pattern : undefined;
-      case "ObjectPattern":
-        for (const property of pattern.properties) {
-          const id = bound(property.type === "RestElement" ? property.argument : property.value, name);
-          if (id !== undefined) return id;
-        }
-        return undefined;
-      case "ArrayPattern":
-        for (const element of pattern.elements) {
-          const id = element === null ? undefined : bound(element, name);
-          if (id !== undefined) return id;
-        }
-        return undefined;
-      case "AssignmentPattern": return bound(pattern.left, name);
-      case "RestElement": return bound(pattern.argument, name);
-      case "TSParameterProperty": return bound(pattern.parameter, name);
-      default: return undefined;
-    }
-  }
-
-  return { isDom };
+function domReader({ parents, nodes, imports }) {
+  const c = {
+    parents,
+    imports,
+    declared: new Set(nodes.flatMap((node) => (/^(?:TSInterfaceDeclaration|TSTypeAliasDeclaration|TSEnumDeclaration|ClassDeclaration)$/.test(node.type) && node.id ? [node.id.name] : []))),
+    assignments: nodes.filter((node) => node.type === "AssignmentExpression" && node.left.type === "Identifier"),
+    returns: nodes.filter((node) => node.type === "ReturnStatement" && node.argument !== null),
+    seen: new Set(),
+    following: new Set(),
+  };
+  return { isDom: (node) => isDom(c, node) };
 }
 
 const shortened = (text) => {

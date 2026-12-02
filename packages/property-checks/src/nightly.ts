@@ -1,4 +1,3 @@
-// Capability 3 · Nightly tier
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

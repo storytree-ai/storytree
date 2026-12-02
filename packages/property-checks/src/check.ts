@@ -1,4 +1,3 @@
-// Capability 1 · Writing a check
 import path from "node:path";
 import type { TestContext } from "node:test";
 

@@ -1,4 +1,3 @@
-// Capability 2 · Quick tier
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";

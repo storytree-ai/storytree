@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { IncrementStatus, Library, Line, NewLine, WriteOptions } from "@storytree/library";
 
 import type { LockedLog } from "../activity/activity-log.js";

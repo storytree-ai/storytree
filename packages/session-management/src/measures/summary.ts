@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import type { LaneRow, LaneWindow, Touched } from "./lanes.js";
 
 export const MEASURES: readonly { readonly name: string; readonly means: string }[] = [

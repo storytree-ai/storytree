@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import type { Line } from "@storytree/library";
 import { agentOf, callOf, watchedHarness, type CallMeta } from "@storytree/project-and-caller/caller";
 import type { ActivityLog } from "./activity-log.js";

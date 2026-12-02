@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import type { ModelUsage } from "../context/index.js";
 
 interface ListPrice {

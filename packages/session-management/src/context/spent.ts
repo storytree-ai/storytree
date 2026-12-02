@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import type { ActivityLog, StampedRecord } from "../activity/index.js";
 import { ContextFold, readingLines, transcriptOf } from "./context.js";
 

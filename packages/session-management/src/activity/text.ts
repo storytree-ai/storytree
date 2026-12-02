@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import { labelOf } from "../sessions/index.js";
 import type { Line } from "@storytree/library";
 

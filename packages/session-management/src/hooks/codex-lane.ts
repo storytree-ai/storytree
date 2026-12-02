@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { TakenAt } from "../activity/index.js";
 import { approvedHere, route, type LocateOptions } from "@storytree/project-and-caller";
 import { LANE_RUN } from "./close-out-reminder.js";

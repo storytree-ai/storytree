@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 

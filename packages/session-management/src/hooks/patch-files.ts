@@ -1,5 +1,3 @@
-// Capability 3 · Hooks
-
 const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/;
 
 export function patchEdits(patch: string): { path: string; text?: string }[] {

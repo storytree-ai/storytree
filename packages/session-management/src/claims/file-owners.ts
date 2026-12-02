@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { Claim, ClaimContext } from "./claims.js";
 import { readClaims } from "./claims.js";
 import { holderOf, listOf } from "./edit-gate.js";

@@ -121,7 +121,7 @@ export async function allocationProblems(root: string, stories: readonly string[
     ...unallocatedOf(files).map(({ file, lines }) =>
       `${file} (${lines} lines) belongs to no capability: no numbered test reaches it (ADR-0838 D5). Three ways out: number a test that reaches it ("N.M · …" for capability N), plan a contract for its behaviour and write that test, or delete it if nothing needs it.${remeasure(root, file)}`),
     ...misdeclaredOf(files).map(({ file, declared, declaredIn, reachedBy }) =>
-      `${file} declares capability ${declared} in ${declaredIn ?? "its opening comment"}, but no numbered test of capability ${declared} reaches it (ADR-0925 D2). The capabilities whose tests reach it: ${reachedBy.join(", ")}. Declare one of those, or number a test of capability ${declared} that reaches it.${remeasure(root, file)}`),
+      `${file} declares capability ${declared} in ${declaredIn}, but no numbered test of capability ${declared} reaches it (ADR-0925 D2). The capabilities whose tests reach it: ${reachedBy.join(", ")}. Declare one of those, or number a test of capability ${declared} that reaches it.${remeasure(root, file)}`),
     ...(options.undeclaredFails ? undeclaredOf(files) : []).map(({ file, suggested }) =>
       `${file} declares no capability (ADR-1421 D3): no capability.json at or above its folder names one. Declare it in ${path.posix.join(path.posix.dirname(file), CAPABILITY_JSON)}, { "capability": "${suggested} · <title>" }, the capability the survey infers for it, or another whose numbered tests reach it.`),
     ...manyHomesOf(files, declarations),

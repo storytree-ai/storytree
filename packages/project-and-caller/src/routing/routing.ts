@@ -1,4 +1,3 @@
-// Capability 1 · Project routing
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 

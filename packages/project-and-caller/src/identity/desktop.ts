@@ -1,4 +1,3 @@
-// Capability 6 · Social sign-in and session
 import type { SignedInUser } from "./client.js";
 import { TokenRefused, workosTokenVerifier, type WorkosAccount } from "./workos-token.js";
 

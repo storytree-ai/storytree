@@ -1,4 +1,3 @@
-// Capability 5 · Portable user identity
 export { createIdentityService, IdentityVerificationError } from "./service.js";
 export type { IdentityConfiguration } from "./service.js";
 export { IdentityConflictError } from "./store.js";

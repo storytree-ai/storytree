@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { Window } from "happy-dom";
-import type { Line } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import type { BoardReads } from "../board/reads.js";
+import { stubMarks } from "../testing/marks.js";
+import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
 import { mountArcSurface } from "./index.js";
 
@@ -35,11 +36,12 @@ test("3.1 · the arcs fill the rail's tab and keep reading; an arc's row click s
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
   const ticks = new Map<number, () => void>();
+  const reading = scriptedReading();
   const waiting: number[] = [];
   const tab = document.createElement("div");
   document.body.append(tab);
   surface = mountArcSurface(tab, {
-    project: "p", reads, onWaiting: (count) => { waiting.push(count); },
+    project: "p", reads, reading, marks: stubMarks, onWaiting: (count) => { waiting.push(count); },
     timers: { now: () => Date.parse("2026-10-02T00:00:00Z"), every: (ms, tick) => {
       ticks.set(ms, tick);
       return () => { ticks.delete(ms); };
@@ -68,14 +70,14 @@ test("3.1 · the arcs fill the rail's tab and keep reading; an arc's row click s
   assert.ok(document.querySelector('.arc-card, aside, [data-surface-layer="overlay"]') === null, "nothing is drawn over the map");
 
   reads.boardArcs = async () => { throw new Error("Library unavailable"); };
-  reads.changesSince = async () => ({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc }], cursor: 1 });
-  for (const tick of [...ticks.values()]) tick();
+  await reading.news({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc }] });
   await settle();
   assert.match(rail.querySelector('[role="alert"]')?.textContent ?? "", /Arcs could not be read: Library unavailable/);
   assert.ok(row("arc_1"), "a failed refresh keeps the last board visible");
   surface.stop();
   assert.equal(tab.childElementCount, 0);
   assert.equal(ticks.size, 0, "stopped, it reads no more");
+  assert.equal(reading.listening, 0, "and hears no more");
 });
 
 test("3.9 a new mount draws the kept board refreshing until its own read lands", async (t) => {
@@ -100,7 +102,7 @@ test("3.9 a new mount draws the kept board refreshing until its own read lands",
     boardArcs: async () => [{ arc, increments: [], questions: [], state: "active" }], closedArcs: async () => [],
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
-  const mount = () => mountArcSurface(document.body, { project: "p", reads, timers: { now: () => Date.parse("2026-10-19T00:00:00Z"), every: () => () => {} } });
+  const mount = () => mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, timers: { now: () => Date.parse("2026-10-19T00:00:00Z"), every: () => () => {} } });
   const rail = () => document.querySelector<HTMLElement>(".arc-rail")!;
   surface = mount();
   await settle();
@@ -137,7 +139,7 @@ test("3.12 the Closed tab's range bar: 7 days and a From–to ask the library fo
     closedArcs: async (_project, window) => { asked.push(window); return [closedOn(`arc_${window.from}`, window.from)]; },
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
-  surface = mountArcSurface(document.body, { project: "p", reads, timers: { now: () => new Date(2026, 9, 19, 12).getTime(), every: () => () => {} } });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, timers: { now: () => new Date(2026, 9, 19, 12).getTime(), every: () => () => {} } });
   await settle();
   document.querySelector<HTMLButtonElement>('[data-arc-scope="closed"]')!.click();
   const lanes = () => [...document.querySelectorAll<HTMLElement>(".arc-row[data-arc-id]")].map((row) => row.dataset.arcId);
@@ -182,7 +184,7 @@ test("3.18 · the mounted surface says once when it first draws a freshly read b
   };
   let fresh = 0;
   surface = mountArcSurface(document.body, {
-    project: "p", reads, onFreshDraw: () => { fresh += 1; },
+    project: "p", reads, reading: scriptedReading(), marks: stubMarks, onFreshDraw: () => { fresh += 1; },
     timers: { now: () => Date.parse("2026-10-02T00:00:00Z"), every: () => () => {} },
   });
   await settle();
@@ -222,16 +224,16 @@ test("3.20 · an opened arc's expansion keeps its nodes across a refresh that ch
     boardArcs: async () => [{ arc, increments: [], questions: [], state: "active" }], closedArcs: async () => [],
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
-  const ticks = new Map<number, () => void>();
+  const reading = scriptedReading();
   surface = mountArcSurface(document.body, {
-    project: "p", reads,
-    timers: { now: () => Date.parse("2026-10-02T00:00:00Z"), every: (ms, tick) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } },
+    project: "p", reads, reading, marks: stubMarks,
+    timers: { now: () => Date.parse("2026-10-02T00:00:00Z"), every: () => () => {} },
   });
   await settle();
   document.querySelector<HTMLButtonElement>('[data-arc-select="arc_1"]')!.click();
   const intent = document.querySelector<HTMLElement>(".arc-under .arc-intent")!;
   assert.match(intent.textContent ?? "", /See the work/);
-  for (const tick of [...ticks.values()]) tick();
+  reading.tick(Date.parse("2026-10-02T00:01:00Z"));
   await settle();
   assert.ok(intent.isConnected, "a refresh that changes nothing keeps the expansion's nodes, so a selection in it holds");
 
@@ -269,7 +271,7 @@ test("3.1 · the Arcs tab's badge counts what waits on the owner across the acti
   };
   page.localStorage.setItem("storytree.arc-surface.v1:p", JSON.stringify({ scope: "parked" }));
   const waiting: number[] = [];
-  surface = mountArcSurface(document.body, { project: "p", reads, onWaiting: (count) => { waiting.push(count); }, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, onWaiting: (count) => { waiting.push(count); }, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
   await settle();
   assert.ok(document.querySelector('[data-arc-select="later"]'), "it opened on the kept Parked scope");
   assert.deepEqual(waiting, [1], "the active arc's question, not the parked arc's two");
@@ -304,8 +306,8 @@ test("3.21 · a question's row under an opened arc unfolds its reading in place,
     closedArcs: async () => [],
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
-  const ticks: (() => void)[] = [];
-  surface = mountArcSurface(document.body, { project: "p", reads, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: (_ms, tick) => { ticks.push(tick); return () => {}; } } });
+  const reading = scriptedReading();
+  surface = mountArcSurface(document.body, { project: "p", reads, reading, marks: stubMarks, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
   await settle();
   document.querySelector<HTMLButtonElement>('[data-arc-queue="arc_1"]')!.click();
   const fold = document.querySelector<HTMLDetailsElement>('details[data-fold-key="rail:arc_1:increment:i1"]')!;
@@ -320,8 +322,7 @@ test("3.21 · a question's row under an opened arc unfolds its reading in place,
   intent.open = true;
   intent.dispatchEvent(new page.Event("toggle") as unknown as Event);
   title = "Ship the whole board";
-  reads.changesSince = async () => ({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc() }], cursor: 1 });
-  for (const tick of ticks) tick();
+  await reading.news({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc() }] });
   await settle(); await settle();
   assert.match(document.querySelector('[data-arc-select="arc_1"]')!.textContent ?? "", /Ship the whole board/, "the rail was drawn again");
   assert.equal(document.querySelector('[data-arc-queue="arc_1"]')!.getAttribute("aria-expanded"), "true", "the caret is still open after the redraw");
@@ -358,7 +359,7 @@ test("3.2 · the mounted strip is cut at four rows of the ovals its measured wid
     closedArcs: async () => [],
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
-  surface = mountArcSurface(document.body, { project: "p", reads, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
   await settle();
   const ovals = () => document.querySelectorAll(".arc-bars .arc-bar").length;
   assert.equal(ovals(), 5, "92 px holds five ovals a row: the thirty landed fold, the five open are drawn");
@@ -402,10 +403,10 @@ test("3.27 · selecting an arc tells the host the capabilities its open incremen
   };
   const told: (readonly string[] | undefined)[] = [];
   const toldContracts: (readonly string[] | undefined)[] = [];
-  const ticks = new Map<number, () => void>();
+  const reading = scriptedReading();
   surface = mountArcSurface(document.body, {
-    project: "p", reads, onOpened: (capabilities, contracts) => { told.push(capabilities); toldContracts.push(contracts); },
-    timers: { now: () => Date.parse("2026-10-02T12:00:00Z"), every: (ms, tick) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } },
+    project: "p", reads, reading, marks: stubMarks, onOpened: (capabilities, contracts) => { told.push(capabilities); toldContracts.push(contracts); },
+    timers: { now: () => Date.parse("2026-10-02T12:00:00Z"), every: () => () => {} },
   });
   await settle();
   assert.deepEqual(told, [], "nothing is open at mount, so nothing is told");
@@ -423,8 +424,7 @@ test("3.27 · selecting an arc tells the host the capabilities its open incremen
 
   row("arc_1").click();
   reads.boardArcs = async () => [{ arc: other, increments: [], questions: [], state: "active" }, shipped];
-  reads.changesSince = async () => ({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc }], cursor: 1 });
-  for (const tick of [...ticks.values()]) tick();
+  await reading.news({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc }] });
   await settle();
   assert.deepEqual(told.slice(3), [["cap_a", "cap_b", "cap_c"], undefined], "its arc leaving the board tells none");
 
@@ -462,7 +462,7 @@ test("4.1 · a queued arc's chip selects it and draws its expansion under the ch
     holds: async () => ({ waits: { next: [{ on: "first", reason: "after first", forGood: false }] }, heldOn: {} }),
   };
   const told: (readonly string[] | undefined)[] = [];
-  surface = mountArcSurface(document.body, { project: "p", reads, onOpened: (capabilities) => { told.push(capabilities); }, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, onOpened: (capabilities) => { told.push(capabilities); }, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
   await settle();
   document.querySelector<HTMLButtonElement>('[data-arc-queue="first"]')!.click();
   const chip = () => document.querySelector<HTMLButtonElement>('.arc-queue-chip[data-arc-select="next"]')!;
@@ -495,13 +495,13 @@ test("3.34 · the rail reads each CI leg's factory median once mounted and every
   const at = (minutesAgo: number) => new Date(start - minutesAgo * 60_000).toISOString();
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   const shipping = record("inc_1", "increment", { arc: "arc_1", title: "Ship the bar", objective: "o", body: "b", status: "active" });
-  const lines = [
-    { project: "p", seq: 1, at: at(20), source: "tool", kind: "claimed", harness: "watcher", session: "pull-request-12", increment: "inc_1", reason: "handed over" },
-    { project: "p", seq: 2, at: at(1), source: "tool", kind: "branch-state", session: "observer", of: "claude/ship", open: true, how: "ahead", pr: 12, checks: "pending", checksSince: at(7) },
-  ] as Line[];
+  const reading = scriptedReading({
+    claims: [{ session: "pull-request-12", label: "watcher", increment: "inc_1", reason: "handed over", since: at(20), holder: "live" }],
+    pulls: [{ number: 12, draft: false, queued: false, checks: "pending", checksSince: at(7), at: at(1) }],
+  });
   const reads: BoardReads = {
     changesSince: async () => ({ changes: [], cursor: 0 }),
-    linesSince: async (_project, from) => ({ lines: from === 0 ? lines : [], cursor: 2 }),
+    linesSince: async () => ({ lines: [], cursor: 0 }),
     boardArcs: async () => [{ arc, increments: [shipping], questions: [], state: "active" }], closedArcs: async () => [],
     holds: async () => ({ waits: {}, heldOn: {} }),
   };
@@ -509,7 +509,7 @@ test("3.34 · the rail reads each CI leg's factory median once mounted and every
   let asked = 0;
   const ticks = new Map<number, () => void>();
   surface = mountArcSurface(document.body, {
-    project: "p", reads, ciExpected: async () => medians[asked++],
+    project: "p", reads, reading, marks: stubMarks, ciExpected: async () => medians[asked++],
     timers: { now: () => now, every: (ms, tick) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } },
   });
   const fill = () => document.querySelector(".arc-ci-checks .arc-ci-fill")?.getAttribute("data-fill");
@@ -517,7 +517,7 @@ test("3.34 · the rail reads each CI leg's factory median once mounted and every
   assert.equal(asked, 1, "read once mounted");
   const row = document.querySelector(".arc-row");
   now = start + 7 * 60_000;
-  ticks.get(60_000)!();
+  reading.tick(now);
   assert.equal(fill(), "95", "the clock moved: 14 of 14 minutes, held at 95%");
   assert.ok(document.querySelector(".arc-ci-checks.arc-ci-long"), "and amber");
   assert.ok(document.querySelector(".arc-row") === row, "only the CI bar was drawn again: the lane's row is the node it was");
@@ -527,7 +527,7 @@ test("3.34 · the rail reads each CI leg's factory median once mounted and every
   assert.ok(document.querySelector(".arc-row") === row, "a new median draws only the CI bar");
   ticks.get(600_000)!();
   await waitUntil(() => asked === 3, 2_000, "the third read");
-  ticks.get(60_000)!();
+  reading.tick(now);
   assert.equal(fill(), "50", "an unreadable median keeps the last one read");
   surface.stop();
   assert.equal(ticks.has(600_000), false, "stopped, it reads no more");
@@ -567,7 +567,7 @@ test("3.39 · opening an increment from outside selects its arc, opens its queue
     holds: async () => ({ waits: { next: [{ on: "first", reason: "after first", forGood: false }] }, heldOn: {} }),
   };
   const told: (readonly string[] | undefined)[] = [];
-  surface = mountArcSurface(document.body, { project: "p", reads, onOpened: (capabilities) => { told.push(capabilities); }, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, onOpened: (capabilities) => { told.push(capabilities); }, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
   surface.openIncrement("i_open");
   read();
   await waitUntil(() => document.querySelector('details[data-fold-key="rail:next:increment:i_open"]') !== null, 2000, "the board that shows the increment");
@@ -623,7 +623,7 @@ test("3.39 · an increment opened from outside names its arc in its row, and is 
     closedArcs: async () => [],
     holds: async () => ({ waits: { next: [{ on: "first", reason: "after first", forGood: false }] }, heldOn: {} }),
   };
-  surface = mountArcSurface(document.body, { project: "p", reads, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(), marks: stubMarks, timers: { now: () => Date.parse("2026-11-03T00:00:00Z"), every: () => () => {} } });
   await waitUntil(() => document.querySelector(".arc-lanes") !== null, 2000, "the board");
   surface.openIncrement("i_open");
   await settle();

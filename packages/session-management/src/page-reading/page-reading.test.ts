@@ -1,12 +1,12 @@
+// Capability 4 · Sessions
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
-import type { LinesStart } from "@storytree/session-management";
-import { claimsFrom, LogFold, sessionsFrom, type LogFoldSnapshot } from "@storytree/session-management/readings";
 
-import { liveReading, type LiveReads, type News, type Timers } from "./live-reading.js";
-import { heldReading, joinedReads, pageReading, type Keeping, type KeptReading } from "./page-reading.js";
+import type { LinesStart } from "../index.js";
+import { claimsFrom, LogFold, sessionsFrom, type LogFoldSnapshot } from "../readings.js";
+import { heldReading, joinedReads, liveReading, pageReading, type Keeping, type KeptReading, type LiveReads, type News, type Timers } from "./index.js";
 
 class Clock implements Timers {
   #now = Date.UTC(2026, 8, 27, 12);
@@ -318,7 +318,7 @@ test("the page reading holds the log's sessions and claims folded, and drops eve
   reading.stop();
 });
 
-test("3.30 · a surface's test hears what the page holds: the same thinning, so an increment and a question keep their arc and a body is gone", async () => {
+test("4.55 · a surface's test hears what the page holds: the same thinning, so an increment and a question keep their arc and a body is gone", async () => {
   const app = new App();
   const at = new Date(0).toISOString();
   const change = (seq: number, type: string, fields: Record<string, unknown>): Change => ({ seq, recordId: `${type}_1`, type, action: "updated",
@@ -460,7 +460,7 @@ class StartingApp extends App {
   }
 }
 
-test("3.29 a first start with no kept reading asks for the thinned changes and the log's bounded start, never every line from 0; it holds the sessions and claims folded from them, keeps them, and asks on from the start's cursors", async () => {
+test("4.54 · a first start with no kept reading asks for the thinned changes and the log's bounded start, never every line from 0; it holds the sessions and claims folded from them, keeps them, and asks on from the start's cursors", async () => {
   const app = new StartingApp();
   const at = new Date(0).toISOString();
   const line = (seq: number, session: string, kind: string, more: Record<string, unknown> = {}) => ({ seq, session, source: "hook", project: "shop", at, kind, ...more }) as Line;
@@ -502,7 +502,7 @@ test("3.29 a first start with no kept reading asks for the thinned changes and t
   reading.stop();
 });
 
-test("3.29 a first start lands when its log holds a command start written with no command, as a hook wrote on 2026-09-30", async () => {
+test("4.54 · a first start lands when its log holds a command start written with no command, as a hook wrote on 2026-09-30", async () => {
   const app = new StartingApp();
   const at = new Date(0).toISOString();
   const line = (seq: number, kind: string, more: Record<string, unknown> = {}) => ({ seq, session: "s1", source: "hook", project: "shop", at, kind, ...more }) as Line;
@@ -519,7 +519,7 @@ test("3.29 a first start lands when its log holds a command start written with n
   reading.stop();
 });
 
-test("3.29 a host without the bounded start is read whole from 0, as before", async () => {
+test("4.54 · a host without the bounded start is read whole from 0, as before", async () => {
   const app = new App();
   app.claim("cap_a");
   const reading = pageReading({ project: "shop", reads: app, timers: new Clock() });
@@ -529,7 +529,7 @@ test("3.29 a host without the bounded start is read whole from 0, as before", as
   reading.stop();
 });
 
-test("3.29 a first start whose ask fails is reported and asked again at the next tick, one ask at a time, until it lands", async () => {
+test("4.54 · a first start whose ask fails is reported and asked again at the next tick, one ask at a time, until it lands", async () => {
   const app = new StartingApp();
   const errors: unknown[] = [];
   let answer: (() => void) | undefined;
@@ -560,7 +560,7 @@ test("3.29 a first start whose ask fails is reported and asked again at the next
   reading.stop();
 });
 
-test("3.29 a reading stopped while its first start is on its way holds, keeps and tells nothing when the start lands, and asks on from nowhere", async () => {
+test("4.54 · a reading stopped while its first start is on its way holds, keeps and tells nothing when the start lands, and asks on from nowhere", async () => {
   const app = new StartingApp();
   let answer: (() => void) | undefined;
   app.story("Visitor signs up");
@@ -595,7 +595,7 @@ class ReturningApp extends StartingApp {
   }
 }
 
-test("3.31 · news from a session the bounded start left out asks the log once for the lines that decide it and folds them first, so it shows its name, first folder and start; a failed ask is reported and the news heard again at the next tick", async () => {
+test("4.56 · news from a session the bounded start left out asks the log once for the lines that decide it and folds them first, so it shows its name, first folder and start; a failed ask is reported and the news heard again at the next tick", async () => {
   const app = new ReturningApp();
   const line = (seq: number, session: string, kind: string, more: Record<string, unknown> = {}) => ({ seq, session, source: "hook", project: "shop", at: new Date(seq * 60_000).toISOString(), kind, ...more }) as Line;
   const here = line(1, "here", "session-started", { folder: "/here" });

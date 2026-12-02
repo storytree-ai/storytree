@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
-import { heldReading } from "@storytree/arc-surface";
+import { heldReading } from "@storytree/session-management/page-reading";
 import { clickedSelection, listedRows, sessionRoster, sessionRows as rowsOf } from "./sessions-list.js";
 import { sessionColour } from "../agent-claims/agent-claims.js";
 

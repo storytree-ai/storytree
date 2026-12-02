@@ -5,6 +5,8 @@ import type { Line } from "@storytree/library";
 import { arcSmokeProblems, boardView, smokeArcSurface, type ArcDrawn, type BoardReads, type BoardSnapshot } from "../index.js";
 import { dayOf } from "../board/closed-range.js";
 import { boardLog } from "../testing/board-log.js";
+import { stubMarks } from "../testing/marks.js";
+import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
 import { mountArcSurface } from "./index.js";
 
@@ -44,17 +46,16 @@ test("3.6 the public smoke check visits the mounted scopes and opens every root 
     { seq: 1, project: "p", session: "s", harness: "codex", source: "hook", kind: "session-started", at },
     { seq: 2, project: "p", session: "s", harness: "codex", source: "tool", kind: "claimed", increment: "build-work", reason: "Build it", at },
   ];
-  const log = async () => boardLog({
-    claims: [{ session: "s", label: "Codex", increment: "build-work", reason: "Build it", since: at, holder: "live" }],
-    sessions: [{ session: "s", label: "Codex", startedAt: at, lastSeenAt: at, hooksRunning: true }],
-  });
+  const held = { claims: [{ session: "s", label: "Codex", increment: "build-work", reason: "Build it", since: at, holder: "live" as const }],
+    sessions: [{ session: "s", label: "Codex", startedAt: at, lastSeenAt: at, hooksRunning: true }] };
+  const log = async () => boardLog(held);
   const reads: BoardReads = {
     changesSince: async () => ({ changes: [], cursor: 0 }),
     linesSince: async (_project, cursor) => ({ lines: lines.filter((line) => line.seq > cursor), cursor: 2 }),
     boardArcs: async () => snapshot.arcs, closedArcs: async () => [],
     holds: async () => ({ waits: snapshot.waits, heldOn: snapshot.heldOn }),
   };
-  surface = mountArcSurface(document.body, { project: "p", reads });
+  surface = mountArcSurface(document.body, { project: "p", reads, reading: scriptedReading(held), marks: stubMarks });
   const observed: { scope: string; drawn: ArcDrawn }[] = [];
   const execution = {
     async executeJavaScript(code: string): Promise<unknown> {

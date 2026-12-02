@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { joinedReads, pageReading, type News, type Timers } from "@storytree/arc-surface";
+import { joinedReads, pageReading, type News, type Timers } from "@storytree/session-management/page-reading";
 import type { AnnotatedTree } from "@storytree/library";
 
 import { forestReading, treeAfter, type ForestReads } from "./forest-reading.js";

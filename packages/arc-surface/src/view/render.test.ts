@@ -6,7 +6,11 @@ import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
 import type { BoardClaim, BoardSession } from "../board/board-log.js";
 import { boardView, type BoardSnapshot } from "../board/board.js";
-import { renderBoard } from "./render.js";
+import { stubMarks } from "../testing/marks.js";
+import { renderBoard as drawBoard } from "./render.js";
+
+type Drawn = Parameters<typeof drawBoard> extends [unknown, unknown, ...infer Rest] ? Rest : never;
+const renderBoard = (board: Parameters<typeof drawBoard>[0], ...rest: Drawn): string => drawBoard(board, stubMarks, ...rest);
 
 const snapshot: BoardSnapshot = {
   arcs: ["build", "release", "follow", "other"].map((id) => ({
@@ -108,8 +112,8 @@ test("3.2 a claimed increment's oval carries its holder's flag in the session's 
   const fill = (id: string) => bar(id).match(/<path class="arc-flag-pennant" d="M[^"]+Z" fill="([^"]+)"/)?.[1];
   const tipOut = (id: string) => Math.max(...[...bar(id).match(/d="M([^"]+)Z"/)![1]!.matchAll(/(?<![\d.])(-?[\d.]+),/g)].map(([, x]) => Number(x)));
   assert.match(bar("i1"), /<svg class="arc-agent-mark"[^>]*data-agent-session="idle-one"[^>]*data-work-id="i1"[^>]*data-agent-label="[^"]+"/, "mount reads the holder from its flag");
-  assert.equal(fill("i2"), "hsl(244, 80%, 68%)", "the live holder's own session colour, as the globe wears it");
-  assert.equal(fill("i1"), "hsl(261, 53.33%, 64%)", "the idle holder's, greyed: from hsl(261, 80%, 68%)");
+  assert.equal(fill("i2"), "colour:live-one/quiet-0", "the live holder's own session colour, as the marks give it");
+  assert.equal(fill("i1"), "colour:idle-one/quiet-1", "the idle holder's, greyed by the marks");
   assert.ok(tipOut("i1") < tipOut("i2") * 0.5, "the idle holder's pennant is furled");
   assert.doesNotMatch(bar("i3"), /<svg/);
   assert.doesNotMatch(html, /●/, "no dot");

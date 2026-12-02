@@ -1,4 +1,3 @@
-// Capability 4 · Capability-list check
 import { capabilityListFor } from "./capability-list.mjs";
 import { mountedPartsFor } from "./mounted-parts.mjs";
 

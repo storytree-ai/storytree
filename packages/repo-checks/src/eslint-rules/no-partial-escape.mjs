@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { partialEscape, shorten } from "./nodes.mjs";
 
 export default {

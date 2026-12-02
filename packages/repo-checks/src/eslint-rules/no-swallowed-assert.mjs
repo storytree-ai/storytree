@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { importsOf, isAssertion, some, TEST_FILE } from "./assertions.mjs";
 
 export default {

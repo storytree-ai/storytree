@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 export const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 export const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 

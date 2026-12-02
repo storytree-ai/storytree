@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { children, literal, repoFile, unchained } from "./nodes.mjs";
 
 const COMMANDS = new Set(["ps", "lsof", "pgrep", "pkill"]);

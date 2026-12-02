@@ -1,5 +1,3 @@
-// Capability 5 · Package boundaries
-
 import path from "node:path";
 
 import { codeSurveyReader } from "@storytree/map/code-survey";

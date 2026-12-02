@@ -1,5 +1,3 @@
-// Capability 11 · Rebuild pilot measures
-
 import { createHash, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

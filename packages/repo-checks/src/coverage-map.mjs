@@ -1,5 +1,3 @@
-// Capability 6 · Code allocation guardrail
-
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { SourceMap } from "node:module";
 import path from "node:path";

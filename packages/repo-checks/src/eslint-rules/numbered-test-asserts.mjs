@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 

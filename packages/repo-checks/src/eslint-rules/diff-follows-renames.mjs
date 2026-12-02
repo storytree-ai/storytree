@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { gitArgumentLists, literal } from "./nodes.mjs";
 
 const PLUMBING = new Set(["diff-tree", "diff-index", "diff-files"]);

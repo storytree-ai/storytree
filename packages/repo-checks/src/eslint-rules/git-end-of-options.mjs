@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { gitArgumentLists, literal } from "./nodes.mjs";
 
 const REMOTE_SUBCOMMANDS = new Set(["clone", "fetch", "pull", "ls-remote", "push"]);

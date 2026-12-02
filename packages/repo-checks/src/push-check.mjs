@@ -1,4 +1,3 @@
-// Capability 1 · Leak, secret and push scans
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";

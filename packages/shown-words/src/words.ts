@@ -1,5 +1,3 @@
-// Capability 1 · The table of shown words
-
 export interface Word {
   readonly one: string;
   readonly many: string;

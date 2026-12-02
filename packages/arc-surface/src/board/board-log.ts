@@ -21,6 +21,7 @@ export interface BoardSession {
   startedAt: string;
   lastSeenAt: string;
   hooksRunning: boolean;
+  machine?: string;
 }
 
 export interface BoardPull {

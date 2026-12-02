@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./readings": "./src/readings.ts",
     "./claim-mark": "./src/claims/claim-mark.ts",
+    "./arc-sessions": "./src/claims/arc-sessions.ts",
     "./page-reading": "./src/page-reading/index.ts",
     "./machines": "./src/machines/machines.ts",
     "./verbs": "./src/sessions/verbs.ts",

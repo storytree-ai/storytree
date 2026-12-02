@@ -3,7 +3,6 @@ import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { boardView, type Bar, type Lane } from "../board/board.js";
 import { recentWindow } from "../board/closed-range.js";
 import { oversizedSaid } from "./arc-size.js";
-import { claimsReading } from "./claimed.js";
 import type { ArcVerbContext } from "./context.js";
 
 const STATES = ["Working", "Landed", "Ready", "Waiting on you", "Blocked", "Idle"] as const;
@@ -99,10 +98,11 @@ export const status = verb({
   },
   tool: { absent: "the MCP server's own show_plan shows the plan" },
   inputs: { since: { kind: "text", optional: true, describe: "count landings from this time, or this span back (30m, 2h, 1d); two hours by default" } },
-  async act({ since: given }, { library, log, project }: ArcVerbContext) {
+  async act({ since: given }, context: ArcVerbContext) {
+    const { library, sessions } = context;
     const now = Date.now();
     const since = sinceOf(given, now);
-    const [arcs, { fold, lines }] = await Promise.all([library.boardArcs(recentWindow(now)), claimsReading({ log, project }, now)]);
+    const [arcs, { fold, lines }] = await Promise.all([library.boardArcs(recentWindow(now)), sessions.reading(context, now)]);
     const machines = new Map(fold.sessions({ now: new Date(now) }).flatMap(({ session, machine }): [string, string][] => (machine === undefined ? [] : [[session, machine]])));
     const { waits, heldOn, waitsFor } = await library.holds(new Date(now));
     const board = boardView({ arcs: [...arcs], waits: { ...waits }, heldOn: { ...heldOn }, waitsFor: { ...waitsFor } }, { fold, lines }, new Date(now), "active");

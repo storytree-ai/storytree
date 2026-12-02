@@ -127,11 +127,10 @@ const present = verb({
   },
   async act({ question: id, done }, context: ArcVerbContext) {
     if (context.session.startsWith("person:")) throw new VerbRefusal("Run workspace from the agent's shell: a claim belongs to the agent session that will work there.");
-    const { presentQuestion, stopPresenting } = await import("@storytree/session-management");
     if (done) {
-      return { text: (await stopPresenting(context, id)) ? `${id} is no longer being put to the owner by this session.` : `This session was not putting ${id} to the owner.` };
+      return { text: (await context.sessions.stopPresenting(context, id)) ? `${id} is no longer being put to the owner by this session.` : `This session was not putting ${id} to the owner.` };
     }
-    const answer = await presentQuestion(context, id);
+    const answer = await context.sessions.present(context, id);
     if (answer.ok) {
       return {
         text: `${id} is being put to the owner by this session. Settling it with his answer clears that.`,
@@ -151,11 +150,6 @@ const present = verb({
 
 type Presenter = { readonly session: string; readonly label: string };
 
-async function presentersAmong({ log, project }: ArcVerbContext, open: readonly SchemaRecord<"question">[]): Promise<ReadonlyMap<string, Presenter>> {
-  const { presentersOf } = await import("@storytree/session-management");
-  return presentersOf(log, project, open);
-}
-
 const list = verb({
   command: { family: "question", name: "list", summary: "the open questions across arcs, or on one arc; a parked arc's wait until it is unparked, named by its own listing", usage: "question list [--arc <arc>]" },
   tool: { absent: "the MCP server's own show_plan names the open questions" },
@@ -167,7 +161,7 @@ const list = verb({
     const parkedArcs = new Set(views.flatMap((view) => (view?.state === "parked" ? [view.arc.id] : [])));
     const waiting = open.filter((question) => !parkedArcs.has(question.fields.arc));
     const parked = open.filter((question) => parkedArcs.has(question.fields.arc));
-    const presenters = open.some((question) => question.fields.presenting !== undefined) ? await presentersAmong(context, open) : new Map<string, Presenter>();
+    const presenters = open.some((question) => question.fields.presenting !== undefined) ? await context.sessions.presenters(context, open) : new Map<string, Presenter>();
     const flag = (id: string) => {
       const by = presenters.get(id);
       return by === undefined ? "" : `  (being put to the owner by ${by.label} session ${by.session})`;

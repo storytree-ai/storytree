@@ -1,10 +1,13 @@
 import { contextIn, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "@storytree/library/commands";
 import { mounted, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
-import type { SessionVerbContext } from "@storytree/session-management/verbs";
+import type { VerbContext } from "@storytree/library/verbs";
 
-export interface ArcVerbContext extends SessionVerbContext {
+import type { ArcSessions } from "./sessions.js";
+
+export type ArcVerbContext = VerbContext & {
   readonly journey?: () => Promise<{ incrementClosed(outcome: unknown): unknown }>;
-}
+  readonly sessions: ArcSessions;
+};
 
 export function valueOf(text: string): unknown {
   const trimmed = text.trim();
@@ -38,9 +41,8 @@ export function labelOf(fields: Readonly<Record<string, unknown>>): string {
   return line.length > 100 ? `${line.slice(0, 99)}…` : line;
 }
 
-export async function releasedAsking(context: SessionVerbContext, increment: string): Promise<string> {
-  const { releaseAsked } = await import("@storytree/session-management");
-  const released = await releaseAsked(context, increment);
+export async function releasedAsking(context: ArcVerbContext, increment: string): Promise<string> {
+  const released = await context.sessions.releaseAsked(context, increment);
   return released.length === 0 ? "" : ` Released your claims on ${released.join(", ")}.`;
 }
 

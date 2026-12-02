@@ -276,19 +276,17 @@ const incrementUnwait = verb({
     if (claim !== undefined) {
       if (releaser !== "owner") throw new VerbRefusal("--claim goes with --for owner", { misuse: true });
       if (context.session.startsWith("person:")) throw new VerbRefusal("Run it from the agent's shell: a claim belongs to the agent session that will finish the work.");
-      const { claimClearingOwnerWait } = await import("@storytree/session-management/tools");
-      const { workspaceRefusalText } = await import("@storytree/session-management/workspace-verbs");
-      const answer = await claimClearingOwnerWait(context, id, claim);
-      if (!answer.ok) throw new VerbRefusal(`${workspaceRefusalText(id, answer)} Its wait for the owner stands.`);
+      const answer = await context.sessions.claimClearingOwnerWait(context, id, claim);
+      if (!answer.ok) throw new VerbRefusal(`${answer.refused} Its wait for the owner stands.`);
       return { text: `${id} no longer waits for the owner, and ${context.session} holds it: ${claim}.` };
     }
     if (releaser !== undefined) {
       const done = await context.library.removeWaitFor(id, releaser, { ...context.writer, reason: reason! }, merged === undefined ? undefined : { merged: Number(merged) });
       if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
-      const { CLOUD_MACHINE } = await import("@storytree/session-management/machines");
-      const cloud = (done.fields as { machine?: string }).machine === CLOUD_MACHINE;
+      const cloudMachine = context.sessions.cloudMachine;
+      const cloud = (done.fields as { machine?: string }).machine === cloudMachine;
       const ready = releaser !== "owner" ? "" : cloud
-        ? ` Nobody holds it, and only a cloud container takes it (its machine is ${CLOUD_MACHINE}), so the pool never starts it: start a cloud session on it.`
+        ? ` Nobody holds it, and only a cloud container takes it (its machine is ${cloudMachine}), so the pool never starts it: start a cloud session on it.`
         : " Nobody holds it, so the pool may start it now: to finish it yourself, clear it with --claim <reason> instead.";
       return { text: `${id} no longer waits for ${releasedBy(releaser)}.${ready}` };
     }
@@ -342,14 +340,10 @@ function incrementOf({ capabilities, links, remedies, rules, "leaves-out": leave
 
 async function machineGiven(name: string | undefined, context: ArcVerbContext): Promise<{ machine?: string | undefined }> {
   if (name === undefined) return {};
-  const { incrementMachine, MachineNameError } = await import("@storytree/session-management/machines");
   if (context.server === undefined) throw new VerbRefusal("--machine: the machines' names cannot be read here");
-  try {
-    return { machine: await incrementMachine(context.server, name) };
-  } catch (error) {
-    if (error instanceof MachineNameError) throw new VerbRefusal(`--machine: ${error.message}`);
-    throw error;
-  }
+  const named = await context.sessions.incrementMachine(context, name);
+  if ("refused" in named) throw new VerbRefusal(`--machine: ${named.refused}`);
+  return { machine: named.machine };
 }
 
 const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
@@ -425,13 +419,11 @@ const incrementClose = verb({
   writes: true,
   async act({ increment: id, ...given }, context: ArcVerbContext) {
     const outcome = closeOf(given);
-    const { closeRefusalText } = await import("@storytree/session-management/tools");
-    const refused = await closeRefusalText(context, id);
+    const refused = await context.sessions.closeRefusal(context, id);
     if (refused !== undefined) throw new VerbRefusal(refused);
     const done = await context.library.closeIncrement(id, outcome, context.writer);
     if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
-    const { closed } = await import("@storytree/session-management");
-    await closed(context, id, outcome.disposition);
+    await context.sessions.closed(context, id, outcome.disposition);
     await context.journey?.().then((journey) => journey.incrementClosed(done.fields.outcome?.disposition)).catch(() => {});
     return { text: `Closed increment ${id}: ${done.fields.outcome?.disposition ?? ""}. Any claim on it has ended.`, next: [{ command: `arc show ${done.fields.arc}`, why: "see the arc" }] };
   },
@@ -448,8 +440,7 @@ const incrementUnstart = verb({
     if (increment?.type !== "increment") throw new VerbRefusal(`no increment "${id}" in this project`);
     const status = (increment.fields as { status: string }).status;
     if (status !== "active") throw new VerbRefusal(`${id} is ${status}, not active: only active work returns to proposal.`);
-    const { readClaims } = await import("@storytree/session-management");
-    const holder = (await readClaims(context.log, context.library.name)).find((claim) => claim.increment === id);
+    const holder = (await context.sessions.claims(context)).find((claim) => claim.increment === id);
     if (holder !== undefined) throw new VerbRefusal(`${id} is held by ${holder.label} session ${holder.session} (${holder.reason}): it is work in progress. Its holder releases it, which returns it to proposal.`);
     await library.returnIncrement(id, context.writer);
     return { text: `${id} is a proposal again: nobody holds it.`, next: [{ command: `arc show ${(increment.fields as { arc: string }).arc}`, why: "see the arc" }] };
@@ -484,8 +475,7 @@ const incrementEdit = verb({
 });
 
 async function refuseShared(target: string, capabilities: readonly string[], context: ArcVerbContext): Promise<void> {
-  const { readClaims } = await import("@storytree/session-management");
-  const claims = await readClaims(context.log, context.library.name);
+  const claims = await context.sessions.claims(context);
   const others = claims.filter((claim) => claim.session !== context.session && claim.holder === "live" && claim.increment !== undefined && claim.increment !== target);
   for (const claim of others) {
     const listed = ((await context.library.get(claim.increment!))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];

@@ -97,6 +97,74 @@ for (const backend of BACKENDS) {
   });
 }
 
+for (const backend of BACKENDS) {
+  test(`6.52 [${backend.label}] an escaped pattern records a leaked UI bug's replay: the commit, the check, and the drive agent's and a separate reader's verdicts side by side; a replay on a pattern CI caught, a verdict outside the three, a failed or inconclusive verdict without its why, or a replay missing its commit, check or either verdict is refused`, async () => {
+    const { knowledge, transactions, cleanup } = await backend.open();
+    try {
+      const escaped = {
+        title: "A panel that opens off screen",
+        description: "The details panel opened past the window edge and the review passed it",
+        instance: { pr: 900, escape: "increment_dddddddddddd", story: "story_bbbbbbbbbbbb" },
+        caughtAt: "escaped" as const,
+        reasoning: "The panel was off screen at main and no review drove it",
+      };
+      const replay = {
+        commit: "8d402aeb1234",
+        check: "the details panel opens inside the window at 1280 by 720",
+        driveAgent: { verdict: "failed", why: "the panel's right edge sat 140 pixels past the window" },
+        reader: { verdict: "inconclusive", why: "the capture cut off before the panel finished opening" },
+      };
+
+      const saved = await knowledge.writeKnowledge("escape", { ...escaped, replay } as never);
+      assert.deepEqual((await transactions.get(saved.id))?.fields, { ...escaped, replay }, "a replay reads back as given, both verdicts side by side");
+
+      const passed = { ...replay, driveAgent: { verdict: "passed" }, reader: { verdict: "passed" } };
+      const kept = await knowledge.writeKnowledge("escape", { ...escaped, title: "A passing replay", replay: passed } as never);
+      assert.deepEqual((await transactions.get(kept.id))?.fields.replay, passed, "a passed verdict needs no why");
+
+      const full = { ...replay, commit: "8d402aeb12345678901234567890123456789012" };
+      const long = await knowledge.writeKnowledge("escape", { ...escaped, title: "A full-length commit", replay: full } as never);
+      assert.deepEqual((await transactions.get(long.id))?.fields.replay, full, "a commit of 40 hex characters is a commit");
+
+      const plain = await knowledge.writeKnowledge("escape", { ...escaped, title: "No replay yet" });
+      assert.equal((await transactions.get(plain.id))?.fields.replay, undefined, "a replay is optional");
+
+      const { commit: _commit, ...noCommit } = replay;
+      const { check: _check, ...noCheck } = replay;
+      const { driveAgent: _driveAgent, ...noDriveAgent } = replay;
+      const { reader: _reader, ...noReader } = replay;
+      const before = await transactions.history();
+      for (const [wrong, why] of [
+        [{ ...escaped, caughtAt: "ci", instance: { pr: 941, test: "3.112 · the pins read" }, replay }, "a replay is recorded only on a pattern that escaped, not one CI caught"],
+        [{ ...escaped, replay: noCommit }, "a replay names the commit replayed"],
+        [{ ...escaped, replay: { ...replay, commit: "8d402a" } }, "a commit is at least 7 hex characters"],
+        [{ ...escaped, replay: { ...replay, commit: "8d402aeb12345678901234567890123456789012a" } }, "a commit is at most 40 hex characters"],
+        [{ ...escaped, replay: { ...replay, commit: "not-a-commit" } }, "a commit is hex"],
+        [{ ...escaped, replay: noCheck }, "a replay names the check the drive judged"],
+        [{ ...escaped, replay: { ...replay, check: "" } }, "the check is not empty"],
+        [{ ...escaped, replay: noDriveAgent }, "a replay carries the drive agent's verdict"],
+        [{ ...escaped, replay: noReader }, "a replay carries the separate reader's verdict"],
+        [{ ...escaped, replay: { ...replay, driveAgent: { verdict: "passed-ish" } } }, "the drive agent's verdict is passed, failed or inconclusive"],
+        [{ ...escaped, replay: { ...replay, reader: { verdict: "skipped" } } }, "the reader's verdict is passed, failed or inconclusive"],
+        [{ ...escaped, replay: { ...replay, driveAgent: { verdict: "failed" } } }, "a failed drive verdict carries its why"],
+        [{ ...escaped, replay: { ...replay, driveAgent: { verdict: "inconclusive", why: "" } } }, "an inconclusive drive verdict's why is not empty"],
+        [{ ...escaped, replay: { ...replay, reader: { verdict: "failed" } } }, "a failed reader verdict carries its why"],
+        [{ ...escaped, replay: { ...replay, reader: { verdict: "inconclusive" } } }, "an inconclusive reader verdict carries its why"],
+        [{ ...escaped, replay: { ...replay, screenshot: "panel.png" } }, "a replay keeps no pictures"],
+      ] as const) {
+        await assert.rejects(
+          knowledge.writeKnowledge("escape", wrong as never),
+          (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, ["replay"], why) === undefined,
+          why,
+        );
+      }
+      assert.deepEqual(await transactions.history(), before, "nothing was written");
+    } finally {
+      await cleanup();
+    }
+  });
+}
+
 const DRILL_LAYERS = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"] as const;
 type DrillResult = "caught" | "missed" | "not-run";
 

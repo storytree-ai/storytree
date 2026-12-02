@@ -1,4 +1,3 @@
-// Capability 2 · Fixed-colour icon files
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

@@ -25,6 +25,7 @@ export function registerWorkTools(define: Define): void {
       body: z.string().min(1).describe("The increment itself: how the work breaks down"),
       capabilities: z.array(z.string().min(1)).optional().describe("The ids of the capabilities it changes, and nothing else: its lock list"),
       links: z.array(z.string().min(1)).optional().describe("The ids of anything else it cites: its stories, notes or decisions, and the contracts it makes true"),
+      remedies: z.array(z.string().min(1)).optional().describe("The ids of the live friction it remedies: it is born as the fix those friction can be routed to (route: tool), with no add_remedies call; friction that is not live is refused"),
       held_on: z.array(z.string().min(1)).optional().describe("The ids of open questions it is born held on: it waits on the owner's answer until each is settled"),
       waits_on: z.array(z.object({ increment: id("increment"), reason: z.string().min(1).describe("Why it waits") })).optional().describe("The increments it is born waiting on: it is not ready until each closes as landed"),
       wait_for_owner: z.string().min(1).optional().describe("What the owner must do before it can start, in a line: it is born waiting for him until the wait is cleared (clear_wait)"),
@@ -33,7 +34,7 @@ export function registerWorkTools(define: Define): void {
       machine: z.string().min(1).optional().describe("The one machine that can take it, by the short name Machines knows it by, or \"cloud\" for work only a cloud container can prove (no dispatcher takes it); leave it out when any machine can"),
       outcome: z.object({ disposition, pr, note }).optional().describe("Only for work that already landed without being parked: how it closed"),
     }),
-    async ({ arc, title, objective, body, capabilities, links, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, outcome }, { library, storytree, writer }) => {
+    async ({ arc, title, objective, body, capabilities, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, outcome }, { library, storytree, writer }) => {
       if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
       const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
       if ("refused" in named) return named.refused;
@@ -45,6 +46,7 @@ export function registerWorkTools(define: Define): void {
         body,
         ...(capabilities === undefined ? {} : { capabilities }),
         ...(links === undefined ? {} : { links }),
+        ...(remedies === undefined ? {} : { remedies }),
         ...(held_on === undefined ? {} : { heldOn: held_on }),
         ...(named.machine === undefined ? {} : { machine: named.machine }),
         ...(waits_on === undefined ? {} : { waits: waits_on.map(({ increment: on, reason }) => ({ on, reason })) }),

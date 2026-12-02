@@ -1,0 +1,7 @@
+{
+  "capability": "2 · Fixed-colour icon files",
+  "exceptions": {
+    "drawing.ts": "1 · Master drawing and colour roles",
+    "index.ts": "1 · Master drawing and colour roles"
+  }
+}

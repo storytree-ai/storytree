@@ -1034,3 +1034,60 @@ test("5.82 · claiming an increment whose body names a capability another live s
     assert.deepEqual(await mine("B"), [codex, first, second].sort());
   });
 });
+
+test("5.83 · claiming an increment with an empty capabilities list fills it, ascending and once each, with the capabilities of the contracts it links, follows no link that is no contract, then claims them with it", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second, unlinked] = (await Promise.all([capability("Form"), capability("Mail"), capability("Audit")])).sort();
+    const contract = async (of: string, title: string) => (await library.addContract({ title, capability: of })).id;
+    const secondContracts = [await contract(second!, "Sends the welcome"), await contract(second!, "Retries a bounce")];
+    const firstContract = await contract(first!, "Rejects a bad email");
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await library.addIncrement({ arc, title: "linked", objective: "linked", body: "Build it.", links: [...secondContracts, firstContract, story.id, unlinked!] });
+    const listOf = async () => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const mine = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    const made = await makeWorkspace(as("A"), id, "building the linked one");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(await listOf(), [first, second]);
+    assert.deepEqual(await mine(), [first, id, second].sort());
+  });
+});
+
+test("5.83 · a linked contract's capability is merged with the capabilities the body names and a held one refuses the claim naming its holder, leaving no claim; a list that is not empty is never changed by the links", async () => {
+  await withWorld(async ({ log, library, project, site, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second, third] = (await Promise.all([capability("Form"), capability("Mail"), capability("Audit")])).sort();
+    const contract = async (of: string) => (await library.addContract({ title: `Pins ${of}`, capability: of })).id;
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string, body: string, links: string[], capabilities?: string[]) => {
+      const { id } = await library.addIncrement({ arc, title, objective: title, body, links });
+      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      return id;
+    };
+    const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const mine = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
+
+    const both = await increment("both", `Touches ${third}, then ${second}.`, [await contract(second!), await contract(first!)]);
+    const made = await makeWorkspace(as("A"), both, "building the merged one");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(await listOf(both), [first, second, third]);
+    assert.deepEqual(await mine("A"), [both, first, second, third].sort());
+
+    const listed = await increment("listed", "Build it.", [await contract(first!)], [third!]);
+    const kept = await makeWorkspace(as("A", site), listed, "building the listed one");
+    assert.ok(kept.ok && kept.status === "ready", JSON.stringify(kept));
+    assert.deepEqual(await listOf(listed), [third]);
+
+    await release(as("A"), both);
+    await release(as("A"), listed);
+    for (const held of [first!, second!, third!]) await release(as("A"), held);
+    assert.equal((await claim({ ...as("B"), branch: "codex/form" }, first!, "the form")).ok, true);
+    const blocked = await increment("blocked", "Build it.", [await contract(first!), await contract(second!)]);
+    const refused = await makeWorkspace(as("A"), blocked, "building the blocked one");
+    assert.ok(!refused.ok && refused.refused === "held" && refused.holder.session === "B" && "listed" in refused && refused.listed === first, JSON.stringify(refused));
+    assert.deepEqual(await mine("A"), []);
+  });
+});

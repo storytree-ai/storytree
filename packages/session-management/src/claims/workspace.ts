@@ -212,9 +212,9 @@ async function workspaceRefusal(context: WorkspaceContext, id: string, reason: s
 async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<string[] | ListedHeld> {
   const work = await context.library.get(id);
   if (work?.type !== "increment") return [];
-  const fields = work.fields as { capabilities?: string[]; body?: string };
+  const fields = work.fields as { capabilities?: string[]; body?: string; links?: string[] };
   const listed = [...new Set(fields.capabilities ?? [])].sort();
-  if (listed.length === 0) listed.push(...(await fillCapabilities(context, id, fields.body ?? "")));
+  if (listed.length === 0) listed.push(...(await fillCapabilities(context, id, fields.body ?? "", fields.links ?? [])));
   const free: string[] = [];
   for (const capability of listed) {
     const refused = await claimRefusal(context, capability, reason, id);
@@ -224,10 +224,14 @@ async function listedCapabilities(context: WorkspaceContext, id: string, reason:
   return free;
 }
 
-async function fillCapabilities(context: WorkspaceContext, id: string, body: string): Promise<string[]> {
-  const named = [...new Set(body.match(/capability_[0-9a-f]+/g) ?? [])].sort();
+async function fillCapabilities(context: WorkspaceContext, id: string, body: string, links: string[]): Promise<string[]> {
+  const named = new Set(body.match(/capability_[0-9a-f]+/g) ?? []);
+  for (const link of links) {
+    const linked = await context.library.get(link);
+    if (linked?.type === "contract") named.add((linked.fields as { capability?: string }).capability ?? "");
+  }
   const live: string[] = [];
-  for (const capability of named) if ((await context.library.get(capability))?.type === "capability") live.push(capability);
+  for (const capability of [...named].sort()) if ((await context.library.get(capability))?.type === "capability") live.push(capability);
   if (live.length > 0) await context.library.editIncrement(id, { capabilities: live }, { ...context.writer, actor: `session:${context.session}` });
   return live;
 }

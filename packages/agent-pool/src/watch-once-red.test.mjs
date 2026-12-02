@@ -1,0 +1,577 @@
+import assert from "node:assert/strict";
+import { execFile, spawn as spawnChild } from "node:child_process";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+import { removeTemp, waitUntil } from "@storytree/test-waits";
+
+import { boxDefaults, hand, main, projectOf, readPull, recordVerdict, RESTART, scanSetup, watchOnce } from "./watch.mjs";
+import { at, minutes, SESSION, box, pull, failed, passed, red, handOff, saved, job, ci, flaky } from "./testing/watch-box.mjs";
+
+test("4.21 · the watcher's status says when its look loop runs code other than the checkout's", async (t) => {
+  const b = await box(t);
+  const procs = { 7: "node /repo/packages/agent-pool/src/watch.mjs run", 8: "node /repo/packages/agent-pool/src/watch.mjs watch" };
+  let checkout = "tree-a";
+  const status = async (extra = {}) => {
+    const outs = [];
+    await main(["status"], { ...b.options, out: (line) => outs.push(line), pidFile: join(b.dir, "watch.pid"), loopPidFile: join(b.dir, "watch-loop.pid"),
+      argsOf: async (pid) => procs[pid] ?? "", codeVersion: async () => checkout, ...extra });
+    return outs.join("\n");
+  };
+  await writeFile(join(b.dir, "watch.pid"), "7\n");
+  await writeFile(join(b.dir, "watch-loop.pid"), "8\n");
+  assert.match(await status(), /look loop: running \(pid 8\).*unknown/, "a loop that recorded no version predates the check");
+
+  const looping = { ...b.options, loopPidFile: join(b.dir, "watch-loop.pid"), pid: 8, argsOf: async (pid) => procs[pid] ?? "",
+    codeVersion: async () => checkout, sleep: async () => { checkout = "tree-b"; } };
+  b.looks = {};
+  assert.equal(await main(["watch"], looping), RESTART);
+  await writeFile(join(b.dir, "watch-loop.pid"), "8\n");
+  checkout = "tree-a";
+  assert.match(await status(), /look loop: running \(pid 8\) on the checkout's code \(tree-a\)/);
+  checkout = "tree-b";
+  assert.match(await status(), /look loop: running \(pid 8\) on stale code: tree-a, while the checkout has tree-b/);
+  delete procs[8];
+  assert.match(await status(), /look loop: not running/);
+});
+
+test("4.17 · a watch loop on a folder other than the box's own reads no releases, so it starts no release fix session", async (t) => {
+  const b = await box(t);
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-box-"));
+  t.after(() => removeTemp(home));
+  await mkdir(join(home, ".storytree"), { recursive: true });
+  await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/lanes" }));
+  await mkdir(join(home, "lanes"), { recursive: true });
+  await writeFile(join(home, "lanes", "run-lane.sh"), "");
+  let version = "tree-a";
+  assert.equal(await main(["watch"], { ...b.options, home, loopPidFile: join(b.dir, "watch-loop.pid"), pid: 7, argsOf: async () => "",
+    codeVersion: async () => version, sleep: async () => { version = "tree-b"; } }), RESTART);
+  assert.doesNotMatch(b.lines.join("\n"), /release/);
+});
+
+test("4.25 · each red the watcher handles writes one pr-red line as its fix session starts, with its conflict and failed checks, in the hand-off's own project", async (t) => {
+  const b = await box(t);
+  const where = [];
+  b.options.storytree = async (args, project) => { b.calls.push(args); where.push(project); return ""; };
+  const arm = { folder: "/arms/a", home: "/arms/a/.home" };
+  await hand({ ...b.options, pr: 41, increment: "increment_one", session: SESSION, project: arm, startWatcher: async () => {} });
+  await handOff(b, 42, "increment_two");
+  b.looks[41] = red;
+  b.looks[42] = readPull(pull({ checks: [passed], mergeable: "CONFLICTING" }), { since: minutes(-60), now: at, graceMs: 0 });
+  await watchOnce(b.options);
+  await watchOnce(b.options);
+  const reds = b.calls.map((args, i) => [args, where[i]]).filter(([[family, verb]]) => family === "workspace" && verb === "red");
+  assert.deepEqual(reds, [
+    [["workspace", "red", "41", "--increment", "increment_one", "--check", "verify on Windows"], arm],
+    [["workspace", "red", "42", "--increment", "increment_two", "--conflict"], undefined],
+  ], "one line per fix session started, none while it runs");
+  assert.equal(b.fixes.length, 2);
+
+  const top = await mkdtemp(join(tmpdir(), "lane-watch-project-"));
+  t.after(() => removeTemp(top));
+  for (const [folder, name, marker] of [["repo", "storytree", ".storytree.json"], ["arm", "arm-a", ".storytree/project.json"], ["both", "arm-b", ".storytree/project.json"]]) {
+    await mkdir(join(top, folder, "deep"), { recursive: true });
+    await mkdir(join(top, folder, ".storytree"), { recursive: true });
+    await writeFile(join(top, folder, marker), JSON.stringify({ project: name }));
+  }
+  await writeFile(join(top, "both", ".storytree.json"), JSON.stringify({ project: "storytree" }));
+  assert.deepEqual(await projectOf({ cwd: join(top, "arm", "deep"), repo: join(top, "repo"), home: "/h" }), { folder: join(top, "arm"), home: "/h" }, "a .storytree/project.json marker names the arm");
+  assert.deepEqual(await projectOf({ cwd: join(top, "both", "deep"), repo: join(top, "repo"), home: "/h" }), { folder: join(top, "both"), home: "/h" }, "the new marker wins over a root .storytree.json beside it");
+  assert.equal(await projectOf({ cwd: join(top, "repo", "deep"), repo: join(top, "repo"), home: "/h" }), undefined, "the watcher's own project needs no routing");
+});
+
+test("4.28 · every start of the watcher writes the one log its status names, the lanes folder's watch.runner.log", async (t) => {
+  const b = await box(t);
+  const lanes = await mkdtemp(join(tmpdir(), "lane-log-"));
+  t.after(() => removeTemp(lanes));
+  const started = [], outs = [];
+  const options = { ...b.options, env: { ...process.env, LANES_DIR: lanes }, out: (line) => outs.push(line), pidFile: join(b.dir, "watch.pid"),
+    loopPidFile: join(b.dir, "watch-loop.pid"), argsOf: async () => "", startWatcher: async (log) => { started.push(log); return 1; } };
+  await main(["hand", "44", "increment_one", "--session", SESSION], options);
+  await main(["status"], options);
+  const log = join(lanes, "watch.runner.log");
+  assert.deepEqual(started, [log], "a hand-over that starts the watcher sends its output to the log");
+  assert.ok(outs.includes(`log: ${log}`), outs.join("\n"));
+});
+
+test("4.29 · a pull request red only on the runner is rerun with no fix session; a refused rerun falls to one on its second look", async (t) => {
+  const b = await box(t);
+  const reruns = [];
+  let refuse = false;
+  b.options.rerun = async (run) => { if (refuse) throw new Error("run 5 cannot be rerun"); reruns.push(run.id); };
+  await handOff(b);
+  const runner = { runs: [{ id: 5, attempt: 1, repo: "storytree-ai/storytree" }], why: "verify on macOS: no runner took it" };
+  b.looks[41] = { ...red, why: "verify on macOS failed", runner };
+  await watchOnce(b.options);
+  assert.deepEqual(reruns, [5]);
+  assert.equal(b.fixes.length, 0, "no model session for the runner's red");
+  assert.match(b.lines.at(-1), /PR #41 .*runner.*no runner took it.*rerun/);
+  b.looks[41] = { ...red, runner: { ...runner, runs: [{ ...runner.runs[0], attempt: 2 }] } };
+  await watchOnce(b.options);
+  assert.deepEqual(reruns, [5, 5]);
+  refuse = true;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "a refused rerun is looked at again first: rerun-unrun.yml may have rerun it");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "refused twice on one attempt: a fix session");
+  b.looks[41] = red;
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 2, "a code red starts a fix session as before");
+  assert.deepEqual(reruns, [5, 5]);
+});
+
+test("4.27 · each runner-only rerun the watcher starts on a handed-over pull request is recorded as a ci-rerun line naming the repository, the run and the attempt it starts; a refused one is not", async (t) => {
+  const b = await box(t);
+  let refuse = false;
+  b.options.rerun = async () => { if (refuse) throw new Error("HTTP 403"); };
+  await handOff(b);
+  const runs = [{ id: 5, attempt: 1, repo: "storytree-ai/storytree" }, { id: 6, attempt: 2, repo: "storytree-ai/storytree" }];
+  b.looks[41] = { ...red, runner: { runs, why: "verify on macOS: no runner took it" } };
+  b.calls.length = 0;
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls.filter((args) => args[1] === "rerun"), [
+    ["workspace", "rerun", "5", "--repo", "storytree-ai/storytree", "--attempt", "2", "--what", "pr"],
+    ["workspace", "rerun", "6", "--repo", "storytree-ai/storytree", "--attempt", "3", "--what", "pr"],
+  ]);
+  b.calls.length = 0;
+  refuse = true;
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls.filter((args) => args[1] === "rerun"), [], "a rerun GitHub refused started nothing to record");
+});
+
+test("4.31 · the watcher enqueues a stranded pull request at its head once, retries a refusal at most three times, and leaves a held one alone", async (t) => {
+  const b = await box(t);
+  const enqueued = [];
+  let refuse = false;
+  b.options.enqueue = async (id, head) => { if (refuse) throw new Error("not mergeable yet"); enqueued.push([id, head]); };
+  await handOff(b);
+  b.looks[41] = { state: "pending", head: "h1" };
+  await watchOnce(b.options);
+  assert.deepEqual(enqueued, [], "a pull request that is not stranded is not enqueued");
+  b.looks[41] = { state: "pending", head: "h1", stranded: "PR_41" };
+  await watchOnce(b.options);
+  await watchOnce(b.options);
+  assert.deepEqual(enqueued, [["PR_41", "h1"]], "enqueued once at its head");
+  assert.match(b.lines.at(-1), /PR #41 .*merge queue/);
+  assert.equal(b.fixes.length, 0);
+  refuse = true;
+  b.looks[41] = { state: "pending", head: "h2", stranded: "PR_41" };
+  for (let i = 0; i < 5; i++) await watchOnce(b.options);
+  assert.equal(b.lines.filter((line) => /refused/.test(line)).length, 3, "a refused enqueue is tried three times on a head, then left");
+  refuse = false;
+  b.looks[41] = { state: "pending", head: "h3", stranded: "PR_41" };
+  await watchOnce(b.options);
+  assert.deepEqual(enqueued.at(-1), ["PR_41", "h3"], "a new head is enqueued afresh");
+});
+
+test("4.34 · a red whose failing tests all lie outside the pull request's reach is refreshed from main, or rerun when main has nothing new, and counts nothing against its fix limit", async (t) => {
+  const b = await box(t);
+  const refreshed = [], reruns = [];
+  let behind = true;
+  b.options.refresh = async (pr, head) => { if (!behind) throw new Error("the branch is up to date with main"); refreshed.push([pr, head]); };
+  b.options.rerun = async (one) => { reruns.push(one.id); };
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  assert.deepEqual(refreshed, [[41, "h1"]]);
+  assert.equal(b.fixes.length, 0, "no model session for a flake");
+  assert.match(b.lines.at(-1), /PR #41 .*outside.*4\.17 · a browser draws.*not counted/);
+  await watchOnce(b.options);
+  assert.deepEqual(refreshed, [[41, "h1"]], "a look before the refresh's run has started does nothing again");
+  behind = false;
+  b.looks[41] = flaky({ head: "h2", tests: ["3.19 · a session times out"], units: ["packages/session-management"], run: 6 });
+  await watchOnce(b.options);
+  assert.deepEqual(reruns, [6], "main had nothing new, so its failed run is rerun");
+  assert.ok(b.calls.some((args) => args[1] === "rerun" && args[2] === "6"), "the rerun is recorded as a ci-rerun line");
+  b.looks[41] = { ...red, head: "h3" };
+  for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
+  assert.equal(b.fixes.length, 2);
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2/, "the flakes before it counted nothing");
+  assert.equal(b.reviews.length, 1, "a counted red past the limit is reviewed");
+});
+
+test("4.35 · a test that fails again on the same pull request counts, wherever it lies", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0);
+  b.looks[41] = flaky({ head: "h2", run: 7 });
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "the same test failed again: not random");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2/);
+  b.live.clear();
+  b.looks[41] = flaky({ head: "h3", run: 8, tests: ["9.1 · another"], outside: false });
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 2, "a red in reach counts as before");
+});
+
+test("4.36 · a pull request whose session cap is spent on flakes goes to the owner naming its flaky tests, each parked on or added to the one investigation of that test and none filed as friction, never back on its arc", async (t) => {
+  const b = await box(t);
+  b.options.cap = 3;
+  b.options.refresh = async () => {};
+  const storytree = b.options.storytree;
+  b.options.storytree = async (args, at) => {
+    await storytree(args, at);
+    if (args[0] !== "health" || args[1] !== "investigate") return "";
+    const test = args[args.indexOf("--test") + 1];
+    return test === "1.2 · flaky" ? `"${test}" is not to be investigated: its arc was retired.` : `"${test}" is investigated by increment_${"f".repeat(12)}.`;
+  };
+  await handOff(b);
+  const rounds = [
+    { tests: ["1.0 · flaky"], units: ["packages/forest-world"] },
+    { tests: ["1.1 · flaky", "1.2 · flaky"], units: ["packages/forest-world", "packages/library"], where: { "1.1 · flaky": "packages/library", "1.2 · flaky": "packages/forest-world" } },
+    { tests: [], units: ["packages/session-management"] },
+  ];
+  for (const [round, { where, ...read }] of rounds.entries()) {
+    const look = { ...flaky({ head: `h${round}`, run: round, ...read }), branch: "claude/increment-one" };
+    if (where) look.failures.where = where;
+    b.looks[41] = look;
+    await watchOnce(b.options);
+  }
+  assert.equal(b.fixes.length, 0);
+  b.looks[41] = { ...flaky({ head: "h9", run: 9, tests: ["1.9 · flaky"] }), branch: "claude/increment-one" };
+  await watchOnce(b.options);
+  assert.ok(!b.calls.some(([, , verb, id]) => verb === "edit" && id === "increment_one"), "not given back to its arc, where the pool would start it over");
+  assert.ok(!b.calls.some(([noun]) => noun === "friction"), "no flaky test is filed as friction (ADR-1352)");
+  const investigated = b.calls.filter(([noun, verb]) => noun === "health" && verb === "investigate");
+  const flag = (call, name) => (call.includes(name) ? call[call.indexOf(name) + 1] : undefined);
+  assert.deepEqual(investigated.map((call) => [flag(call, "--test"), flag(call, "--unit")]),
+    [["1.0 · flaky", "packages/forest-world"], ["1.1 · flaky", "packages/library"], ["1.2 · flaky", "packages/forest-world"], ["packages/session-management", "packages/session-management"]],
+    "each flaky test under the unit its run named it in, a job's one failing unit when no heading says; a unit that named no test as itself");
+  for (const call of investigated) {
+    assert.equal(flag(call, "--increment"), "increment_one", "it names the increment it is on, so the write knows its library (ADR-1348 D3)");
+    assert.match(flag(call, "--evidence"), /PR #41/);
+  }
+  const wait = b.calls.find(([, , verb, , , waitFor]) => verb === "wait" && waitFor === "owner");
+  assert.ok(wait, "an owner wait");
+  assert.match(wait[7], /No review ran/);
+  assert.ok(wait[7].includes(`1.1 · flaky (investigated by increment_${"f".repeat(12)})`), "the owner still hears of each flaky test, and where it is investigated");
+  assert.ok(wait[7].includes("1.2 · flaky;") || wait[7].includes("1.2 · flaky."), "one whose investigation arc was retired is still named, with no investigation");
+  assert.doesNotMatch(wait[7], /1\.2 · flaky \(investigated/);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+  assert.match(b.lines.at(-1), /PR #41.*waits on the owner/);
+});
+
+test("4.38 · a fix session on a branch behind main is told how many commits it lacks and their subjects; a branch up to date, or one the watcher cannot read, is told nothing and still fixed", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  const subjects = Array.from({ length: 14 }, (_, i) => `main commit ${i + 1}`);
+  const asked = [];
+  b.options.behind = async (head) => { asked.push(head); return { count: 14, subjects }; };
+  await watchOnce(b.options);
+  assert.deepEqual(asked, ["h1"], "read at the head it judged red");
+  const [fix] = b.fixes;
+  assert.match(fix.brief, /14 commits behind main/);
+  assert.match(fix.brief, /main commit 14/);
+  assert.doesNotMatch(fix.brief, /main commit 4\b/, "the subjects are capped at the newest ten");
+  assert.match(fix.brief, /and 4 more/);
+
+  b.live.clear();
+  b.looks[41] = { ...red, head: "h2" };
+  b.options.behind = async () => ({ count: 0, subjects: [] });
+  await watchOnce(b.options);
+  assert.doesNotMatch(b.fixes[1].brief, /behind main/, "up to date: nothing said");
+
+  b.live.clear();
+  b.looks[41] = { ...red, head: "h3" };
+  b.options.behind = async () => { throw new Error("gh: not found"); };
+  b.options.limit = 5;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 3, "a reading that fails never stops the fix session");
+  assert.doesNotMatch(b.fixes[2].brief, /commits behind main/);
+});
+
+test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, a check parked on the linter arc and an FYI, with no question", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.calls.length = 0;
+  b.looks[41] = { state: "red", head: "h1", why: "CodeQL failed", logs: [], checks: ["CodeQL"], security: ["CodeQL"] };
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1);
+  assert.ok(!b.calls.some((args) => args[0] === "question"), "the watcher raises no question itself");
+  const { brief } = b.fixes[0];
+  assert.match(brief, /code-scanning\/alerts\?ref=refs\/pull\/41\/merge/);
+  assert.match(brief, /no alert text/);
+  assert.match(brief, /friction new/);
+  assert.match(brief, /fyi new/, "the retro is an FYI to the owner");
+  assert.match(brief, /\bpark\w*\b[^]{0,200}arc_7605fd815da9/, "the local check for the pattern is parked on the linter arc");
+  assert.doesNotMatch(brief, /open question|holding nothing/, "the retro raises no question");
+  assert.doesNotMatch(brief, /--log-failed|check:secrets/);
+  assert.doesNotMatch([brief, ...b.lines].join("\n"), /https?:\/\/ci/);
+  assert.equal((await saved(b)).fixes[0].security, true);
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 2, "a security session that gave no verdict is followed by the next fix session while red");
+
+  const theirs = await box(t);
+  await handOff(theirs);
+  await writeFile(join(theirs.dir, "41.json"), JSON.stringify({ ...(await saved(theirs)), project: { folder: "/srv/site", name: "website", repo: "storytree-ai/storytree-website" } }));
+  theirs.looks[41] = b.looks[41];
+  await watchOnce(theirs.options);
+  assert.match(theirs.fixes[0].brief, /repos\/storytree-ai\/storytree-website\/code-scanning\/alerts/);
+});
+
+test("4.41 · a secret-check red's fix session reshapes a plain fixture without the exemptions list, and one that may be a real credential ends as one owner question naming only the pull request and the check", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = { state: "red", head: "h1", why: "secret-check failed", logs: [], checks: ["secret-check"], security: ["secret-check"] };
+  await watchOnce(b.options);
+  const { brief } = b.fixes[0];
+  assert.match(brief, /pnpm check:secrets/);
+  assert.match(brief, /never by editing \.github\/secret-check-exemptions\.txt/);
+  assert.match(brief, /naming only PR #41 and the check secret-check/);
+  assert.match(brief, /verdict 41 owner --summary "a secret-check hit may be a real credential" --question <question>/);
+  assert.doesNotMatch(brief, /code-scanning\/alerts/);
+  await assert.rejects(recordVerdict({ dir: b.dir, pr: 41, kind: "fix", summary: "x" }), /no review session/, "a security fix session gives only the owner's verdict");
+  await recordVerdict({ dir: b.dir, pr: 41, kind: "owner", summary: "a secret-check hit may be a real credential", question: "question_key" });
+  b.live.clear();
+  b.calls.length = 0;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "no other session once it is the owner's");
+  assert.deepEqual(b.calls.find(([, , verb]) => verb === "unwait"), ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 waits on the owner's answer to question_key"]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+
+  const closed = await box(t);
+  await handOff(closed);
+  await writeFile(join(closed.dir, "41.json"), JSON.stringify({ ...(await saved(closed)), closed: true }));
+  closed.looks[41] = b.looks[41];
+  await watchOnce(closed.options);
+  assert.match(closed.fixes[0].brief, /Raise one question on increment_one's arc,\s+naming only PR #41/);
+});
+
+test("4.56 · the watcher reruns a code-scanning red that analysed nothing with no fix session, and its spent red starts an ordinary fix session, not a security one", async (t) => {
+  const b = await box(t);
+  const reruns = [];
+  b.options.rerun = async (run) => { reruns.push(run.id); };
+  await handOff(b);
+  const scan = { state: "red", head: "h1", why: "Analyze (c-cpp) failed", logs: [], checks: ["Analyze (c-cpp)"], security: ["Analyze (c-cpp)"], runs: [7] };
+  const job = { name: "Analyze (c-cpp)", conclusion: "failure", steps: 4, failed: "Initialize CodeQL" };
+  const runs = (attempt) => [{ id: 7, attempt, status: "completed", repo: "storytree-ai/storytree", jobs: [job] }];
+  b.looks[41] = scanSetup(scan, runs(1), 0);
+  await watchOnce(b.options);
+  assert.deepEqual(reruns, [7]);
+  assert.equal(b.fixes.length, 0, "no model session for a scan that analysed nothing");
+  b.looks[41] = scanSetup(scan, runs(3), 0);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1);
+  assert.doesNotMatch(b.fixes[0].brief, /code-scanning\/alerts/, "not the security brief");
+  assert.equal((await saved(b)).fixes[0].security, undefined);
+});
+
+test("4.46 · a saturated box holds new pull request and release fix sessions, said once with its reading; an unread box holds nothing back", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  const saturated = { hold: "pause", windows: ["cpu"], reason: "box saturated: CPU load 30.0 on 16 cores" };
+  const releaseFixes = [];
+  const readings = [saturated, saturated, new Error("no /proc here")];
+  let version = "tree-a", sleeps = 0, reading;
+  const watching = { ...b.options, loopPidFile: join(b.dir, "watch-loop.pid"), pid: 7, argsOf: async () => "",
+    codeVersion: async () => version,
+    pace: async () => { if (reading instanceof Error) throw reading; return reading; },
+    readReleases: async () => ({ release: { tag: "v0.3.1", at: minutes(-600) }, reruns: [],
+      alarm: { why: "the last two release attempts both ended failed or cancelled", run: { id: 50, url: "https://ci/run/50" } } }),
+    tail: async () => "", raise: async () => "question_r", questionOpen: async () => true,
+    startReleaseFix: async (fix) => { releaseFixes.push(fix); return { pid: 3000 + releaseFixes.length, log: "/lanes/release-fix.log" }; },
+    sleep: async () => { sleeps++; reading = readings[sleeps]; if (sleeps === 2) version = "tree-b"; } };
+  reading = readings[0];
+  assert.equal(await main(["watch"], watching), RESTART);
+  assert.equal(b.fixes.length, 0, "no pull request fix session on a saturated box");
+  assert.equal(releaseFixes.length, 0, "and no release fix session");
+  const held = b.lines.filter((line) => line.includes("CPU load 30.0 on 16 cores"));
+  assert.equal(held.length, 1, `the hold is said once, with its reading: ${b.lines.join(" | ")}`);
+  assert.match(held[0], /holding back fix sessions: box saturated/);
+
+  version = "tree-b"; sleeps = 2; reading = readings[2];
+  watching.sleep = async () => { version = "tree-c"; };
+  assert.equal(await main(["watch"], watching), RESTART);
+  assert.equal(b.fixes.length, 1, "the red pull request's fix session starts");
+  assert.equal(releaseFixes.length, 1, "and the release's");
+  assert.equal(b.lines.filter((line) => /box readings unread \(no \/proc here\)/.test(line)).length, 1);
+});
+
+test("4.57 · the watcher starts every fix, review and release fix session's lane runner under storytree's TypeScript loader, in its project's folder, so the runner's exit recorder loads session-management", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lane-watch-runner-"));
+  t.after(() => removeTemp(dir));
+  await mkdir(join(dir, "watch"));
+  const started = [];
+  const spawn = (command, args, options) => { started.push({ command, args, cwd: options.cwd }); return { pid: 4242, unref() {} }; };
+  const box = boxDefaults({ home: dir, env: { LANES_DIR: dir }, spawn });
+  await box.startFix({ pr: 7, n: 1, brief: "fix it", project: { folder: "/srv/shop" } });
+  await box.startReview({ pr: 7, n: 1, brief: "review it" });
+  await box.startReleaseFix({ n: 1, brief: "fix the release" });
+  const runner = join(dirname(fileURLToPath(import.meta.url)), "runner.mjs");
+  assert.deepEqual(started.map(({ args, cwd }) => [args.indexOf(runner) >= 0, args[args.indexOf(runner) + 1], cwd]),
+    [[true, "run", "/srv/shop"], [true, "run", box.repo], [true, "run", box.repo]]);
+  const probe = join(dir, "runner-probe.mjs");
+  await writeFile(probe, `const { openActivityLog } = await import(${JSON.stringify(import.meta.resolve("@storytree/session-management"))});\nconsole.log(typeof openActivityLog);\n`);
+  const { NODE_OPTIONS: _options, ...env } = process.env;
+  for (const { command, args } of started) {
+    const { stdout } = await promisify(execFile)(command, args.map((arg) => (arg === runner ? probe : arg)), { cwd: dir, env });
+    assert.equal(stdout.trim(), "function");
+  }
+});
+
+test("4.58 · the box finds a session it started by the runner log the start opened since then, and none it never started or one an older hand-off left", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lane-watch-started-"));
+  t.after(() => removeTemp(dir));
+  await mkdir(join(dir, "watch"));
+  const spawn = () => ({ pid: 4242, unref() {} });
+  const box = boxDefaults({ home: dir, env: { LANES_DIR: dir }, spawn });
+  const since = new Date(Date.now() - 1000).toISOString();
+  await box.startFix({ pr: 7, n: 1, brief: "fix it" });
+  await box.startReleaseFix({ n: 1, stamp: 99, brief: "fix the release" });
+  assert.deepEqual(await box.startedAs({ name: "fix-7-1", since }), { log: join(dir, "watch", "fix-7-1.log") }, "started, and no longer running");
+  assert.deepEqual(await box.startedAs({ name: "release-fix-99-1", since }), { log: join(dir, "watch", "release-fix-99-1.log") });
+  assert.equal(await box.startedAs({ name: "fix-7-2", since }), undefined, "never started");
+  const running = boxDefaults({ home: dir, env: { LANES_DIR: dir }, spawn: (command, args, options) => {
+    const child = spawnChild(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "--", ...args], { ...options, cwd: dir });
+    t.after(() => child.kill());
+    return child;
+  } });
+  await running.startFix({ pr: 9, n: 1, brief: "fix the other" });
+  const { pid } = await running.startFix({ pr: 8, n: 1, brief: "fix it" });
+  const found = await waitUntil(async () => { const one = await running.startedAs({ name: "fix-8-1", since }); return one?.pid ? one : undefined; },
+    10_000, "the running session's runner in the process table");
+  assert.deepEqual(found, { pid, log: join(dir, "watch", "fix-8-1.log") });
+  assert.equal(await box.startedAs({ name: "fix-7-1", since: new Date(Date.now() + 60_000).toISOString() }), undefined, "an older hand-off's log");
+});
+
+test("4.61 · the watcher reads a red pull request's state just before it starts a fix or review session, and starts none once it merged or closed or its state is unread", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  const asked = [];
+  let state = "MERGED";
+  b.options.stateOf = async (pr) => { asked.push(pr); if (state instanceof Error) throw state; return state; };
+  await watchOnce(b.options);
+  assert.deepEqual(asked, [41]);
+  assert.equal(b.fixes.length, 0, "merged while it was looked at: no fix session");
+  assert.ok(!b.calls.some((args) => args[1] === "red"), "and no red recorded for it");
+  for (const one of ["CLOSED", new Error("gh: timed out")]) {
+    state = one;
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 0, `${one}: no fix session`);
+  }
+  state = "OPEN";
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "open: its fix session starts");
+  assert.match(b.fixes[0].brief, /Before every push, read `gh pr view 41 --json state`: once it is not OPEN/);
+
+  b.live.clear();
+  b.looks[41] = { ...red, head: "h2" };
+  await watchOnce(b.options);
+  b.live.clear();
+  b.looks[41] = { ...red, head: "h3" };
+  state = "MERGED";
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 2);
+  assert.equal(b.reviews.length, 0, "past its fix sessions, a merged one gets no review session either");
+  state = "OPEN";
+  await watchOnce(b.options);
+  assert.equal(b.reviews.length, 1);
+});
+
+test("4.64 · a hand-off whose pull request reads have failed for an hour since the first failure gets one owner wait on its open increment naming the pull request, its repository and the error's first line; a closed one gets none, and a later read clears it", async (t) => {
+  const web = { folder: "/srv/web", home: "/h", name: "reward-access-website", repo: "storytree-ai/reward-access-website", checks: ["pnpm test"] };
+  const b = await box(t);
+  await handOff(b, 41, "increment_one");
+  await hand({ ...b.options, pr: 7, increment: "increment_web", session: SESSION, branch: "claude/web", project: web, startWatcher: async () => {} });
+  await handOff(b, 43, "increment_shut");
+  await writeFile(join(b.dir, "43.json"), JSON.stringify({ ...(await saved(b, 43)), closed: true }));
+  for (const pr of [41, 7, 43]) b.looks[pr] = { state: "pending", head: "h1" };
+  b.calls.length = 0;
+  const owner = (verb) => b.calls.filter((args) => args[2] === verb && args[4] === "--for" && args[5] === "owner");
+  const lookAfter = async (ms) => { b.tick(ms); await watchOnce(b.options); };
+
+  await lookAfter(2 * 60 * 60_000);
+  assert.deepEqual(owner("unwait"), [], "a read with no owner wait of its own standing clears none");
+
+  let reading = false;
+  b.options.look = async (pr) => { if (!reading) throw new Error("HTTP 502: Bad Gateway\nretry later"); return b.looks[pr]; };
+  await lookAfter(0);
+  await lookAfter(30 * 60_000);
+  await lookAfter(29 * 60_000);
+  assert.deepEqual(owner("wait"), [], "59 minutes of failed reads, though handed over hours ago, set no owner wait");
+
+  const said = (from, pr, increment, pattern) => b.lines.slice(from).filter((line) => line.includes(`PR #${pr}`) && line.includes(increment) && pattern.test(line));
+  const waiting = /^(?!.*no longer).*waits on the owner/;
+  let from = b.lines.length;
+  await lookAfter(60_000);
+  assert.equal(said(from, 41, "increment_one", waiting).length, 1, b.lines.slice(from).join("\n"));
+  assert.equal(said(from, 7, "increment_web", waiting).length, 1, b.lines.slice(from).join("\n"));
+  assert.deepEqual(said(from, 43, "increment_shut", /waits on the owner/), []);
+  const waits = owner("wait");
+  assert.deepEqual(waits.map((args) => args.slice(0, 7)).sort(), [
+    ["arc", "increment", "wait", "increment_one", "--for", "owner", "--note"],
+    ["arc", "increment", "wait", "increment_web", "--for", "owner", "--note"],
+  ], "an hour of failed reads sets one owner wait on each open increment, none on the closed one");
+  const note = (increment) => waits.find((args) => args[3] === increment)[7];
+  for (const fact of ["PR #41", "storytree-ai/storytree", "HTTP 502: Bad Gateway"]) assert.ok(note("increment_one").includes(fact), `${fact} in: ${note("increment_one")}`);
+  for (const fact of ["PR #7", "storytree-ai/reward-access-website", "HTTP 502: Bad Gateway"]) assert.ok(note("increment_web").includes(fact), `${fact} in: ${note("increment_web")}`);
+
+  await lookAfter(10 * 60_000);
+  assert.equal(owner("wait").length, 2, "a further failed read sets no second wait");
+  assert.deepEqual(owner("unwait"), []);
+
+  reading = true;
+  from = b.lines.length;
+  await lookAfter(60_000);
+  assert.equal(said(from, 41, "increment_one", /no longer waits on the owner/).length, 1, b.lines.slice(from).join("\n"));
+  assert.equal(said(from, 7, "increment_web", /no longer waits on the owner/).length, 1, b.lines.slice(from).join("\n"));
+  assert.deepEqual(owner("unwait").map((args) => args.slice(0, 6)).sort(), [
+    ["arc", "increment", "unwait", "increment_one", "--for", "owner"],
+    ["arc", "increment", "unwait", "increment_web", "--for", "owner"],
+  ], "a later read clears each wait it set");
+
+  reading = false;
+  await lookAfter(60_000);
+  assert.equal(owner("wait").length, 2, "a failed read after a good one starts its hour again");
+});
+
+test("4.64 · an owner wait or its clearing that storytree refuses on an unreadable hand-off is tried again at the next look, and not after it lands", async (t) => {
+  const b = await box(t);
+  await handOff(b, 41, "increment_one");
+  b.calls.length = 0;
+  const refuse = new Set();
+  b.options.storytree = async (args) => {
+    b.calls.push(args);
+    if (refuse.delete(args[2])) throw new Error("the library is unreachable");
+    return "";
+  };
+  const owner = (verb) => b.calls.filter((args) => args[2] === verb && args[3] === "increment_one" && args[4] === "--for" && args[5] === "owner");
+  const lookAfter = async (ms) => { b.tick(ms); await watchOnce(b.options); };
+  let reading = false;
+  b.options.look = async () => { if (!reading) throw new Error("HTTP 502: Bad Gateway"); return { state: "pending", head: "h1" }; };
+
+  await lookAfter(0);
+  const saysRefused = (from, verb) => b.lines.slice(from).filter((line) => verb.test(line) && line.includes("refused") && line.includes("the library is unreachable") && /again/.test(line));
+  refuse.add("wait");
+  let from = b.lines.length;
+  await lookAfter(60 * 60_000);
+  assert.equal(owner("wait").length, 1, "the wait is tried once the hour is up, and refused");
+  assert.equal(saysRefused(from, /\bwait\b/).length, 1, b.lines.slice(from).join("\n"));
+  await lookAfter(60_000);
+  assert.equal(owner("wait").length, 2, "the refused wait is tried again at the next look");
+  await lookAfter(60_000);
+  assert.equal(owner("wait").length, 2, "once it lands it is not tried again");
+
+  reading = true;
+  refuse.add("unwait");
+  from = b.lines.length;
+  await lookAfter(60_000);
+  assert.equal(owner("unwait").length, 1, "the clearing is tried at the first good read, and refused");
+  assert.equal(saysRefused(from, /\bunwait\b/).length, 1, b.lines.slice(from).join("\n"));
+  await lookAfter(60_000);
+  assert.equal(owner("unwait").length, 2, "the refused clearing is tried again at the next good read");
+  await lookAfter(60_000);
+  assert.equal(owner("unwait").length, 2, "once it lands it is not tried again");
+});

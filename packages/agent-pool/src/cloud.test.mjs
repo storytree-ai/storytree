@@ -296,6 +296,65 @@ test("3.49 · the overflow fires only picks whose plugins read empty, and a pick
   assert.equal(lines.filter((line) => /cloud overflow skipped throws: its plugins are unread/.test(line)).length, 1, lines.join("\n"));
 });
 
+const arcLibrary = (records) => ({
+  get: async (id) => records[id],
+  naming: async (id) => Object.values(records).filter((one) => one.fields.arc === id),
+});
+
+test("3.51 · an increment with no capabilities and no contract links on an arc whose work names no capability or story reads no plugins and stays home, so the overflow fires nothing for it (increment_97c4475f2d00 as fired at 2026-12-02T19:26Z)", async () => {
+  const library = arcLibrary({
+    increment_97c4475f2d00: { id: "increment_97c4475f2d00", type: "increment", fields: { arc: "arc_9a08a57a0a4c", title: "The weakened-test report raises no hit for an assertion moved unchanged into a helper", body: "Reproduce on increment_21030d2a1979, commit 93aba896 (hits 5641-5647: importing.test.ts:276, making.test.ts:283, assertions moved into assertHandDrawnRedraw, starterPackProbes().pack, FACTORY_NOTES). Count an assertion as kept when its text reappears in the same test file's diff. Remedies friction_29354f6fde44." } },
+    arc_9a08a57a0a4c: { id: "arc_9a08a57a0a4c", type: "arc", fields: {} },
+    increment_6f623f592f88: { id: "increment_6f623f592f88", type: "increment", fields: { arc: "arc_9a08a57a0a4c", title: "The mutation report plants no break in a line the change moved unchanged" } },
+  });
+  assert.equal(await cloudModule.readPlugins(library, "increment_97c4475f2d00"), null, "nothing on the arc says where the code lives");
+  assert.equal(await cloudModule.readPlugins(arcLibrary({ lone: { id: "lone", type: "increment", fields: {} } }), "lone"), null, "no arc: nothing says where the code lives");
+  assert.match(whyNotCloud({ id: "increment_97c4475f2d00", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: null }), /stays home/);
+  assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: undefined }), undefined, "unset plugins keep the old rule");
+
+  const { cloud, fires } = overflowOf({ plugins: async (one) => (one.id === "unplaced" ? cloudModule.readPlugins(library, "increment_97c4475f2d00") : []) });
+  await poolRun({ found: work(["unplaced", "fine"]), cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["fine"], "the pick whose plugins read null is not fired");
+});
+
+test("3.51 · an increment with no capabilities and no contract links reads its plugins from the capabilities its arc's other increments list and the stories its arc names, and is refused as factory work naming the plugin", async () => {
+  const records = {
+    inc: { id: "inc", type: "increment", fields: { arc: "arc1" } },
+    arc1: { id: "arc1", type: "arc", fields: { stories: ["storyB"] } },
+    sib: { id: "sib", type: "increment", fields: { arc: "arc1", capabilities: ["cap1"] } },
+    capnote: { id: "capnote", type: "note", fields: { arc: "arc1", capabilities: ["capX"] } },
+    elsewhere: { id: "elsewhere", type: "increment", fields: { arc: "arc2", capabilities: ["capX"] } },
+    cap1: { id: "cap1", type: "capability", fields: { story: "storyA" } },
+    capX: { id: "capX", type: "capability", fields: { story: "storyX" } },
+    storyA: { id: "storyA", type: "story", fields: { plugin: "micks-dev-loop" } },
+    storyB: { id: "storyB", type: "story", fields: { plugin: "alpha-plugin" } },
+    storyX: { id: "storyX", type: "story", fields: { plugin: "never-linked" } },
+  };
+  const library = arcLibrary(records);
+  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["alpha-plugin", "micks-dev-loop"], "sorted, unique, from the siblings' capabilities and the arc's stories, not from a note or another arc's increment");
+  records.arc1.fields.stories = [];
+  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["micks-dev-loop"], "a sibling's capability alone");
+  records.sib.fields.capabilities = [];
+  records.arc1.fields.stories = ["storyA"];
+  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["micks-dev-loop"], "an arc story alone");
+  assert.match(whyNotCloud({ id: "inc", title: "Sort", body: "x", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+});
+
+test("3.51 · an increment with no capabilities and no contract links on an arc whose work is all storytree's reads no plugins and stays eligible, and the overflow fires it", async () => {
+  const library = arcLibrary({
+    inc: { id: "inc", type: "increment", fields: { arc: "arc1" } },
+    arc1: { id: "arc1", type: "arc", fields: { stories: ["storyS"] } },
+    sib: { id: "sib", type: "increment", fields: { arc: "arc1", capabilities: ["cap1"] } },
+    cap1: { id: "cap1", type: "capability", fields: { story: "storyS" } },
+    storyS: { id: "storyS", type: "story", fields: {} },
+  });
+  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), []);
+  assert.equal(whyNotCloud({ id: "inc", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
+  const { cloud, fires } = overflowOf({ plugins: () => cloudModule.readPlugins(library, "inc") });
+  await poolRun({ found: work(["inc"]), cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["inc"]);
+});
+
 const REPORT = "Fault text.\n\nCloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.\nMore detail line.";
 const REPORT_WHY = "ended without a hand-over: Cloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.";
 

@@ -215,7 +215,7 @@ test("3.26 · a wait on a capability's claim reads cleared on the board, in `arc
   };
 
   const lane = { session: "claude-lane", label: "Claude Code", harness: "claude-code" };
-  sessions.hold(holding({ ...lane, increment: fix.id, reason: "building the fix" }), holding({ ...lane, capability: queue.id, reason: "the fix needs the queue" }));
+  sessions.hold(holding({ ...lane, increment: fix.id, reason: "building the fix" }), holding({ ...lane, capability: queue.id, under: fix.id, reason: "the fix needs the queue" }));
   assert.doesNotMatch(await shown(), /waits on capability_/);
   assert.doesNotMatch(await line(), /waits on capability_/);
   assert.deepEqual((await bar()).waits, []);

@@ -112,7 +112,7 @@ test("5.57 arcSessions(log).claimClearingOwnerWait claims the increment through 
 
     await library.addWaitFor(work, { releaser: "owner", note: "run it again", why: "it unblocks the work" });
     const refused = await sessions.claimClearingOwnerWait(as("B"), work, "taking it");
-    assert.deepEqual(refused, { ok: false, refused: `${work} is held by Claude Code session A: finishing the install. Pick other work.` });
+    assert.deepEqual(refused, { ok: false, refused: `${work} is held by Claude Code session A for ${work}: finishing the install; binds: activity is within the claim quiet time. Pick other work; this is free once ${work} closes.` });
     assert.equal((await library.waitsFor(work)).length, 1, "the wait stands");
   });
 });
@@ -124,7 +124,7 @@ test("5.58 arcSessions(log).closeRefusal says who holds an increment when anothe
     assert.equal((await claim({ log, library, project, session: "B", harness: "codex" }, work, "driving it")).ok, true);
 
     const refused = await sessions.closeRefusal(as("A"), work);
-    assert.match(refused ?? "", /is held by Codex session B \(driving it\), and only its holder closes it\. Release what you still hold and end: its holder, the watcher or the owner closes it\.$/);
+    assert.equal(refused, `"Email form work" (${work}) is held by Codex session B for ${work} (driving it); binds: activity is within the claim quiet time, and only its holder closes it. Release what you still hold and end: its holder, the watcher or the owner closes it.`);
     assert.equal(await sessions.closeRefusal(as("B"), work), undefined, "its holder closes it");
   });
 });

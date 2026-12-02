@@ -1,4 +1,3 @@
-// Capability 5 · Factory plugins
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

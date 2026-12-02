@@ -5,7 +5,7 @@ import { join, posix } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 
-export const POOL_CODE = ["launch.mjs", "feed.mjs", "queue.mjs", "runner.mjs", "engine.mjs", "watch.mjs", "pool-config.mjs",
+export const POOL_CODE = ["launch.mjs", "feed.mjs", "queue.mjs", "runner.mjs", "engine.mjs", "watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "pool-config.mjs",
   "pool-brief.md", "pool-brief-plan.md", "pool-brief-read-only.md"].map((name) => `packages/agent-pool/src/${name}`);
 
 export async function codeVersion({ repo, paths = POOL_CODE, config, live = [], exec = promisify(execFile) }) {

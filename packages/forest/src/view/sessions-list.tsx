@@ -115,7 +115,7 @@ function everyId(rows: readonly SessionRow[]): string[] {
   return rows.flatMap(row => [row.id, ...everyId(row.children)]);
 }
 
-export function mountSessionsList(container: HTMLElement, options: {
+interface MountOptions {
   project: string;
   reads: SessionsReads;
   onHighlight(stories: readonly string[] | undefined): void;
@@ -124,14 +124,59 @@ export function mountSessionsList(container: HTMLElement, options: {
   onSelect?(session: string | undefined): void;
   reading?: PageReading;
   now?(): Date;
-}) {
+}
+
+interface Live {
+  tree: AnnotatedTree | undefined;
+  arcs: readonly ArcView[] | undefined;
+  log: readonly Line[] | LogReading;
+  stopped: boolean;
+}
+
+interface Redraw {
+  now(): Date;
+  refresh(at: Date): void;
+  draw(): void;
+  failures: ReturnType<typeof refreshFailures>;
+  ageing: Set<ReturnType<typeof setTimeout>>;
+}
+
+function pageListener(options: MountOptions, page: PageReading, live: Live, redraw: Redraw): Parameters<PageReading["subscribe"]>[0] {
+  const { now, refresh, draw, failures, ageing } = redraw;
+  return {
+    async onNews(news) {
+      const nextTree = await named("reading the project tree", () => treeAfter(options.reads, options.project, news, live.tree));
+      const nextArcs = await named("reading the arcs", () => arcsAfter(options.reads, options.project, news, live.arcs));
+      if (live.stopped) return;
+      live.tree = nextTree;
+      live.arcs = nextArcs;
+      live.log = page.held();
+      await named("drawing the rows", () => refresh(now()));
+      failures.recovered();
+      draw();
+    },
+    onClock(at) { refresh(options.now?.() ?? new Date(at)); },
+    onError(error) {
+      if (live.stopped) return;
+      failures.failed(error, Date.now());
+      const timer = setTimeout(() => { ageing.delete(timer); if (!live.stopped) draw(); }, FAILURES_WINDOW_MS);
+      ageing.add(timer);
+      draw();
+    },
+  };
+}
+
+function mergedDetails(details: ReadonlyMap<string, SessionDetails>, readings: ReadonlyMap<string, SessionDetails>): ReadonlyMap<string, SessionDetails> {
+  return new Map([...new Set([...details.keys(), ...readings.keys()])]
+    .map(id => [id, { ...details.get(id), ...readings.get(id) }]));
+}
+
+export function mountSessionsList(container: HTMLElement, options: MountOptions) {
   const host = document.createElement("div");
   container.append(host);
   const root = createRoot(host);
   const now = options.now ?? (() => new Date());
-  let tree: AnnotatedTree | undefined;
-  let arcs: readonly ArcView[] | undefined;
-  let log: readonly Line[] | LogReading = [];
+  const live: Live = { tree: undefined, arcs: undefined, log: [], stopped: false };
   const kept = pageKept(`storytree.forest.sessions.v1:${options.project}`, isSessionRows);
   let rows: SessionRow[] = listedRows(kept.read() ?? []);
   let details: ReadonlyMap<string, SessionDetails> = new Map();
@@ -142,20 +187,17 @@ export function mountSessionsList(container: HTMLElement, options: {
   let asking = false;
   let selected: string | undefined;
   let expanded: ReadonlySet<string> = new Set();
-  let stopped = false;
   const failures = refreshFailures(line => console.error(line));
   const outage = sessionsOutage();
   const ageing = new Set<ReturnType<typeof setTimeout>>();
   const draw = (): void => {
     const banner = failures.banner(Date.now());
-    root.render(<SessionsList rows={rows} loading={tree === undefined && rows.length === 0}
-    refreshing={tree === undefined && rows.length > 0}
+    root.render(<SessionsList rows={rows} loading={live.tree === undefined && rows.length === 0}
+    refreshing={live.tree === undefined && rows.length > 0}
     error={banner?.text} errorDetail={banner?.detail} selected={selected} onHighlight={options.onHighlight}
     expanded={expanded} onToggle={toggle}
     {...(options.onSelect ? { onSelect: options.onSelect } : {})} />);
   };
-  const merged = (): ReadonlyMap<string, SessionDetails> => new Map([...new Set([...details.keys(), ...readings.keys()])]
-    .map(id => [id, { ...details.get(id), ...readings.get(id) }]));
   const toggle = (session: string): void => {
     const next = new Set(expanded);
     if (!next.delete(session)) next.add(session);
@@ -172,15 +214,15 @@ export function mountSessionsList(container: HTMLElement, options: {
       readings: answers => { readings = new Map(answers.map(reading => [reading.session, detailsOf(reading)])); },
     }, outage).finally(() => {
       asking = false;
-      if (!stopped) refresh(now(), false);
+      if (!live.stopped) refresh(now(), false);
     });
   };
   const refresh = (now: Date, ask = true): void => {
-    if (stopped || tree === undefined || arcs === undefined) return;
-    const all = sessionRows(tree, log, arcs, now, merged(), quietMs, leaveMs);
+    if (live.stopped || live.tree === undefined || live.arcs === undefined) return;
+    const all = sessionRows(live.tree, live.log, live.arcs, now, mergedDetails(details, readings), quietMs, leaveMs);
     rows = listedRows(all);
     kept.write(rows);
-    options.onWisps?.(sessionWisps(all, log, now, quietMs));
+    options.onWisps?.(sessionWisps(all, live.log, now, quietMs));
     options.onRoster?.(sessionRoster(rows));
     draw();
     if (ask) askReadings();
@@ -188,27 +230,7 @@ export function mountSessionsList(container: HTMLElement, options: {
   draw();
   const own = options.reading === undefined ? pageReading({ project: options.project, reads: options.reads }) : undefined;
   const page = options.reading ?? own!;
-  const stopHearing = page.subscribe({
-    async onNews(news) {
-      const nextTree = await named("reading the project tree", () => treeAfter(options.reads, options.project, news, tree));
-      const nextArcs = await named("reading the arcs", () => arcsAfter(options.reads, options.project, news, arcs));
-      if (stopped) return;
-      tree = nextTree;
-      arcs = nextArcs;
-      log = page.held();
-      await named("drawing the rows", () => refresh(now()));
-      failures.recovered();
-      draw();
-    },
-    onClock(at) { refresh(options.now?.() ?? new Date(at)); },
-    onError(error) {
-      if (stopped) return;
-      failures.failed(error, Date.now());
-      const timer = setTimeout(() => { ageing.delete(timer); if (!stopped) draw(); }, FAILURES_WINDOW_MS);
-      ageing.add(timer);
-      draw();
-    },
-  });
+  const stopHearing = page.subscribe(pageListener(options, page, live, { now, refresh, draw, failures, ageing }));
   return {
     showDetails(next: ReadonlyMap<string, SessionDetails>) { details = next; refresh(now()); },
     select(session: string | undefined) {
@@ -216,7 +238,7 @@ export function mountSessionsList(container: HTMLElement, options: {
       draw();
     },
     stop() {
-      stopped = true;
+      live.stopped = true;
       for (const timer of ageing) clearTimeout(timer);
       stopHearing();
       own?.stop();

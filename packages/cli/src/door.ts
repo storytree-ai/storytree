@@ -224,7 +224,8 @@ async function dispatch(argv: readonly string[], heard: Heard, context: Context)
 
 function topOf(cwd: string): string {
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const up = execFileSync("git", ["rev-parse", "--show-cdup"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return up === "" ? cwd : path.resolve(cwd, up);
   } catch {
     return cwd;
   }

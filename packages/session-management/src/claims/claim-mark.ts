@@ -1,5 +1,3 @@
-// Capability 5 · Claims
-
 const FIRST_HUE = 170;
 const HUE_SPAN = 150;
 

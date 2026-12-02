@@ -38,9 +38,7 @@ process.on("exit", () => {
   for (const temp of liveTemps) stopServersUnder(temp);
 });
 
-export function runUnit({ root, files, env, args = [], evidence, testLimitMs = TEST_LIMIT_MS, unitLimitMs = UNIT_LIMIT_MS, exitGraceMs = EXIT_GRACE_MS, platform = process.platform, windowsProcesses: listProcesses = windowsProcesses, windowsThreads: listThreads = windowsThreads, captureLimitMs = CAPTURE_LIMIT_MS, hold = false, stdio = hold ? ["ignore", "pipe", "pipe"] : "inherit", onSpawn = () => {} }) {
-  const runningFile = path.join(tmpdir(), `storytree-running-${process.pid}-${++runs}.jsonl`);
-  rmSync(runningFile, { force: true });
+function testGuard(args, testLimitMs) {
   const guard = ["--test-force-exit"];
   const givenLimit = args.find((arg) => arg.startsWith("--test-timeout="));
   if (givenLimit !== undefined) testLimitMs = Number(givenLimit.slice("--test-timeout=".length));
@@ -48,22 +46,30 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
   if (!args.some((arg) => arg.startsWith("--test-reporter"))) {
     guard.push("--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${pathToFileURL(reporter).href}`, "--test-reporter-destination=stderr");
   }
-  let report;
-  let provenance;
-  if (evidence !== undefined) {
-    mkdirSync(evidence.directory, { recursive: true });
-    report = path.join(mkdtempSync(path.join(evidence.directory, "unit-")), "tests.xml");
-    provenance = {
-      unit: evidence.unit,
-      commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
-      platform,
-      run: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}`,
-    };
-    guard.push("--test-reporter=junit", `--test-reporter-destination=${report}`);
-  }
+  return { guard, testLimitMs };
+}
+
+function prepareEvidence({ evidence, root, platform, env }) {
+  if (evidence === undefined) return {};
+  mkdirSync(evidence.directory, { recursive: true });
+  const report = path.join(mkdtempSync(path.join(evidence.directory, "unit-")), "tests.xml");
+  const provenance = {
+    unit: evidence.unit,
+    commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+    platform,
+    run: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}`,
+  };
+  return { report, provenance };
+}
+
+function childEnv(env) {
   const { NODE_TEST_CONTEXT: _, STORYTREE_TEST_EVIDENCE: _evidence, ...own } = env;
   for (const name of SESSION_VARIABLES) delete own[name];
   delete own.STORYTREE_FACTORY;
+  return own;
+}
+
+function makeUnitTemp() {
   const temp = mkdtempSync(path.join(tmpdir(), unitTempPrefix()));
   liveTemps.add(temp);
   const removeTemp = () => {
@@ -72,6 +78,97 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
     stopServersUnder(temp, { log });
     void removeWhenFree(temp, { log: (message) => log(`the unit's temp folder: ${message}`) });
   };
+  return { temp, removeTemp };
+}
+
+function holdOutput(child, hold) {
+  const held = { text: "", closed: Promise.resolve() };
+  if (!hold) return held;
+  held.closed = Promise.race([new Promise((done) => child.once("close", done)), new Promise((done) => setTimeout(done, 5_000).unref())]);
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (held.text += chunk));
+  return held;
+}
+
+function startDeadline(child, runningFile, unitLimitMs) {
+  const state = { timedOut: false, running: [] };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    state.running = stillRunning(runningFile);
+    killTree(child);
+  }, unitLimitMs);
+  return { state, timer };
+}
+
+function watchExit({ child, root, report, runningFile, started, platform, exitGraceMs, captureLimitMs, listProcesses, listThreads }) {
+  const watch = { exitHung: [], quietSince: started, cpu: undefined, listing: false, listedAt: -Infinity, killing: false };
+  const listEvery = Math.min(3_000, exitGraceMs / 4);
+  const settle = (reading, at) => {
+    if (reading !== undefined && (watch.cpu === undefined || cpuShare(watch.cpu, { reading, at }, platform) >= BUSY_SHARE)) watch.quietSince = Date.now();
+    watch.cpu = reading === undefined ? undefined : { reading, at };
+  };
+  const readWindows = (now) => {
+    if (watch.listing || now - watch.listedAt < listEvery) return;
+    watch.listing = true;
+    watch.listedAt = now;
+    listProcesses().then((table) => {
+      watch.listing = false;
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      settle(new Map(treeRows(table, child.pid).map((row) => [row.pid, row.cpuMs])), now);
+    }, () => {
+      watch.listing = false;
+    });
+  };
+  const kill = () => {
+    if (platform !== "win32" || report === undefined) return killTree(child);
+    watch.killing = true;
+    captureExit({ child, root, runningFile, exitHung: watch.exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
+  };
+  const timer = setInterval(() => {
+    if (watch.killing) return;
+    const now = Date.now();
+    if (endedNotExited(runningFile, now).length === 0) {
+      watch.quietSince = now;
+      watch.cpu = undefined;
+      return;
+    }
+    if (platform !== "win32") settle(treeCpu(child.pid, platform), now);
+    else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows(now);
+    if (now - watch.quietSince < exitGraceMs) return;
+    watch.exitHung = endedNotExited(runningFile, now - exitGraceMs);
+    if (watch.exitHung.length > 0) kill();
+  }, Math.min(1_000, exitGraceMs / 2));
+  return { watch, stop: () => clearInterval(timer) };
+}
+
+function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, timedOut, running, unitLimitMs, started, cleanup }) {
+  const tests = endedTests(runningFile, root, testLimitMs);
+  const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
+  const unloaded = failedUnloaded(runningFile, root);
+  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file));
+  cleanup();
+  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, unloaded, skipped };
+  return { result, spared };
+}
+
+function writeUnitResult({ report, provenance, root, result, spared }) {
+  let xml = "";
+  try { xml = readFileSync(report, "utf8"); } catch {}
+  const results = xml.trimEnd().endsWith("</testsuites>") ? parseJunit(xml).map((test) => ({
+    ...test, file: path.relative(root, test.file).replaceAll("\\", "/"),
+  })) : [];
+  writeFileSync(path.join(path.dirname(report), "result.json"), JSON.stringify({ ...provenance, code: result.code, results, spared: spared.map(({ file, seconds }) => ({ file: path.relative(root, file).replaceAll("\\", "/"), seconds })) }), { flag: "wx" });
+}
+
+export function runUnit({ root, files, env, args = [], evidence, testLimitMs = TEST_LIMIT_MS, unitLimitMs = UNIT_LIMIT_MS, exitGraceMs = EXIT_GRACE_MS, platform = process.platform, windowsProcesses: listProcesses = windowsProcesses, windowsThreads: listThreads = windowsThreads, captureLimitMs = CAPTURE_LIMIT_MS, hold = false, stdio = hold ? ["ignore", "pipe", "pipe"] : "inherit", onSpawn = () => {} }) {
+  const runningFile = path.join(tmpdir(), `storytree-running-${process.pid}-${++runs}.jsonl`);
+  rmSync(runningFile, { force: true });
+  const guarded = testGuard(args, testLimitMs);
+  const guard = guarded.guard;
+  testLimitMs = guarded.testLimitMs;
+  const { report, provenance } = prepareEvidence({ evidence, root, platform, env });
+  if (report !== undefined) guard.push("--test-reporter=junit", `--test-reporter-destination=${report}`);
+  const own = childEnv(env);
+  const { temp, removeTemp } = makeUnitTemp();
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const options = args.filter((arg) => arg.startsWith("-"));
@@ -82,61 +179,12 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
       stdio,
     });
     onSpawn(child);
-    let output = "";
-    const closed = !hold ? Promise.resolve() : Promise.race([new Promise((done) => child.once("close", done)), new Promise((done) => setTimeout(done, 5_000).unref())]);
-    if (hold) for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
-    let timedOut = false;
-    let running = [];
-    let exitHung = [];
-    const deadline = setTimeout(() => {
-      timedOut = true;
-      running = stillRunning(runningFile);
-      killTree(child);
-    }, unitLimitMs);
-    let quietSince = started;
-    let cpu;
-    let listing = false;
-    let listedAt = -Infinity;
-    let killing = false;
-    const listEvery = Math.min(3_000, exitGraceMs / 4);
-    const settle = (reading, at) => {
-      if (reading !== undefined && (cpu === undefined || cpuShare(cpu, { reading, at }, platform) >= BUSY_SHARE)) quietSince = Date.now();
-      cpu = reading === undefined ? undefined : { reading, at };
-    };
-    const readWindows = (now) => {
-      if (listing || now - listedAt < listEvery) return;
-      listing = true;
-      listedAt = now;
-      listProcesses().then((table) => {
-        listing = false;
-        if (child.exitCode !== null || child.signalCode !== null) return;
-        settle(new Map(treeRows(table, child.pid).map((row) => [row.pid, row.cpuMs])), now);
-      }, () => {
-        listing = false;
-      });
-    };
-    const kill = () => {
-      if (platform !== "win32" || report === undefined) return killTree(child);
-      killing = true;
-      captureExit({ child, root, runningFile, exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
-    };
-    const exitWatch = setInterval(() => {
-      if (killing) return;
-      const now = Date.now();
-      if (endedNotExited(runningFile, now).length === 0) {
-        quietSince = now;
-        cpu = undefined;
-        return;
-      }
-      if (platform !== "win32") settle(treeCpu(child.pid, platform), now);
-      else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows(now);
-      if (now - quietSince < exitGraceMs) return;
-      exitHung = endedNotExited(runningFile, now - exitGraceMs);
-      if (exitHung.length > 0) kill();
-    }, Math.min(1_000, exitGraceMs / 2));
+    const held = holdOutput(child, hold);
+    const deadline = startDeadline(child, runningFile, unitLimitMs);
+    const exitWatch = watchExit({ child, root, report, runningFile, started, platform, exitGraceMs, captureLimitMs, listProcesses, listThreads });
     const stop = () => {
-      clearTimeout(deadline);
-      clearInterval(exitWatch);
+      clearTimeout(deadline.timer);
+      exitWatch.stop();
     };
     child.on("error", (error) => {
       stop();
@@ -146,27 +194,20 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
     });
     child.on("exit", (code) => {
       stop();
-      const tests = endedTests(runningFile, root, testLimitMs);
-      const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
-      const unloaded = failedUnloaded(runningFile, root);
-      const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file));
-      rmSync(runningFile, { force: true });
-      removeTemp();
-      const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, unloaded, skipped };
+      const cleanup = () => {
+        rmSync(runningFile, { force: true });
+        removeTemp();
+      };
+      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, ...deadline.state, unitLimitMs, started, cleanup });
       if (report !== undefined) {
         try {
-          let xml = "";
-          try { xml = readFileSync(report, "utf8"); } catch {}
-          const results = xml.trimEnd().endsWith("</testsuites>") ? parseJunit(xml).map((test) => ({
-            ...test, file: path.relative(root, test.file).replaceAll("\\", "/"),
-          })) : [];
-          writeFileSync(path.join(path.dirname(report), "result.json"), JSON.stringify({ ...provenance, code: result.code, results, spared: spared.map(({ file, seconds }) => ({ file: path.relative(root, file).replaceAll("\\", "/"), seconds })) }), { flag: "wx" });
+          writeUnitResult({ report, provenance, root, result, spared });
         } catch (error) {
           reject(error);
           return;
         }
       }
-      closed.then(() => resolve(hold ? { ...result, output } : result));
+      held.closed.then(() => resolve(hold ? { ...result, output: held.text } : result));
     });
   });
 }

@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";

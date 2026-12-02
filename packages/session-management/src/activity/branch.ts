@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 

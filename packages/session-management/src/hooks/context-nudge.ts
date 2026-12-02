@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import type { Storytree } from "@storytree/library";
 
 import { readContext } from "../context/context.js";

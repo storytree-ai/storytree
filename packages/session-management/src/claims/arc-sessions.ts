@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { SchemaRecord } from "@storytree/library";
 import type { VerbContext } from "@storytree/library/verbs";
 

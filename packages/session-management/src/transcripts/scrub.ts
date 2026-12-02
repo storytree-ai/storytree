@@ -1,5 +1,3 @@
-// Capability 9 · Context readings
-
 const SHAPES: readonly (readonly [RegExp, string])[] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[scrubbed: private key]"],
   [/\b(Bearer\s+)[A-Za-z0-9\-._~+/]{20,}=*/g, "$1[scrubbed: bearer token]"],

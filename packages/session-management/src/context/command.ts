@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import path from "node:path";
 
 import { ProjectFolderError, requireApproval, route, storytreeHome, type LocateOptions } from "@storytree/project-and-caller";

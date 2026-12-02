@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";

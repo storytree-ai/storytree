@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

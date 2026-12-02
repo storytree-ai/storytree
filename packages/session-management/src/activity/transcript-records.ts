@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import type { Pool } from "pg";
 
 export const TRANSCRIPT_SCHEMA_FILE = import.meta.url;

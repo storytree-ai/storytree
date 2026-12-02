@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import { hostname } from "node:os";
 
 import type { Pool, PoolClient } from "pg";

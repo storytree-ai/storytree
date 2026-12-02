@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import type { ActivityLog, MachineTally } from "./activity-log.js";
 
 const FRESHNESS = /^([1-9]\d*)([hd])$/;

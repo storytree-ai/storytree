@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import path from "node:path";
 
 import type { NewLine } from "@storytree/library";

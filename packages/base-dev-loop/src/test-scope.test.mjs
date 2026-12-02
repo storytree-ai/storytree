@@ -270,6 +270,38 @@ test("2.1 a package whose test runs a capture that launches the page runs, as a 
   assert.deepEqual(classify(["packages/site/src/site.ts"], ws).dirs, ["packages/site"], "outside the renderer's closure, no runner runs");
 });
 
+test("2.1 a package the renderer bundles reaching another by a relative path does not bring that other into the renderer's closure: its change runs the reader, not the page runners", (t) => {
+  const kit = "../../../../apps/desktop/src/capture/index.ts";
+  const root = workspace(t, {
+    packages: {
+      "packages/forest": {
+        name: "@x/forest",
+        files: { "src/forest.ts": "", "src/forest.test.ts": 'const bin = path.join(__dirname, "../../tool/dist/tool.js");\n' },
+      },
+      "packages/tool": { name: "@x/tool", files: { "src/tool.ts": "" } },
+      "apps/desktop": {
+        name: "@x/desktop",
+        deps: ["@x/forest"],
+        files: {
+          "src/renderer/renderer.ts": 'import "@x/forest";\n',
+          "src/capture/index.ts": 'export { runCapture } from "./runner.js";\n',
+          "src/capture/runner.ts": "export async function runCapture() {}\n",
+        },
+      },
+      "packages/core": {
+        name: "@x/core",
+        files: {
+          "testing/look/capture.mjs": `import { runCapture } from '${kit}';\n`,
+          "src/smoke.test.ts": 'const folder = path.join(pkg, "testing/look");\nawait run(path.join(folder, "capture.mjs"), "--smoke");\n',
+        },
+      },
+    },
+  });
+  const ws = readWorkspace(root);
+  assert.deepEqual(classify(["packages/tool/src/tool.ts"], ws).dirs, ["apps/desktop", "packages/forest", "packages/tool"]);
+  assert.deepEqual(classify(["packages/forest/src/forest.ts"], ws).dirs, ["packages/core", "packages/forest"]);
+});
+
 test("2.1 a type-only import is erased before a test runs, so a path reaching it depends on nothing through it; typecheck, which runs in full, reads it", (t) => {
   const root = workspace(t, {
     packages: {
@@ -333,6 +365,7 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
   for (const dir of ["packages/app-setup", "packages/teaching-cards"]) assert.ok(!scope("packages/ci-health/src/index.ts").includes(dir), dir);
+  for (const dir of runners) assert.ok(!scope("packages/agent-pool/src/watch.mjs").includes(dir), dir);
   for (const dir of runners) assert.ok(!scope("packages/ci-harvest/src/harvest.ts").includes(dir), dir);
 });
 

@@ -7,12 +7,12 @@ description: "Drive and capture storytree's 3D map for evidence: which seed show
 
 # Drive and capture the map
 
-The map is a 3D view that turns, tilts and zooms, so a picture of it is evidence only when it was taken on the right seed, after the layout settled, with nothing covering it, at a pose set in code and at the angle the contract needs. Most map drives that failed since 2026-11-01 never reached the state they judged, or judged name labels, which are not a finding (research_9acaae780a1d). This is the know-how for driving and capturing the map, for whoever builds a look, drives a check or reads the pictures.
+The map is a 3D view that turns, tilts and zooms, so a picture of it is evidence only when it was taken on the right seed, after the layout settled, with nothing covering it, at a pose set in code and at the angle the contract needs. Most map drives that failed since 2026-11-01 never reached the state they judged, or judged name labels, which are not a finding (research_9acaae780a1d). This is the know-how for driving and capturing the map, for whoever builds a look, or drives a check and judges its pictures.
 
 
 ## When to use
 
-You build, drive or read a change drawn on the map or its panels: a frontend-builder's look, a change-reviewer's drive of a map contract, or a reader judging map pictures. Not for flat screens with no map in them, though steps 3 and 6 hold there too.
+You build, drive or read a change drawn on the map or its panels: a frontend-builder's look, or a drive agent's drive of a map guardrail or contract, which it judges itself from its own pictures (ADR-1431). Not for flat screens with no map in them, though steps 3 and 6 hold there too.
 
 
 ## Steps
@@ -63,7 +63,7 @@ Judge a picture only for what it shows against the contract or a named principle
 
 ### 7. Hand the pictures on
 
-Upload the frames and sheets with `pnpm evidence:upload --pr <n> --readme <the evidence folder's README> <file…>`, never commit them (ADR-1234 D1), and give each picture's pose, seed and settle in the trace a reader or the pull request reads.
+Upload the frames and sheets with `pnpm evidence:upload --pr <n> --readme <the evidence folder's README> <file…>`, never commit them (ADR-1234 D1), and give each picture's pose, seed and settle in the drive's trace, which the drive agent judges from and the pull request shows.
 
 
 ## Surfaces

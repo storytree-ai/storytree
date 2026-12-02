@@ -1,4 +1,3 @@
-// Capability 5 · Health record
 import { FRESHNESS } from "../plan/index.js";
 import type { FieldsOf, SchemaRecord } from "../records/index.js";
 import type { AnnotatedCapability, CapabilityStatus, CapabilityWhy, ChangedOnMain, HealthColumn, HealthColumnName, HealthEntry, HealthReason, HealthState, HealthWorkItem, NamedOnMain, NodeHealth, PendingRun, PluginOnMain, SkipKind } from "./health-record.js";

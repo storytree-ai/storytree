@@ -1,4 +1,3 @@
-// Capability 16 · The command schema
 import type { WriteOptions } from "../records/index.js";
 
 export type VerbInput =

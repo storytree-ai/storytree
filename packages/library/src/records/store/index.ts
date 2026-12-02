@@ -1,4 +1,3 @@
-// Capability 2 · The store
 export { MemoryTransactions } from "./memory.js";
 export { LaterWriterError, NumberTakenError, StaleRevertError, listed, pickFields, writtenBy, type LaterWrite } from "./records.js";
 export { PgTransactions, WRITE_LOCK, marksOutsideRead, takeWriteLock } from "./pg.js";

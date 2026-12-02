@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 export { MissingUpgradeError, NewerSchemaError, SchemaError, UnknownTypeError } from "./errors.js";
 export type { FieldProblem } from "./errors.js";
 export { SchemaRecords, unstorable } from "./records.js";

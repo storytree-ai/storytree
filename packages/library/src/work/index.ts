@@ -1,4 +1,3 @@
-// Capability 32 · Work
 export { LifecycleError, WorkInFlight } from "./in-flight/work-in-flight.js";
 export { BOARD_INCREMENT_FIELDS } from "./in-flight/work-in-flight.js";
 export { listedNotice, listedSaid } from "./in-flight/work-in-flight.js";

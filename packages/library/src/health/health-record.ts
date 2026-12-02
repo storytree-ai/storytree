@@ -1,4 +1,3 @@
-// Capability 5 · Health record
 import { createHash } from "node:crypto";
 
 import { byCreation, couldBeId, type FieldsOf, liveRecord, MissingReferenceError, recordNamed, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";

@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import type { SchemaRecord, SchemaRecords, WriteOptions } from "../../records/index.js";
 import type { PendingChange, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";

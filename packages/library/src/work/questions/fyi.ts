@@ -1,4 +1,3 @@
-// Capability 12 · Owner's inbox
 import type { FieldsOf, SchemaRecord, WriteOptions } from "../../records/index.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 

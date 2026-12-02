@@ -1,4 +1,3 @@
-// Capability 17 · Commands
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

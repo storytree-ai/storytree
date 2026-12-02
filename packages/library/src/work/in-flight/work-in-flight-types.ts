@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import type { FieldsOf, SchemaRecord, WriteOptions } from "../../records/index.js";
 import { INCREMENT_STATUSES } from "../schema.js";
 import type { ClaimReading, Holds, Wait } from "./waits.js";

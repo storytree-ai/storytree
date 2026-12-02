@@ -1,4 +1,3 @@
-// Capability 26 · Rounds
 import { homedir } from "node:os";
 import path from "node:path";
 

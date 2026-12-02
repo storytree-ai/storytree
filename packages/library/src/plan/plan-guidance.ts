@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 export const CONTRACT_DEFINITION =
   "A contract is one behaviour seen from outside the code: what goes in (its inputs), what comes out (its outputs) and its errors. A guarantee that joins two such behaviours is two contracts, and one about how the code works inside is not a contract yet.";
 export const CONTRACT_PLACEMENT =

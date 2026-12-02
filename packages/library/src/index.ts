@@ -1,4 +1,3 @@
-// Capability 7 · Front door. @storytree/library: the project library every later storytree story reads and writes, and the
 export { connect } from "./api/index.js";
 export type { AttachedMedia, Change, Changes, ChangesFilter, FyiNote, Library, MediaEntry, MediaFile, NewMedia, PluginRecords, Storytree } from "./api/index.js";
 export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reached, OwnDatabaseOptions, ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord } from "./project/index.js";

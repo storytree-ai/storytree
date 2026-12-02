@@ -1,4 +1,3 @@
-// Capability 2 · The store
 
 export interface RecordEnvelope {
   id: string;

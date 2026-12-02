@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import { unstorable, type SchemaRecord, type SchemaRecords } from "./records.js";
 import type { RecordType } from "./schema.js";
 

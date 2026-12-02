@@ -1,4 +1,3 @@
-// Capability 7 · Front door
 import type { AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain } from "../health/index.js";
 import { connect as connectServer, InheritedRecords, SCHEMA_VERSIONS, type ConnectOptions, type OpenOptions, type OwnDatabaseOptions, type Project, type ProjectSnapshot, type Reached, type Storytree as Server } from "../project/index.js";
 import type { Pool } from "pg";

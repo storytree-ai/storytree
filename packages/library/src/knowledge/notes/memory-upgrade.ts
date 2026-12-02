@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import type { PoolClient } from "pg";
 
 import type { RecordEnvelope } from "../../records/index.js";

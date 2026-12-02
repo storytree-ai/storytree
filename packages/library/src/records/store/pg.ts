@@ -1,4 +1,3 @@
-// Capability 2 · The store
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { Pool, PoolClient } from "pg";

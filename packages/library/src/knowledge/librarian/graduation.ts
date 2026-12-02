@@ -1,4 +1,3 @@
-// Capability 35 · The librarian
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";

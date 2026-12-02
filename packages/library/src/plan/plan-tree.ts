@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import { byCreation, type FieldsOf, type SchemaRecord } from "../records/index.js";
 
 export type ContractProof = NonNullable<FieldsOf<"contract">["proof"]>;

@@ -1,6 +1,6 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { createRequire, registerHooks } from "node:module";
+import { createRequire, registerHooks, stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -39,7 +39,28 @@ function resolveTsForJs(): void {
         throw error;
       }
     },
+    load(url, context, next) {
+      const loaded = next(url, context);
+      const format = loaded.format as string | null | undefined;
+      if (format !== "module-typescript" && format !== "commonjs-typescript") return loaded;
+      const source = loaded.source ?? readFileSync(new URL(url));
+      return { ...loaded, format: format === "module-typescript" ? "module" : "commonjs", source: stripped(Buffer.from(source as ArrayBufferView as Uint8Array).toString("utf8"), url) };
+    },
   });
+}
+
+function stripped(code: string, sourceUrl: string): string {
+  const emit = process.emitWarning;
+  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+    const type = typeof rest[0] === "string" ? rest[0] : (rest[0] as { type?: string } | undefined)?.type;
+    if (type === "ExperimentalWarning" && String(typeof warning === "string" ? warning : warning.message).includes("stripTypeScriptTypes")) return;
+    (emit as (...args: unknown[]) => void).call(process, warning, ...rest);
+  }) as typeof process.emitWarning;
+  try {
+    return stripTypeScriptTypes(code, { mode: "transform", sourceUrl });
+  } finally {
+    process.emitWarning = emit;
+  }
 }
 
 function load(file: string): unknown {

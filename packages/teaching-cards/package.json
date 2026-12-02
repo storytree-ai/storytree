@@ -16,7 +16,7 @@
     "@storytree/shown-words": "workspace:*"
   },
   "devDependencies": {
-    "@storytree/arc-surface": "workspace:*",
+    "@storytree/session-management": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",
     "esbuild": "^0.28.2",

@@ -1,6 +1,7 @@
+// Capability 4 · Sessions
 import type { Change, ChangesFilter, Line } from "@storytree/library";
-import type { LinesStart } from "@storytree/session-management";
-import { LogFold, type LogFoldSnapshot, type LogReading } from "@storytree/session-management/readings";
+import type { LinesStart } from "../activity/index.js";
+import { LogFold, type LogFoldSnapshot, type LogReading } from "../readings.js";
 
 import { ASK_EVERY_MS, liveReading, pageTimers, type LiveReading, type LiveReads, type News, type Timers } from "./live-reading.js";
 

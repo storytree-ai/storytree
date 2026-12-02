@@ -1,5 +1,4 @@
 import type { NoteWait } from "@storytree/library";
-import { pennantOutline, quietColour, sessionColour } from "@storytree/session-management/claim-mark";
 import type { BoardAgent } from "../agents/agents.js";
 import { briefing, incrementRows, type IncrementRow, type QuestionReading } from "../briefing/briefing.js";
 import { ownerCount, ownerWaits, type Bar, type BoardView, type Lane, type LaneNoteWait } from "../board/board.js";
@@ -20,35 +19,40 @@ function barText(bar: Bar): string {
     ...(bar.reading.close ? [`Close: ${bar.reading.close}`] : []), ...(bar.blockedBy ? [`Blocked by ${workText(bar.blockedBy)}, which holds a capability it lists`] : []), ...bar.agents.map(agentText), ...bar.waits.map(waitText), ...bar.noteWaits.map(noteText),
     ...bar.questionsBehind.map((question) => `waiting on you: ${question}`), ...bar.holdsUp.map((work) => `Holds up ${because(workText(work), work.reason)}`)].join("\n");
 }
+export interface ClaimMarks {
+  sessionColour(session: string): string;
+  quietColour(colour: string, q: number): string;
+  pennantOutline(k: number, q: number): [number, number][];
+}
 const FLAG_K = 0.55, INK = "#0d1114";
 const px = (value: number) => Number(value.toFixed(2));
-function renderFlag(agent: BoardAgent): string {
+function renderFlag(agent: BoardAgent, marks: ClaimMarks): string {
   const q = agent.holder === "idle" && agent.hooksRunning ? 1 : 0;
-  const outline = pennantOutline(FLAG_K, q).map(([x, y]) => `${px(x)},${px(-y)}`).join(" L");
+  const outline = marks.pennantOutline(FLAG_K, q).map(([x, y]) => `${px(x)},${px(-y)}`).join(" L");
   const top = px(-26 * FLAG_K);
   return `<svg class="arc-agent-mark" viewBox="-3 -15 14 17" width="14" height="17" aria-hidden="true" data-agent-session="${escape(agent.session)}" data-work-id="${escape(agent.increment ?? agent.capability)}" data-agent-label="${escape(agent.label)}">`
     + `<ellipse cx="0" cy="0" rx="${px(4.4 * FLAG_K)}" ry="${px(2 * FLAG_K)}" fill="#080b0e" fill-opacity="0.45"/>`
-    + `<path class="arc-flag-pennant" d="M${outline}Z" fill="${quietColour(sessionColour(agent.session), q)}" stroke="${INK}" stroke-width="0.65" stroke-linejoin="round"/>`
+    + `<path class="arc-flag-pennant" d="M${outline}Z" fill="${marks.quietColour(marks.sessionColour(agent.session), q)}" stroke="${INK}" stroke-width="0.65" stroke-linejoin="round"/>`
     + `<line x1="0" y1="0" x2="0" y2="${top}" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/></svg>`;
 }
-function renderBar(bar: Bar): string {
+function renderBar(bar: Bar, marks: ClaimMarks): string {
   const title = barText(bar);
   const passed = bar.reading.checkBackPassed ? ` arc-check-back" data-check-back-passed="true` : "";
-  return `<span class="arc-bar arc-${bar.reading.color}${passed}" data-increment-id="${escape(bar.id)}" role="img" aria-label="${escape(title)}" title="${escape(title)}">${bar.agents.map(renderFlag).join("")}</span>`;
+  return `<span class="arc-bar arc-${bar.reading.color}${passed}" data-increment-id="${escape(bar.id)}" role="img" aria-label="${escape(title)}" title="${escape(title)}">${bar.agents.map((agent) => renderFlag(agent, marks)).join("")}</span>`;
 }
 const STRIP_ROWS = 4, LANDED_PLACES = 3, MORE_PLACES = 2;
 const foldMark = (kind: string, text: string, label: string, bars: readonly Bar[]) => {
   const named = [label, ...bars.map(({ title }) => title)].join("\n");
   return `<span class="arc-fold-mark arc-${kind}-mark" role="img" aria-label="${escape(named)}" title="${escape(named)}" data-folded-ids="${escape(bars.map(({ id }) => id).join(" "))}">${escape(text)}</span>`;
 };
-function renderStrip(bars: readonly Bar[], perRow: number | undefined): string {
+function renderStrip(bars: readonly Bar[], perRow: number | undefined, marks: ClaimMarks): string {
   const places = perRow === undefined ? Infinity : STRIP_ROWS * Math.max(perRow, LANDED_PLACES);
-  if (bars.length <= places) return bars.map(renderBar).join("");
+  if (bars.length <= places) return bars.map((bar) => renderBar(bar, marks)).join("");
   const landed = bars.filter(({ reading }) => reading.state === "landed"), rest = bars.filter(({ reading }) => reading.state !== "landed");
   const room = places - (landed.length ? LANDED_PLACES : 0);
   const shown = rest.length <= room ? rest : rest.slice(0, room - MORE_PLACES), hidden = rest.slice(shown.length);
   return (landed.length ? foldMark("landed", `${landed.length} landed`, `${landed.length} landed`, landed) : "")
-    + shown.map(renderBar).join("") + (hidden.length ? foldMark("more", `+${hidden.length}`, `${hidden.length} more`, hidden) : "");
+    + shown.map((bar) => renderBar(bar, marks)).join("") + (hidden.length ? foldMark("more", `+${hidden.length}`, `${hidden.length} more`, hidden) : "");
 }
 const LEG_NAMES: Record<CiLeg["name"], string> = { checks: "Checks", queue: "Merge queue" };
 const TONES: Record<CiLeg["tone"], string> = { "on-time": "", long: " · running long", hung: " · well past: hung or flaky?" };
@@ -115,7 +119,7 @@ function renderExpansion(lane: Lane, key: string, named?: string): string {
     + `${detail.questions.length ? `${detail.parkedNote ? `<p class="arc-parked-note">${escape(detail.parkedNote)}</p>` : ""}<div class="arc-table arc-rail-questions">${detail.questions.map((question) => renderQuestionRow(key, question)).join("")}</div>` : ""}`
     + `${rows.length ? `<div class="arc-table arc-rail-increments">${unfolded.map((row) => renderIncrementRow(key, row, row.id === named ? lane.title : undefined)).join("")}${landed.length ? `<details class="arc-fold arc-landed-fold" data-fold-key="${escape(`${key}:landed`)}"><summary>${landed.length} landed</summary>${landed.map((row) => renderIncrementRow(key, row, row.id === named ? lane.title : undefined)).join("")}</details>` : ""}</div>` : ""}`;
 }
-function renderQueue(queue: ArcQueue, lanes: ReadonlyMap<string, Lane>, opened: string | undefined, expanded: ReadonlySet<string>, perRow: number | undefined, ciApart: boolean, named: string | undefined): string {
+function renderQueue(marks: ClaimMarks, queue: ArcQueue, lanes: ReadonlyMap<string, Lane>, opened: string | undefined, expanded: ReadonlySet<string>, perRow: number | undefined, ciApart: boolean, named: string | undefined): string {
   const lane = lanes.get(queue.arc.id)!;
   const open = expanded.has(lane.id);
   const run = queueRun(queue);
@@ -135,7 +139,7 @@ function renderQueue(queue: ArcQueue, lanes: ReadonlyMap<string, Lane>, opened: 
     <span class="arc-caret-slot"><button type="button" class="arc-caret" data-arc-queue="${escape(lane.id)}" aria-expanded="${open}" aria-controls="arc-under-${escape(lane.id)}" aria-label="${escape(caretLabel)}" title="${escape(caretLabel)}"><span class="arc-caret-mark" aria-hidden="true"></span></button></span>
     <button type="button" class="arc-lane" data-arc-select="${escape(lane.id)}" aria-pressed="${opened === lane.id}" aria-expanded="${open}">
       <span class="arc-lane-head"><span class="arc-chip arc-state-${lane.state}" title="${escape(chipText(lane))}">${escape(lane.chip)}</span>${lane.priority === undefined ? "" : `<span class="arc-chip arc-priority" title="Priority ${lane.priority}">P${lane.priority}</span>`}<span class="arc-title" title="${escape(lane.title)}">${escape(lane.title)}</span>${renderMarks(lane)}</span>
-      <span class="arc-track${lane.bars.some(({ agents }) => agents.length) ? " arc-flagged" : ""}"><span class="arc-bars" role="group" aria-label="${escape(`Increments: ${lane.count}`)}">${renderStrip(lane.bars, perRow)}</span></span>${lane.ci.length ? `<span class="arc-ci-bars" data-ci-lane="${escape(lane.id)}">${ciApart ? "" : renderCiBars(lane)}</span>` : ""}
+      <span class="arc-track${lane.bars.some(({ agents }) => agents.length) ? " arc-flagged" : ""}"><span class="arc-bars" role="group" aria-label="${escape(`Increments: ${lane.count}`)}">${renderStrip(lane.bars, perRow, marks)}</span></span>${lane.ci.length ? `<span class="arc-ci-bars" data-ci-lane="${escape(lane.id)}">${ciApart ? "" : renderCiBars(lane)}</span>` : ""}
     </button></div>${open ? `<div class="arc-under" id="arc-under-${escape(lane.id)}">${under}</div>` : ""}</section>`;
 }
 function renderQuestionRow(key: string, question: QuestionReading): string {
@@ -164,10 +168,10 @@ function renderClosedRange(closed: NonNullable<BoardView["closed"]>): string {
     + `<label>From <input type="date" data-closed-from value="${escape(closed.from)}" max="${escape(closed.to)}"></label><label>to <input type="date" data-closed-to value="${escape(closed.to)}" min="${escape(closed.from)}"></label></div>`;
 }
 
-export function renderBoard(board: BoardView, opened?: string, expanded: ReadonlySet<string> = new Set(), perRow?: number, ciApart = false, named?: string): string {
+export function renderBoard(board: BoardView, marks: ClaimMarks, opened?: string, expanded: ReadonlySet<string> = new Set(), perRow?: number, ciApart = false, named?: string): string {
   const lanes = new Map(board.lanes.map((lane) => [lane.id, lane]));
   return `<nav class="arc-scopes" aria-label="Arc lifecycle">${(["active", "parked", "closed"] as const).map((scope) => `<button type="button" data-arc-scope="${scope}" aria-pressed="${board.scope === scope}">${scope[0]!.toUpperCase() + scope.slice(1)}</button>`).join("")}</nav>
     ${board.closed ? renderClosedRange(board.closed) : ""}
-    <div class="arc-lanes" aria-label="Arcs">${board.lanes.length ? board.queues.map((queue) => renderQueue(queue, lanes, lanes.has(opened ?? "") ? opened : undefined, expanded, perRow, ciApart, named)).join("")
+    <div class="arc-lanes" aria-label="Arcs">${board.lanes.length ? board.queues.map((queue) => renderQueue(marks, queue, lanes, lanes.has(opened ?? "") ? opened : undefined, expanded, perRow, ciApart, named)).join("")
       : board.closed?.reading ? `<p class="arc-empty" role="status">Reading closed arcs…</p>` : `<p class="arc-empty">No ${board.closed ? "arcs closed in this range" : `${board.scope} arcs`}.</p>`}</div>`;
 }

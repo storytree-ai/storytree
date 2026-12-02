@@ -1,5 +1,6 @@
+// Capability 4 · Sessions
 import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
-import type { LinesStart } from "@storytree/session-management";
+import type { LinesStart } from "../activity/index.js";
 
 export const ASK_EVERY_MS = 2_000;
 export const CLOCK_EVERY_MS = 60_000;

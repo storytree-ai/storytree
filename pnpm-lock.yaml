@@ -1166,9 +1166,9 @@ importers:
         specifier: workspace:*
         version: link:../shown-words
     devDependencies:
-      '@storytree/arc-surface':
+      '@storytree/session-management':
         specifier: workspace:*
-        version: link:../arc-surface
+        version: link:../session-management
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits

@@ -1,16 +1,20 @@
+import type { Change, Line } from "@storytree/library";
 import type { BoardLog } from "./board-log.js";
 import type { Kept } from "../live-reading/kept.js";
-import type { Timers } from "../live-reading/live-reading.js";
-import { pageReading, type PageReading } from "../live-reading/page-reading.js";
+import { type Timers } from "../view/timers.js";
 import { boardView, waitingOnYou, type BoardScope, type BoardSnapshot, type BoardView } from "./board.js";
 import type { CiExpected } from "./ci-bars.js";
 import { covers, dayOf, recentWindow, windowOf, type ClosedRange } from "./closed-range.js";
 import { readBoard, type BoardReads } from "./reads.js";
 
+export interface BoardReading {
+  subscribe(listener: { onNews(news: { changes: Change[]; lines: Line[] }): unknown; onClock?(now: number): void; onError?(error: unknown): void }): () => void;
+  held(): { changes: readonly Change[] } & BoardLog;
+}
 export interface BoardState { status: "loading" | "refreshing" | "ready" | "error"; board?: BoardView; error?: string; waiting?: number }
 export interface WatchBoardOptions { project: string; reads: BoardReads; timers?: Timers; kept?: Kept<BoardSnapshot>; scope?: BoardScope; onState(state: BoardState): void;
   closedRange?: ClosedRange;
-  reading?: PageReading;
+  reading: BoardReading;
   startAfter?: PromiseLike<unknown> }
 
 const emptyLog: BoardLog = { lines: [], fold: { sessions: () => [], claims: () => [], openPull: () => undefined } };
@@ -23,7 +27,7 @@ export function isBoardSnapshot(value: unknown): value is BoardSnapshot {
     && value.arcs.every((view) => isRecord(view) && isRecord(view.arc) && Array.isArray(view.increments) && Array.isArray(view.questions) && typeof view.state === "string");
 }
 
-export function watchBoard({ project, reads, timers, kept, scope: startScope = "active", onState, reading: page, closedRange = { preset: "today" }, startAfter }: WatchBoardOptions) {
+export function watchBoard({ project, reads, timers, kept, scope: startScope = "active", onState, reading, closedRange = { preset: "today" }, startAfter }: WatchBoardOptions) {
   let snapshot = kept?.read();
   let fresh = false;
   let log: BoardLog = emptyLog;
@@ -70,8 +74,6 @@ export function watchBoard({ project, reads, timers, kept, scope: startScope = "
     onState(error ? { status: "error", ...board, error } : !snapshot ? { status: "loading" } : { status: fresh ? "ready" : "refreshing", ...board });
   };
   draw();
-  const own = page === undefined ? pageReading({ project, reads, ...(timers ? { timers } : {}) }) : undefined;
-  const reading = page ?? own!;
   let asked = 0;
   let landed = 0;
   const readWork = async (): Promise<void> => {
@@ -107,5 +109,5 @@ export function watchBoard({ project, reads, timers, kept, scope: startScope = "
     setScope(next: BoardScope) { scope = next; askClosed(); draw(); },
     setClosedRange(next: ClosedRange) { range = next; askClosed(); draw(); },
     setExpected(next: CiExpected) { expected = next; draw(); },
-    stop() { stopped = true; stopHearing(); own?.stop(); } };
+    stop() { stopped = true; stopHearing(); } };
 }

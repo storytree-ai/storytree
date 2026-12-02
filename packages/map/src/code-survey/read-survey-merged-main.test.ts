@@ -272,7 +272,7 @@ test("8.35 the survey's Git runs no program its repository's settings name, and 
       /origin\/main/.test(error.message) && /core\.sshcommand/i.test(String((error.cause as Error | undefined)?.message)));
     assert.equal(await ran(), "");
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await removeTemp(folder);
   }
 });
 

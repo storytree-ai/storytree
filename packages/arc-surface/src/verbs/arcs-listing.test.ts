@@ -4,35 +4,33 @@ import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
-import { openActivityLog, type ActivityLog } from "@storytree/session-management";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
+import { stubSessions } from "../testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 const verbOf = (name: string) => ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
 
-async function aProject(t: TestContext): Promise<{ library: Library; log: ActivityLog; project: string }> {
+async function aProject(t: TestContext): Promise<{ library: Library; project: string }> {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree, { machine: "mint" });
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
     }
   });
-  return { library, log, project };
+  return { library, project };
 }
 
 test("3.28 · `arc increment new` naming a capability another open increment lists is refused, naming that increment and its arc, with nothing written; `arc increment edit` newly listing it is not refused, and says that increment, its title and its arc in a notice that the edit is saved, worded apart from the park's refusal", async (t) => {
-  const { library, log, project } = await aProject(t);
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const { library, project } = await aProject(t);
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const story = await library.addStory({ title: "Visitor can sign up" });
   const form = await library.addCapability({ title: "Form", story: story.id });
   const checks = await library.addCapability({ title: "Checks", story: story.id });

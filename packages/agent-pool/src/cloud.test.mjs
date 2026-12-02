@@ -259,14 +259,17 @@ test("3.49 · an increment naming a factory plugin, or a plugin's source path in
 
 test("3.49 · an increment's plugins are the sorted, unique plugins of the stories of its capabilities and its contract links' capabilities", async () => {
   const records = {
-    inc: { id: "inc", type: "increment", fields: { capabilities: ["cap1", "gone"], links: ["con1", "note1", "con2"] } },
+    inc: { id: "inc", type: "increment", fields: { capabilities: ["cap1", "gone"], links: ["con1", "note1", "con2", "con3"] } },
     cap1: { id: "cap1", type: "capability", fields: { story: "s1" } },
     cap2: { id: "cap2", type: "capability", fields: { story: "s2" } },
     cap3: { id: "cap3", type: "capability", fields: { story: "s3" } },
     con1: { id: "con1", type: "contract", fields: { capability: "cap2" } },
     con2: { id: "con2", type: "contract", fields: { capability: "cap3" } },
+    con3: { id: "con3", type: "contract", fields: { capability: "cap5" } },
+    cap5: { id: "cap5", type: "capability", fields: { story: "s6" } },
+    s6: { id: "s6", type: "story", fields: { plugin: "micks-dev-loop" } },
     note1: { id: "note1", type: "note", fields: { capability: "cap1", story: "s4" } },
-    s1: { id: "s1", type: "story", fields: { plugin: "micks-dev-loop" } },
+    s1: { id: "s1", type: "story", fields: { plugin: "gamma-plugin" } },
     s2: { id: "s2", type: "story", fields: { plugin: "alpha-plugin" } },
     s3: { id: "s3", type: "story", fields: { plugin: "micks-dev-loop" } },
     s4: { id: "s4", type: "story", fields: { plugin: "never-linked" } },
@@ -275,7 +278,7 @@ test("3.49 · an increment's plugins are the sorted, unique plugins of the stori
     s5: { id: "s5", type: "story", fields: {} },
   };
   const library = { get: async (id) => records[id] };
-  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["alpha-plugin", "micks-dev-loop"], "sorted, unique, from capabilities and contract links only");
+  assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["alpha-plugin", "gamma-plugin", "micks-dev-loop"], "sorted, unique, from capabilities and contract links only");
   assert.deepEqual(await cloudModule.readPlugins(library, "bare"), [], "a story with no plugin gives none");
 });
 

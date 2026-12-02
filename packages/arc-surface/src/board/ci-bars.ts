@@ -1,4 +1,4 @@
-import type { PullState } from "@storytree/session-management/readings";
+import type { BoardPull } from "./board-log.js";
 
 export interface CiEstimate {
   readonly pull: number;
@@ -39,9 +39,9 @@ function running(name: CiLeg["name"], since: string, expected: number | undefine
   return { name, phase: "running", elapsed, expected, fill: Math.min(share, HELD), tone: share >= HUNG ? "hung" : share >= 1 ? "long" : "on-time" };
 }
 
-export const ciEstimate = (pull: PullState, expected: CiExpected): CiEstimate | undefined => expected.pulls?.find((one) => one.pull === pull.number);
+export const ciEstimate = (pull: BoardPull, expected: CiExpected): CiEstimate | undefined => expected.pulls?.find((one) => one.pull === pull.number);
 
-export function ciLegs(pull: PullState, expected: CiExpected, now: Date): readonly [CiLeg, CiLeg] {
+export function ciLegs(pull: BoardPull, expected: CiExpected, now: Date): readonly [CiLeg, CiLeg] {
   const idle = (name: CiLeg["name"], phase: "waiting" | "done" | "ahead"): CiLeg => ({ name, phase, fill: phase === "done" ? 1 : 0, tone: "on-time" });
   if (!pull.queued) {
     const checks = pull.checksSince === undefined ? idle("checks", "waiting") : running("checks", pull.checksSince, ciEstimate(pull, expected)?.checks ?? expected.checks, now);

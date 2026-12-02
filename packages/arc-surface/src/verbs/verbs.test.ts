@@ -4,10 +4,9 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 
 import { connect } from "@storytree/library";
-import { openActivityLog } from "@storytree/session-management";
-import { recordFriction } from "@storytree/session-management/friction";
 import { VerbRefusal, type DoorWords, type Verb, type VerbFamilies, type VerbInputs } from "@storytree/library/verbs";
 
+import { stubSessions } from "../testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -22,10 +21,8 @@ test("3.11 · the arc surface declares the `arc` family, with `arc increment` wi
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
@@ -35,7 +32,7 @@ test("3.11 · the arc surface declares the `arc` family, with `arc increment` wi
   const [arc, question] = ["arc", "question"].map((name) => ARC_FAMILIES.find((family) => family.name === name)!);
   assert.deepEqual([arc!.order, question!.order], [2, 3]);
   const increment = arc!.families!.find((family) => family.name === "increment")!;
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
 
   const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const work = await library.addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body: "…" });
@@ -57,17 +54,15 @@ test("3.17 · `arc increment edit --escape-of <pr|increment> --escape-commit <sh
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
     }
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const story = await library.addStory({ title: "Visitor can sign up" });
   const fix = await library.addIncrement({ arc: plan.id, title: "Fix sign-up", objective: "Mend it", body: "…" });
@@ -92,18 +87,16 @@ test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clea
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
     }
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
-  const friction = (title: string) => recordFriction(library, { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait" });
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const friction = (title: string) => library.writeKnowledge("friction", { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait", lookup: "none", provenance: { branch: "(no branch)", date: new Date().toISOString().slice(0, 10), source: "retro" } });
   const first = await friction("Slow mail");
   const later = await friction("Slow mail again");
   const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
@@ -128,10 +121,8 @@ test("3.45 · `arc new` and `arc edit`, `arc increment new` and `arc increment e
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
@@ -139,7 +130,7 @@ test("3.45 · `arc new` and `arc edit`, `arc increment new` and `arc increment e
   });
   const arcs = ARC_FAMILIES.find((family) => family.name === "arc")!;
   const increment = arcs.families!.find((family) => family.name === "increment")!;
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const rulesOf = async (id: string) => (await library.get(id))?.fields as { rules?: string; title?: string; body?: string };
   const shown = async (id: string) => (await verbOf(arcs, "show").act({ arc: id }, context, WORDS)).text.split("\n");
 
@@ -186,17 +177,15 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree);
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
     }
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
-  const context: ArcVerbContext = { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const principle = async (title: string) => (await library.writeKnowledge("principle", { title, description: `${title}, in one line.`, statement: "S.", why: "W.", howToApply: "H." })).id;
   const slowGrowth = await principle("Slow growth");
   const minimumToRed = await principle("Minimum test to red");

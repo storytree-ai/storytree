@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 import { openActivityLog } from "@storytree/session-management";
+import { pageReading } from "@storytree/session-management/page-reading";
 import { pageReads, readSurfaces, setSurface, surfaceOn } from "@storytree/app";
 import { arcSmokeProblems, boardView, watchBoard, type BoardState } from "@storytree/arc-surface";
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";
@@ -59,9 +60,11 @@ test("3.1, 3.4–3.6 the open overlay reads the app's database, retries a failed
     let state: BoardState | undefined;
     let fail = true;
     const ticks = new Map<number, () => void>();
+    const timers = { now: () => now, every: (ms: number, tick: () => void) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } };
+    const reading = pageReading({ project, reads, timers });
     const watcher = watchBoard({ project, reads: { ...reads, idleAfterMs: async () => 30 * 60_000, boardArcs: async (p: string, closed: DayWindow) => { if (fail) throw new Error("read unavailable"); return reads.boardArcs(p, closed); } },
-      timers: { now: () => now, every: (ms, tick) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } }, onState: (next) => { state = next; } });
-    stop = watcher.stop;
+      reading, timers, onState: (next) => { state = next; } });
+    stop = () => { watcher.stop(); reading.stop(); };
     assert.equal(state?.status, "loading");
     await waitUntil(() => state?.status === "error", 10_000, "the board to show the failed read");
     assert.match(state?.error ?? "", /read unavailable/);
@@ -84,7 +87,7 @@ test("3.1, 3.4–3.6 the open overlay reads the app's database, retries a failed
     assert.deepEqual(await library.history(), history, "all overlay actions left the library unchanged");
     stop();
     assert.equal(ticks.size, 0, "closing stops both timers");
-    assert.equal(boardView({ arcs: [], waits: {}, heldOn: {} }, [], new Date()).lanes.length, 0);
+    assert.equal(boardView({ arcs: [], waits: {}, heldOn: {} }, { lines: [], fold: { sessions: () => [], claims: () => [], openPull: () => undefined } }, new Date()).lanes.length, 0);
   } finally {
     stop(); await reads.close(); await log.close();
     try { await store.dropProject(project); } finally { await store.close(); }

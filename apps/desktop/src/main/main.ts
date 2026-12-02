@@ -1,5 +1,6 @@
 // Capability 1 · Lifecycle
 import { smokeArcSurface } from "@storytree/arc-surface";
+import { logReading } from "@storytree/session-management/readings";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -545,7 +546,7 @@ async function smoke(window: BrowserWindow, project: string | undefined): Promis
     })()`)) as { title: string; contracts: number } | null;
     const read = await surfacesActions(mount(parts.surfaces, partsOff).mounted, home.dir).readSurfaces();
     const arcsOn = !read.ok || surfaceOn(read.value, "arcs");
-    const arcProblems = project !== undefined && state === "ready" && arcsOn ? await smokeArcSurface(window.webContents, project, open()) : [];
+    const arcProblems = project !== undefined && state === "ready" && arcsOn ? await smokeArcSurface(window.webContents, project, open(), async () => logReading((await open().linesSince(project, 0)).lines)) : [];
     if (state === "ready" && args.forestMode !== undefined) {
       const mode = args.forestMode, stories = mode === "forest";
       await window.webContents.executeJavaScript(`(async () => {

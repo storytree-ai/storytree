@@ -4,9 +4,9 @@ import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
-import { openActivityLog } from "@storytree/session-management";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
+import { stubSessions } from "../testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -18,16 +18,14 @@ async function aProject(t: TestContext): Promise<{ library: Library; context: Ar
   const storytree = await connect({ url });
   const project = `t-${randomBytes(4).toString("hex")}`;
   const library = await storytree.openProject(project);
-  const log = await openActivityLog(storytree, { machine: "mint" });
   t.after(async () => {
     try {
-      await log.close();
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
     }
   });
-  return { library, context: { library, log, project, session: "person:test", folder: "/work", writer: { actor: "person:test" } } };
+  return { library, context: { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } } };
 }
 
 const anArc = (library: Library, title: string) => library.createArc({ title, intent: `Ship ${title}`, endState: `${title} is live` });

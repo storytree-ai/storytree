@@ -1,9 +1,10 @@
-import type { BoardArcView, DayWindow, Holds, PrCutover } from "@storytree/library";
-import type { LiveReads } from "../live-reading/live-reading.js";
+import type { BoardArcView, Changes, DayWindow, Holds, LinesSince, PrCutover } from "@storytree/library";
 import type { BoardSnapshot } from "./board.js";
 import { recentWindow } from "./closed-range.js";
 
-export interface BoardReads extends LiveReads {
+export interface BoardReads {
+  changesSince(project: string, cursor: number): Promise<Changes>;
+  linesSince(project: string, cursor: number): Promise<LinesSince>;
   boardArcs(project: string, closed: DayWindow): Promise<readonly BoardArcView[]>;
   closedArcs(project: string, window: DayWindow): Promise<readonly BoardArcView[]>;
   holds(project: string): Promise<Holds>;

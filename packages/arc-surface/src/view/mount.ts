@@ -1,14 +1,13 @@
 import type { BoardReads } from "../board/reads.js";
-import { isBoardSnapshot, watchBoard, type BoardState } from "../board/live-board.js";
+import { isBoardSnapshot, watchBoard, type BoardReading, type BoardState } from "../board/live-board.js";
 import { pageKept } from "../live-reading/kept.js";
 import { openCapabilities, openContracts, type BoardScope } from "../board/board.js";
 import type { BoardView } from "../board/board.js";
 import type { ClosedRange } from "../board/closed-range.js";
 import type { ArcDrawn } from "../board/smoke.js";
-import { pageTimers, type Timers } from "../live-reading/live-reading.js";
+import { pageTimers, type Timers } from "./timers.js";
 import type { CiExpected } from "../board/ci-bars.js";
-import type { PageReading } from "../live-reading/page-reading.js";
-import { copyIcon, renderBoard, renderCiBars } from "./render.js";
+import { copyIcon, renderBoard, renderCiBars, type ClaimMarks } from "./render.js";
 import { readPreferences, writePreferences } from "./preferences.js";
 import type { ArcQueue } from "../waits/waits.js";
 
@@ -18,7 +17,7 @@ export interface ArcSurface {
 }
 const holds = (queue: ArcQueue, arc: string): boolean => queue.arc.id === arc || queue.queued.some((queued) => holds(queued, arc));
 const EXPECTED_EVERY_MS = 10 * 60_000;
-export function mountArcSurface(host: HTMLElement, options: { project: string; reads: BoardReads; timers?: Timers; reading?: PageReading; startAfter?: PromiseLike<unknown>; onFreshDraw?: () => void; onWaiting?: (count: number) => void; onOpened?: (capabilities: readonly string[] | undefined, contracts: readonly string[] | undefined) => void; ciExpected?: () => PromiseLike<CiExpected | undefined> }): ArcSurface {
+export function mountArcSurface(host: HTMLElement, options: { project: string; reads: BoardReads; timers?: Timers; reading: BoardReading; marks: ClaimMarks; startAfter?: PromiseLike<unknown>; onFreshDraw?: () => void; onWaiting?: (count: number) => void; onOpened?: (capabilities: readonly string[] | undefined, contracts: readonly string[] | undefined) => void; ciExpected?: () => PromiseLike<CiExpected | undefined> }): ArcSurface {
   const root = document.createElement("div");
   root.className = "arc-surface-mount";
   root.innerHTML = `<section class="arc-rail" aria-label="Arcs" data-surface-id="arcs"><div class="arc-status" role="status"></div><div class="arc-body"></div></section>`;
@@ -91,7 +90,7 @@ export function mountArcSurface(host: HTMLElement, options: { project: string; r
     const focusedFold = focused?.tagName === "SUMMARY" ? focused.parentElement?.dataset.foldKey : undefined;
     const lanesTop = sameScope ? body.querySelector(".arc-lanes")?.scrollTop ?? 0 : 0;
     const write = () => {
-      const html = renderBoard(next.board!, opened, queues, perRow, true, named);
+      const html = renderBoard(next.board!, options.marks, opened, queues, perRow, true, named);
       if (html !== drawn) { body.innerHTML = html; drawn = html; ciDrawn.clear(); }
       for (const holder of body.querySelectorAll<HTMLElement>("[data-ci-lane]")) {
         const id = holder.dataset.ciLane!;

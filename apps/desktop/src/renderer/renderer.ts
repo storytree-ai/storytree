@@ -2,8 +2,10 @@
 import { openProjectPage, type ProjectPage } from "@storytree/app/page";
 import { mountAppMenu } from "@storytree/app/view";
 import { mountAddProject, mountDeleteProject, mountFactory, mountProjectSentence, mountRemoveProject, mountSetupHelp } from "@storytree/app-setup/view";
-import { joinedReads, keptWorkStates, pageKeptReading, pageReading } from "@storytree/arc-surface";
+import { keptWorkStates } from "@storytree/arc-surface";
 import { mountArcSurface } from "@storytree/arc-surface/view";
+import { pennantOutline, quietColour, sessionColour } from "@storytree/session-management/claim-mark";
+import { joinedReads, pageKeptReading, pageReading } from "@storytree/session-management/page-reading";
 import { forestReading, keptDrawing, keptTree } from "@storytree/forest";
 import { mountJourneyConsent, mountJourneySettings } from "@storytree/app-setup/journey-events/view";
 import { journal } from "@storytree/teaching-cards";
@@ -87,7 +89,7 @@ page = openProjectPage({
       states: keptWorkStates(),
       kept: keptTree(name),
       drawing: keptDrawing(name),
-      arcs: (host, on) => mountArcSurface(host, { project: name, reads, reading, ...on, ciExpected: async () => (await window.storytree.ciTimes?.(name))?.legs }),
+      arcs: (host, on) => mountArcSurface(host, { project: name, reads, reading, marks: { sessionColour, quietColour, pennantOutline }, ...on, ciExpected: async () => (await window.storytree.ciTimes?.(name))?.legs }),
       openView: (holder, onSelect, { library, opening }) => openForestView(holder, onSelect, core, { library, opening: opening as GlobeOpening | undefined, openGuide: () => appMenu.openHelp() }),
       sessions: (view, host) => {
         const sessions = mountSessionsList(host, { project: name, reads, reading,

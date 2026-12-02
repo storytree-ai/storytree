@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 
 export type SurveyedFile = {
   readonly path: string;

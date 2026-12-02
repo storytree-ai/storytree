@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import { z } from "zod";
 
 export const nonEmpty = z.string().min(1);

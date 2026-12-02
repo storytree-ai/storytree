@@ -1,4 +1,3 @@
-// Capability 31 · Decisions
 import type { Knowledge, Note, NoteEdit } from "../index.js";
 import type { RecordType, SchemaRecord, WriteOptions } from "../../records/index.js";
 

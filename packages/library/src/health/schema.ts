@@ -1,4 +1,3 @@
-// Capability 5 · Health record
 import { z } from "zod";
 
 export const HEALTH_RECORD_SCHEMAS = {

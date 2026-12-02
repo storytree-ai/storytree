@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import type { FieldsOf } from "../records/index.js";
 
 export type PrCutover = FieldsOf<"prCutover">;

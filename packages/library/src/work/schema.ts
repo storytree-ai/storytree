@@ -1,4 +1,3 @@
-// Capability 32 · Work
 import { z } from "zod";
 
 import { day, ids, nonEmpty, scale } from "../records/rules/fields.js";

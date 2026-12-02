@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import { byCreation, type FieldsOf, type SchemaRecord } from "../../records/index.js";
 import { heldOnOpen } from "../questions/owner-questions.js";
 import { arcHold, claimHold, holdsOf, incrementHold, noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type Wait } from "./waits.js";

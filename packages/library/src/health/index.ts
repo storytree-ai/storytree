@@ -1,4 +1,3 @@
-// Capability 5 · Health record
 export { capabilityStatus, capabilityWhy, heldBack, NOT_VERIFIED, wordAndWhy } from "./health-reading.js";
 export { HealthRecord } from "./health-record.js";
 export type {

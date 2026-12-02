@@ -1,4 +1,3 @@
-// Capability 7 · Front door
 
 export const UNPRINTABLE = "�";
 

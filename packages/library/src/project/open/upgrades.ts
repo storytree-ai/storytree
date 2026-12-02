@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import type { UpgradeStep } from "../../records/index.js";
 import { judgedState } from "../../knowledge/schema.js";
 

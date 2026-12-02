@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import { isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { ARTIFACT_KINDS, WRITTEN_KINDS } from "./kinds.js";

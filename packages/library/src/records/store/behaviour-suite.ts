@@ -1,4 +1,3 @@
-// Capability 2 · The store
 import { test } from "node:test";
 
 import { HISTORY } from "./behaviour-suite-history.js";

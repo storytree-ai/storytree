@@ -1,4 +1,3 @@
-// Capability 17 · Commands
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";

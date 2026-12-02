@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import assert from "node:assert/strict";
 
 import { connect, LIBRARY_SCHEMA } from "../../../project/index.js";

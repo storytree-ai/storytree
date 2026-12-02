@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { X509Certificate } from "node:crypto";

@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";

@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import { byCreation, checkReference, checkReferences, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import * as pending from "./pending-changes.js";

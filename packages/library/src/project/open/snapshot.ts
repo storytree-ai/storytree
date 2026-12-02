@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 

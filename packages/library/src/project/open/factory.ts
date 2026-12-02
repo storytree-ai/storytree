@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import type { Pool } from "pg";
 
 import { type FieldEdit, type LibrarySchema, type ListFilter, type RecordType, type SchemaRecord, SchemaRecords, type Transactions, type WriteOptions } from "../../records/index.js";

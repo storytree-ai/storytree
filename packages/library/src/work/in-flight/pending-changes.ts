@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import { isDeepStrictEqual } from "node:util";
 
 import { byCreation, checkReference, checkReferences, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";

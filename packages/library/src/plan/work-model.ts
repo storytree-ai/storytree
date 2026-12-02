@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 

@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import { fileURLToPath } from "node:url";
 import { codeDistance } from "./code-distance.js";
 

@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import { type FieldsOf, liveRecord, type SchemaRecords } from "../../records/index.js";
 
 export interface Hold {

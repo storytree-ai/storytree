@@ -1,4 +1,3 @@
-// Capability 35 · The librarian. @storytree/library/librarian: The library's curation tooling, the worklist and the operations the
 export { brokenEdges, link, relatedUnlinked, unrestedDecisions } from "./links.js";
 export type { BrokenEdge } from "./links.js";
 export { annotate, correct, supersede } from "../index.js";

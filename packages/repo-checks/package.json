@@ -14,6 +14,7 @@
     "@storytree/map": "workspace:*",
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
+    "@storytree/session-management": "workspace:*",
     "oxc-parser": "^0.159.0",
     "pg": "^8.23.0",
     "tsx": "^4.23.15"

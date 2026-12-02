@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import { type ChildProcess, execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";

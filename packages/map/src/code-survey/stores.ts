@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import type { SharedStore, StoreLink, StoreTable } from "@storytree/library";
 
 export type { SharedStore, StoreTable } from "@storytree/library";

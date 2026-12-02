@@ -1,4 +1,3 @@
-// Capability 3 · Counts before detail
 import path from "node:path";
 
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";

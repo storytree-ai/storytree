@@ -1,4 +1,3 @@
-// Capability 2 · Focus selection
 import type { HealthWorkItem, Library, Storytree } from "@storytree/library";
 import { z } from "zod";
 

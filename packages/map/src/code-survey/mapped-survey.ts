@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import path from "node:path";
 
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";

@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import type { parse } from "@babel/parser";
 
 import type { SurveyedTest } from "@storytree/library";

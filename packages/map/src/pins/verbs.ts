@@ -1,4 +1,3 @@
-// Capability 9 · Agents' pins
 import type { Library } from "@storytree/library";
 import type { Verb, VerbContext, VerbFamily, VerbInputs } from "@storytree/library/verbs";
 import type { ImportedFolder } from "../code-survey/read-survey.js";

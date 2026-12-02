@@ -1,4 +1,3 @@
-// Capability 9 · Agents' pins
 import { z } from "zod";
 
 import type { StoryRecordKind } from "@storytree/library";

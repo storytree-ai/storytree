@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import type { Node, Tree } from "web-tree-sitter";
 
 import type { Edge, LanguageReader, Offers, SourceFile, SurveyPackage } from "./language-reader.js";

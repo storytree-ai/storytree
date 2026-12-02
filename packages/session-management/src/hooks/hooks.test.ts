@@ -21,7 +21,7 @@ import { claim, readClaims, release, releaseFor } from "../claims/index.js";
 import { EDIT_GATE } from "./edit-gate.js";
 import { DEADLINE_MS } from "./deadlines.js";
 import { SHELL_GUARD } from "./shell-guard.js";
-import { hookFailures, hookFailuresFile } from "./failures.js";
+import { hookFailures, hookFailuresFile, noteHookFailure } from "./failures.js";
 import { BACKGROUND, hookLines, runHook as runHookHere, type ReachLog } from "./hooks.js";
 import { CLOSE_OUT_REMINDER } from "./close-out-reminder.js";
 import { codexLaneMessages, withFollowUps, withSteers } from "./codex-lane.js";
@@ -1924,6 +1924,54 @@ test("3.61 · In a Codex pool lane (STORYTREE_LANE_RUN set) the hook after a she
       } finally {
         await log.close();
       }
+    });
+  } finally {
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.74 · A Codex lane hook that hands nothing because a stage threw, timed out or had no time left records which stage (lane-import, lane-connect or lane-take) in the hook-failures file, still silent; a take that found nothing records nothing", async () => {
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const lane = { STORYTREE_LANE_RUN: "lane-run-74" };
+      const staged = (home: string, session: string) => hookFailures(home, session).filter(({ stage }) => stage.startsWith("lane-")).map(({ harness, session, stage }) => ({ harness, session, stage }));
+      const reach = (home: string, session: string, more: { started?: number; limitMs?: number; env?: NodeJS.ProcessEnv } = {}) => ({
+        locate: { home },
+        home,
+        connectMs: 2_000,
+        env: lane,
+        ...more,
+        failed: (stage: Parameters<typeof noteHookFailure>[2], error: unknown) => noteHookFailure(() => home, { harness: "codex", session }, stage, error),
+      });
+
+      const healthy = storytreeHome(path.join(dir, "healthy"), true);
+      const folder = await projectFolder(path.join(dir, "healthy"), project, healthy);
+      const quiet = `${project}-quiet`;
+      assert.equal(await codexLaneMessages("codex", { session_id: quiet, cwd: folder }, "tool", reach(healthy, quiet)), undefined, "no message queued, nothing handed");
+      assert.deepEqual(staged(healthy, quiet), [], "a take that found nothing records nothing");
+
+      const outside = `${project}-outside`;
+      assert.equal(await codexLaneMessages("codex", { session_id: outside, cwd: folder }, "tool", reach(healthy, outside, { env: { STORYTREE_LANE_RUN: "" } })), undefined);
+      assert.deepEqual(staged(healthy, outside), [], "outside a lane nothing is recorded");
+
+      const spent = `${project}-spent`;
+      assert.equal(await codexLaneMessages("codex", { session_id: spent, cwd: folder }, "tool", reach(healthy, spent, { started: Date.now() - 60_000, limitMs: 1_000 })), undefined, "a spent take budget hands nothing");
+      assert.deepEqual(staged(healthy, spent), [{ harness: "codex", session: spent, stage: "lane-take" }], "one lane-take record");
+
+      const down = path.join(dir, "down");
+      const unreachable = storytreeHome(down, true);
+      placeTestServer(path.join(unreachable, "pgdata"), { port: await closedPort() });
+      const unreachableFolder = await projectFolder(down, project, unreachable);
+      const gone = `${project}-gone`;
+      assert.equal(await codexLaneMessages("codex", { session_id: gone, cwd: unreachableFolder }, "tool", reach(unreachable, gone)), undefined, "an unreachable library hands nothing");
+      assert.deepEqual(staged(unreachable, gone), [{ harness: "codex", session: gone, stage: "lane-connect" }], "one lane-connect record");
+
+      const hooked = `${project}-hooked`;
+      const input = JSON.stringify({ ...JSON.parse(recorded("codex", "post-tool-use-bash", unreachableFolder)), session_id: hooked });
+      const ran = await runHook("codex", input, unreachable, [SHELL_GUARD], lane);
+      assert.deepEqual({ code: ran.code, stdout: ran.stdout.trim(), stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, "the hook stays silent and exits cleanly");
+      assert.deepEqual(staged(unreachable, hooked), [{ harness: "codex", session: hooked, stage: "lane-connect" }], "the hook's own file names the stage once");
     });
   } finally {
     await dropTestProjects([project]);

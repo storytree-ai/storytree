@@ -2,11 +2,6 @@
 # Installs the stable routine on the Mint box: a checkout of its own kept at main (runner), and a systemd user timer
 # that starts fortnight.sh every Monday at 09:00 local time; fortnight.sh acts only every 14 days. Like the box's lag
 # timer (src/lag-box.mjs in Mick's factory plugin micks-dev-loop), it needs Linger=yes. Usage: install-timer.sh [--dry-run]
-# The runner is a LOCKED, detached linked worktree of the main checkout of this repository (a run from a lane worktree
-# still uses the main checkout), so storytree's project routing accepts it. It is locked because the hooks' worktree
-# reaper (ADR-0790) skips locked worktrees: it removed an unlocked one at main once a session that worked in it closed
-# out, and the 2026-10-26 run then failed to start (status=200/CHDIR). The service also makes it again whenever it is
-# missing, the same way, so nothing has to be installed twice.
 set -euo pipefail
 REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 RUNNER=$HOME/storytree-lanes/stable-acceptance/runner
@@ -43,7 +38,6 @@ WantedBy=timers.target
 "
 if [[ ${1:-} == --dry-run ]]; then printf '%s\n---\n%s' "$service" "$timer"; exit 0; fi
 mkdir -p "$UNITS" "$(dirname "$RUNNER")"
-# A runner that is a plain clone (or a worktree of another repository) holds nothing of value, and gives way.
 if [[ -e $RUNNER/.git && $(git -C "$RUNNER" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) != "$MAIN/.git" ]]; then rm -rf "$RUNNER"; fi
 [[ -e $RUNNER/.git ]] || $MAKE_RUNNER
 printf '%s' "$service" > "$UNITS/stable-acceptance.service"

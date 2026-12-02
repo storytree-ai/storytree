@@ -94,9 +94,10 @@ up to three; that friction links the Moving stable process (process_79d46c9c757d
 routine stops rather than run the same build again. A run with no verdict (the judge or the harness failed), a HARNESS verdict (every failed criterion the run's own, as `criteria.md` names them: its evidence looked outside the project, or a usage limit stopped a turn), or one stopped at its precondition (the run's user not
 signed in), is not the build's failure: it files a friction about the harness and tries no other build. A refusal from `release candidate`
 other than "no build is fit to pin" is filed as a friction too. Only a judged run counts as the fortnight's, so a run
-that could not start or be judged is tried again at the next Monday's timer. The runner is a clone of its own, which
-storytree refuses until it is approved as storytree's checkout: the routine approves it (`storytree doctor --join
-storytree`) when refused, and the judge signs in with the same token as the run's user (contract 1.17).
+that could not start or be judged is tried again at the next Monday's timer. The runner is a locked, detached worktree of the box's main
+checkout (the worktree reaper skips locked ones; the service makes it again when missing), which project routing accepts; the
+routine still approves it (`storytree doctor --join storytree`) if storytree refuses it, a friction it cannot file is said in
+`routine.log`, and the judge signs in with the same token as the run's user (contract 1.17).
 `cost.mjs` gives the minutes, tokens and list-price dollars of the user's turns and the judge.
 
 Not here: the Mac acceptance run (`mac-acceptance.yml`, after every release) and Linux's, which its arc owns.

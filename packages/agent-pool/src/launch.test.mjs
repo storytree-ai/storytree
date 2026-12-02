@@ -907,3 +907,34 @@ test("3.8 · a lane stopped by a signal leaves the pool running and its incremen
   assert.equal(failing, 75);
   assert.match(lines.at(-1), /pool stopped: engine failing at once on a$/);
 });
+
+test("3.50 · the dispatcher judges its cloud lanes by the claim history and body it is given, and reads each pick's plugins from the reader it is given", async (t) => {
+  const report = "Fault.\n\nCloud lane report (2026-10-08). Built, not landed: red on CI.\nDetail.";
+  const fired = new Date(now() - 60 * 60_000).toISOString();
+  const config = { enabled: true, cap: 2, reviews: true, trigger: "trig_01abc" };
+  const stopped = (b) => async () => { b.events.push("sleep"); await new Promise((go) => setImmediate(go)); if (b.events.filter((one) => one === "sleep").length === 2) await writeFile(join(b.lanesDir, "pool-stop"), ""); };
+
+  const judged = await box(t, { survey: async () => poolWork(["x"]), cloudConfig: config, count: async () => 0 });
+  judged.sleep = stopped(judged);
+  await writeFile(join(judged.lanesDir, "pool-cloud.json"), JSON.stringify({ lanes: [{ increment: "x", session: "session_x", at: fired, state: "live" }], fireErrors: 0 }));
+  const asked = [], read = [];
+  judged.history = async (lane) => { asked.push([lane.increment, lane.at]); return [{ session: "session_cloud", at: new Date(now() - 50 * 60_000).toISOString() }]; };
+  judged.body = async (one) => { read.push(one.id); return report; };
+  assert.equal(await main(["pool"], judged), 0);
+  const [lane] = JSON.parse(await readFile(join(judged.lanesDir, "pool-cloud.json"), "utf8")).lanes;
+  assert.deepEqual([lane.state, lane.claimed, lane.why], ["failed", "session_cloud", "ended without a hand-over: Cloud lane report (2026-10-08). Built, not landed: red on CI."]);
+  assert.deepEqual(asked.slice(0, 1), [["x", fired]]);
+  assert.ok(read.includes("x"), "the lane's body is read by id");
+
+  const fetches = [];
+  t.mock.method(globalThis, "fetch", async (url) => { fetches.push(url); throw new Error("no network in a test"); });
+  const picks = await box(t, { survey: async () => poolWork(["y"]), cloudConfig: config, count: async () => 0, pace: async () => ({ hold: "pause", windows: ["cpu"], reason: "box saturated" }) });
+  picks.sleep = stopped(picks);
+  picks.secretsFile = join(picks.lanesDir, "secrets.json");
+  await writeFile(picks.secretsFile, JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-x", CLOUD_TRIGGER_ID: "trig_01abc" }));
+  const looked = [];
+  picks.plugins = async (one) => { looked.push(one.id); return ["micks-dev-loop"]; };
+  assert.equal(await main(["pool"], picks), 0);
+  assert.deepEqual(looked.slice(0, 1), ["y"], "the given plugins reader answers for the pick");
+  assert.deepEqual(fetches, [], "a pick naming a factory plugin is never fired");
+});

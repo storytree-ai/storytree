@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import { CONNECT_TIMEOUT_MS, connect, explainConnectTimeout, type ConnectOptions, type Library, type PluginRecordKind, type Storytree } from "@storytree/library";
 
 import { openNamedProject, readSystemSwitches, requireApproval } from "@storytree/project-and-caller";

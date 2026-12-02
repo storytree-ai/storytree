@@ -1,4 +1,3 @@
-// Capability 7 · Instructions (the habits card)
 import { habitsCard } from "./habits.js";
 
 export interface HabitsCardMeasureReader {

@@ -537,7 +537,7 @@ test("1.17 · the first failure's recovery residue is appended before the failed
   assert.ok(releaseIndex > editIndex, `residue precedes claim release: ${told.map((args) => args.slice(0, 3).join(" ")).join("\n")}`);
 });
 
-test("1.17 · a recovery residue read or edit failure reaches the caller before the increment claim is released or close-out runs", async (t) => {
+test("1.17 · a recovery residue read or edit failure reaches the caller, with the increment claim still released (1.28) and no close-out", async (t) => {
   for (const operation of ["read", "edit"]) await t.test(`${operation} failure`, async () => {
     const options = await lane(t);
     const session = `5b0c3c1e-0000-4000-8000-00000000abe${operation === "read" ? "2" : "3"}`;
@@ -563,7 +563,7 @@ test("1.17 · a recovery residue read or edit failure reaches the caller before 
       assert.equal(error.message, message);
       return true;
     });
-    assert.ok(!told.some((args) => args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc"), "the failed session's increment claim stays held");
+    assert.ok(told.some((args) => args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc" && args[4] === session), "the failed session's increment claim is released whatever the residue write answered (1.28)");
     assert.ok(!told.some((args) => args[0] === "session" && args[1] === "close-out"), "no close-out follows a residue write that did not happen");
     assert.ok(!options.lines.some((line) => line.includes("residue written on increment_abc")), "the runner does not report residue written");
   });

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test, type TestContext } from "node:test";
 
-import { connect, type Library } from "../index.js";
+import { connect, useStoryKinds, type Library } from "../index.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../commands/index.js";
 import { connect as connectProject } from "../project/index.js";
 import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { fileSlip, slip } from "../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../verbs/verb.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -28,7 +29,8 @@ async function world(t: TestContext): Promise<{ library: Library; run: (name: st
   return { library, run: async (name, inputs) => (await verbOf(name).act(inputs as never, context, WORDS)).text };
 }
 
-test("27.6 · library find gives current state: other records, then decisions superseded in part (clause-scoped, or a narrows not yet moved), each most recently changed first; resteers, friction and superseded decisions come back, last and most recently changed first, only with --history", async (t) => {
+test("27.6 · library find gives current state: other records, then decisions superseded in part (clause-scoped, or a narrows not yet moved), each most recently changed first; superseded decisions and records of a kind that keeps history come back, last and most recently changed first, only with --history", async (t) => {
+  t.after(useStoryKinds([slip]));
   const { library, run } = await world(t);
   const current = await library.defineTerm({ term: "Mapped colour", meaning: "Green, red or yellow once explored." });
   const replaced = await library.recordDecision({ status: "accepted", title: "Mapped colour is grey", text: "D1. Grey." });
@@ -42,22 +44,21 @@ test("27.6 · library find gives current state: other records, then decisions su
   } finally {
     await lower.close();
   }
-  const resteer = await library.writeKnowledge("resteer", {
-    title: "Mapped colour redirect", description: "Redirected.", doing: "Painting", redirect: "Not brown", evidence: "He said so.", disposition: "taste", dispositionBy: "owner",
-  });
-  const friction = await library.writeKnowledge("friction", { title: "Mapped colour confusion", description: "Confused.", statement: "Two colours.", evidence: "Seen twice.", impact: "Stale answers." });
+  const earlier = await fileSlip(library, "Mapped colour redirect");
+  const later = await fileSlip(library, "Mapped colour confusion");
   await library.editNote(narrowed.id, { text: "D1. Brown, for the unexplored part. D2. Brown everywhere." });
 
   const ids = async (history: boolean): Promise<string[]> =>
     (await run("find", { words: ["mapped", "colour"], history })).split("\n").map((line) => /^\s+(\w+_[0-9a-f]{12})\s/.exec(line)?.[1]).filter((id) => id !== undefined);
-  assert.deepEqual(await ids(false), [current.id, narrowed.id, ochre.id], "current state only: no resteer, friction or superseded decision");
+  assert.deepEqual(await ids(false), [current.id, narrowed.id, ochre.id], "current state only: no record of a history kind or superseded decision");
   const order = await ids(true);
   assert.deepEqual(order.slice(0, 3), [current.id, narrowed.id, ochre.id], "current first, then the decisions superseded in part, most recently changed first, though one was edited last");
-  assert.deepEqual(new Set(order.slice(3)), new Set([replaced.id, resteer.id, friction.id]), "history last");
-  assert.deepEqual(order.slice(3), [friction.id, resteer.id, replaced.id], "history most recently changed first");
+  assert.deepEqual(new Set(order.slice(3)), new Set([replaced.id, earlier.id, later.id]), "history last");
+  assert.deepEqual(order.slice(3), [later.id, earlier.id, replaced.id], "history most recently changed first");
 });
 
-test("27.1 · library count tallies live records by kind and status, and open increments by arc, leaving health out", async (t) => {
+test("27.1 · library count tallies live records by kind and status, a kind that declares a state counted by that field, and open increments by arc, leaving health out", async (t) => {
+  t.after(useStoryKinds([slip]));
   const { library, run } = await world(t);
   const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
   const work = { objective: "Do it", body: "Red then green" };
@@ -72,8 +73,12 @@ test("27.1 · library count tallies live records by kind and status, and open in
   await library.reportHealth(contract.id, "passing", { by: "test-runner" });
   const gone = await library.defineTerm({ term: "Gone", meaning: "Retired." });
   await library.retire(gone.id, "wrong");
+  await fileSlip(library, "Left open");
+  await fileSlip(library, "Left open too");
+  await fileSlip(library, "Finished", { state: "done", settledBy: "#4" });
 
   const counted = await run("count", {});
+  assert.match(counted, /^[ \t]+slip\s+3: open 2, done 1$/m);
   assert.match(counted, /^[ \t]+increment\s+3: proposal 2, closed 1$/m);
   assert.match(counted, /^[ \t]+question\s+1: open 1$/m);
   assert.match(counted, /^[ \t]+story\s+1$/m);

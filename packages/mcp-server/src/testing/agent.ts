@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 
+import { useStoryKinds } from "@storytree/library";
+import { frictionParts } from "@storytree/session-management/friction/closing";
 import { findProject } from "@storytree/project-and-caller/routing";
 
 import { createAgentTools, type AgentToolOptions } from "../tools/index.js";
@@ -32,6 +34,7 @@ const PLACE = ["project", "arc", "increment"] as const;
 
 export async function agentIn(folder: string, options: AgentOptions = {}): Promise<Agent> {
   const { client: clientName, meta, ...serverOptions } = options;
+  useStoryKinds(frictionParts);
   const tools = createAgentTools({ dataDir: testServerDataDir(), env: {}, ...serverOptions, folder });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await tools.server.connect(serverSide);

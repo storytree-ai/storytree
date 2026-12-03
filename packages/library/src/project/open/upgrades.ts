@@ -1,5 +1,4 @@
 import type { UpgradeStep } from "../../records/index.js";
-import { judgedState } from "../../knowledge/schema.js";
 
 export const UPGRADES: readonly UpgradeStep[] = [
   {
@@ -47,17 +46,5 @@ export const UPGRADES: readonly UpgradeStep[] = [
       const links = [...new Set([...(Array.isArray(fields["links"]) ? (fields["links"] as string[]) : []), ...others])];
       return { ...fields, ...(capabilities.length === 0 ? {} : { capabilities }), ...(links.length === 0 ? {} : { links }) };
     },
-  },
-  {
-    type: "friction",
-    from: 1,
-    name: "friction-state",
-    reads: ["route", "dischargedBy"],
-    up: (fields) => ({
-      ...fields,
-      state: typeof fields["route"] === "string"
-        ? judgedState(fields["route"], typeof fields["dischargedBy"] === "string" ? fields["dischargedBy"] : undefined)
-        : "open",
-    }),
   },
 ];

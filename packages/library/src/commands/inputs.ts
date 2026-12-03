@@ -4,7 +4,7 @@ import path from "node:path";
 import { SchemaError, type Library, type Storytree, type WriteOptions } from "../index.js";
 import { isPluginKind } from "../records/index.js";
 import { fieldValue, VerbRefusal, type DoorWords, type VerbContext } from "../verbs/verb.js";
-import { ARTIFACT_KINDS, recordDecision, writtenKinds, type HeldClaim } from "../knowledge/index.js";
+import { recordDecision, writtenKinds, type HeldClaim } from "../knowledge/index.js";
 import { RECORD_SCHEMAS } from "../project/index.js";
 
 export interface LibraryVerbContext extends VerbContext<Library, Pick<Storytree, "ownDatabase">> {
@@ -88,10 +88,6 @@ export const writers = (): Readonly<Record<string, Writer>> => ({
     ]),
   ),
 });
-
-export const ELSEWHERE: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(ARTIFACT_KINDS).flatMap(([kind, { captured }]) => (captured === undefined ? [] : [[kind, captured.command]])),
-);
 
 export async function dormantSaid(context: LibraryVerbContext, words: DoorWords, kinds?: readonly string[]): Promise<string[]> {
   const dormant = (await context.library.dormantKinds()).filter(({ kind }) => kinds === undefined || kinds.includes(kind));

@@ -7,10 +7,8 @@ import { useStoryKinds, type ClosedIncrement, type ClosingStep } from "../../ind
 import { handClosingSteps } from "./closing-steps.js";
 import { ARC, BACKENDS, contractOn, WORK } from "./testing/work-in-flight.js";
 
-const friction = async (records: SchemaRecords): Promise<string> => {
-  const knowledge = new Knowledge(records);
-  const filed = await knowledge.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
-  await knowledge.editNote(filed.id, { route: "tool", routeReason: "Build the verb" });
+const remedied = async (records: SchemaRecords): Promise<string> => {
+  const filed = await new Knowledge(records).writeKnowledge("principle", { title: "Seed with the app closed", description: "One line", statement: "Quit the app first", why: "The seed refuses while the app runs", howToApply: "Quit, then seed" });
   return filed.id;
 };
 
@@ -26,12 +24,11 @@ for (const backend of BACKENDS) {
     handClosingSteps([]);
     try {
       const arc = await flight.createArc(ARC);
-      const routed = await friction(records);
+      const routed = await remedied(records);
       const before = await records.get(routed);
-      assert.equal((before?.fields as { state?: string }).state, "routed");
       const alone = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [routed] });
       await flight.closeIncrement(alone.id, { pr: "#8", disposition: "landed" });
-      assert.deepEqual(await records.get(routed), before, "with no step handed, landing writes nothing to the friction");
+      assert.deepEqual(await records.get(routed), before, "with no step handed, landing writes nothing to the record");
       await flight.correctIncrementClosure(alone.id, { note: "Reverted", disposition: "failed" }, "It was reverted");
       assert.deepEqual(await records.get(routed), before, "nor does correcting it to failed");
       await flight.correctIncrementClosure(alone.id, { pr: "#9", disposition: "landed" }, "It landed after all");
@@ -92,17 +89,17 @@ for (const backend of BACKENDS) {
     try {
       const arc = await flight.createArc(ARC);
       const story = await work.addStory({ title: "Visitor can sign up" });
-      const note = await friction(records);
+      const note = await remedied(records);
 
       const free = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [story.id, note] });
       assert.deepEqual(free.fields.remedies, [story.id, note], "with no step handed, any live record");
       handClosingSteps([recording().step]);
       assert.deepEqual((await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [story.id] })).fields.remedies, [story.id], "a step naming no kind leaves it any live record");
 
-      handClosingSteps([{ remedies: "friction" }]);
+      handClosingSteps([{ remedies: "principle" }]);
       const target = await flight.addIncrement({ arc: arc.id, ...WORK });
       const history = await transactions.history();
-      for (const remedies of [[story.id], [note, story.id], ["friction_000000000000"]]) {
+      for (const remedies of [[story.id], [note, story.id], ["principle_000000000000"]]) {
         await assert.rejects(flight.addIncrement({ arc: arc.id, ...WORK, remedies }), (error: unknown) => error instanceof MissingReferenceError && error.field === "remedies");
         await assert.rejects(flight.editIncrement(target.id, { remedies }), (error: unknown) => error instanceof MissingReferenceError && error.field === "remedies");
       }

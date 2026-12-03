@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { connect, useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "../index.js";
 import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { fileSlip, slip } from "../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "./index.js";
 
@@ -253,6 +254,46 @@ test("17.15 · library list --where on a list field matches the records whose li
   const whole = await run({ kind: "increment", where: [`capabilities=${JSON.stringify([mailer.id])}`] });
   assert.ok(whole.includes(onlyMailer.id) && !whole.includes(both.id), "a whole list still matches the list it equals");
   await assert.rejects(run({ kind: "decision", where: [], open: true }), (error: unknown) => error instanceof VerbRefusal && /--open/.test(error.message));
+});
+
+test("17.15 · library list of a kind that declares a state leaves out the records in its settled states unless --all or a --where on the state field, saying how many it left out and which states are settled; a kind with no state declared lists every record", async (t) => {
+  t.after(useStoryKinds([slip]));
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const open = await fileSlip(library, "Left open");
+  const done = await fileSlip(library, "Finished", { state: "done", settledBy: "#4" });
+  const dropped = await fileSlip(library, "Put down", { state: "dropped" });
+  const principle = await library.writeKnowledge("principle", { title: "Keep it short", description: "Short wins.", statement: "Short.", why: "Reading.", howToApply: "Cut." });
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const list = family.verbs.find((one) => mounted(one.command) && one.command.name === "list")! as Verb<VerbInputs, LibraryVerbContext>;
+  const context: LibraryVerbContext = { library, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const run = async (inputs: { kind: string; where?: string[]; all?: boolean }) => (await list.act({ all: false, where: [], ...inputs } as never, context, WORDS)).text;
+
+  const shown = await run({ kind: "slip" });
+  assert.ok(shown.startsWith("1 slip records:"), shown);
+  assert.ok(shown.includes(open.id) && !shown.includes(done.id) && !shown.includes(dropped.id), shown);
+  assert.ok(shown.endsWith("2 settled (done or dropped) left out; --all lists them."), shown);
+
+  const all = await run({ kind: "slip", all: true });
+  assert.ok(all.startsWith("3 slip records:"), all);
+  for (const { id } of [open, done, dropped]) assert.ok(all.includes(id), all);
+  assert.ok(!all.includes("left out"), all);
+  const asked = await run({ kind: "slip", where: ["state=done"] });
+  assert.ok(asked.includes(done.id) && !asked.includes(open.id) && !asked.includes(dropped.id), asked);
+  assert.ok(!asked.includes("left out"), "a filter on the state field is answered as asked");
+  const byTitle = await run({ kind: "slip", where: ["title=Put down"] });
+  assert.equal(byTitle, "No slip records match.\n1 settled (done or dropped) left out; --all lists them.", "a filter on another field still hides a settled record, saying so");
+
+  const kept = await run({ kind: "principle" });
+  assert.ok(kept.includes(principle.id) && !kept.includes("left out"), kept);
 });
 
 test("14.19 · library search --kind arc|increment and search_notes kinds arc|increment rank only that kind, never refusing it", async (t) => {

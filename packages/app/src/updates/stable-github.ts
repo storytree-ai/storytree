@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { CATALOGUE } from "@storytree/forest/actions";
 import type { Library } from "@storytree/library";
+import { frictionRecords } from "@storytree/session-management/friction";
 import { STABLE_BRANCH } from "./release-channel.js";
 import { type Git, versionAt } from "./release-source.js";
 import { stableCandidate, type LagVerdict, type PublishedBuild, type StableCandidate } from "./stable-candidate.js";
@@ -242,7 +243,7 @@ export async function findStableCandidate(options: { library: Pick<Library, "lis
     },
     async concerns() {
       const text = (fields: Record<string, unknown>, names: string[]) => names.map(n => fields[n]).filter(v => typeof v === "string").join("\n");
-      const [frictions, questions] = await Promise.all([options.library.list("friction"), options.library.list("question")]);
+      const [frictions, questions] = await Promise.all([frictionRecords(options.library), options.library.list("question")]);
       return [
         ...frictions.filter(f => f.fields["state"] === "open" || f.fields["state"] === "routed")
           .map(f => ({ id: f.id, title: String(f.fields["title"]), text: text(f.fields, ["statement", "description", "evidence", "impact"]) })),

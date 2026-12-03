@@ -1,6 +1,6 @@
 import { handedNoteKind, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
-import { ARTIFACT_KINDS, artifactName, capturedOf, knowledgeKinds, WRITTEN_KINDS, writtenKinds } from "./kinds.js";
+import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "./kinds.js";
 import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
 import { justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
 import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type VerbInputs } from "../../verbs/verb.js";
@@ -84,13 +84,13 @@ const searchNotes = verb({
   command: NO_COMMAND("search"),
   tool: {
     name: "search_notes",
-    description: "Search the project's artifacts (decisions, definitions and other artifact kinds), its stories, capabilities and contracts, and its arcs and increments: the ones closest in meaning to your question, best first, with closed arcs and increments after the open ones; you see each one's spine, and a decision narrowed in place says which decisions narrow it. Ask in plain words. Open one to read it whole. It gives current state: resteers, friction and superseded decisions come back with history, or a resteer or friction when kinds names it. Give projects to search the factory's library or a project it builds instead (all for every one), each result under its project.",
+    description: "Search the project's artifacts (decisions, definitions and other artifact kinds), its stories, capabilities and contracts, and its arcs and increments: the ones closest in meaning to your question, best first, with closed arcs and increments after the open ones; you see each one's spine, and a decision narrowed in place says which decisions narrow it. Ask in plain words. Open one to read it whole. It gives current state: superseded decisions and records of a kind that keeps history come back with history, or such a kind when kinds names it. Give projects to search the factory's library or a project it builds instead (all for every one), each result under its project.",
   },
   inputs: {
     query: { kind: "text", verbatim: true, blank: true, describe: "What you want to know, in plain words" },
     limit: { kind: "count", optional: true, describe: "How many to give back; 10 unless given" },
-    history: { kind: "switch", describe: "Rank resteers, friction and superseded decisions too" },
-    kinds: { kind: "text", many: true, optional: true, describe: "Only these kinds (decision, resteer, contract, ...); every current kind unless given" },
+    history: { kind: "switch", describe: "Rank superseded decisions and records of a kind that keeps history too" },
+    kinds: { kind: "text", many: true, optional: true, describe: "Only these kinds (decision, contract, ...); every current kind unless given" },
     projects: PROJECTS_INPUT,
   },
   async act({ query, limit, history, kinds, projects }, context: NoteToolContext) {
@@ -168,20 +168,15 @@ function listed(words: readonly string[], last: string): string {
   return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
 }
 
-const CAPTURED = KNOWLEDGE_KINDS.flatMap((kind) => {
-  const captured = ARTIFACT_KINDS[kind].captured;
-  return captured === undefined ? [] : [{ kind, tool: captured.tool }];
-});
-
 const writeNote = verb({
   command: NO_COMMAND("new"),
   tool: {
     name: "write_note",
-    description: `Write an artifact: a decision (title and text), definition (term and meaning), or ${listed(WRITTEN_KINDS, "or")} (required fields in fields). Use ${listed(CAPTURED.map(({ tool }) => tool), "and")} for their evidence rules. With no place named, it goes onto the shelf of the capability you hold; holding more than one, name which.`,
+    description: `Write an artifact: a decision (title and text), definition (term and meaning), or ${listed(WRITTEN_KINDS, "or")} or a story's own kind (required fields in fields). A kind a story captures under its own evidence rules is refused, naming the tool that writes it. With no place named, it goes onto the shelf of the capability you hold; holding more than one, name which.`,
   },
   writes: true,
   inputs: {
-    kind: { kind: "text", describe: `${listed(["decision", "definition", ...WRITTEN_KINDS], "or")}; ${listed(CAPTURED.map(({ kind }) => kind), "and")} have capture tools` },
+    kind: { kind: "text", describe: `${listed(["decision", "definition", ...WRITTEN_KINDS], "or")}, or a kind a story hands; a kind a story captures has its own capture tool` },
     fields: { kind: "fields", json: true, describe: `Required fields of a ${listed(WRITTEN_KINDS, "or")}` },
     text: { kind: "text", optional: true, verbatim: true, blank: true, describe: "A decision's text" },
     title: { kind: "text", optional: true, verbatim: true, blank: true, describe: "A decision's title" },
@@ -519,12 +514,12 @@ function wholeOf(note: Note): string {
 
 function spineLine(note: Linking): string {
   const first = firstLineOf(note);
-  const state = note.type === "friction" ? `, ${note.fields.state}` : "";
-  return `- ${quoted(spineOf(note))} (${note.id}${state})${first === "" ? "" : `: ${first}`}`;
+  const state = stateOf(note);
+  return `- ${quoted(spineOf(note))} (${note.id}${state === undefined ? "" : `, ${state}`})${first === "" ? "" : `: ${first}`}`;
 }
 
 function spineData(note: Linking): { id: string; kind: string; spine: string; firstLine: string; state?: string } {
-  return { id: note.id, kind: note.type, spine: spineOf(note), firstLine: firstLineOf(note), ...(note.type === "friction" ? { state: note.fields.state } : {}) };
+  return { id: note.id, kind: note.type, spine: spineOf(note), firstLine: firstLineOf(note), ...(stateOf(note) === undefined ? {} : { state: stateOf(note)! }) };
 }
 
 export function labelOf(fields: Readonly<Record<string, unknown>>): string {

@@ -106,7 +106,8 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
     if (reading !== undefined && (watch.cpu === undefined || cpuShare(watch.cpu, { reading, at }, platform) >= BUSY_SHARE)) watch.quietSince = Date.now();
     watch.cpu = reading === undefined ? undefined : { reading, at };
   };
-  const readWindows = (now) => {
+  const readWindows = () => {
+    const now = Date.now();
     if (watch.listing || now - watch.listedAt < listEvery) return;
     watch.listing = true;
     watch.listedAt = now;
@@ -132,7 +133,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
       return;
     }
     if (platform !== "win32") settle(treeCpu(child.pid, platform), now);
-    else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows(now);
+    else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
     if (now - watch.quietSince < exitGraceMs) return;
     watch.exitHung = endedNotExited(runningFile, now - exitGraceMs);
     if (watch.exitHung.length > 0) kill();

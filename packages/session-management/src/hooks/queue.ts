@@ -32,7 +32,7 @@ export function enqueue(home: string, project: string, lines: readonly NewLine[]
 
 export const UPLOAD_BATCH = 100;
 
-export async function uploadQueued(home: string, log: ActivityLog, admits: (project: string, folder: string) => Promise<boolean>): Promise<void> {
+export async function uploadQueued(home: string, log: ActivityLog, admits: (project: string, folder: string) => Promise<boolean>, startingSession?: string): Promise<void> {
   const answers = new Map<string, Promise<boolean>>();
   const admitted = (project: string, folder: string | undefined): Promise<boolean> => {
     if (folder === undefined) return Promise.resolve(false);
@@ -67,6 +67,7 @@ export async function uploadQueued(home: string, log: ActivityLog, admits: (proj
       continue;
     }
     for (const { project, at, line, event } of waiting) {
+      if (startingSession !== undefined && line.kind === "session-started" && line.session !== startingSession) continue;
       if (!(await admitted(project, line.folder))) continue;
       const lines = batch.get(project) ?? [];
       lines.push({ line, at, ...(event === undefined ? {} : { event }) });

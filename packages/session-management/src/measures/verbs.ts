@@ -59,10 +59,10 @@ const MEASURES_REPORT = verb({
   },
   async act({ from, to, json }, context: MeasuresContext) {
     const window = windowOf(from, to);
-    const [{ groupMeasures, measuresText }, { rows, stories }] = await Promise.all([import("./summary.js"), laneReading(context, window)]);
+    const [{ groupBackOffs, groupMeasures, measuresText }, { rows, stories }] = await Promise.all([import("./summary.js"), laneReading(context, window)]);
     const caught = (await catchReading(context.library, window)).stories;
     if (!json) return { text: [measuresText(rows, window), "", ...catchRateLines(caught)].join("\n") };
-    return { text: JSON.stringify({ window, rows, stories, capabilities: groupMeasures(rows, (row) => row.capabilities), catch: caught }, null, 2), raw: true };
+    return { text: JSON.stringify({ window, rows, backOffs: groupBackOffs(rows), stories, capabilities: groupMeasures(rows, (row) => row.capabilities), catch: caught }, null, 2), raw: true };
   },
 });
 

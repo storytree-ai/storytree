@@ -1,11 +1,11 @@
-import type { LaneRow, LaneWindow, Touched } from "./lanes.js";
+import type { BackOff, LaneRow, LaneWindow, Touched } from "./lanes.js";
 
 export const MEASURES: readonly { readonly name: string; readonly means: string }[] = [
-  { name: "tokens", means: "every own request's input, cache and output tokens, its subagents' included, of the agent sessions that claimed the increment or a capability under it, a session that drove several increments counting each request toward the one it had claimed most recently (9.18's count)" },
+  { name: "tokens", means: "every own request's input, cache and output tokens, its subagents' included, of the agent sessions that claimed the increment or a capability under it, a session that drove several increments counting each request toward the one it had claimed most recently (9.18's count); claim back-offs are excluded and reported separately" },
   { name: "dollars", means: "those tokens at Anthropic's list price for the model that answered each request (cache writes at 1.25 times input for five minutes, twice for an hour)" },
   { name: "review rounds", means: "the change-reviewer's reviews the QA ledger recorded as taken for the increment" },
   { name: "landed", means: "the share of lanes whose increment closed landed, rather than failed or withdrawn" },
-  { name: "fix sessions", means: "fix sessions the watcher started on the increment's pull request going red" },
+  { name: "fix sessions", means: "fix sessions the watcher started on the increment's pull request going red, excluding backed-off fix sessions" },
   { name: "queue reds", means: "times the merge queue removed the increment's pull request for failed checks" },
 ];
 
@@ -62,12 +62,57 @@ export function groupMeasures(rows: readonly LaneRow[], of: (row: LaneRow) => re
   })).sort((a, b) => b.lanes - a.lanes || a.title.localeCompare(b.title));
 }
 
+export interface BackOffGroup {
+  readonly contested: BackOff["contested"];
+  readonly count: number;
+  readonly holders: readonly string[];
+  readonly yieldingIncrements: readonly string[];
+  readonly yieldingSessions: readonly string[];
+  readonly backOffs: readonly BackOff[];
+}
+
+export function groupBackOffs(rows: readonly LaneRow[]): BackOffGroup[] {
+  const groups = new Map<string, { contested: BackOff["contested"]; backOffs: BackOff[] }>();
+  for (const row of rows) {
+    for (const backOff of row.backOffs ?? []) {
+      const key = JSON.stringify([backOff.contested.kind, backOff.contested.id]);
+      const group = groups.get(key) ?? { contested: backOff.contested, backOffs: [] };
+      group.backOffs.push(backOff);
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].map(({ contested, backOffs }) => ({
+    contested,
+    count: backOffs.length,
+    holders: [...new Set(backOffs.map((one) => one.holder))].sort(),
+    yieldingIncrements: [...new Set(backOffs.map((one) => one.yieldingIncrement))].sort(),
+    yieldingSessions: [...new Set(backOffs.map((one) => one.yieldingSession))].sort(),
+    backOffs,
+  })).sort((a, b) => b.count - a.count || a.contested.title.localeCompare(b.contested.title) || a.contested.id.localeCompare(b.contested.id));
+}
+
 function share(rows: readonly LaneRow[], measure: keyof LaneRow["unattributed"]): string {
   const found = rows.filter((row) => row.unattributed[measure] === undefined).length;
   return `${found} of ${rows.length} (${Math.round((100 * found) / rows.length)}%)`;
 }
 
 const number = (value: number, unit: string): string => unit === "$" ? `$${value.toFixed(2)}` : unit === "tokens" ? `${Math.round(value).toLocaleString("en")}` : `${Math.round(value * 10) / 10}`;
+
+function backOffSpend(backOff: BackOff): string {
+  const found = [
+    ...(backOff.tokens === undefined ? [] : [`${number(backOff.tokens, "tokens")} tokens`]),
+    ...(backOff.dollars === undefined ? [] : [number(backOff.dollars, "$")]),
+  ];
+  const missing = (["tokens", "dollars"] as const).flatMap((measure) => backOff.unattributed[measure] === undefined ? [] : [`${measure} not attributed: ${backOff.unattributed[measure]}`]);
+  return [...(found.length === 0 ? [] : [found.join(", ")]), ...missing].join("; ");
+}
+
+function backOffGroupLines(group: BackOffGroup): string[] {
+  return [
+    `  ${group.contested.title} [${group.contested.id}] (${group.contested.kind}): ${group.count} back-off${group.count === 1 ? "" : "s"}; holders ${group.holders.join(", ")}; yielding increments ${group.yieldingIncrements.join(", ")}; yielding sessions ${group.yieldingSessions.join(", ")}`,
+    ...group.backOffs.map((one) => `    ${one.yieldingSession} (${one.yieldingIncrement}) yielded to ${one.holder}: ${backOffSpend(one)}`),
+  ];
+}
 
 function spreadLine(name: string, spread: Spread, unit: string): string {
   if (spread.median === undefined) return `    ${name}: not attributed for any of ${spread.of} lanes`;
@@ -101,6 +146,8 @@ export function measuresText(rows: readonly LaneRow[], window: LaneWindow): stri
     "Per capability:",
     ...groupMeasures(rows, (row) => row.capabilities).flatMap(groupLines),
   ];
+  const backOffs = groupBackOffs(rows);
+  if (backOffs.length > 0) lines.push("", "Claim back-offs by contested part (report only):", ...backOffs.flatMap(backOffGroupLines));
   const missing = rows.filter((row) => Object.keys(row.unattributed).length > 0);
   if (missing.length > 0) {
     lines.push("", "Not attributed:");

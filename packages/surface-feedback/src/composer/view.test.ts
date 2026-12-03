@@ -198,6 +198,7 @@ test("1.4 · while picking, the element under the pointer is outlined with its t
   assert.equal(await pickerOnShow(page), true, "Pick again goes back to the highlighter");
   await page.keyboard.press("Escape");
   assert.equal(await composerOnShow(page), true, "Escape cancels the pick, not the note");
+  assert.equal(await page.evaluate("document.activeElement?.matches('[data-corner-text]')"), true, "the note is back with its text ready to type");
   assert.equal(await page.inputValue("[data-corner-text]"), "Too bright");
   await page.click("[data-corner-repick]");
   await pickAt(page, "main");

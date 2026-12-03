@@ -9,6 +9,7 @@ export interface PlacedFile {
   readonly package?: string;
   readonly capability?: string;
   readonly inferred?: boolean;
+  readonly also?: readonly string[];
 }
 
 export interface FileOwner extends PlacedFile {
@@ -31,15 +32,15 @@ export async function fileOwners(context: Pick<ClaimContext, "log" | "library" |
   const titles = new Map(tree.stories.flatMap((story) => story.capabilities.map(({ id, title }) => [id, title] as const)));
   const mine = (capability: string): boolean => claims.some((claim) => claim.session === context.session
     && (claim.capability === capability || (claim.increment !== undefined && (lists.get(claim.increment) ?? []).includes(capability))));
-  return placed.map((file) => {
-    if (file.capability === undefined) return file;
-    const title = titles.get(file.capability);
-    const held = holderOf(file.capability, context.session, claims, lists);
+  const ownerOf = (file: PlacedFile, capability: string): FileOwner => {
+    const title = titles.get(capability);
+    const held = holderOf(capability, context.session, claims, lists);
     return {
-      ...file, ...(title === undefined ? {} : { title }),
-      ...(held === undefined ? (mine(file.capability) ? { yours: true as const } : {}) : { holder: held.holder, ...(held.on === undefined ? {} : { on: held.on }) }),
+      ...file, capability, ...(title === undefined ? {} : { title }),
+      ...(held === undefined ? (mine(capability) ? { yours: true as const } : {}) : { holder: held.holder, ...(held.on === undefined ? {} : { on: held.on }) }),
     };
-  });
+  };
+  return placed.flatMap((file) => (file.capability === undefined ? [file] : [file.capability, ...(file.also ?? [])].map((capability) => ownerOf(file, capability))));
 }
 
 export function ownerLine(owner: FileOwner): string {

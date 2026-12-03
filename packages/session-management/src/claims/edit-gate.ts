@@ -28,10 +28,13 @@ export type EditRefusal = (
   | { readonly refused: "ask"; readonly file: string; readonly folder: string; readonly capability: string; readonly title: string; readonly increment: string }
   | { readonly refused: "unlisted"; readonly capability: string; readonly title: string; readonly file: string; readonly increment: string; readonly listed: readonly string[] }
   | { readonly refused: "held"; readonly capability: string; readonly title: string; readonly file: string; readonly holder: Claim; readonly on?: string }
-) & { readonly lapsed?: readonly Lapse[] };
+) & { readonly lapsed?: readonly Lapse[]; readonly alongside?: readonly EditRefusal[] };
 
 export async function editRefusal(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities, imports: readonly ImportedFolderPlace[] = [], readsCode?: ReadsCode, isCode?: ReadsCode, factory?: string): Promise<EditRefusal | undefined> {
-  return refusalOf(context, checkout, files, declared, imports, true, readsCode, isCode, factory);
+  const [first, ...rest] = await refusalsOf(context, checkout, files, declared, imports, true, true, readsCode, isCode, factory);
+  if (first === undefined || (first.refused !== "held" && first.refused !== "unlisted")) return first;
+  const alongside = rest.filter((one, at) => (one.refused === "held" || one.refused === "unlisted") && one.capability !== first.capability && rest.findIndex((other) => (other.refused === "held" || other.refused === "unlisted") && other.capability === one.capability) === at);
+  return alongside.length === 0 ? first : { ...first, alongside };
 }
 
 export type GateContext = Pick<ClaimContext, "log" | "library" | "project" | "session" | "harness" | "folder" | "quietMs" | "restarted">;
@@ -260,6 +263,7 @@ function refusalReason(refusal: EditRefusal, after: boolean): string {
   if (refusal.refused === "ask") {
     return `[storytree] This edit changes ${refusal.file} in ${refusal.folder}, your original project imported into storytree, for "${refusal.title}" (${refusal.capability}) on increment ${refusal.increment}. Imported code is changed only on your explicit permission (ADR-1015): allow it only if you want the agent to change your original code for this increment; one yes covers the increment's other edits to what it lists now. Where no prompt can appear (a headless run), the user allows it by sending ${allowCommand(refusal.increment)} on its own line as their own message, or by running it at their own terminal.`;
   }
+  if (refusal.alongside !== undefined) return severalReason(refusal, after);
   const what = `"${refusal.title}" (${refusal.capability})`;
   const lead = after ? `Your last shell command changed ${refusal.file}, which an edit tool would have been refused` : `Your edit to ${refusal.file} was refused before it happened`;
   if (refusal.refused === "held") {
@@ -268,6 +272,21 @@ function refusalReason(refusal: EditRefusal, after: boolean): string {
   }
   const list = [...refusal.listed, refusal.capability].join(",");
   return `[storytree] ${lead}: it is in ${what}, which the capabilities list of your increment ${refusal.increment} does not name (ADR-0949 D3). If you mean to change it, add it to the list and claim it${after ? "" : ", then edit again"}: the edit_plan and claim tools, or \`storytree arc increment edit ${refusal.increment} --capabilities ${list}\` and \`storytree workspace claim ${refusal.capability} --reason …\`${after ? "; if not, undo your change there" : ""}.`;
+}
+
+function severalReason(refusal: Extract<EditRefusal, { refused: "held" | "unlisted" }>, after: boolean): string {
+  const all = [refusal, ...(refusal.alongside ?? [])].filter((one): one is Extract<EditRefusal, { refused: "held" | "unlisted" }> => one.refused === "held" || one.refused === "unlisted");
+  const held = all.filter((one): one is Extract<EditRefusal, { refused: "held" }> => one.refused === "held");
+  const unlisted = all.filter((one): one is Extract<EditRefusal, { refused: "unlisted" }> => one.refused === "unlisted");
+  const lead = after ? `Your last shell command changed ${refusal.file}, which an edit tool would have been refused` : `Your edit to ${refusal.file} was refused before it happened`;
+  const sayHeld = held.map((one) => `"${one.title}" (${one.capability}) is held by ${one.holder.label} session ${one.holder.session} ${one.on === undefined ? "" : `on the capabilities list of ${one.on} `}(${one.holder.reason})`);
+  const sayUnlisted = unlisted.map((one) => `"${one.title}" (${one.capability})`);
+  const said = [...sayHeld, ...(unlisted.length === 0 ? [] : [`${sayUnlisted.join(", ")} ${unlisted.length === 1 ? "is" : "are"} not named by the capabilities list of your increment ${unlisted[0]!.increment} (ADR-0949 D3)`])].join("; ");
+  const backOff = held.length === 0 ? "" : ` Back off from the held ${held.length === 1 ? "one" : "ones"} (ADR-0944 D3): ${after ? "undo your change there, " : ""}push what is unfinished to its branch, name that branch in the increment's residue, release your claims, and take other work.`;
+  if (unlisted.length === 0) return `[storytree] ${lead}: it is in several capabilities, and ${said}.${backOff}`;
+  const list = [...new Set([...unlisted[0]!.listed, ...unlisted.map((one) => one.capability)])].join(",");
+  const claim = unlisted.map((one) => one.capability).join(" ");
+  return `[storytree] ${lead}: it is in several capabilities, and ${said}.${backOff} If you mean to change ${unlisted.length === 1 ? "it" : "them"}, add ${unlisted.length === 1 ? "it" : "them"} to the list and claim ${unlisted.length === 1 ? "it" : "them"}${after ? "" : ", then edit again"}: the edit_plan and claim tools, or \`storytree arc increment edit ${unlisted[0]!.increment} --capabilities ${list}\` and \`storytree workspace claim ${claim} --reason …\`${after ? "; if not, undo your change there" : ""}.`;
 }
 
 function drawnRefusal(refusal: Extract<EditRefusal, { refused: "imported" }>, where: string): string {

@@ -122,6 +122,7 @@ export interface FilePlace {
   readonly package?: string;
   readonly capability?: string;
   readonly inferred?: boolean;
+  readonly also?: readonly string[];
 }
 
 export async function placeFiles(folder: string, paths: readonly string[], tree: AnnotatedTree, options: Parameters<typeof capabilitiesOfFiles>[3] = {}): Promise<FilePlace[]> {
@@ -148,7 +149,7 @@ export async function placeFiles(folder: string, paths: readonly string[], tree:
     return {
       file, path: at,
       ...(holding === undefined ? {} : { story: { id: holding.story.id, title: holding.story.title }, package: holding.folder }),
-      ...(owner === undefined ? {} : { capability: owner.capability, inferred: owner.inferred }),
+      ...(owner === undefined ? {} : { capability: owner.capability, inferred: owner.inferred, ...(owner.also === undefined ? {} : { also: owner.also }) }),
     };
   });
 }

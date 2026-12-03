@@ -107,6 +107,7 @@ test("5.31 an edit placed on several capabilities is refused in one message nami
       assert.match(unlisted, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${reset},${terms}(?![\\w,])`));
       assert.equal(times(unlisted, "storytree workspace claim"), 1, "one command to claim them");
       assert.match(unlisted, new RegExp(`storytree workspace claim ${reset} ${terms} --reason`));
+      assert.equal(unlisted.includes("Back off"), false, "nothing is held, so nothing to back off from");
 
       assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
       const mixed = await gate();
@@ -117,6 +118,8 @@ test("5.31 an edit placed on several capabilities is refused in one message nami
       assert.match(mixed, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${terms}(?![\\w,])`));
       assert.equal(times(mixed, "storytree workspace claim"), 1);
       assert.match(mixed, new RegExp(`storytree workspace claim ${terms} --reason`));
+      assert.equal(mixed.includes("on the capabilities list of"), false, "a direct claim is not said to be held on a list");
+      assert.match(mixed, /Back off from the held ones? \(ADR-0944 D3\)/);
 
       assert.equal((await claim(as("C"), terms, "the terms page")).ok, true);
       const held = await gate();
@@ -124,6 +127,15 @@ test("5.31 an edit placed on several capabilities is refused in one message nami
       assert.match(held, /session B/);
       assert.match(held, /3 · Terms/);
       assert.match(held, /session C/);
+
+      assert.equal((await release(as("B"), reset)).ok, true);
+      assert.equal((await release(as("C"), terms)).ok, true);
+      const theirs = (await library.addIncrement({ arc: arc.id, title: "password reset", objective: "password reset", body: "password reset", capabilities: [reset] })).id;
+      assert.equal((await claim(as("D"), theirs, "driving the reset")).ok, true);
+      const listed = await gate();
+      assert.match(listed, new RegExp(`2 · Password reset.*session D on the capabilities list of ${theirs}`));
+      assert.match(listed, /Back off from the held ones? \(ADR-0944 D3\)/);
+      assert.match(listed, new RegExp(`storytree workspace claim ${terms} --reason`));
     });
   } finally {
     try {

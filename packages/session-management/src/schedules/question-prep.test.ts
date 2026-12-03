@@ -336,7 +336,9 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
     await withBox(async (box) => {
       const error = "systemd-run: unit question-prep already exists";
       const woke = await box.wake([first, second], {
-        launch: () => {
+        launch: async (run) => {
+          await writeFile(sessionOf(run), "session-launch-failure\n");
+          await writeFile(run.files.err, "launch diagnostic\n");
           throw new Error(error);
         },
         tell: async (fyi) => {
@@ -353,6 +355,8 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
       assert.equal(launchJournal.outcome?.state, "failed");
       assert.equal(launchJournal.outcome?.at, T0.toISOString());
       assert.match(launchJournal.outcome?.reason ?? "", /launch[\s\S]*systemd-run: unit question-prep already exists/i);
+      assert.equal(launchJournal.outcome?.sessionId, "session-launch-failure");
+      assert.equal(launchJournal.outcome?.diagnostic, "launch diagnostic");
       assert.deepEqual(launchJournal.outcome?.questions, [first, second]);
       assert.deepEqual(launchJournal.outcome?.files, launchJournal.files);
       assert.equal(launchJournal.recordedAt, T0.toISOString());
@@ -361,15 +365,16 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
       assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: launchName }]);
       assert.match(box.recorded[0]?.note ?? "", new RegExp(`launch[\\s\\S]*systemd-run: unit question-prep already exists[\\s\\S]*\\[attempt=${launchName}\\]`, "i"));
       assert.deepEqual(box.told.map(({ title, about, by, attempt }) => ({ title, about, by, attempt })), [first, second].map((about) => ({ title: "Question prep failed", about, by: "question prep launcher", attempt: launchName })));
-      for (const fyi of box.told) assert.match(fyi.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; \\[attempt=${launchName}\\]$`));
+      for (const fyi of box.told) assert.match(fyi.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; session session-launch-failure; diagnostic launch diagnostic; \\[attempt=${launchName}\\]$`));
       assert.deepEqual(woke.concerns?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first, second] }]);
       assert.deepEqual(woke.standing, []);
+      assert.match(woke.said, new RegExp(`Concerns:[\\s\\S]*${launchName}[\\s\\S]*session session-launch-failure[\\s\\S]*diagnostic launch diagnostic`));
       const fyis = await library.unheardFyis();
       assert.deepEqual(
         fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
         [first, second].sort().map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })),
       );
-      for (const { fields } of fyis) assert.match(fields.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; \\[attempt=${launchName}\\]$`));
+      for (const { fields } of fyis) assert.match(fields.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; session session-launch-failure; diagnostic launch diagnostic; \\[attempt=${launchName}\\]$`));
       for (const id of [first, second]) {
         assert.equal(await library.questionPrediction(id), null, "no sealed prediction");
         assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
@@ -380,6 +385,7 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
       assert.equal(reconciled.state, "idle");
       assert.deepEqual(reconciled.concerns, []);
       assert.deepEqual(reconciled.standing?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first, second] }]);
+      assert.match(reconciled.said, new RegExp(`Standing:[\\s\\S]*${launchName}[\\s\\S]*session session-launch-failure[\\s\\S]*diagnostic launch diagnostic`));
       assert.equal(box.told.length, 2, "reconciliation does not repeat either FYI");
       assert.equal(box.recorded.length, 1, "reconciliation does not repeat the scheduled failure");
       box.recorded.push({ process: PROCESS, outcome: "ok", attempt: "retry-start-only", note: "retry started" });
@@ -399,8 +405,15 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
 
 test("18.5 · a launch that rejects is told the same way, for each question, with the rejection's message", async () => {
   await withBox(async (box) => {
-    const woke = await box.wake([Q[0], Q[1]], { launch: async () => Promise.reject(new Error("spawn EAGAIN")) });
+    const woke = await box.wake([Q[0], Q[1]], {
+      launch: async (run) => {
+        await writeFile(sessionOf(run), " \t\n");
+        throw new Error("spawn EAGAIN");
+      },
+    });
     assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [Q[0], Q[1]] });
+    const journal = JSON.parse(await readFile(path.join(box.dir, `${woke.run}.questions.json`), "utf8")) as AttemptJournal;
+    assert.equal(journal.outcome?.sessionId, undefined, "a whitespace-only launch session is no session id");
     assert.deepEqual(box.told.map(({ about }) => about), [Q[0], Q[1]]);
     for (const fyi of box.told) {
       assert.equal(fyi.title, "Question prep failed");

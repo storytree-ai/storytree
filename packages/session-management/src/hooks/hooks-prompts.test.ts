@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { connect, type NewLine } from "@storytree/library";
+import { connect, useStoryKinds, type NewLine } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import { openActivityLog } from "../activity/index.js";
 import { readContext } from "../context/index.js";
 import { claim, release, releaseFor } from "../claims/index.js";
+import { frictionParts } from "../friction/closing.js";
 import { readSettings, setSetting } from "@storytree/project-and-caller";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
@@ -146,7 +147,8 @@ test("3.58 at each prompt, a session whose claims lapsed without its asking (the
   }
 });
 
-test("3.38 one prompt's definitions past 8 KB are all still added, and file one friction report a session, in the background; a prompt under it files none", { timeout: 150_000 }, async () => {
+test("3.38 one prompt's definitions past 8 KB are all still added, and file one friction report a session, in the background; a prompt under it files none", { timeout: 150_000 }, async (t) => {
+  t.after(useStoryKinds(frictionParts));
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {

@@ -62,7 +62,7 @@ import assert from 'node:assert/strict';
 try { await import(${JSON.stringify(smoke)}); }
 catch {
   const [{ handedClosingSteps }, { frictionParts }] = await Promise.all([import(${JSON.stringify(registry)}), import(${JSON.stringify(parts)})]);
-  assert.deepEqual(handedClosingSteps(), frictionParts);
+  assert.deepEqual(handedClosingSteps(), frictionParts.filter((part) => !('kind' in part)));
   console.log('friction closing step registered');
 }
 `], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 30_000 });

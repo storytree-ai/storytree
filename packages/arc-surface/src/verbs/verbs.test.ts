@@ -81,7 +81,7 @@ test("3.17 · `arc increment edit --escape-of <pr|increment> --escape-commit <sh
   assert.equal(await escapeOf(), undefined);
 });
 
-test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clears an increment's remedies, and `--remedies <friction>` adds to those it had", async (t) => {
+test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clears an increment's remedies, and `--remedies <record>` adds to those it had", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
@@ -96,9 +96,9 @@ test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clea
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
-  const friction = (title: string) => library.writeKnowledge("friction", { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait", lookup: "none", provenance: { branch: "(no branch)", date: new Date().toISOString().slice(0, 10), source: "retro" } });
-  const first = await friction("Slow mail");
-  const later = await friction("Slow mail again");
+  const remedy = (title: string) => library.writeKnowledge("principle", { title, description: "Delay", statement: "Retry on timeout", why: "Mail times out", howToApply: "Retry twice" });
+  const first = await remedy("Slow mail");
+  const later = await remedy("Slow mail again");
   const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const fix = await library.addIncrement({ arc: plan.id, title: "Retry mail", objective: "Retry", body: "…", remedies: [first.id] });
   const remedies = async () => ((await library.get(fix.id))?.fields as { remedies?: string[] }).remedies ?? [];

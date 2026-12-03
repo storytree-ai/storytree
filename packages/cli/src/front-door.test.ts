@@ -149,6 +149,7 @@ test("1.7 a command it does not have answers with the real command for that job,
       [["plan", "increment"], /: run storytree arc increment new --arc <arc>/],
       [["library", "serch", "mailer"], /storytree library search <words…>/],
       [["questoin", "list"], /storytree question\b/],
+      [["stale-claims"], /storytree workspace stale/],
     ];
     for (const [argv, answer] of asked) {
       const ran = await storytree(command.script, argv, { cwd: world.elsewhere, home: world.home });

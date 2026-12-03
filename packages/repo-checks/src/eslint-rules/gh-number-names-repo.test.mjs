@@ -1,17 +1,31 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["gh-number-names-repo"];
-const at = (file) => path.join(process.cwd(), file);
-const MERGES = at("packages/session-management/src/claims/merges.ts");
-const WATCH = at("packages/agent-pool/src/watch.mjs");
-const ARCS = at("packages/arc-surface/src/verbs/arcs.ts");
-const OTHER = at("packages/x/src/y.mjs");
+const RULE = "storytree/gh-number-names-repo";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
+const MERGES = "packages/session-management/src/claims/merges.ts";
+const WATCH = "packages/agent-pool/src/watch.mjs";
+const ARCS = "packages/arc-surface/src/verbs/arcs.ts";
+const OTHER = "packages/x/src/y.mjs";
 const IMPORT = `import { execFile } from "node:child_process";\n`;
 const code = (line) => IMPORT + line.replaceAll("#{", "${").replaceAll("'", "`");
 const refused = (line, filename = MERGES, count = 1) => ({ code: code(line), filename, errors: Array.from({ length: count }, () => ({ messageId: "unnamed", line: 2 })) });
@@ -25,7 +39,7 @@ test("8.37 · storytree/gh-number-names-repo refuses, in any call's array argume
   assert.match(message, /\bpass\b[^.]*-R\b/, "says to pass -R");
   assert.match(message, /repositor/, "says -R names the repository");
 
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("gh-number-names-repo", rule, {
+  lint({
     valid: [
       passes(String.raw`export const state = (run, pr, repo) => run("gh", ["pr", "view", String(pr), "-R", repo, "--json", "state"]);`),
       passes(String.raw`export const state = (run, n, repo) => run("gh", ["pr", "view", n, "--repo", repo]);`),
@@ -46,9 +60,9 @@ test("8.37 · storytree/gh-number-names-repo refuses, in any call's array argume
       refused(String.raw`export const issue = (run, n) => run("gh", ["issue", "view", n]);`),
       refused(String.raw`export const templated = (run, n) => run("gh", ["pr", "view", '#{n}']);`),
       refused(OPENER, OTHER),
-      refused(MERGED, at("packages/x/src/y.ts")),
+      refused(MERGED, "packages/x/src/y.ts"),
       refused(String.raw`export const deps = (run, repo) => ({ authorOf: async (pr) => (await run("gh", ["pr", "view", pr, "--json", "author"], { cwd: repo })).stdout });`, WATCH),
       refused(String.raw`export function closedPull(folder: string, number: string) { execFile("gh", ["pr", "view", number, "--json", "state"], { cwd: folder }, () => {}); }`, ARCS),
     ],
-  });
+  }, "ts");
 });

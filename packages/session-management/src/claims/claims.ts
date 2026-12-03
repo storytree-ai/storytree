@@ -236,8 +236,12 @@ export async function letGo(context: ClaimContext, pr: number, reason: string, {
   });
 }
 
-export async function recordRed(context: ClaimContext, pr: number, increment: string, conflict: boolean, checks: string[]): Promise<void> {
-  await context.log.append(context.project, { session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "pr-red", pr, increment, conflict, checks });
+export async function recordRed(context: ClaimContext, pr: number, increment: string, conflict: boolean, checks: string[], fix?: string): Promise<void> {
+  await context.log.append(context.project, { session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "pr-red", pr, increment, conflict, checks, ...(fix === undefined ? {} : { fix }) });
+}
+
+export async function recordFixStarted(context: ClaimContext, pr: number, increment: string, fix: string): Promise<void> {
+  await context.log.append(context.project, { ...who(context), kind: "fix-started", pr, increment, fix });
 }
 
 export const WATCHER_SESSION = "watcher";

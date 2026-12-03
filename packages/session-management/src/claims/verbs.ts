@@ -305,7 +305,7 @@ const redPr = verb({
     family: "workspace",
     name: "red",
     summary: "the watcher's: record a handed-over pull request found red as it starts its fix session, a pr-red activity line (ADR-1064 D4)",
-    usage: "workspace red <pr> --increment <id> [--conflict] [--check <name> ...]",
+    usage: "workspace red <pr> --increment <id> [--conflict] [--check <name> ...] [--fix <key>]",
   },
   tool: { absent: "the Mint box's watcher runs it when it starts a fix session for a red pull request" },
   inputs: {
@@ -313,11 +313,33 @@ const redPr = verb({
     increment: { kind: "text", describe: "the increment the pull request was handed over for" },
     conflict: { kind: "switch", describe: "the pull request conflicts with main" },
     check: { kind: "text", many: true, optional: true, describe: "a failed check's name" },
+    fix: { kind: "text", optional: true, describe: "the key the watcher gave the fix session it dispatched for this red" },
   },
-  async act({ pr: typed, increment, conflict, check }, context: SessionVerbContext) {
+  async act({ pr: typed, increment, conflict, check, fix }, context: SessionVerbContext) {
     const { recordRed } = await import("./claims.js");
-    await recordRed(context, prNumber(typed), increment, conflict, [...check]);
+    await recordRed(context, prNumber(typed), increment, conflict, [...check], fix);
     return { text: `Recorded PR #${typed} red${conflict ? ", conflicting with main" : ""}${check.length === 0 ? "" : `: ${check.join(", ")} failed`}.` };
+  },
+});
+
+const fixStarted = verb({
+  consumers: ["watcher"],
+  command: {
+    family: "workspace",
+    name: "fix-started",
+    summary: "the watcher's fix session records, under itself, the fix key of the red it was dispatched for, a fix-started activity line",
+    usage: "workspace fix-started <pr> --increment <id> --fix <key>",
+  },
+  tool: { absent: "the fix session the Mint box's watcher dispatches runs it as it starts" },
+  inputs: {
+    pr,
+    increment: { kind: "text", describe: "the increment the red pull request was handed over for" },
+    fix: { kind: "text", describe: "the fix key the watcher gave this session" },
+  },
+  async act({ pr: typed, increment, fix }, context: SessionVerbContext) {
+    const { recordFixStarted } = await import("./claims.js");
+    await recordFixStarted(context, prNumber(typed), increment, fix);
+    return { text: `Recorded this session as the fix for PR #${typed} (${fix}).` };
   },
 });
 
@@ -381,7 +403,7 @@ export const WORKSPACE_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [{
   name: "workspace",
   summary: "prepare or attach a workspace, claim or release work for this agent session, list stale claims, allow an increment's changes to imported code, or approve a project's checked-in worktree setup",
   order: 23,
-  verbs: [attach, claimOnly, owners, releaseClaim, stale, allow, approveSetup, holdForPr, letGoOfPr, redPr, rerunCi, queueRed],
+  verbs: [attach, claimOnly, owners, releaseClaim, stale, allow, approveSetup, holdForPr, letGoOfPr, redPr, fixStarted, rerunCi, queueRed],
   bare: make,
 }];
 

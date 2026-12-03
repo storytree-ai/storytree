@@ -591,15 +591,19 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
 });
 
-test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: measure, from Code measures, pin, from Code map, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
+test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: measure, from Code measures, pin, from Code map, and feedback, from Surface feedback, and friction and resteer, from Session management, which also hands its friction closing step, through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual([recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)], [["measure", "pin", "feedback"], ["code-measures", "map", "surface-feedback"]]);
-  const frictionClosing = frictionParts[0]!;
-  const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }]);
-
+  const byKind = (one: { kind: string }, other: { kind: string }): number => one.kind.localeCompare(other.kind);
+  assert.deepEqual(
+    [...recordKinds].sort(byKind),
+    [{ kind: "feedback", owner: "surface-feedback" }, { kind: "friction", owner: "session-management" }, { kind: "measure", owner: "code-measures" }, { kind: "pin", owner: "map" }, { kind: "resteer", owner: "session-management" }],
+  );
+  const ownerOf = (wanted: unknown): unknown => storyKinds.owners[storyKinds.parts.indexOf(wanted as never)];
+  assert.deepEqual(frictionParts.map(ownerOf), frictionParts.map(() => "session-management"), "every part Session management hands, its kinds and its closing step, is composed, as its own");
+  assert.equal(frictionParts.filter((part) => "kind" in part).length, 2);
+  assert.equal(frictionParts.filter((part) => "remedies" in part).length, 1);
   t.after(useStoryKinds(storyKinds.parts));
   await inWorld(command, async (world) => {
     const library = await world.library();

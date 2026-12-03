@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Library, SchemaRecord } from "../../index.js";
+import { useStoryKinds, type Library, type SchemaRecord } from "../../index.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 
 import { withLibrary } from "./testing/pg.js";
 import { worklist } from "./rounds/index.js";
@@ -46,22 +47,17 @@ test("35.2 link makes a note, or a question open or settled, rest on another not
   });
 });
 
-test("35.3 a definition rests only on a decision, and friction or a re-steer on nothing: other links are refused, naming the rule", async () => {
+test("35.3 a definition rests only on a decision, and a record of a kind that declares itself unlinked on nothing: other links are refused, naming the rule", async (t) => {
+  t.after(useStoryKinds([slip]));
   await withLibrary(async (library) => {
     const decision = await wholeProject(library, "Arcs hold increments");
     const term = await library.defineTerm({ term: "increment", meaning: "One slice of work on an arc." });
     const other = await library.defineTerm({ term: "arc", meaning: "An initiative." });
-    const friction = await library.writeKnowledge("friction", {
-      title: "Seed refused while the app runs",
-      description: "The seed cannot run with the app open.",
-      statement: "pnpm seed:library refuses while the app holds its data directory.",
-      evidence: "`pnpm seed:library` printed: Quit the app, then run `pnpm seed:library` again.",
-      impact: "The library is not re-seeded until the owner quits the app.",
-    });
+    const unlinked = await fileSlip(library, "Seed refused while the app runs");
     const { cursor } = await library.changesSince(0);
 
     await assert.rejects(link(library, term.id, other.id), /definition rests only on a decision/);
-    await assert.rejects(link(library, friction.id, decision.id), /friction rests on nothing/);
+    await assert.rejects(link(library, unlinked.id, decision.id), (error: unknown) => error instanceof Error && error.message.startsWith("a slip rests on nothing"));
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
 
     await link(library, term.id, decision.id);

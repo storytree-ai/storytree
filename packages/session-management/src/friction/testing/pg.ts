@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+
+import { frictionParts } from "../closing.js";
 
 export function testServerUrl(): string {
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -13,6 +15,7 @@ export function testServerUrl(): string {
 
 export async function withLibrary(body: (library: Library) => Promise<void>): Promise<void> {
   const project = `t-${randomBytes(4).toString("hex")}`;
+  const undo = useStoryKinds(frictionParts);
   const storytree = await connect({ url: testServerUrl() });
   try {
     const library = await storytree.openProject(project);
@@ -24,11 +27,13 @@ export async function withLibrary(body: (library: Library) => Promise<void>): Pr
   } finally {
     await storytree.close();
     await dropTestDatabases([`storytree_${project}`]);
+    undo();
   }
 }
 
 export async function withProduct(body: (product: Library, factory: Library) => Promise<void>): Promise<void> {
   const [factoryName, productName] = [`t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`];
+  const undo = useStoryKinds(frictionParts);
   const storytree = await connect({ url: testServerUrl() });
   try {
     const factory = await storytree.openProject(factoryName);
@@ -49,5 +54,6 @@ export async function withProduct(body: (product: Library, factory: Library) => 
   } finally {
     await storytree.close();
     await dropTestDatabases([`storytree_${factoryName}`, `storytree_${productName}`]);
+    undo();
   }
 }

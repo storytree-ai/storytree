@@ -65,7 +65,7 @@ for (const backend of BACKENDS) {
     assert.ok(afterHeard!.title.startsWith("Still red after a fix") && afterHeard!.what.includes("heard, then still accepts bad@"), "a new FYI, not a fold into the heard one");
     assert.equal(((await records.get(first!.id))?.fields as { what?: string }).what, what, "the heard FYI is left as it was");
 
-    const other = await flight.addIncrement({ arc: arc.id, title: "Tighten the email check", objective: "Do it", body: "The steps.", capabilities: [capability.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
+    const other = await flight.addIncrement({ arc: arc.id, title: "Tighten the email check", objective: "Do it", body: "The steps.", links: [contract.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
     const [elsewhere, ...rather] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7d", note: "different work released" }));
     assert.deepEqual(rather, [], "one FYI for work released that the unheard one did not carry");
     assert.ok(elsewhere!.title.startsWith("Still red after a fix") && elsewhere!.what.includes(other.id), "a new FYI naming the other work, not a fold");

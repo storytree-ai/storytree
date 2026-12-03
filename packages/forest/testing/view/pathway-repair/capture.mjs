@@ -99,14 +99,6 @@ const installProbes = page => page.evaluate(() => {
     return value;
   };
   document.addEventListener('pointerup', () => window.__pathwayEvidence.events.push({ type: 'pointerup', at: performance.now() }), true);
-  window.__facePathwayStory = id => {
-    const { camera, scene } = window.__globe, { rotation, onRotate } = window.__nav;
-    scene.updateMatrixWorld(true);
-    const V = camera.position.constructor, Q = camera.quaternion.constructor;
-    const centre = scene.getObjectByName(`planet:${id}`).getWorldPosition(new V()).normalize();
-    const eye = new V(-Math.sin(0.18), 0, Math.cos(0.18)).applyQuaternion(camera.quaternion);
-    onRotate(new Q().setFromUnitVectors(centre, eye).multiply(rotation));
-  };
   window.__pathwayTarget = id => {
     const { camera, scene } = window.__globe;
     scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
@@ -216,7 +208,7 @@ const readGeometry = page => page.evaluate(owners => {
   return { shared, directions };
 }, owners);
 
-const finishStages = async (page, out) => {
+const finishStages = async (page, out, settle) => {
   await phase(page, 'deselect');
   await deselect(page);
   await page.screenshot({ path: path.join(out, 'deselected.png'), timeout: 180000 });
@@ -273,14 +265,13 @@ const report = async ({ browser, out, bridge, errors, warnings, summary, mutatio
 await withCapture({ folder: output, dist }, async ({ browser, origin, out, settle }) => {
   const { page, bridge, errors, warnings } = await openPage(browser, origin, settle);
   await installProbes(page);
-  await page.evaluate(id => window.__facePathwayStory(id), selected);
   await settle(page, 6);
   await page.mouse.move(2, 2);
   await page.screenshot({ path: path.join(out, 'unselected.png'), timeout: 180000 });
   const { normal, screencast, framesDir } = await recordNormal(page, out);
   const { beforeUpdate, mutation, afterUpdate } = await updateStages(page);
   const geometryReading = await readGeometry(page);
-  await finishStages(page, out);
+  await finishStages(page, out, settle);
   const observation = await observe(page);
   const summary = summarise({ observation, normal, beforeUpdate, afterUpdate, mutation, geometryReading });
   await report({ browser, out, bridge, errors, warnings, summary, mutation, beforeUpdate, afterUpdate, geometryReading, screencast, framesDir, observation });

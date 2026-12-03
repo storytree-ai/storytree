@@ -91,16 +91,20 @@ function checkout(t: TestContext, files: Readonly<Record<string, string>> = {}, 
   for (const [file, text] of Object.entries(repository)) write(file, text);
   git("add", "-A");
   git("commit", "-q", "-m", "base");
-  const change = (round: number, names: readonly string[]) => {
-    git("checkout", "-q", "-b", `round-${round}`);
-    for (const name of names) write(`${PACKAGE}/src/${name}.ts`, `export const ${name} = ${round};\n`);
-    git("add", "-A");
-    git("commit", "-q", "-m", `round ${round}`);
-    git("checkout", "-q", "main");
-    git("merge", "-q", "--no-ff", "-m", `Merge round ${round}`, `round-${round}`);
-  };
-  for (let round = 1; round <= 5; round++) change(round, ["a", "c"]);
-  for (let round = 6; round <= 10; round++) change(round, ["e"]);
+  const rounds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((round) => ({ round, names: round <= 5 ? ["a", "c"] : ["e"] }));
+  const start = Math.floor(Date.now() / 1000);
+  const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}\n`;
+  const stream = rounds.map(({ round, names }) => {
+    const changes = names.map((name) => `M 100644 inline ${PACKAGE}/src/${name}.ts\n${data(`export const ${name} = ${round};\n`)}`).join("");
+    const previous = round === 1 ? "refs/heads/main^0" : `:${round * 2 - 1}`;
+    const committer = (offset: number) => `committer Tree test <tree@example.test> ${start + round * 2 + offset} +0000\n`;
+    return [
+      `commit refs/heads/round-${round}\n`, `mark :${round * 2}\n`, committer(0), data(`round ${round}`), `from ${previous}\n`, changes,
+      "commit refs/heads/main\n", `mark :${round * 2 + 1}\n`, committer(1), data(`Merge round ${round}`), `from ${previous}\n`, `merge :${round * 2}\n`, changes,
+    ].join("");
+  }).join("");
+  execFileSync("git", ["fast-import", "--quiet", "--force"], { cwd: folder, input: stream });
+  git("reset", "-q", "--hard", "main");
   return folder;
 }
 

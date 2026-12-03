@@ -33,6 +33,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/ci-harvest": "workspace:*",
     "@storytree/library": "workspace:*",
     "pg": "^8.23.0",
     "zod": "^4.6.5",
@@ -40,7 +41,6 @@
     "koffi": "^3.3.2"
   },
   "devDependencies": {
-    "@storytree/ci-harvest": "workspace:*",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@storytree/surface-feedback": "workspace:*",

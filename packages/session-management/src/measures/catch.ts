@@ -1,4 +1,5 @@
-import type { FieldsOf, Library, RecordType } from "@storytree/library";
+import { escapesOf } from "@storytree/ci-harvest/kinds";
+import type { FieldsOf, Library } from "@storytree/library";
 
 import type { LaneWindow } from "./lanes.js";
 
@@ -19,8 +20,6 @@ export type CatchLayer = (typeof CATCH_LAYERS)[number]["name"];
 const REVIEWERS: readonly CatchLayer[] = ["test reviewer", "code reviewer"];
 
 type DrillCaught = FieldsOf<"drill">["caughtBy"];
-type CaughtAt = "ci" | "escaped";
-type Escape = { readonly id: string; readonly createdAt: string; readonly fields: { readonly title: string; readonly caughtAt: CaughtAt; readonly instance: { readonly story?: string } } };
 
 const OF_DRILL: Readonly<Record<DrillCaught, CatchLayer>> = {
   "test-writer": "test writer", builder: "builder", lint: "lint", tests: "build-loop check", mutation: "mutation report",
@@ -31,7 +30,7 @@ export function layerOfDrill(layer: DrillCaught): CatchLayer {
   return OF_DRILL[layer];
 }
 
-export function layerOfField(caughtAt: CaughtAt): CatchLayer {
+export function layerOfField(caughtAt: FieldsOf<"escape">["caughtAt"]): CatchLayer {
   return caughtAt === "ci" ? "CI" : "escaped";
 }
 
@@ -80,7 +79,7 @@ export interface CatchReading {
 
 type Drill = FieldsOf<"drill">;
 
-function fieldCount(caughtAt: readonly CaughtAt[]): FieldCount {
+function fieldCount(caughtAt: readonly FieldsOf<"escape">["caughtAt"][]): FieldCount {
   return { caughtByCi: caughtAt.filter((at) => layerOfField(at) === "CI").length, escaped: caughtAt.filter((at) => layerOfField(at) === "escaped").length };
 }
 
@@ -98,13 +97,9 @@ function drillReading(drills: readonly Drill[]): DrillReading {
   };
 }
 
-async function escapesIn(library: Library): Promise<readonly Escape[]> {
-  return (await library.list("escape" as RecordType)) as unknown as readonly Escape[];
-}
-
 export async function catchReading(library: Library, window: LaneWindow): Promise<CatchReading> {
   const inWindow = (day: string): boolean => day >= window.from && day <= window.to;
-  const [escapes, allDrills, tree] = await Promise.all([escapesIn(library), library.list("drill"), library.projectTree()]);
+  const [escapes, allDrills, tree] = await Promise.all([escapesOf(library), library.list("drill"), library.projectTree()]);
   const harvested = escapes.filter((one) => inWindow(one.createdAt.slice(0, 10))).map((one) => one.fields);
   const drills = allDrills.map((one) => one.fields).filter((drill) => inWindow(drill.date));
   const storyTitle = new Map(tree.stories.map((story) => [story.id, story.title] as const));

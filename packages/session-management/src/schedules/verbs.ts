@@ -15,7 +15,6 @@ type Outcome = (typeof OUTCOMES)[number];
 type Ran = Extract<Line, { kind: "process-ran" }>;
 
 const MINUTE = 60_000;
-const PREP_PROCESS_TITLE = "Preparing the owner's open questions";
 const PREP_PROCESS_ID = "process_04f988e3237f";
 const CORE_LIBRARIAN = "librarian-curator";
 const PLUGIN_LIBRARIAN = /^librarian-([a-z0-9][a-z0-9-]*)$/;
@@ -168,11 +167,10 @@ const prepWake = verb({
   async act({ questions = [], held, dir }, context: SessionVerbContext) {
     const home = process.env.HOME ?? os.homedir();
     const lanes = path.join(home, "storytree-lanes");
-    const prep = (await context.library.list("process")).find((one) => one.fields.title === PREP_PROCESS_TITLE);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
-      process: prep?.id ?? PREP_PROCESS_ID,
+      process: PREP_PROCESS_ID,
       now: new Date(),
       alive: (pid) => {
         try {

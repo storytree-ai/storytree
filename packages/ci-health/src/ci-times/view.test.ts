@@ -34,20 +34,23 @@ function host(): CiTimesHost {
   return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } } };
 }
 
-test("6.6 The map's bottom-left strip shows the CI times reading as four dim figures on one line, time to merge with its sparkline, and no strip with nothing recorded", async (t) => {
-  assert.deepEqual(lines(renderCiTimes(READING, NOW)), [
-    "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂ 57 min last week",
-    "Run 13 min, Windows slowest",
-    "Queue reds 22%",
-    "In CI 2, in queue 1, 3 min ago",
-  ]);
-
+test("6.6 The map's bottom-left strip shows only the median time to merge and its sparkline, with only their hover, and no strip with nothing recorded", async (t) => {
+  const expected = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
   const shown = host();
   const block = mountCiTimes(shown, { read: async () => READING, now: () => NOW });
   await tick();
   assert.equal(shown.hidden, false);
-  assert.match(shown.innerHTML, /Queue reds 22%/);
-  assert.match(shown.title, /22 of 100 merge-queue runs failed/);
+  assert.deepEqual({ strip: lines(shown.innerHTML), hover: shown.title }, {
+    strip: [expected],
+    hover: [
+      "acme/shop, the last 7 days against the 7 before.",
+      "To merge: ready for review to merged, the median of 40 pull requests this week; the bars, each day's median over two weeks, last week's dimmed.",
+    ].join("\n"),
+  });
+  for (const removed of [/57 min last week/, /Run 13 min|Run:/, /Windows slowest|slowest:/, /Queue reds 22%|Queue reds:/, /In CI 2|In CI and in queue:/, /in queue 1/]) {
+    assert.doesNotMatch(shown.innerHTML, removed);
+    assert.doesNotMatch(shown.title, removed);
+  }
   assert.match((shown.ownerDocument.adoptedStyleSheets as unknown as { text: string }[]).map(({ text }) => text).join(""), /\.ci-times \{ position: absolute; left: calc\(var\(--rail-width, 0px\) \+ 12px\); bottom: 8px/,
     "pinned to the map's bottom-left, beside the rail");
   block.stop();
@@ -61,16 +64,16 @@ test("6.6 The map's bottom-left strip shows the CI times reading as four dim fig
   assert.equal(empty.innerHTML, "");
 });
 
-test("6.6 The strip says a long time to merge in hours, and a last recording hours or days old by its age", () => {
+test("6.6 The strip says a long time to merge in hours, without last week's figure or the recording's age", () => {
   const slow: CiTimesReading = { ...READING, toMerge: { ...READING.toMerge, median: 95, was: 150 }, readAt: "2026-11-10T09:00:00.000Z" };
-  assert.deepEqual(lines(renderCiTimes(slow, NOW)).map((line, at) => (at === 0 ? line.replace(/ [▁-█·]+ /, " ") : line)), [
-    "To merge 1 h 35 2 h 30 last week",
-    "Run 13 min, Windows slowest",
-    "Queue reds 22%",
-    "In CI 2, in queue 1, 3 h ago",
-  ]);
-  assert.match(lines(renderCiTimes({ ...slow, readAt: "2026-11-07T12:00:00.000Z" }, NOW))[3]!, /, 3 days ago$/);
-  assert.match(lines(renderCiTimes({ ...slow, readAt: NOW.toISOString(), queue: { reds: 0, runs: 0 } }, NOW)).slice(2).join("|"), /^Queue reds —\|.*, just now$/);
+  const expected = "To merge 1 h 35 ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  for (const reading of [
+    slow,
+    { ...slow, readAt: "2026-11-07T12:00:00.000Z" },
+    { ...slow, readAt: NOW.toISOString(), queue: { reds: 0, runs: 0 } },
+  ]) {
+    assert.deepEqual(lines(renderCiTimes(reading, NOW)), [expected]);
+  }
 });
 
 test("6.6 The app records only from a project folder whose origin is on GitHub, into that repository's times", async (t) => {
@@ -212,21 +215,4 @@ test("6.6 A recording under way when the library closes writes nothing more to i
   await recorded.catch(() => {});
   await tick();
   assert.deepEqual(logged, [], "the closed library is not written to, and no error is said");
-});
-
-test("6.8 Given a live count of the pull requests in CI and in the queue, the strip says it, live, rather than the last recording's; without one it says the recording's", async (t) => {
-  const live = { inCi: 4, inQueue: 0 };
-  assert.equal(lines(renderCiTimes(READING, NOW, live))[3], "In CI 4, in queue 0, live");
-
-  const shown = host();
-  const block = mountCiTimes(shown, { read: async () => READING, going: () => live, now: () => NOW });
-  t.after(() => block.stop());
-  const none = host();
-  const recorded = mountCiTimes(none, { read: async () => READING, going: () => undefined, now: () => NOW });
-  t.after(() => recorded.stop());
-  await tick();
-  assert.match(shown.innerHTML, /In CI 4, in queue 0, live/);
-  assert.match(shown.title, /In CI and in queue: the open pull requests as their branch states say them now\./);
-  assert.match(none.innerHTML, /In CI 2, in queue 1, 3 min ago/, "no live count: the recording's");
-  assert.match(none.title, /In CI and in queue: as the last recording saw them/);
 });

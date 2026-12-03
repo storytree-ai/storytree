@@ -26,7 +26,7 @@ const strip = page => page.evaluate(() => {
 });
 const inCorner = found => {
   assert.equal(found.hidden, false);
-  assert.deepEqual(found.lines.length, 4, 'four figures');
+  assert.deepEqual(found.lines.length, 1, 'one figure');
   assert.ok(found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 

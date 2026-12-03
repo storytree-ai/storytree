@@ -44,6 +44,35 @@ test("3.14 lines a hook writes while storytree cannot be reached wait on this ma
   }
 });
 
+test("3.75 a session-start hook drops another session's queued start from a baked cloud environment, uploads its other waiting line, and records the new session's start", async () => {
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const home = storytreeHome(dir, false);
+      const folder = await projectFolder(dir, project);
+      const old = `${project}-baked`;
+      const current = `${project}-current`;
+      const hookRun = async (name: string, session: string) => {
+        const input = { ...JSON.parse(recorded("claude-code", name, folder)), session_id: session, transcript_path: `/root/.claude/projects/-home-user-storytree/${session}.jsonl` };
+        const ran = await runHook("claude-code", JSON.stringify(input), home);
+        assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
+      };
+      await hookRun("session-start-startup", old);
+      await hookRun("post-tool-use-bash", old);
+      assert.equal(await linesAnywhereFor(old), 0, "the old session's lines wait while storytree is stopped");
+
+      placeTestServer(path.join(home, "pgdata"));
+      await hookRun("session-start-startup", current);
+      assert.deepEqual((await linesOf(project)).map((line) => [line.session, line.kind, line.transcript]), [
+        [old, "command-run", `/root/.claude/projects/-home-user-storytree/${old}.jsonl`],
+        [current, "session-started", `/root/.claude/projects/-home-user-storytree/${current}.jsonl`],
+      ]);
+    });
+  } finally {
+    await dropTestProjects([project]);
+  }
+});
+
 test("3.25 a hook in a checkout not approved for the project its marker names writes nothing to that project's log, queues nothing that is ever uploaded, and the status line shows nothing; the approved checkout's lines still arrive (ADR-0942)", async () => {
   const project = uniqueProjectName();
   try {

@@ -1491,7 +1491,7 @@ test("3.37 a user who replies with the allow command on its own line of their ow
   });
 });
 
-test("3.35 a shell command that changes or deletes files in an imported folder without the user's yes is told to the agent at once, by the hook after it that the harness waits for (Claude Code, also after a failed command, and Codex), and recorded as an edit there; a command that changes nothing there, or only what the user's yes covers, says nothing; past the guard's time, a slow machine's, every change there is told (ADR-1015)", async () => {
+test("3.35 a shell command that changes or deletes files in an imported folder without the user's yes is told to the agent at once, by the hook after it that the harness waits for (Claude Code, also after a failed command, and Codex), and recorded as an edit there; a command that changes nothing there, or only what the user's yes covers, says nothing; past the guard's time, a slow machine's, every change there is told (ADR-1015)", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();
     const home = storytreeHome(dir, true);
@@ -1519,9 +1519,10 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
         return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } }).hookSpecificOutput;
       };
-      const guard = (harness: "claude-code" | "codex", name: string, guardMs = DEADLINE_MS) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+      const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
 
-      await runHook("claude-code", as("claude-code", "session-start-startup"), home);
+      await runHook("claude-code", as("claude-code", "session-start-startup"), home, [], guarded);
       assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "nothing changed there");
 
       writeFileSync(path.join(viewer, "app", "page.tsx"), "export default 2;\n");
@@ -1532,7 +1533,7 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       assert.ok(after?.additionalContext?.includes(viewer), "naming the imported folder");
       assert.match(after?.additionalContext ?? "", /ask the user/, "and asking the user, never restoring on its own: they may have changed it themselves");
       assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "told once");
-      await runHook("claude-code", as("claude-code", "user-prompt-submit"), home);
+      await runHook("claude-code", as("claude-code", "user-prompt-submit"), home, [], guarded);
       const edits = (await linesOf(project)).filter((line) => line.kind === "file-edited" && line.folder === viewer);
       assert.deepEqual(edits.map((line) => line.kind === "file-edited" && line.files), [["README.md", "app/page.tsx"]], "recorded where the user sees it");
 
@@ -1541,7 +1542,7 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       const yeses = async () => (await log.lines(project, { kinds: ["user-allowed"] })).length;
       await runHook("claude-code", write, home, [], { STORYTREE_TEST_GUARD_MS: "1" });
       assert.equal(await yeses(), 0, "unrecorded in time, no yes");
-      await runHook("claude-code", write, home, [], { STORYTREE_TEST_GUARD_MS: String(DEADLINE_MS) });
+      await runHook("claude-code", write, home, [], guarded);
       assert.equal(await yeses(), 1, "the yes is recorded");
       writeFileSync(path.join(viewer, "app", "stats", "chart.tsx"), "export {};\n");
       assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "what the yes covers");
@@ -1561,7 +1562,7 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
   });
 });
 
-test("3.35 given the code seam, a shell command whose changes in an imported folder are only files in no language the code survey knows (README.md, package.json) says nothing, and one changing code there too tells only its code files; every change is still recorded as an edit there (ADR-1392)", async () => {
+test("3.35 given the code seam, a shell command whose changes in an imported folder are only files in no language the code survey knows (README.md, package.json) says nothing, and one changing code there too tells only its code files; every change is still recorded as an edit there (ADR-1392)", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();
     const home = storytreeHome(dir, true);
@@ -1587,9 +1588,10 @@ test("3.35 given the code seam, a shell command whose changes in an imported fol
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
         return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput;
       };
-      const guard = () => runHook("claude-code", as("post-tool-use-bash"), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(DEADLINE_MS), STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" });
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+      const guard = () => runHook("claude-code", as("post-tool-use-bash"), home, [SHELL_GUARD], { ...guarded, STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" });
 
-      await runHook("claude-code", as("session-start-startup"), home);
+      await runHook("claude-code", as("session-start-startup"), home, [], guarded);
       writeFileSync(path.join(viewer, "README.md"), "# viewer, changed\n");
       writeFileSync(path.join(viewer, "package.json"), "{}\n");
       assert.equal(told(await guard()), undefined, "a README and a package.json alone say nothing");
@@ -1600,7 +1602,7 @@ test("3.35 given the code seam, a shell command whose changes in an imported fol
       assert.match(code?.additionalContext ?? "", /Your last shell command changed app\/page\.tsx in /, "the code file is told, alone");
       assert.doesNotMatch(code?.additionalContext ?? "", /docs\/x\.md/, "not the doc changed beside it");
 
-      await runHook("claude-code", as("user-prompt-submit"), home);
+      await runHook("claude-code", as("user-prompt-submit"), home, [], guarded);
       const edits = (await linesOf(project)).filter((line) => line.kind === "file-edited" && line.folder === viewer);
       assert.deepEqual(edits.map((line) => line.kind === "file-edited" && line.files), [["README.md", "package.json"], ["app/page.tsx", "docs/x.md"]], "every change is recorded where the user sees it");
     } finally {

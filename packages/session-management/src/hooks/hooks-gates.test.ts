@@ -1,0 +1,331 @@
+// Capability 3 · Hooks
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { connect } from "@storytree/library";
+import { openActivityLog } from "../activity/index.js";
+import { machineOf, recordImport } from "@storytree/project-and-caller";
+import { claim } from "../claims/index.js";
+import { EDIT_GATE } from "./edit-gate.js";
+import { SHELL_GUARD } from "./shell-guard.js";
+import { hookFailures } from "./failures.js";
+import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, addedContext, prompted, useHookBuild } from "../testing/hook-world.js";
+
+useHookBuild();
+
+test("3.26 the hook before a file-edit tool, run as setup registers it, refuses a Claude Code edit and a Codex patch to a capability another live session holds, with the reason the agent reads, and says nothing for a file that declares no capability (ADR-0949 D3)", async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const increment = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, increment, "driving the email form")).ok, true);
+      const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
+      mkdirSync(src, { recursive: true });
+      writeFileSync(path.join(src, "form.ts"), "/**\n * Capability 1 · Email form\n */\n");
+      writeFileSync(path.join(src, "notes.ts"), "export const notes = 1;\n");
+      const before = (tool: string, toolInput: Record<string, unknown>) => JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: tool, tool_input: toolInput });
+      const refusalIn = (ran: Ran) => {
+        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string }; decision?: string });
+      };
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+
+      const edited = refusalIn(await runHook("claude-code", before("Edit", { file_path: path.join(src, "form.ts"), old_string: "1", new_string: "2" }), home, [EDIT_GATE], guarded));
+      assert.equal(edited?.hookSpecificOutput?.permissionDecision, "deny");
+      assert.match(edited?.hookSpecificOutput?.permissionDecisionReason ?? "", /refused before it happened.*"1 · Email form".*Codex session holder holds it/);
+      const patch = "*** Begin Patch\n*** Add File: packages/visitor-can-sign-up/src/more.ts\n+/**\n+ * Capability 1 · Email form\n+ */\n*** End Patch\n";
+      assert.equal(refusalIn(await runHook("codex", before("apply_patch", { command: patch }), home, [EDIT_GATE], guarded))?.decision, "block", "an added file is read from the patch");
+      assert.equal(refusalIn(await runHook("claude-code", before("Write", { file_path: path.join(src, "notes.ts"), content: "export const notes = 2;\n" }), home, [EDIT_GATE], guarded)), undefined);
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});
+
+test("3.34 after Claude Code runs an edit to imported code that the gate had it ask the user about, the hook after the edit records the user's yes, so the increment's next edit there is not asked again; a harness that cannot ask is refused, naming the command the user types at their own terminal (ADR-1015, contract 5.41)", { timeout: 150_000 }, async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const viewer = path.join(dir, "viewer");
+    mkdirSync(path.join(viewer, "app", "stats"), { recursive: true });
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const machine = machineOf(home);
+      await recordImport(storytree, { project, machine: machine.id, machineName: machine.name, folder: viewer, repository: "https://github.com/someone/viewer.git" });
+      const library = await storytree.openProject(project);
+      const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
+      const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
+      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const increment = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      assert.equal((await claim({ log, library, project, session: "editor", harness: "claude-code" }, increment, "the stats page")).ok, true);
+      const write = (event: string, file: string) => JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: event, tool_name: "Write", tool_input: { file_path: path.join(viewer, "app", "stats", file), content: "export {};\n" } });
+      const patch = JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${path.join(viewer, "app", "stats", "more.tsx")}\n+export {};\n*** End Patch\n` } });
+      const answer = (ran: Ran) => (ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string } }));
+
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "page.tsx"), home, [EDIT_GATE], guarded))?.hookSpecificOutput?.permissionDecision, "ask");
+      const refused = answer(await runHook("codex", patch, home, [EDIT_GATE], guarded));
+      assert.equal(refused?.decision, "block", "a harness that cannot ask is refused");
+      assert.ok(refused?.reason?.includes(`storytree workspace allow ${increment}`), "naming the command the user types to say yes");
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "chart.tsx"), home, [EDIT_GATE], guarded))?.hookSpecificOutput?.permissionDecision, "ask", "asking alone records no yes");
+      const seamed = { ...guarded, STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" };
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "README.md"), home, [EDIT_GATE], seamed)), undefined, "given the code seam, a README under the listed capability is not asked");
+      await runHook("claude-code", write("PostToolUse", "README.md"), home, [], seamed);
+      assert.deepEqual(await log.lines(project, { kinds: ["user-allowed"] }), [], "so the hook after it records no yes the user never gave");
+      await runHook("claude-code", write("PostToolUse", "page.tsx"), home, [], guarded);
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "chart.tsx"), home, [EDIT_GATE], guarded)), undefined, "the increment's next edit goes through unasked");
+      assert.equal(answer(await runHook("codex", patch, home, [EDIT_GATE], guarded)), undefined, "the yes is on the increment, whichever harness edits for it");
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});
+
+test("3.37 a user who replies with the allow command on its own line of their own message says yes in the conversation: the prompt hook records it on the increment for that session and tells the agent, so its next edit to imported code goes through; the command only mentioned in a sentence records nothing, and a harness that cannot ask names replying with it (ADR-1015, contract 5.42)", { timeout: 150_000 }, async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const viewer = path.join(dir, "viewer");
+    mkdirSync(path.join(viewer, "app", "stats"), { recursive: true });
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const machine = machineOf(home);
+      await recordImport(storytree, { project, machine: machine.id, machineName: machine.name, folder: viewer, repository: "https://github.com/someone/viewer.git" });
+      const library = await storytree.openProject(project);
+      const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
+      const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
+      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const increment = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      assert.equal((await claim({ log, library, project, session: "editor", harness: "codex" }, increment, "the stats page")).ok, true);
+      const patch = JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${path.join(viewer, "app", "stats", "more.tsx")}\n+export {};\n*** End Patch\n` } });
+      const gate = async () => {
+        const ran = await runHook("codex", patch, home, [EDIT_GATE], { STORYTREE_TEST_GUARD_MS: "60000" });
+        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { decision?: string; reason?: string });
+      };
+
+      const refused = await gate();
+      assert.equal(refused?.decision, "block");
+      assert.match(refused?.reason ?? "", new RegExp(`own message.*storytree workspace allow ${increment}|storytree workspace allow ${increment}.*own message`, "s"), "the refusal names replying with the command");
+
+      const mentioned = await runHook("codex", prompted("codex", folder, `What does storytree workspace allow ${increment} do?`, "editor"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
+      assert.equal(addedContext(mentioned)?.includes(increment) ?? false, false, "a sentence that mentions the command says nothing of a yes");
+      assert.equal((await gate())?.decision, "block", "and records none");
+
+      const said = await runHook("codex", prompted("codex", folder, `yes, change it\n  pnpm storytree workspace allow ${increment}  \n`, "editor"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
+      assert.deepEqual({ code: said.code, stderr: said.stderr }, { code: 0, stderr: "" });
+      assert.ok(addedContext(said)?.includes(increment), "the agent is told the user's yes is recorded");
+      assert.equal(await gate(), undefined, "the session's next edit there goes through");
+      const yes = (await log.lines(project, { kinds: ["user-allowed"] })).map((line) => line.kind === "user-allowed" && [line.session, line.source, line.how, line.increment]);
+      assert.deepEqual(yes, [["editor", "hook", "said", increment]]);
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});
+
+test("3.35 a shell command that changes or deletes files in an imported folder without the user's yes is told to the agent at once, by the hook after it that the harness waits for (Claude Code, also after a failed command, and Codex), and recorded as an edit there; a command that changes nothing there, or only what the user's yes covers, says nothing; past the guard's time, a slow machine's, every change there is told (ADR-1015)", { timeout: 150_000 }, async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const viewer = path.join(dir, "viewer");
+    mkdirSync(path.join(viewer, "app", "stats"), { recursive: true });
+    writeFileSync(path.join(viewer, "app", "page.tsx"), "export default 1;\n");
+    writeFileSync(path.join(viewer, "README.md"), "# viewer\n");
+    git(viewer, "init", "-q");
+    git(viewer, "add", ".");
+    git(viewer, "commit", "-q", "-m", "viewer");
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const machine = machineOf(home);
+      await recordImport(storytree, { project, machine: machine.id, machineName: machine.name, folder: viewer, repository: "https://github.com/someone/viewer.git" });
+      const library = await storytree.openProject(project);
+      const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
+      const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
+      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const increment = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      assert.equal((await claim({ log, library, project, session: "shell", harness: "claude-code" }, increment, "the stats page")).ok, true);
+      const as = (harness: "claude-code" | "codex", name: string) => JSON.stringify({ ...JSON.parse(recorded(harness, name, folder)) as object, session_id: "shell" });
+      const told = (ran: Ran) => {
+        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } }).hookSpecificOutput;
+      };
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+      const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
+
+      await runHook("claude-code", as("claude-code", "session-start-startup"), home, [], guarded);
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "nothing changed there");
+
+      writeFileSync(path.join(viewer, "app", "page.tsx"), "export default 2;\n");
+      rmSync(path.join(viewer, "README.md"));
+      const after = told(await guard("claude-code", "post-tool-use-failure-bash"));
+      assert.equal(after?.hookEventName, "PostToolUseFailure");
+      assert.match(after?.additionalContext ?? "", /README\.md.*app\/page\.tsx/s);
+      assert.ok(after?.additionalContext?.includes(viewer), "naming the imported folder");
+      assert.match(after?.additionalContext ?? "", /ask the user/, "and asking the user, never restoring on its own: they may have changed it themselves");
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "told once");
+      await runHook("claude-code", as("claude-code", "user-prompt-submit"), home, [], guarded);
+      const edits = (await linesOf(project)).filter((line) => line.kind === "file-edited" && line.folder === viewer);
+      assert.deepEqual(edits.map((line) => line.kind === "file-edited" && line.files), [["README.md", "app/page.tsx"]], "recorded where the user sees it");
+
+      const write = JSON.stringify({ session_id: "shell", cwd: folder, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: path.join(viewer, "app", "stats", "page.tsx"), content: "export {};\n" } });
+      writeFileSync(path.join(viewer, "app", "stats", "page.tsx"), "export {};\n");
+      const yeses = async () => (await log.lines(project, { kinds: ["user-allowed"] })).length;
+      await runHook("claude-code", write, home, [], { STORYTREE_TEST_GUARD_MS: "1" });
+      assert.equal(await yeses(), 0, "unrecorded in time, no yes");
+      await runHook("claude-code", write, home, [], guarded);
+      assert.equal(await yeses(), 1, "the yes is recorded");
+      writeFileSync(path.join(viewer, "app", "stats", "chart.tsx"), "export {};\n");
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "what the yes covers");
+      writeFileSync(path.join(viewer, "app", "stats", "table.tsx"), "export {};\n");
+      assert.match(told(await guard("claude-code", "post-tool-use-bash", 1))?.additionalContext ?? "", /table\.tsx/, "unjudged in time, even what the yes covers is told");
+
+      writeFileSync(path.join(viewer, "package.json"), "{}\n");
+      const codex = told(await guard("codex", "post-tool-use-bash"));
+      assert.equal(codex?.hookEventName, "PostToolUse");
+      assert.match(codex?.additionalContext ?? "", /package\.json/);
+      assert.doesNotMatch(codex?.additionalContext ?? "", /chart\.tsx/);
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});
+
+test("3.35 given the code seam, a shell command whose changes in an imported folder are only files in no language the code survey knows (README.md, package.json) says nothing, and one changing code there too tells only its code files; every change is still recorded as an edit there (ADR-1392)", { timeout: 150_000 }, async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const viewer = path.join(dir, "viewer");
+    mkdirSync(path.join(viewer, "app"), { recursive: true });
+    mkdirSync(path.join(viewer, "docs"), { recursive: true });
+    writeFileSync(path.join(viewer, "app", "page.tsx"), "export default 1;\n");
+    writeFileSync(path.join(viewer, "README.md"), "# viewer\n");
+    git(viewer, "init", "-q");
+    git(viewer, "add", ".");
+    git(viewer, "commit", "-q", "-m", "viewer");
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const machine = machineOf(home);
+      await recordImport(storytree, { project, machine: machine.id, machineName: machine.name, folder: viewer, repository: "https://github.com/someone/viewer.git" });
+      const library = await storytree.openProject(project);
+      const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
+      await library.addCapability({ title: "Whole viewer", story: mapped!.id, covers: ["."] });
+      const as = (name: string) => JSON.stringify({ ...JSON.parse(recorded("claude-code", name, folder)) as object, session_id: "shell" });
+      const told = (ran: Ran) => {
+        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput;
+      };
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+      const gaveUp = () => hookFailures(home, "shell").filter(({ stage }) => stage === "observe").length;
+      const observed = async (run: () => Promise<Ran>): Promise<Ran> => { const before = gaveUp(); const ran = await run(); return gaveUp() > before ? observed(run) : ran; };
+      const guard = () => observed(() => runHook("claude-code", as("post-tool-use-bash"), home, [SHELL_GUARD], { ...guarded, STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" }));
+
+      await observed(() => runHook("claude-code", as("session-start-startup"), home, [], guarded));
+      writeFileSync(path.join(viewer, "README.md"), "# viewer, changed\n");
+      writeFileSync(path.join(viewer, "package.json"), "{}\n");
+      assert.equal(told(await guard()), undefined, "a README and a package.json alone say nothing");
+
+      writeFileSync(path.join(viewer, "app", "page.tsx"), "export default 2;\n");
+      writeFileSync(path.join(viewer, "docs", "x.md"), "# x\n");
+      const code = told(await guard());
+      assert.match(code?.additionalContext ?? "", /Your last shell command changed app\/page\.tsx in /, "the code file is told, alone");
+      assert.doesNotMatch(code?.additionalContext ?? "", /docs\/x\.md/, "not the doc changed beside it");
+
+      await runHook("claude-code", as("user-prompt-submit"), home, [], guarded);
+      const edits = (await linesOf(project)).filter((line) => line.kind === "file-edited" && line.folder === viewer);
+      assert.deepEqual(edits.map((line) => line.kind === "file-edited" && line.files), [["README.md", "package.json"], ["app/page.tsx", "docs/x.md"]], "every change is recorded where the user sees it");
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});
+
+test("3.36 a shell command that changes files in a capability its session's increment does not list, or that another live session holds, is told to the agent at once by the hook after it that the harness waits for, as the hook before an edit tool would refuse it; a change to a listed capability, or none, says nothing; a command that returns such a file to the branch's base content, as a git checkout undoing the trespass does, says nothing; past the guard's time, a slow machine's, the worktree's changes say nothing, as an edit the gate could not judge goes ahead (ADR-0949 D3)", { timeout: 150_000 }, async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
+    mkdirSync(src, { recursive: true });
+    writeFileSync(path.join(src, "form.ts"), "/**\n * Capability 1 · Email form\n */\n");
+    writeFileSync(path.join(src, "thanks.ts"), "/**\n * Capability 2 · Thanks page\n */\n");
+    writeFileSync(path.join(src, "footer.ts"), "/**\n * Capability 3 · Footer\n */\n");
+    git(folder, "init", "-q");
+    git(folder, "add", ".");
+    git(folder, "commit", "-q", "-m", "site");
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
+      const thanks = (await library.addCapability({ title: "2 · Thanks page", story: story.id })).id;
+      await library.addCapability({ title: "3 · Footer", story: story.id });
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const held = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const mine = (await library.addIncrement({ arc: arc.id, title: "thanks page", objective: "thanks page", body: "thanks page", capabilities: [thanks] })).id;
+      assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, held, "driving the email form")).ok, true);
+      assert.equal((await claim({ log, library, project, session: "shell", harness: "claude-code" }, mine, "driving the thanks page")).ok, true);
+      const as = (harness: "claude-code" | "codex", name: string) => JSON.stringify({ ...JSON.parse(recorded(harness, name, folder)) as object, session_id: "shell" });
+      const told = (ran: Ran) => {
+        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } }).hookSpecificOutput;
+      };
+      const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
+
+      await runHook("claude-code", as("claude-code", "session-start-startup"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "nothing changed");
+      writeFileSync(path.join(src, "thanks.ts"), "/**\n * Capability 2 · Thanks page\n */\nexport {};\n");
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "the increment lists it");
+
+      writeFileSync(path.join(src, "footer.ts"), "/**\n * Capability 3 · Footer\n */\nexport {};\n");
+      const unlisted = told(await guard("claude-code", "post-tool-use-failure-bash"));
+      assert.equal(unlisted?.hookEventName, "PostToolUseFailure");
+      assert.match(unlisted?.additionalContext ?? "", /footer\.ts.*"3 · Footer".*does not name/s);
+      assert.match(unlisted?.additionalContext ?? "", /storytree workspace claim/, "naming the way through");
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "told once");
+      writeFileSync(path.join(src, "footer.ts"), "/**\n * Capability 3 · Footer\n */\nexport const late = 1;\n");
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash", 1)), undefined, "unjudged in time, the worktree's changes go ahead untold");
+
+      writeFileSync(path.join(src, "form.ts"), "/**\n * Capability 1 · Email form\n */\nexport {};\n");
+      const heldBy = told(await guard("codex", "post-tool-use-bash"));
+      assert.equal(heldBy?.hookEventName, "PostToolUse");
+      assert.match(heldBy?.additionalContext ?? "", /form\.ts.*"1 · Email form".*session holder holds it/s);
+      assert.match(heldBy?.additionalContext ?? "", /Back off/);
+      git(folder, "checkout", "--", "packages/visitor-can-sign-up/src/form.ts");
+      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "the held file restored to the branch's base is no trespass");
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});

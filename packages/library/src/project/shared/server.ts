@@ -121,6 +121,8 @@ export function actingAs(role: string | undefined): PoolConfig {
 
 const RESET_TRIES = 5;
 
+const QUEUE_TIMEOUT_MESSAGE = "timeout exceeded when trying to connect";
+
 export const IDLE_IN_TRANSACTION_MS = 10_000;
 
 export function newPool(config: WaitingPoolConfig, base: typeof pg.Pool = pg.Pool): Pool {
@@ -185,7 +187,8 @@ function slotWaitingPool(base: typeof pg.Pool): typeof pg.Pool {
         } catch (error) {
           const full = sqlState(error) === "53300";
           const reset = errorCode(error) === "ECONNRESET" && ++resets <= RESET_TRIES;
-          if ((!full && !reset) || Date.now() + pause > giveUpAt) throw error;
+          const queued = error instanceof Error && error.message === QUEUE_TIMEOUT_MESSAGE;
+          if ((!full && !reset && !queued) || Date.now() + pause > giveUpAt) throw error;
           if (full && Date.now() - this.#saidAt > waitMs) {
             this.#saidAt = Date.now();
             say(`the library's server has no free connection slot (${(error as Error).message}); waiting up to ${seconds(waitMs)} for one`);

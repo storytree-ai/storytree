@@ -35,3 +35,5 @@ each picture. Captures are evidence, uploaded to the
 evidence bucket with their pull request and never committed (ADR-1234).
 
 In the evidence bucket for #1412, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1412/map-with-ci-times.png`, `1412/ci-times-close.png`, `1412/map-with-ci-times-rail-collapsed.png`.
+
+In the evidence bucket for #1426, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1426/map-with-ci-times.png`, `1426/ci-times-close.png`, `1426/map-with-ci-times-rail-collapsed.png`.

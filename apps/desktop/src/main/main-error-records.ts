@@ -1,4 +1,3 @@
-// Capability 9 · Errors and app.log
 import { createHash } from "node:crypto";
 
 import type { Storytree } from "@storytree/library";

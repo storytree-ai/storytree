@@ -105,7 +105,7 @@ export type StoryPart = StoryRecordKind | ClosingStep;
 
 const isKind = (part: StoryPart): part is StoryRecordKind => "kind" in part;
 
-export function useStoryKinds(parts: readonly StoryPart[]): void {
+export function useStoryKinds(parts: readonly StoryPart[]): () => void {
   const kinds = parts.filter(isKind);
   const steps = handedClosingSteps();
   handClosingSteps([...steps, ...new Set(parts.filter((part): part is ClosingStep => !isKind(part) && !steps.includes(part)))]);
@@ -113,6 +113,10 @@ export function useStoryKinds(parts: readonly StoryPart[]): void {
   const next = [...storyKinds, ...kinds.filter((kind) => !storyKinds.includes(kind))];
   withStoryKinds(LIBRARY_SCHEMA, next);
   handStoryKinds(next);
+  return () => {
+    handStoryKinds(storyKinds);
+    handClosingSteps(steps);
+  };
 }
 
 export function storySchema(): LibrarySchema {

@@ -1,4 +1,3 @@
-// Capability 8 · Page bridge
 import { asReader } from "@storytree/library/reads";
 
 import type { PageHandlers } from "../page-operations.js";

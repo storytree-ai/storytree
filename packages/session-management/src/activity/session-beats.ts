@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import type { Pool } from "pg";
 
 import type { Beat } from "../readings.js";

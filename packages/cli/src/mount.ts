@@ -147,9 +147,10 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent), watcher };
         const activity = declared.callerless ? undefined : await context.activityContext();
         const opened = activity === undefined ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...activity, sessions: arcSessions(activity.log) };
-        const written = !declared.writes || declared.callerless ? undefined : await writtenLibrary(opened.library, named);
+        const writes = writesNow(declared, given);
+        const written = !writes || declared.callerless ? undefined : await writtenLibrary(opened.library, named);
         const caller = written === undefined ? opened : { ...opened, library: written, claims: () => context.claims(written.name) };
-        const answer = await declared.act(input, declared.writes ? writing(caller, context) : caller, WORDS);
+        const answer = await declared.act(input, writes ? writing(caller, context) : caller, WORDS);
         if (answer.raw) return { text: answer.text, raw: true };
         const next: Next[] = (answer.next ?? []).map((step) => ({ command: WORDS.say(step), why: step.why }));
         return { text: answer.text, ...(next.length === 0 ? {} : { next }) };
@@ -164,6 +165,11 @@ function wherePlaces(declared: Verb<VerbInputs, never>): (keyof typeof WHERE_INP
   if (!declared.writes || declared.callerless) return [];
   const added = (Object.keys(WHERE_INPUTS) as (keyof typeof WHERE_INPUTS)[]).filter((key) => !(key in declared.inputs));
   return Object.values(declared.inputs).some((one) => one.kind === "fields") ? added.filter((key) => key === "project") : added;
+}
+
+function writesNow(declared: Verb<VerbInputs, never>, given: Readonly<Record<string, unknown>>): boolean {
+  if (declared.writes === undefined) return false;
+  return declared.writes === true || given[declared.writes.when] === true;
 }
 
 function fieldsOf(declared: Verb<VerbInputs, never>, given: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {

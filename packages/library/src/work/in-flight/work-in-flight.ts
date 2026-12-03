@@ -204,8 +204,8 @@ export class WorkInFlight {
     return this.#serially(() => waitWrites.removeWait(this.#records, waiter, blocker, options));
   }
 
-  releaseOnVerdict(contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number): Promise<string[]> {
-    return this.#serially(() => waitWrites.releaseOnVerdict(this.#records, contract, capability, verdict, options, asOf));
+  releaseOnVerdict(contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number, failedLast?: string): Promise<string[]> {
+    return this.#serially(() => waitWrites.releaseOnVerdict(this.#records, contract, capability, verdict, options, asOf, failedLast));
   }
 
   addWaitFor(id: string, wait: WaitWrite, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {

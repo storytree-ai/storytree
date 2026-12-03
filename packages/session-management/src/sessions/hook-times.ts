@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { ActivityLog } from "../activity/index.js";
 
 const DAY_MS = 86_400_000;

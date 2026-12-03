@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import { execFileSync } from "node:child_process";
 import { readdirSync, readlinkSync, statSync } from "node:fs";
 import path from "node:path";

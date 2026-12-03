@@ -1,4 +1,3 @@
-// Capability 2 · First encounters
 import { KINDS, type Kind } from "./cards.js";
 
 export type Target =

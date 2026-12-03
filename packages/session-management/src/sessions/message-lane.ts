@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Library, WriteOptions } from "@storytree/library";
 
 import type { ActivityLog, LaneMessage } from "../activity/index.js";

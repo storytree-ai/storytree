@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import { build } from "esbuild";
 import { chromium, type Browser, type BrowserServer } from "playwright-core";
 import { endChrome } from "./end-chrome.js";
-import { waitUntil } from "@storytree/test-waits";
+import { scaled, waitUntil } from "@storytree/test-waits";
 
 const STORIES = 20, ROWS = 5;
 
@@ -118,7 +118,7 @@ test("3.89 · with the story panel open, every session-pointer edge marker takes
   for (const pointer of (await standing()).map(marker => marker.pointer).slice(0, 2)) {
     const marker = page.locator(`.planet-edge-pointer[data-pointer="${pointer}"]`);
     if (await marker.count() === 0) continue;
-    await marker.click({ timeout: 5_000 });
+    await marker.click({ timeout: scaled(5_000) });
     await waitUntil(async () => await marker.count() === 0, 15_000, `the capability ${pointer} to pan into view after its marker was clicked`);
   }
 });

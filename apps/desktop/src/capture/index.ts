@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 export { fakeBridge, installedUpdates } from "./fake-bridge.js";
 export type { FakeBridge, FakeBridgeOptions } from "./fake-bridge.js";
 export { browserProcess, closeBrowser, fallbackChromium, installedChromium, launch, launchFailure, launchPlan, loadPlaywright } from "./launch.js";
@@ -6,7 +5,7 @@ export type { LaunchPlan, Machine } from "./launch.js";
 export { buildFolder, captureOutput, outputFolder } from "./output.js";
 export type { CaptureRun } from "./output.js";
 export { seedWorkStates } from "./testing/seed.js";
-export { pageStorage, runCapture, settle, settledMap, withCapture } from "./runner.js";
+export { pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } from "./runner.js";
 export type { CaptureContext, CapturePage, CaptureSeed, CaptureView, SeededCaptureOptions } from "./runner.js";
 export { buildCapture } from "./build.js";
 export { captureSeed, seedFile, seedLayoutsFile } from "./seeds.js";

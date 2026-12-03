@@ -2,20 +2,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["write-names-place"];
+const RULE = "storytree/write-names-place";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const runCases = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const code = (line) => line.replaceAll("#", "$").replaceAll("'", "`");
-const refused = (line, count = 1) => ({ code: code(line), errors: Array.from({ length: count }, () => ({ messageId: "unplaced" })) });
+const refused = (line, count = 1) => ({ code: code(line), errors: Array.from({ length: count }, () => ({ messageId: "unplaced", line: 1 })) });
 
 test("8.25 · storytree/write-names-place refuses an argv array literal spelling a composed base write (fyi new through a storytree(...) wrapper with a spread of fields, -s storytree fyi new through run(\"pnpm\", ...), bare arc new, question new whose arc input is optional, fyi heard whose required input is no place, a template-built flag, two in one file each) holding no \"--project\", \"--arc\" or \"--increment\" literal, its message naming the command, escape_d6cd4011df60 and ADR-1348 D3; the same with any of the three flags, a read (library read, arc waits), a write whose required arc input is the place (arc edit, arc wait), a write asking only for its usage (\"--help\"), an array not starting with a command and a string holding the words pass", () => {
   assert.match(rule?.meta?.messages?.unplaced ?? "", /escape_d6cd4011df60/);
   assert.match(rule.meta.messages.unplaced, /ADR-1348 D3/);
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("write-names-place", rule, {
+  runCases({
     valid: [
       String.raw`export const told = (storytree: (args: string[]) => string, fyi: Record<string, string>, x: string) => storytree(["fyi", "new", "--by", "watcher", "--project", x, ...Object.entries(fyi).flatMap(([f, t]) => ['--#{f}', t])]);`,
       String.raw`export const told = (run: (cmd: string, args: string[]) => string, t: string, a: string) => run("pnpm", ["-s", "storytree", "fyi", "new", "--title", t, "--arc", a]);`,
@@ -43,9 +58,9 @@ test("8.25 · storytree/write-names-place refuses an argv array literal spelling
       refused(String.raw`export const built = (place: string, x: string) => ["fyi", "new", '--#{place}', x];`),
       refused(String.raw`export const both = (t: string) => [["arc", "new", "--title", t], ["question", "new", "--title", t]];`, 2),
     ],
-  });
+  }, "ts");
 
-  new RuleTester().run("write-names-place", rule, {
+  runCases({
     valid: [`export const parked = (t, x) => ["arc", "new", "--title", t, "--project", x];`],
     invalid: [refused(`export const parked = (t) => ["arc", "new", "--title", t];`)],
   });
@@ -62,7 +77,7 @@ test("8.25 · storytree/write-names-place refuses an argv array literal spelling
 });
 
 test("8.25 · storytree/write-names-place reads past pnpm's own options before storytree: it refuses fyi new after \"--dir\" with a non-literal value and \"-s\" holding a spread of fields, arc new after \"-C\" with a non-literal value and \"--silent\", and arc new after \"exec\", each naming no place, the message naming fyi new and arc new for the first two; the same fyi new with \"--project\" and a library read after \"--dir\" and \"-s\" pass", () => {
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("write-names-place", rule, {
+  runCases({
     valid: [
       String.raw`export const told = (run: (cmd: string, args: string[]) => string, repo: string, fields: string[], x: string) => run("pnpm", ["--dir", repo, "-s", "storytree", "fyi", "new", "--by", "watcher", "--project", x, ...fields]);`,
       String.raw`export const read = (run: (cmd: string, args: string[]) => string, repo: string, id: string) => run("pnpm", ["--dir", repo, "-s", "storytree", "library", "read", id]);`,
@@ -72,7 +87,7 @@ test("8.25 · storytree/write-names-place reads past pnpm's own options before s
       refused(String.raw`export const parked = (run: (cmd: string, args: string[]) => string, repo: string, t: string) => run("pnpm", ["-C", repo, "--silent", "storytree", "arc", "new", "--title", t]);`),
       refused(String.raw`export const parked = (run: (cmd: string, args: string[]) => string, t: string) => run("pnpm", ["exec", "storytree", "arc", "new", "--title", t]);`),
     ],
-  });
+  }, "ts");
 
   const lint = (source) => oxlint.ruleHits([{ file: "packages/b/src/b.mjs", text: source }])[0].filter(({ rule: id }) => id === "storytree/write-names-place");
   const planted = lint(`export const told = (run, repo, fields) => run("pnpm", ["--dir", repo, "-s", "storytree", "fyi", "new", "--by", "watcher", ...fields]);`);

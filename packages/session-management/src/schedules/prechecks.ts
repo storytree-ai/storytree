@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import type { Library, Precheck, RecordType } from "@storytree/library";
 
 export type PrecheckReading = { readonly work: boolean; readonly found: string };

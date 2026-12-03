@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Change, Line } from "@storytree/library";
 
 import type { LogFoldSnapshot } from "../readings.js";

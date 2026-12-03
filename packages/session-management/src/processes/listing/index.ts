@@ -1,4 +1,3 @@
-// Capability 14 · See what remains
 import { ownerSchema, sameOwner } from '../ledger/records.js';
 import type { RunOwner } from '../ledger/records.js';
 import { observeRuns } from '../observation/observe.js';

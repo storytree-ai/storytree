@@ -1,5 +1,3 @@
-// Capability 9 · Context readings
-
 export type JsonRecord = Record<string, unknown>;
 
 export const SYNTHETIC = "<synthetic>";

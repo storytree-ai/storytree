@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import type { StoryRecordKind } from "@storytree/library";
 import { composeParts } from "@storytree/plugin-loader";
 

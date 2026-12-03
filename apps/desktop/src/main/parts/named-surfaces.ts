@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import { composeParts } from "@storytree/plugin-loader";
 
 export interface NamedSurface {

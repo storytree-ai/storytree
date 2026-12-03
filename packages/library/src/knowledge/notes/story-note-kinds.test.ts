@@ -32,7 +32,7 @@ const tally: StoryRecordKind = {
   },
 };
 
-test("6.51 · a story kind handed with a note declaration is written by writeKnowledge, write_note and library new, edited by editNote under its checkEdit, found by search_notes and opened by its name, with a reference naming no live record of its types refused naming that field and a write_note with no links placed on its story's shelf; not handed, it is refused as an unknown kind", async () => {
+test("6.51 · a story kind handed with a note declaration is written by writeKnowledge, write_note and library new, edited by editNote under its checkEdit, found by search_notes and opened by its name, with a reference naming no live record of its types refused naming that field and a write_note with no links placed on its story's shelf; not handed, it is refused as an unknown kind", async (t) => {
   const noPlace = { limit: undefined, title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined };
   const toolOf = (name: string): Verb<VerbInputs, NoteToolContext> => NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === name)!;
   const contextOf = (library: NoteToolContext["library"]): NoteToolContext => ({
@@ -56,7 +56,7 @@ test("6.51 · a story kind handed with a note declaration is written by writeKno
     assert.deepEqual(await library.history(), history, "nothing was written");
   });
 
-  useStoryKinds([tally]);
+  t.after(useStoryKinds([tally]));
 
   await withLibrary(async (library) => {
     const story = await library.addStory({ title: "Pantry" });

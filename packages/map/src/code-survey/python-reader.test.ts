@@ -79,19 +79,26 @@ test("8.50 a built Python story's imports are edges in its survey: import a.b, f
   }
 });
 
-test("8.51 a Python source file's opening \"# Capability N · title\", after an optional shebang, declares its capability when the title is its number's, and nothing when the title is another's", async () => {
+test("8.15 a Python source file opening with a \"# Capability N · title\" header, after an optional shebang, and covered by no capability.json is undeclared; a capability.json covering it declares it", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "python-declares-"));
   try {
     await write(folder, {
       "packages/cart/pyproject.toml": "[project]\nname = \"cart\"\n",
       "packages/cart/src/cart/total.py": "#!/usr/bin/env python\n# Capability 2 · Totals: what a cart adds up to.\ndef total(lines):\n    return sum(lines)\n",
-      "packages/cart/src/cart/moved.py": "# Capability 2 · Shipping, moved here from another story.\nx = 1\n",
+      "packages/cart/src/cart/moved.py": "# Capability 2 · Totals\nx = 1\n",
+      "packages/cart/src/cart/lines.py": "def lines(items):\n    return list(items)\n",
+      "packages/cart/src/cart/capability.json": JSON.stringify({ exceptions: { "lines.py": "1 · Lines" } }),
     });
     const plan = { arcs: [], stories: [story("story-cart", "Cart", ["1 · Lines", "2 · Totals"])] } as unknown as AnnotatedTree;
-    const owners = await capabilitiesOfFiles(folder, ["packages/cart/src/cart/total.py", "packages/cart/src/cart/moved.py"], plan, { survey: async () => ({}) });
-    assert.deepEqual([...owners], [["packages/cart/src/cart/total.py", { capability: "story-cart-cap-2", inferred: false }]]);
+    const files = ["packages/cart/src/cart/total.py", "packages/cart/src/cart/moved.py", "packages/cart/src/cart/lines.py"];
+    const owners = await capabilitiesOfFiles(folder, files, plan, { survey: async () => ({}) });
+    assert.deepEqual([...owners], [["packages/cart/src/cart/lines.py", { capability: "story-cart-cap-1", inferred: false }]]);
+    const inferred = await capabilitiesOfFiles(folder, files.slice(0, 1), plan, { survey: async () => ({ "story-cart": { files: [{ path: "src/cart/total.py", lines: 4, capability: "story-cart-cap-1" }] } }) as never });
+    assert.deepEqual([...inferred], [["packages/cart/src/cart/total.py", { capability: "story-cart-cap-1", inferred: true }]]);
     const survey = (await codeSurveyReader().read(folder, plan))["story-cart"]!;
-    assert.deepEqual(survey.files.find((file) => file.path === "src/cart/total.py")?.declared, 2);
+    assert.equal(survey.files.find((file) => file.path === "src/cart/total.py")?.declared, undefined);
+    assert.equal(survey.files.find((file) => file.path === "src/cart/moved.py")?.declared, undefined);
+    assert.deepEqual(survey.files.find((file) => file.path === "src/cart/lines.py")?.declared, 1);
   } finally {
     await removeTemp(folder);
   }

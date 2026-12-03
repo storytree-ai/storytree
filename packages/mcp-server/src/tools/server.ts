@@ -154,149 +154,101 @@ export interface ToolHost {
 
 export type ToolPart = (host: ToolHost) => ToolExtension | undefined;
 
-export function createAgentTools(options: AgentToolOptions): AgentTools {
-  const servedTools = ["check_setup", "set_up_project"];
-  const consumers = new Map<string, readonly Consumer[]>([["set_up_project", ["user"]]]);
-  const verbHome = options.dataDir === undefined ? undefined : path.dirname(path.resolve(options.dataDir));
+interface Parts {
+  readonly home: string;
+  readonly off: readonly string[];
+  readonly standIns: ReturnType<typeof readStandIns>;
+}
+
+interface Served {
+  readonly options: AgentToolOptions;
+  readonly server: McpServer;
+  readonly connections: Connections;
+  readonly servedTools: string[];
+  readonly consumers: Map<string, readonly Consumer[]>;
+  readonly harnessTools: string[];
+  readonly home: string;
+  readonly locate: LocateOptions;
+  readonly callerOf: (context: ServerContext) => Caller;
+  readonly ownSession: string;
+  readonly armChecks: readonly ArmCheck[];
+  readonly pluginKinds: readonly string[];
+}
+
+type Act = (args: never, call: Call) => Promise<Answer>;
+
+function verbHomeOf(options: AgentToolOptions): string | undefined {
+  return options.dataDir === undefined ? undefined : path.dirname(path.resolve(options.dataDir));
+}
+
+function partsOf(options: AgentToolOptions): Parts {
   const home = options.setup?.storytreeHome ?? (options.dataDir === undefined ? storytreeHome() : path.dirname(path.resolve(options.dataDir)));
-  const off = readPartsOff(home);
-  const standIns = readStandIns(home);
-  const claimChecks = mount(standIn(CLAIM_CHECK_PARTS, "claimChecks", standIns), off).mounted;
-  const armChecks = mount(standIn(ARM_CHECK_PARTS, "armChecks", standIns), off).mounted;
+  return { home, off: readPartsOff(home), standIns: readStandIns(home) };
+}
+
+function hostOf(options: AgentToolOptions, servedTools: readonly string[], { home, off, standIns }: Parts, claimChecks: readonly ClaimCheck[], extensions: () => readonly ToolExtension[]): ToolHost {
+  const verbHome = verbHomeOf(options);
   const imports: ToolHost["imports"] = (storytree, project) => importsOf(storytree, project, machineOf(storytreeHome()).id);
-  const host: ToolHost = {
+  return {
     project: findProject(options.folder).project, tools: () => servedTools,
     imports,
     heldBack,
     factory: () => factoryFolder(home).folder,
-    landing: landingOf(() => claimChecks, () => extensions, imports),
+    landing: landingOf(() => claimChecks, extensions, imports),
     pipelineJobs: mount(standIn(PIPELINE_JOB_PARTS, "pipelineJobs", standIns), off).mounted,
     ...(verbHome === undefined ? {} : { home: verbHome, ledger: path.join(path.dirname(options.dataDir!), "own") }),
     ...(options.merges === undefined ? {} : { merges: options.merges }),
     ...(options.protection === undefined ? {} : { protection: options.protection }),
   };
+}
+
+function instructionsOf(card: string, kinds: ReturnType<typeof recordKinds>, extensions: readonly ToolExtension[], off: readonly string[]): string {
+  const because = switchedOff(VERB_PARTS.graph, off);
+  const kindsFailed = Object.entries(kinds.failed).map(([part, why]) => offSaid({ part, because: because.get(part) ?? part, failed: why }));
+  return [card, ...kindsFailed, ...extensions.flatMap((extension) => extension.instructions === undefined ? [] : [extension.instructions])].join("\n");
+}
+
+export function createAgentTools(options: AgentToolOptions): AgentTools {
+  const servedTools = ["check_setup", "set_up_project"];
+  const consumers = new Map<string, readonly Consumer[]>([["set_up_project", ["user"]]]);
+  const parts = partsOf(options);
+  const { off, standIns } = parts;
+  const claimChecks = mount(standIn(CLAIM_CHECK_PARTS, "claimChecks", standIns), off).mounted;
+  const armChecks = mount(standIn(ARM_CHECK_PARTS, "armChecks", standIns), off).mounted;
+  const host = hostOf(options, servedTools, parts, claimChecks, () => extensions);
   const extensions = [
     ...mount(standIn(TOOL_PARTS, "tools", standIns), off).mounted.flatMap((part) => part(host) ?? []),
     ...options.extensions ?? [],
   ];
-  const graph = VERB_PARTS.graph;
-  const kinds = recordKinds(graph, standIns, off);
-  const because = switchedOff(graph, off);
-  const kindsFailed = Object.entries(kinds.failed).map(([part, why]) => offSaid({ part, because: because.get(part) ?? part, failed: why }));
+  const kinds = recordKinds(VERB_PARTS.graph, standIns, off);
   const card = habitsCard(off, standIns);
-  const instructions = [card, ...kindsFailed, ...extensions.flatMap((extension) => extension.instructions === undefined ? [] : [extension.instructions])].join("\n");
-  const server = new McpServer({ name: "storytree", version: "0.3.0" }, { instructions });
-  const connections = new Connections(kinds.kinds);
-  const pluginKinds = kinds.kinds.map(({ kind }) => kind);
+  const server = new McpServer({ name: "storytree", version: "0.3.0" }, { instructions: instructionsOf(card, kinds, extensions, off) });
   const env = options.env ?? process.env;
   const ownSession = `storytree-mcp-${randomUUID()}`;
-  const locate: LocateOptions = options.dataDir === undefined ? {} : { dataDir: options.dataDir };
-  const callerOf = (context: ServerContext): Caller => callerFrom(server, context, env, ownSession);
-
-  const define: Define = (name, description, input, act, defined = {}) => {
-    servedTools.push(name);
-    if (defined.consumers !== undefined) consumers.set(name, defined.consumers);
-    const added = defined.writes === true ? Object.keys(WHERE_INPUTS).filter((key) => !(key in input.shape)) as (keyof typeof WHERE_INPUTS)[] : [];
-    const schema = added.length === 0 ? input : input.extend(Object.fromEntries(added.map((key) => [key, z.string().min(1).optional().describe(WHERE_INPUTS[key].describe)])));
-    const handle = async (args: unknown, context: ServerContext): Promise<CallToolResult> => {
-      const where = route(options.folder, locate);
-      if (where.status === "not-running") return result({ text: NOT_RUNNING_ANSWER });
-      if (where.status === "not-a-project") return result({ text: NOT_A_PROJECT_ANSWER });
-      const meta = metaOf(context);
-      try {
-        let quietMs = options.quietMs;
-        const { library, log, storytree } = await connections.reach(where.library, where.project, where.identity, { folder: where.folder, home });
-        const lines = await callLines(log, where.project, meta, { harness: callerOf(context).harness, tool: name });
-        const caller = seenCaller(lines, callerOf(context), meta);
-        const requested = requestOf(lines, meta);
-        const request = requested?.seq;
-        const cause = request === undefined ? {} : { causedBy: request };
-        const folder = requested?.folder !== undefined && existsSync(requested.folder) && findProject(requested.folder).project === where.project ? requested.folder : options.folder;
-        await log.append(where.project, { ...lineOf(caller), source: "tool", folder, kind: "tool-called", tool: name, ...cause });
-        const answeredLine = (outcome: DoorOutcome) => log.append(where.project, { ...lineOf(caller), source: "tool", folder, kind: "door-answered", door: "tool", verb: name, ...outcome, ...cause }).catch(() => {});
-        const verdict = armChecks.map((check) => check.verdict("tool", name, home)).find((one) => !one.allowed);
-        if (verdict !== undefined && !verdict.allowed) {
-          await answeredLine({ outcome: "denied-by-arm", next: [] });
-          return result({ text: verdict.message, refused: true });
-        }
-        await endMergedClaims({ log, project: where.project, folder, ...lineOf(caller), source: "tool", library: async () => library }, options.merges).catch(() => []);
-        const place = defined.writes === true ? await writePlace(library, args as Record<string, unknown>, added) : { library, args };
-        const answered = "refusal" in place ? { text: place.refusal, refused: true } : await act(place.args as never, {
-          library: place.library, log, storytree, project: where.project, caller,
-          writer: { actor: `session:${caller.session}`, signal: context.mcpReq.signal, outsideRead: () => outsideTextReads(log, where.project, caller.session) },
-          folder,
-          get quietMs() { return quietMs ??= idleAfterMs(); },
-          agent: agentOf(lines, meta),
-          ...(request === undefined ? {} : { request }),
-          ...(options.journey === undefined ? {} : { journey: options.journey }),
-          progress: progressOf(context),
-          pluginKinds,
-        }).catch(async (error: unknown) => {
-          if (!isUnreachable(error)) await answeredLine(failureOf(error));
-          throw error;
-        });
-        await answeredLine(outcomeOf(answered));
-        return result(answered);
-      } catch (error) {
-        if (isUnreachable(error)) {
-          await connections.close();
-          return result({ text: NOT_RUNNING_ANSWER });
-        }
-        return result({ text: refusalOf(error), refused: true });
-      }
-    };
-    server.registerTool(name, { description, inputSchema: schema }, readAs(name, handle) as never);
+  const served: Served = {
+    options, server, servedTools, consumers, harnessTools: [], home: parts.home, ownSession, armChecks,
+    connections: new Connections(kinds.kinds),
+    locate: options.dataDir === undefined ? {} : { dataDir: options.dataDir },
+    callerOf: (context) => callerFrom(server, context, env, ownSession),
+    pluginKinds: kinds.kinds.map(({ kind }) => kind),
   };
+  registerAllTools(served, parts, card, extensions);
 
-  const harnessTools: string[] = [];
-  const defineForHarness: DefineForHarness = (name, description, input, act) => {
-    harnessTools.push(name);
-    const reach: HarnessCall["reach"] = async (where) => (await connections.reach(where.library, where.project, where.identity, { folder: where.folder, home })).log;
-    const handle = async (args: unknown): Promise<CallToolResult> => {
-      try {
-        return result(await act(args as never, { reach, locate }));
-      } catch (error) {
-        if (isUnreachable(error)) {
-          await connections.close();
-          return result({ text: NOT_RUNNING_ANSWER });
-        }
-        return result({ text: refusalOf(error), refused: true });
-      }
-    };
-    server.registerTool(name, { description, inputSchema: input }, readAs(name, handle) as never);
+  return {
+    server,
+    tools: servedTools,
+    harnessTools: served.harnessTools,
+    consumers: (tool) => consumers.get(tool) ?? ["agent", "user"],
+    async close() {
+      await server.close();
+      await served.connections.close();
+    },
   };
+}
 
-  const ownerOf = async (context: ServerContext): Promise<RunOwner | undefined> => {
-    let caller = callerOf(context);
-    const meta = metaOf(context);
-    let agent: Agent = caller.harness === "codex" ? agentOf([], meta) : "unknown";
-    const where = route(options.folder, locate);
-    if (where.status === 'routed') {
-      try {
-        const { log } = await connections.reach(where.library, where.project, where.identity, { folder: where.folder, home });
-        const lines = await callLines(log, where.project, meta);
-        caller = seenCaller(lines, caller, meta);
-        agent = requestOf(lines, meta) || caller.harness === "codex" ? agentOf(lines, meta) : "unknown";
-      } catch (error) {
-        if (!libraryDown(error)) throw error;
-        await connections.close();
-      }
-    }
-    if (caller.session === ownSession || agent === "unknown") return undefined;
-    return { ...caller, agent };
-  };
-  const defineForOwner: DefineForOwner = (name, description, input, act, defined = {}) => {
-    servedTools.push(name);
-    const handle = async (args: unknown, context: ServerContext): Promise<CallToolResult> => {
-      try {
-        return result(await act(args as never, { owner: defined.anyCaller === true ? undefined : await ownerOf(context), locate }));
-      } catch (error) {
-        return result({ text: refusalOf(error), refused: true });
-      }
-    };
-    server.registerTool(name, { description, inputSchema: input }, readAs(name, handle) as never);
-  };
-
+function registerAllTools(served: Served, { off, standIns }: Parts, card: string, extensions: readonly ToolExtension[]): void {
+  const { options, server, connections, servedTools, callerOf } = served;
+  const define = defineWith(served);
   registerSetupTools({
     server,
     folder: options.folder,
@@ -311,20 +263,122 @@ export function createAgentTools(options: AgentToolOptions): AgentTools {
   registerWorkTools(define);
   mountTools(define, NOTE_TOOLS);
   const verbs = mount(standIn(VERB_PARTS, "verbs", standIns), off).mounted.flatMap(verbsOf);
-  mountTools(define, options.drain === undefined ? verbs : drainedBy(verbs, options.drain), verbHome, VERB_PARTS);
+  mountTools(define, options.drain === undefined ? verbs : drainedBy(verbs, options.drain), verbHomeOf(options), VERB_PARTS);
   for (const extension of extensions) extension.registerTools?.(define);
-  for (const extension of extensions) extension.registerOwnerTools?.(defineForOwner);
-  for (const extension of extensions) extension.registerHarnessTools?.(defineForHarness);
+  for (const extension of extensions) extension.registerOwnerTools?.(defineForOwnerWith(served));
+  for (const extension of extensions) extension.registerHarnessTools?.(defineForHarnessWith(served));
+}
 
-  return {
-    server,
-    tools: servedTools,
-    harnessTools,
-    consumers: (tool) => consumers.get(tool) ?? ["agent", "user"],
-    async close() {
-      await server.close();
+function defineWith(served: Served): Define {
+  return (name, description, input, act, defined = {}) => {
+    served.servedTools.push(name);
+    if (defined.consumers !== undefined) served.consumers.set(name, defined.consumers);
+    const added = defined.writes === true ? Object.keys(WHERE_INPUTS).filter((key) => !(key in input.shape)) as (keyof typeof WHERE_INPUTS)[] : [];
+    const schema = added.length === 0 ? input : input.extend(Object.fromEntries(added.map((key) => [key, z.string().min(1).optional().describe(WHERE_INPUTS[key].describe)])));
+    const handle = (args: unknown, context: ServerContext) => handleTool(served, name, defined.writes === true, added, act, args, context);
+    served.server.registerTool(name, { description, inputSchema: schema }, readAs(name, handle) as never);
+  };
+}
+
+async function handleTool(served: Served, name: string, writes: boolean, added: readonly string[], act: Act, args: unknown, context: ServerContext): Promise<CallToolResult> {
+  const { options, connections, home, locate, callerOf, armChecks, pluginKinds } = served;
+  const where = route(options.folder, locate);
+  if (where.status === "not-running") return result({ text: NOT_RUNNING_ANSWER });
+  if (where.status === "not-a-project") return result({ text: NOT_A_PROJECT_ANSWER });
+  const meta = metaOf(context);
+  try {
+    let quietMs = options.quietMs;
+    const { library, log, storytree } = await connections.reach(where.library, where.project, where.identity, { folder: where.folder, home });
+    const lines = await callLines(log, where.project, meta, { harness: callerOf(context).harness, tool: name });
+    const caller = seenCaller(lines, callerOf(context), meta);
+    const requested = requestOf(lines, meta);
+    const request = requested?.seq;
+    const cause = request === undefined ? {} : { causedBy: request };
+    const folder = requested?.folder !== undefined && existsSync(requested.folder) && findProject(requested.folder).project === where.project ? requested.folder : options.folder;
+    await log.append(where.project, { ...lineOf(caller), source: "tool", folder, kind: "tool-called", tool: name, ...cause });
+    const answeredLine = (outcome: DoorOutcome) => log.append(where.project, { ...lineOf(caller), source: "tool", folder, kind: "door-answered", door: "tool", verb: name, ...outcome, ...cause }).catch(() => {});
+    const verdict = armChecks.map((check) => check.verdict("tool", name, home)).find((one) => !one.allowed);
+    if (verdict !== undefined && !verdict.allowed) {
+      await answeredLine({ outcome: "denied-by-arm", next: [] });
+      return result({ text: verdict.message, refused: true });
+    }
+    await endMergedClaims({ log, project: where.project, folder, ...lineOf(caller), source: "tool", library: async () => library }, options.merges).catch(() => []);
+    const place = writes ? await writePlace(library, args as Record<string, unknown>, added) : { library, args };
+    const answered = "refusal" in place ? { text: place.refusal, refused: true } : await act(place.args as never, {
+      library: place.library, log, storytree, project: where.project, caller,
+      writer: { actor: `session:${caller.session}`, signal: context.mcpReq.signal, outsideRead: () => outsideTextReads(log, where.project, caller.session) },
+      folder,
+      get quietMs() { return quietMs ??= idleAfterMs(); },
+      agent: agentOf(lines, meta),
+      ...(request === undefined ? {} : { request }),
+      ...(options.journey === undefined ? {} : { journey: options.journey }),
+      progress: progressOf(context),
+      pluginKinds,
+    }).catch(async (error: unknown) => {
+      if (!isUnreachable(error)) await answeredLine(failureOf(error));
+      throw error;
+    });
+    await answeredLine(outcomeOf(answered));
+    return result(answered);
+  } catch (error) {
+    return unreachableOr(connections, error);
+  }
+}
+
+async function unreachableOr(connections: Connections, error: unknown): Promise<CallToolResult> {
+  if (isUnreachable(error)) {
+    await connections.close();
+    return result({ text: NOT_RUNNING_ANSWER });
+  }
+  return result({ text: refusalOf(error), refused: true });
+}
+
+function defineForHarnessWith({ server, connections, harnessTools, home, locate }: Served): DefineForHarness {
+  return (name, description, input, act) => {
+    harnessTools.push(name);
+    const reach: HarnessCall["reach"] = async (where) => (await connections.reach(where.library, where.project, where.identity, { folder: where.folder, home })).log;
+    const handle = async (args: unknown): Promise<CallToolResult> => {
+      try {
+        return result(await act(args as never, { reach, locate }));
+      } catch (error) {
+        return unreachableOr(connections, error);
+      }
+    };
+    server.registerTool(name, { description, inputSchema: input }, readAs(name, handle) as never);
+  };
+}
+
+async function ownerOf({ options, connections, home, locate, callerOf, ownSession }: Served, context: ServerContext): Promise<RunOwner | undefined> {
+  let caller = callerOf(context);
+  const meta = metaOf(context);
+  let agent: Agent = caller.harness === "codex" ? agentOf([], meta) : "unknown";
+  const where = route(options.folder, locate);
+  if (where.status === 'routed') {
+    try {
+      const { log } = await connections.reach(where.library, where.project, where.identity, { folder: where.folder, home });
+      const lines = await callLines(log, where.project, meta);
+      caller = seenCaller(lines, caller, meta);
+      agent = requestOf(lines, meta) || caller.harness === "codex" ? agentOf(lines, meta) : "unknown";
+    } catch (error) {
+      if (!libraryDown(error)) throw error;
       await connections.close();
-    },
+    }
+  }
+  if (caller.session === ownSession || agent === "unknown") return undefined;
+  return { ...caller, agent };
+}
+
+function defineForOwnerWith(served: Served): DefineForOwner {
+  return (name, description, input, act, defined = {}) => {
+    served.servedTools.push(name);
+    const handle = async (args: unknown, context: ServerContext): Promise<CallToolResult> => {
+      try {
+        return result(await act(args as never, { owner: defined.anyCaller === true ? undefined : await ownerOf(served, context), locate: served.locate }));
+      } catch (error) {
+        return result({ text: refusalOf(error), refused: true });
+      }
+    };
+    served.server.registerTool(name, { description, inputSchema: input }, readAs(name, handle) as never);
   };
 }
 

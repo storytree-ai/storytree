@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import { homedir } from "node:os";
 import path from "node:path";
 

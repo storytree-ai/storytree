@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCapture, buildFolder, captureOutput, captureSeed, closeBrowser, fakeBridge, launch, seedFile } from '../../../../apps/desktop/src/capture/index.ts';
+import { buildCapture, buildFolder, captureOutput, captureSeed, closeBrowser, fakeBridge, launch, pageErrors, seedFile } from '../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = captureOutput(path.join(here, '../../evidence', 'window'));
@@ -56,9 +56,7 @@ try {
   browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: 'dark', reducedMotion: 'reduce' });
   page.setDefaultTimeout(30_000);
-  const errors = [];
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => { if (message.type() === 'error' && message.text() !== 'Failed to load resource: net::ERR_NO_BUFFER_SPACE') errors.push(message.text()); });
+  const errors = pageErrors(page);
   const bridge = fakeBridge({});
   await bridge.install(page);
   process.once('exit', () => console.log('Bridge methods left to the stand-in:', bridge.defaulted.join(', ') || 'none'));

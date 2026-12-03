@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import { readFile } from "node:fs/promises";
 
 import type { ActivityLog } from "../activity/index.js";

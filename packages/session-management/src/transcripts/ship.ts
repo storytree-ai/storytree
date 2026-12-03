@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import { open, readdir } from "node:fs/promises";
 import path from "node:path";
 

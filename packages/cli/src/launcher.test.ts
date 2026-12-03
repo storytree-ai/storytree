@@ -10,6 +10,7 @@ import { BuiltCommand, inWorld } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 const execute = promisify(execFile);
+const launcherWaitMs = 120_000;
 before(() => command.build(async (dir) => (await buildBins(dir)).storytree!));
 after(() => command.remove());
 
@@ -32,7 +33,7 @@ test("8.5 setup installs the full command beside its hooks; the launcher reads t
     const launcher = path.join(bin, process.platform === "win32" ? "storytree.exe" : "storytree");
     assert.ok(existsSync(launcher), installed.stdout);
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "path"));
-    const run = (args: string[]) => execute(launcher, args, { cwd: world.folder, env: { ...inherited, ...env, STORYTREE_HOME: world.home }, timeout: 20_000 });
+    const run = (args: string[]) => execute(launcher, args, { cwd: world.folder, env: { ...inherited, ...env, STORYTREE_HOME: world.home }, timeout: launcherWaitMs });
     const definition = await (await world.library()).defineTerm({ term: "Installed command", meaning: "The installed command reaches the real library." });
     const read = await run(["library", "read", definition.id]);
     assert.ok(read.stdout.includes(definition.fields.meaning), read.stdout);

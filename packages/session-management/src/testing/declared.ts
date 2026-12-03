@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { DeclaredCapabilities } from "../claims/edit-gate.js";
 
 export const declaredInTests: DeclaredCapabilities = async (_checkout, files, tree, readText) => {

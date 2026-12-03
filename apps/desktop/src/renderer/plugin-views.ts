@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import type { PluginView } from "../page-operations.js";
 
 export interface PluginViewContext {

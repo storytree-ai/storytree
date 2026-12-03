@@ -1,4 +1,3 @@
-// Capability 11 · Machines
 import { verb, VerbRefusal, type Verb, type VerbContext, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 
 import type { MachineReadings } from "./health.js";

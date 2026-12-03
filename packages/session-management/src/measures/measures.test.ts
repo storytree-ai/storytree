@@ -295,12 +295,16 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     await append("B", { kind: "session-ended", reason: "backed off" }, "2026-11-10T00:46:00.000Z");
 
     await append("pull-request-5", { kind: "pr-red", pr: 5, increment: inc.built, conflict: false, checks: ["test"] }, "2026-11-10T01:00:00.000Z");
-    await append("F", { kind: "session-started", how: "fix" }, "2026-11-10T01:00:30.000Z");
+    await append("F", { kind: "session-named", title: "Fix PR #5, session 1" }, "2026-11-10T01:00:30.000Z");
     await append("F", { kind: "claimed", capability: emailForm, under: inc.built, reason: "fix the first red" }, "2026-11-10T01:01:00.000Z");
     await append("F", { kind: "claim-refused", capability: emailForm, under: inc.built, holder: "holder-fix", reason: "yield" }, "2026-11-10T01:02:00.000Z");
     await append("F", { kind: "turn-ended", exits: true, background: 0 }, "2026-11-10T01:03:00.000Z");
     await append("pull-request-5", { kind: "pr-red", pr: 5, increment: inc.built, conflict: false, checks: ["test"] }, "2026-11-10T02:00:00.000Z");
-    await append("G", { kind: "session-started", how: "fix" }, "2026-11-10T02:00:30.000Z");
+    await append("O", { kind: "session-started", how: "startup" }, "2026-11-10T02:00:05.000Z");
+    await append("O", { kind: "claimed", capability: emailForm, under: inc.built, reason: "ordinary work" }, "2026-11-10T02:00:10.000Z");
+    await append("O", { kind: "claim-refused", capability: emailForm, under: inc.built, holder: "holder-ordinary-second-red", reason: "yield" }, "2026-11-10T02:00:15.000Z");
+    await append("O", { kind: "session-ended", reason: "backed off" }, "2026-11-10T02:00:20.000Z");
+    await append("G", { kind: "session-named", title: "Fix PR #5, session 2" }, "2026-11-10T02:00:30.000Z");
     await append("G", { kind: "claimed", capability: emailForm, under: inc.built, reason: "fix the second red" }, "2026-11-10T02:01:00.000Z");
     await append("G", { kind: "session-ended", reason: "fix tried" }, "2026-11-10T02:02:00.000Z");
 
@@ -319,11 +323,11 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     await append("C", { kind: "turn-ended", exits: true, background: 0 }, "2026-11-11T11:02:00.000Z");
 
     await append("pull-request-8", { kind: "pr-red", pr: 8, increment: inc.sharedA, conflict: false, checks: ["test"] }, "2026-11-12T04:00:00.000Z");
-    await append("X", { kind: "session-started", how: "fix" }, "2026-11-12T04:00:30.000Z");
+    await append("X", { kind: "session-named", title: "Fix PR #8, session 1" }, "2026-11-12T04:00:30.000Z");
     await append("X", { kind: "claim-refused", increment: inc.sharedA, holder: "holder-refusal-only-readable", reason: "first attempt refused" }, "2026-11-12T04:01:00.000Z");
     await append("X", { kind: "session-ended", reason: "backed off" }, "2026-11-12T04:02:00.000Z");
     await append("pull-request-8", { kind: "pr-red", pr: 8, increment: inc.sharedA, conflict: false, checks: ["test"] }, "2026-11-12T05:00:00.000Z");
-    await append("W", { kind: "session-started", how: "fix" }, "2026-11-12T05:00:30.000Z");
+    await append("W", { kind: "session-named", title: "Fix PR #8, session 2" }, "2026-11-12T05:00:30.000Z");
     await append("W", { kind: "claim-refused", increment: inc.sharedA, holder: "holder-refusal-only-unread", reason: "first attempt refused" }, "2026-11-12T05:01:00.000Z");
     await append("W", { kind: "turn-ended", exits: true, background: 0 }, "2026-11-12T05:02:00.000Z");
 
@@ -346,7 +350,7 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     assert.deepEqual(built.sessions, ["G", "L", "S"], "the ordinary and fix back-offs are gone; the same-session landing remains");
     assert.equal(built.tokens, 8 + 12 + 6, "only the counted sessions' spend");
     assert.equal(built.dollars, (48 + 80 + 40) / 1_000_000);
-    assert.equal(built.fixSessions, 1, "the first red's fix backed off; the second red's fix tried; the earlier ordinary back-off consumes neither");
+    assert.equal(built.fixSessions, 1, "the first red's named fix backed off; the second red's ordinary start is not a watcher fix and its named fix tried");
     assert.deepEqual(backOffsOf(built), [
       {
         yieldingSession: "B", yieldingIncrement: inc.built,
@@ -362,6 +366,14 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
         yieldingSession: "F", yieldingIncrement: inc.built,
         contested: { kind: "capability", id: emailForm, title: "Email form" }, holder: "holder-fix",
         tokens: 220, dollars: 0.0012, unattributed: {},
+      },
+      {
+        yieldingSession: "O", yieldingIncrement: inc.built,
+        contested: { kind: "capability", id: emailForm, title: "Email form" }, holder: "holder-ordinary-second-red",
+        unattributed: {
+          tokens: "session O has no transcript stored in the log",
+          dollars: "session O has no transcript stored in the log",
+        },
       },
     ]);
 

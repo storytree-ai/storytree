@@ -336,7 +336,7 @@ const waits = verb({
     });
     return {
       text: [`${listed.length} ${listed.length === 1 ? "wait" : "waits"} for you or an outside event:`, ...lines, ...aside].join("\n"),
-      next: [{ command: "arc show <arc>", why: "see a wait's arc whole" }, { command: "arc waits --audit", why: "your actions that need attention" }],
+      next: [{ command: "arc show <arc>", why: "see a wait's arc whole" }],
     };
   },
 });

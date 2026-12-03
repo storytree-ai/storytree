@@ -30,7 +30,7 @@ const list: Verb = {
       ...edges.flatMap((edge) => [edge.head, ...edge.contracts.map(line)]),
     ];
     if (![...capabilities, ...edges].some((owner) => owner.contracts.length > 0)) return { text: [...lines, "No contracts yet."].join("\n"), next: [{ command: "storytree library new contract --capability <capability> --title <title>", why: "plan one" }] };
-    return { text: lines.join("\n"), next: [{ command: "storytree contract show <contract>", why: "one contract's health in full" }] };
+    return { text: lines.join("\n") };
   },
 };
 
@@ -84,7 +84,7 @@ const report: Verb = {
     const [{ reportContract }, library] = await Promise.all([import("@storytree/session-management/tools"), writtenFor(args, context, this.usage)]);
     const caller = commandSession() ?? { session: person(), harness: "person" };
     const answer = await reportContract(library, { contract, result, ...(note === undefined ? {} : { note }) }, { writer: context.writer(), ...caller });
-    return { text: answer.text, next: [{ command: `storytree contract show ${contract}`, why: "read its health back" }] };
+    return { text: answer.text };
   },
 };
 

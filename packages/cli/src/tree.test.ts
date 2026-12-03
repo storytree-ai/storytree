@@ -262,7 +262,7 @@ test("10.10 `storytree show`, the word agents reach for by the show_plan tool, p
   });
 });
 
-test("10.11 `storytree contract show <contract>` prints one contract with its reported and verified health, each with who wrote it, when and its note; `contract list` lists a story's or a capability's contracts under their capabilities; `contract health` and `contract new` run the commands for those jobs; an id naming no contract says so", async () => {
+test("10.11 `storytree contract show <contract>` prints one contract with its reported and verified health, each with who wrote it, when and its note; `contract list` lists a story's or a capability's contracts under their capabilities, offering no `storytree contract show` as a next step (friction_7a43fd06734d); `contract health` and `contract new` run the commands for those jobs; an id naming no contract says so", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Visitor can sign up" });
@@ -300,6 +300,7 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
       assert.match(rows[1]!, new RegExp(`^  - 4\\.1 · Rejects an email with no @  \\[${contract.id}\\]  agent says passing · storytree verified failing$`));
       assert.match(rows[2]!, new RegExp(`^  - 4\\.2 · Accepts a plus address  \\[${made!.id}\\]`));
       assert.equal(listed.stdout.includes(other.id), named !== capability.id, listed.stdout);
+      assert.doesNotMatch(listed.stdout, /storytree contract show/, listed.stdout);
     }
     const nowhere = await world.run(["contract", "list", "No such story"]);
     assert.equal(nowhere.code, 1);
@@ -317,7 +318,7 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
   });
 });
 
-test("10.12 `storytree contract report <contract> --result red|green [--note <text|@file>]` records what the report tool records: the contract's reported health, failing or passing, by the shell's harness and session, with the note; the verified column is untouched; a story, a capability, an unknown id or a result other than red or green is refused and writes nothing; `contract --help` lists it", async () => {
+test("10.12 `storytree contract report <contract> --result red|green [--note <text|@file>]` records what the report tool records: the contract's reported health, failing or passing, by the shell's harness and session, with the note; the verified column is untouched; a story, a capability, an unknown id or a result other than red or green is refused and writes nothing; its answer offers no `storytree contract show` as a next step (friction_7a43fd06734d); `contract --help` lists it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Visitor can sign up" });
@@ -328,12 +329,14 @@ test("10.12 `storytree contract report <contract> --result red|green [--note <te
     const red = await world.run(["contract", "report", contract.id, "--result", "red", "--note", "written, fails on the missing check", "--project", world.project], session);
     assert.equal(red.code, 0, red.stderr);
     assert.ok(red.stdout.startsWith(`Reported "4.1 · Rejects an email with no @" (${contract.id}) red: your report`), red.stdout);
+    assert.doesNotMatch(red.stdout, /storytree contract show/, red.stdout);
     let health = await library.health(contract.id);
     assert.deepEqual([health.reported.state, health.reported.by, health.reported.note, health.verified.state], ["failing", "claude-code claude-1", "written, fails on the missing check", "not-checked"]);
 
     const green = await world.run(["contract", "report", contract.id, "--result", "green", "--project", world.project], session);
     assert.equal(green.code, 0, green.stderr);
     assert.ok(green.stdout.startsWith(`Reported "4.1 · Rejects an email with no @" (${contract.id}) green: your report`), green.stdout);
+    assert.doesNotMatch(green.stdout, /storytree contract show/, green.stdout);
     health = await library.health(contract.id);
     assert.deepEqual([health.reported.state, health.reported.by, health.reported.note, health.verified.state], ["passing", "claude-code claude-1", undefined, "not-checked"]);
     const shown = await world.run(["contract", "show", contract.id]);

@@ -19,6 +19,7 @@ export const GUESSES: Readonly<Record<string, string>> = {
   story: "tree [<story>]",
   sessions: "session list",
   machines: "machine list",
+  "stale-claims": "workspace stale",
 };
 
 export const POINTERS: Readonly<Record<string, string>> = {

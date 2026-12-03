@@ -97,7 +97,7 @@ page = openProjectPage({
         core.onSelect(session => sessions.select(session));
         return sessions;
       },
-      ciTimes: (host) => mountCiTimes(host, { read: async () => window.storytree.ciTimes?.(name), going: () => reading.held().fold.pullsInCi() }),
+      ciTimes: (host) => mountCiTimes(host, { read: async () => window.storytree.ciTimes?.(name) }),
       take: (changes, lines) => core.take(changes, lines),
       libraryCard: (panel, onClose) => mountLibraryPanel(panel, core, onClose),
       teaching: (locate, reading, islands) => mountTeaching(content, { journal: seenCards, locate, reading, islands }),

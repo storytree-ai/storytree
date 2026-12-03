@@ -1,5 +1,7 @@
-import { byCreation } from "../../records/index.js";
-import type { Holds } from "./waits.js";
+import { byCreation } from "../records/index.js";
+import type { Holds } from "./in-flight/waits.js";
+
+export type { Holds };
 
 export type RoutedState = "running" | "held" | "waiting" | "ready";
 

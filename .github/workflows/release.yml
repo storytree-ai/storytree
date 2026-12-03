@@ -17,7 +17,7 @@ on:
 # One release at a time, never cancelled once started. GitHub keeps one waiting run; a newer main
 # commit replacing an older waiting one is right, since its release contains the older.
 concurrency:
-  group: installed-app-release
+  group: ${{ github.event.workflow_run.conclusion == 'success' && 'installed-app-release' || format('installed-app-release-unreleased-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions:

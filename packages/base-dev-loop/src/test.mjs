@@ -277,7 +277,8 @@ function keepWholeRun(units, passed) {
 
 function keepReds(runs) {
   try {
-    recordReds(root, { tests: runs.flatMap((run) => run.tests ?? []), unloaded: runs.flatMap((run) => run.unloaded ?? []) });
+    const notice = recordReds(root, { tests: runs.flatMap((run) => run.tests ?? []), unloaded: runs.flatMap((run) => run.unloaded ?? []) });
+    if (notice) console.log(`test harness: ${notice}`);
   } catch (error) {
     console.log(`test harness: could not keep this run's failing tests in .pgtest/red-runs.jsonl: ${error.message}`);
   }

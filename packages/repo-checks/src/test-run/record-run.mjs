@@ -26,12 +26,7 @@ export async function checkStory(library, story, writer, { root, folders, eviden
   const dependant = (test) => sourceOf(test) === undefined;
   const count = (status) => run.results.filter((result) => result.status === status).length;
   log(`tests: ${run.results.length} results: ${count("passed")} passed, ${count("failed")} failed, ${count("skipped")} skipped`);
-  const failed = run.results.filter((result) => result.status === "failed");
-  if (failed.length > 0) log(`\n${failed.length} failing test(s):`);
-  for (const result of failed) {
-    log(`  ${[...result.suites, result.name].join(" > ")}  (${path.relative(root, path.resolve(root, result.file)).replaceAll("\\", "/")})`);
-    for (const line of (result.message ?? "(no message)").split("\n")) log(`    ${line}`);
-  }
+  logFailures(run.results, root, log);
 
   const { verdicts, unmapped, stray, crashedFiles } = judge({
     contracts: numbers,
@@ -65,6 +60,27 @@ export async function checkStory(library, story, writer, { root, folders, eviden
     for (const result of unmapped) log(`  ${result.status.padEnd(7)} ${result.name}`);
   }
 
+  await logHealth({ library, story, writer, verdicts, unreached, platform, pause, log });
+  const written = await retrying(() => recordHealth(library, contractIds, verdicts, writer, { platformsSeen }), { pause, log });
+  log(
+    `\nrecorded: ${written.passing} passing, ${written.failing} failing; ` +
+      `${written.notChecked} not checked, ${written.marked} of them marked with a skip's kind or as not re-run. The reported column is untouched.`,
+  );
+  if (written.retired !== undefined) log(`skipped ${written.retired.length} contract(s) retired on the library since this run read the plan, so nothing was recorded on them: ${written.retired.join(", ")}`);
+  if (written.untold !== undefined) log(`recorded ${written.untold.length} verdict(s) whose follow-up write (the owner's FYI on a turn red or green again, a release of waiting work) this writer's library role may not make, so it was not made: ${written.untold.join(", ")}`);
+  return true;
+}
+
+function logFailures(results, root, log) {
+  const failed = results.filter((result) => result.status === "failed");
+  if (failed.length > 0) log(`\n${failed.length} failing test(s):`);
+  for (const result of failed) {
+    log(`  ${[...result.suites, result.name].join(" > ")}  (${path.relative(root, path.resolve(root, result.file)).replaceAll("\\", "/")})`);
+    for (const line of (result.message ?? "(no message)").split("\n")) log(`    ${line}`);
+  }
+}
+
+async function logHealth({ library, story, writer, verdicts, unreached, platform, pause, log }) {
   log(`\nverified health of "${story.title}", by "${writer.by}"${writer.commit === undefined ? "" : ` at commit ${writer.commit}`}:`);
   for (const capability of story.capabilities) {
     log(`  ${capability.title}`);
@@ -83,14 +99,6 @@ export async function checkStory(library, story, writer, { root, folders, eviden
       log(line);
     }
   }
-  const written = await retrying(() => recordHealth(library, contractIds, verdicts, writer, { platformsSeen }), { pause, log });
-  log(
-    `\nrecorded: ${written.passing} passing, ${written.failing} failing; ` +
-      `${written.notChecked} not checked, ${written.marked} of them marked with a skip's kind or as not re-run. The reported column is untouched.`,
-  );
-  if (written.retired !== undefined) log(`skipped ${written.retired.length} contract(s) retired on the library since this run read the plan, so nothing was recorded on them: ${written.retired.join(", ")}`);
-  if (written.untold !== undefined) log(`recorded ${written.untold.length} verdict(s) whose follow-up write (the owner's FYI on a turn red or green again, a release of waiting work) this writer's library role may not make, so it was not made: ${written.untold.join(", ")}`);
-  return true;
 }
 
 const RETRY_PAUSES = [5_000, 15_000, 30_000];

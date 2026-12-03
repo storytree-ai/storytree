@@ -14,6 +14,21 @@ const note = z.string().min(1).optional().describe("Why it closed: needed when t
 const releasedBy = (releaser: "owner" | "event"): string => (releaser === "owner" ? "the owner" : "an outside event");
 
 export function registerWorkTools(define: Define): void {
+  parkIncrementTool(define);
+  closeIncrementTool(define);
+  moveIncrementTool(define);
+  addRemediesTool(define);
+  parkArcTool(define);
+  setWaitTool(define);
+  clearWaitTool(define);
+  raiseQuestionTool(define);
+  correctQuestionTool(define);
+  settleQuestionTool(define);
+  moveQuestionTool(define);
+  retireQuestionTool(define);
+}
+
+function parkIncrementTool(define: Define): void {
   define(
     "park_increment",
     "Park an increment of work on an arc, as a proposal: what it is, its objective, and its breakdown in the body. Leave its capabilities empty unless you know them: the session that claims it fills them in as it plans (ADR-0949 D2); cite its stories, notes or decisions as links. To park work that must wait on the owner, raise the question first (raise_question, with no holds) and park the increment held_on it, so it is held from the moment it exists: parking first and holding it after leaves it open to be claimed in between. Likewise, park a later step of a chain waits_on the step before it, so it is never ready for a moment before a wait is set. Work only the owner can do that is not a decision (a sign-in, a spend, an action on his machine) is parked with wait_for_owner, its note, so it is born waiting for him rather than set_wait after. To record work that landed without ever being parked, give its outcome, and it is born closed. Parking work on a closed arc re-opens it.",
@@ -61,7 +76,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function closeIncrementTool(define: Define): void {
   define(
     "close_increment",
     "Close an increment with its outcome: landed, failed or withdrawn, with its pull request, or a note when there is none. Any claim on it ends; while another session holds it live, only that holder (or the owner, or the watcher) closes it.",
@@ -84,7 +101,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function moveIncrementTool(define: Define): void {
   define(
     "move_increment",
     "Move an increment to another arc, with the reason: it keeps its id, lifecycle, waits and claims, and its history records the move. Completed history may move into a closed arc; open work may not.",
@@ -98,7 +117,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function addRemediesTool(define: Define): void {
   define(
     "add_remedies",
     "Add friction to what an already-parked increment remedies, keeping those it had: the increment is then the fix the friction can be routed to (route: tool). Each friction must be live.",
@@ -111,7 +132,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function parkArcTool(define: Define): void {
   define(
     "park_arc",
     "Park an arc, so that it reads parked whatever its work, or unpark it (parked: false). Give until (a day) and it wakes by itself at UTC midnight of that day.",
@@ -128,7 +151,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function setWaitTool(define: Define): void {
   define(
     "set_wait",
     "Make an increment wait on another increment, on any arc, or an arc on another arc, with the reason (`on`, `reason`). An increment refused a capability another live session holds waits on that capability's claim (`on` the capability): the wait holds only while a live session holds it, and clears the moment its holder releases it (ADR-1228). Or make an increment wait for something outside the plan, with a note (`for`, `note`): the owner, for an action only they can take that is not a decision (a decision is a question), with its `why` and any `rank`; or an outside event, with the day to check back, from which it reads ready again. Set again for the owner, a wait keeps the note, why and rank you leave out, and reads as read again today. Waiting work cannot be claimed or started until the wait releases; a wait for the owner releases your claims on the increment and the capabilities you took for it.",
@@ -160,7 +185,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function clearWaitTool(define: Define): void {
   define(
     "clear_wait",
     "Stop an increment or arc waiting on another (`on`), or an increment waiting for the owner or an outside event (`for`), saying why in `reason`, which its history keeps. Clearing a wait for the owner so you can finish the increment yourself, give `claim` instead: it is claimed for you before the wait clears, so the pool never starts a lane on it in between.",
@@ -192,7 +219,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function raiseQuestionTool(define: Define): void {
   define(
     "raise_question",
     "Raise a question for the owner on an arc, instead of only asking in chat: what is at stake, the question, the context they need to answer it cold, and the options. Link the research and records it cites, so its reader reaches them from the question. Name the increments that cannot go on until they answer: those wait on the owner until it is settled, and your claims on those on this arc, with the capabilities you took for them, are released. For work not yet parked, raise the question first and then park the increment held_on it (park_increment), never park it first and hold it after.",
@@ -226,7 +255,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function correctQuestionTool(define: Define): void {
   define(
     "correct_question",
     "Correct an open question's wording in place: change only the fields you give. It keeps its id and its arc. A settled question keeps its words, since its answer was given to them, but records the capabilities the owner's answer leaves unbuilt, which the health worklist then reads as routed.",
@@ -251,7 +282,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function settleQuestionTool(define: Define): void {
   define(
     "settle_question",
     "Settle a question with the owner's answer, in their own words, and the decision that carried it if one did. Work held on it goes on, and the answer names that work.",
@@ -269,7 +302,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function moveQuestionTool(define: Define): void {
   define(
     "move_question",
     "Move an open question to another arc, with the reason: it keeps its id, wording and the work held on it, and its history records the move. A parked arc takes it, and it waits there with the arc; a closed arc, its own arc and a settled question are refused.",
@@ -283,7 +318,9 @@ export function registerWorkTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function retireQuestionTool(define: Define): void {
   define(
     "retire_question",
     "Retire a question that was wrong to ask, with the reason. One that was answered is settled instead. Work held on it is released from it, and the answer names that work.",
@@ -299,6 +336,7 @@ export function registerWorkTools(define: Define): void {
     { writes: true },
   );
 }
+
 
 async function heldOn(library: Library, id: string): Promise<{ heldOn: string[]; arc: string } | undefined> {
   const increment = (await increments(library)).find((one) => one.id === id);

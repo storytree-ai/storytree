@@ -2,11 +2,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["no-happy-dom-equal"];
+const RULE = "storytree/no-happy-dom-equal";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const refused = (code, filename, reports) => ({ code, filename, errors: reports.map(([line, callee, shown]) => ({ messageId: "nodeEqual", line, data: { callee, shown } })) });
 
 const PAGE = `import assert from "node:assert/strict";
@@ -125,7 +141,7 @@ const PLAIN = 'import assert from "node:assert/strict";\nassert.equal(document.q
 test("8.6 · storytree/no-happy-dom-equal refuses, in a test file importing happy-dom, an assert.equal-family call whose operand may be a happy-dom node (a DOM query, a node-only property, a new Window, a name, destructured name, loop variable, callback or default parameter bound to one, a branch holding one, or a node-returning helper destructured from, or read as a member of, the object a local function returns; node's own assert only), its message naming assert.ok(a === b, message), the call and the operand (whitespace collapsed, cut to 57 characters and ... past 60); primitive comparisons there, an identity assert.ok, a block-bodied local function returning a string, a file importing no happy-dom and a file that is not a test pass", () => {
   assert.match(rule?.meta?.messages?.nodeEqual ?? "", /assert\.ok\(a === b, message\)/);
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("no-happy-dom-equal", rule, {
+  lint({
     valid: [
       { code: PLAIN, filename: "packages/view/src/plain.test.ts" },
       { code: PAGE, filename: "packages/view/src/page.ts" },
@@ -163,10 +179,32 @@ test("8.6 · storytree/no-happy-dom-equal refuses, in a test file importing happ
         [14, "assert.deepEqual", "[ document.body, ]"],
       ]),
     ],
-  });
+  }, "ts");
 
-  new RuleTester().run("no-happy-dom-equal", rule, {
+  lint({
     valid: [{ code: OTHER_ASSERTS, filename: "packages/view/src/other.mjs" }],
     invalid: [refused(OTHER_ASSERTS, "packages/view/src/other.test.mjs", [[5, "strictEqual", "document.body"]])],
   });
+});
+
+const CYCLE = `import assert from "node:assert/strict";
+import { Window } from "happy-dom";
+const { document } = new Window();
+let first = second;
+let second = first;
+assert.equal(first, 1);
+`;
+
+const CYCLE_WITH_NODE = `import assert from "node:assert/strict";
+import { Window } from "happy-dom";
+const { document } = new Window();
+let first = second || document.body;
+let second = first;
+assert.equal(first, null);
+`;
+
+test("8.6 · storytree/no-happy-dom-equal ends on variables initialised from each other: a cycle holding no node passes, and a cycle with a node on one branch is one report", () => {
+  const files = [[CYCLE, "cycle"], [CYCLE_WITH_NODE, "cycle-node"]].map(([text, name]) => ({ file: `packages/view/src/${name}.test.mjs`, text }));
+  const hits = oxlint.ruleHits(files).map((found) => found.filter(({ rule: id }) => id === "storytree/no-happy-dom-equal").map(({ line }) => line));
+  assert.deepEqual(hits, [[], [6]]);
 });

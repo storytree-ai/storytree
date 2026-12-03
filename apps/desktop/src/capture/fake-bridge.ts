@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import type { Page } from "playwright-core";
 
 import type { StorytreeBridge } from "../bridge.js";

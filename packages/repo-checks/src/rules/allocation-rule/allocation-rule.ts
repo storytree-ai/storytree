@@ -38,14 +38,15 @@ const misdeclaredOf = (files: readonly SurveyedFile[]): (Misdeclared & { readonl
 
 function capabilityJsons(root: string, stories: readonly string[]): Map<string, CapabilityJson> {
   const found = new Map<string, CapabilityJson>();
-  for (const id of stories) {
-    const src = path.join(root, "packages", id, "src");
+  const sources = stories.flatMap((id) => id === "app" ? [path.posix.join("packages", id, "src"), "apps/desktop/src"] : [path.posix.join("packages", id, "src")]);
+  for (const folder of sources) {
+    const src = path.join(root, folder);
     if (!existsSync(src)) continue;
     for (const entry of readdirSync(src, { recursive: true, encoding: "utf8" })) {
       const at = entry.split(path.sep).join("/");
       if (path.posix.basename(at) !== CAPABILITY_JSON || at.split("/").includes("node_modules")) continue;
       const declared = capabilityJsonFrom(readFileSync(path.join(src, entry), "utf8"));
-      if (declared !== undefined) found.set(path.posix.join("packages", id, "src", path.posix.dirname(at)), declared);
+      if (declared !== undefined) found.set(path.posix.join(folder, path.posix.dirname(at)), declared);
     }
   }
   return found;
@@ -120,7 +121,7 @@ export async function allocationProblems(root: string, stories: readonly string[
     ...unallocatedOf(files).map(({ file, lines }) =>
       `${file} (${lines} lines) belongs to no capability: no numbered test reaches it (ADR-0838 D5). Three ways out: number a test that reaches it ("N.M · …" for capability N), plan a contract for its behaviour and write that test, or delete it if nothing needs it.${remeasure(root, file)}`),
     ...misdeclaredOf(files).map(({ file, declared, declaredIn, reachedBy }) =>
-      `${file} declares capability ${declared} in ${declaredIn ?? "its opening comment"}, but no numbered test of capability ${declared} reaches it (ADR-0925 D2). The capabilities whose tests reach it: ${reachedBy.join(", ")}. Declare one of those, or number a test of capability ${declared} that reaches it.${remeasure(root, file)}`),
+      `${file} declares capability ${declared} in ${declaredIn}, but no numbered test of capability ${declared} reaches it (ADR-0925 D2). The capabilities whose tests reach it: ${reachedBy.join(", ")}. Declare one of those, or number a test of capability ${declared} that reaches it.${remeasure(root, file)}`),
     ...(options.undeclaredFails ? undeclaredOf(files) : []).map(({ file, suggested }) =>
       `${file} declares no capability (ADR-1421 D3): no capability.json at or above its folder names one. Declare it in ${path.posix.join(path.posix.dirname(file), CAPABILITY_JSON)}, { "capability": "${suggested} · <title>" }, the capability the survey infers for it, or another whose numbered tests reach it.`),
     ...manyHomesOf(files, declarations),

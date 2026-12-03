@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 export interface GpuResetsApp {
   disableDomainBlockingFor3DAPIs(): void;
   readonly commandLine: { appendSwitch(name: string): void };

@@ -48,28 +48,33 @@ test("10.1 · a project that names no stories has its every package under packag
   assert.deepEqual(await unallocatedCode(plant(t, SHOP)), [{ file: "packages/shop/src/refund.ts", lines: 2 }]);
 });
 
-test("10.2 · a source file whose declaration names a capability its numbered tests do not reach fails, naming the file, the declaration, where it is declared (its capability.json, or its opening comment) and the capabilities that do; reached, it passes", async (t: TestContext) => {
-  const declaring = (opening: string) => ({ ...SHOP, "packages/shop/src/cart.ts": `${opening}\n${SHOP["packages/shop/src/cart.ts"]}` });
-  const wrong = plant(t, declaring("/** Capability 2 · Refunds: the cart. */"));
+test("10.2 · a source file whose capability.json declaration names a capability its numbered tests do not reach fails, naming the file, the declaration, the capability.json it is declared in and the capabilities that do; reached, it passes; an opening header declares nothing, so it fails nothing", async (t: TestContext) => {
+  const declaring = (title: string) => ({ ...SHOP, "packages/shop/src/capability.json": JSON.stringify({ exceptions: { "cart.ts": title } }) });
+  const wrong = plant(t, declaring("2 · Refunds"));
   assert.deepEqual(await misdeclaredCode(wrong, ["shop"]), [{ file: "packages/shop/src/cart.ts", declared: 2, reachedBy: [1] }]);
   const [problem = "", ...rest] = (await allocationProblems(wrong, ["shop"])).filter((said) => said.includes("cart.ts"));
   assert.deepEqual(rest, []);
-  assert.match(problem, /packages\/shop\/src\/cart\.ts declares capability 2 in its opening comment/);
+  assert.match(problem, /packages\/shop\/src\/cart\.ts declares capability 2 in packages\/shop\/src\/capability\.json/);
   assert.match(problem, /reach it: 1\b/);
+  assert.doesNotMatch(problem, /opening comment/);
 
-  const inJson = plant(t, { ...SHOP, "packages/shop/src/capability.json": JSON.stringify({ capability: "2 · Refunds" }) });
-  const [fromJson = "", ...others] = (await allocationProblems(inJson, ["shop"])).filter((said) => said.includes("cart.ts"));
+  const wholeFolder = plant(t, { ...SHOP, "packages/shop/src/capability.json": JSON.stringify({ capability: "2 · Refunds" }) });
+  const [fromFolder = "", ...others] = (await allocationProblems(wholeFolder, ["shop"])).filter((said) => said.includes("cart.ts"));
   assert.deepEqual(others, []);
-  assert.match(fromJson, /packages\/shop\/src\/cart\.ts declares capability 2 in packages\/shop\/src\/capability\.json/);
-  assert.match(fromJson, /reach it: 1\b/);
-  assert.doesNotMatch(fromJson, /opening comment/, "a capability.json declaration points at the capability.json, not the file's opening comment");
+  assert.match(fromFolder, /packages\/shop\/src\/cart\.ts declares capability 2 in packages\/shop\/src\/capability\.json/);
+  assert.match(fromFolder, /reach it: 1\b/);
+  assert.doesNotMatch(fromFolder, /opening comment/, "a capability.json declaration points at the capability.json, not the file's opening comment");
 
-  assert.deepEqual(await misdeclaredCode(plant(t, declaring("/** Capability 1 · Cart */")), ["shop"]), []);
-  const measured = plant(t, { ...declaring("/** Capability 2 · Refunds */"), "packages/shop/survey-coverage.json": JSON.stringify({ "src/cart.ts": { 2: 1 } }) });
+  assert.deepEqual(await misdeclaredCode(plant(t, declaring("1 · Cart")), ["shop"]), []);
+  const measured = plant(t, { ...declaring("2 · Refunds"), "packages/shop/survey-coverage.json": JSON.stringify({ "src/cart.ts": { 2: 1 } }) });
   assert.deepEqual(await misdeclaredCode(measured, ["shop"]), [], "the coverage map reaches it for capability 2");
+
+  const headed = plant(t, { ...SHOP, "packages/shop/src/cart.ts": `/** Capability 2 · Refunds: the cart. */\n${SHOP["packages/shop/src/cart.ts"]}` });
+  assert.deepEqual(await misdeclaredCode(headed, ["shop"]), [], "an opening header declares nothing, so it names no capability the tests do not reach");
+  assert.deepEqual((await allocationProblems(headed, ["shop"])).filter((said) => said.includes("cart.ts")), []);
 });
 
-test("10.3 · asked to, a source file with no home, no capability.json above it and no header, fails, naming the file, the capability the survey infers and the capability.json in its own folder to put it in; declared by a capability.json or a header, it passes, and unasked nothing changes", async (t: TestContext) => {
+test("10.3 · asked to, a source file with no home, no capability.json above it, an opening header included, fails, naming the file, the capability the survey infers and the capability.json in its own folder to put it in; declared by a capability.json, it passes, and unasked nothing changes", async (t: TestContext) => {
   const reached = {
     ...SHOP,
     "packages/shop/src/refund.test.ts": 'import { test } from "node:test";\nimport { refund } from "./refund.js";\ntest("2.1 · refunds nothing", () => refund());\n',
@@ -96,14 +101,19 @@ test("10.3 · asked to, a source file with no home, no capability.json above it 
     "packages/shop/src/refunds/capability.json": JSON.stringify({ capability: "2 · Refunds" }),
   });
   assert.deepEqual(await allocationProblems(inJson, ["shop"], { undeclaredFails: true }), [], "a capability.json above each file is its home");
-  const declared = plant(t, {
+  const headed = plant(t, {
     ...reached,
     "packages/shop/src/cart.ts": `#!/usr/bin/env node\n// Capability 1 · Cart\n${SHOP["packages/shop/src/cart.ts"]}`,
     "packages/shop/src/refund.ts": `/** Capability 2 · Refunds */\n${SHOP["packages/shop/src/refund.ts"]}`,
     "packages/shop/src/refunds/partial.ts": `/** Capability 2 · Refunds */\n${reached["packages/shop/src/refunds/partial.ts"]}`,
   });
-  assert.deepEqual(await allocationProblems(declared, ["shop"], { undeclaredFails: true }), []);
-  const unreached = plant(t, { ...SHOP, "packages/shop/src/cart.ts": `/** Capability 1 · Cart */\n${SHOP["packages/shop/src/cart.ts"]}` });
+  assert.deepEqual((await undeclaredCode(headed, ["shop"])).map(({ file, suggested }) => [file, suggested]), [["packages/shop/src/cart.ts", 1], ["packages/shop/src/refund.ts", 2], ["packages/shop/src/refunds/partial.ts", 2]], "an opening header is no home");
+  const headedSaid = await allocationProblems(headed, ["shop"], { undeclaredFails: true });
+  assert.equal(headedSaid.length, 3);
+  assert.match(headedSaid[0] ?? "", /packages\/shop\/src\/cart\.ts\b/);
+  assert.match(headedSaid[0] ?? "", /packages\/shop\/src\/capability\.json/);
+  assert.deepEqual(await allocationProblems(headed, ["shop"]), [], "unasked, a header-only file still passes");
+  const unreached = plant(t, { ...SHOP, "packages/shop/src/capability.json": JSON.stringify({ exceptions: { "cart.ts": "1 · Cart" } }) });
   const [only = "", ...rest] = await allocationProblems(unreached, ["shop"], { undeclaredFails: true });
   assert.deepEqual(rest, [], "a file nothing reaches is named once, as unallocated");
   assert.match(only, /refund\.ts \(2 lines\) belongs to no capability/);
@@ -118,7 +128,7 @@ test("10.4 · a refused file whose package's coverage map has no entry for it is
   const [unmapped = ""] = await allocationProblems(plant(t, SHOP), ["shop"]);
   assert.doesNotMatch(unmapped, /survey:coverage/, "a package with no coverage map is not told to re-measure one");
 
-  const declaring = { ...SHOP, "packages/shop/src/cart.ts": `/** Capability 2 · Refunds */\n${SHOP["packages/shop/src/cart.ts"]}` };
+  const declaring = { ...SHOP, "packages/shop/src/capability.json": JSON.stringify({ exceptions: { "cart.ts": "2 · Refunds" } }) };
   const misdeclared = (map: Record<string, unknown>) => async () =>
     (await allocationProblems(plant(t, { ...declaring, "packages/shop/survey-coverage.json": JSON.stringify(map) }), ["shop"])).find((said) => said.includes("cart.ts declares capability 2")) ?? "";
   assert.match(await misdeclared({ "src/other.ts": { 2: 1 } })(), /pnpm survey:coverage shop/);
@@ -176,6 +186,44 @@ test("10.7 · An exception naming a path that is not a non-test file inside its 
     "packages/shop/src/refund.test.ts": 'import { test } from "node:test";\nimport { refund } from "./refund.js";\ntest("2.1 · refunds nothing", () => refund());\n',
     [json]: JSON.stringify({ capability: "1 · Cart", exceptions: { "extra.ts": "2 · Refunds", "deploy.sh": "2 · Refunds", "schema.sql": "1 · Cart", "notes.md": "1 · Cart", ...Object.fromEntries(stale.map((key) => [key, "1 · Cart"])) } }),
   }), ["shop"]);
+  assert.equal(said.length, stale.length, said.join("\n"));
+  for (const key of stale) assert.equal(said.filter((problem) => problem.includes(json) && problem.includes(key)).length, 1, key);
+});
+
+const DESKTOP = {
+  "packages/app/package.json": JSON.stringify({ name: "@x/app" }),
+  "packages/app/src/main.ts": "export const main = 1;\n",
+  "packages/app/src/main.test.ts": 'import { test } from "node:test";\nimport { main } from "./main.js";\ntest("1.1 · mounts", () => main);\n',
+  "apps/desktop/package.json": JSON.stringify({ name: "@x/desktop" }),
+  "apps/desktop/src/capture/shot.ts": "export const shot = () => 0;\n",
+  "apps/desktop/src/capture/shot.test.ts": 'import { test } from "node:test";\nimport { shot } from "./shot.js";\ntest("2.1 · shoots", () => shot());\n',
+};
+
+test("10.6 · a desktop file of the app story listed as an exception in two apps/desktop capability.json files, or listed in one and inherited from a nearer one, fails once, naming the file and both capability.json files", async (t: TestContext) => {
+  const top = "apps/desktop/src/capability.json";
+  const near = "apps/desktop/src/capture/capability.json";
+  const listedAbove = JSON.stringify({ capability: "1 · Lifecycle", exceptions: { "capture/shot.ts": "2 · Capture" } });
+  for (const [nearer, why] of [
+    [{ exceptions: { "shot.ts": "2 · Capture" } }, "listed as an exception in both"],
+    [{ capability: "2 · Capture" }, "listed above and inherited from the nearer one"],
+  ] as const) {
+    const said = await allocationProblems(plant(t, { ...DESKTOP, [top]: listedAbove, [near]: JSON.stringify(nearer) }), ["app"]);
+    assert.equal(said.length, 1, `${why}: ${said.join("\n")}`);
+    assert.match(said[0] ?? "", /apps\/desktop\/src\/capture\/shot\.ts\b/, why);
+    assert.ok(said[0]?.includes(top), why);
+    assert.ok(said[0]?.includes(near), why);
+  }
+  assert.deepEqual(await allocationProblems(plant(t, { ...DESKTOP, [top]: listedAbove }), ["app"]), [], "listed once, with no nearer capability.json, it has one home");
+});
+
+test("10.7 · An exception in an apps/desktop capability.json of the app story naming a path that is not a non-test file inside its folder fails, naming the capability.json and the key; one naming a file there passes", async (t: TestContext) => {
+  const json = "apps/desktop/src/capture/capability.json";
+  const stale = ["gone.ts", "../main.ts", "shot.test.ts", "missing.sh"];
+  const said = await allocationProblems(plant(t, {
+    ...DESKTOP,
+    "apps/desktop/src/capture/deploy.sh": "#!/bin/sh\necho deploy\n",
+    [json]: JSON.stringify({ capability: "2 · Capture", exceptions: { "deploy.sh": "2 · Capture", ...Object.fromEntries(stale.map((key) => [key, "2 · Capture"])) } }),
+  }), ["app"]);
   assert.equal(said.length, stale.length, said.join("\n"));
   for (const key of stale) assert.equal(said.filter((problem) => problem.includes(json) && problem.includes(key)).length, 1, key);
 });

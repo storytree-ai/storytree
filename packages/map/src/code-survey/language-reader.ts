@@ -27,6 +27,5 @@ export interface LanguageReader {
   edgesOf(file: SourceFile, paths: ReadonlySet<string>, packages: readonly SurveyPackage[]): Edge[];
   offersOf?(file: SourceFile, paths: ReadonlySet<string>, packages: readonly SurveyPackage[]): Offers;
   registersTests(file: SourceFile): boolean;
-  declarationOf(text: string): { readonly number: number; readonly title: string } | undefined;
   ready?(): Promise<void>;
 }

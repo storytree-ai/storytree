@@ -125,7 +125,7 @@ async function checkIdentityAndArguments(invoke: Invoke): Promise<void> {
   }
 }
 
-for (const installed of [false, true]) test(`session-management 14.4/14.6/15.1/16.1: ${installed ? 'installed' : 'standalone'} CLI inventories, stops and clears offline`, async t => {
+for (const installed of [false, true]) test(`session-management 14.4/14.6/15.1/16.1: ${installed ? 'installed' : 'standalone'} CLI inventories, stops and clears offline`, { timeout: 180_000 }, async t => {
   const home = await mkdtemp(path.join(tmpdir(), 'processes-door-'));
   const command = new BuiltCommand();
   const children: RunRecord[] = [];

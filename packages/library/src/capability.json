@@ -1,8 +1,14 @@
 {
   "capability": "3 · Record rules",
   "exceptions": {
+    "index.ts": "7 · Front door",
+    "knowledge/index.ts": "33 · Knowledge",
     "knowledge/schema.ts": "33 · Knowledge",
+    "project/index.ts": "34 · Projects",
+    "records/index.ts": "36 · Storage",
     "verbs/verb.ts": "16 · Commands protocol",
+    "work/index.ts": "32 · Work",
+    "work/routing.ts": "32 · Work",
     "work/schema.ts": "32 · Work"
   }
 }

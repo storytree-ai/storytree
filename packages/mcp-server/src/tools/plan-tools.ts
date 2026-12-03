@@ -1,19 +1,20 @@
-import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, listedNotice, STORE_LINK_DIRECTIONS, wordAndWhy, type AnnotatedTree, type StoreLink, type Library, type DayWindow, type DecisionView, type HealthState, type NodeHealth, type SurveyedPart } from "@storytree/library";
+import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, listedNotice, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
 import { z } from "zod";
 
 import { bareSaid, editPlanRecord, heldPending, heldSaid, holdPlanChange, libraryNamed, refuseHeldPlanWrite } from "@storytree/library/commands";
 import { VerbRefusal } from "@storytree/library/verbs";
-import { oversizedSaid } from "@storytree/arc-surface/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
 import { readMap } from "@storytree/map/read";
 import { codeSurveyReader, drawsItself, storyTests, SURVEYED_LANGUAGES, testedNumbers as testedNumbersIn, untestedContracts } from "@storytree/map/code-survey";
 import { importsOf, machineOf, storytreeHome } from "@storytree/project-and-caller";
 import { readClaims } from "@storytree/session-management";
-import { readSessions } from "@storytree/session-management";
 import type { Answer, Call, Define, ToolHost } from "./server.js";
+import { anchorLine, DAY, planAnswer, type Proof } from "./plan-view.js";
 import { quoted } from "./text.js";
 import { incrementFields } from "./work-tools.js";
+
+export { planAnswer, PLAN_BUDGET, type PlanReading } from "./plan-view.js";
 
 const title = z.string().min(1).describe("What it is called: a short name");
 const description = z.string().min(1).optional().describe("A sentence or two on what it is for");
@@ -50,7 +51,6 @@ const provedBy = z
   .optional()
   .describe("The existing tests that prove it when they carry no contract number, as an imported repository's own: each a pytest node id (tests/test_api.py::TestAuth::test_login; a file or a class names every test it holds) or another runner's test or suite title");
 
-type Proof = { by: (typeof CONTRACT_PROOFS)[number]; reason: string; freshness?: string | undefined; watcher?: string | undefined };
 type StoredProof = NonNullable<Parameters<Library["addContract"]>[0]["proof"]>;
 
 const proof = z
@@ -76,6 +76,18 @@ const founding = z
   .describe("Its founding decision, the first book on its shelf: an object of a title, the one choice that shapes it as a short title, and a text, what it is for and why that choice");
 
 export function registerPlanTools(define: Define): void {
+  planArcTool(define);
+  planStoryTool(define);
+  planCapabilityTool(define);
+  planContractTool(define);
+  planEdgeTool(define);
+  editPlanTool(define);
+  retireFromPlanTool(define);
+  markBuiltTool(define);
+  showPlanTool(define);
+}
+
+function planArcTool(define: Define): void {
   define(
     "plan_arc",
     "Plan an arc: an initiative that grows one or more stories. Stories it lists must already be planned; it may list none.",
@@ -92,7 +104,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function planStoryTool(define: Define): void {
   define(
     "plan_story",
     "Plan a story: something a user of the project can do, one package of its own, with its founding decision: what it is for, and the one choice that shapes it. Plan its capabilities next. A story is never a task: a task or ticket is an increment, with contracts on the capabilities it changes. On an existing codebase, call import_project first: each package it declares becomes an imported story, and this refuses while the project's folder declares packages none of which has a story; after it, plan a story only for a new package built on them. Never move or restructure a user's code to fit storytree: a flat repository imports as it stands, as one imported story.",
@@ -115,7 +129,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function planCapabilityTool(define: Define): void {
   define(
     "plan_capability",
     "Plan a capability: one part that makes a story work, with its founding decision: what it is for, and the one choice that shapes it. Leave its number off the title: it is given the story's next free one. Claim it before you build it. On an imported story storytree draws the capabilities from its code's imports, so this is refused there, naming the capability that holds the files you gave: name and describe it with edit_plan. Only on code storytree cannot read do you map a capability by reading it, drawn as its own territory: give the folders and files it covers; one overlapping another of the story's is refused, naming that one, so correct it with edit_plan rather than adding another.",
@@ -142,7 +158,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function planContractTool(define: Define): void {
   define(
     "plan_contract",
     `Plan a contract: one testable guarantee a capability makes. ${CONTRACT_PLACEMENT} Leave its number off the title: it is given the capability's next free one, past the numbers its contracts and its story package's numbered tests carry, even a test no contract carries yet, since that test may prove another contract; the reply names those tests, so when this contract is the one a test proves you give that number in the title. It also counts the capability's other contracts no numbered test carries yet, planned but not built, which the focus tool lists: build one of those rather than plan it again. It names a test numbered for one that sits in another story's package, which credits that package's story, not this one. A number another contract of the capability carries is refused. Write its test, see it fail, and report it red. On an imported story, as you name or map each capability, plan a contract for what each of its existing tests checks, naming that test in proved_by and no number in its title: the repository's own tests then prove their contracts as they stand, so never rename or edit them.`,
@@ -198,7 +216,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function planEdgeTool(define: Define): void {
   define(
     "plan_edge",
     "Plan an edge: a link inside one story, where one capability depends on another of the same story, as a record that holds its own contracts (ADR-1282): plan_contract with edge then adds a loose contract, even one line, on how the one depends on the other, apart from either capability's own. A capability's depends_on lists it like any other link. A link between two stories is no edge: give it as the capability's depends_on.",
@@ -223,7 +243,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function editPlanTool(define: Define): void {
   define(
     "edit_plan",
     `Correct an arc, story, capability, contract or increment in place, or the project's anchor (id ${ANCHOR_ID}: what it is, and its audience, who it is for): change only the fields you give. An increment's capabilities list is filled here by the session that claims it, as it plans (ADR-0949 D2), and its objective and body, its breakdown, are rewritten here. While you hold an increment claimed on a branch, a change to a story, capability or contract planned before it waits on the increment as a pending change until its branch merges, and the live plan is unchanged (ADR-0966); one claimed on no branch or the main line has none to merge, so its changes are live; one it planned changes at once, and so does one given live: true, with the increment's claim kept.`,
@@ -267,7 +289,9 @@ export function registerPlanTools(define: Define): void {
     async ({ id: target, live, ...changes }, call) => editPlan(target, changes, call, live === true),
     { writes: true },
   );
+}
 
+function retireFromPlanTool(define: Define): void {
   define(
     "retire_from_plan",
     "Retire a capability, a contract or an edge that is no longer wanted, with the reason: it leaves the plan, and its history keeps it and the reason. While you hold an increment, one planned before it is retired when the increment's branch merges, waiting until then as a pending change (ADR-0966).",
@@ -285,7 +309,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function markBuiltTool(define: Define): void {
   define(
     "mark_built",
     "Say a capability is built, once you consider it built: it is no longer proposed, and its card's word then comes from what storytree verified, never from your report. Or say it is proposed again (built: false).",
@@ -300,7 +326,9 @@ export function registerPlanTools(define: Define): void {
     },
     { writes: true },
   );
+}
 
+function showPlanTool(define: Define): void {
   define(
     "show_plan",
     "See the plan: every story, capability and contract with its health, who holds what, which sessions are about, and the live arcs with those closed yesterday or today. Give closed, or from and to, for only the arcs closed in that window instead. A plan too large to read whole is given as an overview, each story and arc counted: give id for one story, capability or arc whole. Give project for the plan of the factory's library or of a project it builds.",
@@ -325,6 +353,7 @@ export function registerPlanTools(define: Define): void {
     },
   );
 }
+
 
 interface Changes {
   title?: string | undefined;
@@ -465,199 +494,6 @@ function claimsOf({ log, library, quietMs }: Call): ReturnType<typeof readClaims
   return readClaims(log, library.name, { quietMs });
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-function dayOf(at: number, offset = 0): string {
-  const day = new Date(at);
-  day.setDate(day.getDate() + offset);
-  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-}
-
-function closedWindowOf(closed: "today" | "yesterday" | "week" | undefined, from: string | undefined, to: string | undefined, now: number): DayWindow | undefined | string {
-  if (closed !== undefined && (from !== undefined || to !== undefined)) return "Give closed, or from and to, not both.";
-  if (closed !== undefined) return { from: dayOf(now, { today: 0, yesterday: -1, week: -6 }[closed]), to: dayOf(now, closed === "yesterday" ? 0 : 1) };
-  if (from === undefined && to === undefined) return undefined;
-  if (from === undefined || to === undefined) return "from and to are given together: the first and last closing day, both included.";
-  if (from > to) return `from ${from} is after to ${to}.`;
-  return { from, to: dayOf(Date.parse(`${to}T12:00:00`), 1) };
-}
-
-export type PlanReading = Pick<Call, "library" | "log" | "project" | "quietMs">;
-
-export async function planAnswer(
-  reading: PlanReading,
-  { closed, from, to, id }: { closed?: "today" | "yesterday" | "week" | undefined; from?: string | undefined; to?: string | undefined; id?: string | undefined },
-  budget = PLAN_BUDGET,
-): Promise<Answer> {
-  if (id !== undefined && (closed !== undefined || from !== undefined || to !== undefined)) return { text: "Give an id, or a closing window (closed, or from and to), not both.", refused: true };
-  const window = closedWindowOf(closed, from, to, Date.now());
-  return typeof window === "string" ? { text: window, refused: true } : showPlan(reading, window, id, budget);
-}
-
-async function showPlan({ library, log, project, quietMs }: PlanReading, closed: DayWindow | undefined, id: string | undefined, budget: number): Promise<Answer> {
-  const now = Date.now();
-  const arcRead = closed === undefined ? library.boardArcs({ from: dayOf(now, -1), to: dayOf(now, 1) }) : library.closedArcs(closed);
-  const [tree, views, claims, inView, decisions] = await Promise.all([library.projectTree(), arcRead, readClaims(log, project, { quietMs }), readSessions(log, project, { quietMs, of: "in-view" }), library.decisions()]);
-  const shelfOf = shelvesOf(decisions);
-  const closedOn = new Map(views.map((view) => [view.arc.id, view.closed]));
-  const arcs = tree.arcs.filter((arc) => closedOn.has(arc.id));
-  const incrementsOf = new Map<string, readonly { id: string; fields: { title: string; status: string } }[]>(views.map((view) => [view.arc.id, view.increments]));
-  const sessions = inView.filter((session) => session.listing !== "hidden");
-  const holderOf = new Map(claims.map((claim) => [claim.capability ?? claim.increment, claim]));
-  const heldBy = (id: string) => {
-    const claim = holderOf.get(id);
-    return claim === undefined ? "nobody holds it" : `held by ${claim.label} ${claim.session}${claim.holder === "idle" ? " (idle)" : ""}: ${claim.reason}`;
-  };
-  type Story = AnnotatedTree["stories"][number];
-  type Capability = Story["capabilities"][number];
-  const storyLine = (story: Story) => `Story ${quoted(story.title)} (${story.id}): ${story.mapped === undefined ? healthOf(story.health) : "imported: here before storytree, and assumed to be working"}`;
-  const capabilityLine = (capability: Capability, depth = 0) => `${"  ".repeat(depth)}  Capability ${quoted(capability.title)} (${capability.id}): ${healthOf(capability.health)}; ${wordAndWhy(capability)}; ${heldBy(capability.id)}`;
-  const capabilityLines = (capability: Capability, depth = 0) => [
-    capabilityLine(capability, depth),
-    ...[
-      capability.description === undefined ? "    No description yet: say what it is for with edit_plan." : `    About: ${capability.description.replace(/\s+/g, " ").trim()}`,
-      `    ${shelfSaid(capability.id, shelfOf.get(capability.id) ?? [])}`,
-      ...capability.contracts.map((contract) => `    Contract ${quoted(contract.title)} (${contract.id}): ${healthOf(contract.health)}; ${proofSaid(contract)}`),
-    ].map((line) => `${"  ".repeat(depth)}${line}`),
-  ];
-  const edgeLines = (story: Story, edges: Story["edges"]) => {
-    const titleOf = new Map(story.capabilities.map((capability) => [capability.id, capability.title]));
-    return (edges ?? []).flatMap((edge) => [
-      `  Edge (${edge.id}): ${quoted(titleOf.get(edge.from) ?? edge.from)} depends on ${quoted(titleOf.get(edge.to) ?? edge.to)}${edge.description === undefined ? "" : `: ${edge.description}`}`,
-      ...edge.contracts.map((contract) => `    Contract ${quoted(contract.title)} (${contract.id}): ${proofSaid(contract)}`),
-    ]);
-  };
-  const storyLines = (story: Story) => [storyLine(story), ...nestedOrder(story.capabilities).flatMap(([capability, depth]) => capabilityLines(capability, depth)), ...edgeLines(story, story.edges)];
-  const shelved = (story: Story, capabilities = story.capabilities) => ({ ...story, capabilities: capabilities.map((capability) => ({ ...capability, decisions: shelfOf.get(capability.id) ?? [] })) });
-  const priorityOf = new Map(views.map((view) => [view.arc.id, view.arc.fields.priority]));
-  const arcLine = (arc: (typeof tree.arcs)[number]) => {
-    const priority = priorityOf.get(arc.id);
-    const day = closedOn.get(arc.id);
-    return `Arc ${quoted(arc.title)} (${arc.id})${priority === undefined ? "" : `, priority ${priority},`}${day === undefined ? "" : `, closed ${day},`} grows ${arc.stories.length === 0 ? "no stories yet" : arc.stories.join(", ")}`;
-  };
-  const arcLines = (arc: (typeof tree.arcs)[number], increments: readonly { id: string; fields: { title: string; status: string } }[]) => {
-    const oversized = oversizedSaid(increments.length);
-    return [arcLine(arc), ...(oversized === undefined ? [] : [`  ${oversized}`]), ...increments.map((increment) => `  Increment ${quoted(increment.fields.title)} (${increment.id}): ${increment.fields.status}; ${heldBy(increment.id)}`)];
-  };
-
-  if (id !== undefined) {
-    for (const story of tree.stories) {
-      if (story.id === id) {
-        const whole: Answer = { text: storyLines(story).join("\n"), data: { stories: [shelved(story)] } };
-        if (sizeOf(whole) <= budget) return whole;
-        const counted = nestedOrder(story.capabilities).map(([capability, depth]) => `${capabilityLine(capability, depth)}; ${countSaid(capability.contracts.length, "contract")}`);
-        return {
-          text: [storyLine(story), ...counted, `The story runs past ${budget.toLocaleString("en")} characters whole: give show_plan a capability's id to read that capability whole.`].join("\n"),
-          data: { stories: [{ id: story.id, title: story.title, health: story.health, capabilities: story.capabilities.map((capability) => ({ id: capability.id, title: capability.title, health: capability.health, contracts: capability.contracts.length, ...(capability.parent === undefined ? {} : { parent: capability.parent }) })) }] },
-        };
-      }
-      const capability = story.capabilities.find((one) => one.id === id);
-      if (capability !== undefined) {
-        const edges = (story.edges ?? []).filter((edge) => edge.from === id || edge.to === id);
-        return { text: [storyLine(story), ...capabilityLines(capability), ...edgeLines(story, edges)].join("\n"), data: { stories: [{ ...shelved(story, [capability]), edges }] } };
-      }
-    }
-    const arc = tree.arcs.find((one) => one.id === id);
-    if (arc === undefined) return { text: `Nothing in the plan has the id ${id}: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`, refused: true };
-    const increments = incrementsOf.get(id) ?? (await library.arcView(id))?.increments ?? [];
-    return { text: arcLines(arc, increments).join("\n"), data: { arcs: [arc], increments: increments.map((increment) => ({ id: increment.id, title: increment.fields.title, status: increment.fields.status })) } };
-  }
-
-  const head: string[] = [];
-  const gaps = anchorGaps(tree);
-  head.push(tree.anchor === undefined ? `The project has no anchor yet (${ANCHOR_ID}): say what it is and who it is for with edit_plan.` : `Anchor (${ANCHOR_ID}): ${anchorLine(tree.anchor)}`);
-  const unsaid = [
-    ...(gaps.anchor.length === 1 ? [`the anchor does not yet say ${gaps.anchor[0] === "what" ? "what the project is" : "who it is for"}`] : []),
-  ];
-  if (unsaid.length > 0) head.push(`Plan health (it fails nothing): ${unsaid.join("; ")}.`);
-  if (tree.stories.length === 0) head.push(`The plan of ${quoted(project)} is empty: plan a story with plan_story.`);
-  const rank = (id: string) => priorityOf.get(id) ?? Infinity;
-  const ranked = [...arcs].sort((one, other) => rank(one.id) - rank(other.id) || 0);
-  const sessionsLine =
-    sessions.length === 0
-      ? "No sessions yet."
-      : `Sessions: ${sessions.map((session) => `${session.label} ${session.session}, ${session.state}${session.tier === "connected" ? ", connected" : session.hooksRunning ? "" : ", hooks not running"}`).join("; ")}`;
-  const anchor = tree.anchor === undefined ? {} : { anchor: tree.anchor };
-  const full: Answer = {
-    text: [...head, ...tree.stories.flatMap(storyLines), ...ranked.flatMap((arc) => arcLines(arc, incrementsOf.get(arc.id) ?? [])), sessionsLine].join("\n"),
-    data: { ...anchor, gaps, stories: tree.stories.map((story) => shelved(story)), arcs, claims, sessions },
-  };
-  if (sizeOf(full) <= budget) return full;
-
-  const contractsIn = (story: Story) => story.capabilities.reduce((sum, capability) => sum + capability.contracts.length, 0) + (story.edges ?? []).reduce((sum, edge) => sum + edge.contracts.length, 0);
-  const statusesOf = (arc: string) => {
-    const counts: Record<string, number> = {};
-    for (const increment of incrementsOf.get(arc) ?? []) counts[increment.fields.status] = (counts[increment.fields.status] ?? 0) + 1;
-    return counts;
-  };
-  const statusesSaid = (counts: Record<string, number>) => Object.entries(counts).map(([status, count]) => `${count} ${status}`).join(", ");
-  const sessionStates: Record<string, number> = {};
-  for (const session of sessions) sessionStates[session.state] = (sessionStates[session.state] ?? 0) + 1;
-  return {
-    text: [
-      ...head,
-      `The whole plan runs past ${budget.toLocaleString("en")} characters, so this is its overview, each story and arc counted: give show_plan a story's, a capability's or an arc's id to read that part whole.`,
-      ...tree.stories.map((story) => `${storyLine(story)}; ${countSaid(story.capabilities.length, "capability", "capabilities")}, ${countSaid(contractsIn(story), "contract")}`),
-      ...ranked.map((arc) => {
-        const counts = statusesOf(arc.id);
-        const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-        return `${arcLine(arc)}; ${countSaid(total, "increment")}${total === 0 ? "" : `: ${statusesSaid(counts)}`}`;
-      }),
-      sessions.length === 0 ? "No sessions yet." : `Sessions: ${countSaid(sessions.length, "session")}, ${statusesSaid(sessionStates)}; the sessions list names each.`,
-    ].join("\n"),
-    data: {
-      ...anchor,
-      gaps,
-      overview: true,
-      stories: tree.stories.map((story) => ({ id: story.id, title: story.title, health: story.health, ...(story.mapped === undefined ? {} : { mapped: story.mapped }), capabilities: story.capabilities.length, contracts: contractsIn(story) })),
-      arcs: ranked.map((arc) => ({ id: arc.id, title: arc.title, ...(priorityOf.get(arc.id) === undefined ? {} : { priority: priorityOf.get(arc.id) }), ...(closedOn.get(arc.id) === undefined ? {} : { closed: closedOn.get(arc.id) }), increments: statusesOf(arc.id) })),
-      claims,
-      sessions: sessionStates,
-    },
-  };
-}
-
-export const PLAN_BUDGET = 40_000;
-
-function sizeOf(answer: Answer): number {
-  return answer.text.length + (answer.data === undefined ? 0 : JSON.stringify(answer.data).length);
-}
-
-function countSaid(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
-interface Spine {
-  id: string;
-  title: string;
-  number?: number;
-}
-
-function shelvesOf(decisions: readonly DecisionView[]): Map<string, Spine[]> {
-  const shelves = new Map<string, Spine[]>();
-  for (const { record, status } of decisions) {
-    const node = record.fields.frontCoverOf;
-    if (node === undefined || status === "superseded") continue;
-    const { title, number } = record.fields;
-    shelves.set(node, [...(shelves.get(node) ?? []), { id: record.id, title, ...(number === undefined ? {} : { number }) }]);
-  }
-  return shelves;
-}
-
-const SHELF_SHOWN = 4;
-
-function shelfSaid(id: string, shelf: readonly Spine[]): string {
-  if (shelf.length === 0) return "No decision on its shelf yet: record its founding decision with write_note.";
-  const spine = ({ id: decision, title, number }: Spine) => `${quoted(title)} (${decision}${number === undefined ? "" : `, ADR-${String(number).padStart(4, "0")}`})`;
-  const [founding, ...rest] = shelf.slice(0, SHELF_SHOWN);
-  const more = shelf.length - SHELF_SHOWN;
-  return `Decisions: founded on ${spine(founding!)}${rest.length === 0 ? "" : `; also ${rest.map(spine).join(", ")}`}${more > 0 ? `, and ${more} more (open ${id} lists them)` : ""}.`;
-}
-
-function anchorLine(anchor: { what?: string | undefined; audience?: string | undefined }): string {
-  return `${anchor.what ?? "(what it is, not yet said)"}, for ${anchor.audience ?? "(who it is for, not yet said)"}`;
-}
-
 function kindOf(tree: AnnotatedTree, id: string): keyof typeof EDITABLE | undefined {
   if (tree.arcs.some((arc) => arc.id === id)) return "arc";
   for (const story of tree.stories) {
@@ -674,14 +510,6 @@ function kindOf(tree: AnnotatedTree, id: string): keyof typeof EDITABLE | undefi
   return undefined;
 }
 
-function healthOf(health: NodeHealth): string {
-  return `reported ${said(health.reported.state)}, verified ${said(health.verified.state)}`;
-}
-
-function said(state: HealthState): string {
-  return state === "not-checked" ? "not checked" : state;
-}
-
 async function orphanTests({ library }: Call, capability: string, title: string, tested: readonly string[]): Promise<string[]> {
   const prefix = /^(\d+)\.\d+ · /.exec(title)?.[1];
   if (prefix === undefined) return [];
@@ -696,19 +524,6 @@ async function testsElsewhere({ library, folder }: Call, capability: string, unt
   const graph = await readMap(library, folder);
   const ids = new Set(graph.edges.filter((edge) => edge.kind === "belongs-to" && edge.to === capability).map((edge) => edge.from));
   return Object.fromEntries(graph.nodes.filter((node) => ids.has(node.id) && untested.includes(node.title) && node.elsewhere !== undefined).map((node) => [node.title, node.elsewhere!]));
-}
-
-function nestedOrder<C extends { readonly id: string; readonly parent?: string }>(capabilities: readonly C[]): [C, number][] {
-  const ids = new Set(capabilities.map(({ id }) => id));
-  const placed = new Set<string>();
-  const below = (capability: C, depth: number): [C, number][] => {
-    if (placed.has(capability.id)) return [];
-    placed.add(capability.id);
-    return [[capability, depth], ...capabilities.filter((child) => child.parent === capability.id).flatMap((child) => below(child, depth + 1))];
-  };
-  const tops = capabilities.filter(({ parent }) => parent === undefined || !ids.has(parent));
-  const ordered = tops.flatMap((capability) => below(capability, 0));
-  return [...ordered, ...capabilities.filter(({ id }) => !placed.has(id)).map((capability): [C, number] => [capability, 0])];
 }
 
 function optional<T extends Record<string, unknown>>(fields: T): { [K in keyof T]: Exclude<T[K], undefined> } {
@@ -758,16 +573,3 @@ export async function untestedOf(capability: string, { folder, library, storytre
 async function testedNumbers({ folder }: Call, capability: string, tree: Awaited<ReturnType<Library["projectTree"]>>): Promise<string[]> {
   return testedNumbersIn(folder, tree, capability);
 }
-
-function proofSaid(contract: { proof?: Proof }): string {
-  const { proof } = contract;
-  if (proof === undefined) return "how it is proved is not chosen yet";
-  if (proof.by === "observability-as-proof") return `proved by observability as proof, a live reading no older than ${freshnessSaid(proof.freshness)} recorded by ${proof.watcher}: ${proof.reason}`;
-  return `proved by ${proof.by === "test-criterion" ? "a test criterion" : "agentic user acceptance testing"}: ${proof.reason}`;
-}
-
-function freshnessSaid(freshness: string | undefined): string {
-  const [, count = "0", unit] = /^(\d+)([hd])$/.exec(freshness ?? "") ?? [];
-  return `${count} ${unit === "d" ? "day" : "hour"}${count === "1" ? "" : "s"}`;
-}
-

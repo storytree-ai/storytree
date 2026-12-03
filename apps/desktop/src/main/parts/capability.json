@@ -1,0 +1,8 @@
+{
+  "capability": "3 · Surfaces",
+  "exceptions": {
+    "page-answers.ts": "8 · Page bridge",
+    "project-records.ts": "8 · Page bridge",
+    "story-kinds.ts": "1 · Lifecycle"
+  }
+}

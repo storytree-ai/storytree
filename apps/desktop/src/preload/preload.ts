@@ -1,4 +1,3 @@
-// Capability 8 · Page bridge
 import { contextBridge, ipcRenderer } from "electron";
 
 import { FEEDBACK_IDENTITY_OFFERED } from "@storytree/app-setup/bridge";

@@ -110,6 +110,12 @@ export function sessionTools(host: ToolHost = {}): ToolExtension {
 }
 
 function registerClaimTools(define: Define, merges: MergeWatch): void {
+  registerClaimTool(define);
+  registerWorkspaceTools(define, merges);
+  registerReleaseTools(define, merges);
+}
+
+function registerClaimTool(define: Define): void {
   define(
     "claim",
     "Pass exactly one target per call: capability, capabilities or increment. To claim an increment and a capability, call claim twice, once for each target. Claim a capability before you build it, or the increment you drive, with a one-line reason: your edits then count toward it, and claiming an increment starts it. Once you hold your increment, claim every capability you already know you need in one call, as capabilities: all are claimed or none is (ADR-1079 D2). If another live session holds it you are told who, and if it waits on other work you are told what; either way, pick other work.",
@@ -140,7 +146,9 @@ function registerClaimTools(define: Define, merges: MergeWatch): void {
     },
     AGENT,
   );
+}
 
+function registerWorkspaceTools(define: Define, merges: MergeWatch): void {
   define(
     "make_workspace",
     "Make a claimed Claude Code workspace, or prepare a Codex app workspace: check the work is free and fetch main. For Codex, pass the returned ref and name to the app's create_worktree, then call attach_workspace with its returned folder. Refused if held, waiting or already yours; pick other work. Refused too if an open pull request was already made for the work, naming it: carry that one on, or close it, or pass despite_open_pulls to build beside it. Refused too if a local branch made for the work has commits main does not, naming it and its worktree: carry it on, or delete it, or pass despite_local_branches to build beside it.",
@@ -153,7 +161,7 @@ function registerClaimTools(define: Define, merges: MergeWatch): void {
     async ({ capability, increment, reason, despite_open_pulls, despite_local_branches }, call) => {
       const id = capability ?? increment;
       if (id === undefined || (capability !== undefined && increment !== undefined)) return { text: ONE_PART, refused: true, data: { made: false } };
-      const made = await makeWorkspace(claimContext(call), id, reason, {}, { despiteOpenPulls: despite_open_pulls === true, despiteLocalBranches: despite_local_branches === true });
+      const made = await makeWorkspace(claimContext(call), id, reason, merges, { despiteOpenPulls: despite_open_pulls === true, despiteLocalBranches: despite_local_branches === true });
       if (!made.ok) return { text: await workspaceRefusalText(call.library, id, made), refused: true, data: { made: false } };
       if (made.status === "prepared") {
         const { ref, name, base, status } = made;
@@ -198,7 +206,9 @@ function registerClaimTools(define: Define, merges: MergeWatch): void {
     },
     AGENT,
   );
+}
 
+function registerReleaseTools(define: Define, merges: MergeWatch): void {
   define("release", "Release a capability or an increment you hold, without landing or closing it, so another session can take it.", z.object({ ...part, project: inProject }), async ({ capability, increment, project }, given) => {
     const id = capability ?? increment;
     if (id === undefined || (capability !== undefined && increment !== undefined)) return { text: ONE_PART, refused: true };

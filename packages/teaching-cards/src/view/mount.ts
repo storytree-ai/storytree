@@ -117,83 +117,161 @@ function adoptStyles(document: Document): () => void {
   return () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(candidate => candidate !== sheet); };
 }
 
-export function mountTeaching(host: HTMLElement, { journal, locate, reading = () => [], islands = () => [] }: { journal: Journal; locate: Locate; reading?: Reading; islands?: Islands }): { take(reading: MapReading): void; stop(): void } {
-  const unstyle = adoptStyles(host.ownerDocument);
-  const view = host.ownerDocument.defaultView ?? window;
-  const waiting: Encounter[] = [];
-  let shown: { card: HTMLElement; kind: Kind | "tour" | "on"; target: Target } | undefined;
-  let last: MapReading | undefined;
-  let placedFrom: { card: HTMLElement; from: string } | undefined;
+type Located = NonNullable<ReturnType<Locate>>;
 
-  const place = (): void => {
-    if (shown === undefined) return;
-    const at = shown.kind === "tour" || shown.kind === "on" ? undefined : locate(shown.target);
-    const onShow = at !== undefined && at.visible;
-    shown.card.classList.toggle("teaching-card-corner", !onShow);
-    const { width, height } = shown.card.getBoundingClientRect();
-    const right = view.innerWidth, bottom = view.innerHeight;
-    const read = reading(shown.target);
-    const from = JSON.stringify([at, width, height, right, bottom, read]);
-    if (placedFrom?.card === shown.card && placedFrom.from === from) return;
-    placedFrom = { card: shown.card, from };
-    const inside = (left: number, top: number): Box => {
-      const x = Math.max(GAP, Math.min(left, right - width - GAP)), y = Math.max(GAP, Math.min(top, bottom - height - GAP));
-      return { left: x, top: y, right: x + width, bottom: y + height };
-    };
-    const corners = [inside(right - width - CORNER, bottom - height - CORNER), inside(CORNER, bottom - height - CORNER),
-      inside(right - width - CORNER, CORNER), inside(CORNER, CORNER)];
-    const around = onShow ? at.box ?? { left: at.x, top: at.y, right: at.x, bottom: at.y } : undefined;
-    const sides = around === undefined ? []
-      : around.right + GAP + width + GAP <= right ? [around.right + GAP, around.left - GAP - width] : [around.left - GAP - width, around.right + GAP];
-    const besides = !onShow || around === undefined ? []
-      : [...sides.map(left => inside(left, at.y - height / 2)), inside(at.x - width / 2, around.bottom + GAP), inside(at.x - width / 2, around.top - GAP - height),
-        ...sides.flatMap(left => [inside(left, around.top), inside(left, around.bottom - height)]),
-        ...[around.bottom + GAP, around.top - GAP - height].flatMap(top => [inside(around.left, top), inside(around.right - width, top)]),
-        ...read.filter(box => box.left <= at.x && at.x <= box.right && box.bottom > at.y).sort((one, two) => one.bottom - two.bottom)
-          .map(box => inside(at.x - width / 2, box.bottom + GAP))];
-    const clear = [...read, ...(onShow ? [{ left: at.x - GAP, top: at.y - GAP, right: at.x + GAP, bottom: at.y + GAP }, ...(at.box === undefined ? [] : [at.box])] : [])];
-    const drawn = islands();
-    const cost = (one: Box): [number, number] => [covered(one, clear), covered(one, drawn)];
-    const chosen = [...besides, ...corners].map(one => ({ one, cost: cost(one) }))
-      .reduce((best, next) => next.cost[0] < best.cost[0] || (next.cost[0] === best.cost[0] && next.cost[1] < best.cost[1]) ? next : best).one;
-    shown.card.style.left = `${chosen.left}px`;
-    shown.card.style.top = `${chosen.top}px`;
-    for (const old of shown.card.querySelectorAll(".teaching-card-ring, .teaching-card-tie")) old.remove();
-    if (onShow) tie(shown.card, chosen, at, at.box);
+type Fit = (left: number, top: number) => Box;
+
+type Callbacks = { place(): void; dismiss(): void; end(): void };
+
+function fitter(width: number, height: number, right: number, bottom: number): Fit {
+  return (left, top) => {
+    const x = Math.max(GAP, Math.min(left, right - width - GAP)), y = Math.max(GAP, Math.min(top, bottom - height - GAP));
+    return { left: x, top: y, right: x + width, bottom: y + height };
   };
+}
+
+function besides(at: Located, fit: Fit, width: number, height: number, right: number, read: readonly Box[]): Box[] {
+  const around = at.box ?? { left: at.x, top: at.y, right: at.x, bottom: at.y };
+  const sides = around.right + GAP + width + GAP <= right ? [around.right + GAP, around.left - GAP - width] : [around.left - GAP - width, around.right + GAP];
+  return [...sides.map(left => fit(left, at.y - height / 2)), fit(at.x - width / 2, around.bottom + GAP), fit(at.x - width / 2, around.top - GAP - height),
+    ...sides.flatMap(left => [fit(left, around.top), fit(left, around.bottom - height)]),
+    ...[around.bottom + GAP, around.top - GAP - height].flatMap(top => [fit(around.left, top), fit(around.right - width, top)]),
+    ...read.filter(box => box.left <= at.x && at.x <= box.right && box.bottom > at.y).sort((one, two) => one.bottom - two.bottom)
+      .map(box => fit(at.x - width / 2, box.bottom + GAP))];
+}
+
+function placement(at: Located | undefined, width: number, height: number, right: number, bottom: number, read: readonly Box[], drawn: readonly Box[]): Box {
+  const onShow = at !== undefined && at.visible;
+  const fit = fitter(width, height, right, bottom);
+  const corners = [fit(right - width - CORNER, bottom - height - CORNER), fit(CORNER, bottom - height - CORNER),
+    fit(right - width - CORNER, CORNER), fit(CORNER, CORNER)];
+  const near = onShow ? besides(at, fit, width, height, right, read) : [];
+  const clear = [...read, ...(onShow ? [{ left: at.x - GAP, top: at.y - GAP, right: at.x + GAP, bottom: at.y + GAP }, ...(at.box === undefined ? [] : [at.box])] : [])];
+  const cost = (one: Box): [number, number] => [covered(one, clear), covered(one, drawn)];
+  return [...near, ...corners].map(one => ({ one, cost: cost(one) }))
+    .reduce((best, next) => next.cost[0] < best.cost[0] || (next.cost[0] === best.cost[0] && next.cost[1] < best.cost[1]) ? next : best).one;
+}
+
+function aside(document: Document, kind: string, html: string): HTMLElement {
+  const node = document.createElement("aside");
+  node.className = "teaching-card";
+  node.dataset.kind = kind;
+  node.setAttribute("role", "status");
+  node.setAttribute("aria-live", "polite");
+  node.innerHTML = html;
+  return node;
+}
+
+function askNode(document: Document, journal: Journal): HTMLElement {
+  const node = aside(document, "tour", `<h3>Want a quick tour?</h3><p>Short cards can explain each thing on your map the first time it appears. You can start it later from Help.</p>
+      <div class="teaching-card-actions"><button type="button" data-tour="yes">Show me</button><button type="button" data-tour="no">No thanks</button></div>`);
+  for (const button of node.querySelectorAll<HTMLButtonElement>("[data-tour]")) button.addEventListener("click", () => journal.answer(button.dataset.tour === "yes" ? "yes" : "no"));
+  return node;
+}
+
+function onNode(document: Document, journal: Journal, coming: Kind): HTMLElement {
+  const node = aside(document, "on", `<p>Tour on: the next card comes when ${escape(cardOf(coming).comes)}.</p><button type="button" data-end>End tour</button>`);
+  node.querySelector("[data-end]")!.addEventListener("click", () => journal.answer("no"));
+  return node;
+}
+
+function encounterNode(document: Document, kind: Kind, card: Card, { place, dismiss, end }: Callbacks): HTMLElement {
+  const node = aside(document, kind, `<div class="teaching-card-text"><h3>${escape(card.title)}</h3><p>${escape(card.line)}</p>
+      <button type="button" data-more aria-expanded="false">More</button><div data-depth hidden>${depth(card)}</div></div>
+      <div class="teaching-card-actions"><button type="button" data-dismiss>Next</button><button type="button" data-end>End tour</button></div>`);
+  const more = node.querySelector<HTMLButtonElement>("[data-more]")!;
+  const deep = node.querySelector<HTMLElement>("[data-depth]")!, text = node.querySelector<HTMLElement>(".teaching-card-text")!;
+  const below = (): void => { text.toggleAttribute("data-more-below", text.scrollHeight - text.scrollTop - text.clientHeight > 1); };
+  text.addEventListener("scroll", below);
+  more.addEventListener("click", () => {
+    const open = deep.hidden;
+    deep.hidden = !open;
+    more.setAttribute("aria-expanded", String(open));
+    more.textContent = open ? "Less" : "More";
+    place();
+    below();
+  });
+  node.querySelector("[data-dismiss]")!.addEventListener("click", dismiss);
+  node.querySelector("[data-end]")!.addEventListener("click", end);
+  return node;
+}
+
+type Placed = { card?: HTMLElement; from?: string };
+
+type Shown = { card: HTMLElement; kind: Kind | "tour" | "on"; target: Target };
+
+function comingKind(seen: readonly { kind: Kind }[], factory: boolean): Kind | undefined {
+  return KINDS.find(kind => kind !== "empty" && (factory || !FACTORY_ONLY.includes(kind)) && !seen.some(was => was.kind === kind));
+}
+
+function placeCard(shown: Shown, { locate, reading, islands, view }: { locate: Locate; reading: Reading; islands: Islands; view: Window }, placed: Placed): void {
+  const at = shown.kind === "tour" || shown.kind === "on" ? undefined : locate(shown.target);
+  const onShow = at !== undefined && at.visible;
+  shown.card.classList.toggle("teaching-card-corner", !onShow);
+  const { width, height } = shown.card.getBoundingClientRect();
+  const right = view.innerWidth, bottom = view.innerHeight;
+  const read = reading(shown.target);
+  const from = JSON.stringify([at, width, height, right, bottom, read]);
+  if (placed.card === shown.card && placed.from === from) return;
+  placed.card = shown.card;
+  placed.from = from;
+  const chosen = placement(at, width, height, right, bottom, read, islands());
+  shown.card.style.left = `${chosen.left}px`;
+  shown.card.style.top = `${chosen.top}px`;
+  for (const old of shown.card.querySelectorAll(".teaching-card-ring, .teaching-card-tie")) old.remove();
+  if (onShow) tie(shown.card, chosen, at, at.box);
+}
+
+function watch(host: HTMLElement, view: Window & typeof globalThis, place: () => void): () => void {
   let frame: number | undefined;
   const opened = new view.MutationObserver(() => {
     frame ??= view.requestAnimationFrame(() => { frame = undefined; place(); });
   });
   opened.observe(host, { subtree: true, attributeFilter: ["hidden"], childList: true, characterData: true });
   view.addEventListener("resize", place);
-  const aside = (kind: string, html: string): HTMLElement => {
-    const node = host.ownerDocument.createElement("aside");
-    node.className = "teaching-card";
-    node.dataset.kind = kind;
-    node.setAttribute("role", "status");
-    node.setAttribute("aria-live", "polite");
-    node.innerHTML = html;
-    return node;
+  return () => {
+    opened.disconnect();
+    view.removeEventListener("resize", place);
   };
+}
+
+function refresh(waiting: Encounter[], reading: MapReading): Encounter[] {
+  const found = encounters(reading);
+  waiting.splice(0, waiting.length, ...waiting.filter(one => found.some(now => now.kind === one.kind)));
+  return found;
+}
+
+function enqueue(waiting: Encounter[], shownKind: Shown["kind"] | undefined, unseen: readonly Encounter[]): void {
+  const queued = (kind: Kind) => shownKind === kind || waiting.some(one => one.kind === kind);
+  waiting.push(...unseen.filter(one => !queued(one.kind)));
+}
+
+export function mountTeaching(host: HTMLElement, { journal, locate, reading = () => [], islands = () => [] }: { journal: Journal; locate: Locate; reading?: Reading; islands?: Islands }): { take(reading: MapReading): void; stop(): void } {
+  const unstyle = adoptStyles(host.ownerDocument);
+  const view = host.ownerDocument.defaultView ?? window;
+  const waiting: Encounter[] = [];
+  let shown: Shown | undefined;
+  let last: MapReading | undefined;
+  const placed: Placed = {};
+
+  const place = (): void => {
+    if (shown !== undefined) placeCard(shown, { locate, reading, islands, view }, placed);
+  };
+  const unwatch = watch(host, view, place);
   const hide = (): void => {
     shown?.card.remove();
     shown = undefined;
   };
   const ask = (): void => {
-    const node = aside("tour", `<h3>Want a quick tour?</h3><p>Short cards can explain each thing on your map the first time it appears. You can start it later from Help.</p>
-      <div class="teaching-card-actions"><button type="button" data-tour="yes">Show me</button><button type="button" data-tour="no">No thanks</button></div>`);
-    for (const button of node.querySelectorAll<HTMLButtonElement>("[data-tour]")) button.addEventListener("click", () => journal.answer(button.dataset.tour === "yes" ? "yes" : "no"));
+    const node = askNode(host.ownerDocument, journal);
     host.append(node);
     shown = { card: node, kind: "tour", target: { kind: "map" } };
     place();
   };
   const on = (): void => {
-    const seen = journal.seen();
-    const coming = KINDS.find(kind => kind !== "empty" && (last?.factory === true || !FACTORY_ONLY.includes(kind)) && !seen.some(was => was.kind === kind));
+    const coming = comingKind(journal.seen(), last?.factory === true);
     if (coming === undefined) return;
-    const node = aside("on", `<p>Tour on: the next card comes when ${escape(cardOf(coming).comes)}.</p><button type="button" data-end>End tour</button>`);
-    node.querySelector("[data-end]")!.addEventListener("click", () => journal.answer("no"));
+    const node = onNode(host.ownerDocument, journal, coming);
     host.append(node);
     shown = { card: node, kind: "on", target: { kind: "map" } };
     place();
@@ -201,27 +279,11 @@ export function mountTeaching(host: HTMLElement, { journal, locate, reading = ()
   const next = (): void => {
     const found = waiting.shift();
     if (found === undefined) { on(); return; }
-    const card = cardOf(found.kind, { library: last?.library });
-    const node = aside(found.kind, `<div class="teaching-card-text"><h3>${escape(card.title)}</h3><p>${escape(card.line)}</p>
-      <button type="button" data-more aria-expanded="false">More</button><div data-depth hidden>${depth(card)}</div></div>
-      <div class="teaching-card-actions"><button type="button" data-dismiss>Next</button><button type="button" data-end>End tour</button></div>`);
-    const more = node.querySelector<HTMLButtonElement>("[data-more]")!;
-    const deep = node.querySelector<HTMLElement>("[data-depth]")!, text = node.querySelector<HTMLElement>(".teaching-card-text")!;
-    const below = (): void => { text.toggleAttribute("data-more-below", text.scrollHeight - text.scrollTop - text.clientHeight > 1); };
-    text.addEventListener("scroll", below);
-    more.addEventListener("click", () => {
-      const open = deep.hidden;
-      deep.hidden = !open;
-      more.setAttribute("aria-expanded", String(open));
-      more.textContent = open ? "Less" : "More";
-      place();
-      below();
+    const node = encounterNode(host.ownerDocument, found.kind, cardOf(found.kind, { library: last?.library }), {
+      place,
+      dismiss: () => { hide(); next(); },
+      end: () => journal.answer("no"),
     });
-    node.querySelector("[data-dismiss]")!.addEventListener("click", () => {
-      hide();
-      next();
-    });
-    node.querySelector("[data-end]")!.addEventListener("click", () => journal.answer("no"));
     host.append(node);
     shown = { card: node, kind: found.kind, target: found.target };
     journal.mark(found.kind);
@@ -229,13 +291,11 @@ export function mountTeaching(host: HTMLElement, { journal, locate, reading = ()
   };
   const take = (reading: MapReading): void => {
     last = reading;
-    const found = encounters(reading);
-    waiting.splice(0, waiting.length, ...waiting.filter(one => found.some(now => now.kind === one.kind)));
+    const found = refresh(waiting, reading);
     if (shown?.kind === "empty" && !found.some(one => one.kind === "empty") && !reading.factory) hide();
     const tour = journal.tour();
     if (tour === "no") return;
-    const queued = (kind: Kind) => shown?.kind === kind || waiting.some(one => one.kind === kind);
-    waiting.push(...journal.unseen(found).filter(one => !queued(one.kind)));
+    enqueue(waiting, shown?.kind, journal.unseen(found));
     if (shown?.kind === "on" && waiting.length > 0) hide();
     if (shown !== undefined) place();
     else if (tour === "yes") next();
@@ -250,10 +310,8 @@ export function mountTeaching(host: HTMLElement, { journal, locate, reading = ()
     take,
     stop() {
       unlisten();
-      opened.disconnect();
-      view.removeEventListener("resize", place);
-      shown?.card.remove();
-      shown = undefined;
+      unwatch();
+      hide();
       waiting.length = 0;
       unstyle();
     },

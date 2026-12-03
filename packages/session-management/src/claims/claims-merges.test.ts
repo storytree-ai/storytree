@@ -1,0 +1,309 @@
+// Capability 5 · Claims
+import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { type WriteOptions } from "@storytree/library";
+import { type LockedLog } from "../activity/index.js";
+import { readClaims } from "../index.js";
+import { runHook } from "../hooks/index.js";
+import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
+import { approveCheckout, testServerDataDir } from "@storytree/project-and-caller/testing/pg";
+import { claim, holdForPull, release, type MergedPull, type MergeWatch } from "./index.js";
+import { allMergedPullsThrough, allOpenPullsThrough, boardClaims, queuedPullsThrough, due, endMergedClaims, mergedPullsThrough, projectTempFile } from "./merges.js";
+import { NOTICEBOARD_BOARD } from "./board-verbs.js";
+import { withWorld, arcOf, clockPastLastLine } from "../testing/claims-world.js";
+
+test("5.10 a claim taken on branch feature/signup ends with a merged line once GitHub shows a pull request from that branch merged after the claim was taken, found at the next tool call or hook line; one merged before the claim, or still open, ends nothing", async () => {
+  await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
+    await withTempDir(async (folder) => {
+      writeMarker(folder, `${JSON.stringify({ project })}
+`);
+      await approveCheckout(folder, project);
+      const pulls = new Map<string, MergedPull[]>();
+      const merges: MergeWatch = { mergedPulls: async (_folder, branch) => pulls.get(branch) ?? [], everyMs: 0 };
+      const held = async () => (await readClaims(log, project)).map(({ capability, session }) => [capability, session]);
+
+      pulls.set("feature/signup", [{ number: 6, mergedAt: new Date(Date.now() - 3_600_000).toISOString() }]);
+      assert.equal((await claim(as("A", { branch: "feature/signup" }), emailForm, "building the email form")).ok, true);
+      assert.equal((await claim(as("B", { branch: "feature/reset" }), passwordReset, "building the reset")).ok, true);
+      await clockPastLastLine(log, project, 20, "the clock to pass the claims, so a merge now comes after them");
+
+      const toolCall = () => endMergedClaims({ log, project, folder, session: "C", harness: "claude-code", source: "tool" }, merges);
+      await toolCall();
+      assert.deepEqual(await held(), [[emailForm, "A"], [passwordReset, "B"]], "a merge from before the claim, and an open pull request, end nothing");
+
+      pulls.set("feature/signup", [...pulls.get("feature/signup")!, { number: 7, mergedAt: new Date().toISOString() }]);
+      await toolCall();
+      assert.deepEqual(await held(), [[passwordReset, "B"]], "the merge ended A's claim, at the next tool call");
+      const merged = (await log.since(project, 0)).lines.filter((line) => line.kind === "merged");
+      assert.deepEqual(
+        merged.map((line) => line.kind === "merged" && { capability: line.capability, holder: line.holder, branch: line.branch, pr: line.pr, session: line.session }),
+        [{ capability: emailForm, holder: "A", branch: "feature/signup", pr: 7, session: "C" }],
+      );
+
+      pulls.set("feature/reset", [{ number: 8, mergedAt: new Date().toISOString() }]);
+      const edit = JSON.parse(readFileSync(new URL("../hooks/fixtures/claude-code/post-tool-use-write.json", import.meta.url), "utf8")) as Record<string, unknown>;
+      await runHook({ argv: ["claude-code"], input: JSON.stringify({ ...edit, cwd: folder, session_id: "D" }), merges, locate: { dataDir: testServerDataDir() } });
+      assert.deepEqual(await held(), [], "the merge ended B's claim, at the next hook line");
+    });
+  });
+});
+
+test("5.75 · a claim on increment B, or a capability under it, taken on increment A's branch records no branch, so A's merge ends A's claims with merged lines and B's stand; a claim under A on that branch records it", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const { park } = await arcOf(library);
+    const a = await park("email form", [emailForm]);
+    const b = await park("password reset", [passwordReset]);
+    const branch = "claude/increment-a-111111";
+    const onA = as("A", { branch });
+    assert.ok((await claim(onA, a, "driving the email form")).ok);
+    assert.ok((await claim(onA, emailForm, "building the email form")).ok);
+    assert.ok((await claim(onA, b, "driving the password reset")).ok);
+    assert.ok((await claim(onA, passwordReset, "building the password reset")).ok);
+    const branches = async () => new Map((await readClaims(log, project)).map(({ increment, capability, branch }) => [increment ?? capability, branch]));
+    assert.deepEqual(await branches(), new Map([[a, branch], [emailForm, branch], [b, undefined], [passwordReset, undefined]]),
+      "A and the capability under it are on A's branch; B and its capability record none");
+
+    await clockPastLastLine(log, project, 20, "the clock to pass the claims, so a merge now comes after them");
+    const merges: MergeWatch = { mergedPulls: async (_folder, asked) => (asked === branch ? [{ number: 12, mergedAt: new Date().toISOString() }] : []), everyMs: 0 };
+    await endMergedClaims({ log, project, folder: "/work/site", session: "C", source: "tool" }, merges);
+    assert.deepEqual(new Set((await readClaims(log, project)).map(({ increment, capability }) => increment ?? capability)), new Set([b, passwordReset]), "B's claims stand");
+    const merged = (await log.since(project, 0)).lines.filter((line) => line.kind === "merged");
+    assert.deepEqual(new Set(merged.map((line) => line.kind === "merged" && (line.increment ?? line.capability))), new Set([a, emailForm]), "A's claims ended merged");
+  });
+});
+
+test("5.75 · after A's claim is held for its pull request, the session still on A's branch claims increment B with no branch, and the pull request's merge ends A's held claim while B's stands", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const { park } = await arcOf(library);
+    const a = await park("email form", [emailForm]);
+    const b = await park("password reset", [passwordReset]);
+    const branch = "claude/increment-a-111111";
+    assert.ok((await claim(as("A", { branch }), a, "driving the email form")).ok);
+    await holdForPull(as("C"), "A", 12, branch);
+    assert.ok((await claim(as("A", { branch }), b, "driving the password reset")).ok);
+    assert.deepEqual(new Map((await readClaims(log, project)).map(({ increment, session, branch }) => [increment, [session, branch]])),
+      new Map([[a, ["pull-request-12", branch]], [b, ["A", undefined]]]), "B's claim records no branch");
+
+    await clockPastLastLine(log, project, 20, "the clock to pass the claims, so a merge now comes after them");
+    const merges: MergeWatch = { mergedPulls: async (_folder, asked) => (asked === branch ? [{ number: 12, mergedAt: new Date().toISOString() }] : []), everyMs: 0 };
+    await endMergedClaims({ log, project, folder: "/work/site", session: "C", source: "tool" }, merges);
+    assert.deepEqual((await readClaims(log, project)).map(({ increment, session }) => [increment, session]), [[b, "A"]], "the merge ended A's held claim, and B's stands");
+  });
+});
+
+test("5.76 a capability claim is refused, naming the holder, while another session holds its parent or any capability inside it, at any depth, directly or through a claimed increment that lists it; siblings under one parent do not block each other", async () => {
+  await withWorld(async ({ library, emailForm, as }) => {
+    const [story] = (await library.projectTree()).stories;
+    const behind = { levels: ["packages/signup/src/email-form"] };
+    const confirm = (await library.addCapability({ title: "Confirmation link", story: story!.id, parent: emailForm }, behind)).id;
+    const expiry = (await library.addCapability({ title: "Link expiry", story: story!.id, parent: confirm }, { levels: ["packages/signup/src/email-form/confirm"] })).id;
+    const hints = (await library.addCapability({ title: "Typo hints", story: story!.id, parent: emailForm }, behind)).id;
+    const holderSeen = async (id: string): Promise<string | undefined> => {
+      const answer = await claim(as("B"), id, "I need it");
+      return answer.ok ? undefined : answer.refused === "held" ? answer.holder.session : answer.refused;
+    };
+
+    assert.ok((await claim(as("A"), expiry, "expiring the link")).ok);
+    assert.deepEqual([await holderSeen(confirm), await holderSeen(emailForm)], ["A", "A"], "a grandchild held refuses its parent and its grandparent");
+    assert.equal(await holderSeen(hints), undefined, "a sibling of its parent is claimed");
+    await release(as("B"), hints);
+    await release(as("A"), expiry);
+
+    assert.ok((await claim(as("A"), emailForm, "the whole form")).ok);
+    assert.deepEqual([await holderSeen(expiry), await holderSeen(confirm), await holderSeen(hints)], ["A", "A", "A"], "a parent held refuses every capability inside it");
+    await release(as("A"), emailForm);
+
+    assert.ok((await claim(as("A"), confirm, "the confirmation link")).ok);
+    assert.equal(await holderSeen(hints), undefined, "siblings under one parent do not block each other");
+    await release(as("B"), hints);
+    await release(as("A"), confirm);
+
+    const { park } = await arcOf(library);
+    const driving = await park("confirmation link", [confirm]);
+    assert.ok((await claim(as("A"), driving, "driving the confirmation link")).ok);
+    assert.deepEqual([await holderSeen(emailForm), await holderSeen(expiry)], ["A", "A"], "held through a claimed increment that lists it, its parent and what is inside it are refused");
+    assert.equal(await holderSeen(hints), undefined, "and its sibling is claimed");
+  });
+});
+
+test("5.37 when a claim on an increment ends because its branch's pull request merged, that increment's pending plan changes are applied first, marked with the pull request and written by the session that saw the merge", async () => {
+  await withWorld(async ({ log, library, project, emailForm, as }) => {
+    const arc = await library.createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Rename the email form." });
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), increment.id, "renaming the form")).ok, true);
+    await library.pendChange(increment.id, { record: emailForm, fields: { title: "Address form" } });
+
+    const mergedAt = new Date(Date.now() + 60_000).toISOString();
+    const merges: MergeWatch = { mergedPulls: async (_folder, branch) => (branch === "feature/signup" ? [{ number: 7, mergedAt }] : []), everyMs: 0 };
+    let applied: readonly string[] | undefined;
+    const reach = async () => ({
+      applyPending: async (id: string, pr?: string, options?: WriteOptions) => {
+        assert.deepEqual((await readClaims(log, project)).map(({ increment }) => increment), [increment.id], "applied before the claim ends");
+        const done = await library.applyPending(id, pr, options);
+        applied = done?.applied;
+        return done;
+      },
+    });
+    await endMergedClaims({ log, project, folder: "/work/site", session: "C", source: "tool", library: reach }, merges);
+
+    assert.deepEqual(applied, [emailForm]);
+    assert.equal(((await library.get(emailForm))?.fields as { title?: string } | undefined)?.title, "Address form");
+    const [entry] = await library.history({ id: emailForm, newest: 1 });
+    assert.equal(entry?.reason, `applied at the merge of PR #7 (${increment.id})`);
+    assert.equal(entry?.actor, "session:C", "the history names who applied it");
+    assert.deepEqual(await readClaims(log, project), [], "and then the claim ended");
+  });
+});
+
+test("5.37 the noticeboard, which the box's runner and watcher read from the main checkout, applies a merged increment's pending plan changes before it ends the claim (regression: PR #426's change left unapplied, 2026-11-04)", { skip: process.platform === "win32" && "platform:posix: a stand-in gh on PATH must be an .exe on Windows" }, async () => {
+  await withWorld(async ({ log, library, project, emailForm, as }) => {
+    await withTempDir(async (dir) => {
+      const { park } = await arcOf(library);
+      const work = await park("email form", [emailForm]);
+      assert.ok((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok);
+      await library.pendChange(work, { record: emailForm, fields: { title: "Address form" } });
+      await holdForPull(as("C"), "A", 12, "feature/signup");
+      const bin = path.join(dir, "bin");
+      mkdirSync(bin);
+      const pulls = JSON.stringify([{ number: 12, mergedAt: new Date(Date.now() + 60_000).toISOString(), isCrossRepository: false }]);
+      writeFileSync(path.join(bin, "gh"), `#!${process.execPath}\nconsole.log(${JSON.stringify(pulls)});\n`, { mode: 0o755 });
+      const was = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${was ?? ""}`;
+      try {
+        await NOTICEBOARD_BOARD.act({}, { ...as("C"), session: "person:owner", folder: dir } as never, { door: "command", say: (step) => step.command ?? step.tool! });
+      } finally {
+        process.env.PATH = was;
+      }
+      assert.deepEqual(await readClaims(log, project), [], "the board saw the merge and ended the claims");
+      assert.equal(((await library.get(emailForm))?.fields as { title?: string } | undefined)?.title, "Address form", "after applying the change");
+      const [entry] = await library.history({ id: emailForm, newest: 1 });
+      assert.equal(entry?.reason, `applied at the merge of PR #12 (${work})`);
+    });
+  });
+});
+
+test("5.10 the board asks GitHub itself before it shows claims, even in a minute a hook has already asked: a claim whose branch merged is not shown (regression: a merged branch's claim stood for 7 hours, 2026-09-29)", async () => {
+  await withWorld(async ({ log, project, emailForm, as }) => {
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), emailForm, "building the email form")).ok, true);
+    let locks = 0;
+    const counted = new Proxy(log, {
+      get(target, key) {
+        if (key === "locked") return (of: string, work: (locked: LockedLog) => Promise<unknown>) => { locks++; return log.locked(of, work); };
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const context = { log: counted, project, folder: "/work/site", session: "person:owner", source: "tool" as const };
+    const unmerged = await boardClaims(context, { mergedPulls: async () => [] });
+    assert.deepEqual(unmerged.map((claim) => claim.session), ["A"]);
+    assert.equal(locks, 0, "with no merge to reconcile, displaying claims does not queue behind writers (concurrent scan waits, 2026-10-02)");
+    await clockPastLastLine(log, project, 20, "the clock to pass A's claim, so a merge now comes after it");
+    const merges: MergeWatch = { mergedPulls: async (_folder, branch) => (branch === "feature/signup" ? [{ number: 7, mergedAt: new Date().toISOString() }] : []) };
+    due(project, 60_000);
+    const shown = await boardClaims(context, merges);
+    assert.deepEqual(shown, [], "the merge ended the claim");
+    assert.equal(locks, 1, "a merge still rechecks the current holder under the project lock");
+    assert.deepEqual(await readClaims(log, project), [], "and a merged line says so for every reader");
+  });
+});
+
+test("5.10 asking gh for merged pull requests answers when gh exits, even while a process it started still holds its output (regression: gh's tzutil, 2026-09-28)", { timeout: 30_000 }, async (t) => {
+  await withTempDir(async (folder) => {
+    const gh = path.join(folder, "gh.mjs");
+    const pidFile = path.join(folder, "descendant.pid");
+    const merged = [{ number: 9, mergedAt: "2026-09-28T00:00:00Z", isCrossRepository: false }];
+    writeFileSync(gh, `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "inherit", detached: true, cwd: tmpdir() });
+writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+process.stdout.write(${JSON.stringify(JSON.stringify(merged))}, () => process.exit(0));
+`);
+
+    const started = Date.now();
+    try {
+      const result = await mergedPullsThrough(process.execPath, [gh])(folder, "feature/signup & more");
+      const elapsed = Date.now() - started;
+      t.diagnostic(`gh merge query returned in ${elapsed} ms`);
+      assert.deepEqual(result, [{ number: 9, mergedAt: "2026-09-28T00:00:00Z" }], `gh must return its merged result while output is held (query took ${elapsed} ms)`);
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      assert.doesNotThrow(() => process.kill(pid, 0), "the descendant still holds gh's output when the answer arrives");
+    } finally {
+      try { process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL"); } catch { }
+    }
+  });
+});
+
+function fakeGh(folder: string, name: string, answers: Record<string, unknown>): string {
+  const gh = path.join(folder, `${name}.mjs`);
+  writeFileSync(gh, `const answers = ${JSON.stringify(answers)};
+const after = process.argv.find((arg) => arg.startsWith("after="))?.slice(6) ?? "";
+process.stdout.write(JSON.stringify(answers[after]));
+`);
+  return gh;
+}
+
+test("5.25 the open pull requests a workspace is refused beside are only this repository's, read page by page: a fork's on a branch named for the work is left out, and one GitHub does not say the head of, or an unfinished page, leaves the read incomplete", async () => {
+  await withTempDir(async (folder) => {
+    const node = (number: number, headRefName: string, from: string | null, cross: unknown = from !== "acme/app") =>
+      ({ number, headRefName, isDraft: false, isInMergeQueue: false, ...(cross === null ? {} : { isCrossRepository: cross }), headRepository: from === null ? null : { nameWithOwner: from } });
+    const page = (nodes: unknown[], next?: string) => ({ data: { repository: { nameWithOwner: "acme/app", pullRequests: { pageInfo: { hasNextPage: next !== undefined, endCursor: next ?? null }, nodes } } } });
+    const read = (name: string, answers: Record<string, unknown>) => allOpenPullsThrough(process.execPath, [fakeGh(folder, name, answers)])(folder);
+
+    const pulls = await read("paged", {
+      "": page([node(800, "codex/increment-x-a1b2c3", "mallory/app"), node(801, "codex/increment-y-b2c3d4", null), node(716, "claude/increment-z-d4e5f6", "acme/app")], "c1"),
+      c1: page([node(717, "codex/increment-x-a1b2c3", "acme/app")]),
+    });
+    assert.deepEqual(pulls && [...pulls].map(([branch, pull]) => [branch, pull.number]), [["claude/increment-z-d4e5f6", 716], ["codex/increment-x-a1b2c3", 717]],
+      "the fork's pull requests are left out before the branch is taken, and the second page is read");
+
+    assert.equal(await read("unsaid", { "": page([node(716, "claude/increment-z-d4e5f6", "acme/app", null)]) }), undefined, "no isCrossRepository: incomplete, never this repository's");
+    assert.equal(await read("headless", { "": page([node(716, "claude/increment-z-d4e5f6", null, false)]) }), undefined, "no head repository: incomplete");
+    const queued = (name: string, nodes: unknown[]) => queuedPullsThrough(process.execPath, [fakeGh(folder, name, { "": page(nodes.map((one) => ({ ...(one as object), isInMergeQueue: true }))) })])(folder, "codex/increment-x-a1b2c3");
+    assert.deepEqual(await queued("queued", [node(800, "codex/increment-x-a1b2c3", "mallory/app"), node(717, "codex/increment-x-a1b2c3", "acme/app")]), [717], "a fork's queued pull request does not hold the branch");
+    assert.deepEqual(await queued("queued-unsaid", [node(717, "codex/increment-x-a1b2c3", "acme/app", null)]), []);
+    assert.equal(await read("unfinished", { "": { data: { repository: { nameWithOwner: "acme/app", pullRequests: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] } } } } }), undefined, "a next page it cannot ask for");
+  });
+});
+
+test("5.10 a fork's merged pull request from a claim's branch ends nothing: merged reads keep only this repository's, and one GitHub does not say the head of means no merge seen", async () => {
+  await withTempDir(async (folder) => {
+    const mergedAt = "2026-10-01T00:00:00Z";
+    const ours = { number: 10, mergedAt, headRefName: "feature/signup", isCrossRepository: false };
+    const fork = { number: 9, mergedAt, headRefName: "feature/signup", isCrossRepository: true };
+    const unsaid = { number: 11, mergedAt, headRefName: "feature/signup" };
+
+    assert.deepEqual(await mergedPullsThrough(process.execPath, [fakeGh(folder, "one", { "": [fork, ours] })])(folder, "feature/signup"), [{ number: 10, mergedAt }]);
+    assert.deepEqual(await mergedPullsThrough(process.execPath, [fakeGh(folder, "one-unsaid", { "": [ours, unsaid] })])(folder, "feature/signup"), []);
+    assert.deepEqual([...await allMergedPullsThrough(process.execPath, [fakeGh(folder, "all", { "": [fork, ours] })])(folder)], [["feature/signup", [{ number: 10, mergedAt }]]]);
+    assert.deepEqual([...await allMergedPullsThrough(process.execPath, [fakeGh(folder, "all-unsaid", { "": [ours, unsaid] })])(folder)], []);
+  });
+});
+
+test("5.32 a project text that is not a plain name never writes a temp-file stamp or cache outside the temp directory, and an approved name's stamp still holds off the next ask", async () => {
+  await withTempDir((folder) => {
+    const inner = path.join(folder, "a", "b");
+    mkdirSync(inner, { recursive: true });
+    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+    process.env.TMPDIR = process.env.TEMP = process.env.TMP = inner;
+    try {
+      for (const project of ["../../escape", "..\\..\\escape", "x/../../../escape"]) {
+        assert.equal(path.dirname(projectTempFile("storytree-branches-", project, ".json")), inner, `${project} names a file in the temp directory`);
+        assert.equal(due(project, 60_000), true);
+        assert.equal(due(project, 60_000), false, `${project}'s stamp is kept, encoded`);
+      }
+      assert.equal(due("my-site", 60_000), true);
+      assert.equal(due("my-site", 60_000), false, "an approved name's stamp still holds off the next ask");
+      assert.ok(readdirSync(inner).includes("storytree-merges-my-site.stamp"), "an approved name is used as it is");
+      assert.deepEqual(readdirSync(folder), ["a"], "nothing is written above the temp directory");
+      assert.deepEqual(readdirSync(path.join(folder, "a")), ["b"]);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+});

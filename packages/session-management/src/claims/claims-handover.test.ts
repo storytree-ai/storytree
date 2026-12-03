@@ -219,6 +219,29 @@ test("5.49 a red the watcher handles is a pr-red line on its pull request's hold
   });
 });
 
+test("5.84 a fix session the watcher dispatched records the red's fix key as a fix-started line in its own session, and the watcher's red line carries that key when given and no key field when not", async () => {
+  await withWorld(async ({ log, project, as }) => {
+    const verbs = WORKSPACE_FAMILIES[0]!.verbs;
+    const named = (name: string) => verbs.find((verb) => (verb.command as { name?: string }).name === name)!;
+    const words = { door: "command" as const, say: (step: { command?: string; tool?: string }) => step.command ?? step.tool! };
+
+    await named("red").act({ pr: "12", increment: "increment_signup", conflict: false, check: ["verify"], fix: "12-abc" }, as("C") as never, words);
+    await named("red").act({ pr: "12", increment: "increment_signup", conflict: true, check: [] }, as("C") as never, words);
+    const reds = (await log.lines(project, { kinds: ["pr-red"] })) as unknown as Record<string, unknown>[];
+    assert.deepEqual(reds.map((line) => [line.session, line.pr, line.increment, line.checks, line.fix]), [
+      ["pull-request-12", 12, "increment_signup", ["verify"], "12-abc"],
+      ["pull-request-12", 12, "increment_signup", [], undefined],
+    ]);
+    assert.equal("fix" in reds[1]!, false, "a red dispatched without a key carries no fix field");
+
+    assert.ok(named("fix-started"), "a workspace fix-started verb exists");
+    await named("fix-started").act({ pr: "12", increment: "increment_signup", fix: "12-abc" }, as("D") as never, words);
+    const started = (await log.lines(project, { kinds: ["fix-started"] } as never)) as unknown as Record<string, unknown>[];
+    assert.deepEqual(started.map((line) => [line.session, line.harness, line.pr, line.increment, line.fix]), [["D", "codex", 12, "increment_signup", "12-abc"]], "under the calling session and its harness, not the pull request's holder");
+    assert.deepEqual((await log.lines(project, { sessions: ["pull-request-12"], kinds: ["fix-started"] } as never)), [], "nothing is written under the holder");
+  });
+});
+
 test("5.54 a CI rerun the watcher starts (of main, a release or a pull request) is a ci-rerun line naming the repository, the run and the attempt it starts, on the watcher, and makes no session read live", async () => {
   await withWorld(async ({ log, project, as }) => {
     await recordRerun(as("C"), { repo: "storytree-ai/storytree", run: 38904945648, attempt: 2, what: "main" });

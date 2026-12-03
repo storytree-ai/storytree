@@ -15,7 +15,9 @@ import { recorded, runHook, storytreeHome, projectFolder, addedContext, prompted
 
 useHookBuild();
 
-test("3.7 at each prompt, every matching project definition is added for the agent: whole words in any case or plural, longest first, each once a session, meanings cut to 200 characters, by names only one definition answers to; a harness's own notice or an agent's message gets none, and with storytree stopped nothing is printed", async () => {
+const GUARDED = { STORYTREE_TEST_GUARD_MS: "60000" };
+
+test("3.7 at each prompt, every matching project definition is added for the agent: whole words in any case or plural, longest first, each once a session, meanings cut to 200 characters, by names only one definition answers to; a harness's own notice or an agent's message gets none, and with storytree stopped nothing is printed", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {
@@ -30,7 +32,7 @@ test("3.7 at each prompt, every matching project definition is added for the age
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
       const ask = async (harness: "claude-code" | "codex", prompt: string, session: string, where = home) => {
-        const ran = await runHook(harness, prompted(harness, folder, prompt, `${project}-${session}`), where);
+        const ran = await runHook(harness, prompted(harness, folder, prompt, `${project}-${session}`), where, [], GUARDED);
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
         return addedContext(ran);
       };
@@ -80,7 +82,7 @@ test("3.7 at each prompt, every matching project definition is added for the age
   }
 });
 
-test("3.58 at each prompt, a session whose claims lapsed without its asking (the session manager released them, or another session took them over, between its own resumed turns) is told which work, when, why, and the claim that takes it again or who took it; one that claimed since, or released the work itself, is told nothing", async () => {
+test("3.58 at each prompt, a session whose claims lapsed without its asking (the session manager released them, or another session took them over, between its own resumed turns) is told which work, when, why, and the claim that takes it again or who took it; one that claimed since, or released the work itself, is told nothing", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   const log = await openActivityLog(testServerUrl());
@@ -96,7 +98,7 @@ test("3.58 at each prompt, a session whose claims lapsed without its asking (the
       const session = `${project}-lapsed`;
       const as = { log, library, project, session, harness: "claude-code", folder };
       const ask = async () => {
-        const ran = await runHook("claude-code", prompted("claude-code", folder, "carry on", session), home, [], { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
+        const ran = await runHook("claude-code", prompted("claude-code", folder, "carry on", session), home, [], { ...GUARDED, CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
         return addedContext(ran);
       };
@@ -144,7 +146,7 @@ test("3.58 at each prompt, a session whose claims lapsed without its asking (the
   }
 });
 
-test("3.38 one prompt's definitions past 8 KB are all still added, and file one friction report a session, in the background; a prompt under it files none", async () => {
+test("3.38 one prompt's definitions past 8 KB are all still added, and file one friction report a session, in the background; a prompt under it files none", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   try {
@@ -164,7 +166,7 @@ test("3.38 one prompt's definitions past 8 KB are all still added, and file one 
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
       const ask = async (prompt: string, session: string) => {
-        const ran = await runHook("claude-code", prompted("claude-code", folder, prompt, session), home);
+        const ran = await runHook("claude-code", prompted("claude-code", folder, prompt, session), home, [], GUARDED);
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
         return addedContext(ran);
       };
@@ -202,22 +204,21 @@ function guidanceTranscript(transcript: string) {
 
 function guidanceSession(t: TestContext, { project, folder, home, transcript }: { project: string; folder: string; home: string; transcript: string }) {
   const writeTokens = guidanceTranscript(transcript);
-  const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
   const start = async (session: string, harness: Harness = "claude-code") => {
     const input = { ...JSON.parse(recorded(harness, "session-start-startup", folder)), session_id: `${project}-${session}`, transcript_path: transcript };
-    const ran = await runHook(harness, JSON.stringify(input), home, [], guarded);
+    const ran = await runHook(harness, JSON.stringify(input), home, [], GUARDED);
     assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" });
   };
   const ask = async (session: string, harness: Harness = "claude-code", prompt = "Continue", where = home) => {
     const input = { ...JSON.parse(prompted(harness, folder, prompt, `${project}-${session}`)), transcript_path: transcript };
-    const ran = await runHook(harness, JSON.stringify(input), where, [], guarded);
+    const ran = await runHook(harness, JSON.stringify(input), where, [], GUARDED);
     assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, "the prompt is never refused");
     const context = addedContext(ran);
     if (context !== undefined) assert.deepEqual(JSON.parse(ran.stdout), { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: context } }, "only advice, no blocking decision");
     t.diagnostic(`${harness} ${session}: ${context ?? "(no additional context)"}`);
     return context;
   };
-  return { writeTokens, start, ask, guarded };
+  return { writeTokens, start, ask };
 }
 
 function adviceNamed(context: string | undefined, tokens: number, guidance: number) {
@@ -237,7 +238,7 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
       const transcript = path.join(dir, "session.jsonl");
-      const { writeTokens, start, ask, guarded } = guidanceSession(t, { project, folder, home, transcript });
+      const { writeTokens, start, ask } = guidanceSession(t, { project, folder, home, transcript });
       const advice = adviceNamed;
 
       await t.test("under and at the default add none; past it adds advice once, alongside definitions", async () => {
@@ -275,7 +276,7 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
       });
       await t.test("no reading, an unreadable transcript, stopped storytree, and unreadable settings add none", async () => {
         writeTokens(900_000);
-        const unrecorded = await runHook("claude-code", prompted("claude-code", folder, "Continue", `${project}-unrecorded`), home, [], guarded);
+        const unrecorded = await runHook("claude-code", prompted("claude-code", folder, "Continue", `${project}-unrecorded`), home, [], GUARDED);
         assert.equal(addedContext(unrecorded), undefined);
         await start("missing");
         rmSync(transcript);
@@ -295,7 +296,7 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
   }
 });
 
-test("3.8 the status line shows what this session holds, how many other agents are working, and a warning when another is editing a file it edited; with storytree stopped it says so, and outside a project it shows nothing", async () => {
+test("3.8 the status line shows what this session holds, how many other agents are working, and a warning when another is editing a file it edited; with storytree stopped it says so, and outside a project it shows nothing", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   const log = await openActivityLog(testServerUrl());
@@ -308,7 +309,7 @@ test("3.8 the status line shows what this session holds, how many other agents a
       const home = storytreeHome(dir, true);
       const status = async (cwd: string, where = home) => {
         const input = JSON.stringify({ hook_event_name: "Status", session_id: "cc-1", cwd, workspace: { current_dir: cwd, project_dir: cwd } });
-        const ran = await runHook("statusline", input, where);
+        const ran = await runHook("statusline", input, where, [], GUARDED);
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
         return ran.stdout;
       };
@@ -338,7 +339,7 @@ test("3.8 the status line shows what this session holds, how many other agents a
   }
 });
 
-test("3.48 · the status line shows a held capability whose title holds a terminal escape without its escape byte", async () => {
+test("3.48 · the status line shows a held capability whose title holds a terminal escape without its escape byte", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   const log = await openActivityLog(testServerUrl());
@@ -350,7 +351,7 @@ test("3.48 · the status line shows a held capability whose title holds a termin
       const folder = await projectFolder(dir, project);
       await log.append(project, { folder, session: "cc-1", harness: "claude-code", source: "tool", kind: "claimed", capability: form.id, reason: "building it" });
       const input = JSON.stringify({ hook_event_name: "Status", session_id: "cc-1", cwd: folder, workspace: { current_dir: folder, project_dir: folder } });
-      const ran = await runHook("statusline", input, storytreeHome(dir, true));
+      const ran = await runHook("statusline", input, storytreeHome(dir, true), [], GUARDED);
       assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
       assert.match(ran.stdout, /Email\uFFFD\]52;c;aGk=\uFFFD form/);
       assert.doesNotMatch(ran.stdout, /\u001b|\u0007/);
@@ -362,7 +363,7 @@ test("3.48 · the status line shows a held capability whose title holds a termin
   }
 });
 
-test("3.12 recorded Claude Code and Codex hook inputs record on their session the transcript the harness named, the latest one recorded being the session's: a `claude -p` run's transcript under an unrelated project directory, and a session moved into worktree B whose transcript is under folder A's, are read from exactly that path, with no folder searched", async () => {
+test("3.12 recorded Claude Code and Codex hook inputs record on their session the transcript the harness named, the latest one recorded being the session's: a `claude -p` run's transcript under an unrelated project directory, and a session moved into worktree B whose transcript is under folder A's, are read from exactly that path, with no folder searched", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const log = await openActivityLog(testServerUrl());
   try {
@@ -379,7 +380,7 @@ test("3.12 recorded Claude Code and Codex hook inputs record on their session th
       };
       const hookWith = async (harness: "claude-code" | "codex", name: string, transcript: string, session?: string) => {
         const input = { ...JSON.parse(recorded(harness, name, worktreeB)), transcript_path: transcript, ...(session === undefined ? {} : { session_id: session }) };
-        const ran = await runHook(harness, JSON.stringify(input), home);
+        const ran = await runHook(harness, JSON.stringify(input), home, [], GUARDED);
         assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
       };
 

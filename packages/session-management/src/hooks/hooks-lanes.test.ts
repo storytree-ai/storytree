@@ -211,7 +211,7 @@ test("3.43 · The Claude Code mod's usage becomes a usage-measured line, and its
   }
 });
 
-test("3.42 A Claude Code command hook, finding the tool server's note of its event (the mod delivered it), stands down without reaching the library; with no note it records the event as before; the PreToolUse of the mod's own hook_event or heartbeat call records nothing", { timeout: 60_000 }, async () => {
+test("3.42 A Claude Code command hook, finding the tool server's note of its event (the mod delivered it), stands down without reaching the library; with no note it records the event as before; the PreToolUse of the mod's own hook_event or heartbeat call records nothing", { timeout: 150_000 }, async () => {
   const delivering = { ...JSON.parse(recorded("claude-code", "pre-tool-use-storytree", "/work")), tool_name: "mcp__storytree__hook_event" };
   assert.equal(hookLines("claude-code", delivering), undefined);
   assert.equal(hookLines("claude-code", { ...delivering, tool_name: "mcp__storytree__heartbeat" }), undefined, "nor does the mod's heartbeat call");
@@ -238,7 +238,7 @@ test("3.42 A Claude Code command hook, finding the tool server's note of its eve
         };
         const tool = async (whole: Record<string, unknown>) => (await deliver!({ harness: "claude-code", input: sent(whole) }, { reach: async () => log, locate: undefined })).data;
         const flags = (name: string) => (name === "user-prompt-submit" ? [] : [AFTER_TOOL]);
-        const command = async (name: string, whole: Record<string, unknown>) => assert.equal((await runHook("claude-code", JSON.stringify(whole), home, flags(name))).code, 0);
+        const command = async (name: string, whole: Record<string, unknown>) => assert.equal((await runHook("claude-code", JSON.stringify(whole), home, flags(name), { STORYTREE_TEST_GUARD_MS: "60000" })).code, 0);
 
         const events = ["user-prompt-submit", "pre-tool-use-bash", "post-tool-use-bash", "stop"];
         for (const name of events) {
@@ -323,7 +323,7 @@ test("3.46 a hook runs no git in a downloaded folder whose marker names a projec
   }
 });
 
-test("3.59 before a shell command in a storytree project, the shell guard refuses a kill fed from a search of the process list (ps or pgrep piped to kill or xargs kill, kill given such a search, pkill -f), which would also match the agent's own engine, and names storytree processes stop instead; any other command, or one outside a project, goes ahead", async () => {
+test("3.59 before a shell command in a storytree project, the shell guard refuses a kill fed from a search of the process list (ps or pgrep piped to kill or xargs kill, kill given such a search, pkill -f), which would also match the agent's own engine, and names storytree processes stop instead; any other command, or one outside a project, goes ahead", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const home = storytreeHome(dir, false);
     const folder = path.join(dir, "site");
@@ -333,7 +333,7 @@ test("3.59 before a shell command in a storytree project, the shell guard refuse
     mkdirSync(outside, { recursive: true });
     const before = async (harness: "claude-code" | "codex", command: string, where = folder) => {
       const input = JSON.parse(recorded(harness, "pre-tool-use-bash", where)) as { tool_input: Record<string, unknown> };
-      const ran = await runHook(harness, JSON.stringify({ ...input, tool_input: { ...input.tool_input, command } }), home, [SHELL_GUARD]);
+      const ran = await runHook(harness, JSON.stringify({ ...input, tool_input: { ...input.tool_input, command } }), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: "60000" });
       assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
       return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput;
     };

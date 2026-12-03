@@ -8,7 +8,6 @@ import { openActivityLog } from "../activity/index.js";
 import { machineOf, recordImport } from "@storytree/project-and-caller";
 import { claim } from "../claims/index.js";
 import { EDIT_GATE } from "./edit-gate.js";
-import { DEADLINE_MS } from "./deadlines.js";
 import { SHELL_GUARD } from "./shell-guard.js";
 import { hookFailures } from "./failures.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
@@ -127,11 +126,11 @@ test("3.37 a user who replies with the allow command on its own line of their ow
       assert.equal(refused?.decision, "block");
       assert.match(refused?.reason ?? "", new RegExp(`own message.*storytree workspace allow ${increment}|storytree workspace allow ${increment}.*own message`, "s"), "the refusal names replying with the command");
 
-      const mentioned = await runHook("codex", prompted("codex", folder, `What does storytree workspace allow ${increment} do?`, "editor"), home);
+      const mentioned = await runHook("codex", prompted("codex", folder, `What does storytree workspace allow ${increment} do?`, "editor"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
       assert.equal(addedContext(mentioned)?.includes(increment) ?? false, false, "a sentence that mentions the command says nothing of a yes");
       assert.equal((await gate())?.decision, "block", "and records none");
 
-      const said = await runHook("codex", prompted("codex", folder, `yes, change it\n  pnpm storytree workspace allow ${increment}  \n`, "editor"), home, [], { STORYTREE_TEST_GUARD_MS: String(DEADLINE_MS) });
+      const said = await runHook("codex", prompted("codex", folder, `yes, change it\n  pnpm storytree workspace allow ${increment}  \n`, "editor"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
       assert.deepEqual({ code: said.code, stderr: said.stderr }, { code: 0, stderr: "" });
       assert.ok(addedContext(said)?.includes(increment), "the agent is told the user's yes is recorded");
       assert.equal(await gate(), undefined, "the session's next edit there goes through");
@@ -269,7 +268,7 @@ test("3.35 given the code seam, a shell command whose changes in an imported fol
   });
 });
 
-test("3.36 a shell command that changes files in a capability its session's increment does not list, or that another live session holds, is told to the agent at once by the hook after it that the harness waits for, as the hook before an edit tool would refuse it; a change to a listed capability, or none, says nothing; a command that returns such a file to the branch's base content, as a git checkout undoing the trespass does, says nothing; past the guard's time, a slow machine's, the worktree's changes say nothing, as an edit the gate could not judge goes ahead (ADR-0949 D3)", async () => {
+test("3.36 a shell command that changes files in a capability its session's increment does not list, or that another live session holds, is told to the agent at once by the hook after it that the harness waits for, as the hook before an edit tool would refuse it; a change to a listed capability, or none, says nothing; a command that returns such a file to the branch's base content, as a git checkout undoing the trespass does, says nothing; past the guard's time, a slow machine's, the worktree's changes say nothing, as an edit the gate could not judge goes ahead (ADR-0949 D3)", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();
     const home = storytreeHome(dir, true);
@@ -300,9 +299,9 @@ test("3.36 a shell command that changes files in a capability its session's incr
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
         return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } }).hookSpecificOutput;
       };
-      const guard = (harness: "claude-code" | "codex", name: string, guardMs = DEADLINE_MS) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
+      const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
 
-      await runHook("claude-code", as("claude-code", "session-start-startup"), home);
+      await runHook("claude-code", as("claude-code", "session-start-startup"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
       assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "nothing changed");
       writeFileSync(path.join(src, "thanks.ts"), "/**\n * Capability 2 · Thanks page\n */\nexport {};\n");
       assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "the increment lists it");

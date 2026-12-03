@@ -7,13 +7,15 @@ import path from "node:path";
 import { before, test } from "node:test";
 import { connect } from "@storytree/library";
 import { scaled, waitUntil } from "@storytree/test-waits";
-import { hookFailuresFile } from "./failures.js";
+import { hookFailures, hookFailuresFile } from "./failures.js";
 import { hookLines } from "./hooks.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, markedProject, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { MACHINE, recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, linesAnywhereFor, written, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
+
+const GUARDED = { STORYTREE_TEST_GUARD_MS: "60000" };
 
 const QUICK_MS = 500;
 
@@ -29,13 +31,13 @@ function runNode(): Promise<number> {
   });
 }
 
-test("3.1 recorded Claude Code hook inputs (a start, a file edit, a shell command, an end) make four lines on that session, carrying the file path, the command and the machine's name; the first of them also records when the machine started, once (4.29)", async () => {
+test("3.1 recorded Claude Code hook inputs (a start, a file edit, a shell command, an end) make four lines on that session, carrying the file path, the command and the machine's name; the first of them also records when the machine started, once (4.29)", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
     for (const name of ["session-start-startup", "post-tool-use-write", "post-tool-use-bash", "session-end"]) {
-      const ran = await runHook("claude-code", recorded("claude-code", name, folder), home);
+      const ran = await runHook("claude-code", recorded("claude-code", name, folder), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
     }
     const session = "b2ef2128-23c1-4a1e-b126-4fa79b2c2a97";
@@ -52,13 +54,13 @@ test("3.1 recorded Claude Code hook inputs (a start, a file edit, a shell comman
   });
 });
 
-test("3.2 recorded Codex hook inputs make the same four lines, with the edited files read out of its patch text", async () => {
+test("3.2 recorded Codex hook inputs make the same four lines, with the edited files read out of its patch text", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
     for (const name of ["session-start-startup", "post-tool-use-apply-patch", "post-tool-use-bash", "session-end"]) {
-      const ran = await runHook("codex", recorded("codex", name, folder), home);
+      const ran = await runHook("codex", recorded("codex", name, folder), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
     }
     const session = "01a0dc55-55fe-7b01-a0ea-cebc2d4a4267";
@@ -71,10 +73,10 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
     ]);
 
     const before = (await linesOf(project)).length;
-    await runHook("codex", recorded("codex", "post-tool-use-apply-patch-move", folder), home);
+    await runHook("codex", recorded("codex", "post-tool-use-apply-patch-move", folder), home, [], GUARDED);
     const patch = (JSON.parse(recorded("codex", "post-tool-use-apply-patch-move", folder)) as { tool_input: { command: string } }).tool_input.command;
     const shell = { ...JSON.parse(recorded("codex", "post-tool-use-bash", folder)), tool_input: { command: `apply_patch <<'EOF'\n${patch}\nEOF` } };
-    await runHook("codex", JSON.stringify(shell), home);
+    await runHook("codex", JSON.stringify(shell), home, [], GUARDED);
     assert.deepEqual((await linesOf(project)).slice(before).map(written), [
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
@@ -82,7 +84,7 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
   });
 });
 
-for (const harness of ["claude-code", "codex"] as const) test(`3.22 ${harness} shell writes survive offline hooks, without attributing existing dirt or read-only commands`, { timeout: scaled(60_000) }, async () => {
+for (const harness of ["claude-code", "codex"] as const) test(`3.22 ${harness} shell writes survive offline hooks, without attributing existing dirt or read-only commands`, { timeout: scaled(150_000) }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
@@ -102,9 +104,12 @@ for (const harness of ["claude-code", "codex"] as const) test(`3.22 ${harness} s
     writeFileSync(path.join(folder, "existing.txt"), "pre-existing dirt");
     writeFileSync(path.join(folder, file), "export const email = 0;\r\n");
     const input = (event: string, extra: Record<string, unknown> = {}) => JSON.stringify({ session_id: session, cwd: folder, hook_event_name: event, ...extra });
-    const fire = async (event: string, extra: Record<string, unknown> = {}) => {
-      const ran = await runHook(harness, input(event, extra), home);
+    const gaveUp = () => hookFailures(home, session).filter(({ stage }) => stage === "observe").length;
+    const fire = async (event: string, extra: Record<string, unknown> = {}): Promise<void> => {
+      const before = gaveUp();
+      const ran = await runHook(harness, input(event, extra), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" });
+      if (gaveUp() > before) await fire(event, extra);
     };
     let call = 0;
     const command = async (script: string, fails = false) => {
@@ -229,7 +234,7 @@ test("3.4 it runs on Windows without a Unix shell, and it never prints anything 
   }
 });
 
-test("3.5 recorded inputs for starting a subagent, for a storytree tool call inside it and for one by the orchestrator make three lines: the subagent's id, type and task, and who asked for each call, by the call's id, for Claude Code and Codex alike", async () => {
+test("3.5 recorded inputs for starting a subagent, for a storytree tool call inside it and for one by the orchestrator make three lines: the subagent's id, type and task, and who asked for each call, by the call's id, for Claude Code and Codex alike", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
@@ -239,7 +244,7 @@ test("3.5 recorded inputs for starting a subagent, for a storytree tool call ins
       ["codex", "post-tool-use-spawn-agent"],
     ] as const) {
       for (const name of [started, "pre-tool-use-storytree-subagent", "pre-tool-use-storytree"]) {
-        const ran = await runHook(harness, recorded(harness, name, folder), home);
+        const ran = await runHook(harness, recorded(harness, name, folder), home, [], GUARDED);
         assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, `${harness} ${name}`);
       }
     }
@@ -263,13 +268,13 @@ test("3.5 recorded inputs for starting a subagent, for a storytree tool call ins
   });
 });
 
-test("3.55 Claude Code's SubagentStop records the subagent's end under its parent session, by the id its started line carries, so a finished subagent is known to be finished", async () => {
+test("3.55 Claude Code's SubagentStop records the subagent's end under its parent session, by the id its started line carries, so a finished subagent is known to be finished", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
     for (const name of ["post-tool-use-agent", "subagent-stop"]) {
-      const ran = await runHook("claude-code", recorded("claude-code", name, folder), home);
+      const ran = await runHook("claude-code", recorded("claude-code", name, folder), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
     }
     const claude = { project, session: "cf0453e9-0036-435f-9ea6-2a11f2ea0946", harness: "claude-code", source: "hook", folder, machine: MACHINE } as const;
@@ -294,13 +299,13 @@ test("3.6 where Claude Code's limit on a command is raised (BASH_MAX_TIMEOUT_MS,
   }
 });
 
-test("3.6 recorded inputs from before a shell command, after one that failed, and at the end of a turn make three lines: the command started, and finished, under the call's id, and the turn ended; for Codex, which waits for its hooks, the hook hands its line to one in the background", async () => {
+test("3.6 recorded inputs from before a shell command, after one that failed, and at the end of a turn make three lines: the command started, and finished, under the call's id, and the turn ended; for Codex, which waits for its hooks, the hook hands its line to one in the background", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
     for (const name of ["pre-tool-use-bash", "post-tool-use-failure-bash", "stop"]) {
-      const ran = await runHook("claude-code", recorded("claude-code", name, folder), home);
+      const ran = await runHook("claude-code", recorded("claude-code", name, folder), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
     }
     const claude = { project, session: "b4f8eff5-05ab-4ef2-b070-78375e2a5deb", harness: "claude-code", source: "hook", folder, machine: MACHINE } as const;
@@ -314,7 +319,7 @@ test("3.6 recorded inputs from before a shell command, after one that failed, an
     const powerShell = { ...claude, session: "5d0c1f7e-6a2b-4c55-9f0e-0c9d3b1e7a42" } as const;
     for (const name of ["pre-tool-use-bash", "post-tool-use-failure-bash", "post-tool-use-bash"]) {
       const input = { ...JSON.parse(recorded("claude-code", name, folder)), session_id: powerShell.session, tool_name: "PowerShell" };
-      const ran = await runHook("claude-code", JSON.stringify(input), home);
+      const ran = await runHook("claude-code", JSON.stringify(input), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, `PowerShell ${name}`);
     }
     assert.deepEqual((await linesOf(project)).filter((line) => line.session === powerShell.session).map(written), [

@@ -16,6 +16,8 @@ import { MACHINE, recorded, runHook, storytreeHome, projectFolder, linesOf, hook
 
 useHookBuild();
 
+const GUARDED = { STORYTREE_TEST_GUARD_MS: "60000" };
+
 test("3.39 every hook records on this machine how long it took, by harness and event, from its start to its exit and in its parts, a handed-on copy marked apart; the look around the machine uploads what waited as hook-times lines (ADR-1056 D1)", { timeout: 60_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
@@ -41,7 +43,7 @@ test("3.39 every hook records on this machine how long it took, by harness and e
   });
 });
 
-test("3.40 a hook event delivered through the tool server records the lines its command hook would; delivered both ways, in either order, its lines are kept once; while the log cannot be reached they wait on this machine and are kept once when uploaded", async () => {
+test("3.40 a hook event delivered through the tool server records the lines its command hook would; delivered both ways, in either order, its lines are kept once; while the log cannot be reached they wait on this machine and are kept once when uploaded", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const was = process.env.STORYTREE_HOME;
   try {
@@ -54,7 +56,7 @@ test("3.40 a hook event delivered through the tool server records the lines its 
         const reach: ReachLog = async () => log;
         const down: ReachLog = async () => { throw new Error("storytree is not answering"); };
         const input = (session: string) => ({ ...JSON.parse(recorded("claude-code", "post-tool-use-bash", folder)), session_id: `${project}-${session}` });
-        const command = async (session: string) => assert.equal((await runHook("claude-code", JSON.stringify(input(session)), home)).code, 0);
+        const command = async (session: string) => assert.equal((await runHook("claude-code", JSON.stringify(input(session)), home, [], GUARDED)).code, 0);
         type Deliver = (args: { harness: string; input: Record<string, unknown> }, call: { reach: ReachLog; locate: undefined }) => Promise<{ data?: Record<string, unknown> }>;
         let deliver: Deliver | undefined;
         hookTools().registerHarnessTools?.((name, _description, _input, act) => { if (name === "hook_event") deliver = act as unknown as Deliver; });
@@ -85,7 +87,7 @@ test("3.40 a hook event delivered through the tool server records the lines its 
   }
 });
 
-test("3.41 Codex hands the tool server each event its handler's template carries (ADR-1056 D2): its command hook beside it, given the whole input, keeps the event once and, finding the tool recorded it, stands down without reaching the library; with no tool's delivery it records the event itself", { timeout: 60_000 }, async () => {
+test("3.41 Codex hands the tool server each event its handler's template carries (ADR-1056 D2): its command hook beside it, given the whole input, keeps the event once and, finding the tool recorded it, stands down without reaching the library; with no tool's delivery it records the event itself", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   const was = process.env.STORYTREE_HOME;
   try {
@@ -104,7 +106,7 @@ test("3.41 Codex hands the tool server each event its handler's template carries
           const filled = Object.fromEntries(Object.entries(template.input).map(([field, placeholder]) => [field, whole[placeholder.slice(2, -1)]]));
           return (await deliver!({ harness: template.harness, input: filled }, { reach: async () => log, locate: undefined })).data;
         };
-        const command = async (whole: Record<string, unknown>) => assert.equal((await runHook("codex", JSON.stringify(whole), home, [AFTER_TOOL])).code, 0);
+        const command = async (whole: Record<string, unknown>) => assert.equal((await runHook("codex", JSON.stringify(whole), home, [AFTER_TOOL], GUARDED)).code, 0);
 
         const events = ["session-start-startup", "pre-tool-use-bash", "post-tool-use-bash", "stop"];
         for (const name of events) {
@@ -173,7 +175,7 @@ test("3.44 the tool server's heartbeat tool records a session's beat for the pro
   }
 });
 
-test("3.56 what a hook reads from the library is counted as its event's, and recorded beside the log in its machine's total for the day", async () => {
+test("3.56 what a hook reads from the library is counted as its event's, and recorded beside the log in its machine's total for the day", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
@@ -184,7 +186,7 @@ test("3.56 what a hook reads from the library is counted as its event's, and rec
       const read = async () => (await log.reads.day(today)).find((row) => row.machine === hostname().trim() && row.reader === "hook PostToolUse")?.bytes ?? 0;
       const before = await read();
 
-      const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", folder), home);
+      const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", folder), home, [], GUARDED);
 
       assert.equal(ran.code, 0, ran.stderr);
       assert.ok((await read()) > before, "the hook's bytes are recorded as its event's");

@@ -39,10 +39,6 @@ export function capturedOf(kind: string): { readonly command: string; readonly t
   return handedNoteKind(kind)?.note.captured;
 }
 
-export function capturedKinds(): readonly { readonly kind: string; readonly command: string; readonly tool: string }[] {
-  return handedNoteKinds().flatMap(({ kind, note }) => (note.captured === undefined ? [] : [{ kind, ...note.captured }]));
-}
-
 export function historyKinds(): readonly string[] {
   return handedNoteKinds().filter(({ note }) => note.history === true).map(({ kind }) => kind);
 }

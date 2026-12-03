@@ -82,6 +82,73 @@ test("3.40 · while the box reads saturated and the overflow is switched on, the
   assert.equal(tokenless.lines.filter((line) => /no trigger or token/.test(line)).length, 1, "said once");
 });
 
+async function fullSlotsRun({ cloud, engines, cap, looks, stepMs, idleMs = 120_000, found = work(["a", "b"]), pace = async () => undefined }) {
+  const started = [];
+  let at = T0, looked = 0, stop = false;
+  await runPool({
+    survey: async () => found, maxLanes: async () => cap, count: async () => engines, cloud, idleMs, pace,
+    stopFile: "/lanes/pool-stop", exists: async () => stop, now: () => at, say: () => {},
+    launch: async (one, { engineUp }) => { started.push(one.id); engineUp(); return 0; },
+    sleep: async () => { looked += 1; at += stepMs; await new Promise((go) => setImmediate(go)); if (looked >= looks) stop = true; },
+  });
+  return { started };
+}
+
+function stubCloud({ wants = true } = {}) {
+  const calls = [];
+  return {
+    calls,
+    wants: async () => wants,
+    live: async () => [],
+    watching: async () => [],
+    overflow: async (found) => { calls.push(found.increments.map((one) => one.id)); },
+  };
+}
+
+test("3.40 · with every engine slot taken and the box not saturated, the dispatcher fires the cloud task for ready increments up to the cloud cap, and starts nothing on the box", async () => {
+  const on = overflowOf();
+  const { started } = await fullSlotsRun({ cloud: on.cloud, engines: 3, cap: 3, looks: 3, stepMs: 0, idleMs: 0, found: work(["a", "b", "c"]) });
+  assert.deepEqual(on.fires.map((fire) => fire.text), ["a", "b"], "two fired, the cap: the third waits");
+  assert.deepEqual(started, [], "no slot free: the box itself starts nothing");
+  assert.deepEqual(JSON.parse(on.ledger.text).lanes.map((lane) => [lane.increment, lane.state]), [["a", "live"], ["b", "live"]]);
+
+  const over = stubCloud();
+  await fullSlotsRun({ cloud: over, engines: 5, cap: 3, looks: 1, stepMs: 0 });
+  assert.deepEqual(over.calls, [["a", "b"]], "more engines than slots counts as taken, and the overflow gets the survey's ready work");
+});
+
+test("3.40 · with every engine slot taken, a cloud switched off or at its cap fires nothing", async () => {
+  const off = overflowOf({ config: { enabled: false, cap: 2, trigger: "trig_01abc" } });
+  await fullSlotsRun({ cloud: off.cloud, engines: 3, cap: 3, looks: 3, stepMs: 0, idleMs: 0 });
+  assert.deepEqual(off.fires, [], "switched off: no fire");
+
+  const ledger = { text: JSON.stringify({ lanes: ["x", "y"].map((increment) => ({ increment, session: `session_${increment}`, at: new Date(T0).toISOString(), state: "live" })), fireErrors: 0 }) };
+  const capped = overflowOf({ ledger });
+  await fullSlotsRun({ cloud: capped.cloud, engines: 3, cap: 3, looks: 3, stepMs: 0, idleMs: 0 });
+  assert.deepEqual(capped.fires, [], "two lanes already live under a cap of two: no fire");
+
+  const wanting = stubCloud({ wants: false });
+  await fullSlotsRun({ cloud: wanting, engines: 3, cap: 3, looks: 3, stepMs: 0, idleMs: 0 });
+  assert.deepEqual(wanting.calls, [], "a cloud that does not want work is never asked to overflow");
+});
+
+test("3.40 · with a box slot free and the box not saturated, the dispatcher starts the work itself and the cloud overflow is not asked", async () => {
+  const cloud = stubCloud();
+  const { started } = await fullSlotsRun({ cloud, engines: 2, cap: 3, looks: 2, stepMs: 0, idleMs: 0, found: work(["a"]) });
+  assert.deepEqual(started, ["a"]);
+  assert.deepEqual(cloud.calls, [], "a free slot and a clear box: nothing overflows");
+});
+
+test("3.40 · with every engine slot taken, looks within one idle interval ask the cloud overflow once, and the next look after the interval asks it again", async () => {
+  const cloud = stubCloud();
+  await fullSlotsRun({ cloud, engines: 3, cap: 3, looks: 4, stepMs: 20_000, idleMs: 120_000 });
+  assert.equal(cloud.calls.length, 1, "four looks spanning 60s of a 120s interval: one overflow look");
+
+  const later = stubCloud();
+  await fullSlotsRun({ cloud: later, engines: 3, cap: 3, looks: 7, stepMs: 20_000, idleMs: 120_000 });
+  assert.equal(later.calls.length, 2, "a look at 120s after the first asks again: two in all");
+});
+
 test("3.40 · a fire is one POST to the cloud task's trigger, its token as the bearer and the increment as the text; it answers the new session and its link", async () => {
   const sent = [];
   const fetch = async (url, init) => { sent.push({ url, init }); return { ok: true, json: async () => ({ type: "routine_fire", claude_code_session_id: "session_01X", claude_code_session_url: "https://sessions.example/session_01X" }) }; };

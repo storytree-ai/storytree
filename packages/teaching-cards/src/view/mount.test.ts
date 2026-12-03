@@ -547,3 +547,13 @@ test("3.10 · a card whose thing is off screen, and the tour's ask, are tied to 
   assert.ok(ask.querySelector(".teaching-card-tie") === null, "the ask is tied to nothing");
   asked.stop();
 });
+
+test("3.5 · a card whose thing is off screen takes the top right corner when both bottom corners are under what is read, and the top left when that is too", () => {
+  const bottom = { left: 0, top: 480, right: 1000, bottom: 600 }, topRight = { left: 600, top: 0, right: 1000, bottom: 200 };
+  const high = sized([bottom], () => undefined);
+  assert.equal(`${high.at().left} ${high.at().top}`, "684px 16px", "16px from the top and right edges");
+  high.teaching.stop();
+  const left = sized([bottom, topRight], () => undefined);
+  assert.equal(`${left.at().left} ${left.at().top}`, "16px 16px", "16px from the top and left edges");
+  left.teaching.stop();
+});

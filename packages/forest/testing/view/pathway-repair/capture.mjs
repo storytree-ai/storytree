@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFolder, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.join(here, '../../../src/view/evidence', 'pathway-repair');
 const label = process.argv[2] ?? 'after';
 const dist = path.resolve(process.env.PATHWAY_CAPTURE_DIST ?? buildFolder(here, label));
 const output = path.resolve(process.env.PATHWAY_CAPTURE_OUT ?? path.join(evidence, label));
-const seed = JSON.parse(gunzipSync(readFileSync(path.join(here, '../code-rows/seed.json.gz'))).toString());
-const survey = JSON.parse(readFileSync(path.join(here, '../code-rows/survey.json'), 'utf8'));
+const { seed, survey } = captureSeed('code-rows');
 const selected = seed.tree.stories.find(story => story.title === 'The agent link').id;
 const owners = Object.fromEntries(seed.tree.stories.flatMap(story => story.capabilities.map(cap => [cap.id, story.id])));
 const links = seed.tree.stories.flatMap(story => story.capabilities.flatMap(cap => cap.dependsOn.map(to => ({ from: cap.id, to }))));

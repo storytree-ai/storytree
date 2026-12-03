@@ -65,12 +65,9 @@ test("6.12 · the strip's hover says for each shown reading its source, machine 
   for (const [line, parts] of [[hover[2]!, ["Claude Code status line", "laptop", "10 min ago"]], [hover[3]!, ["Kimi usage page", "mint", "3 h ago"]]] as const) {
     for (const part of parts) assert.ok(line.includes(part), `${JSON.stringify(line)} names ${part}`);
   }
-});
-
-test("6.12 · with no live reading the hover is the time to merge lines alone", async () => {
-  const shown = host();
-  const block = mountCiTimes(shown, { read: async () => ({ ...BASE, usage: [] }), now: () => NOW });
+  const none = host();
+  const empty = mountCiTimes(none, { read: async () => ({ ...BASE, usage: [] }), now: () => NOW });
   await tick();
-  block.stop();
-  assert.equal(shown.title.split("\n").length, 2);
+  empty.stop();
+  assert.equal(none.title.split("\n").length, 2, "with no live reading the hover is the time to merge lines alone");
 });

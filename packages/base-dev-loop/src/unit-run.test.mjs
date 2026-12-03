@@ -360,6 +360,29 @@ test("4.34 · a killed unit's row gives a file with a running test no spared or 
   assert.deepEqual(spared, [], `a file killed mid-test has no spared slow-exit wording: ${reason}`);
 });
 
+test("4.34 · a nameless running entry stays outside any test and keeps its spared slow-exit wording", async (t) => {
+  const root = fixture(t, {
+    "loading.test.mjs": "",
+    "hanging.test.mjs": `import { appendFileSync } from "node:fs"; import path from "node:path"; import { test } from "node:test";
+test("holds the unit open", () => {
+  const file = path.resolve("loading.test.mjs");
+  const at = Date.now();
+  const entries = [
+    { event: "end", file, name: "finished", fullName: "finished", nesting: 1, at: at - 120_000, ms: 0, passed: true },
+    { event: "end", file, name: file, nesting: 0, at: at - 10_000, passed: true },
+    { event: "start", file, name: file, nesting: 0, at },
+  ];
+  appendFileSync(process.env.STORYTREE_TEST_RUNNING, entries.map((entry) => JSON.stringify(entry)).join("\\n") + "\\n");
+  return new Promise(() => { setInterval(() => {}, 1000); });
+});`,
+  });
+  const result = await runUnit({ root, files: ["hanging.test.mjs"], env: process.env, unitLimitMs: 6_000, exitGraceMs: 60_000, stdio: "ignore" });
+  assert.equal(result.timedOut, true);
+  const loading = path.join(root, "loading.test.mjs");
+  assert.equal(result.running.find(({ file }) => file === loading)?.name, undefined, "the file is outside any test");
+  assert.match(unitReason(result, root), /loading\.test\.mjs \(outside any test\)[\s\S]*loading\.test\.mjs: its exit was waited on 110\.0 s past its last test, spared because its unit was busy/);
+});
+
 test("4.34 · on Windows a process listing that fails or never settles restarts nothing, so the stuck file is killed at the grace, with one listing in flight at a time", async (t) => {
   const listings = {
     fails: { calls: 0, read() { this.calls++; return Promise.reject(new Error("Get-CimInstance: access denied")); } },

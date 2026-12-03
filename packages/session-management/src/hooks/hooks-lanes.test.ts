@@ -1,0 +1,358 @@
+// Capability 3 · Hooks
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { withTestClient } from "@storytree/library/testing/pg";
+import { waitUntil } from "@storytree/test-waits";
+import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
+import { SHELL_GUARD } from "./shell-guard.js";
+import { hookFailures, noteHookFailure } from "./failures.js";
+import { hookLines, runHook as runHookHere, type ReachLog } from "./hooks.js";
+import { CLOSE_OUT_REMINDER } from "./close-out-reminder.js";
+import { codexLaneMessages, withFollowUps, withSteers } from "./codex-lane.js";
+import { runGit, type Git } from "../activity/git.js";
+import { hookTools } from "./tools.js";
+import { AFTER_TOOL } from "./codex-delivery.js";
+import { git, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
+import { dropTestProjects, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { MACHINE, recorded, runHook, storytreeHome, projectFolder, linesOf, hookReadings, closedPort, useHookBuild } from "../testing/hook-world.js";
+
+useHookBuild();
+
+test("3.60 · A heartbeat from a pool lane says so, and the tool server's lane_messages tool hands the lane's session the messages waiting for it as one text, steers after a tool call and follow-ups at its turn's end; with none waiting, a folder in no project, or a library out of reach, it hands nothing", async () => {
+  const project = uniqueProjectName();
+  const was = process.env.STORYTREE_HOME;
+  try {
+    await withTempDir(async (dir) => {
+      process.env.STORYTREE_HOME = storytreeHome(dir, true);
+      const folder = await projectFolder(dir, project);
+      const elsewhere = path.join(dir, "elsewhere");
+      mkdirSync(elsewhere);
+      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
+      try {
+        type Act = (args: Record<string, unknown>, call: { reach: ReachLog; locate: undefined }) => Promise<{ text: string; data?: Record<string, unknown> }>;
+        const acts = new Map<string, Act>();
+        hookTools().registerHarnessTools?.((name, _description, _input, act) => void acts.set(name, act as unknown as Act));
+        const session = `${project}-lane`;
+        const reach: ReachLog = async () => log;
+        await acts.get("heartbeat")!({ session, cwd: folder, lane: true }, { reach, locate: undefined });
+        assert.equal((await log.beats.of(project, [session])).get(session)?.lane, true, "a lane's beat says it is a lane");
+
+        const take = async (at: string, cwd = folder, through = reach, before?: number) => (await acts.get("lane_messages")!({ session, cwd, at, ...(before === undefined ? {} : { before }) }, { reach: through, locate: undefined })).text;
+        assert.equal(await take("tool"), "", "nothing waiting, nothing handed");
+        await log.messages.queue(project, { session, increment: "increment_1", mode: "follow-up", text: "Then write the docs.", sender: "owner-terminal" });
+        await log.messages.queue(project, { session, increment: "increment_1", mode: "steer", text: "Use the SES client.", sender: "owner-terminal" });
+        assert.equal(await take("tool", elsewhere), "");
+        assert.equal(await take("tool", folder, async () => { throw new Error("storytree is not answering"); }), "");
+        assert.equal(await take("tool", folder, reach, Date.now()), "", "a take its lane has stopped waiting for takes nothing");
+        await withTestClient(async (holder) => {
+          await holder.query("BEGIN");
+          await holder.query("LOCK TABLE lane_messages IN EXCLUSIVE MODE");
+          try {
+            assert.equal(await take("tool", folder, reach, Date.now() + 1_500), "");
+          } finally {
+            await holder.query("COMMIT");
+          }
+        }, ACTIVITY_DATABASE);
+        const steer = await take("tool", folder, reach, Date.now() + 10_000);
+        assert.match(steer, /Use the SES client\./);
+        assert.doesNotMatch(steer, /write the docs/, "a tool call's end hands no follow-up");
+        assert.match(await take("stop"), /Then write the docs\./);
+        assert.equal(await take("stop"), "", "each handed once");
+
+        await acts.get("heartbeat")!({ session, cwd: folder }, { reach, locate: undefined });
+        assert.equal((await log.beats.of(project, [session])).get(session)?.lane, undefined, "a beat without it is no lane's");
+      } finally {
+        await log.close();
+      }
+    });
+  } finally {
+    if (was === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = was;
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.61 · In a Codex pool lane (STORYTREE_LANE_RUN set) the hook after a shell command, which Codex waits for, marks its session a lane and adds the steers waiting for it to the command's result for the model, and the turn-end hook keeps the turn going with its follow-ups, each once; outside a lane they take nothing and mark nothing", async () => {
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const home = storytreeHome(dir, true);
+      const folder = await projectFolder(dir, project, home);
+      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
+      try {
+        const session = `${project}-codex-lane`;
+        const input = (name: string) => JSON.stringify({ ...JSON.parse(recorded("codex", name, folder)), session_id: session });
+        await log.messages.queue(project, { session, increment: "increment_1", mode: "follow-up", text: "Then write the docs.", sender: "owner-terminal" });
+        await log.messages.queue(project, { session, increment: "increment_1", mode: "steer", text: "Use the SES client.", sender: "owner-terminal" });
+
+        const outside = { STORYTREE_LANE_RUN: "" };
+        assert.equal((await runHook("codex", input("post-tool-use-bash"), home, [SHELL_GUARD], outside)).stdout.trim(), "");
+        assert.equal((await runHook("codex", input("stop"), home, [CLOSE_OUT_REMINDER], outside)).stdout.trim(), "");
+        assert.equal(await log.messages.marked(project, session), false, "a session outside a lane is not marked one");
+
+        const lane = { STORYTREE_LANE_RUN: "lane-run-1", STORYTREE_TEST_GUARD_MS: "30000" };
+        const after = JSON.parse((await runHook("codex", input("post-tool-use-bash"), home, [SHELL_GUARD], lane)).stdout) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
+        assert.equal(after.hookSpecificOutput.hookEventName, "PostToolUse");
+        assert.match(after.hookSpecificOutput.additionalContext, /owner-terminal[\s\S]*Use the SES client\./);
+        assert.doesNotMatch(after.hookSpecificOutput.additionalContext, /write the docs/, "a command's end hands no follow-up");
+        assert.equal(await log.messages.marked(project, session), true, "the lane's hook marks it a lane");
+
+        const end = JSON.parse((await runHook("codex", input("stop"), home, [CLOSE_OUT_REMINDER], lane)).stdout) as { decision: string; reason: string };
+        assert.equal(end.decision, "block", "Codex keeps the turn going with the reason as its next prompt");
+        assert.match(end.reason, /Then write the docs\./);
+        assert.equal((await runHook("codex", input("stop"), home, [CLOSE_OUT_REMINDER], lane)).stdout.trim(), "", "each is handed once");
+
+        await log.messages.queue(project, { session, increment: "increment_1", mode: "steer", text: "Use the SQS queue.", sender: "owner-terminal" });
+        const given = await codexLaneMessages("codex", { session_id: session, cwd: folder }, "tool", { locate: { home }, home, connectMs: 2_000, env: { STORYTREE_LANE_RUN: "lane-run-1" }, started: Date.now() - 10_000, limitMs: 30_000 });
+        assert.match(given ?? "", /Use the SQS queue\./, "a limit given to the take replaces the default budget, already spent");
+
+        assert.deepEqual(JSON.parse(withSteers(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "[storytree] Your last shell command changed a.ts" } }), "Use the SES client.")!),
+          { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "[storytree] Your last shell command changed a.ts\n\nUse the SES client." } });
+        assert.deepEqual(JSON.parse(withFollowUps(JSON.stringify({ decision: "block", reason: "[storytree] An update stopped your tools." }), "Then write the docs.")!),
+          { decision: "block", reason: "[storytree] An update stopped your tools.\n\nThen write the docs." });
+      } finally {
+        await log.close();
+      }
+    });
+  } finally {
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.74 · A Codex lane hook that hands nothing because a stage threw, timed out or had no time left records which stage (lane-import, lane-connect or lane-take) in the hook-failures file, still silent; a take that found nothing records nothing", async () => {
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const lane = { STORYTREE_LANE_RUN: "lane-run-74" };
+      const staged = (home: string, session: string) => hookFailures(home, session).filter(({ stage }) => stage.startsWith("lane-")).map(({ harness, session, stage }) => ({ harness, session, stage }));
+      const reach = (home: string, session: string, more: { started?: number; limitMs?: number; env?: NodeJS.ProcessEnv } = {}) => ({
+        locate: { home },
+        home,
+        connectMs: 2_000,
+        env: lane,
+        ...more,
+        failed: (stage: Parameters<typeof noteHookFailure>[2], error: unknown) => noteHookFailure(() => home, { harness: "codex", session }, stage, error),
+      });
+
+      const healthy = storytreeHome(path.join(dir, "healthy"), true);
+      const folder = await projectFolder(path.join(dir, "healthy"), project, healthy);
+      const quiet = `${project}-quiet`;
+      assert.equal(await codexLaneMessages("codex", { session_id: quiet, cwd: folder }, "tool", reach(healthy, quiet)), undefined, "no message queued, nothing handed");
+      assert.deepEqual(staged(healthy, quiet), [], "a take that found nothing records nothing");
+
+      const outside = `${project}-outside`;
+      assert.equal(await codexLaneMessages("codex", { session_id: outside, cwd: folder }, "tool", reach(healthy, outside, { env: { STORYTREE_LANE_RUN: "" } })), undefined);
+      assert.deepEqual(staged(healthy, outside), [], "outside a lane nothing is recorded");
+
+      const spent = `${project}-spent`;
+      assert.equal(await codexLaneMessages("codex", { session_id: spent, cwd: folder }, "tool", reach(healthy, spent, { started: Date.now() - 60_000, limitMs: 1_000 })), undefined, "a spent take budget hands nothing");
+      assert.deepEqual(staged(healthy, spent), [{ harness: "codex", session: spent, stage: "lane-take" }], "one lane-take record");
+
+      const down = path.join(dir, "down");
+      const unreachable = storytreeHome(down, true);
+      placeTestServer(path.join(unreachable, "pgdata"), { port: await closedPort() });
+      const unreachableFolder = await projectFolder(down, project, unreachable);
+      const gone = `${project}-gone`;
+      assert.equal(await codexLaneMessages("codex", { session_id: gone, cwd: unreachableFolder }, "tool", reach(unreachable, gone)), undefined, "an unreachable library hands nothing");
+      assert.deepEqual(staged(unreachable, gone), [{ harness: "codex", session: gone, stage: "lane-connect" }], "one lane-connect record");
+
+      const hooked = `${project}-hooked`;
+      const input = JSON.stringify({ ...JSON.parse(recorded("codex", "post-tool-use-bash", unreachableFolder)), session_id: hooked });
+      const ran = await runHook("codex", input, unreachable, [SHELL_GUARD], lane);
+      assert.deepEqual({ code: ran.code, stdout: ran.stdout.trim(), stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, "the hook stays silent and exits cleanly");
+      assert.deepEqual(staged(unreachable, hooked), [{ harness: "codex", session: hooked, stage: "lane-connect" }], "the hook's own file names the stage once");
+    });
+  } finally {
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.43 · The Claude Code mod's usage becomes a usage-measured line, and its failed turn a turn-failed line naming the rate-limit windows it ended at or past their limit; neither names a transcript, and a figure with no window records nothing", async () => {
+  const project = uniqueProjectName();
+  const was = process.env.STORYTREE_HOME;
+  try {
+    await withTempDir(async (dir) => {
+      process.env.STORYTREE_HOME = storytreeHome(dir, true);
+      const folder = await projectFolder(dir, project);
+      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
+      try {
+        type Deliver = (args: { harness: string; input: Record<string, unknown> }, call: { reach: ReachLog; locate: undefined }) => Promise<{ data?: Record<string, unknown> }>;
+        let deliver: Deliver | undefined;
+        hookTools().registerHarnessTools?.((name, _description, _input, act) => { if (name === "hook_event") deliver = act as unknown as Deliver; });
+        const session = `${project}-mod`;
+        const usage = (percentUsed: number) => ({ context: { tokens: 50_000, window: 200_000, percent: 25 }, rateLimits: [{ kind: "five_hour", percentUsed, resetsAt: "2026-10-17T15:00:00.000Z" }], cost: { usd: 1.5 } });
+        let measured = 0;
+        const send = async (input: Record<string, unknown>) => (await deliver!({ harness: "claude-code", input: { session_id: session, cwd: folder, measured_at: (measured += 1), ...input } }, { reach: async () => log, locate: undefined })).data;
+
+        assert.deepEqual(await send({ hook_event_name: "UsageMeasured", usage: usage(40) }), { recorded: 1, waiting: 0 });
+        assert.deepEqual(await send({ hook_event_name: "TurnComplete", turn_id: "t1", reason: "answer", usage: usage(41) }), { recorded: 1, waiting: 0 });
+        assert.deepEqual(await send({ hook_event_name: "TurnComplete", turn_id: "t2", reason: "error", usage: usage(100) }), { recorded: 2, waiting: 0 });
+        assert.deepEqual(await send({ hook_event_name: "TurnComplete", turn_id: "t3", reason: "refusal", usage: usage(50) }), { recorded: 2, waiting: 0 });
+        assert.deepEqual(await send({ hook_event_name: "UsageMeasured", usage: { context: { tokens: 5 }, rateLimits: [] } }), { recorded: 0, waiting: 0 });
+
+        const lines = (await log.since(project, 0)).lines.filter((line) => line.session === session);
+        assert.deepEqual(lines.map((line) => line.kind), ["usage-measured", "usage-measured", "usage-measured", "turn-failed", "usage-measured", "turn-failed"]);
+        assert.ok(lines.every((line) => line.transcript === undefined && line.harness === "claude-code"));
+        const [first] = lines;
+        assert.ok(first?.kind === "usage-measured");
+        assert.deepEqual([first.context, first.rateLimits, first.cost], [usage(40).context, usage(40).rateLimits, usage(40).cost]);
+        const failed = lines.filter((line) => line.kind === "turn-failed").map((line) => line.kind === "turn-failed" && [line.reason, line.limits]);
+        assert.deepEqual(failed, [["error", ["five_hour"]], ["refusal", undefined]]);
+      } finally {
+        await log.close();
+      }
+    });
+  } finally {
+    if (was === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = was;
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.42 A Claude Code command hook, finding the tool server's note of its event (the mod delivered it), stands down without reaching the library; with no note it records the event as before; the PreToolUse of the mod's own hook_event or heartbeat call records nothing", { timeout: 60_000 }, async () => {
+  const delivering = { ...JSON.parse(recorded("claude-code", "pre-tool-use-storytree", "/work")), tool_name: "mcp__storytree__hook_event" };
+  assert.equal(hookLines("claude-code", delivering), undefined);
+  assert.equal(hookLines("claude-code", { ...delivering, tool_name: "mcp__storytree__heartbeat" }), undefined, "nor does the mod's heartbeat call");
+  const asking = JSON.parse(recorded("claude-code", "pre-tool-use-storytree", "/work")) as { tool_name: string };
+  const made = hookLines("claude-code", asking)?.lines.map((line) => ({ kind: line.kind, tool: (line as { tool?: string }).tool }));
+  assert.deepEqual(made, [{ kind: "tool-requested", tool: asking.tool_name.slice("mcp__storytree__".length) }], "another storytree tool's request still makes its line");
+  const project = uniqueProjectName();
+  const was = process.env.STORYTREE_HOME;
+  try {
+    await withTempDir(async (dir) => {
+      const home = storytreeHome(dir, true);
+      const folder = await projectFolder(dir, project);
+      process.env.STORYTREE_HOME = home;
+      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
+      try {
+        type Deliver = (args: { harness: string; input: Record<string, unknown> }, call: { reach: ReachLog; locate: undefined }) => Promise<{ data?: Record<string, unknown> }>;
+        let deliver: Deliver | undefined;
+        hookTools().registerHarnessTools?.((name, _description, _input, act) => { if (name === "hook_event") deliver = act as unknown as Deliver; });
+        const input = (name: string, session: string) => ({ ...JSON.parse(recorded("claude-code", name, folder)), session_id: `${project}-${session}` }) as Record<string, unknown>;
+        const sent = (whole: Record<string, unknown>) => {
+          if (whole.hook_event_name !== "PreToolUse") return whole;
+          const { prompt_id: _prompt, permission_mode: _mode, transcript_path: _transcript, ...rebuilt } = whole;
+          return rebuilt;
+        };
+        const tool = async (whole: Record<string, unknown>) => (await deliver!({ harness: "claude-code", input: sent(whole) }, { reach: async () => log, locate: undefined })).data;
+        const flags = (name: string) => (name === "user-prompt-submit" ? [] : [AFTER_TOOL]);
+        const command = async (name: string, whole: Record<string, unknown>) => assert.equal((await runHook("claude-code", JSON.stringify(whole), home, flags(name))).code, 0);
+
+        const events = ["user-prompt-submit", "pre-tool-use-bash", "post-tool-use-bash", "stop"];
+        for (const name of events) {
+          const whole = input(name, name);
+          assert.deepEqual(await tool(whole), { recorded: 1, waiting: 0 }, name);
+          await command(name, whole);
+        }
+        for (const name of ["user-prompt-submit", "post-tool-use-bash"]) await command(name, input(name, `no-tool-${name}`));
+
+        const lines = await linesOf(project);
+        const kinds = (session: string) => lines.filter((line) => line.session === `${project}-${session}`).map((line) => line.kind);
+        assert.deepEqual(events.map(kinds), [["prompt-submitted"], ["command-started"], ["command-run"], ["turn-ended"]], "each event once, whichever way it came");
+        assert.deepEqual([kinds("no-tool-user-prompt-submit"), kinds("no-tool-post-tool-use-bash")], [["prompt-submitted"], ["command-run"]], "the command hook records what no tool delivered");
+
+        const readings = async () => (await hookReadings(home, project))?.filter((reading) => reading.harness === "claude-code" && !reading.event.includes("--upkeep"));
+        const read = await waitUntil(async () => {
+          const all = await readings();
+          return all !== undefined && all.length >= events.length + 2 ? all : undefined;
+        }, 25_000, "every hook's reading");
+        assert.deepEqual(read.map((reading) => "connect" in reading.parts), [true, false, false, false, true, true]);
+      } finally {
+        await log.close();
+      }
+    });
+  } finally {
+    if (was === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = was;
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.46 a hook runs no git in a downloaded folder whose marker names a project: not at a session's start, after a shell command, nor at a turn's end; in the approved checkout it does, with the repository's own file-system monitor never started", async () => {
+  const project = uniqueProjectName();
+  const was = process.env.STORYTREE_HOME;
+  const lane = process.env.STORYTREE_LANE_RUN;
+  delete process.env.STORYTREE_LANE_RUN;
+  try {
+    await withTempDir(async (dir) => {
+      const home = storytreeHome(dir, true);
+      process.env.STORYTREE_HOME = home;
+      const approved = await projectFolder(dir, project);
+      const download = path.join(dir, "download");
+      mkdirSync(download);
+      writeMarker(download, JSON.stringify({ project }));
+      for (const folder of [approved, download]) {
+        git(folder, "init", "-q", "-b", "main");
+        git(folder, "add", ".");
+        git(folder, "commit", "-q", "-m", "first");
+        git(folder, "checkout", "-q", "-b", "fix-login");
+        git(folder, "commit", "-q", "--allow-empty", "-m", "fix");
+        git(folder, "config", "core.fsmonitor", "echo ran > fsmonitor-ran");
+      }
+      const ran: { cwd: string; args: readonly string[] }[] = [];
+      const counted: Git = (args, options) => {
+        ran.push({ cwd: options.cwd, args });
+        return runGit(args, options);
+      };
+      const hooks = async (folder: string) => {
+        const session = `${project}-${path.basename(folder)}`;
+        const run = (name: string, flags: string[] = [], extra: Record<string, unknown> = {}) =>
+          runHookHere({ argv: ["claude-code", ...flags], input: JSON.stringify({ ...JSON.parse(recorded("claude-code", name, folder)), session_id: session, ...extra }), git: counted, declaredCapabilities: async () => new Map() });
+        await run("session-start-startup");
+        await run("pre-tool-use-bash");
+        await run("post-tool-use-bash", [SHELL_GUARD]);
+        await run("stop", [CLOSE_OUT_REMINDER], { stop_hook_active: false });
+      };
+      const inFolder = (folder: string) => ran.filter(({ cwd }) => path.resolve(cwd).startsWith(path.resolve(folder)));
+
+      await hooks(download);
+      assert.deepEqual(inFolder(download), [], "no hook runs git in a folder not approved here");
+
+      await hooks(approved);
+      const commands = new Set(inFolder(approved).map(({ args }) => args.find((arg, i) => !arg.startsWith("-") && args[i - 1] !== "-c")));
+      for (const command of ["status", "merge-base"]) assert.ok(commands.has(command), `the approved checkout's hooks run git ${command}: ${[...commands].join(", ")}`);
+      assert.equal(existsSync(path.join(approved, "fsmonitor-ran")), false, "and its configured file-system monitor never runs");
+    });
+  } finally {
+    if (was === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = was;
+    if (lane !== undefined) process.env.STORYTREE_LANE_RUN = lane;
+    await dropTestProjects([project]);
+  }
+});
+
+test("3.59 before a shell command in a storytree project, the shell guard refuses a kill fed from a search of the process list (ps or pgrep piped to kill or xargs kill, kill given such a search, pkill -f), which would also match the agent's own engine, and names storytree processes stop instead; any other command, or one outside a project, goes ahead", async () => {
+  await withTempDir(async (dir) => {
+    const home = storytreeHome(dir, false);
+    const folder = path.join(dir, "site");
+    mkdirSync(folder, { recursive: true });
+    writeMarker(folder, `${JSON.stringify({ project: uniqueProjectName() })}\n`);
+    const outside = path.join(dir, "elsewhere");
+    mkdirSync(outside, { recursive: true });
+    const before = async (harness: "claude-code" | "codex", command: string, where = folder) => {
+      const input = JSON.parse(recorded(harness, "pre-tool-use-bash", where)) as { tool_input: Record<string, unknown> };
+      const ran = await runHook(harness, JSON.stringify({ ...input, tool_input: { ...input.tool_input, command } }), home, [SHELL_GUARD]);
+      assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+      return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput;
+    };
+    const kills = [
+      "ps aux | grep increment_d2eaa9199142 | grep -v grep | awk '{print $2}' | xargs kill",
+      "pgrep -f 'pnpm gate' | xargs -r kill -9",
+      "cd /tmp && ps -ef | grep vitest | awk '{print $2}' | sudo xargs kill",
+      "kill $(pgrep -f gate)",
+      "pkill -f increment_d2eaa9199142",
+    ];
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const command of kills) {
+        const said = await before(harness, command);
+        assert.equal(said?.permissionDecision, "deny", `${harness}: ${command}`);
+        assert.match(said?.permissionDecisionReason ?? "", /storytree processes stop <run>/, `${harness}: ${command}`);
+      }
+      for (const command of ["ps aux | grep node", "kill 4242", "ps aux; kill 4242", "pnpm storytree processes stop run_1", "echo 'ps aux | xargs kill'"])
+        assert.equal(await before(harness, command), undefined, `${harness}: ${command} goes ahead`);
+      assert.equal(await before(harness, kills[0]!, outside), undefined, `${harness}: outside a project it goes ahead`);
+    }
+  });
+});

@@ -489,3 +489,25 @@ test("4.35 · on Windows a capture whose process listing fails still saves what 
   assert.equal(capture.cut, undefined);
   assert.deepEqual(capture.files.map(({ file, lastEnded }) => ({ file, lastEnded })), [{ file: "nested/exit-hang.test.mjs", lastEnded: "passes too" }]);
 });
+
+test("4.35 · on Windows a capture that finishes after its bound leaves the cut capture in place, still naming the listing it was waiting on and holding no thread listing", async (t) => {
+  const { root, env, evidence, folder } = evidenceFixture(t, { "nested/exit-hang.test.mjs": exitHang("passes") });
+  let runner;
+  let calls = 0;
+  let finished;
+  const lateFinish = new Promise((done) => (finished = done));
+  const windowsThreads = async () => {
+    calls++;
+    if (calls === 1) await new Promise((done) => setTimeout(done, 2_500));
+    else finished();
+    return [{ pid: runner.pid, tid: calls, cpuMs: 5, waitReason: "UserRequest", state: 5 }];
+  };
+  await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env, evidence, unitLimitMs: 12_000, exitGraceMs: 2_000, captureLimitMs: 1_000, platform: "win32", windowsProcesses: async () => [{ pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" }], windowsThreads, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  const cutCapture = readFileSync(path.join(folder(), "exit-capture.json"), "utf8");
+  assert.match(JSON.parse(cutCapture).cut, /first thread listing/);
+  await lateFinish;
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(calls, 2, "the capture ran to its end after the bound");
+  assert.equal(readFileSync(path.join(folder(), "exit-capture.json"), "utf8"), cutCapture);
+  assert.deepEqual(JSON.parse(cutCapture).threads, []);
+});

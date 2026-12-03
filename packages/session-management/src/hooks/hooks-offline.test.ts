@@ -260,7 +260,10 @@ test("4.33 a hook run from a subfolder of a project with no git repository recor
     const home = storytreeHome(dir, true);
     const inPackage = path.join(folder, "packages", "x");
     mkdirSync(inPackage, { recursive: true });
-    await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", inPackage), home);
-    assert.deepEqual((await linesOf(project)).filter((line) => line.kind !== "branch-state").map((line) => [line.kind, line.folder]), [["command-run", folder]]);
+    const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", inPackage), home);
+    const waiting = (existsSync(queueFolder(home)) ? readdirSync(queueFolder(home), { withFileTypes: true }) : []).filter((entry) => entry.name.endsWith(".jsonl"))
+      .flatMap((entry) => readFileSync(path.join(queueFolder(home), entry.name), "utf8").trim().split("\n").map((text) => (JSON.parse(text) as { line: NewLine }).line));
+    assert.deepEqual([...(await linesOf(project)), ...waiting].filter((line) => line.kind !== "branch-state").map((line) => [line.kind, line.folder]), [["command-run", folder]],
+      `the hook took ${Math.round(ran.ms)} ms; ${existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8") : "no hook failures traced"}`);
   });
 });

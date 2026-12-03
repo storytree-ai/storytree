@@ -4,6 +4,9 @@ import type { SchemaRecord } from "@storytree/library";
 import { labelOf, readsAcross, readsElsewhere, releasedAsking, valueOf, WRITE_PROJECT_INPUT, type ArcVerbContext } from "./context.js";
 
 const NO_TOOL = "the MCP server's own question tools do this";
+const PREP_FAILED = "Question prep failed";
+
+const prepCurrent = ({ fields: { prep } }: SchemaRecord<"question">): boolean => prep !== undefined && prep.editedAt === undefined;
 
 const raise = verb({
   command: {
@@ -130,6 +133,10 @@ const present = verb({
     if (done) {
       return { text: (await context.sessions.stopPresenting(context, id)) ? `${id} is no longer being put to the owner by this session.` : `This session was not putting ${id} to the owner.` };
     }
+    const asked = await context.library.get(id);
+    if (asked?.type === "question" && asked.fields.lifecycle === "open" && !prepCurrent(asked as SchemaRecord<"question">)) {
+      throw new VerbRefusal(`${id} waits for its assistant prep: it is put to the owner once its prep mark is current.`, { next: [{ command: `question list --ready`, why: "the questions that are ready to put to him" }] });
+    }
     const answer = await context.sessions.present(context, id);
     if (answer.ok) {
       return {
@@ -148,15 +155,23 @@ const present = verb({
   },
 });
 
+async function prepFailures(library: ArcVerbContext["library"], waiting: ReadonlySet<string>): Promise<string[]> {
+  return (await library.unheardFyis()).filter(({ fields }) => fields.title === PREP_FAILED && waiting.has(fields.about)).map(({ id }) => id);
+}
+
 type Presenter = { readonly session: string; readonly label: string };
 
 const list = verb({
-  command: { family: "question", name: "list", summary: "the open questions across arcs, or on one arc; a parked arc's wait until it is unparked, named by its own listing", usage: "question list [--arc <arc>]" },
+  command: { family: "question", name: "list", summary: "the open questions across arcs, or on one arc; a parked arc's wait until it is unparked, named by its own listing", usage: "question list [--arc <arc>] [--ready]" },
   tool: { absent: "the MCP server's own show_plan names the open questions" },
-  inputs: { arc: { kind: "text", optional: true, describe: "one arc" } },
-  async act({ arc }, context: ArcVerbContext) {
+  inputs: {
+    arc: { kind: "text", optional: true, describe: "one arc" },
+    ready: { kind: "switch", describe: "only the questions whose prep mark is current, then how many more wait for their assistant prep" },
+  },
+  async act({ arc, ready }, context: ArcVerbContext) {
     const { library } = context;
-    const open = (await (arc === undefined ? library.list("question") : library.questions(arc))).filter((question) => question.fields.lifecycle === "open");
+    const everyOpen = (await (arc === undefined ? library.list("question") : library.questions(arc))).filter((question) => question.fields.lifecycle === "open");
+    const open = ready ? everyOpen.filter(prepCurrent) : everyOpen;
     const views = arc === undefined ? await library.arcViews() : [await library.arcView(arc)];
     const parkedArcs = new Set(views.flatMap((view) => (view?.state === "parked" ? [view.arc.id] : [])));
     const waiting = open.filter((question) => !parkedArcs.has(question.fields.arc));
@@ -178,8 +193,17 @@ const list = verb({
         : arc === undefined
           ? [`${parked.length} more ${parked.length === 1 ? "waits" : "wait"} on a parked arc until it is unparked: ${holding.join(", ")} (storytree question list --arc <arc> names them).`]
           : [`${parked.length} parked with the arc until it is unparked:`, ...parked.map(line)];
-    if (waiting.length === 0) return { text: [`No question ${where} waits on the owner.`, ...aside].join("\n") };
-    return { text: [`${waiting.length} open ${where}:`, ...waiting.map(line), ...aside].join("\n") };
+    const unprepped = ready ? everyOpen.filter((question) => !prepCurrent(question) && !parkedArcs.has(question.fields.arc)) : [];
+    const failures = unprepped.length === 0 ? [] : await prepFailures(library, new Set(unprepped.map(({ id }) => id)));
+    const pending =
+      unprepped.length === 0
+        ? []
+        : [
+            `${unprepped.length} more ${unprepped.length === 1 ? "waits" : "wait"} for their assistant prep.`,
+            ...(failures.length === 0 ? [] : [`Prep failed, unheard: ${failures.join(", ")} (storytree fyi list names them).`]),
+          ];
+    if (waiting.length === 0) return { text: [`No question ${where} waits on the owner.`, ...pending, ...aside].join("\n") };
+    return { text: [`${waiting.length} open ${where}:`, ...waiting.map(line), ...pending, ...aside].join("\n") };
   },
 });
 

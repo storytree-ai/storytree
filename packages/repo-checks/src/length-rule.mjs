@@ -28,7 +28,7 @@ export function parseExceptions(text) {
   return entries;
 }
 
-function measured(file, text) {
+export function measured(file, text) {
   const source = { path: file, text };
   const kind = kindOf(source);
   if (kind === "out") return undefined;
@@ -42,6 +42,29 @@ function readTree(root, file) {
   } catch {
     return undefined;
   }
+}
+
+function pastNote(count, limit) {
+  return count > limit ? ", past it" : "";
+}
+
+export function lengthReport(root, paths) {
+  const lines = [];
+  for (const given of paths) {
+    const absolute = path.resolve(root, given);
+    const named = path.relative(root, absolute).split(path.sep).join("/");
+    const text = readTree(root, named);
+    const head = text === undefined ? undefined : measured(named, text);
+    if (head === undefined) {
+      lines.push(`${named}: not measured (${text === undefined ? "no such file" : "not a file the code measures"})`);
+      continue;
+    }
+    lines.push(`${named}: ${head.lines} counted lines against ${LIMITS.file}${pastNote(head.lines, LIMITS.file)}`);
+    for (const fn of head.functions) {
+      lines.push(`  ${fn.name} (line ${fn.line}): ${fn.length} lines against ${LIMITS.function}${pastNote(fn.length, LIMITS.function)}`);
+    }
+  }
+  return lines;
 }
 
 function byName(functions) {

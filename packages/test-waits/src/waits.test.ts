@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { factor, quietFor, removeTemp, scaled, waitUntil, type Clock } from "./index.js";
 
@@ -110,4 +113,90 @@ test("3.2 · a folder still held past the scaled budget is left with a warning",
   assert.equal(sum(clock.pauses), 8000, "it retried for the whole scaled budget");
   assert.equal(warnings.length, 1);
   assert.match(warnings[0]!, /\/tmp\/stuck/);
+});
+
+const testWaitsIndex = pathToFileURL(path.resolve(import.meta.dirname, "index.ts")).href;
+
+async function runFixture(source: string, testLimitMs: number): Promise<string> {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-test-waits-run-"));
+  try {
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ type: "module" }));
+    const file = path.join(dir, "fixture.test.ts");
+    writeFileSync(file, `import assert from "node:assert/strict";\nimport { setTimeout as pause } from "node:timers/promises";\nimport { test } from "node:test";\nimport { waitUntil } from ${JSON.stringify(testWaitsIndex)};\n${source}`);
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const args = ["--import", import.meta.resolve("tsx"), "--test", `--test-timeout=${testLimitMs}`, "--test-reporter=tap", file];
+    const done = await promisify(execFile)(process.execPath, args, { cwd: dir, env, timeout: 60_000 }).catch((error: { stdout?: string; stderr?: string }) => error);
+    return `${done.stdout ?? ""}${done.stderr ?? ""}`;
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+test("2.4 · a test that fails at its time limit while a scaled wait is open reports the wait, how long it had waited and its stated and scaled budgets", async () => {
+  const output = await runFixture(
+    `const clock = { now: () => performance.now() + 100_000, sleep: (ms: number) => pause(ms) };
+test("stalled", async () => {
+  await waitUntil(() => false, 700, "the marker file to appear", { platform: "win32", clock });
+});
+`,
+    500,
+  );
+  assert.match(output, /not ok \d+ - stalled/, "the test failed at its limit");
+  const line = output.split("\n").find((text) => text.startsWith("#") && text.includes("the marker file to appear")) ?? "";
+  assert.match(line, /0\.7 s[^\n]*2\.8 s|2\.8 s[^\n]*0\.7 s/, "a diagnostic names what it waited for with the stated and the scaled budget");
+  const elapsed = (line.match(/\d\.\d s/g) ?? []).map(Number.parseFloat).filter((value) => value !== 0.7 && value !== 2.8);
+  assert.equal(elapsed.length, 1, "and one more figure, how long it had waited");
+  assert.ok(elapsed[0]! >= 0.4 && elapsed[0]! <= 1.5, `it had waited about the test's 0.5 s limit, not ${elapsed[0]} s`);
+});
+
+test("2.4 · a scaled wait that needs longer than its stated budget but finishes inside the test limit passes with no diagnostic", async () => {
+  const output = await runFixture(
+    `test("slow but in time", async () => {
+  const readyAt = Date.now() + 900;
+  await waitUntil(() => Date.now() >= readyAt, 500, "the slow marker", { platform: "win32" });
+});
+`,
+    4000,
+  );
+  assert.match(output, /\nok \d+ - slow but in time/);
+  assert.doesNotMatch(output, /not ok/);
+  assert.doesNotMatch(output, /the slow marker/, "its scaled budget was not cut, so nothing is reported");
+});
+
+test("2.4 · a wait left open by a passing test is not reported on a later failing test", async () => {
+  const output = await runFixture(
+    `test("abandons a wait and passes", async () => {
+  const left = waitUntil(() => false, 300, "the abandoned marker", { platform: "win32" });
+  left.catch(() => undefined);
+  await Promise.race([left, pause(50)]);
+});
+
+test("stalls on its own wait", async () => {
+  await waitUntil(() => false, 400, "the second marker", { platform: "win32" });
+});
+`,
+    600,
+  );
+  assert.match(output, /\nok \d+ - abandons a wait and passes/);
+  assert.match(output, /not ok \d+ - stalls on its own wait/);
+  assert.match(output, /# [^\n]*the second marker/, "the failing test's own open wait is named");
+  assert.doesNotMatch(output, /the abandoned marker/, "the passing test's abandoned wait is not");
+});
+
+test("2.4 · a wait that settled, found or given up, is not reported on the test that then fails", async () => {
+  const output = await runFixture(
+    `test("settles its waits then fails", async () => {
+  const readyAt = Date.now() + 100;
+  await waitUntil(() => Date.now() >= readyAt, 500, "the settled marker", { platform: "win32" });
+  await assert.rejects(waitUntil(() => false, 50, "the given-up marker", { platform: "linux" }), /gave up waiting/);
+  await waitUntil(() => false, 300, "the live marker", { platform: "win32" });
+});
+`.replace('import { test }', 'import { test }'),
+    700,
+  );
+  assert.match(output, /not ok \d+ - settles its waits then fails/);
+  assert.match(output, /# [^\n]*the live marker/, "the wait still open is named");
+  assert.doesNotMatch(output, /the settled marker/, "a wait that found what it waited for is forgotten");
+  assert.doesNotMatch(output, /the given-up marker/, "a wait that gave up is forgotten");
 });

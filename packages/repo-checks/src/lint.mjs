@@ -1,7 +1,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { allocationProblems } from "./allocation.mjs";
-import { lengthWarnings } from "./length-rule.mjs";
+import { lengthReport, lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 import { boundaryProblems } from "./package-boundaries.mjs";
 import { processMatchProblems } from "./process-match.mjs";
@@ -18,7 +18,11 @@ export const RULES = [
   { name: "length", warnings: lengthWarnings },
 ];
 
-export async function lint({ root, rules = RULES, log = console.log }) {
+export async function lint({ root, argv = [], rules = RULES, log = console.log }) {
+  if (argv[0] === "--length") {
+    for (const line of lengthReport(root, argv.slice(1))) log(line);
+    return 0;
+  }
   let count = 0;
   for (const rule of rules) {
     if (rule.warnings !== undefined) {
@@ -39,5 +43,5 @@ export async function lint({ root, rules = RULES, log = console.log }) {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await lint({ root: fileURLToPath(new URL("../../..", import.meta.url)) });
+  process.exitCode = await lint({ root: fileURLToPath(new URL("../../..", import.meta.url)), argv: process.argv.slice(2) });
 }

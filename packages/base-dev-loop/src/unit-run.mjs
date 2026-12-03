@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/ca
 import { parseJunit } from "./junit.mjs";
 
 import { removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
+import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
 import { storytreeHome as defaultHome } from "./whole-runs.mjs";
 
 const SESSION_VARIABLES = [...WATCHED_HARNESSES.flatMap((harness) => (harness.shellSession === undefined ? [] : [harness.shellSession])), SESSION_ENV];
@@ -17,8 +18,7 @@ export const TEST_LIMIT_MS = 60_000;
 export const UNIT_LIMIT_MS = 180_000;
 export const EXIT_GRACE_MS = 20_000;
 export const CAPTURE_LIMIT_MS = 10_000;
-const LISTING_LIMIT_MS = 10_000;
-const THREAD_GAP_MS = 2_000;
+export { windowsProcesses, windowsThreads };
 export const UNIT_LIMIT_FLOOR_MS = 60_000;
 export const UNIT_LIMIT_CEILING_MS = 900_000;
 const BUSY_SHARE = 0.25;
@@ -121,7 +121,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
   const kill = () => {
     if (platform !== "win32" || report === undefined) return killTree(child);
     watch.killing = true;
-    captureExit({ child, root, runningFile, exitHung: watch.exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
+    captureExit({ child, root, readLines: () => readJsonLines(runningFile), exitHung: watch.exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
   };
   const timer = setInterval(() => {
     if (watch.killing) return;
@@ -135,7 +135,10 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
     else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
     if (now - watch.quietSince < exitGraceMs) return;
     watch.exitHung = endedNotExited(runningFile, now - exitGraceMs);
-    if (watch.exitHung.length > 0) kill();
+    if (watch.exitHung.length > 0) {
+      watch.running = stillRunning(runningFile).filter(({ file, name }) => name !== undefined && !watch.exitHung.includes(file));
+      kill();
+    }
   }, Math.min(1_000, exitGraceMs / 2));
   return { watch, stop: () => clearInterval(timer) };
 }
@@ -144,7 +147,8 @@ function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHu
   const tests = endedTests(runningFile, root, testLimitMs);
   const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
   const unloaded = failedUnloaded(runningFile, root);
-  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file));
+  const killedMidTest = new Set(running.filter(({ name }) => name !== undefined).map(({ file }) => file));
+  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file));
   cleanup();
   const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, unloaded, skipped };
   return { result, spared };
@@ -198,7 +202,7 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
         rmSync(runningFile, { force: true });
         removeTemp();
       };
-      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, ...deadline.state, unitLimitMs, started, cleanup });
+      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, cleanup });
       if (report !== undefined) {
         try {
           writeUnitResult({ report, provenance, root, result, spared });
@@ -296,72 +300,6 @@ function treeCpu(pid, platform) {
     return undefined;
   }
   return new Map(treeRows(table, pid).map((row) => [row.pid, row.used]));
-}
-
-function treeRows(table, pid) {
-  const children = Map.groupBy(table, (row) => row.ppid);
-  const found = table.filter((row) => row.pid === pid);
-  const seen = new Set([pid]);
-  const walk = (parent) => {
-    for (const row of children.get(parent) ?? []) {
-      if (seen.has(row.pid)) continue;
-      seen.add(row.pid);
-      found.push(row);
-      walk(row.pid);
-    }
-  };
-  walk(pid);
-  return found;
-}
-
-function powershellJson(script) {
-  return new Promise((resolve, reject) => {
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", timeout: LISTING_LIMIT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (error) return reject(error);
-      try {
-        resolve(JSON.parse(stdout.trim() || "[]"));
-      } catch (parseError) {
-        reject(parseError);
-      }
-    });
-  });
-}
-
-export function windowsProcesses() {
-  return powershellJson("ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; cpuMs = [math]::Round(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000); commandLine = $_.CommandLine } })");
-}
-
-export function windowsThreads(pids) {
-  const filter = pids.map((pid) => `ProcessHandle='${Number(pid)}'`).join(" OR ");
-  if (filter === "") return Promise.resolve([]);
-  return powershellJson(`ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Thread -Filter "${filter}" | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessHandle; tid = [int]$_.Handle; cpuMs = [double]$_.KernelModeTime + [double]$_.UserModeTime; waitReason = $_.ThreadWaitReason; state = $_.ThreadState } })`);
-}
-
-async function captureExit({ child, root, runningFile, exitHung, listProcesses, listThreads, limitMs, to }) {
-  let cut = false;
-  const capture = async () => {
-    const tree = treeRows(await listProcesses(), child.pid);
-    const pids = tree.map((row) => row.pid);
-    const threads = [];
-    for (const pause of [0, THREAD_GAP_MS]) {
-      await new Promise((done) => setTimeout(done, pause));
-      const at = new Date().toISOString();
-      threads.push({ at, rows: await listThreads(pids) });
-    }
-    const lastEnded = new Map();
-    for (const entry of readJsonLines(runningFile)) if (entry.event === "end" && entry.fullName !== undefined) lastEnded.set(entry.file, entry.fullName);
-    const files = exitHung.map((file) => {
-      const relative = path.relative(root, file).replaceAll("\\", "/");
-      return { file: relative, lastEnded: lastEnded.get(file), alive: tree.some((row) => row.commandLine?.replaceAll("\\", "/").includes(relative) === true) };
-    });
-    if (!cut) writeFileSync(to, JSON.stringify({ files, processes: tree, threads }));
-  };
-  let timer;
-  try {
-    await Promise.race([capture(), new Promise((done) => (timer = setTimeout(done, limitMs)))]);
-  } catch {}
-  cut = true;
-  clearTimeout(timer);
 }
 
 function cpuShare(before, after, platform) {
@@ -559,7 +497,8 @@ export function unitReason(run, root) {
     return `first try ${unitReason(firstTry, root)}; second try: ${unitReason(second, root)}`;
   }
   const timeouts = (run.tests ?? []).filter((test) => test.timedOut);
-  const spared = (run.spared ?? []).map(({ file, seconds }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because its unit was busy`).join("");
+  const killedMidTest = new Set((run.running ?? []).filter(({ name }) => name !== undefined).map(({ file }) => file));
+  const spared = (run.spared ?? []).filter(({ file }) => !killedMidTest.has(file)).map(({ file, seconds }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because its unit was busy`).join("");
   const reason = `${unitRowReason(run, root)}${run.skipped > 0 ? `, ${run.skipped} skipped` : ""}${spared}`;
   if (timeouts.length === 0) return reason;
   return `${reason}; timed out at the per-test limit of ${run.testLimitMs / 1000} s (${run.testLimitSource}): ${timeouts.map(({ file, name }) => `${file} › ${name}`).join("; ")}`;
@@ -569,7 +508,10 @@ function unitRowReason({ ms, timedOut, running = [], exitHung = [], unitLimitMs,
   const took = `${(ms / 1000).toFixed(1)} s`;
   const limit = `limit ${unitLimitMs / 1000} s${limitSource ? `, ${limitSource}` : ""}`;
   const shown = (file) => path.relative(root, file).replaceAll("\\", "/");
-  if (exitHung.length > 0) return `failed after ${took} (${limit}), killed; ${exitHung.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`).join("; ")} (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU)`;
+  if (exitHung.length > 0) {
+    const killed = running.filter(({ name }) => name !== undefined).map(({ file, name }) => `killed mid-test: ${shown(file)} › ${name}`).join("; ");
+    return `failed after ${took} (${limit}), killed; ${exitHung.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`).join("; ")} (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU)${killed ? `; ${killed}` : ""}`;
+  }
   if (!timedOut) return limitSource ? `${took} (${limit})` : took;
   const named = running.map(({ file, name }) => {
     const shown = file ? path.relative(root, file).replaceAll("\\", "/") : "(unknown file)";

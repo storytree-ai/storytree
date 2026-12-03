@@ -1,0 +1,392 @@
+// Capability 18 · Scheduled processes
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { access, mkdtemp, readdir, readFile, writeFile, rm, chmod } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { withTestClient } from "@storytree/library/testing/pg";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
+
+import { withLibrary } from "../friction/testing/pg.js";
+import { prepUnitCommand, wakeQuestionPrep, type PrepRun, type PrepWake } from "./question-prep.js";
+
+const PROCESS = "process_04f988e3237f";
+const T0 = new Date("2026-12-04T09:30:00.000Z");
+const SECOND = 1_000;
+const Q = ["question_000000000001", "question_000000000002", "question_000000000003", "question_000000000004", "question_000000000005", "question_000000000006"] as const;
+
+interface Told {
+  readonly title: string;
+  readonly what: string;
+  readonly about: string;
+  readonly by: string;
+}
+
+interface Box {
+  readonly dir: string;
+  readonly launched: PrepRun[];
+  readonly told: Told[];
+  readonly live: Set<number>;
+  wake(raised: readonly string[], options?: { at?: number; held?: string; launch?: (run: PrepRun) => void | Promise<void>; tell?: (fyi: Told) => Promise<unknown>; graceMs?: number }): Promise<PrepWake>;
+  pending(): Promise<string[]>;
+  unitStarts(pid: number): Promise<void>;
+  unitEnds(run: PrepRun, code: number | undefined): Promise<void>;
+  exists(file: string): Promise<boolean>;
+}
+
+async function withBox(body: (box: Box) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(path.join(tmpdir(), "question-prep-"));
+  const launched: PrepRun[] = [];
+  const told: Told[] = [];
+  const live = new Set<number>();
+  const exists = (file: string) => access(file).then(() => true, () => false);
+  const box: Box = {
+    dir,
+    launched,
+    told,
+    live,
+    wake: (raised, { at = 0, held, launch, tell, graceMs } = {}) =>
+      wakeQuestionPrep({
+        dir,
+        raised,
+        process: PROCESS,
+        now: new Date(T0.getTime() + at * SECOND),
+        alive: (pid) => live.has(pid),
+        launch: launch ?? ((run) => void launched.push(run)),
+        tell: tell ?? (async (fyi) => void told.push(fyi)),
+        ...(held === undefined ? {} : { held }),
+        ...(graceMs === undefined ? {} : { graceMs }),
+      }),
+    pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
+    async unitStarts(pid) {
+      await writeFile(path.join(dir, "prep.pid"), `${pid}\n`);
+      live.add(pid);
+    },
+    async unitEnds(run, code) {
+      if (code !== undefined) await writeFile(run.files.exit, `${code}\n`);
+      await writeFile(run.files.ended, "");
+      const pid = await readFile(path.join(dir, "prep.pid"), "utf8").catch(() => "");
+      live.delete(Number(pid.trim()));
+      await rm(path.join(dir, "prep.pid"), { force: true });
+    },
+    exists,
+  };
+  try {
+    await body(box);
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+test("18.5 · a committed question creation notifies question_raised with its id; another record kind, an edit and a refused raise do not", async () => {
+  await withLibrary(async (library) => {
+    await withTestClient(async (client) => {
+      const notifications: { channel: string; payload: string }[] = [];
+      client.on("notification", ({ channel, payload }) => notifications.push({ channel, payload: payload ?? "" }));
+      await client.query("LISTEN question_raised");
+      const ask = (arc: string, title: string) => ({ arc, title, stakes: `${title} stakes`, statement: `${title}?`, context: `${title} context`, options: `${title} options` });
+
+      const firstArc = await library.createArc({ title: "First", intent: "Raise one", endState: "Raised" });
+      const first = await library.raiseQuestion(ask(firstArc.id, "First question"));
+      await waitUntil(() => notifications.length === 1, 1_000, "the first committed question notification");
+      assert.deepEqual(notifications, [{ channel: "question_raised", payload: first.id }]);
+
+      await library.editQuestion(first.id, { context: "First context, reworded" });
+      const parked = await library.createArc({ title: "Parked", intent: "Wait", endState: "Waited" });
+      await library.parkArc(parked.id);
+      await assert.rejects(library.raiseQuestion(ask(parked.id, "Parked question")), RangeError);
+      const secondArc = await library.createArc({ title: "Second", intent: "Raise another", endState: "Raised" });
+      const second = await library.raiseQuestion(ask(secondArc.id, "Second question"));
+      await waitUntil(() => notifications.length === 2, 1_000, "the second committed question notification");
+      assert.deepEqual(
+        notifications,
+        [{ channel: "question_raised", payload: first.id }, { channel: "question_raised", payload: second.id }],
+        "arc creations, an edit and a refused raise emit no question notification",
+      );
+    }, `storytree_${library.name}`);
+  });
+});
+
+test("18.5 · a raise with nothing running starts one prep run at once, naming the process and the questions in its brief, and leaves nothing pending", async () => {
+  await withBox(async (box) => {
+    const woke = await box.wake([Q[0], Q[1]]);
+
+    assert.equal(box.launched.length, 1, "launched once");
+    const run = box.launched[0]!;
+    assert.match(run.name, /^prep-2026-12-04-09-[0-9]+$/);
+    assert.deepEqual(run.questions, [Q[0], Q[1]]);
+    assert.deepEqual(run.files, {
+      brief: path.join(box.dir, `${run.name}.brief.md`),
+      log: path.join(box.dir, `${run.name}.log`),
+      err: path.join(box.dir, `${run.name}.err`),
+      exit: path.join(box.dir, `${run.name}.exit`),
+      ended: path.join(box.dir, `${run.name}.ended`),
+    });
+    const brief = await readFile(run.files.brief, "utf8");
+    for (const named of [PROCESS, Q[0], Q[1]]) assert.ok(brief.includes(named), `the brief names ${named}`);
+    assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, `${run.name}.questions.json`), "utf8")), { questions: [Q[0], Q[1]], startedAt: T0.toISOString() });
+    assert.deepEqual(await box.pending(), []);
+    assert.deepEqual({ state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed }, { state: "started", run: run.name, pending: [], failed: [] });
+    assert.equal(box.told.length, 0);
+  });
+});
+
+test("18.5 · raises while a session runs start nothing: their ids are added to pending once each, whether the unit has written its pid or is still within its grace without one", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const run = box.launched[0]!;
+
+    const early = await box.wake([Q[1]], { at: 30 });
+    assert.equal(early.state, "running", "no pid yet, but the run began 30 seconds ago, inside its grace");
+    assert.deepEqual(await box.pending(), [Q[1]]);
+
+    await box.unitStarts(4242);
+    const queued = await box.wake([Q[1], Q[2]], { at: 600 });
+    assert.deepEqual({ state: queued.state, pending: queued.pending }, { state: "running", pending: [Q[1], Q[2]] });
+    assert.deepEqual(await box.pending(), [Q[1], Q[2]], "coalesced with no duplicate");
+    assert.equal(box.launched.length, 1, "never two runs at once, whatever the run's age while its pid is live");
+    assert.equal(box.told.length, 0, "a live run is not a failure");
+  });
+});
+
+test("18.5 · a run that ends with exit 0 tells nothing, then exactly one follow-on run starts with the whole pending set, and a wake after it starts nothing more", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const first = box.launched[0]!;
+    await box.unitStarts(4242);
+    await box.wake([Q[1]], { at: 60 });
+    await box.wake([Q[2]], { at: 120 });
+    assert.equal(box.launched.length, 1);
+
+    await box.unitEnds(first, 0);
+    const woke = await box.wake([], { at: 180 });
+    assert.equal(woke.state, "started");
+    assert.equal(box.launched.length, 2);
+    const second = box.launched[1]!;
+    assert.deepEqual(second.questions, [Q[1], Q[2]]);
+    assert.notEqual(second.name, first.name);
+    assert.deepEqual(await box.pending(), []);
+    assert.equal(box.told.length, 0, "a successful run records no failure");
+
+    assert.equal((await box.wake([], { at: 181 })).state, "running");
+    assert.equal(box.launched.length, 2, "the end mark is taken once");
+
+    await box.unitStarts(4343);
+    await box.wake([Q[3]], { at: 240 });
+    await box.unitEnds(second, 0);
+    await box.wake([Q[4]], { at: 300 });
+    assert.deepEqual(box.launched[2]?.questions, [Q[3], Q[4]], "pending first, then the question raised with the end mark");
+  });
+});
+
+test("18.5 · a wake with nothing raised, pending or running is idle and starts nothing", async () => {
+  await withBox(async (box) => {
+    const woke = await box.wake([]);
+    assert.deepEqual({ state: woke.state, pending: woke.pending, failed: woke.failed }, { state: "idle", pending: [], failed: [] });
+    assert.equal(box.launched.length, 0);
+    assert.equal(box.told.length, 0);
+  });
+});
+
+test("18.5 · a run's nonzero exit, or an end mark with no exit, tells an FYI for each of its questions naming the run and the code, once, and the questions raised meanwhile still start their follow-on", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0], Q[1]]);
+    const failing = box.launched[0]!;
+    await box.unitStarts(4242);
+    await box.wake([Q[2]], { at: 60 });
+    await box.unitEnds(failing, 3);
+
+    await box.wake([], { at: 120 });
+    assert.deepEqual(
+      box.told.map(({ about }) => about),
+      [Q[0], Q[1]],
+      "one FYI for each question of the failed run, none for the one raised while it ran",
+    );
+    for (const fyi of box.told) {
+      assert.equal(fyi.title, "Question prep failed");
+      assert.equal(fyi.by, "question prep launcher");
+      assert.match(fyi.what, new RegExp(`^prep: .*${failing.name}.*\\b3\\b`));
+    }
+    assert.ok(await box.exists(path.join(box.dir, `${failing.name}.handled`)), "the run is marked handled");
+    assert.deepEqual(box.launched[1]?.questions, [Q[2]], "the follow-on carries only what was raised, never the failed questions");
+
+    await box.wake([], { at: 180 });
+    assert.equal(box.told.length, 2, "told once");
+
+    const second = box.launched[1]!;
+    await box.unitStarts(4343);
+    await box.unitEnds(second, undefined);
+    await box.wake([], { at: 240 });
+    assert.deepEqual(box.told.slice(2).map(({ about, title, by }) => ({ about, title, by })), [{ about: Q[2], title: "Question prep failed", by: "question prep launcher" }]);
+    assert.match(box.told[2]!.what, new RegExp(`^prep: .*${second.name}`));
+  });
+});
+
+test("18.5 · a launch that throws tells \"Question prep failed\" with the launch error for each question, reports them failed, and leaves no prep mark or prediction; the failed run blocks no later start", async () => {
+  await withLibrary(async (library) => {
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+    const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+    const raised = await Promise.all(["Provider", "Sender", "Region"].map(async (title) => (await library.raiseQuestion({ ...ask, title })).id));
+    const [first, second, third] = raised as [string, string, string];
+
+    await withBox(async (box) => {
+      const woke = await box.wake([first, second], {
+        launch: () => {
+          throw new Error("systemd-run: unit question-prep already exists");
+        },
+        tell: async (fyi) => library.recordFyi(fyi),
+      });
+      assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [first, second] });
+      const fyis = await library.unheardFyis();
+      assert.deepEqual(
+        fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
+        [first, second].sort().map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })),
+      );
+      for (const { fields } of fyis) assert.match(fields.what, /^launch: .*systemd-run: unit question-prep already exists/);
+      for (const id of [first, second]) {
+        assert.equal(await library.questionPrediction(id), null, "no sealed prediction");
+        assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
+      }
+      assert.deepEqual(await box.pending(), [], "a failed start is not kept to be told again");
+
+      const later = await box.wake([third], { at: 10 });
+      assert.equal(later.state, "started", "the failed run does not count as running");
+      assert.deepEqual(box.launched.map(({ questions }) => questions), [[third]]);
+    });
+  });
+});
+
+test("18.5 · a launch that rejects is told the same way, for each question, with the rejection's message", async () => {
+  await withBox(async (box) => {
+    const woke = await box.wake([Q[0], Q[1]], { launch: async () => Promise.reject(new Error("spawn EAGAIN")) });
+    assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [Q[0], Q[1]] });
+    assert.deepEqual(box.told.map(({ about }) => about), [Q[0], Q[1]]);
+    for (const fyi of box.told) {
+      assert.equal(fyi.title, "Question prep failed");
+      assert.equal(fyi.by, "question prep launcher");
+      assert.match(fyi.what, /^launch: .*spawn EAGAIN/);
+    }
+  });
+});
+
+test("18.5 · a run with no end mark past its grace and no live pid is told failed once as ending with no end mark, and no longer blocks a start; one with a live pid is not", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const lost = box.launched[0]!;
+
+    const inside = await box.wake([Q[1]], { at: 119 });
+    assert.equal(inside.state, "running", "a pid-less run is still starting within its grace");
+    assert.equal(box.told.length, 0);
+
+    const after = await box.wake([], { at: 121 });
+    assert.equal(after.state, "started", "past its grace with no pid, the lost run no longer blocks");
+    assert.deepEqual(box.launched[1]?.questions, [Q[1]], "what was raised meanwhile starts the follow-on");
+    assert.equal(box.told.length, 1);
+    assert.deepEqual({ title: box.told[0]?.title, about: box.told[0]?.about, by: box.told[0]?.by }, { title: "Question prep failed", about: Q[0], by: "question prep launcher" });
+    assert.match(box.told[0]!.what, new RegExp(`^prep: .*${lost.name}.*no end mark`));
+    assert.ok(await box.exists(path.join(box.dir, `${lost.name}.handled`)));
+
+    await box.wake([], { at: 122 });
+    assert.equal(box.told.length, 1, "told once");
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    await box.unitStarts(4242);
+    const stale = await box.wake([Q[1]], { at: 3_600 });
+    assert.equal(stale.state, "running", "a live pid is a running session, however old");
+    assert.equal(box.told.length, 0);
+
+    box.live.delete(4242);
+    const dead = await box.wake([], { at: 3_601 });
+    assert.equal(dead.state, "started", "the pid is gone with no end mark");
+    assert.match(box.told[0]?.what ?? "", /^prep: .*no end mark/);
+  });
+});
+
+test("18.5 · with a reason given that the box is held, a wake starts nothing and keeps the ids pending, saying why; a later wake without it starts them", async () => {
+  await withBox(async (box) => {
+    const held = await box.wake([Q[0], Q[1]], { held: "voice run 7 holds the box" });
+    assert.equal(held.state, "held");
+    assert.ok(held.said.includes("voice run 7 holds the box"), held.said);
+    assert.deepEqual(held.pending, [Q[0], Q[1]]);
+    assert.equal(box.launched.length, 0);
+    assert.deepEqual(await box.pending(), [Q[0], Q[1]]);
+
+    const freed = await box.wake([Q[2]], { at: 30 });
+    assert.equal(freed.state, "started");
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0], Q[1], Q[2]]]);
+    assert.deepEqual(await box.pending(), []);
+  });
+});
+
+const RUN: PrepRun = {
+  name: "prep-2026-12-04-09-1",
+  questions: [Q[0]],
+  files: {
+    brief: "/lanes/question-prep/prep-2026-12-04-09-1.brief.md",
+    log: "/lanes/question-prep/prep-2026-12-04-09-1.log",
+    err: "/lanes/question-prep/prep-2026-12-04-09-1.err",
+    exit: "/lanes/question-prep/prep-2026-12-04-09-1.exit",
+    ended: "/lanes/question-prep/prep-2026-12-04-09-1.ended",
+  },
+};
+
+test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<hour>-1, the next in the same hour -2, and a new hour starts again at 1", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    await box.unitStarts(4242);
+    await box.unitEnds(box.launched[0]!, 0);
+    await box.wake([Q[1]], { at: 60 });
+    await box.unitStarts(4343);
+    await box.unitEnds(box.launched[1]!, 0);
+    await box.wake([Q[2]], { at: 3600 });
+
+    assert.deepEqual(box.launched.map((run) => run.name), ["prep-2026-12-04-09-1", "prep-2026-12-04-09-2", "prep-2026-12-04-10-1"]);
+  });
+});
+
+test("18.5 · the prep unit's command is systemd-run for its own user unit, named for the run, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
+  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
+  assert.deepEqual(argv.slice(0, 9), [
+    "systemd-run",
+    "--user",
+    "--collect",
+    "--unit=question-prep-2026-12-04-09-1",
+    "--setenv=PATH=/usr/local/bin:/usr/bin",
+    "--setenv=HOME=/home/owner",
+    "--working-directory=/home/owner/code/storytree03",
+    "bash",
+    "-c",
+  ]);
+  assert.equal(argv.length, 10);
+});
+
+test("18.5 · the prep unit's script writes its own pid to prep.pid, runs the lane with the brief, log and err files, then writes the exit status, the end mark and removes prep.pid, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "question-prep-unit-"));
+  try {
+    const run: PrepRun = {
+      name: "prep-2026-12-04-09-2",
+      questions: [Q[0]],
+      files: Object.fromEntries(["brief.md", "log", "err", "exit", "ended"].map((ext) => [ext === "brief.md" ? "brief" : ext, path.join(dir, `prep-2026-12-04-09-2.${ext}`)])) as unknown as PrepRun["files"],
+    };
+    const runLane = path.join(dir, "run-lane.sh");
+    await writeFile(runLane, `printf '%s\\n' "$1" "$2" "$3" > "${dir}/lane.args"\ncat "${dir}/prep.pid" > "${dir}/lane.pid"\nprintf '%s\\n' "$PPID" > "${dir}/lane.ppid"\nexit 7\n`);
+    await chmod(runLane, 0o755);
+    const argv = prepUnitCommand(run, { home: dir, path: process.env.PATH ?? "", repoDir: dir, runLane });
+    const script = argv.at(-1)!.replaceAll("$$", () => "$");
+
+    const result = spawnSync("bash", ["-c", script], { cwd: dir, env: { ...process.env, HOME: dir } });
+
+    assert.equal(result.status, 7, "the unit exits with the lane's status");
+    assert.deepEqual((await readFile(path.join(dir, "lane.args"), "utf8")).split("\n").slice(0, 3), [run.files.brief, run.files.log, run.files.err]);
+    assert.equal((await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), (await readFile(path.join(dir, "lane.ppid"), "utf8")).trim(), "prep.pid held the starting shell's own pid while the lane ran");
+    assert.equal((await readFile(run.files.exit, "utf8")).trim(), "7");
+    assert.equal(await readFile(run.files.ended, "utf8"), "");
+    assert.deepEqual((await readdir(dir)).filter((name) => name === "prep.pid"), [], "prep.pid is removed once the lane ends");
+  } finally {
+    await removeTemp(dir);
+  }
+});

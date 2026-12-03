@@ -55,6 +55,13 @@ export const PROJECT_SCHEMA: readonly string[] = [
     END IF;
     RETURN NULL;
   END $$`,
+  `CREATE OR REPLACE FUNCTION record_event_question_raised() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    PERFORM pg_notify('question_raised', NEW.record_id);
+    RETURN NULL;
+  END $$`,
+  `DROP TRIGGER IF EXISTS record_event_question_raised ON record_event`,
+  `CREATE TRIGGER record_event_question_raised AFTER INSERT ON record_event FOR EACH ROW WHEN (NEW.type = 'question' AND NEW.action = 'created') EXECUTE FUNCTION record_event_question_raised()`,
   `DROP TRIGGER IF EXISTS record_event_append_only ON record_event`,
   `CREATE TRIGGER record_event_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON record_event FOR EACH STATEMENT EXECUTE FUNCTION record_event_append_only()`,
 

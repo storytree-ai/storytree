@@ -74,3 +74,101 @@ test("8.5 the gate runs pnpm lint as one of its steps, in place of the type-impo
   const { args } = gateSteps.find(({ name }) => name === "lint").command();
   assert.equal(args.at(-1), "packages/repo-checks/src/lint.mjs");
 });
+
+const lengthSteps = (count) => Array.from({ length: count - 2 }, (_, i) => `  step${i}();`);
+const lengthFn = (name, count) => [`export function ${name}() {`, ...lengthSteps(count), "}"];
+const lengthConsts = (count) => Array.from({ length: count }, (_, i) => `export const v${i} = ${i};`);
+
+function lengthTree(t, files) {
+  const root = mkdtempSync(path.join(tmpdir(), "lint-length-"));
+  t.after(() => removeTemp(root));
+  for (const [file, body] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), `${body.join("\n")}\n`);
+  }
+  return root;
+}
+
+async function lengthRun(root, paths, rules = []) {
+  const lines = [];
+  const code = await lint({ root, argv: ["--length", ...paths], rules, log: (line) => lines.push(...String(line).split("\n")) });
+  return { code, lines };
+}
+
+test("8.42 · pnpm lint --length prints each named file's counted lines against 600 and each function's lines against 80, saying 'past' only for the one over", async (t) => {
+  const root = lengthTree(t, {
+    "packages/x/src/over.mjs": [...lengthFn("bigOne", 81), "", "", "", ...lengthFn("tinyTwo", 10), ...Array(30).fill(""), ...lengthConsts(510)],
+    "packages/x/src/full.mjs": [...lengthFn("exactEighty", 80), ...Array(20).fill(""), ...lengthConsts(520)],
+  });
+  const absolute = path.join(root, "packages/x/src/full.mjs");
+  const { code, lines } = await lengthRun(root, ["packages/x/src/over.mjs", absolute]);
+  assert.equal(code, 0);
+  const text = lines.join("\n");
+
+  const overFile = lines.filter((line) => line.includes("packages/x/src/over.mjs"));
+  assert.equal(overFile.length, 1, text);
+  assert.match(overFile[0], /\b601\b/, text);
+  assert.match(overFile[0], /\b600\b/, text);
+  assert.match(overFile[0], /\bpast\b/, text);
+
+  const fullFile = lines.filter((line) => line.includes("packages/x/src/full.mjs"));
+  assert.equal(fullFile.length, 1, text);
+  assert.ok(!fullFile[0].includes(root), text);
+  assert.match(fullFile[0], /\b600\b/, text);
+  assert.ok(!/\b620\b|\b6[1-9]\d\b/.test(fullFile[0]), text);
+  assert.ok(!/\bpast\b/.test(fullFile[0]), text);
+
+  const big = lines.filter((line) => /\bbigOne\b/.test(line));
+  assert.equal(big.length, 1, text);
+  assert.match(big[0], /\b1\b/, text);
+  assert.match(big[0], /\b81\b/, text);
+  assert.match(big[0], /\b80\b/, text);
+  assert.match(big[0], /\bpast\b/, text);
+
+  const tiny = lines.filter((line) => /\btinyTwo\b/.test(line));
+  assert.equal(tiny.length, 1, text);
+  assert.match(tiny[0], /\b85\b/, text);
+  assert.match(tiny[0], /\b10\b/, text);
+  assert.match(tiny[0], /\b80\b/, text);
+  assert.ok(!/\bpast\b/.test(tiny[0]), text);
+
+  const exact = lines.filter((line) => /\bexactEighty\b/.test(line));
+  assert.equal(exact.length, 1, text);
+  assert.match(exact[0], /\b80\b/, text);
+  assert.ok(!/\bpast\b/.test(exact[0]), text);
+
+  assert.ok(lines.indexOf(overFile[0]) < lines.indexOf(big[0]) && lines.indexOf(big[0]) < lines.indexOf(tiny[0]) && lines.indexOf(tiny[0]) < lines.indexOf(fullFile[0]), text);
+});
+
+test("8.42 · pnpm lint --length names a missing path, and a file code measures does not read, each on one line saying 'not measured', and still measures the paths beside them", async (t) => {
+  const root = lengthTree(t, {
+    "packages/x/src/over.mjs": [...lengthFn("bigOne", 81), ...lengthConsts(520)],
+    "docs/notes.md": Array.from({ length: 700 }, (_, i) => `line ${i}`),
+  });
+  const { code, lines } = await lengthRun(root, ["packages/x/src/gone.mjs", "docs/notes.md", "packages/x/src/over.mjs"]);
+  assert.equal(code, 0);
+  const text = lines.join("\n");
+  for (const [file, reason] of [["packages/x/src/gone.mjs", /no such file/], ["docs/notes.md", /not a file the code measures/]]) {
+    const named = lines.filter((line) => line.includes(file));
+    assert.equal(named.length, 1, text);
+    assert.match(named[0], /not measured/, text);
+    assert.match(named[0], reason, text);
+  }
+  assert.ok(lines.some((line) => line.includes("packages/x/src/over.mjs") && /\b601\b/.test(line)), text);
+  assert.equal(lines.filter((line) => /not measured/.test(line)).length, 2, text);
+});
+
+test("8.42 · pnpm lint --length runs none of lint's rules and exits 0 however long the files, in a directory with no git", async (t) => {
+  const root = lengthTree(t, { "packages/x/src/over.mjs": [...lengthFn("bigOne", 200), ...lengthConsts(700)] });
+  const called = [];
+  const rules = [
+    { name: "problems", problems: () => { called.push("problems"); return ["packages/x/a.ts breaks it"]; } },
+    { name: "length", warnings: () => { called.push("warnings"); return ["packages/x/b.ts is long"]; } },
+  ];
+  const { code, lines } = await lengthRun(root, ["packages/x/src/over.mjs"], rules);
+  assert.equal(code, 0);
+  assert.deepEqual(called, []);
+  const text = lines.join("\n");
+  assert.ok(!/breaks it|is long|lint: /.test(text), text);
+  assert.ok(lines.some((line) => /\b900\b/.test(line) && /\bpast\b/.test(line)), text);
+});

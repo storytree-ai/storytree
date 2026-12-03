@@ -372,6 +372,8 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     const stories = await world.run(["story", "list", "--help"]);
     const resteers = await world.run(["resteer", "list", "--help"]);
     const claims = await world.run(["claims", "--help"]);
+    const sessionClaims = await world.run(["session", "claims", "--help"]);
+    const workspaceClaims = await world.run(["workspace", "claims", "--help"]);
 
     assert.equal(waited.code, 0, waited.stderr);
     assert.match(waited.stdout, /storytree wait is storytree arc increment wait\n/);
@@ -394,6 +396,12 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     assert.equal(claims.code, 0, claims.stderr);
     assert.match(claims.stdout, /storytree claims is storytree noticeboard\n/);
     assert.match(claims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
+    assert.equal(sessionClaims.code, 0, sessionClaims.stderr);
+    assert.match(sessionClaims.stdout, /storytree session claims is storytree noticeboard\n/);
+    assert.match(sessionClaims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
+    assert.equal(workspaceClaims.code, 0, workspaceClaims.stderr);
+    assert.match(workspaceClaims.stdout, /storytree workspace claims is storytree noticeboard\n/);
+    assert.match(workspaceClaims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
   });
 });
 

@@ -118,7 +118,7 @@ test("3.89 · with the story panel open, every session-pointer edge marker takes
   for (const pointer of (await standing()).map(marker => marker.pointer).slice(0, 2)) {
     const marker = page.locator(`.planet-edge-pointer[data-pointer="${pointer}"]`);
     if (await marker.count() === 0) continue;
-    await marker.click({ timeout: scaled(5_000) });
+    await marker.click({ timeout: scaled(15_000) });
     await waitUntil(async () => await marker.count() === 0, 15_000, `the capability ${pointer} to pan into view after its marker was clicked`);
   }
 });

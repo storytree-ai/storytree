@@ -235,7 +235,8 @@ test("31.32 · `adr new --supersedes-clauses` records each { decision, clauses? 
     "a decision that is not live": JSON.stringify([{ decision: "decision_000000000000", clauses: ["D2"] }]),
   };
   for (const [name, bad] of Object.entries(malformed)) {
-    await assert.rejects(verbOf("new").act({ ...decision, "supersedes-clauses": bad }, context, WORDS), VerbRefusal, name);
+    const usage = name === "not JSON" || name === "not a list";
+    await assert.rejects(verbOf("new").act({ ...decision, "supersedes-clauses": bad }, context, WORDS), (error: unknown) => error instanceof VerbRefusal && (!usage || error.misuse), name);
   }
   assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
 

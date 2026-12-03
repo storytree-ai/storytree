@@ -35,23 +35,10 @@ const numberOf = (title: string): number | undefined => {
   return match === null ? undefined : Number(match[1]);
 };
 
-const DECLARED = /^(?:#![^\n]*\n)?\s*\/[/*][\s*]*Capability\s+(\d+)\s*·([^\n]*)/;
-
-export const declarationOf = (text: string): { number: number; title: string } | undefined => {
-  const match = DECLARED.exec(text);
-  return match === null ? undefined : { number: Number(match[1]), title: match[2]!.replace(/^[ \t]+/, "") };
-};
-
-export const declaresTitle = (file: SourceFile, title: string): boolean => {
-  const named = readerOf(file.path)?.declarationOf(file.text)?.title.toLowerCase();
-  const own = title.replace(/^\s*\d+\s*·\s*/, "").toLowerCase();
-  return named !== undefined && named.startsWith(own);
-};
-
 export function declaredNumberOf(file: SourceFile, ownPackage: string | readonly string[] | undefined, ownNumbers: ReadonlySet<number>): number | undefined {
   if (!isCodeFile(file.path)) return undefined;
   const reader = readerOf(file.path)!;
-  if (!reader.tests.test(file.path)) return reader.declarationOf(file.text)?.number;
+  if (!reader.tests.test(file.path)) return undefined;
   const numbers = new Set(reader.titlesOf(file).flatMap((title) => {
     const named = NUMBERED_TITLE.exec(title);
     return named === null || !ownPrefix(named[1], ownPackage) ? [] : [Number(named[2])];
@@ -233,7 +220,7 @@ const registersTests = (file: SourceFile): boolean =>
 
 const javascriptReader: LanguageReader = {
   files: CODE_FILE, declarations: DECLARATION, tests: TEST_FILE, testSupport: TEST_SUPPORT,
-  titlesOf: (file) => calledTitles(file, syntaxOf(file, true)?.tokens ?? []), edgesOf, registersTests, declarationOf,
+  titlesOf: (file) => calledTitles(file, syntaxOf(file, true)?.tokens ?? []), edgesOf, registersTests,
 };
 
 const READERS: readonly LanguageReader[] = [javascriptReader, pythonReader];
@@ -353,7 +340,7 @@ export function surveyStory(tree: readonly SourceFile[], capabilities: readonly 
   const files = sources.map((file): SurveyedFile => {
     const tally = [...(reach.get(file.path) ?? [])].sort(([a, near], [b, far]) => near.depth - far.depth || far.count - near.count || a - b);
     const home = declarations.size === 0 ? undefined : homeOf(file.path, (folder) => declarations.get(folder));
-    const declared = home === undefined ? readerOf(file.path)!.declarationOf(file.text)?.number : numberOf(home.title);
+    const declared = home === undefined ? undefined : numberOf(home.title);
     const reachedBy = tally.map(([number]) => number).sort((a, b) => a - b);
     const owner = declared !== undefined && reachedBy.includes(declared) ? declared : tally[0]?.[0];
     const capability = owner === undefined ? undefined : byNumber.get(owner);

@@ -16,7 +16,7 @@ import { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, homeOf, isCapability
 
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 
-import { ALSO_OWNED, declaredNumberOf, declaresTitle, isCodeFile, isTestFile, packageOf, packagesOf, readersReady, surveyStory, type SourceFile } from "./code-survey.js";
+import { ALSO_OWNED, declaredNumberOf, isCodeFile, isTestFile, packageOf, packagesOf, readersReady, surveyStory, type SourceFile } from "./code-survey.js";
 
 usePythonParser({ load: pythonLanguage, parse: parsePythonNow });
 
@@ -76,7 +76,7 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
     const home = !isTestFile(file) && file.startsWith(`${holding.folder}/src/`) ? homeOf(file, declarationAt) : undefined;
     const number = home === undefined ? declaredNumberOf({ path: file, text }, packagesOf(story, alsoOwned), new Set(story.capabilities.flatMap(({ title }) => titleNumber(title) ?? []))) : titleNumber(home.title);
     const numbered = number === undefined ? undefined : story.capabilities.find(({ title }) => titleNumber(title) === number);
-    const declared = home !== undefined ? titled(home.title) : numbered !== undefined && (isTestFile(file) || declaresTitle({ path: file, text }, numbered.title)) ? numbered : undefined;
+    const declared = home !== undefined ? titled(home.title) : numbered;
     if (declared === undefined) undeclared.push(file);
     else owners.set(file, { capability: declared.id, inferred: false });
   }

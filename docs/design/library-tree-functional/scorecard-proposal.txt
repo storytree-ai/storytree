@@ -1,0 +1,364 @@
+Readings
+  grouping    co-change inside groups 40.3% (mean 15.9%, 95th percentile 19.5% over 500 random groupings of the same sizes)
+  pairs       node pairs changing together at support 5 or more, by lift:
+    Run curation rounds and Tend the library: support 6, lift 18.17, Jaccard 0.55
+    Reach a project's library and Open a project: support 6, lift 6.54, Jaccard 0.22
+    Reach a project's library and Serve callers: support 6, lift 4.67, Jaccard 0.16
+    Carry increments to landing and Hold and release work: support 13, lift 3.86, Jaccard 0.25
+    Record decisions and Write notes: support 7, lift 3.39, Jaccard 0.18
+    Serve callers and Coordinate the work: support 7, lift 3.35, Jaccard 0.17
+    Run curation rounds and Expose one API: support 5, lift 3.1, Jaccard 0.11
+    Reach a project's library and Expose one API: support 5, lift 3.1, Jaccard 0.11
+    Shape the plan and Coordinate the work: support 7, lift 3.09, Jaccard 0.16
+    Check records and Store and revert records: support 6, lift 2.91, Jaccard 0.15
+    Store and revert records and Expose one API: support 8, lift 2.64, Jaccard 0.16
+    Serve callers and Expose one API: support 18, lift 2.55, Jaccard 0.3
+    Check records and Serve callers: support 12, lift 2.49, Jaccard 0.23
+    Open a project and Serve callers: support 10, lift 2.49, Jaccard 0.2
+    Coordinate the work and Carry increments to landing: support 7, lift 2.4, Jaccard 0.13
+    Write notes and Run the library's commands: support 18, lift 2.38, Jaccard 0.27
+    Open a project and Check records: support 8, lift 2.33, Jaccard 0.17
+    Expose one API and Coordinate the work: support 6, lift 2.29, Jaccard 0.12
+    Open a project and Expose one API: support 11, lift 2.18, Jaccard 0.19
+    Expose one API and Ask and tell the owner: support 5, lift 2.06, Jaccard 0.1
+    Record decisions and Expose one API: support 6, lift 1.98, Jaccard 0.11
+    Run the library's commands and Ask and tell the owner: support 6, lift 1.98, Jaccard 0.1
+    Carry increments to landing and Ask and tell the owner: support 5, lift 1.85, Jaccard 0.09
+    Write notes and Expose one API: support 11, lift 1.82, Jaccard 0.17
+    Shape the plan and Serve callers: support 11, lift 1.8, Jaccard 0.18
+    Record health and Serve callers: support 7, lift 1.5, Jaccard 0.12
+    Check records and Expose one API: support 9, lift 1.49, Jaccard 0.14
+    Expose one API and Run the library's commands: support 16, lift 1.44, Jaccard 0.19
+    Record decisions and Run the library's commands: support 5, lift 1.32, Jaccard 0.08
+    Shape the plan and Check records: support 6, lift 1.15, Jaccard 0.1
+    Check records and Run the library's commands: support 8, lift 1.06, Jaccard 0.1
+    Write notes and Serve callers: support 5, lift 1.04, Jaccard 0.08
+    Record health and Expose one API: support 6, lift 1.03, Jaccard 0.09
+    Expose one API and Carry increments to landing: support 10, lift 1.01, Jaccard 0.12
+    Open a project and Run the library's commands: support 6, lift 0.95, Jaccard 0.08
+    Serve callers and Run the library's commands: support 8, lift 0.91, Jaccard 0.1
+    Shape the plan and Carry increments to landing: support 6, lift 0.7, Jaccard 0.07
+    Shape the plan and Expose one API: support 5, lift 0.65, Jaccard 0.06
+    Serve callers and Carry increments to landing: support 5, lift 0.64, Jaccard 0.06
+    Run the library's commands and Carry increments to landing: support 7, lift 0.57, Jaccard 0.07
+    Shape the plan and Run the library's commands: support 5, lift 0.52, Jaccard 0.06
+  nodes       level among siblings, instability, common reuse:
+    Keep records: level 1, instability 0, common reuse 100%
+    Store and revert records: level 1, instability 0, common reuse 0%
+    Check records: level 2, instability 0.17, common reuse 100%
+    Reach a project's library: level 5, instability 0.73, common reuse 66.7%
+    Open a project: level 2, instability 0.91, common reuse 0%
+    Cache records locally: level 1, instability 0.67, common reuse 0%
+    Back up and restore a project: level 1, instability 0.33, common reuse 0%
+    Connect to a server: level 1, instability 0.33, common reuse 100%
+    Fence outside writers: level 2, instability 0.5, common reuse 0%
+    Describe the product: level 4, instability 0.44, common reuse 100%
+    Shape the plan: level 1, instability 0.29, common reuse 100%
+    Record health: level 2, instability 0.57, common reuse 66.7%
+    Coordinate the work: level 4, instability 0.5, common reuse 100%
+    Carry increments to landing: level 3, instability 0.67, common reuse 100%
+    Hold and release work: level 1, instability 0.2, common reuse 100%
+    Ask and tell the owner: level 2, instability 0.71, common reuse 50%
+    Keep what was learned: level 3, instability 0.4, common reuse 83.3%
+    Write notes: level 2, instability 0.83, common reuse 0%
+    Record decisions: level 1, instability 0.57, common reuse 66.7%
+    Tend the library: level 1, instability 1, common reuse none
+    Run curation rounds: level 1, instability 0.75, common reuse 0%
+    Find records: level 2, instability 0.25, common reuse 100%
+    Rank records by meaning and words: level 1, instability 0.33, common reuse 100%
+    Answer fixed questions: level 1, instability 0, common reuse 0%
+    Serve callers: level 6, instability 1, common reuse none
+    Expose one API: level 1, instability 0.71, common reuse 0%
+    Run the library's commands: level 2, instability 1, common reuse none
+    Define the command shape: level 2, instability 0.17, common reuse 0%
+  cycle gate  fail: under the top level, Coordinate the work, Describe the product
+  depths
+    depth 1: 8 nodes, 23 sibling import edges
+    depth 2: 19 nodes, 11 sibling import edges
+    depth 3: 1 node, 0 sibling import edges
+  boundaries  import edges between nodes, with the types crossing each:
+    Rank records by meaning and words → Keep records: SchemaRecord
+    Keep what was learned → Rank records by meaning and words: Embedder, EmbedderSource, Related, RelatedHit, RelatedOptions, VectorDomain, VectorStore
+    Keep what was learned → Record decisions: Annotation, Correction, DecisionLibrary, DecisionNumberPlan, DecisionStatus, DecisionView, NewDecision, Successor
+    Keep what was learned → Write notes: Findable, Found, HeldClaim, NarrowingDecision, NewDefinition, NewKnowledge, Note, NoteEdit, NoteRead, NoteToolContext, NoteType, PhraseHit, PhraseKind, PhraseOptions, PhrasePage, PlanKind, Presenter, RankOptions, Ranked, Ranking
+    Keep what was learned → Check records: no types
+    Record decisions → Keep what was learned: Note, NoteEdit
+    Record decisions → Keep records: Expected, FieldsOf, HistoryEntry, RecordType, SchemaRecord, WriteOptions
+    Record decisions → Check records: no types
+    Record decisions → Define the command shape: VerbContext, VerbFamily
+    Write notes → Rank records by meaning and words: EmbedderSource, Related, RelatedOptions, SimilarityDoc, VectorStore
+    Write notes → Keep what was learned: KnowledgeKind
+    Write notes → Record decisions: ArchivedDecisionLink, DecisionLibrary, DecisionLinkBacklog, DecisionLinkChanges, DecisionLinkSpan, DecisionNumberPlan, DecisionView, NarrowsMove, NewDecision, SupersessionPairs
+    Write notes → Keep records: Expected, FieldsOf, NewLine, RecordEnvelope, RecordType, SchemaRecord, StoryNoteKinds, WriteOptions
+    Write notes → Define the command shape: Verb, VerbAnswer, VerbContext, VerbInputs
+    Run curation rounds → Keep what was learned: Related
+    Run curation rounds → Tend the library: BrokenEdge, LibrarianLibrary, MarkedWrite, MemoryItem, NewNote, ProcessGaps
+    Run curation rounds → Keep records: SchemaRecord, WriteOptions
+    Tend the library → Keep what was learned: Annotation, Correction, DecisionLibrary, Note, Related, Successor
+    Tend the library → Run curation rounds: RoundDue, ToolAnswer, ToolCall, Worklist, WorklistOptions
+    Tend the library → Keep records: SchemaRecord, WriteOptions
+    Record health → Shape the plan: Anchor, ArcNode, CapabilityNode, ContractNode, EdgeNode, ProjectTree, StoryNode
+    Record health → Keep records: FieldsOf, RecordType, SchemaRecord, WriteOptions
+    Record health → Coordinate the work: Holds, ParkedOn
+    Record health → Hold and release work: no types
+    Shape the plan → Keep records: FieldsOf, SchemaRecord, WriteOptions
+    Shape the plan → Check records: no types
+    Reach a project's library → Back up and restore a project: ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord
+    Reach a project's library → Connect to a server: ConnectionProblem
+    Reach a project's library → Fence outside writers: OutsideWriter
+    Reach a project's library → Open a project: ConnectOptions, FactoryLink, OpenOptions, OwnDatabaseOptions, Project, Reached, StoryPart, Storytree
+    Reach a project's library → Keep records: no types
+    Back up and restore a project → Keep records: no types
+    Cache records locally → Keep what was learned: VectorDomain
+    Cache records locally → Keep records: EditInput, HistoryEntry, HistoryFilter, ListFilter, RecordEnvelope, RetireInput, RevertInput, RevertWritesInput, RevertedWrite, SaveInput, Transactions
+    Connect to a server → Keep records: PoolWaits
+    Connect to a server → Define the command shape: VerbInputs
+    Fence outside writers → Connect to a server: ConnectOptions, ServerAccess
+    Open a project → Keep what was learned: EmbedderSource, KnowledgeKind, VectorDomain
+    Open a project → Record decisions: no types
+    Open a project → Record health: no types
+    Open a project → Shape the plan: no types
+    Open a project → Back up and restore a project: ProjectSnapshot
+    Open a project → Cache records locally: no types
+    Open a project → Connect to a server: ConnectOptions, ServerAccess, WaitBounds
+    Open a project → Keep records: CreateOptions, FieldEdit, FieldsOf, HistoryEntry, HistoryFilter, LibrarySchema, ListFilter, PluginRecordKind, RecordType, SchemaRecord, StoryRecordKind, Transactions, UpgradeStep, WriteOptions
+    Open a project → Coordinate the work: no types
+    Open a project → Carry increments to landing: ClosingStep
+    Keep records → Check records: Agent, CreateOptions, Expected, FieldEdit, FieldProblem, FieldsOf, HandedNoteKind, LibrarySchema, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, UpgradeStep, WriteOptions
+    Keep records → Store and revert records: EditInput, HistoryEntry, HistoryFilter, LaterWrite, ListFilter, OutsideRead, PoolWaits, RecordEnvelope, RetireInput, RevertInput, RevertWritesInput, RevertedWrite, SaveInput, Transactions, Upgrade, Validate
+    Check records → Store and revert records: HistoryEntry, HistoryFilter, ListFilter, OutsideRead, RecordEnvelope, RevertedWrite, Transactions
+    Serve callers → Keep what was learned: DecisionNumberPlan, DecisionStatus, DecisionView, KnowledgeKind, NarrowingDecision, NewDecision, NewDefinition, NewKnowledge, Note, NoteEdit, NoteType, PhraseKind, PhraseOptions, PhrasePage, RankOptions, Ranked, Related, RelatedHit, RelatedOptions
+    Serve callers → Record health: AnnotatedCapability, AnnotatedContract, AnnotatedEdge, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, ChangedOnMain, EarlierVerdict, FlakeSeen, HealthColumn, HealthColumnName, HealthEntry, HealthOptions, HealthReason, HealthSource, HealthState, HealthWorkItem, NamedOnMain, NodeHealth, OpenWait, PendingRun, PluginOnMain, SkipKind, VerifiedVerdict
+    Serve callers → Shape the plan: Anchor, AnchorEdit, AnchorGaps, ArcNode, CapabilityEdit, CodeEdge, ContractEdit, ContractWriteOptions, EdgeEdit, EdgeFile, EdgeNode, FileImport, ImportedPluginPlan, MappedPackage, MappedStories, MovedToEdges, NewCapability, NewContract, NewEdge, NewStory, PartClash, PluginPlan, PluginPlanCapability, PluginPlanHeld, PrCutover, SharedStore, StoreLink, StoreTable, StoryEdit, StorySurvey, SurveyedFile, SurveyedPart, SurveyedParts, SurveyedTest
+    Serve callers → Reach a project's library: ConnectOptions, ConnectionProblem, FactoryLink, OpenOptions, OwnDatabaseOptions, ProjectSnapshot, Reached, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord, StoryPart
+    Serve callers → Keep records: Agent, FieldsOf, HistoryEntry, HistoryFilter, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordEnvelope, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, WriteOptions
+    Serve callers → Expose one API: AttachedMedia, Change, Changes, ChangesFilter, Counts, FyiNote, KindCount, Library, MediaEntry, MediaFile, NewMedia, PluginRecords, RecentChange, Storytree, TitleHit
+    Serve callers → Coordinate the work: ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Hold, Holds, IncrementEdit, IncrementStatus, NewArc, NewIncrement, NewQuestion, NoteWait, OpenListing, ParkedOn, Pended, PendingChange, PlanChange, QuestionLease, Settlement, WaitFor
+    Serve callers → Carry increments to landing: ClosedIncrement, ClosingStep
+    Expose one API → Answer fixed questions: Counts, KindCount, RecentChange, TitleHit
+    Expose one API → Record health: AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain
+    Expose one API → Reach a project's library: ConnectOptions, OpenOptions, OwnDatabaseOptions, Project, ProjectSnapshot, Reached, Storytree
+    Expose one API → Keep records: FieldEdit, FieldsOf, HistoryEntry, RecordEnvelope, RecordType, SchemaRecord, WriteOptions
+    Expose one API → Coordinate the work: SurveyOptions, WorkSurvey
+    Run the library's commands → Keep what was learned: Found, HeldClaim, NoteRead, NoteToolContext, PhraseHit, Presenter
+    Run the library's commands → Shape the plan: no types
+    Run the library's commands → Reach a project's library: no types
+    Run the library's commands → Connect to a server: WhereNamed
+    Run the library's commands → Keep records: no types
+    Run the library's commands → Serve callers: KnowledgeKind, Library, PendingChange, PhraseKind, PlanChange, RecordType, Storytree, WriteOptions
+    Run the library's commands → Expose one API: Library, TitleHit
+    Run the library's commands → Define the command shape: Absent, Consumer, DoorWords, InputOf, Step, Verb, VerbAnswer, VerbContext, VerbFamilies, VerbFamily, VerbInput, VerbInputs, VerbPlace, VerbValue
+    Run the library's commands → Coordinate the work: PlanEdit
+    Define the command shape → Keep records: WriteOptions
+    Coordinate the work → Check records: no types
+    Coordinate the work → Carry increments to landing: ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, ParkOptions, ParkedOn, Pended, PendingChange, PlanChange, PlanEdit, SurveyOptions, WorkSurvey
+    Coordinate the work → Hold and release work: Hold, Holds, NoteWait, WaitFor
+    Coordinate the work → Ask and tell the owner: DeviationBand, NewQuestion, Prep, QuestionDeviation, QuestionEdit, QuestionLease, Score, Settlement, Verdict, WouldBeAnswer
+    Carry increments to landing → Keep what was learned: no types
+    Carry increments to landing → Shape the plan: CapabilityNode, EdgeNode, ProjectTree, StoryNode
+    Carry increments to landing → Keep records: FieldsOf, HistoryEntry, RecordType, SchemaRecord, WriteOptions
+    Carry increments to landing → Coordinate the work: no types
+    Carry increments to landing → Hold and release work: ClaimReading, Hold, Holds, NoteWait, Wait, WaitFor, WaitWrite
+    Carry increments to landing → Ask and tell the owner: NewQuestion, Prep, QuestionDeviation, QuestionEdit, QuestionLease, Score, Settlement, WouldBeAnswer
+    Hold and release work → Keep records: FieldsOf, SchemaRecord, WriteOptions
+    Ask and tell the owner → Keep what was learned: no types
+    Ask and tell the owner → Keep records: Expected, FieldsOf, RecordType, SchemaRecord, WriteOptions
+    Ask and tell the owner → Define the command shape: VerbContext, VerbFamily
+    Ask and tell the owner → Coordinate the work: no types
+    Ask and tell the owner → Hold and release work: Holds
+  meet depth  imports by the depth their two ends' nodes meet at, deeper better: depth 0: 111 imports, depth 1: 69 imports, depth 2: 130 imports, depth 3: 5 imports
+  entries     94 of 134 imports between siblings (70.1%) land on the imported sibling's entry; the rest, by file:
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/plan/schema.ts (into Describe the product)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/work/schema.ts (into Coordinate the work)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/health/schema.ts (into Describe the product)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/knowledge/schema.ts (into Keep what was learned)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/knowledge/decisions/schema.ts (into Keep what was learned)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/work/in-flight/closing-steps.ts (into Coordinate the work)
+    packages/library/src/project/open/storytree.ts → packages/library/src/plan/index.ts (into Describe the product)
+    packages/library/src/project/open/storytree.ts → packages/library/src/project/shared/connection-error.ts (into Connect to a server)
+    packages/library/src/project/open/storytree.ts → packages/library/src/project/shared/server.ts (into Connect to a server)
+    packages/library/src/project/open/upgrades.ts → packages/library/src/knowledge/schema.ts (into Keep what was learned)
+    packages/library/src/plan/schema.ts → packages/library/src/records/rules/fields.ts (into Keep records)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/search/embedding-model.ts (into Find records)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/search/embedding.ts (into Find records)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/notes/similarity.ts (into Find records)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/search/whole-words.ts (into Find records)
+    packages/library/src/knowledge/notes/memory-upgrade.ts → packages/library/src/knowledge/decisions/schema.ts (into Record decisions)
+    packages/library/src/health/health-record.ts → packages/library/src/work/routing.ts (into Coordinate the work)
+    packages/library/src/api/index.ts → packages/library/src/api/data-questions.ts (into Find records)
+    packages/library/src/api/library.ts → packages/library/src/api/data-questions.ts (into Find records)
+    packages/library/src/index.ts → packages/library/src/plan/index.ts (into Describe the product)
+    packages/library/src/index.ts → packages/library/src/work/in-flight/closing-steps.ts (into Coordinate the work)
+    packages/library/src/index.ts → packages/library/src/plan/story-survey.ts (into Describe the product)
+    packages/library/src/work/in-flight/pending-changes.ts → packages/library/src/plan/index.ts (into Describe the product)
+    packages/library/src/work/in-flight/plan-hold.ts → packages/library/src/plan/index.ts (into Describe the product)
+    packages/library/src/work/in-flight/work-in-flight-types.ts → packages/library/src/work/in-flight/wait-writes.ts (into Hold and release work)
+    packages/library/src/work/in-flight/work-in-flight.ts → packages/library/src/work/in-flight/wait-writes.ts (into Hold and release work)
+    packages/library/src/work/in-flight/work-in-flight.ts → packages/library/src/plan/index.ts (into Describe the product)
+    packages/library/src/work/questions/fyi.ts → packages/library/src/work/routing.ts (into Hold and release work)
+    packages/library/src/commands/index.ts → packages/library/src/plan/index.ts (into Describe the product)
+    packages/library/src/commands/verbs.ts → packages/library/src/project/shared/where.ts (into Reach a project's library)
+    packages/library/src/project/shared/outside-writer.ts → packages/library/src/project/shared/connection-error.ts (into Connect to a server)
+    packages/library/src/project/shared/outside-writer.ts → packages/library/src/project/shared/server.ts (into Connect to a server)
+    packages/library/src/knowledge/decisions/schema.ts → packages/library/src/records/rules/fields.ts (into Keep records)
+    packages/library/src/work/schema.ts → packages/library/src/records/rules/fields.ts (into Keep records)
+    packages/library/src/knowledge/index.ts → packages/library/src/knowledge/search/embedding.ts (into Find records)
+    packages/library/src/knowledge/index.ts → packages/library/src/knowledge/notes/similarity.ts (into Find records)
+    packages/library/src/knowledge/index.ts → packages/library/src/knowledge/search/embedding-model.ts (into Find records)
+    packages/library/src/knowledge/index.ts → packages/library/src/knowledge/search/embeddings.ts (into Find records)
+    packages/library/src/knowledge/schema.ts → packages/library/src/records/rules/fields.ts (into Keep records)
+    packages/library/src/knowledge/schema.ts → packages/library/src/records/rules/schedule.ts (into Keep records)
+  entry size  each imported sibling's entry, its exported names against those of every file behind it:
+    Keep records: entry packages/library/src/records/index.ts, 82 exported names against 119 behind it
+    Store and revert records: entry packages/library/src/records/store/index.ts, 31 exported names against 61 behind it
+    Reach a project's library: entry packages/library/src/project/index.ts, 33 exported names against 94 behind it
+    Cache records locally: entry packages/library/src/project/open/record-cache.ts, 1 exported name against 0 behind it
+    Back up and restore a project: entry packages/library/src/project/open/snapshot.ts, 8 exported names against 0 behind it
+    Connect to a server: entry packages/library/src/project/shared/address.ts, 4 exported names against 47 behind it
+    Describe the product: entry packages/library/src/health/index.ts, 33 exported names against 136 behind it
+    Shape the plan: entry packages/library/src/plan/index.ts, 41 exported names against 87 behind it
+    Coordinate the work: entry packages/library/src/work/index.ts, 51 exported names against 140 behind it
+    Hold and release work: entry packages/library/src/work/in-flight/waits.ts, 13 exported names against 20 behind it
+    Ask and tell the owner: entry packages/library/src/work/questions/owner-questions.ts, 29 exported names against 1 behind it
+    Keep what was learned: entry packages/library/src/knowledge/index.ts, 77 exported names against 158 behind it
+    Record decisions: entry packages/library/src/knowledge/decisions/index.ts, 38 exported names against 43 behind it
+    Find records: entry none, 0 exported names against 36 behind it
+    Expose one API: entry packages/library/src/api/index.ts, 17 exported names against 15 behind it
+    Define the command shape: entry packages/library/src/verbs/verb.ts, 20 exported names against 0 behind it
+  reuse       share of each dependency's exported names its consumer imports:
+    Rank records by meaning and words → Keep records: 1 of 82 (1.2%)
+    Keep what was learned → Rank records by meaning and words: 11 of 30 (36.7%)
+    Keep what was learned → Record decisions: 16 of 43 (37.2%)
+    Keep what was learned → Write notes: 49 of 62 (79%)
+    Keep what was learned → Check records: 6 of 58 (10.3%)
+    Record decisions → Keep what was learned: 3 of 85 (3.5%)
+    Record decisions → Keep records: 12 of 82 (14.6%)
+    Record decisions → Check records: 2 of 58 (3.4%)
+    Record decisions → Define the command shape: 4 of 20 (20%)
+    Write notes → Rank records by meaning and words: 13 of 30 (43.3%)
+    Write notes → Keep what was learned: 4 of 85 (4.7%)
+    Write notes → Record decisions: 22 of 43 (51.2%)
+    Write notes → Keep records: 17 of 82 (20.7%)
+    Write notes → Define the command shape: 6 of 20 (30%)
+    Run curation rounds → Keep what was learned: 4 of 85 (4.7%)
+    Run curation rounds → Tend the library: 19 of 42 (45.2%)
+    Run curation rounds → Keep records: 2 of 82 (2.4%)
+    Tend the library → Keep what was learned: 11 of 85 (12.9%)
+    Tend the library → Run curation rounds: 10 of 18 (55.6%)
+    Tend the library → Keep records: 3 of 82 (3.7%)
+    Record health → Shape the plan: 9 of 87 (10.3%)
+    Record health → Keep records: 10 of 82 (12.2%)
+    Record health → Coordinate the work: 3 of 56 (5.4%)
+    Record health → Hold and release work: 2 of 32 (6.3%)
+    Shape the plan → Keep records: 11 of 82 (13.4%)
+    Shape the plan → Check records: 4 of 58 (6.9%)
+    Reach a project's library → Back up and restore a project: 6 of 8 (75%)
+    Reach a project's library → Connect to a server: 6 of 51 (11.8%)
+    Reach a project's library → Fence outside writers: 2 of 4 (50%)
+    Reach a project's library → Open a project: 18 of 31 (58.1%)
+    Reach a project's library → Keep records: 1 of 82 (1.2%)
+    Back up and restore a project → Keep records: 2 of 82 (2.4%)
+    Cache records locally → Keep what was learned: 1 of 85 (1.2%)
+    Cache records locally → Keep records: 12 of 82 (14.6%)
+    Connect to a server → Keep records: 3 of 82 (3.7%)
+    Connect to a server → Define the command shape: 2 of 20 (10%)
+    Fence outside writers → Connect to a server: 6 of 51 (11.8%)
+    Open a project → Keep what was learned: 12 of 85 (14.1%)
+    Open a project → Record decisions: 2 of 43 (4.7%)
+    Open a project → Record health: 3 of 49 (6.1%)
+    Open a project → Shape the plan: 3 of 87 (3.4%)
+    Open a project → Back up and restore a project: 3 of 8 (37.5%)
+    Open a project → Cache records locally: 1 of 1 (100%)
+    Open a project → Connect to a server: 12 of 51 (23.5%)
+    Open a project → Keep records: 21 of 82 (25.6%)
+    Open a project → Coordinate the work: 3 of 56 (5.4%)
+    Open a project → Carry increments to landing: 3 of 73 (4.1%)
+    Keep records → Check records: 51 of 58 (87.9%)
+    Keep records → Store and revert records: 31 of 61 (50.8%)
+    Check records → Store and revert records: 9 of 61 (14.8%)
+    Serve callers → Keep what was learned: 23 of 85 (27.1%)
+    Serve callers → Record health: 28 of 49 (57.1%)
+    Serve callers → Shape the plan: 44 of 87 (50.6%)
+    Serve callers → Reach a project's library: 22 of 33 (66.7%)
+    Serve callers → Keep records: 31 of 82 (37.8%)
+    Serve callers → Expose one API: 16 of 20 (80%)
+    Serve callers → Coordinate the work: 29 of 56 (51.8%)
+    Serve callers → Carry increments to landing: 2 of 73 (2.7%)
+    Expose one API → Answer fixed questions: 6 of 6 (100%)
+    Expose one API → Record health: 5 of 49 (10.2%)
+    Expose one API → Reach a project's library: 10 of 33 (30.3%)
+    Expose one API → Keep records: 10 of 82 (12.2%)
+    Expose one API → Coordinate the work: 2 of 56 (3.6%)
+    Run the library's commands → Keep what was learned: 29 of 85 (34.1%)
+    Run the library's commands → Shape the plan: 1 of 87 (1.1%)
+    Run the library's commands → Reach a project's library: 1 of 33 (3%)
+    Run the library's commands → Connect to a server: 4 of 51 (7.8%)
+    Run the library's commands → Keep records: 3 of 82 (3.7%)
+    Run the library's commands → Serve callers: 12 of 195 (6.2%)
+    Run the library's commands → Expose one API: 3 of 20 (15%)
+    Run the library's commands → Define the command shape: 20 of 20 (100%)
+    Run the library's commands → Coordinate the work: 10 of 56 (17.9%)
+    Define the command shape → Keep records: 1 of 82 (1.2%)
+    Coordinate the work → Check records: 4 of 58 (6.9%)
+    Coordinate the work → Carry increments to landing: 34 of 73 (46.6%)
+    Coordinate the work → Hold and release work: 5 of 32 (15.6%)
+    Coordinate the work → Ask and tell the owner: 12 of 30 (40%)
+    Carry increments to landing → Keep what was learned: 1 of 85 (1.2%)
+    Carry increments to landing → Shape the plan: 5 of 87 (5.7%)
+    Carry increments to landing → Keep records: 11 of 82 (13.4%)
+    Carry increments to landing → Coordinate the work: 1 of 56 (1.8%)
+    Carry increments to landing → Hold and release work: 26 of 32 (81.3%)
+    Carry increments to landing → Ask and tell the owner: 29 of 30 (96.7%)
+    Hold and release work → Keep records: 7 of 82 (8.5%)
+    Ask and tell the owner → Keep what was learned: 1 of 85 (1.2%)
+    Ask and tell the owner → Keep records: 10 of 82 (12.2%)
+    Ask and tell the owner → Define the command shape: 4 of 20 (20%)
+    Ask and tell the owner → Coordinate the work: 1 of 56 (1.8%)
+    Ask and tell the owner → Hold and release work: 2 of 32 (6.3%)
+  technical   no top-level node named for a technical layer
+  inverted    edges in a sibling cycle from the more widely imported sibling, by fan-in: under the top level, Describe the product (fan-in 15) → Coordinate the work (fan-in 10) [Record health → Coordinate the work: Holds, ParkedOn; Record health → Hold and release work: no types]
+  deep modules  each node's entry, its exported names and code lines against the code lines behind it: 27 of 28 nodes with an entry, 873 exported names in 3847 lines against 10476 lines behind them
+    Keep records: entry packages/library/src/records/index.ts, 82 exported names, 2 lines against 2571 lines behind it
+    Store and revert records: entry packages/library/src/records/store/index.ts, 31 exported names, 21 lines against 1748 lines behind it
+    Check records: entry packages/library/src/records/rules/index.ts, 51 exported names, 16 lines against 786 lines behind it
+    Reach a project's library: entry packages/library/src/project/index.ts, 33 exported names, 17 lines against 2517 lines behind it
+    Open a project: entry packages/library/src/project/open/storytree.ts, 7 exported names, 558 lines against 655 lines behind it
+    Cache records locally: entry packages/library/src/project/open/record-cache.ts, 1 exported name, 213 lines against 0 lines behind it
+    Back up and restore a project: entry packages/library/src/project/open/snapshot.ts, 8 exported names, 224 lines against 0 lines behind it
+    Connect to a server: entry packages/library/src/project/shared/address.ts, 4 exported names, 209 lines against 534 lines behind it
+    Fence outside writers: entry packages/library/src/project/shared/outside-writer.ts, 4 exported names, 124 lines against 0 lines behind it
+    Describe the product: entry packages/library/src/health/index.ts, 33 exported names, 31 lines against 1807 lines behind it
+    Shape the plan: entry packages/library/src/plan/index.ts, 41 exported names, 22 lines against 1080 lines behind it
+    Record health: entry packages/library/src/health/index.ts, 33 exported names, 31 lines against 705 lines behind it
+    Coordinate the work: entry packages/library/src/work/index.ts, 51 exported names, 11 lines against 2013 lines behind it
+    Carry increments to landing: entry packages/library/src/work/in-flight/work-in-flight.ts, 35 exported names, 512 lines against 689 lines behind it
+    Hold and release work: entry packages/library/src/work/in-flight/waits.ts, 13 exported names, 63 lines against 199 lines behind it
+    Ask and tell the owner: entry packages/library/src/work/questions/owner-questions.ts, 29 exported names, 278 lines against 90 lines behind it
+    Keep what was learned: entry packages/library/src/knowledge/index.ts, 77 exported names, 18 lines against 3234 lines behind it
+    Write notes: entry packages/library/src/knowledge/notes/notes.ts, 15 exported names, 520 lines against 714 lines behind it
+    Record decisions: entry packages/library/src/knowledge/decisions/index.ts, 38 exported names, 7 lines against 1080 lines behind it
+    Tend the library: entry packages/library/src/knowledge/librarian/index.ts, 35 exported names, 12 lines against 561 lines behind it
+    Run curation rounds: entry packages/library/src/knowledge/librarian/rounds/index.ts, 11 exported names, 4 lines against 300 lines behind it
+    Find records: entry none, 0 exported names, 0 lines against 675 lines behind it
+    Rank records by meaning and words: entry packages/library/src/knowledge/search/embedding.ts, 9 exported names, 137 lines against 434 lines behind it
+    Answer fixed questions: entry packages/library/src/api/data-questions.ts, 6 exported names, 104 lines against 0 lines behind it
+    Serve callers: entry packages/library/src/index.ts, 195 exported names, 100 lines against 1218 lines behind it
+    Expose one API: entry packages/library/src/api/index.ts, 17 exported names, 4 lines against 382 lines behind it
+    Run the library's commands: entry packages/library/src/commands/index.ts, 27 exported names, 531 lines against 301 lines behind it
+    Define the command shape: entry packages/library/src/verbs/verb.ts, 20 exported names, 109 lines against 0 lines behind it
+  unplaced    none
+
+Guidance (leads for a story author to weigh, not readings)
+  merge-or-nest: Reach a project's library and Serve callers change together at lift 4.67 across Reach a project's library and Serve callers
+  merge-or-nest: Serve callers and Coordinate the work change together at lift 3.35 across Serve callers and Coordinate the work
+  merge-or-nest: Run curation rounds and Expose one API change together at lift 3.1 across Keep what was learned and Serve callers
+  merge-or-nest: Reach a project's library and Expose one API change together at lift 3.1 across Reach a project's library and Serve callers
+  merge-or-nest: Shape the plan and Coordinate the work change together at lift 3.09 across Describe the product and Coordinate the work
+  merge-or-nest: Store and revert records and Expose one API change together at lift 2.64 across Keep records and Serve callers
+  merge-or-nest: Check records and Serve callers change together at lift 2.49 across Keep records and Serve callers
+  merge-or-nest: Open a project and Serve callers change together at lift 2.49 across Reach a project's library and Serve callers
+  merge-or-nest: Write notes and Run the library's commands change together at lift 2.38 across Keep what was learned and Serve callers
+  merge-or-nest: Open a project and Check records change together at lift 2.33 across Reach a project's library and Keep records
+  merge-or-nest: Expose one API and Coordinate the work change together at lift 2.29 across Serve callers and Coordinate the work
+  merge-or-nest: Open a project and Expose one API change together at lift 2.18 across Reach a project's library and Serve callers
+  merge-or-nest: Expose one API and Ask and tell the owner change together at lift 2.06 across Serve callers and Coordinate the work

@@ -1,10 +1,11 @@
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
+import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import type { DecisionView } from "./decision-log.js";
 import { editDecision, recordDecision, type DecisionLibrary } from "./supersede.js";
 
 type DecisionContext = VerbContext<DecisionLibrary>;
 
-const EDITABLE = ["status", "decided", "loadBearing", "supersedes", "links", "justifications", "frontCoverOf"] as const;
+const EDITABLE = ["status", "decided", "loadBearing", "supersedes", "supersedesClauses", "links", "justifications", "frontCoverOf"] as const;
 const READ_ONLY_MARK = "# read only";
 
 function adr(number: number | undefined): string {
@@ -32,10 +33,15 @@ async function viewOf(library: Pick<DecisionLibrary, "list" | "decision">, name:
   return view;
 }
 
+function shown(key: string, value: unknown): unknown {
+  if (key !== "supersedesClauses" || !Array.isArray(value)) return value;
+  return value.map((entry) => (entry !== null && typeof entry === "object" && "decision" in entry ? { decision: entry.decision, ..."clauses" in entry ? { clauses: entry.clauses } : {} } : entry));
+}
+
 function fileOf(view: DecisionView, linkedFrom: readonly string[]): string {
   const fields = view.record.fields;
   const lines = ["---"];
-  for (const key of EDITABLE) if (fields[key] !== undefined) lines.push(`${key}: ${JSON.stringify(fields[key])}`);
+  for (const key of EDITABLE) if (fields[key] !== undefined) lines.push(`${key}: ${JSON.stringify(shown(key, fields[key]))}`);
   lines.push(READ_ONLY_MARK, `id: ${JSON.stringify(view.record.id)}`);
   if (fields.number !== undefined) lines.push(`number: ${fields.number}`);
   lines.push(`reads-as: ${JSON.stringify(view.status)}`);
@@ -84,6 +90,18 @@ function justificationsOf(why: readonly string[]): Record<string, string> | unde
   }));
 }
 
+function clausesOf(value: string | undefined): unknown[] | undefined {
+  if (value === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new VerbRefusal(`--supersedes-clauses is a JSON list of { "decision": <id>, "clauses": ["D2"] }, not ${JSON.stringify(value)}`, { misuse: true });
+  }
+  if (!Array.isArray(parsed)) throw new VerbRefusal(`--supersedes-clauses is a JSON list of { "decision": <id>, "clauses": ["D2"] }, not ${JSON.stringify(value)}`, { misuse: true });
+  return parsed;
+}
+
 function decisionNumber(value: string): number {
   const number = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1) {
@@ -108,7 +126,7 @@ const create = verb({
     family: "adr",
     name: "new",
     summary: "record a decision with a supplied or next number, its status, who decided it, and what it supersedes",
-    usage: "adr new --title <t> --text <text|@file> --status accepted [--number <n>] [--decided YYYY-MM-DD] [--basis <owner-directed|owner-ratified|agent-derived|agent-flipped> --owner-said <his words|@file> | --basis brought-across --brought-from <0.2 record> --brought-basis <0.2's basis>] [--supersedes a,b] [--links a,b] [--why <target>=<text>]… [--front-cover-of <node>] [--load-bearing]",
+    usage: "adr new --title <t> --text <text|@file> --status accepted [--number <n>] [--decided YYYY-MM-DD] [--basis <owner-directed|owner-ratified|agent-derived|agent-flipped> --owner-said <his words|@file> | --basis brought-across --brought-from <0.2 record> --brought-basis <0.2's basis>] [--supersedes a,b] [--supersedes-clauses <json|@file>] [--links a,b] [--why <target>=<text>]… [--front-cover-of <node>] [--load-bearing]",
   },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -122,6 +140,7 @@ const create = verb({
     "brought-from": { kind: "text", optional: true, describe: "the 0.2 record a brought-across decision was carried over from, such as ADR-0138" },
     "brought-basis": { kind: "text", optional: true, describe: "who decided it in 0.2, for a brought-across decision: one of the other four bases" },
     supersedes: { kind: "text", optional: true, describe: "the decisions it supersedes, comma-separated" },
+    "supersedes-clauses": { kind: "text", optional: true, describe: "the clauses it supersedes, as a JSON list of { decision, clauses? } entries (a missing clauses list means the decision in part)" },
     links: { kind: "text", optional: true, describe: "what it links to, comma-separated" },
     why: { kind: "text", many: true, optional: true, describe: "each decision it links to or supersedes, as <target>=<why>: at most two lines, why an agent would follow it and why it was linked" },
     "front-cover-of": { kind: "text", optional: true, describe: "the node it is the front cover of" },
@@ -137,6 +156,7 @@ const create = verb({
       number: input.number === undefined ? undefined : decisionNumber(input.number),
       decided: input.decided,
       supersedes: idList(input.supersedes, "supersedes"),
+      supersedesClauses: clausesOf(input["supersedes-clauses"]),
       links: idList(input.links, "links"),
       justifications: justificationsOf(input.why ?? []),
       frontCoverOf: input["front-cover-of"],
@@ -144,7 +164,10 @@ const create = verb({
       authority: basis === undefined ? undefined : { basis, scribedBy: await person(), at: new Date().toISOString(), ...(ownerSaid === undefined ? {} : { ownerSaid }), ...(broughtFrom === undefined ? {} : { broughtFrom }) },
     };
     const fields = { title: input.title, text: input.text, status: input.status, ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
-    const decision = await recordDecision(context.library, fields as never, context.writer);
+    const decision = await recordDecision(context.library, fields as never, context.writer).catch((error: unknown) => {
+      if (error instanceof SchemaError || error instanceof MissingReferenceError) throw new VerbRefusal(error.message, { misuse: true });
+      throw error;
+    });
     return {
       text: `Recorded ${adr(decision.fields.number)} (${decision.id}), ${decision.fields.status}.`,
       next: [{ command: `adr pull ${decision.id} --out ${decision.id}.md`, why: "read or edit it as a file" }],
@@ -187,7 +210,7 @@ const push = verb({
     if (pushed.title !== stored.title) changes.title = pushed.title;
     if (pushed.text !== String(stored.text).trimEnd()) changes.text = pushed.text;
     for (const key of EDITABLE) {
-      if (JSON.stringify(pushed.fields[key]) !== JSON.stringify(stored[key])) changes[key] = pushed.fields[key];
+      if (JSON.stringify(shown(key, pushed.fields[key])) !== JSON.stringify(shown(key, stored[key]))) changes[key] = pushed.fields[key];
     }
     const names = Object.keys(changes);
     if (names.length === 0) return { text: `No change: ${file} says what ${id} already says.` };

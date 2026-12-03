@@ -370,6 +370,7 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     const story = await world.run(["story", "show", "--help"]);
     const stories = await world.run(["story", "list", "--help"]);
     const resteers = await world.run(["resteer", "list", "--help"]);
+    const claims = await world.run(["claims", "--help"]);
 
     assert.equal(waited.code, 0, waited.stderr);
     assert.match(waited.stdout, /storytree wait is storytree arc increment wait\n/);
@@ -389,6 +390,9 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     assert.equal(resteers.code, 0, resteers.stderr);
     assert.match(resteers.stdout, /storytree resteer list is storytree library list resteer\n/);
     assert.match(resteers.stdout, /storytree library list <kind>/);
+    assert.equal(claims.code, 0, claims.stderr);
+    assert.match(claims.stdout, /storytree claims is storytree noticeboard\n/);
+    assert.match(claims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
   });
 });
 

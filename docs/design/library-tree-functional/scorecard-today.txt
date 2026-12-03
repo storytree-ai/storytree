@@ -1,0 +1,301 @@
+Readings
+  grouping    co-change inside groups 39.5% (mean 17.1%, 95th percentile 21.3% over 500 random groupings of the same sizes)
+  pairs       node pairs changing together at support 5 or more, by lift:
+    26 · Rounds and 35 · The librarian: support 6, lift 18.17, Jaccard 0.55
+    1 · Opening a project and 34 · Projects: support 7, lift 7.06, Jaccard 0.25
+    6 · Notes and 31 · Decisions: support 7, lift 3.39, Jaccard 0.18
+    1 · Opening a project and 28 · Shared library: support 5, lift 3.11, Jaccard 0.14
+    7 · Front door and 34 · Projects: support 7, lift 3.08, Jaccard 0.11
+    2 · The store and 3 · Record rules: support 6, lift 2.91, Jaccard 0.15
+    32 · Work and 4 · The plan: support 7, lift 2.87, Jaccard 0.16
+    2 · The store and 1 · Opening a project: support 5, lift 2.69, Jaccard 0.14
+    10 · Arcs and increments and 32 · Work: support 8, lift 2.44, Jaccard 0.14
+    6 · Notes and 17 · Commands: support 18, lift 2.42, Jaccard 0.27
+    1 · Opening a project and 3 · Record rules: support 9, lift 2.42, Jaccard 0.19
+    7 · Front door and 32 · Work: support 9, lift 2.26, Jaccard 0.13
+    26 · Rounds and 7 · Front door: support 5, lift 2.2, Jaccard 0.08
+    12 · Owner's inbox and 10 · Arcs and increments: support 6, lift 2.14, Jaccard 0.11
+    12 · Owner's inbox and 17 · Commands: support 6, lift 2.02, Jaccard 0.1
+    1 · Opening a project and 7 · Front door: support 15, lift 1.95, Jaccard 0.2
+    7 · Front door and 35 · The librarian: support 5, lift 1.95, Jaccard 0.08
+    7 · Front door and 3 · Record rules: support 16, lift 1.88, Jaccard 0.21
+    2 · The store and 7 · Front door: support 8, lift 1.88, Jaccard 0.12
+    7 · Front door and 6 · Notes: support 14, lift 1.64, Jaccard 0.18
+    7 · Front door and 31 · Decisions: support 7, lift 1.64, Jaccard 0.1
+    12 · Owner's inbox and 7 · Front door: support 5, lift 1.47, Jaccard 0.07
+    31 · Decisions and 17 · Commands: support 5, lift 1.35, Jaccard 0.08
+    3 · Record rules and 4 · The plan: support 6, lift 1.15, Jaccard 0.1
+    7 · Front door and 4 · The plan: support 12, lift 1.11, Jaccard 0.14
+    7 · Front door and 17 · Commands: support 17, lift 1.11, Jaccard 0.17
+    7 · Front door and 5 · Health record: support 9, lift 1.09, Jaccard 0.11
+    3 · Record rules and 17 · Commands: support 8, lift 1.08, Jaccard 0.11
+    1 · Opening a project and 17 · Commands: support 6, lift 0.9, Jaccard 0.08
+    7 · Front door and 10 · Arcs and increments: support 12, lift 0.83, Jaccard 0.12
+    10 · Arcs and increments and 5 · Health record: support 5, lift 0.74, Jaccard 0.07
+    10 · Arcs and increments and 4 · The plan: support 6, lift 0.67, Jaccard 0.07
+    10 · Arcs and increments and 17 · Commands: support 7, lift 0.55, Jaccard 0.07
+    17 · Commands and 4 · The plan: support 5, lift 0.53, Jaccard 0.06
+  nodes       level among siblings, instability, common reuse:
+    1 · Opening a project: level 2, instability 0.89, common reuse 0%
+    2 · The store: level 1, instability 0, common reuse 0%
+    3 · Record rules: level 2, instability 0.17, common reuse 100%
+    4 · The plan: level 2, instability 0.29, common reuse 100%
+    6 · Notes: level 2, instability 0.83, common reuse 0%
+    5 · Health record: level 5, instability 0.6, common reuse 50%
+    7 · Front door: level 7, instability 0.78, common reuse 100%
+    26 · Rounds: level 1, instability 0.75, common reuse 0%
+    10 · Arcs and increments: level 2, instability 0.63, common reuse 100%
+    12 · Owner's inbox: level 1, instability 0.67, common reuse 50%
+    14 · Search: level 1, instability 0.33, common reuse 100%
+    16 · Commands protocol: level 2, instability 0.14, common reuse 0%
+    17 · Commands: level 8, instability 1, common reuse none
+    27 · Saved queries: level 1, instability 0.67, common reuse 0%
+    28 · Shared library: level 1, instability 0.4, common reuse 100%
+    31 · Decisions: level 1, instability 0.57, common reuse 66.7%
+    32 · Work: level 4, instability 0.56, common reuse 100%
+    33 · Knowledge: level 3, instability 0.38, common reuse 80%
+    34 · Projects: level 6, instability 0.8, common reuse 50%
+    35 · The librarian: level 1, instability 1, common reuse none
+    36 · Storage: level 1, instability 0, common reuse 100%
+  cycle gate  pass: no import cycle among siblings at any level
+  depths
+    depth 1: 9 nodes, 30 sibling import edges
+    depth 2: 11 nodes, 5 sibling import edges
+    depth 3: 1 node, 0 sibling import edges
+  boundaries  import edges between nodes, with the types crossing each:
+    26 · Rounds → 36 · Storage: SchemaRecord, WriteOptions
+    26 · Rounds → 33 · Knowledge: Related
+    26 · Rounds → 35 · The librarian: BrokenEdge, LibrarianLibrary, MarkedWrite, MemoryItem, NewNote, ProcessGaps
+    14 · Search → 36 · Storage: SchemaRecord
+    36 · Storage → 2 · The store: EditInput, HistoryEntry, HistoryFilter, LaterWrite, ListFilter, OutsideRead, PoolWaits, RecordEnvelope, RetireInput, RevertInput, RevertWritesInput, RevertedWrite, SaveInput, Transactions, Upgrade, Validate
+    36 · Storage → 3 · Record rules: Agent, CreateOptions, Expected, FieldEdit, FieldProblem, FieldsOf, HandedNoteKind, LibrarySchema, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, UpgradeStep, WriteOptions
+    1 · Opening a project → 36 · Storage: CreateOptions, EditInput, FieldEdit, FieldsOf, HistoryEntry, HistoryFilter, LibrarySchema, ListFilter, PluginRecordKind, RecordEnvelope, RecordType, RetireInput, RevertInput, RevertWritesInput, RevertedWrite, SaveInput, SchemaRecord, StoryRecordKind, Transactions, UpgradeStep, WriteOptions
+    1 · Opening a project → 33 · Knowledge: EmbedderSource, KnowledgeKind, VectorDomain
+    1 · Opening a project → 10 · Arcs and increments: ClosingStep
+    1 · Opening a project → 32 · Work: no types
+    1 · Opening a project → 31 · Decisions: no types
+    1 · Opening a project → 4 · The plan: no types
+    1 · Opening a project → 5 · Health record: no types
+    1 · Opening a project → 28 · Shared library: ConnectOptions, ServerAccess, WaitBounds
+    12 · Owner's inbox → 36 · Storage: Expected, FieldsOf, RecordType, SchemaRecord, WriteOptions
+    12 · Owner's inbox → 33 · Knowledge: no types
+    12 · Owner's inbox → 16 · Commands protocol: VerbContext, VerbFamily
+    12 · Owner's inbox → 32 · Work: Holds
+    33 · Knowledge → 14 · Search: Embedder, EmbedderSource, VectorDomain, VectorStore
+    33 · Knowledge → 3 · Record rules: no types
+    33 · Knowledge → 6 · Notes: Findable, Found, HeldClaim, NarrowingDecision, NewDefinition, NewKnowledge, Note, NoteEdit, NoteRead, NoteToolContext, NoteType, PhraseHit, PhraseKind, PhraseOptions, PhrasePage, PlanKind, Presenter, RankOptions, Ranked, Ranking, Related, RelatedHit, RelatedOptions
+    33 · Knowledge → 31 · Decisions: Annotation, Correction, DecisionLibrary, DecisionNumberPlan, DecisionStatus, DecisionView, NewDecision, Successor
+    27 · Saved queries → 7 · Front door: Library, TitleHit
+    27 · Saved queries → 16 · Commands protocol: VerbContext
+    7 · Front door → 36 · Storage: Agent, FieldEdit, FieldsOf, HistoryEntry, HistoryFilter, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordEnvelope, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, WriteOptions
+    7 · Front door → 33 · Knowledge: DecisionNumberPlan, DecisionStatus, DecisionView, KnowledgeKind, NarrowingDecision, NewDecision, NewDefinition, NewKnowledge, Note, NoteEdit, NoteType, PhraseKind, PhraseOptions, PhrasePage, RankOptions, Ranked, Related, RelatedHit, RelatedOptions
+    7 · Front door → 10 · Arcs and increments: ClosedIncrement, ClosingStep
+    7 · Front door → 32 · Work: ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Hold, Holds, IncrementEdit, IncrementStatus, NewArc, NewIncrement, NewQuestion, NoteWait, OpenListing, ParkedOn, Pended, PendingChange, PlanChange, QuestionLease, Settlement, SurveyOptions, WaitFor, WorkSurvey
+    7 · Front door → 4 · The plan: Anchor, AnchorEdit, AnchorGaps, ArcNode, CapabilityEdit, CodeEdge, ContractEdit, ContractWriteOptions, EdgeEdit, EdgeFile, EdgeNode, FileImport, ImportedPluginPlan, MappedPackage, MappedStories, MovedToEdges, NewCapability, NewContract, NewEdge, NewStory, PartClash, PluginPlan, PluginPlanCapability, PluginPlanHeld, PrCutover, SharedStore, StoreLink, StoreTable, StoryEdit, StorySurvey, SurveyedFile, SurveyedPart, SurveyedParts, SurveyedTest
+    7 · Front door → 34 · Projects: ConnectOptions, ConnectionProblem, FactoryLink, OpenOptions, OwnDatabaseOptions, Project, ProjectSnapshot, Reached, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord, StoryPart, Storytree
+    7 · Front door → 5 · Health record: AnnotatedCapability, AnnotatedContract, AnnotatedEdge, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, ChangedOnMain, EarlierVerdict, FlakeSeen, HealthColumn, HealthColumnName, HealthEntry, HealthOptions, HealthReason, HealthSource, HealthState, HealthWorkItem, NamedOnMain, NodeHealth, OpenWait, PendingRun, PluginOnMain, SkipKind, VerifiedVerdict
+    16 · Commands protocol → 36 · Storage: WriteOptions
+    3 · Record rules → 2 · The store: HistoryEntry, HistoryFilter, ListFilter, OutsideRead, RecordEnvelope, RevertedWrite, Transactions
+    10 · Arcs and increments → 36 · Storage: FieldsOf, HistoryEntry, RecordType, SchemaRecord, WriteOptions
+    10 · Arcs and increments → 12 · Owner's inbox: NewQuestion, Prep, QuestionDeviation, QuestionEdit, QuestionLease, Score, Settlement, WouldBeAnswer
+    10 · Arcs and increments → 33 · Knowledge: no types
+    10 · Arcs and increments → 32 · Work: no types
+    10 · Arcs and increments → 4 · The plan: CapabilityNode, EdgeNode, ProjectTree, StoryNode
+    6 · Notes → 14 · Search: EmbedderSource, VectorStore
+    6 · Notes → 36 · Storage: Expected, FieldsOf, NewLine, RecordEnvelope, RecordType, SchemaRecord, StoryNoteKinds, WriteOptions
+    6 · Notes → 33 · Knowledge: KnowledgeKind
+    6 · Notes → 16 · Commands protocol: Verb, VerbAnswer, VerbContext, VerbInputs
+    6 · Notes → 31 · Decisions: ArchivedDecisionLink, DecisionLibrary, DecisionLinkBacklog, DecisionLinkChanges, DecisionLinkSpan, DecisionNumberPlan, DecisionView, NarrowsMove, NewDecision, SupersessionPairs
+    32 · Work → 36 · Storage: no types
+    32 · Work → 12 · Owner's inbox: DeviationBand, NewQuestion, Prep, QuestionDeviation, QuestionEdit, QuestionLease, Score, Settlement, Verdict, WouldBeAnswer
+    32 · Work → 3 · Record rules: no types
+    32 · Work → 10 · Arcs and increments: ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Hold, Holds, IncrementEdit, IncrementStatus, NewArc, NewIncrement, NoteWait, OpenListing, ParkOptions, ParkedOn, Pended, PendingChange, PlanChange, PlanEdit, SurveyOptions, WaitFor, WorkSurvey
+    31 · Decisions → 36 · Storage: Expected, FieldsOf, HistoryEntry, RecordType, SchemaRecord, WriteOptions
+    31 · Decisions → 33 · Knowledge: Note, NoteEdit
+    31 · Decisions → 16 · Commands protocol: VerbContext, VerbFamily
+    31 · Decisions → 3 · Record rules: no types
+    17 · Commands → 36 · Storage: no types
+    17 · Commands → 33 · Knowledge: Found, HeldClaim, NoteRead, NoteToolContext, PhraseHit, Presenter
+    17 · Commands → 27 · Saved queries: no types
+    17 · Commands → 7 · Front door: KnowledgeKind, Library, PendingChange, PhraseKind, PlanChange, RecordType, Storytree, WriteOptions
+    17 · Commands → 16 · Commands protocol: Absent, Consumer, DoorWords, InputOf, Step, Verb, VerbAnswer, VerbContext, VerbFamilies, VerbFamily, VerbInput, VerbInputs, VerbPlace, VerbValue
+    17 · Commands → 32 · Work: PlanEdit
+    17 · Commands → 4 · The plan: no types
+    17 · Commands → 34 · Projects: no types
+    17 · Commands → 28 · Shared library: WhereNamed
+    4 · The plan → 36 · Storage: FieldsOf, SchemaRecord, WriteOptions
+    4 · The plan → 3 · Record rules: no types
+    35 · The librarian → 26 · Rounds: RoundDue, ToolAnswer, ToolCall, Worklist, WorklistOptions
+    35 · The librarian → 36 · Storage: SchemaRecord, WriteOptions
+    35 · The librarian → 33 · Knowledge: Annotation, Correction, DecisionLibrary, Note, Related, Successor
+    34 · Projects → 36 · Storage: no types
+    34 · Projects → 1 · Opening a project: ConnectOptions, FactoryLink, OpenOptions, OwnDatabaseOptions, Project, ProjectSnapshot, Reached, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord, StoryPart, Storytree
+    34 · Projects → 28 · Shared library: ConnectionProblem, OutsideWriter
+    5 · Health record → 36 · Storage: FieldsOf, RecordType, SchemaRecord, WriteOptions
+    5 · Health record → 32 · Work: Holds, ParkedOn
+    5 · Health record → 4 · The plan: Anchor, ArcNode, CapabilityNode, ContractNode, EdgeNode, ProjectTree, StoryNode
+    28 · Shared library → 36 · Storage: PoolWaits
+    28 · Shared library → 16 · Commands protocol: VerbInputs
+  meet depth  imports by the depth their two ends' nodes meet at, deeper better: depth 0: 108 imports, depth 1: 86 imports, depth 2: 116 imports, depth 3: 5 imports
+  entries     82 of 120 imports between siblings (68.3%) land on the imported sibling's entry; the rest, by file:
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/plan/schema.ts (into 4 · The plan)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/work/schema.ts (into 32 · Work)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/health/schema.ts (into 5 · Health record)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/knowledge/schema.ts (into 33 · Knowledge)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/knowledge/decisions/schema.ts (into 33 · Knowledge)
+    packages/library/src/project/open/record-schemas.ts → packages/library/src/work/in-flight/closing-steps.ts (into 32 · Work)
+    packages/library/src/project/open/storytree.ts → packages/library/src/project/shared/address.ts (into 28 · Shared library)
+    packages/library/src/project/open/storytree.ts → packages/library/src/project/shared/connection-error.ts (into 28 · Shared library)
+    packages/library/src/project/open/storytree.ts → packages/library/src/project/shared/server.ts (into 28 · Shared library)
+    packages/library/src/project/open/upgrades.ts → packages/library/src/knowledge/schema.ts (into 33 · Knowledge)
+    packages/library/src/plan/schema.ts → packages/library/src/records/rules/fields.ts (into 36 · Storage)
+    packages/library/src/knowledge/notes/elsewhere.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/search/embedding-model.ts (into 14 · Search)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/search/embedding.ts (into 14 · Search)
+    packages/library/src/knowledge/notes/knowledge.ts → packages/library/src/knowledge/search/whole-words.ts (into 14 · Search)
+    packages/library/src/knowledge/notes/memory-upgrade.ts → packages/library/src/knowledge/decisions/schema.ts (into 31 · Decisions)
+    packages/library/src/knowledge/notes/notes.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/knowledge/notes/ranked.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/knowledge/notes/stale-edit.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/health/health-record.ts → packages/library/src/work/routing.ts (into 32 · Work)
+    packages/library/src/index.ts → packages/library/src/work/in-flight/closing-steps.ts (into 32 · Work)
+    packages/library/src/index.ts → packages/library/src/plan/story-survey.ts (into 4 · The plan)
+    packages/library/src/work/in-flight/work-in-flight.ts → packages/library/src/work/questions/owner-questions.ts (into 12 · Owner's inbox)
+    packages/library/src/work/in-flight/work-snapshot.ts → packages/library/src/work/questions/owner-questions.ts (into 12 · Owner's inbox)
+    packages/library/src/work/questions/fyi.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/commands/index.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/commands/inputs.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/commands/media.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/commands/verbs.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/commands/verbs.ts → packages/library/src/project/shared/where.ts (into 34 · Projects)
+    packages/library/src/commands/data/commands.ts → packages/library/src/api/index.ts (into 7 · Front door)
+    packages/library/src/commands/data/commands.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/project/shared/where.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/knowledge/decisions/adr.ts → packages/library/src/verbs/verb.ts (into 16 · Commands protocol)
+    packages/library/src/knowledge/decisions/schema.ts → packages/library/src/records/rules/fields.ts (into 36 · Storage)
+    packages/library/src/work/schema.ts → packages/library/src/records/rules/fields.ts (into 36 · Storage)
+    packages/library/src/knowledge/schema.ts → packages/library/src/records/rules/fields.ts (into 36 · Storage)
+    packages/library/src/knowledge/schema.ts → packages/library/src/records/rules/schedule.ts (into 36 · Storage)
+  entry size  each imported sibling's entry, its exported names against those of every file behind it:
+    2 · The store: entry packages/library/src/records/store/index.ts, 31 exported names against 61 behind it
+    4 · The plan: entry packages/library/src/plan/index.ts, 41 exported names against 87 behind it
+    5 · Health record: entry packages/library/src/health/index.ts, 33 exported names against 49 behind it
+    7 · Front door: entry packages/library/src/index.ts, 195 exported names against 21 behind it
+    12 · Owner's inbox: entry none, 0 exported names against 30 behind it
+    14 · Search: entry none, 0 exported names against 23 behind it
+    16 · Commands protocol: entry none, 0 exported names against 20 behind it
+    28 · Shared library: entry none, 0 exported names against 55 behind it
+    31 · Decisions: entry packages/library/src/knowledge/decisions/index.ts, 38 exported names against 43 behind it
+    32 · Work: entry packages/library/src/work/index.ts, 51 exported names against 140 behind it
+    33 · Knowledge: entry packages/library/src/knowledge/index.ts, 77 exported names against 188 behind it
+    34 · Projects: entry packages/library/src/project/index.ts, 33 exported names against 94 behind it
+    36 · Storage: entry packages/library/src/records/index.ts, 82 exported names against 119 behind it
+  reuse       share of each dependency's exported names its consumer imports:
+    26 · Rounds → 36 · Storage: 2 of 82 (2.4%)
+    26 · Rounds → 33 · Knowledge: 4 of 85 (4.7%)
+    26 · Rounds → 35 · The librarian: 19 of 42 (45.2%)
+    14 · Search → 36 · Storage: 1 of 82 (1.2%)
+    36 · Storage → 2 · The store: 31 of 61 (50.8%)
+    36 · Storage → 3 · Record rules: 51 of 58 (87.9%)
+    1 · Opening a project → 36 · Storage: 30 of 82 (36.6%)
+    1 · Opening a project → 33 · Knowledge: 12 of 85 (14.1%)
+    1 · Opening a project → 10 · Arcs and increments: 3 of 99 (3%)
+    1 · Opening a project → 32 · Work: 3 of 62 (4.8%)
+    1 · Opening a project → 31 · Decisions: 2 of 43 (4.7%)
+    1 · Opening a project → 4 · The plan: 3 of 87 (3.4%)
+    1 · Opening a project → 5 · Health record: 3 of 49 (6.1%)
+    1 · Opening a project → 28 · Shared library: 12 of 55 (21.8%)
+    12 · Owner's inbox → 36 · Storage: 10 of 82 (12.2%)
+    12 · Owner's inbox → 33 · Knowledge: 1 of 85 (1.2%)
+    12 · Owner's inbox → 16 · Commands protocol: 4 of 20 (20%)
+    12 · Owner's inbox → 32 · Work: 3 of 62 (4.8%)
+    33 · Knowledge → 14 · Search: 8 of 23 (34.8%)
+    33 · Knowledge → 3 · Record rules: 6 of 58 (10.3%)
+    33 · Knowledge → 6 · Notes: 52 of 69 (75.4%)
+    33 · Knowledge → 31 · Decisions: 16 of 43 (37.2%)
+    27 · Saved queries → 7 · Front door: 3 of 200 (1.5%)
+    27 · Saved queries → 16 · Commands protocol: 3 of 20 (15%)
+    7 · Front door → 36 · Storage: 34 of 82 (41.5%)
+    7 · Front door → 33 · Knowledge: 23 of 85 (27.1%)
+    7 · Front door → 10 · Arcs and increments: 2 of 99 (2%)
+    7 · Front door → 32 · Work: 31 of 62 (50%)
+    7 · Front door → 4 · The plan: 44 of 87 (50.6%)
+    7 · Front door → 34 · Projects: 27 of 33 (81.8%)
+    7 · Front door → 5 · Health record: 28 of 49 (57.1%)
+    16 · Commands protocol → 36 · Storage: 1 of 82 (1.2%)
+    3 · Record rules → 2 · The store: 9 of 61 (14.8%)
+    10 · Arcs and increments → 36 · Storage: 11 of 82 (13.4%)
+    10 · Arcs and increments → 12 · Owner's inbox: 29 of 30 (96.7%)
+    10 · Arcs and increments → 33 · Knowledge: 1 of 85 (1.2%)
+    10 · Arcs and increments → 32 · Work: 2 of 62 (3.2%)
+    10 · Arcs and increments → 4 · The plan: 5 of 87 (5.7%)
+    6 · Notes → 14 · Search: 8 of 23 (34.8%)
+    6 · Notes → 36 · Storage: 17 of 82 (20.7%)
+    6 · Notes → 33 · Knowledge: 4 of 85 (4.7%)
+    6 · Notes → 16 · Commands protocol: 6 of 20 (30%)
+    6 · Notes → 31 · Decisions: 22 of 43 (51.2%)
+    32 · Work → 36 · Storage: 1 of 82 (1.2%)
+    32 · Work → 12 · Owner's inbox: 12 of 30 (40%)
+    32 · Work → 3 · Record rules: 4 of 58 (6.9%)
+    32 · Work → 10 · Arcs and increments: 39 of 99 (39.4%)
+    31 · Decisions → 36 · Storage: 12 of 82 (14.6%)
+    31 · Decisions → 33 · Knowledge: 3 of 85 (3.5%)
+    31 · Decisions → 16 · Commands protocol: 4 of 20 (20%)
+    31 · Decisions → 3 · Record rules: 2 of 58 (3.4%)
+    17 · Commands → 36 · Storage: 3 of 82 (3.7%)
+    17 · Commands → 33 · Knowledge: 29 of 85 (34.1%)
+    17 · Commands → 27 · Saved queries: 4 of 5 (80%)
+    17 · Commands → 7 · Front door: 12 of 200 (6%)
+    17 · Commands → 16 · Commands protocol: 20 of 20 (100%)
+    17 · Commands → 32 · Work: 10 of 62 (16.1%)
+    17 · Commands → 4 · The plan: 1 of 87 (1.1%)
+    17 · Commands → 34 · Projects: 1 of 33 (3%)
+    17 · Commands → 28 · Shared library: 4 of 55 (7.3%)
+    4 · The plan → 36 · Storage: 11 of 82 (13.4%)
+    4 · The plan → 3 · Record rules: 4 of 58 (6.9%)
+    35 · The librarian → 26 · Rounds: 10 of 18 (55.6%)
+    35 · The librarian → 36 · Storage: 3 of 82 (3.7%)
+    35 · The librarian → 33 · Knowledge: 11 of 85 (12.9%)
+    34 · Projects → 36 · Storage: 1 of 82 (1.2%)
+    34 · Projects → 1 · Opening a project: 24 of 40 (60%)
+    34 · Projects → 28 · Shared library: 8 of 55 (14.5%)
+    5 · Health record → 36 · Storage: 10 of 82 (12.2%)
+    5 · Health record → 32 · Work: 5 of 62 (8.1%)
+    5 · Health record → 4 · The plan: 9 of 87 (10.3%)
+    28 · Shared library → 36 · Storage: 3 of 82 (3.7%)
+    28 · Shared library → 16 · Commands protocol: 2 of 20 (10%)
+  technical   no top-level node named for a technical layer
+  inverted    none: no edge in a sibling cycle runs from the more widely imported sibling
+  deep modules  each node's entry, its exported names and code lines against the code lines behind it: 13 of 21 nodes with an entry, 705 exported names in 792 lines against 13531 lines behind them
+    1 · Opening a project: entry none, 0 exported names, 0 lines against 1650 lines behind it
+    2 · The store: entry packages/library/src/records/store/index.ts, 31 exported names, 21 lines against 1748 lines behind it
+    3 · Record rules: entry packages/library/src/records/rules/index.ts, 51 exported names, 16 lines against 786 lines behind it
+    4 · The plan: entry packages/library/src/plan/index.ts, 41 exported names, 22 lines against 1080 lines behind it
+    6 · Notes: entry none, 0 exported names, 0 lines against 1412 lines behind it
+    5 · Health record: entry packages/library/src/health/index.ts, 33 exported names, 31 lines against 705 lines behind it
+    7 · Front door: entry packages/library/src/index.ts, 195 exported names, 100 lines against 490 lines behind it
+    26 · Rounds: entry packages/library/src/knowledge/librarian/rounds/index.ts, 11 exported names, 4 lines against 300 lines behind it
+    10 · Arcs and increments: entry none, 0 exported names, 0 lines against 1434 lines behind it
+    12 · Owner's inbox: entry none, 0 exported names, 0 lines against 368 lines behind it
+    14 · Search: entry none, 0 exported names, 0 lines against 393 lines behind it
+    16 · Commands protocol: entry none, 0 exported names, 0 lines against 109 lines behind it
+    17 · Commands: entry packages/library/src/commands/index.ts, 27 exported names, 531 lines against 301 lines behind it
+    27 · Saved queries: entry none, 0 exported names, 0 lines against 100 lines behind it
+    28 · Shared library: entry none, 0 exported names, 0 lines against 867 lines behind it
+    31 · Decisions: entry packages/library/src/knowledge/decisions/index.ts, 38 exported names, 7 lines against 1080 lines behind it
+    32 · Work: entry packages/library/src/work/index.ts, 51 exported names, 11 lines against 2013 lines behind it
+    33 · Knowledge: entry packages/library/src/knowledge/index.ts, 77 exported names, 18 lines against 3805 lines behind it
+    34 · Projects: entry packages/library/src/project/index.ts, 33 exported names, 17 lines against 2517 lines behind it
+    35 · The librarian: entry packages/library/src/knowledge/librarian/index.ts, 35 exported names, 12 lines against 561 lines behind it
+    36 · Storage: entry packages/library/src/records/index.ts, 82 exported names, 2 lines against 2571 lines behind it
+  unplaced    none
+
+Guidance (leads for a story author to weigh, not readings)
+  merge-or-nest: 7 · Front door and 34 · Projects change together at lift 3.08 across 7 · Front door and 34 · Projects
+  merge-or-nest: 32 · Work and 4 · The plan change together at lift 2.87 across 32 · Work and 4 · The plan
+  merge-or-nest: 2 · The store and 1 · Opening a project change together at lift 2.69 across 36 · Storage and 34 · Projects
+  merge-or-nest: 6 · Notes and 17 · Commands change together at lift 2.42 across 33 · Knowledge and 17 · Commands
+  merge-or-nest: 1 · Opening a project and 3 · Record rules change together at lift 2.42 across 34 · Projects and 36 · Storage
+  merge-or-nest: 7 · Front door and 32 · Work change together at lift 2.26 across 7 · Front door and 32 · Work
+  merge-or-nest: 26 · Rounds and 7 · Front door change together at lift 2.2 across 33 · Knowledge and 7 · Front door
+  merge-or-nest: 12 · Owner's inbox and 17 · Commands change together at lift 2.02 across 32 · Work and 17 · Commands

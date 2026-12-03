@@ -17,28 +17,23 @@ import { connect, ConnectionError } from '@storytree/library';
 import { libraryDown } from './answers.js';
 import { approveCheckout, placeTestServer, testServerUrl, uniqueProjectName, dropTestProjects } from '@storytree/project-and-caller/testing/pg';
 
-for (const installed of [false, true]) test(`session-management 14.4/14.6/15.1/16.1: own tools, ${installed ? 'installed' : 'source'} MCP reads and clears the offline ledger and stops only its caller scope`, async t => {
-  const home = await mkdtemp(path.join(tmpdir(), 'own-tools-'));
-  const client = new Client({ name: 'codex-mcp-client', version: 'test' });
-  const children: RunRecord[] = [];
-  let tools: ReturnType<typeof createAgentTools> | undefined;
-  t.after(async () => {
-    await client.close();
-    await tools?.close();
-    try { await Promise.all(children.map(stopTestChild)); } finally { await removeTempDir(home); }
-  });
+async function connectClient(client: Client, home: string, installed: boolean): Promise<ReturnType<typeof createAgentTools> | undefined> {
   if (installed) {
     const bins = await buildBins(path.join(home, 'bin'), { launcher: false });
     const transport = new StdioClientTransport({ command: process.execPath, args: [bins['storytree-mcp']!], cwd: home,
       env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', STORYTREE_HOME: home,
         HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, 'codex'), CLAUDE_CONFIG_DIR: path.join(home, 'claude') }, stderr: 'pipe' });
     await client.connect(transport);
-  } else {
-    tools = createAgentTools({ folder: home, dataDir: path.join(home, 'pgdata'), env: {} });
-    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-    await tools.server.connect(serverSide);
-    await client.connect(clientSide);
+    return undefined;
   }
+  const tools = createAgentTools({ folder: home, dataDir: path.join(home, 'pgdata'), env: {} });
+  const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+  await tools.server.connect(serverSide);
+  await client.connect(clientSide);
+  return tools;
+}
+
+async function launchChildren(home: string, children: RunRecord[]): Promise<RunRecord[]> {
   const runs = [];
   for (const subagent of ['builder', 'sibling']) {
     const launched = await launchOwned({ home: path.join(home, 'own'),
@@ -49,6 +44,21 @@ for (const installed of [false, true]) test(`session-management 14.4/14.6/15.1/1
     if (launched.status !== 'tracked') throw new Error('untracked test child');
     runs.push(launched.run);
   }
+  return runs;
+}
+
+for (const installed of [false, true]) test(`session-management 14.4/14.6/15.1/16.1: own tools, ${installed ? 'installed' : 'source'} MCP reads and clears the offline ledger and stops only its caller scope`, async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'own-tools-'));
+  const client = new Client({ name: 'codex-mcp-client', version: 'test' });
+  const children: RunRecord[] = [];
+  let tools: ReturnType<typeof createAgentTools> | undefined;
+  t.after(async () => {
+    await client.close();
+    await tools?.close();
+    try { await Promise.all(children.map(stopTestChild)); } finally { await removeTempDir(home); }
+  });
+  tools = await connectClient(client, home, installed);
+  const runs = await launchChildren(home, children);
   const call = (name: string, args = {}, meta?: Record<string, unknown>) => client.callTool({ name, arguments: args,
     ...(meta ? { _meta: meta } : {}) });
   const all = await call('list_all_runs');

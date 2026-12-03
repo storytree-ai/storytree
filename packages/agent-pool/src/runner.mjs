@@ -406,7 +406,7 @@ async function laneFailed({ increment, project, why, logs, lane, started, failed
   if (failures && recovery) {
     const detail = await recoveryDetail({ failure: failures.at(-1), started, why, logs, increment, cwd, git });
     const residue = `${failures.length === LANE_FAILURES ? noMoreResidue({ failures, increment, project, day }) : `Residue (lane runner, ${day}): a pool lane failed: ${why}.`}${detail}`;
-    await appendResidue({ increment, residue, storytree, dated });
+    await appendResidue({ increment, residue, storytree, dated, required: true });
     dated(`residue written on ${increment}`);
   }
   const released = release ? await releaseClaims({ session: lane, reason: `the lane failed (${why}); released by the lane runner`, storytree, dated }) : [];
@@ -457,8 +457,8 @@ export async function bothAnswer(options) {
 
 const OFFLINE = { ceilingMs: 12 * 3_600_000, pollMs: 60_000, quietMs: 15 * 60_000, everyMs: 60_000, clock: () => performance.now() };
 
-async function appendResidue({ increment, residue, storytree, dated }) {
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
+async function appendResidue({ increment, residue, storytree, dated, required = false }) {
+  const tell = (args) => required ? storytree(args) : storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
   const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
   await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
 }

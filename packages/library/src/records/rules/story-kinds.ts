@@ -15,6 +15,7 @@ export interface StoryNoteKind {
   readonly name: string;
   readonly shelf?: string;
   readonly references?: readonly { readonly field: string; readonly types: readonly string[]; readonly why: string }[];
+  readonly namedBy?: readonly { readonly kind: string; readonly field: string; readonly why: string }[];
   checkEdit?(current: SchemaRecord, change: Readonly<Record<string, unknown>>): void;
 }
 

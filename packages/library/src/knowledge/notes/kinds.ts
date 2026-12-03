@@ -13,7 +13,6 @@ export const ARTIFACT_KINDS: { readonly [K in KnowledgeKind]: { readonly name: s
   check: { name: "Quality control check" },
   research: { name: "Research" },
   experiment: { name: "Experiment" },
-  escape: { name: "Escape pattern" },
   drill: { name: "Red-team drill" },
 };
 

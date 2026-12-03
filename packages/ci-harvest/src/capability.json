@@ -1,3 +1,6 @@
 {
-  "capability": "1 · Harvesting failed CI runs"
+  "capability": "1 · Harvesting failed CI runs",
+  "exceptions": {
+    "kind.ts": "2 · Escape pattern record"
+  }
 }

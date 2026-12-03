@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { MissingReferenceError } from "../../records/index.js";
 import { useStoryKinds, type Library, type SchemaRecord } from "../../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 
@@ -194,5 +195,21 @@ test("35.14 · link makes an arc or an increment link a research record, appendi
     assert.deepEqual((await library.changesSince(cursor)).changes, [], "a refused link writes nothing");
     assert.deepEqual(await linksOf(increment.id), [decision.id, first.id]);
     assert.deepEqual(await linksOf(arc.id), [first.id, second.id]);
+
+    const gone = await research("Retired research");
+    await library.retire(gone.id, "overtaken");
+    const afterRetire = (await library.changesSince(0)).cursor;
+    for (const missing of ["research_000000000000", gone.id]) {
+      await assert.rejects(link(library, arc.id, missing), new RegExp(`there is no live record ${missing}`));
+      await assert.rejects(link(library, increment.id, missing), new RegExp(`there is no live record ${missing}`));
+      const fields = { title: "Relaunch", intent: "Ship sign-up", endState: "Visitors can sign up", links: [first.id, missing] };
+      await assert.rejects(library.createArc(fields), (error: unknown) => error instanceof MissingReferenceError && error.field === "links" && error.id === missing);
+      await assert.rejects(library.editArc(arc.id, { links: [first.id, missing] }), (error: unknown) => error instanceof MissingReferenceError && error.field === "links" && error.id === missing);
+    }
+    assert.deepEqual((await library.changesSince(afterRetire)).changes, [], "a refused link or arc write leaves nothing written");
+    assert.deepEqual(await linksOf(arc.id), [first.id, second.id]);
+
+    const born = await library.createArc({ title: "Relaunch", intent: "Ship sign-up", endState: "Visitors can sign up", links: [first.id] });
+    assert.deepEqual(await linksOf(born.id), [first.id], "an arc is created already linking live research");
   });
 });

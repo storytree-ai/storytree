@@ -22,6 +22,7 @@ export interface DrivenApp {
 }
 
 const DESKTOP = path.resolve(import.meta.dirname, "../..");
+const KILL_WAIT_MS = 30_000;
 
 export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenApp) => Promise<T>): Promise<T> {
   const scratch = options.home === undefined ? mkdtempSync(path.join(tmpdir(), "storytree-drive-")) : undefined;
@@ -75,7 +76,7 @@ async function stopApp(child: ChildProcess, pgdata: string, { graceMs = 5_000 }:
     await endTree(pid, "SIGTERM");
     if (!await until(() => !groupAlive(pid), graceMs)) {
       await endTree(pid, "SIGKILL");
-      await until(() => !groupAlive(pid), graceMs);
+      await until(() => !groupAlive(pid), KILL_WAIT_MS);
     }
   }
   await stopPostgres(pgdata);

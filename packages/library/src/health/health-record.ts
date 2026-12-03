@@ -225,7 +225,7 @@ export class HealthRecord {
   async tellUntold(from: string, options: WriteOptions = {}): Promise<ToldTurn[]> {
     const [changes, fyis] = await Promise.all([
       this.#records.history({ types: ["health"], healthColumns: ["verified"], from }),
-      this.#records.history({ types: ["fyi"], actions: ["created", "updated"], from }),
+      this.#records.history({ types: ["fyi"], actions: ["created"], from }),
     ]);
     const told = new Set(fyis.map(({ record }) => { const { about, at, title } = this.#records.current(record).fields as FieldsOf<"fyi">; return `${about} ${at} ${title}`; }));
     const byContract = new Map<string, { seq: number; entry: HealthEntry }[]>();

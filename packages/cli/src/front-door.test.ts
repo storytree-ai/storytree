@@ -6,8 +6,9 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import pg from "pg";
-import { connect } from "@storytree/library";
+import { connect, useStoryKinds } from "@storytree/library";
 import { openActivityLog } from "@storytree/session-management";
+import { frictionParts } from "@storytree/session-management/friction/closing";
 import { waitUntil } from "@storytree/test-waits";
 import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
 import { APP_FAMILIES } from "@storytree/app/lifecycle/verbs";
@@ -590,10 +591,25 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
 });
 
-test("1.52 · the command line's #parts/storyKinds is its composing module, and gives exactly the record kinds its story dependencies declare under storyKinds: measure, from Code measures, pin, from Code map, and feedback, from Surface feedback", async () => {
+test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: measure, from Code measures, pin, from Code map, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
-  assert.deepEqual([storyKinds.parts.map((kind) => kind.kind), storyKinds.owners], [["measure", "pin", "feedback"], ["code-measures", "map", "surface-feedback"]]);
+  const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
+  assert.deepEqual([recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)], [["measure", "pin", "feedback"], ["code-measures", "map", "surface-feedback"]]);
+  const frictionClosing = frictionParts[0]!;
+  const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }]);
+
+  t.after(useStoryKinds(storyKinds.parts));
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const remedy = await library.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
+    const fix = await library.addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
+    await library.closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
+    const fields = (await library.get(remedy.id))?.fields as { state?: unknown; dischargedBy?: unknown };
+    assert.deepEqual([fields.state, fields.dischargedBy], ["resolved", "#1"], "the composed closing step was handed before the project opened");
+  });
 });
 
 test("1.43 · a title holding a terminal escape prints without its escape byte, in an answer and in a refusal", async () => {

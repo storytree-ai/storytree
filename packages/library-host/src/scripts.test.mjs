@@ -50,3 +50,22 @@ for (const script of scripts) {
     });
   }
 }
+
+test("plugin-loader 3.3 · smoke.mjs's real branch hands Session management's friction closing step to the library before its first isolated CLI read", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'library-host-smoke-registration-'));
+  t.after(() => removeTemp(home));
+  const smoke = new URL('./smoke.mjs', import.meta.url).href;
+  const registry = new URL('../../library/src/work/in-flight/closing-steps.ts', import.meta.url).href;
+  const parts = new URL('../../session-management/src/friction/closing.ts', import.meta.url).href;
+  const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
+import assert from 'node:assert/strict';
+try { await import(${JSON.stringify(smoke)}); }
+catch {
+  const [{ handedClosingSteps }, { frictionParts }] = await Promise.all([import(${JSON.stringify(registry)}), import(${JSON.stringify(parts)})]);
+  assert.deepEqual(handedClosingSteps(), frictionParts);
+  console.log('friction closing step registered');
+}
+`], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 30_000 });
+  assert.equal(run.status, 0, run.stderr || run.error?.message);
+  assert.equal(run.stdout, 'friction closing step registered\n');
+});

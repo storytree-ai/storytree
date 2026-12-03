@@ -6,6 +6,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
+import { escapeKinds } from "@storytree/ci-harvest/kinds";
 import { connect, useStoryKinds, type Library, type Storytree } from "@storytree/library";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbContext, type VerbInputs } from "@storytree/library/verbs";
 import { forgetProjectActivity, openActivityLog, type ActivityLog } from "@storytree/session-management";
@@ -16,7 +17,7 @@ import * as codeMeasures from "./index.js";
 import { measureKinds } from "./kind.js";
 import { CODE_MEASURES_FAMILIES } from "./verbs.js";
 
-useStoryKinds(measureKinds);
+useStoryKinds([...escapeKinds, ...measureKinds]);
 
 interface ReadingsDb {
   query(text: string, values?: unknown[]): Promise<{ rows: object[] }>;

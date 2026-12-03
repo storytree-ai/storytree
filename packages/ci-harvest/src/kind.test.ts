@@ -11,6 +11,8 @@ import { escapeKinds, escapesOf } from "./kind.js";
 
 useStoryKinds(escapeKinds);
 
+const replayOf = (record: { fields: object } | null | undefined): unknown => (record?.fields as { replay?: unknown } | undefined)?.replay;
+
 const WORDS: DoorWords = { door: "tool", say: (step) => step.tool ?? `storytree ${step.command}` };
 
 const pattern = {
@@ -157,14 +159,14 @@ test("2.3 · an escaped pattern records a leaked UI bug's replay: the commit, th
 
     const passed = { ...replay, driveAgent: { verdict: "passed" }, reader: { verdict: "passed" } };
     const kept = await library.writeKnowledge("escape" as never, { ...escaped, title: "A passing replay", replay: passed } as never) as { id: string };
-    assert.deepEqual((await library.get(kept.id))?.fields.replay, passed, "a passed verdict needs no why");
+    assert.deepEqual(replayOf(await library.get(kept.id)), passed, "a passed verdict needs no why");
 
     const full = { ...replay, commit: "8d402aeb12345678901234567890123456789012" };
     const long = await library.writeKnowledge("escape" as never, { ...escaped, title: "A full-length commit", replay: full } as never) as { id: string };
-    assert.deepEqual((await library.get(long.id))?.fields.replay, full, "a commit of 40 hex characters is a commit");
+    assert.deepEqual(replayOf(await library.get(long.id)), full, "a commit of 40 hex characters is a commit");
 
     const plain = await library.writeKnowledge("escape" as never, { ...escaped, title: "No replay yet" } as never) as { id: string };
-    assert.equal((await library.get(plain.id))?.fields.replay, undefined, "a replay is optional");
+    assert.equal(replayOf(await library.get(plain.id)), undefined, "a replay is optional");
 
     const { commit: _commit, ...noCommit } = replay;
     const { check: _check, ...noCheck } = replay;

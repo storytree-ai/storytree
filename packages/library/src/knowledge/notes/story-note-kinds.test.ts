@@ -124,8 +124,8 @@ function drillNaming(pattern: string) {
   };
 }
 
-test("6.51 · a handed kind's namedBy makes a core note kind's field name a live record of that kind: a drill's pattern naming a live record of the declaring kind is saved, and one naming a retired one, a principle, a stored record of a handed kind that declares nothing, or nothing is refused naming pattern, with nothing written", async () => {
-  useStoryKinds([sighting]);
+test("6.51 · a handed kind's namedBy makes a core note kind's field name a live record of that kind: a drill's pattern naming a live record of the declaring kind is saved, and one naming a retired one, a principle, a stored record of a handed kind that declares nothing, or nothing is refused naming pattern, with nothing written", async (t) => {
+  t.after(useStoryKinds([tally, sighting]));
 
   await withLibrary(async (library) => {
     const seen = await library.writeKnowledge("sighting" as never, { title: "A path joined with / that breaks on Windows", description: "Seen at a head and gone once the join was fixed" } as never) as { id: string };

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { MissingReferenceError } from "../../records/index.js";
 import { useStoryKinds, type Library, type SchemaRecord } from "../../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 
@@ -164,5 +165,51 @@ test("35.6 the health report names a check's enforces edge pointing at a princip
 
     await library.retire(principle.id, "wrongly recorded");
     assert.deepEqual(await brokenEdges(library), [{ from: check.id, field: "enforces", to: principle.id }]);
+  });
+});
+
+test("35.14 · link makes an arc or an increment link a research record, appending to the links it has, and linking again writes nothing; an arc or increment linking anything but research is refused", async () => {
+  await withLibrary(async (library) => {
+    const research = (title: string) =>
+      library.writeKnowledge("research", { title, description: `${title}, measured`, researched: "2026-12-03", findings: "Cookies are blocked in embedded views." });
+    const first = await research("Cookie behaviour in embedded views");
+    const second = await research("Session storage in embedded views");
+    const decision = await wholeProject(library, "Arcs hold increments");
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green", links: [decision.id] });
+    const linksOf = async (id: string) => ((await library.get(id))?.fields as { links?: string[] }).links;
+
+    await link(library, increment.id, first.id);
+    assert.deepEqual(await linksOf(increment.id), [decision.id, first.id], "an increment keeps the link it had");
+    await link(library, arc.id, first.id);
+    await link(library, arc.id, second.id);
+    assert.deepEqual(await linksOf(arc.id), [first.id, second.id], "an arc gains a research record, and a second keeps the first");
+
+    const { cursor } = await library.changesSince(0);
+    await link(library, increment.id, first.id);
+    await link(library, arc.id, second.id);
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "linking the same research again writes nothing");
+
+    await assert.rejects(link(library, arc.id, decision.id), /research/);
+    await assert.rejects(link(library, increment.id, decision.id), /research/);
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "a refused link writes nothing");
+    assert.deepEqual(await linksOf(increment.id), [decision.id, first.id]);
+    assert.deepEqual(await linksOf(arc.id), [first.id, second.id]);
+
+    const gone = await research("Retired research");
+    await library.retire(gone.id, "overtaken");
+    const afterRetire = (await library.changesSince(0)).cursor;
+    for (const missing of ["research_000000000000", gone.id]) {
+      await assert.rejects(link(library, arc.id, missing), new RegExp(`there is no live record ${missing}`));
+      await assert.rejects(link(library, increment.id, missing), new RegExp(`there is no live record ${missing}`));
+      const fields = { title: "Relaunch", intent: "Ship sign-up", endState: "Visitors can sign up", links: [first.id, missing] };
+      await assert.rejects(library.createArc(fields), (error: unknown) => error instanceof MissingReferenceError && error.field === "links" && error.id === missing);
+      await assert.rejects(library.editArc(arc.id, { links: [first.id, missing] }), (error: unknown) => error instanceof MissingReferenceError && error.field === "links" && error.id === missing);
+    }
+    assert.deepEqual((await library.changesSince(afterRetire)).changes, [], "a refused link or arc write leaves nothing written");
+    assert.deepEqual(await linksOf(arc.id), [first.id, second.id]);
+
+    const born = await library.createArc({ title: "Relaunch", intent: "Ship sign-up", endState: "Visitors can sign up", links: [first.id] });
+    assert.deepEqual(await linksOf(born.id), [first.id], "an arc is created already linking live research");
   });
 });

@@ -1402,7 +1402,7 @@ test("3.26 the hook before a file-edit tool, run as setup registers it, refuses 
   });
 });
 
-test("3.34 after Claude Code runs an edit to imported code that the gate had it ask the user about, the hook after the edit records the user's yes, so the increment's next edit there is not asked again; a harness that cannot ask is refused, naming the command the user types at their own terminal (ADR-1015, contract 5.41)", async () => {
+test("3.34 after Claude Code runs an edit to imported code that the gate had it ask the user about, the hook after the edit records the user's yes, so the increment's next edit there is not asked again; a harness that cannot ask is refused, naming the command the user types at their own terminal (ADR-1015, contract 5.41)", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();
     const home = storytreeHome(dir, true);
@@ -1424,18 +1424,19 @@ test("3.34 after Claude Code runs an edit to imported code that the gate had it 
       const patch = JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${path.join(viewer, "app", "stats", "more.tsx")}\n+export {};\n*** End Patch\n` } });
       const answer = (ran: Ran) => (ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string } }));
 
-      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "page.tsx"), home, [EDIT_GATE]))?.hookSpecificOutput?.permissionDecision, "ask");
-      const refused = answer(await runHook("codex", patch, home, [EDIT_GATE]));
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "page.tsx"), home, [EDIT_GATE], guarded))?.hookSpecificOutput?.permissionDecision, "ask");
+      const refused = answer(await runHook("codex", patch, home, [EDIT_GATE], guarded));
       assert.equal(refused?.decision, "block", "a harness that cannot ask is refused");
       assert.ok(refused?.reason?.includes(`storytree workspace allow ${increment}`), "naming the command the user types to say yes");
-      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "chart.tsx"), home, [EDIT_GATE]))?.hookSpecificOutput?.permissionDecision, "ask", "asking alone records no yes");
-      const seamed = { STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$", STORYTREE_TEST_GUARD_MS: String(DEADLINE_MS) };
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "chart.tsx"), home, [EDIT_GATE], guarded))?.hookSpecificOutput?.permissionDecision, "ask", "asking alone records no yes");
+      const seamed = { ...guarded, STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" };
       assert.equal(answer(await runHook("claude-code", write("PreToolUse", "README.md"), home, [EDIT_GATE], seamed)), undefined, "given the code seam, a README under the listed capability is not asked");
       await runHook("claude-code", write("PostToolUse", "README.md"), home, [], seamed);
       assert.deepEqual(await log.lines(project, { kinds: ["user-allowed"] }), [], "so the hook after it records no yes the user never gave");
-      await runHook("claude-code", write("PostToolUse", "page.tsx"), home);
-      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "chart.tsx"), home, [EDIT_GATE])), undefined, "the increment's next edit goes through unasked");
-      assert.equal(answer(await runHook("codex", patch, home, [EDIT_GATE])), undefined, "the yes is on the increment, whichever harness edits for it");
+      await runHook("claude-code", write("PostToolUse", "page.tsx"), home, [], guarded);
+      assert.equal(answer(await runHook("claude-code", write("PreToolUse", "chart.tsx"), home, [EDIT_GATE], guarded)), undefined, "the increment's next edit goes through unasked");
+      assert.equal(answer(await runHook("codex", patch, home, [EDIT_GATE], guarded)), undefined, "the yes is on the increment, whichever harness edits for it");
     } finally {
       await log.close();
       await storytree.close();

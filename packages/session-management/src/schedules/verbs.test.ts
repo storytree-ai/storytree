@@ -330,7 +330,8 @@ test("18.5 · `schedule prep-wake` with a live pid in prep.pid starts nothing an
 
 test("18.5 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", async () => {
   await withRunner(async (context, library, log) => {
-    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, { id: PREP_PROCESS });
+    const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
     const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-terminal-"));
     const run = "prep-2026-12-04-09-1";
     const question = "question_000000000001";

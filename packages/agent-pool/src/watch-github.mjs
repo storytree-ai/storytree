@@ -172,7 +172,7 @@ export function readFailures(runs, reach) {
       const repeat = /\brepeat: \d+ new tests?, \d+ times each: (.+)$/.exec(line)?.[1];
       if (repeat) {
         raw = heading = undefined;
-        listed = repeat.split("; ").map((entry) => [PACKAGE.exec(entry)?.[1], entry.slice(entry.indexOf(" › ") + 3)]);
+        listed = repeat.split("; ").map((entry) => [PACKAGE.exec(entry)?.[1], entry]);
       }
       const unit = /\sFAIL {4}(\S+)/.exec(line)?.[1];
       if (unit) {
@@ -184,7 +184,7 @@ export function readFailures(runs, reach) {
         if (files.length) killed.set(unit, files);
       }
       const test = failedTest(line);
-      if (test) found.push([test, listed ? listed.find(([, chain]) => chain === test || chain.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
+      if (test) found.push([test, listed ? listed.find(([, entry]) => entry.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
     }
     if (!failed.size) outside = false;
     const only = failed.size === 1 ? [...failed][0] : undefined;

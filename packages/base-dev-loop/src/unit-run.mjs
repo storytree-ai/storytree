@@ -106,8 +106,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
     if (reading !== undefined && (watch.cpu === undefined || cpuShare(watch.cpu, { reading, at }, platform) >= BUSY_SHARE)) watch.quietSince = Date.now();
     watch.cpu = reading === undefined ? undefined : { reading, at };
   };
-  const readWindows = () => {
-    const now = Date.now();
+  const readWindows = (now = Date.now()) => {
     if (watch.listing || now - watch.listedAt < listEvery) return;
     watch.listing = true;
     watch.listedAt = now;

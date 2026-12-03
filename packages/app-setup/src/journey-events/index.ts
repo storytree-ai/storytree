@@ -28,21 +28,48 @@ function isEmailAddress(text: string): boolean {
   return dot > 0 && dot < domain.length - 1;
 }
 
+function isConfigured(configuration: JourneyConfiguration | undefined): boolean {
+  return configuration !== undefined && /^phc_[A-Za-z0-9_]+$/.test(configuration.projectKey)
+    && configuration.retention.trim().length > 0 && isEmailAddress(configuration.deletionContact);
+}
+
+function openStore(home: string): DatabaseSync {
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(path.join(home, "journey-events.sqlite"));
+  db.exec("PRAGMA busy_timeout=1000; PRAGMA journal_mode=WAL;");
+  db.exec(`CREATE TABLE IF NOT EXISTS consent (singleton INTEGER PRIMARY KEY CHECK(singleton=1), choice TEXT NOT NULL, epoch INTEGER NOT NULL, install_id TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS events (uuid TEXT PRIMARY KEY, event TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL, epoch INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS milestones (name TEXT PRIMARY KEY);`);
+  db.prepare("INSERT OR IGNORE INTO consent VALUES (1, 'pending', 0, ?)").run(randomUUID());
+  return db;
+}
+
+async function deliverPending(db: DatabaseSync, transport: JourneyTransport, current: { epoch: number; install_id: string }, limits: { permitted: () => boolean; now: () => number; prune: () => void }): Promise<number> {
+  let sent = 0;
+  const deadline = limits.now() + FLUSH_LIMIT_MS;
+  try {
+    limits.prune();
+    const pending = db.prepare("SELECT * FROM events WHERE epoch=? ORDER BY at,rowid").all(current.epoch) as { uuid: string; event: string; version: string; at: number; epoch: number }[];
+    for (const row of pending) {
+      if (!limits.permitted() || limits.now() >= deadline) break;
+      await transport.send({ uuid: row.uuid, event: row.event, distinctId: current.install_id,
+        timestamp: new Date(row.at).toISOString(), properties: { app_version: row.version } });
+      db.prepare("DELETE FROM events WHERE uuid=?").run(row.uuid);
+      sent++;
+    }
+  } catch {}
+  finally { await transport.close().catch(() => {}); }
+  return sent;
+}
+
 export function openJourney(options: {
   home: string; appVersion: string; configuration?: JourneyConfiguration;
   now?: () => number;
 }) {
   if (!JOURNEY_VERSION.test(options.appVersion)) throw new Error("Journey events need a release version.");
   const configuration = options.configuration;
-  const available = configuration !== undefined && /^phc_[A-Za-z0-9_]+$/.test(configuration.projectKey)
-    && configuration.retention.trim().length > 0 && isEmailAddress(configuration.deletionContact);
-  mkdirSync(options.home, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(path.join(options.home, "journey-events.sqlite"));
-  db.exec("PRAGMA busy_timeout=1000; PRAGMA journal_mode=WAL;");
-  db.exec(`CREATE TABLE IF NOT EXISTS consent (singleton INTEGER PRIMARY KEY CHECK(singleton=1), choice TEXT NOT NULL, epoch INTEGER NOT NULL, install_id TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS events (uuid TEXT PRIMARY KEY, event TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL, epoch INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS milestones (name TEXT PRIMARY KEY);`);
-  db.prepare("INSERT OR IGNORE INTO consent VALUES (1, 'pending', 0, ?)").run(randomUUID());
+  const available = isConfigured(configuration);
+  const db = openStore(options.home);
   const now = options.now ?? Date.now;
   let closed = false;
   let flushing: Promise<number> | undefined;
@@ -93,21 +120,7 @@ export function openJourney(options: {
     if (!available || current.choice !== "on") return 0;
     const permitted = () => !closed && consent().choice === "on" && consent().epoch === current.epoch;
     const transport = injected ?? createPostHogTransport({ projectKey: configuration!.projectKey, permitted });
-    let sent = 0;
-    const deadline = now() + FLUSH_LIMIT_MS;
-    try {
-      prune();
-      const pending = db.prepare("SELECT * FROM events WHERE epoch=? ORDER BY at,rowid").all(current.epoch) as { uuid: string; event: string; version: string; at: number; epoch: number }[];
-      for (const row of pending) {
-        if (!permitted() || now() >= deadline) break;
-        await transport.send({ uuid: row.uuid, event: row.event, distinctId: current.install_id,
-          timestamp: new Date(row.at).toISOString(), properties: { app_version: row.version } });
-        db.prepare("DELETE FROM events WHERE uuid=?").run(row.uuid);
-        sent++;
-      }
-    } catch {}
-    finally { await transport.close().catch(() => {}); }
-    return sent;
+    return deliverPending(db, transport, current, { permitted, now, prune });
   }
   function flush(transport?: JourneyTransport): Promise<number> {
     return flushing ??= sendPending(transport).finally(() => { flushing = undefined; });

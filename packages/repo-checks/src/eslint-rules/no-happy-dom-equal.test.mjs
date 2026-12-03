@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { RuleTester } from "oxlint/plugins-dev";
 
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["no-happy-dom-equal"];
@@ -169,4 +170,26 @@ test("8.6 · storytree/no-happy-dom-equal refuses, in a test file importing happ
     valid: [{ code: OTHER_ASSERTS, filename: "packages/view/src/other.mjs" }],
     invalid: [refused(OTHER_ASSERTS, "packages/view/src/other.test.mjs", [[5, "strictEqual", "document.body"]])],
   });
+});
+
+const CYCLE = `import assert from "node:assert/strict";
+import { Window } from "happy-dom";
+const { document } = new Window();
+let first = second;
+let second = first;
+assert.equal(first, 1);
+`;
+
+const CYCLE_WITH_NODE = `import assert from "node:assert/strict";
+import { Window } from "happy-dom";
+const { document } = new Window();
+let first = second || document.body;
+let second = first;
+assert.equal(first, null);
+`;
+
+test("8.6 · storytree/no-happy-dom-equal ends on variables initialised from each other: a cycle holding no node passes, and a cycle with a node on one branch is one report", () => {
+  const files = [[CYCLE, "cycle"], [CYCLE_WITH_NODE, "cycle-node"]].map(([text, name]) => ({ file: `packages/view/src/${name}.test.mjs`, text }));
+  const hits = oxlint.ruleHits(files).map((found) => found.filter(({ rule: id }) => id === "storytree/no-happy-dom-equal").map(({ line }) => line));
+  assert.deepEqual(hits, [[], [6]]);
 });

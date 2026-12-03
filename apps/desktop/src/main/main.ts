@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { smokeArcSurface } from "@storytree/arc-surface";
 import { logReading } from "@storytree/session-management/readings";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -75,7 +74,7 @@ import { createCeremony, createPublicWorkOS, createSessionManager, registerProto
 import { AuthKitCore, AuthOperations, sessionEncryption } from "@workos/authkit-session";
 
 import { APP_OWNER, appHome } from "../home.js";
-import { answerPage, answerPageParts, declaredSurfaces, sayOutagesOnce, STAND_INS_OFFERED } from "../page-operations.js";
+import { answerPage, answerPageParts, declaredSurfaces, type PageHandlers, sayOutagesOnce, STAND_INS_OFFERED } from "../page-operations.js";
 import { parseArgs } from "./args.js";
 import { registersSignInScheme, routeCallback } from "./callback-check.js";
 import { answerAppEvents, answerCallbackCheckEvents } from "./app-events.js";
@@ -89,7 +88,7 @@ import { logMainErrors } from "./main-errors.js";
 import { logPageErrors } from "./page-errors.js";
 import { CLEAR_FIRST_LAUNCH } from "./smoke-first-launch.js";
 import { smokeElectronFiles, smokePhases } from "./smoke-phases.js";
-import { stressWindow, windowSteps } from "./smoke-stress.js";
+import { drewText, pageState, stressWindow, windowSteps } from "./smoke-stress.js";
 import { smokeVerdict } from "./smoke-verdict.js";
 import { lateReads, projectAnswers, readerPerChannel } from "./late-reads.js";
 import { keepPageInWindow } from "./page-window.js";
@@ -155,6 +154,7 @@ const LOOK_EVERY_MS = 60_000;
 let projects: ReturnType<typeof projectSelection> | undefined;
 let backups: ReturnType<typeof keepBackups> | undefined;
 let journey: JourneyRuntime | undefined;
+let errorsOpened: Promise<void> | undefined;
 const stopping = appShutdown({
   backups: { held: () => backups },
   journey: { held: () => journey },
@@ -224,6 +224,34 @@ async function run(): Promise<void> {
   journey = createJourneyRuntime({ home: home.dir, appVersion });
   answerPage(page, JOURNEY_CHANNELS, journey);
   const treesRead = new Map<unknown, AnnotatedTree>();
+  answerParts(page, appVersion, treesRead);
+  answerSetupAndLibrary(page, treesRead);
+  if (args.startCheck) return startCheck();
+  phases.phase("opening the library");
+  const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), now: Date.now, sleep });
+  const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
+  build = await whichBuild();
+  const { installing, canRestart, quiet, signingIn } = answerSettings(page);
+  console.log(`storytree 0.3: ${build}`);
+  windowQuery = problem === undefined ? {} : { problem };
+  if (args.smoke) {
+    phases.phase("opening the window");
+    await smoke(openWindow(windowQuery), project);
+  }
+  else {
+    showPage(windowQuery, !args.background);
+    showTray();
+    libraryWork();
+    try { signingIn.apply(); } catch (error) { console.error(`opening at sign-in: ${messageOf(error)}`); }
+    setInterval(() => void asReader("app lookAround", () => reads?.lookAround()), LOOK_EVERY_MS).unref();
+    releases = followReleases({ restart: lifecycle.restart, canRestart, quiet }, home.dir, () => installing.read().choice);
+    if ("unreachable" in started && started.unreachable) {
+      void keepTryingBehind({ open: openLibrary, opened: libraryWork, show: (query) => showPage(query, false), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
+    }
+  }
+}
+
+function answerParts(page: PageHandlers, appVersion: string, treesRead: Map<unknown, AnnotatedTree>): void {
   partsOff = readPartsOff(home.dir);
   parts = windowStandIns({ surfaces: SURFACES, pageAnswers: PAGE_ANSWERS, pageChannels: PAGE_CHANNELS }, readStandIns(home.dir), partsOff);
   ipcMain.on(STAND_INS_OFFERED, (event) => { event.returnValue = parts.page; });
@@ -242,9 +270,12 @@ async function run(): Promise<void> {
       return shown === undefined ? undefined : new Uint8Array((await shown.webContents.capturePage(rect)).toJPEG(70));
     },
   }, partsOff);
-  if (!args.smoke && !args.startCheck) journey.desktopStarted(installedApp());
+  if (!args.smoke && !args.startCheck) journey!.desktopStarted(installedApp());
   const surfaces = surfacesActions(mount(parts.surfaces, partsOff).mounted, home.dir);
   answerPage(page, SURFACES_CHANNELS, surfaces);
+}
+
+function answerSetupAndLibrary(page: PageHandlers, treesRead: Map<unknown, AnnotatedTree>): void {
   const help = setupHelpActions({
     licenseFile: path.join(app.isPackaged ? process.resourcesPath : __dirname, "LICENSE"),
     storytreeHome: home.dir,
@@ -281,50 +312,54 @@ async function run(): Promise<void> {
       return tree;
     },
   });
+}
 
-  if (args.startCheck) {
-    if (args.pageCheck) {
-      const { window, loaded } = pageWindow({});
-      const problem = await checkPage(loaded, window.webContents);
-      if (problem !== undefined) {
-        console.error(`page check: ${problem}`);
-        app.exit(1);
-        return;
-      }
-      console.log("page check: the page loaded and its road worker answered");
+async function startCheck(): Promise<void> {
+  if (args.pageCheck) {
+    const { window, loaded } = pageWindow({});
+    const problem = await checkPage(loaded, window.webContents);
+    if (problem !== undefined) {
+      console.error(`page check: ${problem}`);
+      app.exit(1);
+      return;
     }
-    await finishStartCheck((code) => app.exit(code));
-    return;
+    console.log("page check: the page loaded and its road worker answered");
   }
+  await finishStartCheck((code) => app.exit(code));
+}
 
-  let errorsOpened: Promise<void> | undefined;
-  const openLibrary = async (): Promise<string | undefined> => {
-    const opened = await openAppLibrary({
-      home: home.dir,
-      startLocal: () => start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) }),
-      connect,
-    });
-    ({ storytree, postgres } = opened);
-    errorsOpened = errorRecords.open(opened.storytree);
-    console.log(`library: ${opened.where}`);
-    marks.mark("library open");
-    const kinds = windowKinds(SURFACES.graph, readStandIns(home.dir), partsOff, (line) => console.log(line));
-    reads = pageReads({ storytree, transcriptCacheHome: path.join(home.dir, "transcripts"), kinds });
-    const pages = reads;
-    projects = projectSelection({
-      listProjects: async () => projectsOnThisComputer(await opened.storytree.projectIdentities(), home.dir),
-      file: path.join(home.dir, "project-choice.json"),
-      lineageOf: (name) => pages.projectLineage(name),
-      buildsItself: (name) => pages.projectBuildsItself(name),
-    });
-    const current = (await projects.read(args.project)).current;
-    if (!args.smoke) recordLaunch();
-    return current;
-  };
-  phases.phase("opening the library");
-  const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), now: Date.now, sleep });
-  const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
-  build = await whichBuild();
+async function openLibrary(): Promise<string | undefined> {
+  const opened = await openAppLibrary({
+    home: home.dir,
+    startLocal: () => start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) }),
+    connect,
+  });
+  ({ storytree, postgres } = opened);
+  errorsOpened = errorRecords.open(opened.storytree);
+  console.log(`library: ${opened.where}`);
+  marks.mark("library open");
+  const kinds = windowKinds(SURFACES.graph, readStandIns(home.dir), partsOff, (line) => console.log(line));
+  reads = pageReads({ storytree, transcriptCacheHome: path.join(home.dir, "transcripts"), kinds });
+  const pages = reads;
+  projects = projectSelection({
+    listProjects: async () => projectsOnThisComputer(await opened.storytree.projectIdentities(), home.dir),
+    file: path.join(home.dir, "project-choice.json"),
+    lineageOf: (name) => pages.projectLineage(name),
+    buildsItself: (name) => pages.projectBuildsItself(name),
+  });
+  const current = (await projects.read(args.project)).current;
+  if (!args.smoke) recordLaunch();
+  return current;
+}
+
+function libraryWork(): void {
+  void errorsOpened?.then(() => errorRecords.settled())
+    .then(() => askToReportErrors(errorRecords, { ask: reportBox(options => dialog.showMessageBox(options)) }))
+    .catch((error: unknown) => console.error(`asking to report the app's errors: ${messageOf(error)}`));
+  if (storytree !== undefined) backups = asReader("app backups", () => keepBackups({ storytree: storytree!, dir: home.backups, log: line => console.log(line) }));
+}
+
+function answerSettings(page: PageHandlers) {
   const canRestart = restartAllowed({
     stopping: stopping.stopping,
     postgresUrl: () => postgres?.url,
@@ -356,30 +391,7 @@ async function run(): Promise<void> {
     readReleaseChannel: () => channels.read(),
     setReleaseChannel: (channel: unknown) => channels.set(channel),
   });
-  console.log(`storytree 0.3: ${build}`);
-  windowQuery = problem === undefined ? {} : { problem };
-  if (args.smoke) {
-    phases.phase("opening the window");
-    await smoke(openWindow(windowQuery), project);
-  }
-  else {
-    showPage(windowQuery, !args.background);
-    showTray();
-    libraryWork();
-    try { signingIn.apply(); } catch (error) { console.error(`opening at sign-in: ${messageOf(error)}`); }
-    setInterval(() => void asReader("app lookAround", () => reads?.lookAround()), LOOK_EVERY_MS).unref();
-    releases = followReleases({ restart: lifecycle.restart, canRestart, quiet }, home.dir, () => installing.read().choice);
-    if ("unreachable" in started && started.unreachable) {
-      void keepTryingBehind({ open: openLibrary, opened: libraryWork, show: (query) => showPage(query, false), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
-    }
-  }
-
-  function libraryWork(): void {
-    void errorsOpened?.then(() => errorRecords.settled())
-      .then(() => askToReportErrors(errorRecords, { ask: reportBox(options => dialog.showMessageBox(options)) }))
-      .catch((error: unknown) => console.error(`asking to report the app's errors: ${messageOf(error)}`));
-    if (storytree !== undefined) backups = asReader("app backups", () => keepBackups({ storytree: storytree!, dir: home.backups, log: line => console.log(line) }));
-  }
+  return { installing, canRestart, quiet, signingIn };
 }
 
 type WindowQuery = LibraryQuery & { project?: string };
@@ -610,22 +622,6 @@ async function smoke(window: BrowserWindow, project: string | undefined): Promis
     phases.phase("quitting");
     await lifecycle.quit(code);
   }
-}
-
-async function pageState(window: BrowserWindow): Promise<string> {
-  for (;;) {
-    const state = window.webContents.isLoading()
-      ? "loading"
-      : String(await window.webContents.executeJavaScript("document.body?.dataset.state ?? 'loading'"));
-    if (state !== "loading") return state;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-
-function drewText(tree: AnnotatedTree, drew: string | undefined): string {
-  const { surface } = JSON.parse(drew ?? "{}") as { surface?: string };
-  const capabilities = tree.stories.reduce((sum, story) => sum + story.capabilities.length, 0);
-  return `the ${surface ?? "surface"} drew ${tree.stories.map((story) => `story "${story.title}"`).join(", ")} and all ${capabilities} capabilities`;
 }
 
 function shutdown(): Promise<void> {

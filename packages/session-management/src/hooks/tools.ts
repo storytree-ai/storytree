@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import { z } from "zod";
 
 import { route } from "@storytree/project-and-caller";

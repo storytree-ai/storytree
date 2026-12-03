@@ -4,7 +4,7 @@ import { Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBa
 import { workStates } from "@storytree/arc-surface";
 import { forestDrawn, forestScene, MAPPED_ISLAND_CAP, MIN_ISLAND_AREA, storyNodes } from "@storytree/forest";
 import type { AnnotatedTree, Change } from "@storytree/library";
-import { globeFraming, globeHover, isGlobeDrag, markerSpot, pickGlobe, pickIsland } from "./planet-navigation.js";
+import { globeFraming, globeHover, isGlobeDrag, markerSpot, markersApart, pickGlobe, pickIsland } from "./planet-navigation.js";
 import { sheetLayout, sheetMarkers } from "./sheet-navigation.js";
 import { sheetPoint } from "@storytree/forest-world/planet";
 import { lightTerritories, MAPPED_FILL, PARKED_FILL, territoryLand, WORD_FILL } from "./territory-land.js";
@@ -98,6 +98,47 @@ test("3.11 an edge marker is kept 20px inside the canvas, and one already inside
   assert.deepEqual(markerSpot({ left: 720, top: 930 }, size), { left: 720, top: 900 }, "past the bottom it stays 20px inside the canvas");
   assert.deepEqual(markerSpot({ left: -5, top: -40 }, size), { left: 20, top: 20 }, "past the top-left corner it comes 20px inside both edges");
   assert.deepEqual(markerSpot({ left: 720, top: 400 }, size), { left: 720, top: 400 }, "a marker inside the canvas does not move");
+});
+
+const MARKER_RADIUS = 18;
+const KEEP_OUT = [{ left: 444, top: 12, right: 864, bottom: 55 }, { left: 876, top: 8, right: 940, bottom: 72 }, { left: 12, top: 12, right: 166, bottom: 52 }];
+const clearOf = (at: { left: number; top: number }, box: (typeof KEEP_OUT)[number]): boolean =>
+  at.left + MARKER_RADIUS <= box.left || at.left - MARKER_RADIUS >= box.right || at.top + MARKER_RADIUS <= box.top || at.top - MARKER_RADIUS >= box.bottom;
+
+test("3.11 · an edge marker under a control on the canvas's top edge moves straight down clear of it, one already clear stays where markerSpot alone puts it", () => {
+  const size = { width: 1440, height: 912 };
+  const [row, compass] = KEEP_OUT;
+  const below = (at: { left: number; top: number }, box: NonNullable<typeof row>) => assert.ok(at.top >= box.bottom + MARKER_RADIUS && at.top <= box.bottom + MARKER_RADIUS + 20, `${JSON.stringify(at)} sits just below the box ending at ${box.bottom}`);
+  const underRow = markerSpot({ left: 600, top: -40 }, size, KEEP_OUT);
+  assert.equal(underRow.left, 600, "it moves straight inward, along no edge");
+  below(underRow, row!);
+  const underCompass = markerSpot({ left: 910, top: 5 }, size, KEEP_OUT);
+  assert.equal(underCompass.left, 910);
+  below(underCompass, compass!);
+  for (const stays of [{ left: 300, top: -40 }, { left: 1000, top: -40 }, { left: 600, top: 400 }, { left: 1500, top: 300 }]) {
+    assert.deepEqual(markerSpot(stays, size, KEEP_OUT), markerSpot(stays, size), `${JSON.stringify(stays)} is clear of every box`);
+  }
+  const corner = markerSpot({ left: -30, top: -30 }, size, KEEP_OUT);
+  for (const box of KEEP_OUT) assert.ok(clearOf(corner, box), `the top-left corner's marker ${JSON.stringify(corner)} clears the box at ${box.left},${box.top}`);
+  assert.ok(corner.left >= 20 && corner.top >= 20 && corner.left <= size.width - 20 && corner.top <= size.height - 20, "and stays inside the canvas's 20px inset");
+  assert.deepEqual(markerSpot({ left: 600, top: -40 }, size, []), markerSpot({ left: 600, top: -40 }, size), "no boxes, no change");
+  const side = { left: 0, top: 300, right: 70, bottom: 420 };
+  const fromSide = markerSpot({ left: -50, top: 360 }, size, [side]);
+  assert.equal(fromSide.top, 360, "a left-edge marker under a box on that edge moves straight right");
+  assert.ok(fromSide.left >= side.right + MARKER_RADIUS && fromSide.left <= side.right + MARKER_RADIUS + 20, `clear of the box (${fromSide.left})`);
+});
+
+test("3.11 · edge markers crowded along the top edge are set apart without one being spread into a control, and stay inside the canvas's 20px inset", () => {
+  const size = { width: 1440, height: 912 };
+  const crowded = Array.from({ length: 9 }, (_, index) => ({ story: `s${index}`, left: 380 + index, top: -10 }));
+  const apart = markersApart(crowded.map(marker => ({ ...marker, ...markerSpot(marker, size, KEEP_OUT) })), size, KEEP_OUT);
+  assert.deepEqual(apart.map(marker => marker.story), crowded.map(marker => marker.story), "every marker is kept, in its order");
+  for (const [index, marker] of apart.entries()) {
+    for (const box of KEEP_OUT) assert.ok(clearOf(marker, box), `${marker.story} at ${marker.left},${marker.top} clears the box at ${box.left},${box.top}`);
+    assert.ok(marker.left >= 20 && marker.left <= size.width - 20 && marker.top >= 20 && marker.top <= size.height - 20, `${marker.story} stays inside the inset`);
+    for (const other of apart.slice(index + 1)) assert.ok(Math.abs(other.left - marker.left) >= 36 || Math.abs(other.top - marker.top) >= 36, `${marker.story} and ${other.story} are set apart`);
+  }
+  assert.deepEqual(markersApart([{ left: 467, top: 20 }, { left: 477, top: 20 }], size), [{ left: 467, top: 20 }, { left: 513, top: 20 }], "with no boxes, unchanged");
 });
 
 test("3.66 the zoom a stop at the whole map frames it at: 1.18 radii across half the short side by default; close up fills more, room around less (ADR-0750)", () => {

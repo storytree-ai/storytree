@@ -1,4 +1,3 @@
-// Capability 11 · Machines
 import { execFileSync } from "node:child_process";
 import { readFileSync, statfsSync } from "node:fs";
 import { freemem, hostname, loadavg, totalmem, uptime } from "node:os";

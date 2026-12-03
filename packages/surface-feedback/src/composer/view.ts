@@ -1,4 +1,3 @@
-// Capability 1 · Button and composer
 import type { FeedbackAnchor, FeedbackBridge } from "../record/bridge.js";
 import { anchorOf, pickableAt, surfaceOf, type Pickable } from "../naming/anchor.js";
 import { surfaceInFront } from "../naming/resolve.js";

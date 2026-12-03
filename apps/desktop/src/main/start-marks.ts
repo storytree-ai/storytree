@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import type { AppLog } from "./app-log.js";
 
 export interface StartMarks {

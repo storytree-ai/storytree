@@ -1,5 +1,3 @@
-// Capability 2 · Surface naming
-
 export interface DeclaredSurface {
   readonly id: string;
   readonly name: string;

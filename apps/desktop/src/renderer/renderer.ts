@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { openProjectPage, type ProjectPage } from "@storytree/app/page";
 import { mountAppMenu } from "@storytree/app/view";
 import { mountAddProject, mountDeleteProject, mountFactory, mountProjectSentence, mountRemoveProject, mountSetupHelp } from "@storytree/app-setup/view";

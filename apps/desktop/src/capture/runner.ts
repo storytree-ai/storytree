@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -87,6 +86,15 @@ export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000 
   if (held !== true) throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${await page.evaluate(`document.querySelector('[data-layout="laying-out"]')?.textContent ?? "no layout mark on the page"`)}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
 }
 
+export function pageErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  page.on("console", message => {
+    if (message.type() === "error" && message.text() !== "Failed to load resource: net::ERR_NO_BUFFER_SPACE") errors.push(message.text());
+  });
+  return errors;
+}
+
 export async function pageStorage(page: Page): Promise<Record<string, string>> {
   return page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key) ?? ""])));
 }
@@ -155,12 +163,9 @@ function seeded(seed: CaptureSeed): Partial<StorytreeBridge> {
 
 async function views(context: CaptureContext, bridge: FakeBridge, options: SeededCaptureOptions): Promise<unknown[]> {
   const page = await context.browser.newPage({ viewport: options.viewport ?? { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
-  const errors: string[] = [], warnings: string[] = [], failed: string[] = [];
-  page.on("pageerror", error => errors.push(String(error)));
-  page.on("console", message => {
-    if (message.type() === "error") errors.push(message.text());
-    if (message.type() === "warning") warnings.push(message.text());
-  });
+  const warnings: string[] = [], failed: string[] = [];
+  page.on("console", message => { if (message.type() === "warning") warnings.push(message.text()); });
+  const errors = pageErrors(page);
   page.on("response", response => { if (response.status() >= 400) failed.push(response.url()); });
   const viewContext = { ...context, page, bridge, errors, warnings, failed };
   await bridge.install(page);

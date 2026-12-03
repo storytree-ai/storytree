@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import { createHash, randomBytes } from "node:crypto";
 import { appendFile, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";

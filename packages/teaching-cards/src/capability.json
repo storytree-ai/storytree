@@ -1,0 +1,7 @@
+{
+  "capability": "1 · Teaching cards",
+  "exceptions": {
+    "encounters.ts": "2 · First encounters",
+    "journal.ts": "2 · First encounters"
+  }
+}

@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import type { Line } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";

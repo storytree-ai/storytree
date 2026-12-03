@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { buildLabel } from "@storytree/app";
 
 declare const STORYTREE_BUILD_COMMIT: string | undefined;

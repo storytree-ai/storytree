@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import { atEnd, giveBackReads, takeReads } from "@storytree/library/reads";
 import type { Pool } from "pg";
 

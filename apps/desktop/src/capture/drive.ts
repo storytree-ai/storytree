@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";

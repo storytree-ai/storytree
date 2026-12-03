@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import type { NewLine } from "@storytree/library";
 import { HARNESS_IDS } from "@storytree/project-and-caller/caller";
 import type { HookLines } from "./hooks.js";

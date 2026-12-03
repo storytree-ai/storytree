@@ -89,6 +89,8 @@ const declared = declaredIn();
 
 export const FAMILIES: readonly Family[] = familiesOf(declared);
 
+export const UNLOADABLE: readonly string[] = Object.values(declared.failed ?? {});
+
 const FROM_PLUGINS = new Set(declared.parts.flatMap((family, at) => pluginAt(declared, at) === undefined ? [] : [family.name]));
 
 export function fromFactoryPlugin(family: string): boolean {

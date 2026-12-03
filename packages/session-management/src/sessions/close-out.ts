@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import type { Library, Line, WriteOptions } from "@storytree/library";
 import { listRuns } from "../processes/listing/index.js";
 

@@ -156,7 +156,7 @@ test("6.38 · The open tool gives a stored record of a story kind no handed stor
     }
   });
   const bare = await storytree.openProject(project);
-  useStoryKinds([{ kind: "ledger", version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() }]);
+  t.after(useStoryKinds([{ kind: "ledger", version: 1, schema: z.object({ entry: z.string().min(1), settled: z.boolean() }).strict() }]));
   const written = await (await storytree.openProject(project)).createStoryRecord("ledger" as RecordType, { entry: "paid the printer", settled: true } as FieldsOf<RecordType>);
   const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")! as Verb<VerbInputs, NoteToolContext>;
   const said = (await open.act({ id: written.id, field: undefined } as never, {

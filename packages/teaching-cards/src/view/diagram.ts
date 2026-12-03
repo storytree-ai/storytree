@@ -1,4 +1,3 @@
-// Capability 3 · Cards and journal on screen
 const centre = { x: 220, y: 250 }, radius = 200, deepest = 4;
 const depthAt = (depth: number) => centre.y - radius * (1 - 0.8 * depth / Math.max(deepest + 1, 5));
 const decisions = [[0], [-1, 1], [-1, 0, 1], [-1, 1]].flatMap((spread, index) => spread.map(side => ({ depth: index + 1, x: centre.x + side * 14 * (1 - index * .12), y: depthAt(index + 1) })));

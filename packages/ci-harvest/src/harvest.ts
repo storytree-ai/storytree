@@ -134,25 +134,25 @@ function capabilityOf(library: Awaited<ReturnType<Library["projectTree"]>>, cont
   return undefined;
 }
 
-export async function harvest({ library, source, ledger, watcher, now = new Date(), days = 7, write = {} }: {
-  library: HarvestLibrary; source: HarvestSource; ledger: HarvestLedger; watcher: WatcherReading; now?: Date; days?: number; write?: WriteOptions;
-}): Promise<HarvestCounts> {
-  const windowMs = days * 86_400_000;
-  const runs = await source.failedRuns(new Date(now.getTime() - windowMs));
-  const done = await ledger.harvested(runs.map(({ id }) => id));
-  const patterns = await library.list("escape");
-  const recorded = new Set(patterns.flatMap(({ fields }) => [
+type Tally = Record<"runs" | "already" | "infra" | "ownHealth" | "noTest" | "waiting" | "unsettled" | "flakes" | "real" | "escaped" | "unread", number>;
+type SortedRun = { run: FailedRun; pr: number | undefined; tests: readonly SortedTest[] };
+type Decided = SortedTest & { readonly why: string };
+type Marks = { id: number; sorted: string }[];
+type Increments = SchemaRecord<"increment">[];
+interface Routing {
+  library: HarvestLibrary; write: WriteOptions; counts: Tally; recorded: Set<string>; written: SchemaRecord<"escape">[];
+  investigations: Set<string>; treeOf: () => Promise<Awaited<ReturnType<Library["projectTree"]>>>; increments: Increments;
+}
+
+function recordedKeys(patterns: readonly SchemaRecord<"escape">[]): Set<string> {
+  return new Set(patterns.flatMap(({ fields }) => [
     ...(fields.instance.run === undefined || fields.instance.test === undefined ? [] : [`${fields.instance.run}\n${fields.instance.test}`]),
     ...(fields.instance.escape === undefined ? [] : [fields.instance.escape]),
   ]));
-  let tree: Awaited<ReturnType<Library["projectTree"]>> | undefined;
-  const treeOf = async () => (tree ??= await library.projectTree());
-  const counts = { runs: runs.length, already: 0, infra: 0, ownHealth: 0, noTest: 0, waiting: 0, unsettled: 0, flakes: 0, real: 0, escaped: 0, unread: 0 };
-  const investigations = new Set<string>();
-  const written: SchemaRecord<"escape">[] = [];
-  const marks: { id: number; sorted: string }[] = [];
+}
 
-  const sortedRuns: { run: FailedRun; pr: number | undefined; tests: readonly SortedTest[] }[] = [];
+async function sortRuns(runs: readonly FailedRun[], done: ReadonlySet<number>, source: HarvestSource, watcher: WatcherReading, counts: Tally, marks: Marks): Promise<SortedRun[]> {
+  const sortedRuns: SortedRun[] = [];
   for (const run of runs) {
     if (done.has(run.id)) { counts.already++; continue; }
     let sorted = sortByWorkflow(run);
@@ -172,8 +172,10 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
     if (sorted.kind === "no-test") { counts.noTest++; marks.push({ id: run.id, sorted: "no-test" }); continue; }
     sortedRuns.push({ run, pr, tests: sorted.tests });
   }
+  return sortedRuns;
+}
 
-  const increments = await library.list("increment");
+async function flakyTests(library: HarvestLibrary, increments: Increments, sortedRuns: readonly SortedRun[]): Promise<Map<string, string>> {
   const investigating = new Set(increments.filter(({ fields }) => fields.status !== "closed").map(({ fields }) => fields.arc));
   const flaky = new Map<string, string>();
   for (const arc of await library.list("arc")) {
@@ -181,47 +183,61 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
     if (test !== undefined && investigating.has(arc.id)) flaky.set(test, `it is under investigation as a flaky test (${arc.id})`);
   }
   for (const { run, tests } of sortedRuns) for (const one of tests) if (one.verdict === "flake" && !flaky.has(one.test)) flaky.set(one.test, `it flaked in run ${run.id} too`);
+  return flaky;
+}
 
-  for (const { run, pr, tests: read } of sortedRuns) {
+async function routeFlake(routing: Routing, run: FailedRun, where: string, one: Decided): Promise<void> {
+  const { library, write, counts, investigations, increments } = routing;
+  const earlier = answeredBy(increments, one.test, run.id);
+  if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
+  const id = await investigateFlakyTest(library as Library, {
+    test: one.test, ...(one.unit === undefined ? {} : { unit: one.unit }), seen: `run ${run.id}`, by: BY,
+    evidence: `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
+    found: `The daily harvest of failed CI runs found it failing ${where}`,
+  }, write);
+  counts.flakes++;
+  if (id !== undefined) investigations.add(id);
+}
+
+async function routeReal(routing: Routing, { run, pr }: SortedRun, where: string, one: Decided): Promise<void> {
+  const { library, write, counts, recorded, written, treeOf } = routing;
+  if (recorded.has(`${run.id}\n${one.test}`)) return;
+  const place = placeOf(await treeOf(), one.unit === undefined ? {} : { unit: one.unit }, one.test);
+  const capability = capabilityOf(await treeOf(), place.contract);
+  written.push(await library.writeKnowledge("escape", {
+    title: `Unjudged: "${one.test}" failed ${where}`,
+    description: `A real failure CI caught on ${run.workflow} (${run.event}), waiting for the agent's judgement of its class and whether it generalises.`,
+    instance: {
+      run: run.id, ...(pr === undefined ? {} : { pr }), head: run.head, test: one.test,
+      ...(place.contract === undefined ? {} : { contract: place.contract }), ...(place.story === undefined ? {} : { story: place.story }),
+      ...(capability === undefined ? {} : { capability }),
+    },
+    caughtAt: "ci",
+    reasoning: `Real, not a flake: ${one.why}.`,
+  }, write));
+  recorded.add(`${run.id}\n${one.test}`);
+  counts.real++;
+}
+
+async function routeRuns(routing: Routing, sortedRuns: readonly SortedRun[], flaky: ReadonlyMap<string, string>, marks: Marks, now: Date, windowMs: number): Promise<void> {
+  const { counts } = routing;
+  for (const sortedRun of sortedRuns) {
+    const { run, pr, tests: read } = sortedRun;
     const tests = read.map((one): SortedTest => (run.workflow !== PROPERTY_NIGHTLY && one.verdict !== "flake" && flaky.has(one.test) ? { ...one, verdict: "flake", why: flaky.get(one.test)! } : one));
     const old = now.getTime() - Date.parse(run.createdAt) >= windowMs - 86_400_000;
     if (tests.some(({ verdict }) => verdict === "undecided") && !old) { counts.waiting++; continue; }
     const where = `run ${run.id}${pr === undefined ? "" : ` (PR #${pr})`} at ${run.head.slice(0, 12)}`;
     for (const one of tests) {
       if (one.verdict === "undecided") continue;
-      if (one.verdict === "flake") {
-        const earlier = answeredBy(increments, one.test, run.id);
-        if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); continue; }
-        const id = await investigateFlakyTest(library as Library, {
-          test: one.test, ...(one.unit === undefined ? {} : { unit: one.unit }), seen: `run ${run.id}`, by: BY,
-          evidence: `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
-          found: `The daily harvest of failed CI runs found it failing ${where}`,
-        }, write);
-        counts.flakes++;
-        if (id !== undefined) investigations.add(id);
-        continue;
-      }
-      if (recorded.has(`${run.id}\n${one.test}`)) continue;
-      const place = placeOf(await treeOf(), one.unit === undefined ? {} : { unit: one.unit }, one.test);
-      const capability = capabilityOf(await treeOf(), place.contract);
-      written.push(await library.writeKnowledge("escape", {
-        title: `Unjudged: "${one.test}" failed ${where}`,
-        description: `A real failure CI caught on ${run.workflow} (${run.event}), waiting for the agent's judgement of its class and whether it generalises.`,
-        instance: {
-          run: run.id, ...(pr === undefined ? {} : { pr }), head: run.head, test: one.test,
-          ...(place.contract === undefined ? {} : { contract: place.contract }), ...(place.story === undefined ? {} : { story: place.story }),
-          ...(capability === undefined ? {} : { capability }),
-        },
-        caughtAt: "ci",
-        reasoning: `Real, not a flake: ${one.why}.`,
-      }, write));
-      recorded.add(`${run.id}\n${one.test}`);
-      counts.real++;
+      if (one.verdict === "flake") await routeFlake(routing, run, where, one);
+      else await routeReal(routing, sortedRun, where, one);
     }
     if (tests.some(({ verdict }) => verdict === "undecided")) counts.unsettled++;
     marks.push({ id: run.id, sorted: tests.some(({ verdict }) => verdict === "real") ? "real" : tests.every(({ verdict }) => verdict === "flake") ? "flake" : "unsettled" });
   }
+}
 
+async function writeEscaped({ library, write, counts, recorded, written, increments }: Routing): Promise<void> {
   for (const increment of increments) {
     const escape = (increment.fields as FieldsOf<"increment">).escape;
     if (escape === undefined || escape === "none" || recorded.has(increment.id)) continue;
@@ -239,13 +255,33 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
     recorded.add(increment.id);
     counts.escaped++;
   }
+}
+
+export async function harvest({ library, source, ledger, watcher, now = new Date(), days = 7, write = {} }: {
+  library: HarvestLibrary; source: HarvestSource; ledger: HarvestLedger; watcher: WatcherReading; now?: Date; days?: number; write?: WriteOptions;
+}): Promise<HarvestCounts> {
+  const windowMs = days * 86_400_000;
+  const runs = await source.failedRuns(new Date(now.getTime() - windowMs));
+  const done = await ledger.harvested(runs.map(({ id }) => id));
+  const patterns = await library.list("escape");
+  let tree: Awaited<ReturnType<Library["projectTree"]>> | undefined;
+  const treeOf = async () => (tree ??= await library.projectTree());
+  const counts: Tally = { runs: runs.length, already: 0, infra: 0, ownHealth: 0, noTest: 0, waiting: 0, unsettled: 0, flakes: 0, real: 0, escaped: 0, unread: 0 };
+  const marks: Marks = [];
+
+  const sortedRuns = await sortRuns(runs, done, source, watcher, counts, marks);
+  const increments = await library.list("increment");
+  const flaky = await flakyTests(library, increments, sortedRuns);
+  const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments };
+  await routeRuns(routing, sortedRuns, flaky, marks, now, windowMs);
+  await writeEscaped(routing);
 
   const order = new Map(runs.map(({ id }, at) => [id, at]));
   await ledger.mark(marks.sort((a, b) => order.get(a.id)! - order.get(b.id)!));
-  const all = [...patterns, ...written];
+  const all = [...patterns, ...routing.written];
   return {
     ...counts,
-    investigations: [...investigations],
+    investigations: [...routing.investigations],
     unjudged: all.filter(({ fields }) => fields.generalises === undefined).length,
     generalise: all.filter(({ fields }) => fields.generalises === "yes").length,
   };

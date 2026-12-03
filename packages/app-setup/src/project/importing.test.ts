@@ -252,6 +252,27 @@ test("12.4 importing again says the commit recorded before and now and the files
   });
 });
 
+async function assertHandDrawnRedraw({ dir, home, storytree, library }: Pick<World, "dir" | "home" | "storytree" | "library">): Promise<void> {
+  const old = path.join(dir, "old");
+  write(old, { "package.json": { name: "old" }, "src/main.ts": "export const main = 1;\n", "src/util/a.ts": "export const a = 1;\n", "src/util/b.ts": "export const b = 1;\n" });
+  const [drawnByHand] = (await library.mapStories(realpathSync(old), [{ package: ".", title: "old", folders: ["."] }])).added;
+  const whole = await library.addCapability({ story: drawnByHand!.id, title: "Shop", description: "The whole shop", covers: ["src"], proposed: false });
+  const onWhole = await library.addContract({ capability: whole.id, title: "Opens" });
+  const lost = await library.addCapability({ story: drawnByHand!.id, title: "Lost", covers: ["lib"], proposed: false });
+  const onLost = await library.addContract({ capability: lost.id, title: "Was there" });
+  const redrawn = await importProject({ folder: old, library, storytree, storytreeHome: home });
+  const parts = (await library.list("capability")).filter((capability) => capability.fields.story === drawnByHand!.id);
+  assert.deepEqual(parts.map((capability) => [capability.id === whole.id, capability.fields.title, capability.fields.covers]).sort(), [
+    [false, "2 · Lost", ["lib"]],
+    [false, "3 · src/main.ts", ["src/main.ts"]],
+    [true, "1 · Shop", ["src/util"]],
+  ], "the part with most of its files keeps its id and name; the rest is added; one whose files are gone but holds a contract is left");
+  assert.equal(((await library.get(onLost.id)) as SchemaRecord<"contract"> | null)?.fields.capability, lost.id, "no contract is dropped");
+  assert.deepEqual(redrawn.redrawn.map(({ left }) => left), [[{ id: lost.id, title: "2 · Lost", gone: ["lib"] }]]);
+  assert.equal(((await library.get(onWhole.id)) as SchemaRecord<"contract"> | null)?.fields.capability, whole.id);
+  assert.deepEqual(redrawn.redrawn.map(({ split }) => split.map(({ from, into }) => [from.id, into.length])), [[[whole.id, 2]]]);
+}
+
 test("12.10 a redraw keeps what was written: an unchanged capability keeps its id, title, description and contracts; a new one inherits the id, title and description of the one it takes the most files from; every contract moves to the capability now holding most of its old one's files, keeping its title; a capability left covering nothing retires; a story drawn by hand is redrawn alike", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const shop = path.join(dir, "shop");
@@ -327,25 +348,7 @@ test("12.10 a redraw keeps what was written: an unchanged capability keeps its i
       "src/index.ts + src/tax -> src/log.ts",
       "src/index.ts + src/tax -> src/money/sum.ts",
     ], "the links are the imports as they stand");
-
-    const old = path.join(dir, "old");
-    write(old, { "package.json": { name: "old" }, "src/main.ts": "export const main = 1;\n", "src/util/a.ts": "export const a = 1;\n", "src/util/b.ts": "export const b = 1;\n" });
-    const [drawnByHand] = (await library.mapStories(realpathSync(old), [{ package: ".", title: "old", folders: ["."] }])).added;
-    const whole = await library.addCapability({ story: drawnByHand!.id, title: "Shop", description: "The whole shop", covers: ["src"], proposed: false });
-    const onWhole = await library.addContract({ capability: whole.id, title: "Opens" });
-    const lost = await library.addCapability({ story: drawnByHand!.id, title: "Lost", covers: ["lib"], proposed: false });
-    const onLost = await library.addContract({ capability: lost.id, title: "Was there" });
-    const redrawn = await importProject({ folder: old, library, storytree, storytreeHome: home });
-    const parts = (await library.list("capability")).filter((capability) => capability.fields.story === drawnByHand!.id);
-    assert.deepEqual(parts.map((capability) => [capability.id === whole.id, capability.fields.title, capability.fields.covers]).sort(), [
-      [false, "2 · Lost", ["lib"]],
-      [false, "3 · src/main.ts", ["src/main.ts"]],
-      [true, "1 · Shop", ["src/util"]],
-    ], "the part with most of its files keeps its id and name; the rest is added; one whose files are gone but holds a contract is left");
-    assert.equal(((await library.get(onLost.id)) as SchemaRecord<"contract"> | null)?.fields.capability, lost.id, "no contract is dropped");
-    assert.deepEqual(redrawn.redrawn.map(({ left }) => left), [[{ id: lost.id, title: "2 · Lost", gone: ["lib"] }]]);
-    assert.equal(((await library.get(onWhole.id)) as SchemaRecord<"contract"> | null)?.fields.capability, whole.id);
-    assert.deepEqual(redrawn.redrawn.map(({ split }) => split.map(({ from, into }) => [from.id, into.length])), [[[whole.id, 2]]]);
+    await assertHandDrawnRedraw({ dir, home, storytree, library });
   });
 });
 

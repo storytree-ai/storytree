@@ -15,165 +15,247 @@ export interface ArcSurface {
   stop(): void;
   openIncrement(id: string): void;
 }
+
+interface ArcSurfaceOptions {
+  project: string;
+  reads: BoardReads;
+  timers?: Timers;
+  reading: BoardReading;
+  marks: ClaimMarks;
+  startAfter?: PromiseLike<unknown>;
+  onFreshDraw?: () => void;
+  onWaiting?: (count: number) => void;
+  onOpened?: (capabilities: readonly string[] | undefined, contracts: readonly string[] | undefined) => void;
+  ciExpected?: () => PromiseLike<CiExpected | undefined>;
+}
+
+interface Mounted {
+  readonly options: ArcSurfaceOptions;
+  readonly root: HTMLElement;
+  readonly rail: HTMLElement;
+  readonly body: HTMLElement;
+  readonly status: HTMLElement;
+  readonly ciDrawn: Map<string, string>;
+  readonly folds: Set<string>;
+  readonly queues: Set<string>;
+  scope: BoardScope;
+  opened: string | undefined;
+  closedRange: ClosedRange;
+  state: BoardState | undefined;
+  readFresh: boolean;
+  drawn: string | undefined;
+  waiting: number | undefined;
+  toldOpened: string | undefined;
+  perRow: number | undefined;
+  asked: string | undefined;
+  named: string | undefined;
+}
+
+type Focus = { attribute: string | undefined; key: string | null | undefined; fold: string | undefined };
+
 const holds = (queue: ArcQueue, arc: string): boolean => queue.arc.id === arc || queue.queued.some((queued) => holds(queued, arc));
 const EXPECTED_EVERY_MS = 10 * 60_000;
-export function mountArcSurface(host: HTMLElement, options: { project: string; reads: BoardReads; timers?: Timers; reading: BoardReading; marks: ClaimMarks; startAfter?: PromiseLike<unknown>; onFreshDraw?: () => void; onWaiting?: (count: number) => void; onOpened?: (capabilities: readonly string[] | undefined, contracts: readonly string[] | undefined) => void; ciExpected?: () => PromiseLike<CiExpected | undefined> }): ArcSurface {
+const FOCUS_ATTRIBUTES = ["data-arc-select", "data-arc-scope", "data-arc-queue", "data-closed-range", "data-copy-arc-title"];
+const FOLDS = "details[data-fold-key]";
+
+function tellOpened(m: Mounted, work: { capabilities: readonly string[]; contracts: readonly string[] } | undefined): void {
+  const key = work === undefined ? undefined : JSON.stringify(work);
+  if (key === m.toldOpened) return;
+  m.toldOpened = key;
+  m.options.onOpened?.(work?.capabilities, work?.contracts);
+}
+
+function measure(m: Mounted): number | undefined {
+  const width = m.body.querySelector<HTMLElement>(".arc-lane .arc-bars")?.clientWidth ?? 0;
+  return width > 0 ? Math.floor((width + 3) / 19) : m.perRow;
+}
+
+function take(m: Mounted, board: BoardView): string | undefined {
+  const id = m.asked;
+  const lane = id === undefined ? undefined : board.lanes.find(({ view }) => view.increments.some((work) => work.id === id));
+  if (!lane) return undefined;
+  m.asked = undefined;
+  m.named = id;
+  m.opened = lane.id;
+  const head = board.queues.find((queue) => holds(queue, lane.id));
+  if (head) m.queues.add(head.arc.id);
+  const key = `rail:${lane.id}:increment:${id}`;
+  m.folds.add(key);
+  return key;
+}
+
+function sayDrawn(drawn?: ArcDrawn): void {
+  const current = JSON.parse(document.body.dataset.drew ?? "{}");
+  if (drawn) current.arcSurface = drawn; else delete current.arcSurface;
+  document.body.dataset.drew = JSON.stringify(current);
+}
+
+function paintStatus(m: Mounted, next: BoardState): void {
+  m.rail.dataset.arcState = next.status;
+  m.status.textContent = next.status === "loading" ? "Reading arcs…" : next.status === "refreshing" ? "Showing the arcs as last read. Refreshing…"
+    : next.status === "error" ? `Arcs could not be read: ${next.error}. Retrying…` : "";
+  m.status.setAttribute("role", next.status === "error" ? "alert" : "status");
+}
+
+function focusOf(): Focus {
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  const attribute = FOCUS_ATTRIBUTES.find((name) => focused?.hasAttribute(name));
+  const key = attribute ? focused?.getAttribute(attribute) : undefined;
+  const fold = focused?.tagName === "SUMMARY" ? focused.parentElement?.dataset.foldKey : undefined;
+  return { attribute, key, fold };
+}
+
+function writeBoard(m: Mounted, board: NonNullable<BoardState["board"]>): void {
+  const html = renderBoard(board, m.options.marks, m.opened, m.queues, m.perRow, true, m.named);
+  if (html !== m.drawn) { m.body.innerHTML = html; m.drawn = html; m.ciDrawn.clear(); }
+  for (const holder of m.body.querySelectorAll<HTMLElement>("[data-ci-lane]")) {
+    const id = holder.dataset.ciLane!;
+    const lane = board.lanes.find((one) => one.id === id);
+    const bars = lane ? renderCiBars(lane) : "";
+    if (m.ciDrawn.get(id) !== bars) { holder.innerHTML = bars; m.ciDrawn.set(id, bars); }
+  }
+}
+
+function openFolds(m: Mounted, shown: string | undefined): HTMLDetailsElement | undefined {
+  const row = shown === undefined ? undefined : [...m.root.querySelectorAll<HTMLDetailsElement>(FOLDS)].find((detail) => detail.dataset.foldKey === shown);
+  for (let fold = row?.parentElement?.closest<HTMLElement>(FOLDS); fold; fold = fold.parentElement?.closest<HTMLElement>(FOLDS)) m.folds.add(fold.dataset.foldKey!);
+  for (const detail of m.root.querySelectorAll<HTMLDetailsElement>(FOLDS)) detail.open = m.folds.has(detail.dataset.foldKey!);
+  return row;
+}
+
+function restoreFocus(m: Mounted, focus: Focus): void {
+  if (focus.attribute) [...m.root.querySelectorAll<HTMLElement>("button")].find((button) => button.getAttribute(focus.attribute!) === focus.key)?.focus({ preventScroll: true });
+  if (focus.fold) [...m.root.querySelectorAll<HTMLElement>(FOLDS)].find((detail) => detail.dataset.foldKey === focus.fold)?.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
+}
+
+function keepRowInView(m: Mounted, row: HTMLElement, lanes: Element | null): void {
+  const headTop = [...m.body.querySelectorAll<HTMLElement>("[data-arc-select]")].find((button) => button.dataset.arcSelect === m.opened)?.getBoundingClientRect().top;
+  if (lanes && headTop !== undefined && row.getBoundingClientRect().bottom - headTop <= lanes.clientHeight) lanes.scrollTop += headTop - lanes.getBoundingClientRect().top;
+  else row.scrollIntoView?.({ block: "nearest" });
+}
+
+function drawnOf(body: HTMLElement): ArcDrawn {
+  const folded = [...body.querySelectorAll<HTMLElement>("[data-folded-ids]")].flatMap((node) => node.dataset.foldedIds!.split(" "));
+  return {
+    arcs: [...new Set([...body.querySelectorAll<HTMLElement>("[data-arc-id]")].map((node) => node.dataset.arcId!))],
+    increments: [...new Set([...body.querySelectorAll<HTMLElement>("[data-increment-id]")].map((node) => node.dataset.incrementId!).concat(folded))],
+    holders: [...body.querySelectorAll<HTMLElement>("[data-agent-session]")].map((node) => ({ work: node.dataset.workId!, session: node.dataset.agentSession!, label: node.dataset.agentLabel! })),
+    ...(folded.length ? { folded } : {}),
+  };
+}
+
+function draw(m: Mounted, next: BoardState): void {
+  const sameScope = m.state?.board?.scope === next.board?.scope;
+  m.state = next;
+  const firstFresh = next.status === "ready" && !m.readFresh;
+  if (next.status === "ready") m.readFresh = true;
+  paintStatus(m, next);
+  const board = next.board;
+  if (!board) return;
+  const shown = take(m, board);
+  const lane = board.lanes.find(({ id }) => id === m.opened);
+  if (!lane) m.opened = undefined;
+  tellOpened(m, lane === undefined ? undefined : { capabilities: openCapabilities(lane.view), contracts: openContracts(lane.view) });
+  if (next.waiting !== undefined && next.waiting !== m.waiting) { m.waiting = next.waiting; m.options.onWaiting?.(m.waiting); }
+  const focus = focusOf();
+  const lanesTop = sameScope ? m.body.querySelector(".arc-lanes")?.scrollTop ?? 0 : 0;
+  writeBoard(m, board);
+  const measured = measure(m);
+  if (measured !== m.perRow) { m.perRow = measured; writeBoard(m, board); }
+  const row = openFolds(m, shown);
+  restoreFocus(m, focus);
+  const lanes = m.body.querySelector(".arc-lanes");
+  if (lanes) lanes.scrollTop = lanesTop;
+  if (row) keepRowInView(m, row, lanes);
+  sayDrawn(drawnOf(m.body));
+  if (firstFresh) m.options.onFreshDraw?.();
+}
+
+function copyTitle(m: Mounted, button: HTMLButtonElement): void {
+  const title = m.state?.board?.lanes.find(({ id }) => id === button.dataset.copyArcTitle)?.title;
+  if (!title) return;
+  const say = (text: string) => {
+    button.textContent = text;
+    setTimeout(() => { if (button.isConnected) button.innerHTML = copyIcon; }, 1500);
+  };
+  void Promise.resolve().then(() => navigator.clipboard.writeText(title)).then(() => say("Copied"), () => say("Copy failed"));
+}
+
+function onClick(m: Mounted, watching: ReturnType<typeof watchBoard>, event: Event): void {
+  const button = (event.target as Element).closest<HTMLButtonElement>("button");
+  if (!button) return;
+  if (button.hasAttribute("data-copy-arc-title")) copyTitle(m, button);
+  const picked = button.dataset.arcSelect;
+  if (picked) {
+    m.named = undefined;
+    const row = button.classList.contains("arc-lane");
+    if (m.opened === picked) { m.opened = undefined; if (row) m.queues.delete(picked); }
+    else { m.opened = picked; if (row) m.queues.add(picked); }
+    if (m.state) draw(m, m.state);
+  }
+  if (button.dataset.arcScope) { m.scope = button.dataset.arcScope as BoardScope; m.opened = undefined; m.named = undefined; watching.setScope(m.scope); writePreferences(m.options.project, { scope: m.scope }); }
+  if (button.dataset.closedRange) { m.closedRange = { preset: button.dataset.closedRange as "today" | "yesterday" | "week" }; m.opened = undefined; m.named = undefined; watching.setClosedRange(m.closedRange); }
+  if (button.dataset.arcQueue) {
+    const id = button.dataset.arcQueue;
+    if (m.queues.has(id)) m.queues.delete(id); else m.queues.add(id);
+    if (m.state) draw(m, m.state);
+  }
+}
+
+function onChange(m: Mounted, watching: ReturnType<typeof watchBoard>, event: Event): void {
+  const input = event.target as HTMLInputElement;
+  if (!input.matches("[data-closed-from], [data-closed-to]") || !input.value) return;
+  const shown = m.state?.board?.closed;
+  if (!shown) return;
+  m.closedRange = input.hasAttribute("data-closed-from") ? { from: input.value, to: shown.to } : { from: shown.from, to: input.value };
+  m.opened = undefined; m.named = undefined; watching.setClosedRange(m.closedRange);
+}
+
+function mountedIn(host: HTMLElement, options: ArcSurfaceOptions): Mounted {
   const root = document.createElement("div");
   root.className = "arc-surface-mount";
   root.innerHTML = `<section class="arc-rail" aria-label="Arcs" data-surface-id="arcs"><div class="arc-status" role="status"></div><div class="arc-body"></div></section>`;
   host.append(root);
-  const rail = root.querySelector<HTMLElement>(".arc-rail")!;
-  const body = root.querySelector<HTMLElement>(".arc-body")!;
-  const status = root.querySelector<HTMLElement>(".arc-status")!;
-  let scope = readPreferences(options.project).scope;
-  let opened: string | undefined;
-  let closedRange: ClosedRange = { preset: "today" };
-  let state: BoardState | undefined;
-  let readFresh = false;
-  let drawn: string | undefined;
-  const ciDrawn = new Map<string, string>();
-  let waiting: number | undefined;
-  let toldOpened: string | undefined;
-  const tellOpened = (work: { capabilities: readonly string[]; contracts: readonly string[] } | undefined): void => {
-    const key = work === undefined ? undefined : JSON.stringify(work);
-    if (key === toldOpened) return;
-    toldOpened = key;
-    options.onOpened?.(work?.capabilities, work?.contracts);
+  return {
+    options,
+    root,
+    rail: root.querySelector<HTMLElement>(".arc-rail")!,
+    body: root.querySelector<HTMLElement>(".arc-body")!,
+    status: root.querySelector<HTMLElement>(".arc-status")!,
+    ciDrawn: new Map<string, string>(),
+    folds: new Set<string>(),
+    queues: new Set<string>(),
+    scope: readPreferences(options.project).scope,
+    opened: undefined,
+    closedRange: { preset: "today" },
+    state: undefined,
+    readFresh: false,
+    drawn: undefined,
+    waiting: undefined,
+    toldOpened: undefined,
+    perRow: undefined,
+    asked: undefined,
+    named: undefined,
   };
-  const folds = new Set<string>();
-  let perRow: number | undefined;
-  const measure = () => {
-    const width = body.querySelector<HTMLElement>(".arc-lane .arc-bars")?.clientWidth ?? 0;
-    return width > 0 ? Math.floor((width + 3) / 19) : perRow;
-  };
-  const queues = new Set<string>();
-  let asked: string | undefined;
-  let named: string | undefined;
-  const take = (board: BoardView): string | undefined => {
-    const id = asked;
-    const lane = id === undefined ? undefined : board.lanes.find(({ view }) => view.increments.some((work) => work.id === id));
-    if (!lane) return undefined;
-    asked = undefined;
-    named = id;
-    opened = lane.id;
-    const head = board.queues.find((queue) => holds(queue, lane.id));
-    if (head) queues.add(head.arc.id);
-    const key = `rail:${lane.id}:increment:${id}`;
-    folds.add(key);
-    return key;
-  };
-  const remember = () => writePreferences(options.project, { scope });
-  const sayDrawn = (drawn?: ArcDrawn) => {
-    const current = JSON.parse(document.body.dataset.drew ?? "{}");
-    if (drawn) current.arcSurface = drawn; else delete current.arcSurface;
-    document.body.dataset.drew = JSON.stringify(current);
-  };
-  function draw(next: BoardState): void {
-    const sameScope = state?.board?.scope === next.board?.scope;
-    state = next;
-    const firstFresh = next.status === "ready" && !readFresh;
-    if (next.status === "ready") readFresh = true;
-    rail.dataset.arcState = next.status;
-    status.textContent = next.status === "loading" ? "Reading arcs…" : next.status === "refreshing" ? "Showing the arcs as last read. Refreshing…"
-      : next.status === "error" ? `Arcs could not be read: ${next.error}. Retrying…` : "";
-    status.setAttribute("role", next.status === "error" ? "alert" : "status");
-    if (!next.board) return;
-    const shown = take(next.board);
-    const lane = next.board.lanes.find(({ id }) => id === opened);
-    if (!lane) opened = undefined;
-    tellOpened(lane === undefined ? undefined : { capabilities: openCapabilities(lane.view), contracts: openContracts(lane.view) });
-    if (next.waiting !== undefined && next.waiting !== waiting) { waiting = next.waiting; options.onWaiting?.(waiting); }
-    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    const focusAttributes = ["data-arc-select", "data-arc-scope", "data-arc-queue", "data-closed-range", "data-copy-arc-title"];
-    const focusAttribute = focusAttributes.find((name) => focused?.hasAttribute(name));
-    const focusKey = focusAttribute ? focused?.getAttribute(focusAttribute) : undefined;
-    const focusedFold = focused?.tagName === "SUMMARY" ? focused.parentElement?.dataset.foldKey : undefined;
-    const lanesTop = sameScope ? body.querySelector(".arc-lanes")?.scrollTop ?? 0 : 0;
-    const write = () => {
-      const html = renderBoard(next.board!, options.marks, opened, queues, perRow, true, named);
-      if (html !== drawn) { body.innerHTML = html; drawn = html; ciDrawn.clear(); }
-      for (const holder of body.querySelectorAll<HTMLElement>("[data-ci-lane]")) {
-        const id = holder.dataset.ciLane!;
-        const lane = next.board!.lanes.find((one) => one.id === id);
-        const bars = lane ? renderCiBars(lane) : "";
-        if (ciDrawn.get(id) !== bars) { holder.innerHTML = bars; ciDrawn.set(id, bars); }
-      }
-    };
-    write();
-    const measured = measure();
-    if (measured !== perRow) { perRow = measured; write(); }
-    const row = shown === undefined ? undefined : [...root.querySelectorAll<HTMLDetailsElement>("details[data-fold-key]")].find((detail) => detail.dataset.foldKey === shown);
-    for (let fold = row?.parentElement?.closest<HTMLElement>("details[data-fold-key]"); fold; fold = fold.parentElement?.closest<HTMLElement>("details[data-fold-key]")) folds.add(fold.dataset.foldKey!);
-    for (const detail of root.querySelectorAll<HTMLDetailsElement>("details[data-fold-key]")) detail.open = folds.has(detail.dataset.foldKey!);
-    if (focusAttribute) [...root.querySelectorAll<HTMLElement>("button")].find((button) => button.getAttribute(focusAttribute) === focusKey)?.focus({ preventScroll: true });
-    if (focusedFold) [...root.querySelectorAll<HTMLElement>("details[data-fold-key]")].find((detail) => detail.dataset.foldKey === focusedFold)?.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
-    const lanes = body.querySelector(".arc-lanes");
-    if (lanes) lanes.scrollTop = lanesTop;
-    if (row) {
-      const headTop = [...body.querySelectorAll<HTMLElement>("[data-arc-select]")].find((button) => button.dataset.arcSelect === opened)?.getBoundingClientRect().top;
-      if (lanes && headTop !== undefined && row.getBoundingClientRect().bottom - headTop <= lanes.clientHeight) lanes.scrollTop += headTop - lanes.getBoundingClientRect().top;
-      else row.scrollIntoView?.({ block: "nearest" });
-    }
-    const folded = [...body.querySelectorAll<HTMLElement>("[data-folded-ids]")].flatMap((node) => node.dataset.foldedIds!.split(" "));
-    sayDrawn({
-      arcs: [...new Set([...body.querySelectorAll<HTMLElement>("[data-arc-id]")].map((node) => node.dataset.arcId!))],
-      increments: [...new Set([...body.querySelectorAll<HTMLElement>("[data-increment-id]")].map((node) => node.dataset.incrementId!).concat(folded))],
-      holders: [...body.querySelectorAll<HTMLElement>("[data-agent-session]")].map((node) => ({ work: node.dataset.workId!, session: node.dataset.agentSession!, label: node.dataset.agentLabel! })),
-      ...(folded.length ? { folded } : {}),
-    });
-    if (firstFresh) options.onFreshDraw?.();
-  }
-  const resizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (state && measure() !== perRow) draw(state); }) : undefined;
-  resizes?.observe(body);
-  const watching = watchBoard({ ...options, kept: pageKept(`storytree.arc-surface.board.v1:${options.project}`, isBoardSnapshot), scope, closedRange, onState: draw });
+}
+
+export function mountArcSurface(host: HTMLElement, options: ArcSurfaceOptions): ArcSurface {
+  const m = mountedIn(host, options);
+  const resizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (m.state && measure(m) !== m.perRow) draw(m, m.state); }) : undefined;
+  resizes?.observe(m.body);
+  const watching = watchBoard({ ...options, kept: pageKept(`storytree.arc-surface.board.v1:${options.project}`, isBoardSnapshot), scope: m.scope, closedRange: m.closedRange, onState: (next) => draw(m, next) });
   const readExpected = () => { if (options.ciExpected) void Promise.resolve(options.ciExpected()).then((read) => { if (read) watching.setExpected(read); }, () => undefined); };
   readExpected();
   const stopExpected = options.ciExpected ? (options.timers ?? pageTimers).every(EXPECTED_EVERY_MS, readExpected) : () => undefined;
-  const surface: ArcSurface = {
-    stop() { watching.stop(); stopExpected(); resizes?.disconnect(); sayDrawn(); root.remove(); },
-    openIncrement(id) { asked = id; if (state) draw(state); },
-  };
-  root.addEventListener("click", (event) => {
-    const button = (event.target as Element).closest<HTMLButtonElement>("button");
-    if (!button) return;
-    if (button.hasAttribute("data-copy-arc-title")) copyTitle(button);
-    const picked = button.dataset.arcSelect;
-    if (picked) {
-      named = undefined;
-      const row = button.classList.contains("arc-lane");
-      if (opened === picked) { opened = undefined; if (row) queues.delete(picked); }
-      else { opened = picked; if (row) queues.add(picked); }
-      if (state) draw(state);
-    }
-    if (button.dataset.arcScope) { scope = button.dataset.arcScope as BoardScope; opened = undefined; named = undefined; watching.setScope(scope); remember(); }
-    if (button.dataset.closedRange) { closedRange = { preset: button.dataset.closedRange as "today" | "yesterday" | "week" }; opened = undefined; named = undefined; watching.setClosedRange(closedRange); }
-    if (button.dataset.arcQueue) {
-      const id = button.dataset.arcQueue;
-      if (queues.has(id)) queues.delete(id); else queues.add(id);
-      if (state) draw(state);
-    }
-  });
-  function copyTitle(button: HTMLButtonElement): void {
-    const title = state?.board?.lanes.find(({ id }) => id === button.dataset.copyArcTitle)?.title;
-    if (!title) return;
-    const say = (text: string) => {
-      button.textContent = text;
-      setTimeout(() => { if (button.isConnected) button.innerHTML = copyIcon; }, 1500);
-    };
-    void Promise.resolve().then(() => navigator.clipboard.writeText(title)).then(() => say("Copied"), () => say("Copy failed"));
-  }
-  body.addEventListener("change", (event) => {
-    const input = event.target as HTMLInputElement;
-    if (!input.matches("[data-closed-from], [data-closed-to]") || !input.value) return;
-    const shown = state?.board?.closed;
-    if (!shown) return;
-    closedRange = input.hasAttribute("data-closed-from") ? { from: input.value, to: shown.to } : { from: shown.from, to: input.value };
-    opened = undefined; named = undefined; watching.setClosedRange(closedRange);
-  });
-  root.addEventListener("toggle", (event) => {
+  m.root.addEventListener("click", (event) => onClick(m, watching, event));
+  m.body.addEventListener("change", (event) => onChange(m, watching, event));
+  m.root.addEventListener("toggle", (event) => {
     const detail = event.target as HTMLDetailsElement;
     if (!detail.isConnected || !detail.dataset.foldKey) return;
-    if (detail.open) folds.add(detail.dataset.foldKey); else folds.delete(detail.dataset.foldKey);
+    if (detail.open) m.folds.add(detail.dataset.foldKey); else m.folds.delete(detail.dataset.foldKey);
   }, true);
-  return surface;
+  return {
+    stop() { watching.stop(); stopExpected(); resizes?.disconnect(); sayDrawn(); m.root.remove(); },
+    openIncrement(id) { m.asked = id; if (m.state) draw(m, m.state); },
+  };
 }

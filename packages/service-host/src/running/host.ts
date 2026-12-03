@@ -53,103 +53,132 @@ function commitOf(folder: string): string | undefined {
   }
 }
 
+type Resolved = Required<HostOptions>;
+
+function sayOff(log: (line: string) => void, off: ReturnType<typeof mountedServices>["off"]): void {
+  for (const part of off) if (part.failed !== undefined) log(`service host: ${part.part} hosts no services: ${part.failed}`);
+}
+
+class Host {
+  readonly supervisor: Supervisor;
+  private declared: Map<string, Declared>;
+  private readonly factoryFolder: string;
+  private commit: string | undefined;
+  private readonly began: string | undefined;
+  private readonly startedAt = new Date().toISOString();
+  private stopped = false;
+  private cancel: () => void = () => {};
+  private cancelPull: () => void = () => {};
+
+  constructor(private readonly o: Resolved) {
+    const mounted = mountedServices(o.hostDir, o.home);
+    sayOff(o.log, mounted.off);
+    this.declared = new Map(mounted.services.map((service) => [service.id, service]));
+    this.factoryFolder = readStandIns(o.home).folder;
+    this.commit = commitOf(this.factoryFolder);
+    this.began = o.ownCode();
+    this.supervisor = new Supervisor({ clock: o.clock, log: o.log, start: (service) => o.start(this.declared.get(service.id)!, o.home, o.log), changed: () => this.write() });
+    o.log(`service host: ${this.declared.size} service${this.declared.size === 1 ? "" : "s"} declared by the mounted parts${this.commit === undefined ? "" : `; factory at ${this.commit.slice(0, 12)}`}`);
+  }
+
+  begin(): void {
+    this.tick();
+    this.cancelPull = this.o.clock.after(this.o.pullMs, () => void this.keep());
+  }
+
+  private write(): void {
+    const status: Status = {
+      pid: process.pid,
+      startedAt: this.startedAt,
+      updatedAt: new Date().toISOString(),
+      ...(this.stopped ? { stopped: true as const } : {}),
+      factory: { folder: this.factoryFolder, ...(this.commit === undefined ? {} : { commit: this.commit }) },
+      hostDir: this.o.hostDir,
+      declared: [...this.declared.keys()].sort(),
+      services: this.supervisor.states().map(({ since, nextAt, ...state }) => ({ ...state, since: new Date(since).toISOString(), ...(nextAt === undefined ? {} : { nextAt: new Date(nextAt).toISOString() }) })),
+    };
+    writeStatus(this.o.home, status);
+  }
+
+  private apply(): void {
+    const on = new Set(readServicesOn(this.o.home));
+    this.supervisor.set([...this.declared.values()].filter((service) => on.has(service.id)).map(({ id, run }) => ({ id, run })));
+  }
+
+  private tick(): void {
+    try {
+      this.apply();
+      for (const id of takeRestarts(this.o.home)) if (!this.supervisor.restart(id)) this.o.log(`service host: a restart of ${id} was asked for, but it is not a service running here`);
+    } catch (error) {
+      this.o.log(`service host: ${(error as Error).message}`);
+    }
+    this.write();
+    if (!this.stopped) this.cancel = this.o.clock.after(this.o.tickMs, () => this.tick());
+  }
+
+  private async restartMoved(plugins: readonly string[]): Promise<void> {
+    if (plugins.length === 0) return;
+    let fresh: Awaited<ReturnType<typeof freshMountedServices>>;
+    try {
+      fresh = await freshMountedServices(this.o.hostDir, this.o.home);
+    } catch (error) {
+      this.o.log(`service host: the services could not be read again after the move, so every service keeps its code from before: ${(error as Error).message.split("\n")[0]}`);
+      return;
+    }
+    if (this.stopped) return;
+    sayOff(this.o.log, fresh.off);
+    const running = new Set(this.supervisor.states().map((state) => state.id));
+    this.declared = new Map(fresh.services.map((service) => [service.id, service]));
+    this.apply();
+    for (const service of this.declared.values()) {
+      if (!running.has(service.id) || !("plugin" in service.from) || !plugins.includes(service.from.plugin)) continue;
+      this.supervisor.restart(service.id, { run: service.run, because: "its code moved; starting it on the new code" });
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.cancel();
+    this.cancelPull();
+    await this.supervisor.stop();
+    this.write();
+  }
+
+  private async pull(): Promise<void> {
+    try {
+      const pulled = await pullFactory(this.factoryFolder, this.o.install);
+      if (this.stopped) return;
+      if (!pulled.updated) this.o.log(`service host: the factory was not updated: ${pulled.reason}`);
+      else if (pulled.moved) {
+        this.commit = pulled.to;
+        this.o.log(`service host: the factory moved from ${pulled.from.slice(0, 12)} to ${pulled.to.slice(0, 12)}${pulled.reinstalled ? ", reinstalled" : ""}; its plugins moved: ${pulled.plugins.length === 0 ? "none" : pulled.plugins.join(", ")}`);
+        await this.restartMoved(pulled.plugins);
+      }
+    } catch (error) {
+      this.o.log(`service host: the factory was not updated: ${(error as Error).message.split("\n")[0]}`);
+    }
+  }
+
+  private async keep(): Promise<void> {
+    await this.pull();
+    if (this.stopped) return;
+    const now = this.o.ownCode();
+    if (this.began !== undefined && now !== undefined && now !== this.began) {
+      this.o.log(`service host: its own code moved (${this.began} to ${now}); stopping every service and exiting ${RESTART}, to start again on the new code`);
+      await this.stop();
+      this.o.exit(RESTART);
+      return;
+    }
+    this.write();
+    this.cancelPull = this.o.clock.after(this.o.pullMs, () => void this.keep());
+  }
+}
+
 export function startHost({
   home = storytreeHome(), hostDir = HOST_DIR, log = (line) => process.stdout.write(`${line}\n`), clock = realClock, tickMs = TICK_MS, start = startChild,
   pullMs = PULL_MS, install = pnpmInstall, ownCode = () => ownCodeVersion(hostDir), exit = (code) => process.exit(code),
 }: HostOptions = {}): RunningHost {
-  const sayOff = (off: ReturnType<typeof mountedServices>["off"]) => {
-    for (const part of off) if (part.failed !== undefined) log(`service host: ${part.part} hosts no services: ${part.failed}`);
-  };
-  const mounted = mountedServices(hostDir, home);
-  sayOff(mounted.off);
-  let declared = new Map(mounted.services.map((service) => [service.id, service]));
-  const factoryFolder = readStandIns(home).folder;
-  let commit = commitOf(factoryFolder);
-  const began = ownCode();
-  const startedAt = new Date().toISOString();
-  let stopped = false;
-  const write = () => {
-    const status: Status = {
-      pid: process.pid,
-      startedAt,
-      updatedAt: new Date().toISOString(),
-      ...(stopped ? { stopped: true as const } : {}),
-      factory: { folder: factoryFolder, ...(commit === undefined ? {} : { commit }) },
-      hostDir,
-      declared: [...declared.keys()].sort(),
-      services: supervisor.states().map(({ since, nextAt, ...state }) => ({ ...state, since: new Date(since).toISOString(), ...(nextAt === undefined ? {} : { nextAt: new Date(nextAt).toISOString() }) })),
-    };
-    writeStatus(home, status);
-  };
-  const supervisor = new Supervisor({ clock, log, start: (service) => start(declared.get(service.id)!, home, log), changed: () => write() });
-  log(`service host: ${declared.size} service${declared.size === 1 ? "" : "s"} declared by the mounted parts${commit === undefined ? "" : `; factory at ${commit.slice(0, 12)}`}`);
-  let cancel: () => void = () => {};
-  let cancelPull: () => void = () => {};
-  const apply = () => {
-    const on = new Set(readServicesOn(home));
-    supervisor.set([...declared.values()].filter((service) => on.has(service.id)).map(({ id, run }) => ({ id, run })));
-  };
-  const tick = () => {
-    try {
-      apply();
-      for (const id of takeRestarts(home)) if (!supervisor.restart(id)) log(`service host: a restart of ${id} was asked for, but it is not a service running here`);
-    } catch (error) {
-      log(`service host: ${(error as Error).message}`);
-    }
-    write();
-    if (!stopped) cancel = clock.after(tickMs, tick);
-  };
-  const restartMoved = async (plugins: readonly string[]) => {
-    if (plugins.length === 0) return;
-    let fresh: Awaited<ReturnType<typeof freshMountedServices>>;
-    try {
-      fresh = await freshMountedServices(hostDir, home);
-    } catch (error) {
-      log(`service host: the services could not be read again after the move, so every service keeps its code from before: ${(error as Error).message.split("\n")[0]}`);
-      return;
-    }
-    if (stopped) return;
-    sayOff(fresh.off);
-    const running = new Set(supervisor.states().map((state) => state.id));
-    declared = new Map(fresh.services.map((service) => [service.id, service]));
-    apply();
-    for (const service of declared.values()) {
-      if (!running.has(service.id) || !("plugin" in service.from) || !plugins.includes(service.from.plugin)) continue;
-      supervisor.restart(service.id, { run: service.run, because: "its code moved; starting it on the new code" });
-    }
-  };
-  const stop = async () => {
-    stopped = true;
-    cancel();
-    cancelPull();
-    await supervisor.stop();
-    write();
-  };
-  const keep = async () => {
-    try {
-      const pulled = await pullFactory(factoryFolder, install);
-      if (stopped) return;
-      if (!pulled.updated) log(`service host: the factory was not updated: ${pulled.reason}`);
-      else if (pulled.moved) {
-        commit = pulled.to;
-        log(`service host: the factory moved from ${pulled.from.slice(0, 12)} to ${pulled.to.slice(0, 12)}${pulled.reinstalled ? ", reinstalled" : ""}; its plugins moved: ${pulled.plugins.length === 0 ? "none" : pulled.plugins.join(", ")}`);
-        await restartMoved(pulled.plugins);
-      }
-    } catch (error) {
-      log(`service host: the factory was not updated: ${(error as Error).message.split("\n")[0]}`);
-    }
-    if (stopped) return;
-    const now = ownCode();
-    if (began !== undefined && now !== undefined && now !== began) {
-      log(`service host: its own code moved (${began} to ${now}); stopping every service and exiting ${RESTART}, to start again on the new code`);
-      await stop();
-      exit(RESTART);
-      return;
-    }
-    write();
-    cancelPull = clock.after(pullMs, () => void keep());
-  };
-  tick();
-  cancelPull = clock.after(pullMs, () => void keep());
-  return { supervisor, stop };
+  const host = new Host({ home, hostDir, log, clock, tickMs, start, pullMs, install, ownCode, exit });
+  host.begin();
+  return { supervisor: host.supervisor, stop: () => host.stop() };
 }

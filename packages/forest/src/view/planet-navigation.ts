@@ -52,19 +52,40 @@ export function focusRotation(turn: GlobeTurn, eye: Quaternion): Quaternion {
   return eye.clone().multiply(new Quaternion().setFromEuler(new Euler(turn.pitch, turn.yaw, 0)));
 }
 
-export function markerSpot(at: { left: number; top: number }, size: { width: number; height: number }): { left: number; top: number } {
-  return { left: Math.max(20, Math.min(size.width - 20, at.left)), top: Math.max(20, Math.min(size.height - 20, at.top)) };
+export type KeepOut = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+
+const MARKER_REACH = 18;
+const MARKER_INSET = 20;
+
+const under = (at: { left: number; top: number }, box: KeepOut): boolean =>
+  at.left + MARKER_REACH > box.left && at.left - MARKER_REACH < box.right && at.top + MARKER_REACH > box.top && at.top - MARKER_REACH < box.bottom;
+
+export function markerSpot(at: { left: number; top: number }, size: { width: number; height: number }, keepOut: readonly KeepOut[] = []): { left: number; top: number } {
+  const spot = { left: Math.max(MARKER_INSET, Math.min(size.width - MARKER_INSET, at.left)), top: Math.max(MARKER_INSET, Math.min(size.height - MARKER_INSET, at.top)) };
+  const alongTop = spot.top <= MARKER_INSET || spot.top >= size.height - MARKER_INSET;
+  const alongLeft = spot.left <= MARKER_INSET || spot.left >= size.width - MARKER_INSET;
+  if (!alongTop && !alongLeft) return spot;
+  const axis = alongTop ? "top" : "left";
+  const toward = axis === "top" ? (spot.top <= MARKER_INSET ? 1 : -1) : (spot.left <= MARKER_INSET ? 1 : -1);
+  const limit = (axis === "top" ? size.height : size.width) - MARKER_INSET;
+  for (let tries = 0; tries <= keepOut.length; tries++) {
+    const box = keepOut.find(other => under(spot, other));
+    if (box === undefined) break;
+    const past = toward > 0 ? (axis === "top" ? box.bottom : box.right) + MARKER_REACH : (axis === "top" ? box.top : box.left) - MARKER_REACH;
+    spot[axis] = Math.max(MARKER_INSET, Math.min(limit, past));
+  }
+  return spot;
 }
 
 const MARKER_ROOM = 36;
 
-export function markersApart<T extends { left: number; top: number }>(spots: readonly T[], size: { width: number; height: number }): T[] {
+export function markersApart<T extends { left: number; top: number }>(spots: readonly T[], size: { width: number; height: number }, keepOut: readonly KeepOut[] = []): T[] {
   const placed: T[] = [];
   for (const spot of spots) {
     const along = spot.top <= 20 || spot.top >= size.height - 20 ? "left" : "top";
     const end = (along === "left" ? size.width : size.height) - 20;
     let at = { ...spot };
-    for (let tries = 0; tries < 64 && placed.some(p => Math.abs(p.left - at.left) < MARKER_ROOM && Math.abs(p.top - at.top) < MARKER_ROOM); tries++) {
+    for (let tries = 0; tries < 64 && (placed.some(p => Math.abs(p.left - at.left) < MARKER_ROOM && Math.abs(p.top - at.top) < MARKER_ROOM) || keepOut.some(box => under(at, box))); tries++) {
       const next = at[along] + MARKER_ROOM;
       at = { ...at, [along]: next > end ? 20 + (next - end) % MARKER_ROOM : next };
     }

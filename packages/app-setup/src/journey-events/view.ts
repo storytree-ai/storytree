@@ -1,4 +1,4 @@
-import type { JourneyBridge, JourneyState } from "./bridge.js";
+import type { DeletionRequest, JourneyBridge, JourneyState } from "./bridge.js";
 
 export function mountJourneySettings(host: HTMLElement, bridge: JourneyBridge) {
   return mount(host, bridge, false);
@@ -7,17 +7,8 @@ export function mountJourneyConsent(host: HTMLElement, bridge: JourneyBridge) {
   return mount(host, bridge, true);
 }
 
-function mount(host: HTMLElement, bridge: JourneyBridge, firstLaunch: boolean) {
-  const doc = host.ownerDocument;
-  const sheet = new doc.defaultView!.CSSStyleSheet();
-  sheet.replaceSync(styles);
-  doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
-  const panel = doc.createElement("section");
-  panel.className = `journey-panel${firstLaunch ? " journey-consent" : ""}`;
-  if (firstLaunch) Object.assign(panel.dataset, { surfaceId: "journey-consent", surfaceLayer: "overlay" });
-  panel.setAttribute("aria-label", firstLaunch ? "Choose journey sharing" : "Journey sharing");
-  panel.hidden = true;
-  panel.innerHTML = `<h2>${firstLaunch ? "Help improve storytree?" : "Journey sharing"}</h2>
+function panelHtml(firstLaunch: boolean): string {
+  return `<h2>${firstLaunch ? "Help improve storytree?" : "Journey sharing"}</h2>
     <p>Share a few milestones with PostHog in the US: installation, first launch, agent connected, hooks verified, first project, first landed increment, errors and app version.</p>
     <p>No code, conversations, prompts or file contents. Events use a random installation identifier.</p>
     <p data-journey-retention></p>
@@ -26,6 +17,57 @@ function mount(host: HTMLElement, bridge: JourneyBridge, firstLaunch: boolean) {
     <p class="journey-note">You can change this anytime in the app menu → Sharing.</p>
     ${firstLaunch ? "" : '<div class="journey-delete"><h3>Delete previously shared events</h3><p>Prepare a request with your installation identifier. Turning sharing off also discards events waiting to send.</p><button type="button" data-journey-delete>Prepare deletion request</button><p data-journey-deletion role="status" hidden></p></div>'}
     <p class="journey-error" role="alert" hidden></p>`;
+}
+
+function createPanel(doc: Document, firstLaunch: boolean): HTMLElement {
+  const panel = doc.createElement("section");
+  panel.className = `journey-panel${firstLaunch ? " journey-consent" : ""}`;
+  if (firstLaunch) Object.assign(panel.dataset, { surfaceId: "journey-consent", surfaceLayer: "overlay" });
+  panel.setAttribute("aria-label", firstLaunch ? "Choose journey sharing" : "Journey sharing");
+  panel.hidden = true;
+  panel.innerHTML = panelHtml(firstLaunch);
+  return panel;
+}
+
+function hideDeletionRequest(panel: HTMLElement): void {
+  const previousRequest = panel.querySelector<HTMLElement>("[data-journey-deletion]");
+  if (previousRequest !== null) previousRequest.hidden = true;
+}
+
+function adoptStyles(doc: Document): CSSStyleSheet {
+  const sheet = new doc.defaultView!.CSSStyleSheet();
+  sheet.replaceSync(styles);
+  doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+  return sheet;
+}
+
+function announceChange(doc: Document): void {
+  const EventType = doc.defaultView!.Event;
+  doc.dispatchEvent(new EventType("storytree-journey-changed"));
+}
+
+function statusSentence(state: JourneyState): string {
+  return state.available
+    ? state.consent === "on" ? "Sharing is on." : "Sharing is off. Nothing is sent without your choice."
+    : "Live sharing is unavailable. Nothing will be sent until setup is complete.";
+}
+
+function showDeletionRequest(panel: HTMLElement, request: DeletionRequest): void {
+  const instructions = panel.querySelector<HTMLElement>("[data-journey-deletion]")!;
+  instructions.textContent = deletionInstructions(request);
+  instructions.hidden = false;
+}
+
+function deletionInstructions(request: DeletionRequest): string {
+  return request.contact === undefined
+    ? `Sharing is off. Live sharing is unavailable and no deletion contact is configured. Your installation identifier: ${request.installId}. A deletion request has not been sent.`
+    : `Sharing is off. To request deletion, contact ${request.contact} and include this installation identifier: ${request.installId}. Your request has not been sent, and remote deletion has not been confirmed.`;
+}
+
+function mount(host: HTMLElement, bridge: JourneyBridge, firstLaunch: boolean) {
+  const doc = host.ownerDocument;
+  const sheet = adoptStyles(doc);
+  const panel = createPanel(doc, firstLaunch);
   host.append(panel);
   const on = panel.querySelector<HTMLButtonElement>("[data-journey-on]")!;
   const off = panel.querySelector<HTMLButtonElement>("[data-journey-off]")!;
@@ -45,9 +87,7 @@ function mount(host: HTMLElement, bridge: JourneyBridge, firstLaunch: boolean) {
     off.disabled = busy || state === undefined;
     if (deletion !== null) deletion.disabled = busy || state === undefined;
     if (state === undefined) return;
-    status.textContent = state.available
-      ? state.consent === "on" ? "Sharing is on." : "Sharing is off. Nothing is sent without your choice."
-      : "Live sharing is unavailable. Nothing will be sent until setup is complete.";
+    status.textContent = statusSentence(state);
     panel.querySelector<HTMLElement>("[data-journey-retention]")!.textContent = state.retention === undefined ? "" : `Retention: ${state.retention}`;
   }
   async function refresh() {
@@ -57,8 +97,7 @@ function mount(host: HTMLElement, bridge: JourneyBridge, firstLaunch: boolean) {
       const next = await bridge.readJourney();
       if (stopped || revision !== mine) return;
       state = next;
-      const previousRequest = panel.querySelector<HTMLElement>("[data-journey-deletion]");
-      if (previousRequest !== null) previousRequest.hidden = true;
+      hideDeletionRequest(panel);
       error.hidden = true;
       render();
     } catch {
@@ -74,19 +113,13 @@ function mount(host: HTMLElement, bridge: JourneyBridge, firstLaunch: boolean) {
         const request = await bridge.prepareJourneyDeletion();
         state = await bridge.readJourney();
         if (stopped) return;
-        const instructions = panel.querySelector<HTMLElement>("[data-journey-deletion]")!;
-        instructions.textContent = request.contact === undefined
-          ? `Sharing is off. Live sharing is unavailable and no deletion contact is configured. Your installation identifier: ${request.installId}. A deletion request has not been sent.`
-          : `Sharing is off. To request deletion, contact ${request.contact} and include this installation identifier: ${request.installId}. Your request has not been sent, and remote deletion has not been confirmed.`;
-        instructions.hidden = false;
+        showDeletionRequest(panel, request);
       } else {
         state = await bridge.chooseJourney(action === "on");
-        const previousRequest = panel.querySelector<HTMLElement>("[data-journey-deletion]");
-        if (previousRequest !== null) previousRequest.hidden = true;
+        hideDeletionRequest(panel);
       }
       if (stopped) return;
-      const EventType = doc.defaultView!.Event;
-      doc.dispatchEvent(new EventType("storytree-journey-changed"));
+      announceChange(doc);
     } catch {
       if (!stopped) { error.textContent = "Your sharing choice could not be saved. Please try again."; error.hidden = false; }
     } finally { busy = false; render(); }

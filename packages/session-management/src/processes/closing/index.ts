@@ -1,4 +1,3 @@
-// Capability 16 · Finish with an honest inventory
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { ledgerHome, readLedger, reason } from '../ledger/files.js';

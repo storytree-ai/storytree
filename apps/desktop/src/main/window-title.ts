@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 export interface TitledWindow {
   isDestroyed(): boolean;
   setTitle(title: string): void;

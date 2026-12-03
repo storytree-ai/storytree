@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import type { Library, NewKnowledge, SchemaRecord, WriteOptions } from "@storytree/library";
 import { VerbRefusal } from "@storytree/library/verbs";
 

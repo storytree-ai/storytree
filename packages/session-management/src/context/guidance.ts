@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import { readSettings } from "@storytree/project-and-caller";
 
 export type ContextGuidance = {

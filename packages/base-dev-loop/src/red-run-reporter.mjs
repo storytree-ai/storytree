@@ -5,7 +5,8 @@ import path from "node:path";
 import { recordReds } from "./red-runs.mjs";
 
 export default async function* redRuns(source) {
-  await keepReds(source, process.cwd());
+  const notice = await keepReds(source, process.cwd());
+  if (notice) yield `test harness: ${notice}\n`;
 }
 
 export async function keepReds(source, dir) {
@@ -32,7 +33,7 @@ export async function keepReds(source, dir) {
   const root = checkout(dir);
   const from = (file) => path.relative(root, real(path.resolve(dir, file))).replaceAll("\\", "/");
   const ran = new Set(tests.map(({ file }) => file));
-  recordReds(root, {
+  return recordReds(root, {
     tests: tests.map((test) => ({ ...test, file: from(test.file) })),
     unloaded: [...files].filter(([file, passed]) => !passed && !ran.has(file)).map(([file]) => from(file)),
   });

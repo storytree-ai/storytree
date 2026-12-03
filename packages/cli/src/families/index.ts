@@ -26,6 +26,8 @@ export const POINTERS: Readonly<Record<string, string>> = {
   "adr show": "adr pull",
   wait: "arc increment wait",
   claims: "noticeboard",
+  "session claims": "noticeboard",
+  "workspace claims": "noticeboard",
   "file-owners": "workspace owners",
   "friction list": "library list friction",
   "library open": "library read",

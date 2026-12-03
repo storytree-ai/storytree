@@ -32,8 +32,10 @@ async function drive<T>(t: TestContext, timeoutMs: number, body: (reported: () =
   let seen: Pids | undefined;
   let child: ChildProcess | undefined;
   t.after(async () => {
-    for (const pid of seen === undefined ? [] : [seen.app, seen.postmaster]) {
-      try { process.kill(pid, "SIGKILL"); } catch {}
+    if (seen !== undefined) {
+      const postmasterPid = (): string | undefined => { try { return readFileSync(path.join(home, "pgdata", "postmaster.pid"), "utf8").split("\n")[0]?.trim(); } catch { return undefined; } };
+      if (child !== undefined && child.exitCode === null && child.signalCode === null) try { process.kill(seen.app, "SIGKILL"); } catch {}
+      if (postmasterPid() === String(seen.postmaster)) try { process.kill(seen.postmaster, "SIGKILL"); } catch {}
     }
     await removeTemp(home);
   });
@@ -96,12 +98,14 @@ async function driveScript(t: TestContext, script: string, graceMs?: number): Pr
   const { driveApp } = await import("./drive.js");
   const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
   t.after(() => removeTemp(home));
-  let pid = 0;
-  await driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script], ...(graceMs === undefined ? {} : { graceMs }) }, async app => {
-    pid = app.process.pid ?? assert.fail("the app has no pid");
+  let app: ChildProcess | undefined;
+  await driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script], ...(graceMs === undefined ? {} : { graceMs }) }, async handle => {
+    app = handle.process;
     await waitUntil(() => existsSync(path.join(home, "ready")), 30_000, "the stand-in app to be ready");
   });
-  t.after(() => { try { process.kill(-pid, "SIGKILL"); } catch {} });
+  const spawned = app ?? assert.fail("the drive never handed its callback the app");
+  const pid = spawned.pid ?? assert.fail("the app has no pid");
+  t.after(() => { if (spawned.exitCode === null && spawned.signalCode === null) try { process.kill(-pid, "SIGKILL"); } catch {} });
   return { home, pid };
 }
 

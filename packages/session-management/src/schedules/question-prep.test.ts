@@ -22,6 +22,7 @@ interface Told {
   readonly what: string;
   readonly about: string;
   readonly by: string;
+  readonly attempt?: string;
 }
 
 type AttemptFiles = PrepRun["files"] & { readonly session: string; readonly report: string; readonly pid: string };
@@ -333,31 +334,65 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
     const [first, second, third] = raised as [string, string, string];
 
     await withBox(async (box) => {
+      const error = "systemd-run: unit question-prep already exists";
       const woke = await box.wake([first, second], {
         launch: () => {
-          throw new Error("systemd-run: unit question-prep already exists");
+          throw new Error(error);
         },
-        tell: async (fyi) => library.recordFyi(fyi),
+        tell: async (fyi) => {
+          box.told.push(fyi);
+          await library.recordFyi({ title: fyi.title, what: fyi.what, about: fyi.about, by: fyi.by });
+        },
       });
+      assert.ok(woke.run);
+      const launchName = woke.run;
       assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [first, second] });
-      const launchJournal = JSON.parse(await readFile(path.join(box.dir, `${woke.run}.questions.json`), "utf8")) as AttemptJournal;
-      assert.deepEqual(launchJournal.launch, { state: "failed", at: T0.toISOString(), error: "systemd-run: unit question-prep already exists" });
+      const launchJournal = JSON.parse(await readFile(path.join(box.dir, `${launchName}.questions.json`), "utf8")) as AttemptJournal;
+      assert.deepEqual(launchJournal.launch, { state: "failed", at: T0.toISOString(), error });
       assert.deepEqual(launchJournal.questions, [first, second]);
+      assert.equal(launchJournal.outcome?.state, "failed");
+      assert.equal(launchJournal.outcome?.at, T0.toISOString());
+      assert.match(launchJournal.outcome?.reason ?? "", /launch[\s\S]*systemd-run: unit question-prep already exists/i);
+      assert.deepEqual(launchJournal.outcome?.questions, [first, second]);
+      assert.deepEqual(launchJournal.outcome?.files, launchJournal.files);
+      assert.equal(launchJournal.recordedAt, T0.toISOString());
+      assert.deepEqual(launchJournal.surfacedQuestions, [first, second]);
+      assert.equal(launchJournal.surfacedAt, T0.toISOString());
+      assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: launchName }]);
+      assert.match(box.recorded[0]?.note ?? "", new RegExp(`launch[\\s\\S]*systemd-run: unit question-prep already exists[\\s\\S]*\\[attempt=${launchName}\\]`, "i"));
+      assert.deepEqual(box.told.map(({ title, about, by, attempt }) => ({ title, about, by, attempt })), [first, second].map((about) => ({ title: "Question prep failed", about, by: "question prep launcher", attempt: launchName })));
+      for (const fyi of box.told) assert.match(fyi.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; \\[attempt=${launchName}\\]$`));
+      assert.deepEqual(woke.concerns?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first, second] }]);
+      assert.deepEqual(woke.standing, []);
       const fyis = await library.unheardFyis();
       assert.deepEqual(
         fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
         [first, second].sort().map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })),
       );
-      for (const { fields } of fyis) assert.match(fields.what, /^launch: .*systemd-run: unit question-prep already exists/);
+      for (const { fields } of fyis) assert.match(fields.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; \\[attempt=${launchName}\\]$`));
       for (const id of [first, second]) {
         assert.equal(await library.questionPrediction(id), null, "no sealed prediction");
         assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
       }
       assert.deepEqual(await box.pending(), [], "a failed start is not kept to be told again");
 
+      const reconciled = await box.wake([], { at: 1 });
+      assert.equal(reconciled.state, "idle");
+      assert.deepEqual(reconciled.concerns, []);
+      assert.deepEqual(reconciled.standing?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first, second] }]);
+      assert.equal(box.told.length, 2, "reconciliation does not repeat either FYI");
+      assert.equal(box.recorded.length, 1, "reconciliation does not repeat the scheduled failure");
+      box.recorded.push({ process: PROCESS, outcome: "ok", attempt: "retry-start-only", note: "retry started" });
+
       const later = await box.wake([third], { at: 10 });
       assert.equal(later.state, "started", "the failed run does not count as running");
       assert.deepEqual(box.launched.map(({ questions }) => questions), [[third]]);
+      assert.deepEqual(later.standing?.map(({ run }) => run), [launchName], "a retry's start-only ok does not hide the launch failure");
+      const duringRetry = await box.wake([], { at: 11 });
+      assert.equal(duringRetry.state, "running");
+      assert.deepEqual(duringRetry.standing?.map(({ run }) => run), [launchName]);
+      assert.equal(box.told.length, 2);
+      assert.equal(box.recorded.filter(({ attempt }) => attempt === launchName).length, 1);
     });
   });
 });
@@ -370,8 +405,40 @@ test("18.5 · a launch that rejects is told the same way, for each question, wit
     for (const fyi of box.told) {
       assert.equal(fyi.title, "Question prep failed");
       assert.equal(fyi.by, "question prep launcher");
-      assert.match(fyi.what, /^launch: .*spawn EAGAIN/);
+      assert.equal(fyi.attempt, woke.run);
+      assert.match(fyi.what, new RegExp(`^launch: .*spawn EAGAIN; \\[attempt=${woke.run}\\]$`));
     }
+  });
+});
+
+test("18.5 · a run with no end mark past its grace and no live pid is told failed once as ending with no end mark, and no longer blocks a start; one with a live pid is not", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const lost = box.launched[0]!;
+
+    const inside = await box.wake([Q[1]], { at: 119 });
+    assert.equal(inside.state, "running", "a pid-less run is still starting within its grace");
+    assert.equal(box.told.length, 0);
+
+    await box.unitStarts(lost, 4242);
+    await writeFile(path.join(box.dir, "prep.pid"), "9999\n");
+    const alive = await box.wake([], { at: 3_600, unitState: () => undefined });
+    assert.equal(alive.state, "running", "the attempt's own live pid holds it when the global pid is stale");
+    assert.equal(box.launched.length, 1);
+    assert.equal(box.told.length, 0);
+    assert.equal((await box.journal(lost)).outcome, undefined);
+
+    box.live.delete(4242);
+    const dead = await box.wake([], { at: 3_601, unitState: () => undefined });
+    assert.equal(dead.state, "started", "a dead attempt pid past grace permits reconciliation and the follow-on");
+    assert.deepEqual(box.launched[1]?.questions, [Q[1]]);
+    assert.deepEqual({ title: box.told[0]?.title, about: box.told[0]?.about, by: box.told[0]?.by }, { title: "Question prep failed", about: Q[0], by: "question prep launcher" });
+    assert.match(box.told[0]!.what, new RegExp(`^prep: .*${lost.name}.*no end mark`));
+    assert.equal((await box.journal(lost)).outcome?.state, "failed");
+    assert.ok(await box.exists(path.join(box.dir, `${lost.name}.handled`)));
+
+    await box.wake([], { at: 3_602 });
+    assert.equal(box.told.length, 1, "told once");
   });
 });
 
@@ -476,6 +543,7 @@ test("18.5 · exit 0 without its attempt report is durably failed with session a
     assert.deepEqual(journal.surfacedQuestions, [Q[0], Q[1]]);
     assert.equal(journal.surfacedAt, at);
     assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: run.name }]);
+    assert.equal(box.recorded[0]?.note, `run ${run.name} ended with exit 0 but no report; session session-zero-no-report; diagnostic claude-code: unrecognized_model; [attempt=${run.name}]`);
     assert.deepEqual(box.told.map(({ title, about, by }) => ({ title, about, by })), [Q[0], Q[1]].map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })));
     assert.match(box.told[0]!.what, /session-zero-no-report[\s\S]*unrecognized_model|unrecognized_model[\s\S]*session-zero-no-report/);
     assert.deepEqual(woke.concerns?.map(({ run: name, sessionId, diagnostic, questions }) => ({ run: name, sessionId, diagnostic, questions })), [{ run: run.name, sessionId: "session-zero-no-report", diagnostic: "claude-code: unrecognized_model", questions: [Q[0], Q[1]] }]);

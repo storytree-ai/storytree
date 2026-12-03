@@ -285,8 +285,10 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
   });
 });
 
-test("18.5 · `schedule prep-wake` whose systemd-run fails tells \"Question prep failed\" with its stderr for each question, marks none prepped, and says the start failed", { skip: NOT_WINDOWS }, async () => {
-  await withRunner(async (context, library) => {
+test("18.5 · `schedule prep-wake` whose systemd-run fails durably records and tells the attempt once, leaves none prepped, and keeps the failure Standing through reconciliation and a retry's start-only ok", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library, log) => {
+    const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
     await withFakeSystemdRun('echo "Failed to connect to bus" >&2\nexit 1', async (box) => {
       const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
       const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
@@ -295,12 +297,43 @@ test("18.5 · `schedule prep-wake` whose systemd-run fails tells \"Question prep
       const woke = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
 
       assert.deepEqual({ state: woke.data?.state, failed: woke.data?.failed, pending: woke.data?.pending }, { state: "failed", failed: ids, pending: [] });
+      const run = woke.data?.run as string;
+      assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
+      const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { launch?: { state?: string; error?: string }; outcome?: { state?: string; reason?: string; at?: string; questions?: string[] }; recordedAt?: string; surfacedQuestions?: string[] };
+      assert.equal(journal.launch?.state, "failed");
+      assert.equal(journal.launch?.error, "Failed to connect to bus");
+      assert.equal(journal.outcome?.state, "failed");
+      assert.match(journal.outcome?.reason ?? "", /launch[\s\S]*Failed to connect to bus/i);
+      assert.deepEqual(journal.outcome?.questions, ids);
+      assert.equal(journal.recordedAt, journal.outcome?.at);
+      assert.deepEqual(journal.surfacedQuestions, ids);
+      assert.deepEqual((woke.data?.concerns as { run: string }[]).map(({ run: name }) => name), [run]);
+      assert.deepEqual(woke.data?.standing, []);
+      const expectedWhat = `launch: Failed to connect to bus; [attempt=${run}]`;
       const fyis = await library.unheardFyis();
       assert.deepEqual(
         fyis.map(({ fields }) => ({ title: fields.title, what: fields.what, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
-        [...ids].sort().map((about) => ({ title: "Question prep failed", what: "launch: Failed to connect to bus", about, by: "question prep launcher" })),
+        [...ids].sort().map((about) => ({ title: "Question prep failed", what: expectedWhat, about, by: "question prep launcher" })),
       );
       for (const id of ids) assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
+      const failedLines = async () => (await log.lines(context.project, { kinds: ["process-ran"] })).filter((line) => line.kind === "process-ran" && line.process === PREP_PROCESS && line.outcome === "failed");
+      const [failedLine] = await failedLines();
+      assert.equal((await failedLines()).length, 1);
+      assert.match(failedLine?.kind === "process-ran" ? failedLine.note ?? "" : "", new RegExp(`launch[\\s\\S]*Failed to connect to bus[\\s\\S]*\\[attempt=${run}\\]`, "i"));
+
+      const reconciled = await prepWake.act({ dir: box.dir }, context, WORDS);
+      assert.deepEqual(reconciled.data?.concerns, []);
+      assert.deepEqual((reconciled.data?.standing as { run: string }[]).map(({ run: name }) => name), [run]);
+      assert.match(reconciled.text, new RegExp(`Standing[\\s\\S]*${run}`));
+      assert.equal((await library.unheardFyis()).length, 2, "reconciliation writes no duplicate FYI");
+      assert.equal((await failedLines()).length, 1, "reconciliation writes no duplicate scheduled failure");
+
+      await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
+      const afterRetryStart = await prepWake.act({ dir: box.dir }, context, WORDS);
+      assert.deepEqual(afterRetryStart.data?.concerns, []);
+      assert.deepEqual((afterRetryStart.data?.standing as { run: string }[]).map(({ run: name }) => name), [run], "the retry's start-only ok does not clear journal-backed Standing");
+      assert.equal((await library.unheardFyis()).length, 2);
+      assert.equal((await failedLines()).length, 1);
     });
   });
 });

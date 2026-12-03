@@ -1,11 +1,9 @@
 import type { Note, Related } from "../index.js";
-import type { SchemaRecord, WriteOptions } from "../../records/index.js";
+import { handedNoteKind, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import { allNotes, LibrarianRefusal, noteOf, referencesOf, typesOf, type Reference, type LibrarianLibrary } from "./notes.js";
 
-const UNLINKED = { friction: "friction", resteer: "a re-steer" } as const;
-
-export async function link(library: LibrarianLibrary, from: string, to: string, writer?: WriteOptions, why?: string): Promise<Note | SchemaRecord<"question">> {
+export async function link(library: LibrarianLibrary, from: string, to: string, writer?: WriteOptions, why?: string): Promise<Note | SchemaRecord<"question" | "arc" | "increment">> {
   const question = await library.get(from);
   if (question?.type === "question") {
     const links = (question as SchemaRecord<"question">).fields.links ?? [];
@@ -14,11 +12,12 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
     if (linked === null) throw new LibrarianRefusal(`there is no live question ${from}`);
     return linked;
   }
+  const work = await library.get(from);
+  if (work?.type === "arc" || work?.type === "increment") return linkResearch(library, work as SchemaRecord<"arc"> | SchemaRecord<"increment">, to, writer);
   const note = await noteOf(library, from);
   const target = await noteOf(library, to);
-  if (note.type === "friction" || note.type === "resteer") {
-    throw new LibrarianRefusal(`${UNLINKED[note.type]} rests on nothing: friction and re-steers carry no links`);
-  }
+  const unlinked = handedNoteKind(note.type)?.note.unlinked;
+  if (unlinked !== undefined) throw new LibrarianRefusal(`${unlinked} rests on nothing: a record of this kind carries no links`);
   if (note.type === "definition" && target.type !== "decision") {
     throw new LibrarianRefusal(`a definition rests only on a decision, the one that created its term; ${to} is a ${target.type}`);
   }
@@ -27,6 +26,17 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
   const linked = await library.editNote(from, { links: [...links, to], ...(why === undefined ? {} : { justifications: { [to]: why } }) }, writer);
   if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}`);
   return linked;
+}
+
+async function linkResearch(library: LibrarianLibrary, work: SchemaRecord<"arc"> | SchemaRecord<"increment">, to: string, writer?: WriteOptions): Promise<SchemaRecord<"arc"> | SchemaRecord<"increment">> {
+  const target = await library.get(to);
+  if (target === null || target === undefined) throw new LibrarianRefusal(`there is no live record ${to}`);
+  if (target.type !== "research") throw new LibrarianRefusal(`an arc or increment links only research; ${to} is a ${target.type}`);
+  const links = work.fields.links ?? [];
+  if (links.includes(to)) return work;
+  const edited = work.type === "arc" ? await library.editArc(work.id, { links: [...links, to] }, writer) : await library.editIncrement(work.id, { links: [...links, to] }, writer);
+  if (edited === null) throw new LibrarianRefusal(`there is no live ${work.type} ${work.id}`);
+  return edited;
 }
 
 export async function unrestedDecisions(library: LibrarianLibrary, read: Promise<readonly Note[]> | readonly Note[] = allNotes(library)): Promise<SchemaRecord<"decision">[]> {

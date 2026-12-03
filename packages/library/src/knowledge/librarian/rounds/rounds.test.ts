@@ -7,7 +7,9 @@ import { test } from "node:test";
 
 import { quietFor, waitUntil } from "@storytree/test-waits";
 
+import { useStoryKinds } from "../../../index.js";
 import { withTestClient } from "../../../testing/pg.js";
+import { fileSlip, slip } from "../../../testing/slip-kind.js";
 import { healthHistory, withCountedLibrary, withLibrary } from "../testing/pg.js";
 import { roundDue, worklist } from "../index.js";
 import type { ToolAnswer, ToolCall } from "./host.js";
@@ -26,7 +28,8 @@ test("26.1 the trigger fires on a write to a curated kind since the session star
   });
 });
 
-test("26.2 the worklist gathers each capability's list: graduation's always, the rest only when the trigger fired, and never the friction drain, which is Friction's", async () => {
+test("26.2 the worklist gathers each capability's list: graduation's always, the rest only when the trigger fired, and never the friction drain, which is Friction's", async (t) => {
+  t.after(useStoryKinds([slip]));
   await withLibrary(async (library) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree-librarian-"));
     const folder = path.join(root, "memory");
@@ -36,8 +39,7 @@ test("26.2 the worklist gathers each capability's list: graduation's always, the
     try {
       const spec = await library.recordDecision({ title: "The MVP spec", text: "One page.", status: "accepted" });
       const { cursor } = await library.changesSince(0);
-      const report = { title: "Slow gate", description: "Gate slow", statement: "The gate hangs", evidence: "gate.log: timed out", impact: "A rerun" };
-      await library.writeKnowledge("friction", { ...report, provenance: { branch: "claude/other", date: "2026-09-29", source: "retro" } });
+      await fileSlip(library, "Slow gate");
       await library.writeKnowledge("techstack", { title: "Postgres", description: "Project storage", statement: "Each project uses Postgres.", whatItIs: "A relational database.", whyThis: "Transactional writes and history." });
 
       const quiet = await worklist(library, { since: cursor, memoryFolders: [folder] });

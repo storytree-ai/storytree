@@ -9,9 +9,10 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { VerbRefusal, type DoorWords } from "../../verbs/verb.js";
 
-import { connect, type Library } from "../../index.js";
+import { connect, useStoryKinds, type Library } from "../../index.js";
 import { connect as connectProject } from "../../project/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
 import { ADR_FAMILY } from "./index.js";
 
@@ -403,6 +404,7 @@ test("31.24 · `adr prune` and `adr restore` move one decision link even when th
 });
 
 test("31.20 · decision(id) carries supersededInPart, each accepted decision superseding it in named clauses with those clauses and an old-shape narrows with none, its status kept as stored; `adr pull` prints them and the records linking in as read-only superseded-in-part and linked-from lines, and `adr push` of the pulled file writes nothing", async (t) => {
+  t.after(useStoryKinds([slip]));
   const { library, records, context, verbOf } = await adrWorld(t);
   const folder = mkdtempSync(path.join(tmpdir(), "library-adr-in-part-"));
   t.after(() => removeTemp(folder));
@@ -415,10 +417,7 @@ test("31.20 · decision(id) carries supersededInPart, each accepted decision sup
   await records.create("decision", { status: "proposed", title: "Bounces are kept", text: "Keep them.", supersedesClauses: [{ decision: queue.id, clauses: ["D3"] }] });
   const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
   const increment = await library.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [queue.id] });
-  const friction = await library.writeKnowledge("friction", {
-    title: "Mail sent inline", description: "A send blocked sign-up.", statement: "Sign-up waited on the mail server.", evidence: "Sign-up took 9 s.", impact: "Visitors left.",
-  });
-  await library.editNote(friction.id, { route: "adr", routeReason: "Decided to queue.", dischargedBy: queue.id });
+  const settled = await fileSlip(library, "Mail sent inline", { state: "done", settledBy: queue.id });
 
   const view = await library.decision(queue.id);
   const inPart = [{ decision: retries.id, clauses: ["D2", "D3"] }, { decision: bounces.id }];
@@ -430,7 +429,7 @@ test("31.20 · decision(id) carries supersededInPart, each accepted decision sup
   const file = readFileSync(path.join(folder, "queue.md"), "utf8");
   const readOnly = file.slice(file.indexOf("# read only"), file.indexOf("\n---\n", 4)).split("\n");
   assert.ok(readOnly.includes(`superseded-in-part: ${JSON.stringify(inPart)}`), `a read-only superseded-in-part line:\n${file}`);
-  assert.ok(readOnly.includes(`linked-from: ${JSON.stringify([increment.id, friction.id].sort())}`), `a read-only linked-from line, in id order:\n${file}`);
+  assert.ok(readOnly.includes(`linked-from: ${JSON.stringify([increment.id, settled.id].sort())}`), `a read-only linked-from line, in id order:\n${file}`);
 
   const { cursor } = await library.changesSince(0);
   const pushed = await verbOf("push").act({ decision: queue.id, file: "queue.md" }, here, WORDS);

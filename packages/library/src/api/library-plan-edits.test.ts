@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MissingReferenceError, RetireRefusedError } from "@storytree/library";
+import { MissingReferenceError, RetireRefusedError, useStoryKinds } from "@storytree/library";
 
 import { withStorytree } from "../testing/library-api.js";
 import { uniqueProjectName } from "../testing/pg.js";
+import { fileSlip, slip } from "../testing/slip-kind.js";
 
 test("7.29 · naming(id) returns every live record but health that names the id in a field or among a list field's members, whole and in id order, leaving out prose mentions, and none for an id nothing names", async () => {
   const name = uniqueProjectName();
@@ -31,7 +32,8 @@ test("7.29 · naming(id) returns every live record but health that names the id 
   });
 });
 
-test("7.30 · linkingIn(id) returns every live record whose stored links hold the id (an increment, a question, a note) and every friction whose dischargedBy is the id, whole and in id order, leaving out a record naming it only in its text or in another field, and none for an id nothing links to", async () => {
+test("7.30 · linkingIn(id) returns every live record whose stored links hold the id (an increment, a question, a note) and every record whose kind names a linkedBy field that holds the id, whole and in id order, leaving out a record naming it only in its text or in another field, and none for an id nothing links to", async (t) => {
+  t.after(useStoryKinds([slip]));
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -42,21 +44,16 @@ test("7.30 · linkingIn(id) returns every live record whose stored links hold th
     const principle = await lib.writeKnowledge("principle", {
       title: "Never send inline", description: "Inline sends block the request.", statement: "Mail leaves through the queue.", why: "Requests stay fast.", howToApply: "Enqueue, never send.", links: [queue.id],
     });
-    const friction = await lib.writeKnowledge("friction", {
-      title: "Mail sent inline", description: "A send blocked sign-up.", statement: "Sign-up waited on the mail server.", evidence: "Sign-up took 9 s.", impact: "Visitors left.",
-    });
-    await lib.editNote(friction.id, { route: "adr", routeReason: "Decided to queue.", dischargedBy: queue.id });
+    const settled = await fileSlip(lib, "Mail sent inline", { state: "done", settledBy: queue.id });
     await lib.writeKnowledge("principle", {
       title: "Mail is cheap", description: "Sending costs little.", statement: `As ${queue.id} says, mail is queued.`, why: "It is.", howToApply: "Send freely.",
     });
     await lib.recordDecision({ status: "accepted", title: "Mail by topic", text: "Topics replace the queue.", supersedes: [queue.id], justifications: { [queue.id]: "It replaces the queue rule." } } as never);
-    const elsewhere = await lib.writeKnowledge("friction", {
-      title: "Bounces unread", description: "Nobody reads bounces.", statement: "Bounces pile up.", evidence: "400 unread.", impact: "Bad addresses stay.",
-    });
-    await lib.editNote(elsewhere.id, { route: "process", routeReason: "Fixed already.", dischargedBy: "#12" });
+    await fileSlip(lib, "Bounces unread", { state: "done", settledBy: "#12" });
+    await fileSlip(lib, "Names it in another field", { detail: queue.id });
 
-    const expected = await Promise.all([increment.id, question.id, principle.id, friction.id].sort().map((id) => lib.get(id)));
-    assert.deepEqual(await lib.linkingIn(queue.id), expected, "the increment, question and note linking it and the friction it discharged, whole, in id order; not the note citing it in its text nor the decision superseding it");
+    const expected = await Promise.all([increment.id, question.id, principle.id, settled.id].sort().map((id) => lib.get(id)));
+    assert.deepEqual(await lib.linkingIn(queue.id), expected, "the increment, question and note linking it and the slip it settled, whole, in id order; not the note citing it in its text nor the decision superseding it");
     assert.deepEqual(await lib.linkingIn("decision_000000000000"), []);
   });
 });

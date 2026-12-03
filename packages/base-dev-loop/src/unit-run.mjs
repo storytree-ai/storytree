@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/ca
 import { parseJunit } from "./junit.mjs";
 
 import { removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
+import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
 import { storytreeHome as defaultHome } from "./whole-runs.mjs";
 
 const SESSION_VARIABLES = [...WATCHED_HARNESSES.flatMap((harness) => (harness.shellSession === undefined ? [] : [harness.shellSession])), SESSION_ENV];
@@ -17,8 +18,7 @@ export const TEST_LIMIT_MS = 60_000;
 export const UNIT_LIMIT_MS = 180_000;
 export const EXIT_GRACE_MS = 20_000;
 export const CAPTURE_LIMIT_MS = 10_000;
-const LISTING_LIMIT_MS = 10_000;
-const THREAD_GAP_MS = 2_000;
+export { windowsProcesses, windowsThreads };
 export const UNIT_LIMIT_FLOOR_MS = 60_000;
 export const UNIT_LIMIT_CEILING_MS = 900_000;
 const BUSY_SHARE = 0.25;
@@ -121,7 +121,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
   const kill = () => {
     if (platform !== "win32" || report === undefined) return killTree(child);
     watch.killing = true;
-    captureExit({ child, root, runningFile, exitHung: watch.exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
+    captureExit({ child, root, readLines: () => readJsonLines(runningFile), exitHung: watch.exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
   };
   const timer = setInterval(() => {
     if (watch.killing) return;
@@ -300,72 +300,6 @@ function treeCpu(pid, platform) {
     return undefined;
   }
   return new Map(treeRows(table, pid).map((row) => [row.pid, row.used]));
-}
-
-function treeRows(table, pid) {
-  const children = Map.groupBy(table, (row) => row.ppid);
-  const found = table.filter((row) => row.pid === pid);
-  const seen = new Set([pid]);
-  const walk = (parent) => {
-    for (const row of children.get(parent) ?? []) {
-      if (seen.has(row.pid)) continue;
-      seen.add(row.pid);
-      found.push(row);
-      walk(row.pid);
-    }
-  };
-  walk(pid);
-  return found;
-}
-
-function powershellJson(script) {
-  return new Promise((resolve, reject) => {
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", timeout: LISTING_LIMIT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (error) return reject(error);
-      try {
-        resolve(JSON.parse(stdout.trim() || "[]"));
-      } catch (parseError) {
-        reject(parseError);
-      }
-    });
-  });
-}
-
-export function windowsProcesses() {
-  return powershellJson("ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; cpuMs = [math]::Round(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000); commandLine = $_.CommandLine } })");
-}
-
-export function windowsThreads(pids) {
-  const filter = pids.map((pid) => `ProcessHandle='${Number(pid)}'`).join(" OR ");
-  if (filter === "") return Promise.resolve([]);
-  return powershellJson(`ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Thread -Filter "${filter}" | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessHandle; tid = [int]$_.Handle; cpuMs = [double]$_.KernelModeTime + [double]$_.UserModeTime; waitReason = $_.ThreadWaitReason; state = $_.ThreadState } })`);
-}
-
-async function captureExit({ child, root, runningFile, exitHung, listProcesses, listThreads, limitMs, to }) {
-  let cut = false;
-  const capture = async () => {
-    const tree = treeRows(await listProcesses(), child.pid);
-    const pids = tree.map((row) => row.pid);
-    const threads = [];
-    for (const pause of [0, THREAD_GAP_MS]) {
-      await new Promise((done) => setTimeout(done, pause));
-      const at = new Date().toISOString();
-      threads.push({ at, rows: await listThreads(pids) });
-    }
-    const lastEnded = new Map();
-    for (const entry of readJsonLines(runningFile)) if (entry.event === "end" && entry.fullName !== undefined) lastEnded.set(entry.file, entry.fullName);
-    const files = exitHung.map((file) => {
-      const relative = path.relative(root, file).replaceAll("\\", "/");
-      return { file: relative, lastEnded: lastEnded.get(file), alive: tree.some((row) => row.commandLine?.replaceAll("\\", "/").includes(relative) === true) };
-    });
-    if (!cut) writeFileSync(to, JSON.stringify({ files, processes: tree, threads }));
-  };
-  let timer;
-  try {
-    await Promise.race([capture(), new Promise((done) => (timer = setTimeout(done, limitMs)))]);
-  } catch {}
-  cut = true;
-  clearTimeout(timer);
 }
 
 function cpuShare(before, after, platform) {

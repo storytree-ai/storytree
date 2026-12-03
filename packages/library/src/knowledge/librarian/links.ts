@@ -1,9 +1,7 @@
 import type { Note, Related } from "../index.js";
-import type { SchemaRecord, WriteOptions } from "../../records/index.js";
+import { handedNoteKind, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import { allNotes, LibrarianRefusal, noteOf, referencesOf, typesOf, type Reference, type LibrarianLibrary } from "./notes.js";
-
-const UNLINKED = { friction: "friction", resteer: "a re-steer" } as const;
 
 export async function link(library: LibrarianLibrary, from: string, to: string, writer?: WriteOptions, why?: string): Promise<Note | SchemaRecord<"question">> {
   const question = await library.get(from);
@@ -16,9 +14,8 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
   }
   const note = await noteOf(library, from);
   const target = await noteOf(library, to);
-  if (note.type === "friction" || note.type === "resteer") {
-    throw new LibrarianRefusal(`${UNLINKED[note.type]} rests on nothing: friction and re-steers carry no links`);
-  }
+  const unlinked = handedNoteKind(note.type)?.note.unlinked;
+  if (unlinked !== undefined) throw new LibrarianRefusal(`${unlinked} rests on nothing: a record of this kind carries no links`);
   if (note.type === "definition" && target.type !== "decision") {
     throw new LibrarianRefusal(`a definition rests only on a decision, the one that created its term; ${to} is a ${target.type}`);
   }

@@ -3,13 +3,13 @@ import type { PoolClient } from "pg";
 import type { RecordEnvelope } from "../../records/index.js";
 import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS } from "../decisions/schema.js";
 import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS } from "../schema.js";
-import type { NoteType } from "./knowledge.js";
+import type { CoreNoteType, NoteType } from "./knowledge.js";
 import { handedNoteKind } from "../../records/index.js";
 import { noteTypes, REFERENCE_FIELD_NAMES } from "./knowledge.js";
 
 const NOTE_SCHEMAS = { ...KNOWLEDGE_RECORD_SCHEMAS, decision: DECISION_RECORD_SCHEMAS.decision };
 
-const NOTE_VERSIONS: Readonly<Record<NoteType, number>> = { ...KNOWLEDGE_SCHEMA_VERSIONS, decision: DECISION_SCHEMA_VERSIONS.decision };
+const NOTE_VERSIONS: Readonly<Record<CoreNoteType, number>> = { ...KNOWLEDGE_SCHEMA_VERSIONS, decision: DECISION_SCHEMA_VERSIONS.decision };
 
 export async function upgradeMemories(client: PoolClient, project: string): Promise<string[]> {
   const { convertible, warnings } = await pendingMemories(client, project, true);
@@ -82,7 +82,7 @@ function classify(record: RecordEnvelope): Pick<RecordEnvelope, "type" | "versio
   if (["frontCoverOf", "number", ...REFERENCE_FIELD_NAMES.filter((key) => key !== "links")].some((key) => key in fields)) return undefined;
   if (fields.links !== undefined && JSON.stringify(fields.links) !== JSON.stringify(record.fields.links)) return undefined;
   const handed = handedNoteKind(kind);
-  const schema = handed?.schema ?? NOTE_SCHEMAS[kind as NoteType];
+  const schema = handed?.schema ?? NOTE_SCHEMAS[kind as CoreNoteType];
   if (!schema.safeParse(fields).success) return undefined;
-  return { type: kind as NoteType, version: handed?.version ?? NOTE_VERSIONS[kind as NoteType], fields };
+  return { type: kind as NoteType, version: handed?.version ?? NOTE_VERSIONS[kind as CoreNoteType], fields };
 }

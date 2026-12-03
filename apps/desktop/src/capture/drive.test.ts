@@ -5,9 +5,11 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { ensureCluster, findBinaries } from "@storytree/local-postgres";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 const STAND_IN = fileURLToPath(new URL("./testing/stand-in-app.ts", import.meta.url));
+const DESKTOP = fileURLToPath(new URL("../..", import.meta.url));
 
 interface Pids {
   readonly app: number;
@@ -23,7 +25,7 @@ function alive(pid: number): boolean {
   }
 }
 
-async function drive<T>(t: TestContext, timeoutMs: number, body: (reported: () => Promise<Pids>) => Promise<T>): Promise<{ result: Promise<T>; pids: () => Pids }> {
+async function drive<T>(t: TestContext, timeoutMs: number, body: (reported: () => Promise<Pids>) => Promise<T>, before?: (home: string) => Promise<void>): Promise<{ result: Promise<T>; pids: () => Pids }> {
   const { driveApp } = await import("./drive.js");
   const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
   let seen: Pids | undefined;
@@ -33,6 +35,7 @@ async function drive<T>(t: TestContext, timeoutMs: number, body: (reported: () =
     }
     await removeTemp(home);
   });
+  await before?.(home);
   const reported = async (): Promise<Pids> => {
     seen = await waitUntil(() => {
       try { return JSON.parse(readFileSync(path.join(home, "stand-in.json"), "utf8")) as Pids; } catch { return undefined; }
@@ -65,12 +68,14 @@ test("2.68 · a drive that throws leaves neither the app nor its Postgres runnin
   await waitUntil(() => !alive(postmaster), 5_000, "the embedded Postgres to be gone");
 });
 
-test("2.68 · a drive that runs past its limit is rejected naming the limit, and leaves neither the app nor its Postgres running", async t => {
-  const { result, pids } = await drive(t, 15_000, async reported => {
+test("2.68 · a drive that runs past its limit is rejected naming the limit, and leaves neither the app nor its Postgres running", { timeout: 240_000 }, async t => {
+  const { result, pids } = await drive(t, 30_000, async reported => {
     await reported();
     await new Promise<never>(() => {});
+  }, async home => {
+    await ensureCluster(path.join(home, "pgdata"), { bin: findBinaries({ resolveFrom: DESKTOP }) });
   });
-  await assert.rejects(result, /15000|15 s\b|15 seconds/);
+  await assert.rejects(result, /30000|30 s\b|30 seconds/);
   const { app, postmaster } = pids();
   assert.equal(alive(app), false, "the app is gone");
   await waitUntil(() => !alive(postmaster), 5_000, "the embedded Postgres to be gone");

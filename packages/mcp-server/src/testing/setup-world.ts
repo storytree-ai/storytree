@@ -3,7 +3,7 @@ import path from "node:path";
 import { type Homes } from "@storytree/session-management";
 import { seedStarterPack } from "@storytree/app-setup/project";
 import { writeMarker } from "@storytree/project-and-caller/testing/folders";
-import { approveCheckout, dropTestProjects, placeTestServer, testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { approveCheckout, placeTestServer, testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { connect } from "@storytree/library";
 import { codex } from "../testing/agent.js";
 
@@ -108,7 +108,6 @@ export async function seedEdgeFactories(storytree: Storytree, names: { roleless:
   const bareReading = await bare.writeKnowledge("principle", READ_FIRST);
   await bare.writeKnowledge("agent", { ...role("explorer", "Bare search"), context: [bareReading.id] });
   await bare.close();
-  await (await storytree.openProject(gone)).close();
   const plainOne = await storytree.openProject(notFactory);
   const plainReading = await plainOne.writeKnowledge("principle", READ_FIRST);
   await plainOne.writeKnowledge("agent", { ...role("session-orchestrator", "Not a factory's session"), context: [plainReading.id] });
@@ -121,5 +120,4 @@ export async function seedEdgeFactories(storytree: Storytree, names: { roleless:
   const goneProduct = await storytree.openProject(`${gone}-p`);
   await goneProduct.recordFactory(gone);
   await goneProduct.close();
-  await dropTestProjects([gone]);
 }

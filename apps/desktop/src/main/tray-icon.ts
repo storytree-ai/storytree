@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import { nativeImage, type NativeImage } from "electron";
 
 import { markIcon, type IconColourway } from "./app-icon.js";

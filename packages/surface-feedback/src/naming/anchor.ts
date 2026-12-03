@@ -1,4 +1,3 @@
-// Capability 2 · Surface naming
 import { FEEDBACK_PICK_EVENT, type DrawnObject, type FeedbackAnchor, type FeedbackPickDetail } from "../record/bridge.js";
 
 export const HTML_LIMIT = 2048;

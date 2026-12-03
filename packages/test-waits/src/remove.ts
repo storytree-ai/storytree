@@ -1,4 +1,3 @@
-// Capability 3 · Removing a test's folders
 import { rm as removeTree } from "node:fs/promises";
 
 import { scaled } from "./factor.js";

@@ -33,5 +33,5 @@ Quality control on the code slice of one green change before the gate: a fresh-c
 
 **Stands on:** notes in the library; find one by its title with the MCP server's `search_notes`.
 - **Required reading:** Lag is measured by named action, after merges and in real use; a timing never gates a merge · Read a screen: can you tell it, and where do you look · Raise what a user would trip on, not what a reviewer would prefer
-- **Rules:** A compliance gate turns a judgment ceremony into theatre · The user stays in control: a surface may be stale, never laggy
+- **Rules:** A compliance gate turns a judgment ceremony into theatre · The user stays in control: a surface may be stale, never laggy · A check that could not run is unverified, not refuted
 """

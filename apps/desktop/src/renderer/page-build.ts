@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import path from "node:path";
 
 export function pageBuild(folder: string, desktop = path.resolve(import.meta.dirname, "../..")) {

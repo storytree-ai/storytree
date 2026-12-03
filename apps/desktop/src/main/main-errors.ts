@@ -1,4 +1,3 @@
-// Capability 9 · Errors and app.log
 export interface MainProcess {
   on(event: "uncaughtException" | "unhandledRejection", listener: (reason: unknown) => void): unknown;
 }

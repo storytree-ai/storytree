@@ -10,6 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { main, planRules, poolRules, prepareCheckout, PUSH_URL, runPool } from "./launch.mjs";
 import { codeVersion } from "./queue.mjs";
+import { versionsAfterEachEdit } from "./testing/code-repo.mjs";
 import { box, folder, now, poolWork } from "./testing/launch-box.mjs";
 
 const run = promisify(execFile);
@@ -294,6 +295,14 @@ test("3.10 · its own code is the code it runs: a merge touching only other dev 
   pooled.sleep = async () => { await new Promise((go) => setImmediate(go)); if (pooled.briefs.length > 1) await writeFile(join(pooled.lanesDir, "pool-stop"), ""); };
   assert.equal(await main(["pool"], pooled), 3, "its configuration changed under it, past what it reads live (3.39): it restarts");
   assert.equal(pooled.briefs.length, 1, "starting nothing more");
+});
+
+test("3.10 · an edit to any of the watcher's modules the pool's code lists changes the dispatcher's code version, so it restarts", async (t) => {
+  const edits = await versionsAfterEachEdit(t, ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs"], (repo) => codeVersion({ repo }));
+  for (const { name, before, after } of edits) {
+    assert.ok(before, `${name}: the pool's code is read`);
+    assert.notEqual(after, before, `${name}: editing it changes the version`);
+  }
 });
 
 test("3.11 · with free slots and nothing ready, one planning session starts for a qualifying arc, never two at once", async (t) => {

@@ -19,11 +19,13 @@ export const GUESSES: Readonly<Record<string, string>> = {
   story: "tree [<story>]",
   sessions: "session list",
   machines: "machine list",
+  "stale-claims": "workspace stale",
 };
 
 export const POINTERS: Readonly<Record<string, string>> = {
   "adr show": "adr pull",
   wait: "arc increment wait",
+  claims: "noticeboard",
   "file-owners": "workspace owners",
   "friction list": "library list friction",
   "library open": "library read",
@@ -88,6 +90,8 @@ function familiesOf(mounting: ReturnType<typeof declaredIn>): Family[] {
 const declared = declaredIn();
 
 export const FAMILIES: readonly Family[] = familiesOf(declared);
+
+export const UNLOADABLE: readonly string[] = Object.values(declared.failed ?? {});
 
 const FROM_PLUGINS = new Set(declared.parts.flatMap((family, at) => pluginAt(declared, at) === undefined ? [] : [family.name]));
 

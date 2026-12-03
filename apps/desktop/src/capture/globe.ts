@@ -1,4 +1,3 @@
-// Capability 2 · Storytree projects
 import type { Page } from "playwright-core";
 
 export interface GlobeTarget {

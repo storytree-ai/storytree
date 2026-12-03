@@ -1,5 +1,3 @@
-// Capability 1 · Teaching cards
-
 import { CONCEPTS } from "@storytree/shown-words";
 
 const { one: capability, many: capabilities } = CONCEPTS.capability;

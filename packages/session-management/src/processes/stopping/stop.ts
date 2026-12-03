@@ -94,6 +94,109 @@ function bounded(value: number | undefined, fallback: number): number {
   return ms;
 }
 
+interface Stopping {
+  readonly caller: ReturnType<typeof ownerSchema.safeParse>;
+  readonly signal: (identity: ProcessIdentity, phase: StopPhase) => Promise<SignalResult>;
+  readonly waits: { readonly polite: number; readonly force: number };
+  readonly gaps: Map<string, ObservationGap>;
+  readonly read: () => Promise<LedgerReading>;
+  readonly observe: (run: RunRecord) => Promise<ProcessReading>;
+}
+interface Member { run: string; pid: number; owner: RunOwner; process: ProcessReading; attempts: StopAttempt[] }
+interface Watch {
+  readonly env: Stopping;
+  readonly root: RunRecord;
+  readonly caller: RunOwner;
+  readonly covered: Map<string, RunRecord>;
+  readonly excluded: Map<string, StopExclusion>;
+  readonly members: Map<string, Member>;
+}
+
+function coverage(root: RunRecord, caller: RunOwner, ledger: LedgerReading): { covered: Map<string, RunRecord>; excluded: Map<string, StopExclusion> } {
+  const excluded = new Map<string, StopExclusion>();
+  const covered = new Map<string, RunRecord>();
+  for (const run of descendants(root, ledger.runs)) {
+    const parent = run.id === root.id ? undefined : covered.get(run.parentRun!);
+    const badLink = run.id !== root.id && (!parent || (!sameOwner(parent.owner, run.owner) &&
+      !(run.owner.parentSession === parent.owner.session && run.owner.harness === parent.owner.harness)));
+    const why = refusal(run, caller, ledger) ?? (badLink ? 'parent link does not establish ownership of this descendant' : undefined);
+    if (why) excluded.set(run.id, { run: run.id, owner: run.owner, reason: why });
+    else covered.set(run.id, run);
+  }
+  return { covered, excluded };
+}
+
+function allGone(members: ReadonlyMap<string, Member>): boolean {
+  return [...members.values()].every(member => member.process.state === 'gone');
+}
+
+async function refresh({ env, root, caller, covered, excluded, members }: Watch): Promise<void> {
+  const current = await env.read();
+  for (const run of descendants(root, current.runs)) if (!covered.has(run.id) && !excluded.has(run.id)) {
+    excluded.set(run.id, { run: run.id, owner: run.owner, reason: 'descendant registered during the stop; name it in a new stop request' });
+  }
+  for (const run of covered.values()) {
+    const found = current.runs.find(row => row.id === run.id);
+    const why = !found || JSON.stringify(found) !== JSON.stringify(run) ? 'run record changed or became unreadable during stop' : refusal(found, caller, current);
+    const member = members.get(run.id)!;
+    if (why) {
+      excluded.set(run.id, { run: run.id, owner: run.owner, reason: why });
+      member.process = { state: 'unknown', reason: why };
+    } else if (!excluded.has(run.id)) member.process = await env.observe(run);
+  }
+}
+
+async function attempt(signal: Stopping['signal'], identity: ProcessIdentity, phase: StopPhase): Promise<SignalResult> {
+  try { return await signal(identity, phase); }
+  catch (error) { return { status: 'unknown', reason: `stop attempt failed: ${reason(error)}` }; }
+}
+
+async function settle(watch: Watch, waitMs: number): Promise<void> {
+  const deadline = performance.now() + waitMs;
+  do {
+    await refresh(watch);
+    if (allGone(watch.members) || performance.now() >= deadline) break;
+    await pause(Math.min(25, Math.max(0, deadline - performance.now())));
+  } while (true);
+}
+
+async function signalPhases(watch: Watch): Promise<void> {
+  const { env, covered, excluded, members } = watch;
+  for (const phase of ['polite', 'force'] as const) {
+    await refresh(watch);
+    for (const run of covered.values()) {
+      await refresh(watch);
+      const member = members.get(run.id)!;
+      if (excluded.has(run.id) || member.process.state !== 'live' || run.birth.state !== 'live') continue;
+      member.attempts.push({ phase, result: await attempt(env.signal, run.birth.identity, phase) });
+    }
+    await settle(watch, env.waits[phase]);
+    if (allGone(members)) break;
+  }
+}
+
+async function stopTarget(target: string, env: Stopping): Promise<StopTarget> {
+  const { caller } = env;
+  const ledger = await env.read();
+  const root = ledger.runs.find(run => run.id === target);
+  const rejected = !z.uuid().safeParse(target).success ? 'target must be a registered run UUID' :
+    !root ? 'target is unregistered or its record cannot be read' :
+    !caller.success ? 'stop needs a usable resolved caller' : refusal(root, caller.data, ledger);
+  if (rejected || !root || !caller.success) {
+    return { target, ...(root ? { owner: root.owner } : {}), status: 'refused',
+      reason: rejected ?? 'unestablished ownership', members: [], excluded: [] };
+  }
+  const { covered, excluded } = coverage(root, caller.data, ledger);
+  const members = new Map<string, Member>();
+  for (const run of covered.values()) members.set(run.id, { run: run.id, pid: run.pid, owner: run.owner, process: await env.observe(run), attempts: [] });
+  await signalPhases({ env, root, caller: caller.data, covered, excluded, members });
+  const complete = excluded.size === 0 && env.gaps.size === 0 && allGone(members);
+  const attempted = [...members.values()].some(member => member.attempts.length > 0);
+  return { target, owner: root.owner, status: complete ? (attempted ? 'stopped' : 'already-gone') : 'incomplete',
+    ...(!complete ? { reason: 'covered work, ownership or inventory could not be fully confirmed gone; records retained' } : {}),
+    members: [...members.values()], excluded: [...excluded.values()] };
+}
+
 export async function stopOwned(options: StopOptions, dependencies: StopDependencies = {}): Promise<StopResult> {
   const waits = { polite: bounded(options.graceMs, 2000), force: bounded(options.forceMs, 2000) };
   const caller = ownerSchema.safeParse(options.owner);
@@ -110,70 +213,9 @@ export async function stopOwned(options: StopOptions, dependencies: StopDependen
     try { return await probe(run.birth.identity); }
     catch (error) { return { state: 'unknown', reason: `process probe failed: ${reason(error)}` }; }
   };
+  const env: Stopping = { caller, signal, waits, gaps, read, observe };
   const targets: StopTarget[] = [];
-  for (const target of options.targets) {
-    const ledger = await read();
-    const root = ledger.runs.find(run => run.id === target);
-    const rejected = !z.uuid().safeParse(target).success ? 'target must be a registered run UUID' :
-      !root ? 'target is unregistered or its record cannot be read' :
-      !caller.success ? 'stop needs a usable resolved caller' : refusal(root, caller.data, ledger);
-    if (rejected || !root || !caller.success) {
-      targets.push({ target, ...(root ? { owner: root.owner } : {}), status: 'refused',
-        reason: rejected ?? 'unestablished ownership', members: [], excluded: [] });
-      continue;
-    }
-    const excluded = new Map<string, StopExclusion>();
-    const covered = new Map<string, RunRecord>();
-    for (const run of descendants(root, ledger.runs)) {
-      const parent = run.id === root.id ? undefined : covered.get(run.parentRun!);
-      const badLink = run.id !== root.id && (!parent || (!sameOwner(parent.owner, run.owner) &&
-        !(run.owner.parentSession === parent.owner.session && run.owner.harness === parent.owner.harness)));
-      const why = refusal(run, caller.data, ledger) ?? (badLink ? 'parent link does not establish ownership of this descendant' : undefined);
-      if (why) excluded.set(run.id, { run: run.id, owner: run.owner, reason: why });
-      else covered.set(run.id, run);
-    }
-    const members = new Map<string, { run: string; pid: number; owner: RunOwner; process: ProcessReading; attempts: StopAttempt[] }>();
-    for (const run of covered.values()) members.set(run.id, { run: run.id, pid: run.pid, owner: run.owner, process: await observe(run), attempts: [] });
-    const refresh = async () => {
-      const current = await read();
-      for (const run of descendants(root, current.runs)) if (!covered.has(run.id) && !excluded.has(run.id)) {
-        excluded.set(run.id, { run: run.id, owner: run.owner, reason: 'descendant registered during the stop; name it in a new stop request' });
-      }
-      for (const run of covered.values()) {
-        const found = current.runs.find(row => row.id === run.id);
-        const why = !found || JSON.stringify(found) !== JSON.stringify(run) ? 'run record changed or became unreadable during stop' : refusal(found, caller.data, current);
-        const member = members.get(run.id)!;
-        if (why) {
-          excluded.set(run.id, { run: run.id, owner: run.owner, reason: why });
-          member.process = { state: 'unknown', reason: why };
-        } else if (!excluded.has(run.id)) member.process = await observe(run);
-      }
-    };
-    for (const phase of ['polite', 'force'] as const) {
-      await refresh();
-      for (const run of covered.values()) {
-        await refresh();
-        const member = members.get(run.id)!;
-        if (excluded.has(run.id) || member.process.state !== 'live' || run.birth.state !== 'live') continue;
-        let result: SignalResult;
-        try { result = await signal(run.birth.identity, phase); }
-        catch (error) { result = { status: 'unknown', reason: `stop attempt failed: ${reason(error)}` }; }
-        member.attempts.push({ phase, result });
-      }
-      const deadline = performance.now() + waits[phase];
-      do {
-        await refresh();
-        if ([...members.values()].every(member => member.process.state === 'gone') || performance.now() >= deadline) break;
-        await pause(Math.min(25, Math.max(0, deadline - performance.now())));
-      } while (true);
-      if ([...members.values()].every(member => member.process.state === 'gone')) break;
-    }
-    const complete = excluded.size === 0 && gaps.size === 0 && [...members.values()].every(member => member.process.state === 'gone');
-    const attempted = [...members.values()].some(member => member.attempts.length > 0);
-    targets.push({ target, owner: root.owner, status: complete ? (attempted ? 'stopped' : 'already-gone') : 'incomplete',
-      ...(!complete ? { reason: 'covered work, ownership or inventory could not be fully confirmed gone; records retained' } : {}),
-      members: [...members.values()], excluded: [...excluded.values()] });
-  }
+  for (const target of options.targets) targets.push(await stopTarget(target, env));
   return { machine: localMachine(), scope: 'registered-runs-and-linked-descendants', nativeTree: 'unconfirmed',
     ok: targets.length > 0 && targets.every(target => target.status === 'stopped' || target.status === 'already-gone'),
     targets, gaps: [...gaps.values()], coverage: LAUNCH_COVERAGE };

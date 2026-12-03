@@ -22,9 +22,9 @@ type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ?
 const named: Same<Extract<RecordType, "sheet">, "sheet"> = true;
 const typed: Same<FieldsOf<"sheet">, { words: string; heard: boolean }> = true;
 
-test("3.25 · a story package that augments @storytree/library's RecordSchemas with its kind gets RecordType naming it and FieldsOf its schema's type, so its typed write and read need no cast and a write of the wrong type does not compile", async () => {
+test("3.25 · a story package that augments @storytree/library's RecordSchemas with its kind gets RecordType naming it and FieldsOf its schema's type, so its typed write and read need no cast and a write of the wrong type does not compile", async (t) => {
   assert.deepEqual([named, typed], [true, true]);
-  useStoryKinds([SHEET]);
+  t.after(useStoryKinds([SHEET]));
   await withLibrary(async (library) => {
     const written: SchemaRecord<"sheet"> = await library.createStoryRecord("sheet", { words: "park the globe idea", heard: false });
     const listed: SchemaRecord<"sheet">[] = await library.list("sheet");

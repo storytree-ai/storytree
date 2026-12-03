@@ -1,4 +1,3 @@
-// Capability 3 · Feedback record
 import { randomUUID } from "node:crypto";
 
 import type { Storytree } from "@storytree/library";

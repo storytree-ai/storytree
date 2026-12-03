@@ -1,6 +1,6 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, registerHooks, stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -22,7 +22,46 @@ export interface StandIns {
 
 export const PLUGIN_INTERFACE = 1;
 
-const load = createRequire((import.meta.url as string | undefined) ?? pathToFileURL(__filename).href);
+const requireFrom = createRequire((import.meta.url as string | undefined) ?? pathToFileURL(__filename).href);
+
+let hooked = false;
+
+function resolveTsForJs(): void {
+  if (hooked) return;
+  hooked = true;
+  registerHooks({
+    resolve(specifier, context, next) {
+      try {
+        return next(specifier, context);
+      } catch (error) {
+        const sibling = /^\.\.?\//.test(specifier) && specifier.endsWith(".js") && context.parentURL?.endsWith(".ts");
+        if ((error as { code?: string }).code === "ERR_MODULE_NOT_FOUND" && sibling) return next(`${specifier.slice(0, -3)}.ts`, context);
+        throw error;
+      }
+    },
+    load(url, context, next) {
+      const loaded = next(url, context);
+      const format = loaded.format as string | null | undefined;
+      if (format !== "module-typescript" && format !== "commonjs-typescript") return loaded;
+      return { ...loaded, format: format === "module-typescript" ? "module" : "commonjs", source: stripped(Buffer.from(loaded.source as Uint8Array).toString("utf8"), url) };
+    },
+  });
+}
+
+function stripped(code: string, sourceUrl: string): string {
+  const emit = process.emitWarning;
+  process.emitWarning = () => undefined;
+  try {
+    return stripTypeScriptTypes(code, { mode: "transform", sourceUrl });
+  } finally {
+    process.emitWarning = emit;
+  }
+}
+
+function load(file: string): unknown {
+  resolveTsForJs();
+  return requireFrom(file);
+}
 
 function pluginPackage(folder: string | undefined, plugin: string): { dir: string; pkg: { exports?: unknown; storytree?: unknown } } {
   if (folder === undefined) throw new Error("no factory folder is chosen on this computer (storytree settings set factory <folder>)");

@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { buildCapture, captureSeed, fakeBridge, withCapture, type CaptureContext, type FakeBridge } from "../capture/index.js";
+import { buildCapture, captureSeed, fakeBridge, settledMap, withCapture, type CaptureContext, type FakeBridge } from "../capture/index.js";
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -69,6 +69,7 @@ test("2.46 · while the left rail is resized, collapsed or shown again, the map 
   await bridge.install(page);
   await page.goto(`${origin}/index.html`, { waitUntil: "domcontentloaded", timeout: 180_000 });
   await page.waitForFunction(() => document.body.dataset.state === "ready", undefined, { timeout: 180_000 });
+  await settledMap(page);
   const beside = async (state: string) => {
     await page.waitForFunction(() => {
       const forest = document.querySelector<HTMLElement>("main > .forest")!;

@@ -89,3 +89,23 @@ test("28.31 · a connection given neither bound keeps a finished read's connecti
     }),
   );
 });
+
+test("28.31 · a connection given maxConnections 1 completes a read that waits for the pool's one busy connection longer than its connect timeout", async () => {
+  const url = new URL(testServerUrl());
+  url.searchParams.delete("connect_timeout");
+  const own = `${uniqueProjectName()}-bounds`;
+  const storytree = await connect({ url: url.href, maxConnections: 1, connectTimeoutMs: 300 });
+  try {
+    const pool = await storytree.ownDatabase(own);
+
+    const reads = await Promise.all([
+      pool.query<{ n: number }>("SELECT 1::int AS n FROM pg_sleep(1.2)"),
+      pool.query<{ n: number }>("SELECT 2::int AS n"),
+    ]);
+
+    assert.deepEqual(reads.map((read) => read.rows), [[{ n: 1 }], [{ n: 2 }]]);
+  } finally {
+    await storytree.close();
+    await dropTestDatabases([own]);
+  }
+});

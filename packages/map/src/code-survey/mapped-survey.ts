@@ -13,6 +13,50 @@ type Walked = { readonly files: StorySurvey["files"]; readonly versions: readonl
 
 const linesOf = (text: string): number => text.split("\n").filter((line) => line.trim() !== "").length;
 
+async function linesAt(counted: Map<string, { readonly version: string; readonly lines: number }>, source: SurveySource, full: string): Promise<{ readonly lines: number; readonly version: string } | undefined> {
+  const found = await source.file(full);
+  if (found === undefined) return undefined;
+  const kept = counted.get(full);
+  if (kept?.version === found.version) return kept;
+  const lines = linesOf(await found.read());
+  counted.set(full, { version: found.version, lines });
+  return { lines, version: found.version };
+}
+
+async function manifestAt(manifests: Map<string, { readonly version: string; readonly manifest: ReturnType<typeof manifestFrom> }>, source: SurveySource, full: string): Promise<ReturnType<typeof manifestFrom>> {
+  const found = await source.file(full);
+  if (found === undefined) return undefined;
+  const kept = manifests.get(full);
+  if (kept?.version === found.version) return kept.manifest;
+  const manifest = manifestFrom(await found.read());
+  manifests.set(full, { version: found.version, manifest });
+  return manifest;
+}
+
+async function walkedCode(source: SurveySource, root: string, walk: Walked): Promise<SourceFile[]> {
+  return (await Promise.all(walk.files.map(async ({ path: file }): Promise<SourceFile | undefined> => {
+    const found = await source.file(path.join(root, file));
+    return found === undefined ? undefined : { path: file, text: await found.read() };
+  }))).filter((file): file is SourceFile => file !== undefined);
+}
+
+function linkStories(found: ReadonlyMap<string, { readonly walk: Walked }>): { readonly storyOf: Map<string, string>; readonly dependsOn: Map<string, readonly string[]> } {
+  const storyOf = new Map([...found].flatMap(([id, { walk: { name } }]) => name === undefined ? [] : [[name, id] as const]));
+  const dependsOn = new Map([...found].map(([id, { walk: { deps } }]) => [id, [...new Set(deps.flatMap((dep) => {
+    const other = storyOf.get(dep);
+    return other === undefined || other === id ? [] : [other];
+  }))]] as const));
+  return { storyOf, dependsOn };
+}
+
+function ownedFiles(story: MappedStory, files: StorySurvey["files"]): StorySurvey["files"] {
+  const covering = story.capabilities.flatMap(({ id: capability, covers }) => (covers ?? []).map((cover) => ({ capability, cover })));
+  return covering.length === 0 ? files : files.map((file) => {
+    const owner = covering.find(({ cover }) => cover === "." || file.path === cover || file.path.startsWith(`${cover}/`));
+    return owner === undefined ? file : { ...file, capability: owner.capability };
+  });
+}
+
 export function mappedSurveyReader(readText: (file: string) => Promise<string>) {
   const counted = new Map<string, { readonly version: string; readonly lines: number }>();
   const manifests = new Map<string, { readonly version: string; readonly manifest: ReturnType<typeof manifestFrom> }>();
@@ -20,32 +64,12 @@ export function mappedSurveyReader(readText: (file: string) => Promise<string>) 
   const edged = new Map<string, { readonly key: string; readonly edges: NonNullable<StorySurvey["edges"]> }>();
   const last = new Map<string, StorySurvey>();
 
-  async function linesAt(source: SurveySource, full: string): Promise<{ readonly lines: number; readonly version: string } | undefined> {
-    const found = await source.file(full);
-    if (found === undefined) return undefined;
-    const kept = counted.get(full);
-    if (kept?.version === found.version) return kept;
-    const lines = linesOf(await found.read());
-    counted.set(full, { version: found.version, lines });
-    return { lines, version: found.version };
-  }
-
-  async function manifestAt(source: SurveySource, full: string): Promise<ReturnType<typeof manifestFrom>> {
-    const found = await source.file(full);
-    if (found === undefined) return undefined;
-    const kept = manifests.get(full);
-    if (kept?.version === found.version) return kept.manifest;
-    const manifest = manifestFrom(await found.read());
-    manifests.set(full, { version: found.version, manifest });
-    return manifest;
-  }
-
   async function walk(story: MappedStory, source: SurveySource, root: string, left: ReadonlySet<string>): Promise<Walked> {
     const files = (await Promise.all(story.mapped.folders.map(async (folder) => {
       const paths = await codeUnder(source, path.join(root, folder), left);
-      return Promise.all(paths.map(async (full) => ({ full, read: await linesAt(source, full) })));
+      return Promise.all(paths.map(async (full) => ({ full, read: await linesAt(counted, source, full) })));
     }))).flat();
-    const manifest = await manifestAt(source, path.join(root, story.mapped.package, "package.json"));
+    const manifest = await manifestAt(manifests, source, path.join(root, story.mapped.package, "package.json"));
     const listed = [...new Map(files.flatMap(({ full, read }) => read === undefined ? [] : [[path.relative(root, full).split(path.sep).join("/"), read] as const]))]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return {
@@ -62,10 +86,7 @@ export function mappedSurveyReader(readText: (file: string) => Promise<string>) 
     const key = JSON.stringify([walk.files.map((file) => file.path), walk.versions, [...owners]]);
     const kept = edged.get(story.id);
     if (kept?.key === key) return kept.edges;
-    const code = (await Promise.all(walk.files.map(async ({ path: file }): Promise<SourceFile | undefined> => {
-      const found = await source.file(path.join(root, file));
-      return found === undefined ? undefined : { path: file, text: await found.read() };
-    }))).filter((file): file is SourceFile => file !== undefined);
+    const code = await walkedCode(source, root, walk);
     await readersReady(code.map((file) => file.path));
     const packageRoot = story.mapped.package === "." ? "" : `${path.posix.normalize(story.mapped.package)}/`;
     const edges = storyEdges([{ id: story.id, files: code, packages: [{ root: packageRoot, name: walk.name ?? story.mapped.package, exports: {} }], owners }]).get(story.id) ?? [];
@@ -93,19 +114,11 @@ export function mappedSurveyReader(readText: (file: string) => Promise<string>) 
       }));
     }));
 
-    const storyOf = new Map([...found].flatMap(([id, { walk: { name } }]) => name === undefined ? [] : [[name, id] as const]));
-    const dependsOn = new Map([...found].map(([id, { walk: { deps } }]) => [id, [...new Set(deps.flatMap((dep) => {
-      const other = storyOf.get(dep);
-      return other === undefined || other === id ? [] : [other];
-    }))]] as const));
+    const { storyOf, dependsOn } = linkStories(found);
     const surveys = new Map<string, StorySurvey>();
     for (const [id, { story, folder, source, root, walk }] of found) {
       const loop = loopThrough(id, dependsOn);
-      const covering = story.capabilities.flatMap(({ id: capability, covers }) => (covers ?? []).map((cover) => ({ capability, cover })));
-      const files = covering.length === 0 ? walk.files : walk.files.map((file) => {
-        const owner = covering.find(({ cover }) => cover === "." || file.path === cover || file.path.startsWith(`${cover}/`));
-        return owner === undefined ? file : { ...file, capability: owner.capability };
-      });
+      const files = ownedFiles(story, walk.files);
       const edges = await edgesOf(story, source, root, walk, files);
       const survey: StorySurvey = { files, imports: [], tests: [], ...(edges.length === 0 ? {} : { edges }), dependsOn: dependsOn.get(id)!, mapped: { folder, ...(loop === undefined ? {} : { loop }) } };
       const before = last.get(id);

@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { format } from "node:util";
 

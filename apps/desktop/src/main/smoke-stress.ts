@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import type { AnnotatedTree } from "@storytree/library";
 
 export interface LoadingWindow {

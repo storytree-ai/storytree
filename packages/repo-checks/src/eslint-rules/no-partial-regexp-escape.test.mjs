@@ -2,11 +2,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["no-partial-regexp-escape"];
+const RULE = "storytree/no-partial-regexp-escape";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const code = (line) => line.replaceAll("#", "$").replaceAll("~", "`");
 const refused = (line) => ({ code: code(line), errors: [{ messageId: "partialRegexpEscape", line: 1 }] });
 
@@ -14,7 +30,7 @@ test("8.31 · storytree/no-partial-regexp-escape refuses, as new RegExp(…) or 
   assert.match(rule?.meta?.messages?.partialRegexpEscape ?? "", /escape_159b701eadc6/);
   assert.ok(rule.meta.messages.partialRegexpEscape.includes(code(String.raw`/[.*+?^#{}()|[\]\\]/g, "\\#&"`)), rule.meta.messages.partialRegexpEscape);
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("no-partial-regexp-escape", rule, {
+  lint({
     valid: [
       String.raw`new RegExp(x.replace(/[.*+?^#{}()|[\]\\]/g, "\\#&"));`,
       String.raw`new RegExp(~a #{x.replace(/[.*+?^#{}()|[\]\\]/g, "\\#&")} b~);`,
@@ -35,9 +51,9 @@ test("8.31 · storytree/no-partial-regexp-escape refuses, as new RegExp(…) or 
       refused(String.raw`new RegExp(~["']\\#{extension}["']~);`),
       refused(String.raw`new RegExp(~a\\\\\\#{x}~);`),
     ],
-  });
+  }, "ts");
 
-  new RuleTester().run("no-partial-regexp-escape", rule, {
+  lint({
     valid: [code(String.raw`new RegExp(x.replace(/[.*+?^#{}()|[\]\\]/g, "\\#&"));`)],
     invalid: [refused(String.raw`new RegExp(x.replaceAll("\\", "\\\\"));`)],
   });

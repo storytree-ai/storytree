@@ -15,9 +15,11 @@ export function recordReds(root, { tests = [], unloaded = [] }) {
   };
   const head = git("rev-parse", "HEAD");
   const lines = failed.map((row) => `${JSON.stringify({ at, head, ...row })}\n`).join("");
-  const common = head === "" || git("symbolic-ref", "-q", "HEAD") === "" ? "" : git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  const detached = head !== "" && git("symbolic-ref", "-q", "HEAD") === "";
+  const common = head === "" || detached ? "" : git("rev-parse", "--path-format=absolute", "--git-common-dir");
   for (const file of [path.join(root, ".pgtest", "red-runs.jsonl"), ...(common === "" ? [] : [path.join(common, "storytree", "red-runs.jsonl")])]) {
     mkdirSync(path.dirname(file), { recursive: true });
     appendFileSync(file, lines);
   }
+  if (detached) return "reds kept only in .pgtest/red-runs.jsonl: HEAD is detached, so they were not added to the shared red-runs log the review reads; to see a red meant for review, run on a named branch (git worktree add -b <branch> <path>)";
 }

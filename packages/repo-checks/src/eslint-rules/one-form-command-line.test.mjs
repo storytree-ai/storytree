@@ -1,16 +1,29 @@
 // Capability 8 · Storytree's own test and gate entries.
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-
-import { RuleTester } from "oxlint/plugins-dev";
 
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["one-form-command-line"];
-const at = (file) => path.join(process.cwd(), file);
-const SOURCE = at("packages/base-dev-loop/src/unit-run.mjs");
+const RULE = "storytree/one-form-command-line";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
+const SOURCE = "packages/base-dev-loop/src/unit-run.mjs";
 const HEADER = [
   `import { readFileSync } from "node:fs";`,
   `import { readFile } from "node:fs/promises";`,
@@ -29,7 +42,7 @@ test("8.36 · storytree/one-form-command-line refuses, in a non-test source file
   assert.match(message, /repo-relative/i, "says to compare repo-relative paths");
   assert.match(message, /\bone form\b/i, "says to put both sides in one form");
 
-  new RuleTester({ cwd: process.cwd() }).run("one-form-command-line", rule, {
+  lint({
     valid: [
       passes(source(String.raw`export const alive = (tree, relative) => tree.some((row) => row.commandLine?.replaceAll("\\", "/").includes(relative) === true);`)),
       passes(source(String.raw`export const alive = (row, x) => row.CommandLine.replace(/\\/g, "/").includes(x);`)),
@@ -40,9 +53,9 @@ test("8.36 · storytree/one-form-command-line refuses, in a non-test source file
       passes(source(`export const same = (row, x) => row.name === x;`)),
       passes(source(String.raw`export const lowered = (row, x) => row.commandLine.replaceAll("\\", "/").toLowerCase().includes(x);`)),
       passes(source(`export const sandboxOff = (app) => app.commandLine.hasSwitch("no-sandbox");`)),
-      passes(source(ESCAPE), at("packages/x/src/a.test.mjs")),
-      passes(source(ESCAPE), at("scripts/x.mjs")),
-      passes(source(ESCAPE), at("docs/packages/x.mjs")),
+      passes(source(ESCAPE), "packages/x/src/a.test.mjs"),
+      passes(source(ESCAPE), "scripts/x.mjs"),
+      passes(source(ESCAPE), "docs/packages/x.mjs"),
     ],
     invalid: [
       refused(source(ESCAPE)),
@@ -54,7 +67,7 @@ test("8.36 · storytree/one-form-command-line refuses, in a non-test source file
       refused(source(`export const isOurs = (pid, x) => readFileSync('/proc/#{pid}/cmdline', "utf8").includes(x);`)),
       refused(source(`export const isOurs = async (pid, x) => (await readFile('/proc/#{pid}/cmdline', "utf8")).endsWith(x);`)),
       refused(source(`export const scan = (tree, file) => {`, `  const found = tree.filter((row) => row.commandLine.includes(file));`, `  return found;`, `};`), 5),
-      refused(source(ESCAPE), 4, at("apps/desktop/src/main/runs.mjs")),
+      refused(source(ESCAPE), 4, "apps/desktop/src/main/runs.mjs"),
       refused(source(`export const lowered = (row, x) => row.commandLine.toLowerCase().includes(x);`)),
       refused(source(`export const trimmed = (row, x) => row.commandLine.trim().endsWith(x);`)),
       refused(source(`export const same = (row, x) => row.CommandLine.toLowerCase() === x;`)),
@@ -62,10 +75,10 @@ test("8.36 · storytree/one-form-command-line refuses, in a non-test source file
     ],
   });
 
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("one-form-command-line", rule, {
-    valid: [passes(String.raw`export const alive = (tree: { commandLine?: string }[], file: string) => tree.some((row) => row.commandLine?.replaceAll("\\", "/").includes(file) === true);`, at("apps/desktop/src/main/runs.ts"))],
-    invalid: [refused(`export const alive = (tree: { commandLine?: string }[], file: string) => tree.some((row) => row.commandLine?.includes(file) === true);`, 1, at("apps/desktop/src/main/runs.ts"))],
-  });
+  lint({
+    valid: [passes(String.raw`export const alive = (tree: { commandLine?: string }[], file: string) => tree.some((row) => row.commandLine?.replaceAll("\\", "/").includes(file) === true);`, "apps/desktop/src/main/runs.ts")],
+    invalid: [refused(`export const alive = (tree: { commandLine?: string }[], file: string) => tree.some((row) => row.commandLine?.includes(file) === true);`, 1, "apps/desktop/src/main/runs.ts")],
+  }, "ts");
 });
 
 test("8.36 · through pnpm lint's config, the escape's own command-line match in a package's source is one storytree/one-form-command-line hit at its line naming escape_d5ad2f7cc448, and the same text in a test file or outside packages/ and apps/ is none", () => {

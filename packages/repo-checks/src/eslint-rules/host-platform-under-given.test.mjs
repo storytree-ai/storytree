@@ -3,12 +3,27 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["host-platform-under-given"];
+const RULE = "storytree/host-platform-under-given";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const ESCAPE = "escape_23c591a68875";
 const SOURCE = "packages/a/src/run.mjs";
 const TEST = "packages/a/src/run.test.mjs";
@@ -37,7 +52,7 @@ const RUN_UNIT = [
 test("8.35 · storytree/host-platform-under-given refuses, in a non-test source file, a process.platform read inside a function binding a platform (a parameter, a destructured option, a local named platform, a closure inside one, a typed TypeScript parameter) or inside a same-file top-level helper it calls by name that binds none, but not that binding's own default; each message names the function given the platform and escape_23c591a68875; the default, a helper binding its own platform, a helper called from a function binding none, a function binding none and a test file pass", () => {
   assert.match(rule?.meta?.messages?.hostPlatform ?? "", new RegExp(ESCAPE));
 
-  new RuleTester().run("host-platform-under-given", rule, {
+  lint({
     valid: [
       passes([`export function host() {`, `  return process.platform === "win32";`, `}`]),
       passes([`export function host(platform = process.platform) {`, `  return platform;`, `}`]),
@@ -64,7 +79,7 @@ test("8.35 · storytree/host-platform-under-given refuses, in a non-test source 
     ],
   });
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("host-platform-under-given", rule, {
+  lint({
     valid: [passes([`export function exitCode(code: number, platform: NodeJS.Platform = process.platform): number {`, `  return platform === "win32" ? code : 0;`, `}`], "packages/a/src/run.ts")],
     invalid: [
       {
@@ -72,7 +87,7 @@ test("8.35 · storytree/host-platform-under-given refuses, in a non-test source 
         filename: "packages/a/src/run.ts",
       },
     ],
-  });
+  }, "ts");
 });
 
 test("8.35 · through pnpm lint's config, the escape's own cpuShare in packages/base-dev-loop/src/unit-run.mjs at PR #1060's merge f43ea20f is one storytree/host-platform-under-given hit naming runUnit and escape_23c591a68875", () => {
@@ -92,93 +107,96 @@ const PROBE = [
   `}`,
 ];
 
-test("8.35 · storytree/host-platform-under-given follows any chain of same-file top-level helpers that each bind no platform: a process.platform read two or three calls below a function binding a platform, helpers declared before or after it or as arrow functions, is one hit at the read naming that function and escape_23c591a68875; a chain through a helper binding its own platform stops there, so a read below it names that helper and not the first function; a call cycle among helpers ends and reports its read once; the same chains under a function binding none, and a binding helper whose only read is its own default, pass", () => {
-  new RuleTester().run("host-platform-under-given", rule, {
-    valid: [
-      passes([...PROBE, `function gather() {`, `  return probe();`, `}`, `export function runAll(options) {`, `  return gather() && options;`, `}`]),
-      passes([
-        `export function runAll({ platform }) {`,
-        `  return gather() && platform;`,
-        `}`,
-        `function gather() {`,
-        `  return host();`,
-        `}`,
-        `function host(platform = process.platform) {`,
-        `  return platform === "win32";`,
-        `}`,
-      ]),
-      passes([...PROBE, `function gather() {`, `  return probe();`, `}`, `export function runAll({ platform }) {`, `  return gather() && platform;`, `}`], TEST),
-    ],
-    invalid: [
-      refused([...PROBE, `function gather() {`, `  return probe();`, `}`, `export function runAll({ platform }) {`, `  return gather() && platform;`, `}`], [2, "runAll"]),
-      refused([`export function runAll(platform) {`, `  return gather() && platform;`, `}`, `function gather() {`, `  return probe();`, `}`, ...PROBE], [8, "runAll"]),
-      refused([
+const CHAIN_CASES = {
+  valid: [
+    passes([...PROBE, `function gather() {`, `  return probe();`, `}`, `export function runAll(options) {`, `  return gather() && options;`, `}`]),
+    passes([
+      `export function runAll({ platform }) {`,
+      `  return gather() && platform;`,
+      `}`,
+      `function gather() {`,
+      `  return host();`,
+      `}`,
+      `function host(platform = process.platform) {`,
+      `  return platform === "win32";`,
+      `}`,
+    ]),
+    passes([...PROBE, `function gather() {`, `  return probe();`, `}`, `export function runAll({ platform }) {`, `  return gather() && platform;`, `}`], TEST),
+  ],
+  invalid: [
+    refused([...PROBE, `function gather() {`, `  return probe();`, `}`, `export function runAll({ platform }) {`, `  return gather() && platform;`, `}`], [2, "runAll"]),
+    refused([`export function runAll(platform) {`, `  return gather() && platform;`, `}`, `function gather() {`, `  return probe();`, `}`, ...PROBE], [8, "runAll"]),
+    refused([
+      `export function runAll(platform) {`,
+      `  return gather() && platform;`,
+      `}`,
+      `const gather = () => scan();`,
+      `function scan() {`,
+      `  return [probe()];`,
+      `}`,
+      ...PROBE,
+    ], [9, "runAll"]),
+    refused([
+      `export function runAll(platform) {`,
+      `  return gather() && platform;`,
+      `}`,
+      `export function runEach({ platform }) {`,
+      `  return gather() && platform;`,
+      `}`,
+      `function gather() {`,
+      `  return probe();`,
+      `}`,
+      ...PROBE,
+    ], [11, "(?:runAll|runEach)"]),
+    {
+      code: [
         `export function runAll(platform) {`,
         `  return gather() && platform;`,
         `}`,
-        `const gather = () => scan();`,
+        `function gather() {`,
+        `  return prepare();`,
+        `}`,
+        `function prepare(platform = "linux") {`,
+        `  return scan() && platform;`,
+        `}`,
         `function scan() {`,
-        `  return [probe()];`,
+        `  return process.platform === "darwin";`,
         `}`,
-        ...PROBE,
-      ], [9, "runAll"]),
-      refused([
-        `export function runAll(platform) {`,
-        `  return gather() && platform;`,
-        `}`,
-        `export function runEach({ platform }) {`,
-        `  return gather() && platform;`,
-        `}`,
-        `function gather() {`,
-        `  return probe();`,
-        `}`,
-        ...PROBE,
-      ], [11, "(?:runAll|runEach)"]),
-      {
-        code: [
-          `export function runAll(platform) {`,
-          `  return gather() && platform;`,
-          `}`,
-          `function gather() {`,
-          `  return prepare();`,
-          `}`,
-          `function prepare(platform = "linux") {`,
-          `  return scan() && platform;`,
-          `}`,
-          `function scan() {`,
-          `  return process.platform === "darwin";`,
-          `}`,
-        ].join("\n"),
-        filename: SOURCE,
-        errors: [{ line: 11, message: new RegExp(String.raw`^(?![\s\S]*\brunAll\b)(?=[\s\S]*\bprepare\b)(?=[\s\S]*${ESCAPE})`) }],
-      },
-    ],
-  });
+      ].join("\n"),
+      filename: SOURCE,
+      errors: [{ line: 11, message: new RegExp(String.raw`^(?![\s\S]*\brunAll\b)(?=[\s\S]*\bprepare\b)(?=[\s\S]*${ESCAPE})`) }],
+    },
+  ],
+};
 
-  const cycle = [
-    `export function runAll(platform) {`,
-    `  return ping(3) && platform;`,
-    `}`,
-    `function ping(n) {`,
-    `  return pong(n);`,
-    `}`,
-    `function pong(n) {`,
-    `  return n > 0 ? ping(n - 1) : process.platform === "linux";`,
-    `}`,
-  ];
-  const manyPaths = [
-    `export function runAll(platform) {`,
-    `  return spin(3) && twice() && platform;`,
-    `}`,
-    `function spin(n) {`,
-    `  return n > 0 ? spin(n - 1) : twice();`,
-    `}`,
-    `function twice() {`,
-    `  return probe() || probe();`,
-    `}`,
-    ...PROBE,
-  ];
-  const hits = oxlint.ruleHits([cycle, manyPaths].map((lines) => ({ file: SOURCE, text: lines.join("\n") })))
+const CYCLE = [
+  `export function runAll(platform) {`,
+  `  return ping(3) && platform;`,
+  `}`,
+  `function ping(n) {`,
+  `  return pong(n);`,
+  `}`,
+  `function pong(n) {`,
+  `  return n > 0 ? ping(n - 1) : process.platform === "linux";`,
+  `}`,
+];
+const MANY_PATHS = [
+  `export function runAll(platform) {`,
+  `  return spin(3) && twice() && platform;`,
+  `}`,
+  `function spin(n) {`,
+  `  return n > 0 ? spin(n - 1) : twice();`,
+  `}`,
+  `function twice() {`,
+  `  return probe() || probe();`,
+  `}`,
+  ...PROBE,
+];
+
+test("8.35 · storytree/host-platform-under-given follows any chain of same-file top-level helpers that each bind no platform: a process.platform read two or three calls below a function binding a platform, helpers declared before or after it or as arrow functions, is one hit at the read naming that function and escape_23c591a68875; a chain through a helper binding its own platform stops there, so a read below it names that helper and not the first function; a call cycle among helpers ends and reports its read once; the same chains under a function binding none, and a binding helper whose only read is its own default, pass", () => {
+  lint(CHAIN_CASES);
+
+  const hits = oxlint.ruleHits([CYCLE, MANY_PATHS].map((lines) => ({ file: SOURCE, text: lines.join("\n") })))
     .map((found) => found.filter(({ rule: id }) => id === "storytree/host-platform-under-given"));
   assert.deepEqual(hits.map((found) => found.map(({ line }) => line)), [[8], [11]]);
   for (const [hit] of hits) assert.match(hit.message, naming("runAll"));

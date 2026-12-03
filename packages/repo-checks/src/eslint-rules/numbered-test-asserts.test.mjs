@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
 import { removeTemp } from "@storytree/test-waits";
 
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["numbered-test-asserts"];
+const HIT = /^(.+?):(\d+) storytree\/numbered-test-asserts: ([\s\S]*)$/;
+const filled = (messageId, data) => rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? part : String(data[part])).join("");
 
 function checkout(t, files) {
   const root = mkdtempSync(path.join(tmpdir(), "numbered-test-asserts-"));
@@ -21,6 +22,18 @@ function checkout(t, files) {
     writeFileSync(path.join(root, file), text);
   }
   return root;
+}
+
+async function lintCheckout(root, { valid, invalid }) {
+  const cases = [...valid.map((entry) => ({ errors: [], ...entry })), ...invalid];
+  for (const { code, filename } of cases) writeFileSync(path.join(root, filename), code);
+  const found = (await oxlint.oxlintProblems(root)).map((problem) => HIT.exec(problem)).filter((hit) => hit !== null).map(([, file, line, message]) => ({ file, line: Number(line), message }));
+  for (const { code, filename, errors } of cases) {
+    const hits = found.filter(({ file }) => file === filename);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), filename);
+    hits.forEach((hit, at) => assert.equal(hit.message, filled(errors[at].messageId, errors[at].data), `${filename}: ${code.slice(0, 40)}`));
+  }
+  assert.deepEqual(found.filter(({ file }) => !cases.some(({ filename }) => filename === file)), [], "no hit in a helper file");
 }
 
 const HELPERS = {
@@ -91,22 +104,21 @@ const UNPARSED = [
 
 const BUILDS_ONLY = `import { test } from "node:test";\nconst make = () => 1;\ntest("1.1 builds only", () => { make(); });\n`;
 
-test("8.13 · storytree/numbered-test-asserts refuses, in a test file, a numbered test that calls no assertion (a test, an it with a story prefix, a t.test sub and the parent holding it; a throw in the code under test is none, nor a call to an imported helper whose file fails to parse) at its line, its message naming the title and the fix (node:assert, t.assert, or a helper that asserts); one asserting directly, by a named import, t.assert or assert.rejects, through a local helper, an imported helper re-exported by name or by export *, an imported TypeScript (.ts) helper that asserts, a default-exported function or name that asserts, a testing/ helper that throws, or its own throw passes, as do skip, todo and unnumbered tests and the same code in a file that is not a test file", (t) => {
+test("8.13 · storytree/numbered-test-asserts refuses, in a test file, a numbered test that calls no assertion (a test, an it with a story prefix, a t.test sub and the parent holding it; a throw in the code under test is none, nor a call to an imported helper whose file fails to parse) at its line, its message naming the title and the fix (node:assert, t.assert, or a helper that asserts); one asserting directly, by a named import, t.assert or assert.rejects, through a local helper, an imported helper re-exported by name or by export *, an imported TypeScript (.ts) helper that asserts, a default-exported function or name that asserts, a testing/ helper that throws, or its own throw passes, as do skip, todo and unnumbered tests and the same code in a file that is not a test file", async (t) => {
   assert.match(rule?.meta?.messages?.assertsNothing ?? "", /node:assert, t\.assert, or a helper that asserts/);
 
   const root = checkout(t, HELPERS);
-  const at = (file) => path.join(root, file);
   const refused = (line, title) => ({ messageId: "assertsNothing", line, data: { title } });
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("numbered-test-asserts", rule, {
+  await lintCheckout(root, {
     valid: [
-      { code: THING, filename: at("packages/a/src/thing.ts") },
-      { code: BUILDS_ONLY, filename: at("packages/a/src/builds.mjs") },
+      { code: THING, filename: "packages/a/src/thing.ts" },
+      { code: BUILDS_ONLY, filename: "packages/a/src/builds.mjs" },
     ],
     invalid: [
       {
         code: THING,
-        filename: at("packages/a/src/thing.test.ts"),
+        filename: "packages/a/src/thing.test.ts",
         errors: [
           refused(8, "1.1 builds only"),
           refused(16, "story 2.1 an it with a prefix"),
@@ -114,19 +126,14 @@ test("8.13 · storytree/numbered-test-asserts refuses, in a test file, a numbere
           refused(17, "1.10 sub asserts nothing"),
         ],
       },
-      { code: BUILDS_ONLY, filename: at("packages/a/src/builds.test.mjs"), errors: [refused(3, "1.1 builds only")] },
+      { code: BUILDS_ONLY, filename: "packages/a/src/builds.test.mjs", errors: [refused(3, "1.1 builds only")] },
       {
         code: DEFAULTS,
-        filename: at("packages/a/src/defaults.test.mjs"),
+        filename: "packages/a/src/defaults.test.mjs",
         errors: [refused(7, "1.17 named export beside an asserting default"), refused(8, "1.18 default export that asserts nothing")],
       },
-      { code: TYPED, filename: at("packages/a/src/typed.test.ts"), errors: [refused(4, "1.20 TypeScript helper that asserts nothing")] },
-      { code: UNPARSED, filename: at("packages/a/src/unparsed.test.mjs"), errors: [refused(3, "1.21 helper that fails to parse")] },
+      { code: TYPED, filename: "packages/a/src/typed.test.ts", errors: [refused(4, "1.20 TypeScript helper that asserts nothing")] },
+      { code: UNPARSED, filename: "packages/a/src/unparsed.test.mjs", errors: [refused(3, "1.21 helper that fails to parse")] },
     ],
-  });
-
-  new RuleTester().run("numbered-test-asserts", rule, {
-    valid: [],
-    invalid: [{ code: BUILDS_ONLY, filename: "packages/a/src/builds.test.mjs", errors: [{ line: 3, message: /"1\.1 builds only" calls no assertion.*node:assert, t\.assert, or a helper that asserts/ }] }],
   });
 });

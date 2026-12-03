@@ -1,5 +1,5 @@
 import { byCreation, checkReference, type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { routesTo } from "./routing.js";
+import { routesTo } from "../routing.js";
 import type { Wait, WaitFor } from "./waits.js";
 
 export class WaitLoopError extends Error {
@@ -107,14 +107,17 @@ export async function removeWaitFor(records: SchemaRecords, id: string, releaser
   return (await records.edit(id, { waitsFor: waitsFor.length === 0 ? undefined : waitsFor }, options)) as SchemaRecord<"increment"> | null;
 }
 
-export async function releaseOnVerdict(records: SchemaRecords, contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number): Promise<string[]> {
+export async function releaseOnVerdict(records: SchemaRecords, contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number, failedLast?: string): Promise<string[]> {
   const open = await records.select("increment", ["body", "links", "capabilities", "waitsFor"], { not: { status: "closed" } });
   const waiting = open
     .filter(({ fields }) => fields.waitsFor?.some((wait) => wait.releaser === "event") === true)
     .filter((increment) => routesTo(increment, contract, capability))
     .sort(byCreation);
   const stood = asOf === undefined ? waiting.map(() => true) : await Promise.all(waiting.map(({ id, fields }) => stoodSince(records, id, eventWaitOf(fields.waitsFor), asOf)));
-  const about = waiting.filter((_, index) => stood[index]);
+  const stoodSinceAsOf = waiting.filter((_, index) => stood[index]);
+  const last = failedLast === undefined ? undefined : Date.parse(failedLast);
+  const setAt = last === undefined ? [] : await Promise.all(stoodSinceAsOf.map(({ id, fields }) => waitSetAt(records, id, eventWaitOf(fields.waitsFor))));
+  const about = last === undefined ? stoodSinceAsOf : stoodSinceAsOf.filter((_, index) => !(setAt[index]! > last));
   for (const { id, fields } of about) {
     const event = fields.waitsFor!.find((wait) => wait.releaser === "event")!;
     const rest = fields.waitsFor!.filter((wait) => wait !== event);
@@ -127,6 +130,15 @@ export async function releaseOnVerdict(records: SchemaRecords, contract: string,
 function eventWaitOf(waitsFor: readonly WaitFor[] | undefined): string | undefined {
   const event = waitsFor?.find((wait) => wait.releaser === "event");
   return event === undefined ? undefined : `${event.note}\n${event.checkBack}`;
+}
+
+async function waitSetAt(records: SchemaRecords, id: string, event: string | undefined): Promise<number> {
+  const run: number[] = [];
+  for (const change of (await records.history({ id })).reverse()) {
+    if (eventWaitOf((records.current(change.record).fields as FieldsOf<"increment">).waitsFor) !== event) break;
+    run.push(Date.parse(change.at));
+  }
+  return run.at(-1) ?? Number.NEGATIVE_INFINITY;
 }
 
 async function stoodSince(records: SchemaRecords, id: string, event: string | undefined, asOf: number): Promise<boolean> {

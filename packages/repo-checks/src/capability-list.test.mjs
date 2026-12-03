@@ -19,8 +19,9 @@ function checkout(t) {
   const root = mkdtempSync(path.join(tmpdir(), "capability-list-"));
   t.after(() => removeTemp(root));
   const files = {
-    "packages/till/src/drawer.ts": "// Capability 1 · The drawer. Holds the cash.\nexport const drawer = 1;\n",
-    "packages/till/src/receipt.ts": "/**\n * Capability 2 · Receipts.\n */\nexport const receipt = 2;\n",
+    "packages/till/src/capability.json": JSON.stringify({ exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts" } }),
+    "packages/till/src/drawer.ts": "export const drawer = 1;\n",
+    "packages/till/src/receipt.ts": "export const receipt = 2;\n",
     "packages/till/src/receipt.test.ts": "import { test } from \"node:test\";\ntest(\"2.1 a receipt is printed\", () => {});\n",
     "packages/till/src/helper.ts": "export const helper = 3;\n",
     "README.md": "readme\n",

@@ -1,4 +1,3 @@
-// Capability 3 · Surfaces
 import type { SurfaceDeclaration } from "@storytree/app";
 import { composeParts } from "@storytree/plugin-loader";
 

@@ -4,8 +4,6 @@ import type { Edge, LanguageReader, Offers, SourceFile, SurveyPackage } from "./
 
 export const PYTEST_FILE = /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/;
 
-const DECLARED = /^(?:#![^\n]*\n)?\s*#[ \t]*Capability\s+(\d+)\s*·[ \t]*([^\n]*)/;
-
 let parser: { readonly load: () => Promise<unknown>; readonly parse: (text: string) => Tree } | undefined;
 
 export function usePythonParser(given: NonNullable<typeof parser>): void {
@@ -193,10 +191,6 @@ export const pythonReader: LanguageReader = {
   edgesOf,
   offersOf,
   registersTests: () => false,
-  declarationOf: (text) => {
-    const match = DECLARED.exec(text);
-    return match === null ? undefined : { number: Number(match[1]), title: match[2]! };
-  },
   ready: async () => {
     await givenParser().load();
   },

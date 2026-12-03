@@ -342,29 +342,42 @@ export function windowsThreads(pids) {
 }
 
 async function captureExit({ child, root, runningFile, exitHung, listProcesses, listThreads, limitMs, to }) {
-  let cut = false;
-  const capture = async () => {
-    const tree = treeRows(await listProcesses(), child.pid);
-    const pids = tree.map((row) => row.pid);
-    const threads = [];
-    for (const pause of [0, THREAD_GAP_MS]) {
-      await new Promise((done) => setTimeout(done, pause));
-      const at = new Date().toISOString();
-      threads.push({ at, rows: await listThreads(pids) });
-    }
+  const saved = { tree: undefined, threads: [], step: "the process listing" };
+  let written = false;
+  const save = (extra) => {
+    if (written) return;
+    written = true;
     const lastEnded = new Map();
     for (const entry of readJsonLines(runningFile)) if (entry.event === "end" && entry.fullName !== undefined) lastEnded.set(entry.file, entry.fullName);
     const files = exitHung.map((file) => {
       const relative = path.relative(root, file).replaceAll("\\", "/");
-      return { file: relative, lastEnded: lastEnded.get(file), alive: tree.some((row) => row.commandLine?.replaceAll("\\", "/").includes(relative) === true) };
+      const alive = saved.tree?.some((row) => row.commandLine?.replaceAll("\\", "/").includes(relative) === true);
+      return { file: relative, lastEnded: lastEnded.get(file), alive };
     });
-    if (!cut) writeFileSync(to, JSON.stringify({ files, processes: tree, threads }));
+    writeFileSync(to, JSON.stringify({ files, processes: saved.tree ?? [], threads: saved.threads, ...extra }));
+  };
+  const capture = async () => {
+    saved.tree = treeRows(await listProcesses(), child.pid);
+    const pids = saved.tree.map((row) => row.pid);
+    for (const pause of [0, THREAD_GAP_MS]) {
+      saved.step = "the thread listings";
+      await new Promise((done) => setTimeout(done, pause));
+      const at = new Date().toISOString();
+      saved.threads.push({ at, rows: await listThreads(pids) });
+    }
+    save({});
   };
   let timer;
   try {
-    await Promise.race([capture(), new Promise((done) => (timer = setTimeout(done, limitMs)))]);
-  } catch {}
-  cut = true;
+    await Promise.race([capture(), new Promise((done) => (timer = setTimeout(() => {
+      save({ cut: `cut at its ${limitMs} ms bound while waiting on ${saved.step}` });
+      done();
+    }, limitMs)))]);
+  } catch (error) {
+    try {
+      save({ error: error instanceof Error ? error.message : String(error) });
+    } catch {}
+  }
   clearTimeout(timer);
 }
 

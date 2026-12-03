@@ -236,7 +236,7 @@ test("4.4 `arc show` names each wait for you or an outside event under its incre
   });
 });
 
-test("4.10 `arc waits` lists every open increment's waits for you or an outside event across arcs, yours first by rank with each one's why, the unranked after (leaving out a wait for you on an increment that still waits on open work, and counting those on a parked arc in one closing line), then events by check-back day with the overdue flagged, from one read of the holds and one of the arcs", async () => {
+test("4.10 `arc waits` lists every open increment's waits for you or an outside event across arcs, yours first by rank with each one's why, the unranked after (leaving out a wait for you on an increment that still waits on open work, and counting those on a parked arc in one closing line), then events by check-back day with the overdue flagged, from one read of the holds and one of the arcs; it offers no `arc waits --audit` as a next step (friction_b695e38eab8d)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const verb = arcs.verbs.find((one) => one.name === "waits")!;
@@ -288,6 +288,7 @@ test("4.10 `arc waits` lists every open increment's waits for you or an outside 
     ]);
     assert.deepEqual(asked, { arcView: 0, arcViews: 1, holds: 1, waitsFor: 0 });
     assert.ok(answer.next?.some((step) => step.command.startsWith("storytree arc show")), JSON.stringify(answer.next));
+    assert.ok(!(answer.next ?? []).some((step) => step.command.startsWith("storytree arc waits --audit")), JSON.stringify(answer.next));
 
     await library.closeIncrement(build.id, { disposition: "landed", note: "Built" });
     const landed = await verb.act(parseArgs([], [], world.folder), { cwd: world.folder, activityContext: async () => ({ library }) } as unknown as Context);

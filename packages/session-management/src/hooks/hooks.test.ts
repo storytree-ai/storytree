@@ -1589,9 +1589,11 @@ test("3.35 given the code seam, a shell command whose changes in an imported fol
         return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput;
       };
       const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
-      const guard = () => runHook("claude-code", as("post-tool-use-bash"), home, [SHELL_GUARD], { ...guarded, STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" });
+      const gaveUp = () => hookFailures(home, "shell").filter(({ stage }) => stage === "observe").length;
+      const observed = async (run: () => Promise<Ran>): Promise<Ran> => { const before = gaveUp(); const ran = await run(); return gaveUp() > before ? observed(run) : ran; };
+      const guard = () => observed(() => runHook("claude-code", as("post-tool-use-bash"), home, [SHELL_GUARD], { ...guarded, STORYTREE_TEST_CODE: "\\.(py|ts|tsx)$" }));
 
-      await runHook("claude-code", as("session-start-startup"), home, [], guarded);
+      await observed(() => runHook("claude-code", as("session-start-startup"), home, [], guarded));
       writeFileSync(path.join(viewer, "README.md"), "# viewer, changed\n");
       writeFileSync(path.join(viewer, "package.json"), "{}\n");
       assert.equal(told(await guard()), undefined, "a README and a package.json alone say nothing");

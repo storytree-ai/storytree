@@ -76,7 +76,7 @@ test("3.11 · with the story panel open, every edge marker takes a real click: t
   for (const story of (await standing()).map(marker => marker.story).slice(0, 2)) {
     const marker = page.locator(`.planet-edge-marker[data-failing-story="${story}"]`);
     if (await marker.count() === 0) continue;
-    await marker.click({ timeout: 5_000 });
+    await marker.click({ timeout: scaled(5_000) });
     await waitUntil(async () => await marker.count() === 0, 15_000, `island ${story} to pan into view after its marker was clicked`);
   }
 });

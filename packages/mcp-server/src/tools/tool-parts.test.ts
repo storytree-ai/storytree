@@ -33,7 +33,8 @@ test("6.75 the tool server mounts the tool parts its story packages' manifests n
 test("6.109 · the MCP server's #parts/storyKinds is its composing module, and gives exactly the record kinds its story dependencies declare under storyKinds: measure, from Code measures, pin, from Code map, and feedback, from Surface feedback", async () => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("../parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
-  assert.deepEqual([storyKinds.parts.map((kind) => kind.kind), storyKinds.owners], [["measure", "pin", "feedback"], ["code-measures", "map", "surface-feedback"]]);
+  const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
+  assert.deepEqual([recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)], [["measure", "pin", "feedback"], ["code-measures", "map", "surface-feedback"]]);
 });
 
 test("6.95 the tool server serves no tool of a part this computer switches off, nor of one standing on it, and serves the rest", async (t) => {

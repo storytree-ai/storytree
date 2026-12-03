@@ -147,7 +147,8 @@ function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHu
   const tests = endedTests(runningFile, root, testLimitMs);
   const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
   const unloaded = failedUnloaded(runningFile, root);
-  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file));
+  const killedMidTest = new Set(running.filter(({ name }) => name !== undefined).map(({ file }) => file));
+  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file));
   cleanup();
   const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, unloaded, skipped };
   return { result, spared };
@@ -562,7 +563,8 @@ export function unitReason(run, root) {
     return `first try ${unitReason(firstTry, root)}; second try: ${unitReason(second, root)}`;
   }
   const timeouts = (run.tests ?? []).filter((test) => test.timedOut);
-  const spared = (run.spared ?? []).map(({ file, seconds }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because its unit was busy`).join("");
+  const killedMidTest = new Set((run.running ?? []).filter(({ name }) => name !== undefined).map(({ file }) => file));
+  const spared = (run.spared ?? []).filter(({ file }) => !killedMidTest.has(file)).map(({ file, seconds }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because its unit was busy`).join("");
   const reason = `${unitRowReason(run, root)}${run.skipped > 0 ? `, ${run.skipped} skipped` : ""}${spared}`;
   if (timeouts.length === 0) return reason;
   return `${reason}; timed out at the per-test limit of ${run.testLimitMs / 1000} s (${run.testLimitSource}): ${timeouts.map(({ file, name }) => `${file} › ${name}`).join("; ")}`;

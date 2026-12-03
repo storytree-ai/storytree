@@ -2,11 +2,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["no-unguarded-batch-fetch"];
+const RULE = "storytree/no-unguarded-batch-fetch";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const code = (...lines) => lines.join("\n").replaceAll("#", "$").replaceAll("'", "`");
 const refused = (line, ...lines) => ({ code: code(...lines), errors: [{ messageId: "unguarded", line }] });
 
@@ -197,5 +213,5 @@ const INVALID = [
 test("8.24 · storytree/no-unguarded-batch-fetch refuses an await of a job-log, artifacts or single pull request (pulls/<n> or a subroute) fetch that no try around it or .catch on it handles, inside Promise.all(list.map(async ...)) or the body of a for-of loop, called directly (read-ci's and harvest's pre-fix shapes, an artifacts list, drill_be1101ed1ad4's unjudgedPulls plant) or through a same-file function or const arrow whose own body awaits one unguarded (watch.mjs's jobLog), a try in the callback that does not enclose the await, and a try around the whole for-of loop, reported once when that loop is nested in another for-of; its message names escape_9d756d18be61; a try/catch around it, a .catch on it, a try inside the for-of body, a helper that catches, a runs/<id>/jobs fetch, a pulls?state=open list and a counted for (let page ...) paging loop over pulls/<n>/files pass", () => {
   assert.match(rule?.meta?.messages?.unguarded ?? "", /escape_9d756d18be61/);
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("no-unguarded-batch-fetch", rule, { valid: VALID, invalid: INVALID });
+  lint({ valid: VALID, invalid: INVALID }, "ts");
 });

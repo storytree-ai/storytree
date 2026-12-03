@@ -3,16 +3,30 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["no-silent-derived-folder"];
-const at = (file) => path.join(process.cwd(), file);
-const SOURCE = at("packages/repo-checks/src/test-run/factory-run.mjs");
+const RULE = "storytree/no-silent-derived-folder";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
+const SOURCE = "packages/repo-checks/src/test-run/factory-run.mjs";
 const code = (...lines) => lines.join("\n").replaceAll("#{", "${").replaceAll("'", "`");
-const refused = (text, filename = SOURCE) => ({ code: text, filename, errors: [{ messageId: "dropped" }] });
+const refused = (text, line, filename = SOURCE) => ({ code: text, filename, errors: [{ messageId: "dropped", line }] });
 const passes = (text, filename = SOURCE) => ({ code: text, filename });
 
 const FACTORY_PLUGINS = code(
@@ -72,7 +86,7 @@ const MEMBER_DERIVES = code(
 test("8.33 · storytree/no-silent-derived-folder refuses, in a non-test source file under packages/repo-checks, packages/map or packages/app-setup, a .filter whose callback calls existsSync or is existsSync over a list derived by packageOf or packagesOf, each called bare or as a member (fs.existsSync, survey.packageOf), called in the filtered expression (factoryPlugins as it stood, a .filter(existsSync) on a packagesOf result) or in the callback; its message names escape_ea60149a4f42; an existsSync filter over a list no packageOf or packagesOf derives, a packageOf .map with no existsSync filter, a test file and a file under another package pass", () => {
   assert.match(rule?.meta?.messages?.dropped ?? "", /escape_ea60149a4f42/);
 
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("no-silent-derived-folder", rule, {
+  lint({
     valid: [
       passes(code(
         "import { existsSync } from \"node:fs\";",
@@ -93,20 +107,20 @@ test("8.33 · storytree/no-silent-derived-folder refuses, in a non-test source f
         "  return stories.map(packageOf).filter((name) => name !== \"app\");",
         "}",
       )),
-      passes(FACTORY_PLUGINS, at("packages/repo-checks/src/test-run/factory-run.test.mjs")),
-      passes(FACTORY_PLUGINS, at("packages/code-measures/src/record.ts")),
+      passes(FACTORY_PLUGINS, "packages/repo-checks/src/test-run/factory-run.test.mjs"),
+      passes(FACTORY_PLUGINS, "packages/code-measures/src/record.ts"),
     ],
     invalid: [
-      refused(FACTORY_PLUGINS),
-      refused(BARE_FILTER, at("packages/map/src/code-survey/read-survey.ts")),
-      refused(IN_CALLBACK, at("packages/app-setup/src/stories.ts")),
-      refused(IN_CALLBACK),
-      refused(FACTORY_PLUGINS, at("packages/map/src/graph.ts")),
-      refused(MEMBER_CALLS, at("packages/map/src/affected.ts")),
-      refused(MEMBER_EXISTS),
-      refused(MEMBER_DERIVES, at("packages/app-setup/src/stories.ts")),
+      refused(FACTORY_PLUGINS, 5),
+      refused(BARE_FILTER, 5, "packages/map/src/code-survey/read-survey.ts"),
+      refused(IN_CALLBACK, 5, "packages/app-setup/src/stories.ts"),
+      refused(IN_CALLBACK, 5),
+      refused(FACTORY_PLUGINS, 5, "packages/map/src/graph.ts"),
+      refused(MEMBER_CALLS, 4, "packages/map/src/affected.ts"),
+      refused(MEMBER_EXISTS, 5),
+      refused(MEMBER_DERIVES, 4, "packages/app-setup/src/stories.ts"),
     ],
-  });
+  }, "ts");
 });
 
 test("8.33 · through pnpm lint's config, factoryPlugins as it stood in packages/repo-checks/src/test-run/factory-run.mjs is one storytree/no-silent-derived-folder hit naming escape_ea60149a4f42, and the same text in a test file or under packages/code-measures is none", () => {

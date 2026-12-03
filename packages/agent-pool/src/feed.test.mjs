@@ -576,7 +576,7 @@ test("2.32 · the survey reads no body: what it takes from the library does not 
   }
 });
 
-test("3.3 · withLibrary hands Session management's closing step to the library before opening a project, so closing an increment settles its friction remedies", async (t) => {
+test("plugin-loader 3.3 · withLibrary hands Session management's closing step to the library before opening a project, so closing an increment settles its friction remedies", async (t) => {
   const { dropTestDatabases, testServerUrl, uniqueProjectName } = await import("@storytree/library/testing/pg");
   const home = await mkdtemp(path.join(tmpdir(), "agent-pool-feed-library-"));
   t.after(() => removeTemp(home));

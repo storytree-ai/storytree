@@ -51,7 +51,7 @@ for (const script of scripts) {
   }
 }
 
-test("3.3 · smoke.mjs's real branch hands Session management's friction closing step to the library before its first isolated CLI read", async (t) => {
+test("plugin-loader 3.3 · smoke.mjs's real branch hands Session management's friction closing step to the library before its first isolated CLI read", async (t) => {
   const home = await mkdtemp(path.join(tmpdir(), 'library-host-smoke-registration-'));
   t.after(() => removeTemp(home));
   const smoke = new URL('./smoke.mjs', import.meta.url).href;

@@ -202,19 +202,17 @@ function includeBackOffClaims(drove: Map<string, Map<string, number>>, refused: 
   }
 }
 
-function fixCount(increment: string, reds: readonly Line[], claims: readonly Line[], started: readonly Line[], backedOff: ReadonlySet<string>): number {
+function fixCount(increment: string, reds: readonly Line[], claims: readonly Line[], started: readonly Line[], backed: readonly Refusal[], backedOff: ReadonlySet<string>): number {
   const mine = reds.filter((line) => line.kind === "pr-red" && line.increment === increment);
-  const used = new Set<number>();
-  let backed = 0;
+  let backedFixes = 0;
   for (const [index, red] of mine.entries()) {
     const next = mine[index + 1]?.seq ?? Number.POSITIVE_INFINITY;
-    const start = started.find((one) => !used.has(one.seq) && one.seq > red.seq && one.seq < next && claims.some((claim) =>
-      claim.kind === "claimed" && claim.session === one.session && (claim.increment ?? claim.under) === increment && claim.seq > one.seq && claim.seq < next));
-    if (start === undefined) continue;
-    used.add(start.seq);
-    if (backedOff.has(backOffKey(start.session, increment))) backed += 1;
+    const start = started.find((one) => one.seq > red.seq && one.seq < next && (claims.some((claim) =>
+      claim.kind === "claimed" && claim.session === one.session && (claim.increment ?? claim.under) === increment && claim.seq > one.seq && claim.seq < next) || backed.some((refusal) =>
+      refusal.session === one.session && (refusal.increment ?? refusal.under) === increment && refusal.seq > one.seq && refusal.seq < next)));
+    if (start !== undefined && backedOff.has(backOffKey(start.session, increment))) backedFixes += 1;
   }
-  return mine.length - backed;
+  return mine.length - backedFixes;
 }
 
 function backOffOf(line: Refusal, spends: ReadonlyMap<string, Map<string, Spend> | undefined>, capabilityOf: CapabilityOf, increments: ReadonlyMap<string, string>): BackOff {
@@ -420,7 +418,7 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
   includeBackOffClaims(drove, backed);
   const spends = await spendsOf(log, project, allSessions, drove);
   const claims = [...own, ...under];
-  const fixes = new Map(ids.map((id) => [id, fixCount(id, reds, claims, started, backedOff)]));
+  const fixes = new Map(ids.map((id) => [id, fixCount(id, reds, claims, started, backed, backedOff)]));
   const increments = new Map(closed.map((one) => [one.id, one.fields.title]));
   const backOffs = new Map(ids.map((id) => [id, backed.filter((line) => (line.increment ?? line.under) === id).map((line) => backOffOf(line, spends, capabilityOf, increments))]));
   const rounds = sources.reviewRounds === undefined ? undefined : await sources.reviewRounds(ids);

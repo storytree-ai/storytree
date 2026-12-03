@@ -73,10 +73,11 @@ async function until(done: () => boolean, limitMs: number): Promise<boolean> {
 async function stopApp(child: ChildProcess, pgdata: string, { graceMs = 5_000 }: { graceMs?: number } = {}): Promise<void> {
   const pid = child.pid;
   if (pid !== undefined && groupAlive(pid)) {
+    const gone = () => !groupAlive(pid) && (child.exitCode !== null || child.signalCode !== null);
     await endTree(pid, "SIGTERM");
-    if (!await until(() => !groupAlive(pid), graceMs)) {
+    if (!await until(gone, graceMs)) {
       await endTree(pid, "SIGKILL");
-      await until(() => !groupAlive(pid), KILL_WAIT_MS);
+      await until(gone, KILL_WAIT_MS);
     }
   }
   await stopPostgres(pgdata);

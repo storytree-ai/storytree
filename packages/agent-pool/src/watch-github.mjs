@@ -158,14 +158,22 @@ export function reachOf(files) {
   return new Set(files.map((file) => /^((?:packages|apps)\/[^/]+)\//.exec(file)?.[1]).filter(Boolean));
 }
 
+const PACKAGE = /^((?:packages|apps)\/[^/]+)/;
+
 export function readFailures(runs, reach) {
   const units = new Set(), tests = new Set(), where = {};
   let outside = true;
   for (const job of runs.flatMap((one) => one.jobs).filter(redJob)) {
     const failed = new Set(), killed = new Map(), found = [];
-    let heading;
+    let heading, raw, listed;
     for (const line of (job.log ?? "").split("\n")) {
-      heading = /\s=== ((?:packages|apps)\/[^/\s]+) ===\s*$/.exec(line)?.[1] ?? heading;
+      const head = /\s=== (.+?) ===\s*$/.exec(line);
+      if (head) [raw, heading] = [head[1], PACKAGE.exec(head[1])?.[1]];
+      const repeat = /\brepeat: \d+ new tests?, \d+ times each: (.+)$/.exec(line)?.[1];
+      if (repeat) {
+        raw = heading = undefined;
+        listed = repeat.split("; ").map((entry) => [PACKAGE.exec(entry)?.[1], entry]);
+      }
       const unit = /\sFAIL {4}(\S+)/.exec(line)?.[1];
       if (unit) {
         failed.add(unit);
@@ -176,13 +184,13 @@ export function readFailures(runs, reach) {
         if (files.length) killed.set(unit, files);
       }
       const test = failedTest(line);
-      if (test) found.push([test, heading]);
+      if (test) found.push([test, listed ? listed.find(([, entry]) => entry.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
     }
     if (!failed.size) outside = false;
     const only = failed.size === 1 ? [...failed][0] : undefined;
-    for (const [test, placed] of found) {
-      const unit = placed ?? only;
-      if (killed.has(unit) && !/\s/.test(test) && /[\\/]/.test(test)) continue;
+    for (const [test, placed, file, repeated] of found) {
+      const unit = placed ?? (repeated ? undefined : only);
+      if ((killed.has(unit) || killed.has(file)) && !/\s/.test(test) && /[\\/]/.test(test)) continue;
       tests.add(test);
       if (unit) where[test] ??= unit;
     }

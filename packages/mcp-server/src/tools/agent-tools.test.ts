@@ -274,7 +274,8 @@ for (const scenario of [
       const session = "cancelled-claimant";
       const isCodex = tool === "attach_workspace";
       const meta = isCodex ? { sessionId: session, threadId: session } : {};
-      const tools = createAgentTools({ folder, dataDir: testServerDataDir(), env: isCodex ? {} : { CLAUDE_CODE_SESSION_ID: session } });
+      const merges = { allOpenPulls: async () => new Map(), mergedPulls: async () => [], queuedPulls: async () => [] };
+      const tools = createAgentTools({ folder, dataDir: testServerDataDir(), env: isCodex ? {} : { CLAUDE_CODE_SESSION_ID: session }, merges });
       const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
       const client = new Client({ name: isCodex ? "codex-mcp-client" : "claude-code", version: "test" });
       try {
@@ -306,8 +307,13 @@ for (const scenario of [
         }, { signal: abort.signal });
         const cancelled = assert.rejects(pending, /cancel/i);
         cancelled.catch(() => {});
-        await waitUntil(async () => (await observer.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = $1", [boundary === "admitted" ? "transactionid" : "advisory"])).rowCount,
-          45_000, `${tool} to reach the ${boundary} lock`);
+        const settledEarly = pending.then(
+          (answer) => { throw new Error(`${tool} answered before reaching the ${boundary} lock: ${JSON.stringify(answer)}`); },
+          (error: unknown) => { throw new Error(`${tool} failed before reaching the ${boundary} lock: ${String(error)}`); },
+        );
+        settledEarly.catch(() => {});
+        await Promise.race([settledEarly, waitUntil(async () => (await observer.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = $1", [boundary === "admitted" ? "transactionid" : "advisory"])).rowCount,
+          45_000, `${tool} to reach the ${boundary} lock`)]);
         abort.abort(new Error("cancel claim"));
         await cancelled;
         await client.ping();

@@ -180,6 +180,28 @@ test("8.38 a path inside a worktree nested in the folder's checkout is placed in
   }
 });
 
+test("8.38 a capability.json is placed on its capability and carries each other capability its exceptions name as also, in order, and a file that names no other carries none", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-also-"));
+  const shop = { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "4 · Cart" }, { id: "cap-refunds", title: "2 · Refunds" }, { id: "cap-tax", title: "3 · Tax" }] };
+  const plan = { arcs: [], stories: [shop] } as unknown as AnnotatedTree;
+  try {
+    await mkdir(path.join(folder, "packages/shop/src/cart"), { recursive: true });
+    await mkdir(path.join(folder, "packages/shop/src/tax"), { recursive: true });
+    await writeFile(path.join(folder, "packages/shop/src/cart/capability.json"), JSON.stringify({ capability: "4 · Cart", exceptions: { "deploy.sh": "2 · Refunds", "rates.ts": "3 · Tax", "again.ts": "2 · Refunds" } }));
+    await writeFile(path.join(folder, "packages/shop/src/tax/capability.json"), JSON.stringify({ capability: "3 · Tax" }));
+    const wide = "packages/shop/src/cart/capability.json";
+    const plain = "packages/shop/src/tax/capability.json";
+    const places = await placeFiles(folder, [wide, plain], plan, { survey: async () => ({}) });
+    const story = { id: shop.id, title: shop.title };
+    assert.deepEqual(places, [
+      { file: wide, path: wide, story, package: "packages/shop", capability: "cap-cart", inferred: false, also: ["cap-refunds", "cap-tax"] },
+      { file: plain, path: plain, story, package: "packages/shop", capability: "cap-tax", inferred: false },
+    ]);
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
 test("8.29 a declaration whose title is not the title of its number's capability in the file's story, a capability.json's capability or exception carried from another story, declares nothing: the file is placed by inference, or nowhere; a title that is its capability's declares", async () => {
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-settings", title: "2 · Settings" }, { id: "cap-caller", title: "3 · The caller" }] }] } as unknown as AnnotatedTree;
   const texts: Record<string, string> = {

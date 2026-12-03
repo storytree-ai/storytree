@@ -11,6 +11,8 @@ import { ruleHits } from "./oxlint.mjs";
 const SECRET_KEY = /token|secret|passw|key|credential|auth/i;
 const LINK_PASSWORD = /(?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:/@"'\\]+:([^\s@"'\\/]+)@/gi;
 const MIN_LENGTH = 12;
+const CODEQL_SHAPE = [/^regexp\//, /^storytree\/no-tag-strip$/, /^storytree\/no-partial-escape$/, /^storytree\/no-one-character-escape$/, /^storytree\/git-end-of-options$/];
+const codeqlShape = ({ rule }) => CODEQL_SHAPE.some((shape) => shape.test(rule));
 
 const linkPasswords = (text) => [...text.matchAll(LINK_PASSWORD)].map((match) => decodeURIComponent(match[1]));
 
@@ -119,7 +121,7 @@ export function pushProblems({ root, remote, updates, secrets }) {
   const texts = scans.flatMap(({ file, added, priors }) => [added, ...priors].flat().map((text) => ({ file, text })));
   const hits = ruleHits(texts);
   let at = 0;
-  const take = (group) => group.flatMap(() => hits[at++]);
+  const take = (group) => group.flatMap(() => hits[at++].filter(codeqlShape));
   const patterns = [];
   for (const { file, commit, added, priors } of scans) {
     const found = take(added);

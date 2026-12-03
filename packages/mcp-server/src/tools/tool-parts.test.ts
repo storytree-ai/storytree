@@ -6,9 +6,11 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { setupToolParts } from "@storytree/app-setup/tools";
+import { useStoryKinds } from "@storytree/library";
 import { librarianToolParts } from "@storytree/library/librarian";
 import { mapToolParts } from "@storytree/map/tools";
 import { hookToolParts } from "@storytree/session-management";
+import { frictionParts } from "@storytree/session-management/friction/closing";
 import { sessionToolParts } from "@storytree/session-management/tools";
 import { removeTemp } from "@storytree/test-waits";
 
@@ -30,10 +32,24 @@ test("6.75 the tool server mounts the tool parts its story packages' manifests n
   assert.deepEqual(served("another-project"), [false, true, true, true, true], "another project gets all but the librarian's (ADR-0644 U1)");
 });
 
-test("6.109 · the MCP server's #parts/storyKinds is its composing module, and gives exactly the record kinds its story dependencies declare under storyKinds: escape, from CI harvest, measure, from Code measures, pin, from Code map, and feedback, from Surface feedback", async () => {
+test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: escape, from CI harvest, measure, from Code measures, pin, from Code map, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("../parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
-  assert.deepEqual([storyKinds.parts.map((kind) => kind.kind), storyKinds.owners], [["escape", "measure", "pin", "feedback"], ["ci-harvest", "code-measures", "map", "surface-feedback"]]);
+  const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
+  assert.deepEqual([recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)], [["escape", "measure", "pin", "feedback"], ["ci-harvest", "code-measures", "map", "surface-feedback"]]);
+  const frictionClosing = frictionParts[0]!;
+  const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }]);
+
+  t.after(useStoryKinds(storyKinds.parts));
+  await withProject(async ({ library }) => {
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const remedy = await library.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
+    const fix = await library.addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
+    await library.closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
+    const fields = (await library.get(remedy.id))?.fields as { state?: unknown; dischargedBy?: unknown };
+    assert.deepEqual([fields.state, fields.dischargedBy], ["resolved", "#1"], "the composed closing step was handed before the project opened");
+  });
 });
 
 test("6.95 the tool server serves no tool of a part this computer switches off, nor of one standing on it, and serves the rest", async (t) => {

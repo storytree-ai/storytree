@@ -12,6 +12,8 @@ export { LifecycleError, RetireRefusedError, WaitLoopError } from "./work/index.
 export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parseSchedule, SchemaError, UnknownTypeError } from "./records/index.js";
 export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "./plan/index.js";
 export { pluginSchema, useStoryKinds } from "./project/index.js";
+export type { StoryPart } from "./project/index.js";
+export type { ClosedIncrement, ClosingStep } from "./work/in-flight/closing-steps.js";
 export type { KnowledgeKind } from "./knowledge/index.js";
 
 export type { Agent, FieldsOf, Line, LineKind, LinesSince, NewLine, PluginRecordKind, PluginUpgradeStep, Precheck, RecordSchemas, RecordType, ScheduleRule, SchemaRecord, StoryNoteKind, StoryNoteKinds, StoryRecordKind, StoryUpgradeStep, WriteOptions } from "./records/index.js";

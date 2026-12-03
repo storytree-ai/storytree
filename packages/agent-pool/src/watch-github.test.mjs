@@ -171,6 +171,23 @@ test("4.34 · a red's failing units and tests are read from its red jobs' logs, 
   assert.ok(performance.now() - started < 500);
 });
 
+test("4.34 · a failed test is placed in its own unit's package: under a single-file heading by that file's package, in the repeat pass by the file its repeat line lists, and left unplaced when the repeat line does not list it", () => {
+  const reach = reachOf(["packages/library/src/a.ts"]);
+  const where = (...lines) => readFailures([ci([job("verify on Windows 1/2", logged(...lines))])], reach).where;
+  assert.deepEqual(where("=== packages/keys ===", "=== packages/forest/src/view/smoke.test.ts ===", "✖ 4.1 · a smoke draws (5ms)"),
+    { "4.1 · a smoke draws": "packages/forest" }, "a single-file heading places its test in that file's package, not the earlier package heading");
+  assert.deepEqual(where("=== packages/keys ===", "=== apps/desktop/src/renderer/named.test.ts ===", "✖ 2.1 · a surface names (5ms)"),
+    { "2.1 · a surface names": "apps/desktop" }, "a file under apps/ is placed in its app");
+  const listed = "repeat: 2 new tests, 5 times each: apps/desktop/src/capture/drive.test.ts › 2.68 · a drive that returns, and its result comes back; packages/library/src/a.test.ts › 3.4 · a note is read";
+  assert.deepEqual(where("=== packages/keys ===", "  PASS    packages/keys — 1 s", listed, "✖ 2.68 · a drive that returns, and its result comes back (5105ms)", "repeat 1 of 5: FAILED in 53.2 s", "✖ 3.4 · a note is read (3ms)"),
+    { "2.68 · a drive that returns, and its result comes back": "apps/desktop", "3.4 · a note is read": "packages/library" },
+    "a repeat-pass failure is placed by the package of the file its repeat line lists it under");
+  assert.deepEqual(where("=== packages/keys ===", "✖ 1.1 · the unit's own failure (5ms)", "  FAIL    packages/keys — 1 s", listed, "✖ 9.9 · a test the repeat line never listed (4ms)"),
+    { "1.1 · the unit's own failure": "packages/keys" }, "a repeat-pass failure the repeat line does not list stays unplaced, though the job failed one unit");
+  assert.ok(readFailures([ci([job("verify on Windows 1/2", logged("=== packages/keys ===", "  FAIL    packages/keys — 1 s", listed, "✖ 9.9 · a test the repeat line never listed (4ms)"))])], reach)
+    .tests.includes("9.9 · a test the repeat line never listed"), "an unplaced repeat-pass failure is still a failing test");
+});
+
 test("4.65 · a unit killed for a hung file reads as that file's failure and its files' own failed subtests, and a file the kill cut short with no failed subtest of its own is no failing test", () => {
   const reach = reachOf(["packages/agent-pool/src/watch.mjs"]);
   const hung = "its last reported test ended, and its process sat idle without exiting (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU)";
@@ -197,6 +214,9 @@ test("4.65 · a unit killed for a hung file reads as that file's failure and its
   assert.equal(read.where["15.3 the command line's status reads the plan"], "packages/cli");
   const plain = readFailures([ci([job("verify on Linux", logged("=== packages/library ===", "✖ packages/library/src/a.test.ts (12ms)", "  FAIL    packages/library — 3 s"))])], reach);
   assert.deepEqual(plain.tests, ["packages/library/src/a.test.ts"], "a unit no kill ended still reads its file-level failure");
+  const named = readFailures([ci([job("verify on Linux", logged("=== guidance ===", "✖ guidance/src/b.test.ts (5ms)",
+    `  FAIL    guidance — failed after 9 s, killed; guidance/src/a.test.ts: ${hung}`, "  FAIL    packages/library — 3 s"))])], reach);
+  assert.deepEqual(named.tests, ["guidance/src/a.test.ts"], "a file-level failure printed under the killed unit's own heading is the kill's cut-short file, though two units failed");
 });
 
 test("4.41 · a failed code-scanning or secret check is a security red, whatever else failed or conflicts, naming only those checks and no log; any other failure stays an ordinary red", () => {

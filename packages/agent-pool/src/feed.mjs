@@ -155,7 +155,9 @@ export async function readBody(library, id) {
 
 export async function withLibrary(project, use) {
   const { locateLibrary } = await import("@storytree/project-and-caller");
-  const { connect } = await import("@storytree/library");
+  const { connect, useStoryKinds } = await import("@storytree/library");
+  const { frictionParts } = await import("@storytree/session-management/friction/closing");
+  useStoryKinds(frictionParts);
   const where = locateLibrary();
   if (!where.found) throw new Error(where.message);
   const storytree = await connect(where.connect);

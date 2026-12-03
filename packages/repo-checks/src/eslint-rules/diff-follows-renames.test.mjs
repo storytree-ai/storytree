@@ -2,11 +2,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["diff-follows-renames"];
+const RULE = "storytree/diff-follows-renames";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const code = (line) => line.replaceAll("#", "$").replaceAll("'", "`");
 const IMPORT = `import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";\n`;
 const refused = (line) => ({ code: IMPORT + code(line), errors: [{ messageId: "unfollowed", line: 2 }] });
@@ -15,7 +31,7 @@ test("8.38 · storytree/diff-follows-renames refuses a git call reading added li
   assert.match(rule?.meta?.messages?.unfollowed ?? "", /escape_3bdd35178213/);
   assert.match(rule.meta.messages.unfollowed, /(?<![\w-])-M\b/, "names the fix: follow renames with -M");
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("diff-follows-renames", rule, {
+  lint({
     valid: [
       String.raw`export const scoped = (git: (args: string[]) => string, mergeBase: string) => git(["diff", "--name-only", "--no-renames", "-z", mergeBase]);`,
       String.raw`export const kept = (git: (args: string[]) => string, base: string) => git(["diff", "--name-status", "--no-renames", "--diff-filter=D", "-z", base]);`,
@@ -57,5 +73,5 @@ test("8.38 · storytree/diff-follows-renames refuses a git call reading added li
       refused(String.raw`export const treeStatus = (git: (args: string[]) => string, commit: string) => git(["diff-tree", "-r", "--name-status", commit]);`),
       refused(String.raw`export const raw = (git: (args: string[]) => string, base: string) => git(["diff", "--raw", "--no-renames", base]);`),
     ],
-  });
+  }, "ts");
 });

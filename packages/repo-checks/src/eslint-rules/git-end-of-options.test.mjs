@@ -2,11 +2,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RuleTester } from "oxlint/plugins-dev";
-
+import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["git-end-of-options"];
+const RULE = "storytree/git-end-of-options";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
 const code = (line) => line.replaceAll("#", "$").replaceAll("'", "`");
 const IMPORT = `import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";\n`;
 const refused = (line, count = 1) => ({ code: IMPORT + code(line), errors: Array.from({ length: count }, () => ({ messageId: "unended", line: 2 })) });
@@ -15,7 +31,7 @@ test("8.17 · storytree/git-end-of-options refuses a git call passing an input-b
   assert.match(rule?.meta?.messages?.unended ?? "", /js\/second-order-command-line-injection/);
   assert.match(rule.meta.messages.unended, /put ["'`]?--["'`]? before/, "names the fix: put -- before the argument");
 
-  new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } }).run("git-end-of-options", rule, {
+  lint({
     valid: [
       String.raw`export const cloned = (url: string, dir: string) => execFileSync("git", ["clone", "--depth", "1", "--", url, dir]);`,
       String.raw`export const fetched = (remote: string) => spawn("git", ["fetch", "--end-of-options", remote]);`,
@@ -44,9 +60,9 @@ test("8.17 · storytree/git-end-of-options refuses a git call passing an input-b
       refused(String.raw`export const viaOps = (ops: { git: (args: string[]) => string }, url: string) => ops.git(["clone", url]);`),
       refused(String.raw`export class Repo { runGit(...args: string[]) { return args; } sync(root: string, remote: string) { return this.runGit(root, "fetch", remote); } }`),
     ],
-  });
+  }, "ts");
 
-  new RuleTester().run("git-end-of-options", rule, {
+  lint({
     valid: [IMPORT + `export const cloned = (url, dir) => execFileSync("git", ["clone", "--", url, dir]);`],
     invalid: [refused(`export const cloned = (url, dir) => execFileSync("git", ["clone", url, dir]);`)],
   });

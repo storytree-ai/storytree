@@ -120,10 +120,6 @@ function frictionMove(before: FieldsOf<"friction">, edit: FrictionEdit): Frictio
   return { ...edit, state: after.route === undefined ? "open" : judgedState(after.route, after.dischargedBy) };
 }
 
-export type RemedyClose =
-  | { readonly landed: true; readonly stamp: string }
-  | { readonly landed: false; readonly undoing?: string | undefined; readonly remediedElsewhere: boolean };
-
 function refuseFrozenEdit(note: Note, change: object): void {
   if (note.type !== "experiment") return;
   const frozen = (note.fields as FieldsOf<"experiment">).frozen;
@@ -305,22 +301,6 @@ export class Knowledge {
         checkCurrent?.(current as Note);
       },
     })) as Note | null;
-  }
-
-  async settleRemedy(id: string, close: RemedyClose, options?: WriteOptions): Promise<SchemaRecord<"friction"> | null> {
-    const report = await liveRecord(this.#records, id, ["friction"]);
-    if (report === null) return null;
-    const { state, route, dischargedBy } = report.fields as FieldsOf<"friction">;
-    if (close.landed) {
-      if (state === "resolved") return null;
-      return (await this.#records.edit(id, { state: "resolved", dischargedBy: close.stamp }, options)) as SchemaRecord<"friction"> | null;
-    }
-    const owed = close.undoing === undefined ? state === "routed" : state === "resolved" && dischargedBy === close.undoing;
-    if (!owed) return null;
-    const reopen = close.remediedElsewhere && route !== undefined
-      ? { state: "routed" as const, dischargedBy: undefined }
-      : { state: "open" as const, route: undefined, routeReason: undefined, dischargedBy: undefined };
-    return (await this.#records.edit(id, reopen, options)) as SchemaRecord<"friction"> | null;
   }
 
   async search(query: string): Promise<Note[]> {

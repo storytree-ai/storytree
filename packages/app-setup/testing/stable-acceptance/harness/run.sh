@@ -43,7 +43,7 @@ UPGRADED=
 # The upgrade check's one line, unstamped as the judge's VERDICT line is, so the routine finds it at the start of a line.
 upgrade_line() { echo "$*" | tee -a "$OUT/run.log"; UPGRADED=1; }
 # The reason inside the parentheses of a step's "<what>: no (<reason>)" line.
-reason() { sed -nE "s/^$1: no *\((.*)\) *\$/\1/p; t; s/^$1: no *(.+)\$/\1/p" <<<"$2" | head -1; }
+reason() { sed -nE -e "s/^$1: no *\((.*)\) *\$/\1/p" -e t -e "s/^$1: no *(.+)\$/\1/p" <<<"$2" | head -1; }
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$OUT/run.log"; }
 admin() { ssh -n "$HOST" "powershell -NoProfile -ExecutionPolicy Bypass -File st-acc\\$*" 2>&1 | tr -d '\r'; }
 put() { scp -q "$1" "$HOST:$RUN/$2"; }

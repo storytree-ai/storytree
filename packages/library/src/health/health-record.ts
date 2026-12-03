@@ -270,8 +270,14 @@ export class HealthRecord {
     if (!already) {
       const open = await this.#records.select("increment", ["title", "status", "links", "capabilities"], { not: { status: "closed" } });
       const doing = beingDone(open, contractId, contract.fields.capability, (await this.#flight?.holds()) ?? NO_HOLDS);
-      const after = released.length === 0 ? "" : ` It was still failing on the run ${released.join(", ")} waited for, so that work is ready again.`;
-      await this.#records.create("fyi", { ...fyi, title, what: `${verdict}${after} ${doing}` }, write);
+      const ran = `the run ${released.join(", ")} waited for`;
+      const after = released.length === 0 ? "" : ` It was still failing on ${ran}, so that work is ready again.`;
+      const folded = earlier !== "failing" || released.length === 0 ? undefined : (await this.#records.list("fyi")).find(({ fields }) => fields.about === contractId && fields.title === title && fields.heardAt === undefined && fields.what.includes(`on ${ran}`));
+      const carried = folded === undefined ? 1 : Number(/It carries (\d+) still-red verdicts/.exec(folded.fields.what)?.[1] ?? 1) + 1;
+      const count = carried === 1 ? "" : ` It carries ${carried} still-red verdicts.`;
+      const what = `${verdict}${after}${count} ${doing}`;
+      if (folded === undefined) await this.#records.create("fyi", { ...fyi, title, what }, write);
+      else await this.#records.edit(folded.id, { at: entry.at, what }, write);
     }
     return { contract: contractId, title, at: entry.at, released, ...(investigated.length === 0 ? {} : { investigated }) };
   }

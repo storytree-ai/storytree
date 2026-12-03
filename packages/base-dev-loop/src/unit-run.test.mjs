@@ -345,6 +345,21 @@ test("second still running", async () => {
   assert.match(reason, /nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/);
 });
 
+test("4.34 · a killed unit's row gives a file with a running test no spared or exit-waited clause", () => {
+  const root = path.join(tmpdir(), "unit-run-reason");
+  const killed = path.join(root, "killed-mid-test.test.mjs");
+  const reason = unitReason({
+    ms: 4_000,
+    timedOut: false,
+    running: [{ file: killed, name: "second still running" }],
+    exitHung: [path.join(root, "nested", "exit-hang.test.mjs")],
+    spared: [{ file: killed, seconds: 4 }],
+    unitLimitMs: 60_000,
+  }, root);
+  const spared = reason.split(";").filter((part) => part.includes("killed-mid-test.test.mjs") && /spared|exit was waited on/.test(part));
+  assert.deepEqual(spared, [], `a file killed mid-test has no spared slow-exit wording: ${reason}`);
+});
+
 test("4.34 · on Windows a process listing that fails or never settles restarts nothing, so the stuck file is killed at the grace, with one listing in flight at a time", async (t) => {
   const listings = {
     fails: { calls: 0, read() { this.calls++; return Promise.reject(new Error("Get-CimInstance: access denied")); } },

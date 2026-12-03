@@ -25,7 +25,7 @@ const kindNamed = (name: string): StoryRecordKind => kindsOf(frictionParts).find
 const write = (library: Library, kind: "friction" | "resteer", fields: Record<string, unknown>) => library.writeKnowledge(kind, fields as never);
 const fieldsOf = async (library: Library, id: string): Promise<Record<string, unknown>> => ((await library.get(id))?.fields ?? {}) as Record<string, unknown>;
 
-test("6.7 · friction with no evidence is refused, and so is a re-steer marked a defect with no failure mode", async () => {
+test("17.33 · friction with no evidence is refused, and so is a re-steer marked a defect with no failure mode", async () => {
   await withLibrary(async (library) => {
     const before = await library.history();
 
@@ -53,7 +53,7 @@ test("6.7 · friction with no evidence is refused, and so is a re-steer marked a
   });
 });
 
-test("6.13 · a friction report is filed open, refuses an edit naming its state, and routing moves it: nothing dismisses it, a route routes it, a delivery stamp resolves it", async () => {
+test("17.34 · a friction report is filed open, refuses an edit naming its state, and routing moves it: nothing dismisses it, a route routes it, a delivery stamp resolves it", async () => {
   await withLibrary(async (library) => {
     const before = await library.history();
     await assert.rejects(
@@ -94,7 +94,7 @@ test("6.13 · a friction report is filed open, refuses an edit naming its state,
   });
 });
 
-test("6.14 · a recurrence on a resolved or dismissed friction report reopens it, clearing its judgement from its fields and keeping it in history; on an open or routed one it leaves the state", async () => {
+test("17.35 · a recurrence on a resolved or dismissed friction report reopens it, clearing its judgement from its fields and keeping it in history; on an open or routed one it leaves the state", async () => {
   await withLibrary(async (library) => {
     const recurrence = (n: number) => Array.from({ length: n }, (_, i) => ({ branch: `b${i}`, date: "2026-10-12", evidence: `\`pnpm test\` failed again (${i})` }));
 
@@ -124,7 +124,7 @@ test("6.14 · a recurrence on a resolved or dismissed friction report reopens it
   });
 });
 
-test("6.32 · a friction report written before reports carried a state reads one worked out from its route and stamp, and its next write stores it so", async () => {
+test("17.36 · a friction report written before reports carried a state reads one worked out from its route and stamp, and its next write stores it so", async () => {
   await withLibrary(async (library) => {
     const body = { ...head, statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" };
     const stored = [

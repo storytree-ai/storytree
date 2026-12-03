@@ -148,10 +148,11 @@ test("8.42 · pnpm lint --length names a missing path, and a file code measures 
   const { code, lines } = await lengthRun(root, ["packages/x/src/gone.mjs", "docs/notes.md", "packages/x/src/over.mjs"]);
   assert.equal(code, 0);
   const text = lines.join("\n");
-  for (const file of ["packages/x/src/gone.mjs", "docs/notes.md"]) {
+  for (const [file, reason] of [["packages/x/src/gone.mjs", /no such file/], ["docs/notes.md", /not a file the code measures/]]) {
     const named = lines.filter((line) => line.includes(file));
     assert.equal(named.length, 1, text);
     assert.match(named[0], /not measured/, text);
+    assert.match(named[0], reason, text);
   }
   assert.ok(lines.some((line) => line.includes("packages/x/src/over.mjs") && /\b601\b/.test(line)), text);
   assert.equal(lines.filter((line) => /not measured/.test(line)).length, 2, text);

@@ -205,6 +205,8 @@ test("5.13 `question present` marks a question as being put to the owner by the 
     const { arc } = await arcWithWork(world);
     const library = await world.library();
     const question = await library.raiseQuestion({ title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES", arc });
+    await library.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Mailgun is the simplest" });
+    await library.prepQuestion(question.id, { stance: "agrees" });
     const log = await openActivityLog(testServerUrl());
     try {
       for (const session of ["claude-a", "claude-b"]) await log.append(world.project, { session, harness: "claude-code", source: "hook", kind: "session-started" });

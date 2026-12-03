@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { connect, type Library } from "@storytree/library";
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
@@ -26,7 +26,16 @@ export async function withWorld(body: (world: World) => Promise<void>): Promise<
     const origin = path.join(dir, "origin.git");
     const seed = path.join(dir, "seed");
     const site = path.join(dir, "site");
-    git(dir, "init", "--bare", "-b", "main", origin);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        git(dir, "init", "--bare", "-b", "main", origin);
+        break;
+      } catch (error) {
+        const failed = error as { status?: number; stdout?: string; stderr?: string };
+        if (process.platform !== "win32" || attempt === 2 || failed.status !== 1 || failed.stdout !== "" || failed.stderr !== "") throw error;
+        rmSync(origin, { recursive: true, force: true });
+      }
+    }
     mkdirSync(seed);
     git(seed, "init", "-b", "main");
     writeFileSync(path.join(seed, "README.md"), "site\n");

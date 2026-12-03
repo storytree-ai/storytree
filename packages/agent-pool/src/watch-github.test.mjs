@@ -214,6 +214,9 @@ test("4.65 · a unit killed for a hung file reads as that file's failure and its
   assert.equal(read.where["15.3 the command line's status reads the plan"], "packages/cli");
   const plain = readFailures([ci([job("verify on Linux", logged("=== packages/library ===", "✖ packages/library/src/a.test.ts (12ms)", "  FAIL    packages/library — 3 s"))])], reach);
   assert.deepEqual(plain.tests, ["packages/library/src/a.test.ts"], "a unit no kill ended still reads its file-level failure");
+  const named = readFailures([ci([job("verify on Linux", logged("=== guidance ===", "✖ guidance/src/b.test.ts (5ms)",
+    `  FAIL    guidance — failed after 9 s, killed; guidance/src/a.test.ts: ${hung}`, "  FAIL    packages/library — 3 s"))])], reach);
+  assert.deepEqual(named.tests, ["guidance/src/a.test.ts"], "a file-level failure printed under the killed unit's own heading is the kill's cut-short file, though two units failed");
 });
 
 test("4.41 · a failed code-scanning or secret check is a security red, whatever else failed or conflicts, naming only those checks and no log; any other failure stays an ordinary red", () => {

@@ -340,3 +340,32 @@ test("1.14 · the push check reads a commit's git mv of a code file already on o
   assert.match(refusal, new RegExp(`src/kept\\.ts:8 \\(commit ${added.slice(0, 10)}\\) storytree/no-tag-strip: `));
   assert.ok(!refusal.includes("src/shown.ts"), refusal);
 });
+
+test("1.15 · the push check judges each unpushed commit only by the CodeQL-shape rules: a house lint hit (storytree/numbered-test-asserts) one commit adds and a later commit fixes passes the push, while a CodeQL-shape pattern (storytree/no-tag-strip) so fixed is still refused, naming file, line, commit and rule", (t) => {
+  const { home, root, git } = machine(t);
+  const said = [];
+  const checkBranch = (branch, head) => checkPush({ root, remote: "origin", stdin: `refs/heads/${branch} ${head} refs/heads/${branch} ${ZEROS}\n`, home, sources: [], error: (line) => said.push(line) });
+
+  git("checkout", "-q", "-b", "house");
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src", "area.test.mjs"), 'import { test } from "node:test";\ntest("1.1 · an area", () => {});\n');
+  git("add", ".");
+  git("commit", "-q", "-m", "a numbered test that asserts nothing");
+  writeFileSync(path.join(root, "src", "area.test.mjs"), 'import assert from "node:assert/strict";\nimport { test } from "node:test";\ntest("1.1 · an area", () => {\n  assert.equal(1 + 1, 2);\n});\n');
+  git("commit", "-q", "-am", "it asserts");
+  assert.equal(checkBranch("house", git("rev-parse", "HEAD").trim()), 0, said.join("\n"));
+  assert.deepEqual(said, []);
+
+  git("checkout", "-q", "main");
+  git("checkout", "-q", "-b", "strips");
+  writeFileSync(path.join(root, "src", "view.ts"), 'export const plain = (html: string): string => html.replace(/<[^>]+>/g, "");\n');
+  git("add", ".");
+  git("commit", "-q", "-m", "strip");
+  const adding = git("rev-parse", "HEAD").trim();
+  writeFileSync(path.join(root, "src", "view.ts"), "export const plain = (html: string): string => html.trim();\n");
+  git("commit", "-q", "-am", "no strip");
+  assert.equal(checkBranch("strips", git("rev-parse", "HEAD").trim()), 1);
+  const refusal = said.join("\n");
+  assert.match(refusal, new RegExp(`src/view\\.ts:1 \\(commit ${adding.slice(0, 10)}\\) storytree/no-tag-strip: `));
+  assert.doesNotMatch(refusal, /numbered-test-asserts/);
+});

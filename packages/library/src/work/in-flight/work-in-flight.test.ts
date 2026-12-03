@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 
 import { SCHEMA_VERSIONS } from "../../project/index.js";
-import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
+import { MissingReferenceError, SchemaError, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
+import { Knowledge } from "../../knowledge/index.js";
 import { LifecycleError, type NewIncrement } from "../index.js";
 import { ARC, BACKENDS, BARE_WORK, contractOn, TODAY, WORK } from "./testing/work-in-flight.js";
 
@@ -34,6 +35,7 @@ for (const backend of BACKENDS) {
       [{ arc: "arc_000000000000", ...WORK }, "arc"],
       [{ arc: story.id, ...WORK }, "arc"],
       [{ arc: retired.id, ...WORK }, "arc"],
+      [{ arc: arc.id, ...WORK, remedies: [story.id] }, "remedies"],
     ] as Array<[NewIncrement, string]>) {
       await assert.rejects(flight.addIncrement(fields), (error: unknown) => error instanceof MissingReferenceError && error.field === field);
     }
@@ -184,6 +186,65 @@ for (const backend of BACKENDS) {
     await assert.rejects(flight.returnIncrement(increment.id), LifecycleError, "closed is final");
     assert.deepEqual(await transactions.history(), closed, "nothing was written");
     assert.equal(await flight.returnIncrement("increment_000000000000"), null);
+  });
+
+  const report = async (records: SchemaRecords, judgement: Record<string, string> = {}): Promise<string> => {
+    const knowledge = new Knowledge(records);
+    const filed = await knowledge.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
+    if (Object.keys(judgement).length > 0) await knowledge.editNote(filed.id, judgement);
+    return filed.id;
+  };
+  const frictionOf = async (records: SchemaRecords, id: string): Promise<Record<string, unknown>> => ((await records.get(id))?.fields ?? {}) as Record<string, unknown>;
+
+  contract("10.46", "closing an increment as landed resolves each friction in its remedies, stamped with its pull request or else the increment, and a closure corrected to landed does the same", async ({ work, flight, records }) => {
+    const arc = await flight.createArc(ARC);
+    const routed = await report(records, { route: "tool", routeReason: "Build the verb" });
+    const unjudged = await report(records);
+    const dismissed = await report(records, { route: "nothing", routeReason: "A one-off" });
+    const untouched = await report(records, { route: "tool", routeReason: "Another fix" });
+    const fix = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [routed, unjudged, dismissed] });
+    await flight.closeIncrement(fix.id, { pr: "1290", disposition: "landed" });
+    for (const id of [routed, unjudged, dismissed]) {
+      const fields = await frictionOf(records, id);
+      assert.deepEqual([fields["state"], fields["dischargedBy"]], ["resolved", "#1290"], `${id} is resolved, stamped with the pull request`);
+    }
+    assert.equal((await frictionOf(records, untouched))["state"], "routed", "a report it does not remedy is left");
+
+    const noted = await report(records, { route: "process", routeReason: "Write it down" });
+    const quiet = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [noted] });
+    await flight.closeIncrement(quiet.id, { note: "Landed with the docs", disposition: "landed" });
+    assert.deepEqual([(await frictionOf(records, noted))["state"], (await frictionOf(records, noted))["dischargedBy"]], ["resolved", quiet.id], "with no pull request the increment is the stamp");
+
+    const late = await report(records, { route: "adr", routeReason: "Decide it" });
+    const misread = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [late] });
+    await flight.closeIncrement(misread.id, { note: "Thought it failed", disposition: "failed" });
+    await flight.correctIncrementClosure(misread.id, { pr: "#77", disposition: "landed" }, "It landed after all");
+    assert.deepEqual([(await frictionOf(records, late))["state"], (await frictionOf(records, late))["dischargedBy"]], ["resolved", "#77"], "a closure corrected to landed resolves it");
+  });
+
+  contract("10.47", "closing an increment failed or withdrawn reopens each friction it left routed unless another open increment remedies it, and a closure corrected from landed reopens those it resolved", async ({ work, flight, records }) => {
+    const arc = await flight.createArc(ARC);
+    for (const disposition of ["failed", "withdrawn"] as const) {
+      const owed = await report(records, { route: "tool", routeReason: "Build the verb" });
+      const shared = await report(records, { route: "tool", routeReason: "Build the other verb" });
+      const settled = await report(records, { route: "process", routeReason: "Fixed already", dischargedBy: "#3" });
+      await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [shared] });
+      const attempt = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [owed, shared, settled] });
+      await flight.closeIncrement(attempt.id, { note: "It did not work", disposition });
+      const reopened = await frictionOf(records, owed);
+      assert.deepEqual([reopened["state"], reopened["route"], reopened["routeReason"]], ["open", undefined, undefined], `closed ${disposition}, its remedy owed is back in the drain`);
+      assert.deepEqual([(await frictionOf(records, shared))["state"], (await frictionOf(records, shared))["route"]], ["routed", "tool"], "another open increment still remedies it");
+      assert.deepEqual([(await frictionOf(records, settled))["state"], (await frictionOf(records, settled))["dischargedBy"]], ["resolved", "#3"], "a report already resolved stays so");
+    }
+
+    const resolved = await report(records, { route: "tool", routeReason: "Build it" });
+    const elsewhere = await report(records, { route: "tool", routeReason: "Built elsewhere", dischargedBy: "#5" });
+    const wrong = await flight.addIncrement({ arc: arc.id, ...WORK, remedies: [resolved, elsewhere] });
+    await flight.closeIncrement(wrong.id, { pr: "#40", disposition: "landed" });
+    await flight.correctIncrementClosure(wrong.id, { note: "Reverted", disposition: "failed" }, "It was reverted");
+    const back = await frictionOf(records, resolved);
+    assert.deepEqual([back["state"], back["dischargedBy"], back["route"]], ["open", undefined, undefined], "a closure corrected from landed reopens what it resolved");
+    assert.deepEqual([(await frictionOf(records, elsewhere))["state"], (await frictionOf(records, elsewhere))["dischargedBy"]], ["resolved", "#5"], "one another landing stamped stays resolved");
   });
 
   contract("10.19", "an increment may name the one machine that can take it: parked with it, edited to another, and cleared by an edit that removes the field; an empty name is refused with nothing written", async ({ work, flight, records, transactions }) => {

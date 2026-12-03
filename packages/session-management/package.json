@@ -25,7 +25,6 @@
     "./processes/verbs": "./src/processes/verbs.ts",
     "./friction": "./src/friction/index.ts",
     "./friction/verbs": "./src/friction/verbs.ts",
-    "./friction/closing": "./src/friction/closing.ts",
     "./schedules/verbs": "./src/schedules/verbs.ts",
     "./activity/verbs": "./src/activity/verbs.ts",
     "./measures/verbs": "./src/measures/verbs.ts"
@@ -52,12 +51,6 @@
     "typescript": "~7.0.2"
   },
   "storytree": {
-    "storyKinds": [
-      {
-        "from": "./friction/closing",
-        "export": "frictionParts"
-      }
-    ],
     "hooks": [
       {
         "from": "./hook-command",

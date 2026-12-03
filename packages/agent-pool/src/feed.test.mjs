@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 
-import { removeTemp } from "@storytree/test-waits";
-
-import { blind, LANE_FAILURES, laneFailures, main, noteLaneFailure, pickPlan, pickPool, planState, readBody, readOnly, readSurvey, reoffer, surveyProjects, withLibrary } from "./feed.mjs";
+import { blind, LANE_FAILURES, laneFailures, main, noteLaneFailure, pickPlan, pickPool, planState, readBody, readOnly, readSurvey, reoffer, surveyProjects } from "./feed.mjs";
 
 const now = Date.parse("2026-10-07T03:00:00Z");
 
@@ -573,38 +568,5 @@ test("2.32 · the survey reads no body: what it takes from the library does not 
     await storytree.close();
     await store.close();
     await dropTestDatabases(names.map((name) => `storytree_${name}`));
-  }
-});
-
-test("plugin-loader 3.3 · withLibrary hands Session management's closing step to the library before opening a project, so closing an increment settles its friction remedies", async (t) => {
-  const { dropTestDatabases, testServerUrl, uniqueProjectName } = await import("@storytree/library/testing/pg");
-  const home = await mkdtemp(path.join(tmpdir(), "agent-pool-feed-library-"));
-  t.after(() => removeTemp(home));
-  const previousHome = process.env.STORYTREE_HOME;
-  t.after(() => {
-    if (previousHome === undefined) delete process.env.STORYTREE_HOME;
-    else process.env.STORYTREE_HOME = previousHome;
-  });
-  process.env.STORYTREE_HOME = home;
-  const server = new URL(testServerUrl());
-  const password = decodeURIComponent(server.password);
-  server.password = "";
-  await Promise.all([
-    writeFile(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: server.href } })),
-    writeFile(path.join(home, "auth.json"), JSON.stringify({ postgres: { key: password } })),
-  ]);
-  const name = uniqueProjectName();
-  try {
-    await withLibrary(name, async (library) => {
-      const arc = await library.createArc({ title: "Board", intent: "Close work", endState: "The remedy is settled" });
-      const report = await library.writeKnowledge("friction", { title: "The close did not settle", description: "One line", statement: "The close left it routed", evidence: "`pnpm test` exit code 1", impact: "The remedy stays owed" });
-      await library.editNote(report.id, { route: "tool", routeReason: "Build the closing step" });
-      const work = await library.addIncrement({ arc: arc.id, title: "Close with its remedy", objective: "Settle it", body: "Close the increment.", remedies: [report.id] });
-      await library.closeIncrement(work.id, { pr: "#5880", disposition: "landed" });
-      const settled = await library.get(report.id);
-      assert.deepEqual([settled?.fields.state, settled?.fields.dischargedBy], ["resolved", "#5880"]);
-    });
-  } finally {
-    await dropTestDatabases([`storytree_${name}`]);
   }
 });

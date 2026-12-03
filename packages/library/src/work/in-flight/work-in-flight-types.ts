@@ -157,6 +157,11 @@ export function rank(status: string): number {
   return (INCREMENT_STATUSES as readonly string[]).indexOf(status);
 }
 
+export function stampOf(increment: string, pr: string | undefined): string {
+  if (pr === undefined) return increment;
+  return /^\d+$/.test(pr) ? `#${pr}` : pr;
+}
+
 export function escapeAnswer(escape: Escape | undefined, close: CloseInput): { escape?: Escape } {
   return close.disposition === "landed" && escape === undefined ? { escape: "none" } : {};
 }

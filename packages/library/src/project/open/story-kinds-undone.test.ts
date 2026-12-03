@@ -5,33 +5,13 @@ import { test } from "node:test";
 import { z } from "zod";
 
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
-import { useStoryKinds, type ClosingStep, type StoryRecordKind } from "../../index.js";
+import { useStoryKinds, type StoryRecordKind } from "../../index.js";
 import { connect } from "../index.js";
 import type { RecordType } from "../../records/index.js";
-import { handedClosingSteps } from "../../work/in-flight/closing-steps.js";
 
 const schema = z.object({ entry: z.string().min(1) }).strict();
 const FIRST: StoryRecordKind = { kind: "undofirst", version: 1, schema };
 const SECOND: StoryRecordKind = { kind: "undosecond", version: 1, schema };
-
-test("1.46 · useStoryKinds returns an undo that takes back exactly the closing steps that call handed, while steps handed earlier stay registered", () => {
-  const before = handedClosingSteps();
-  const first: ClosingStep = { remedies: "friction" };
-  const second: ClosingStep = { remedies: "resteer" };
-  const undoFirst = useStoryKinds([first]);
-  try {
-    const undoSecond = useStoryKinds([second]);
-    try {
-      assert.deepEqual(handedClosingSteps(), [...before, first, second]);
-    } finally {
-      undoSecond();
-    }
-    assert.deepEqual(handedClosingSteps(), [...before, first], "the second call's step is gone and the earlier one remains");
-  } finally {
-    undoFirst();
-  }
-  assert.deepEqual(handedClosingSteps(), before, "the first call's step is gone too, with the steps before both restored");
-});
 
 test("1.46 · useStoryKinds returns an undo that takes back exactly the kinds that call handed, so a project opened after it reads their stored records dormant again while the kinds handed before it stay live", async () => {
   const name = uniqueProjectName();

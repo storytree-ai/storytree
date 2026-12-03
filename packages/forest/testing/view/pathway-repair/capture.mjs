@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.join(here, '../../../src/view/evidence', 'pathway-repair');
 const label = process.argv[2] ?? 'after';
 const dist = path.resolve(process.env.PATHWAY_CAPTURE_DIST ?? buildFolder(here, label));
 const output = path.resolve(process.env.PATHWAY_CAPTURE_OUT ?? path.join(evidence, label));
-const { seed, survey } = captureSeed('code-rows');
+const seed = JSON.parse(gunzipSync(readFileSync(path.join(here, '../code-rows/seed.json.gz'))).toString());
+const survey = JSON.parse(readFileSync(path.join(here, '../code-rows/survey.json'), 'utf8'));
 const selected = seed.tree.stories.find(story => story.title === 'The agent link').id;
 const owners = Object.fromEntries(seed.tree.stories.flatMap(story => story.capabilities.map(cap => [cap.id, story.id])));
 const links = seed.tree.stories.flatMap(story => story.capabilities.flatMap(cap => cap.dependsOn.map(to => ({ from: cap.id, to }))));
@@ -99,6 +101,14 @@ const installProbes = page => page.evaluate(() => {
     return value;
   };
   document.addEventListener('pointerup', () => window.__pathwayEvidence.events.push({ type: 'pointerup', at: performance.now() }), true);
+  window.__facePathwayStory = id => {
+    const { camera, scene } = window.__globe, { rotation, onRotate } = window.__nav;
+    scene.updateMatrixWorld(true);
+    const V = camera.position.constructor, Q = camera.quaternion.constructor;
+    const centre = scene.getObjectByName(`planet:${id}`).getWorldPosition(new V()).normalize();
+    const eye = new V(-Math.sin(0.18), 0, Math.cos(0.18)).applyQuaternion(camera.quaternion);
+    onRotate(new Q().setFromUnitVectors(centre, eye).multiply(rotation));
+  };
   window.__pathwayTarget = id => {
     const { camera, scene } = window.__globe;
     scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
@@ -208,7 +218,7 @@ const readGeometry = page => page.evaluate(owners => {
   return { shared, directions };
 }, owners);
 
-const finishStages = async (page, out, settle) => {
+const finishStages = async (page, out) => {
   await phase(page, 'deselect');
   await deselect(page);
   await page.screenshot({ path: path.join(out, 'deselected.png'), timeout: 180000 });
@@ -265,13 +275,14 @@ const report = async ({ browser, out, bridge, errors, warnings, summary, mutatio
 await withCapture({ folder: output, dist }, async ({ browser, origin, out, settle }) => {
   const { page, bridge, errors, warnings } = await openPage(browser, origin, settle);
   await installProbes(page);
+  await page.evaluate(id => window.__facePathwayStory(id), selected);
   await settle(page, 6);
   await page.mouse.move(2, 2);
   await page.screenshot({ path: path.join(out, 'unselected.png'), timeout: 180000 });
   const { normal, screencast, framesDir } = await recordNormal(page, out);
   const { beforeUpdate, mutation, afterUpdate } = await updateStages(page);
   const geometryReading = await readGeometry(page);
-  await finishStages(page, out, settle);
+  await finishStages(page, out);
   const observation = await observe(page);
   const summary = summarise({ observation, normal, beforeUpdate, afterUpdate, mutation, geometryReading });
   await report({ browser, out, bridge, errors, warnings, summary, mutation, beforeUpdate, afterUpdate, geometryReading, screencast, framesDir, observation });

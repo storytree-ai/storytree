@@ -1,6 +1,5 @@
 import { byCreation, checkReference, checkReferences, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
-import { handedClosingSteps } from "./closing-steps.js";
 import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
@@ -10,7 +9,7 @@ import * as waitWrites from "./wait-writes.js";
 import { WorkModel, type ProjectTree } from "../../plan/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
-import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, listedSaid, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type RiskLine, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
+import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, listedSaid, outcomeOf, rank, stampOf, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type RiskLine, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
 import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snapshot, type IncrementField } from "./work-snapshot.js";
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
@@ -107,7 +106,7 @@ export class WorkInFlight {
         if (close.disposition === "landed") await waitWrites.clearWaitsOn(this.#records, "increment", id, `its blocker ${id} landed, so the wait on it is cleared`, options);
         await this.#clearIfClosed(increment.fields.arc, options);
       });
-      await this.#runClosingSteps(increment, close, undefined, options);
+      await this.#clearAfter(() => this.#settleRemedies(increment, close, undefined, options));
       await this.#offerFindings(increment, close, options);
       return closed;
     });
@@ -132,7 +131,7 @@ export class WorkInFlight {
       const escape = increment.fields.escape === "none" && close.disposition !== "landed" ? { escape: undefined } : escapeAnswer(increment.fields.escape, close);
       const corrected = (await this.#records.edit(id, { outcome, ...escape }, { ...options, reason })) as SchemaRecord<"increment"> | null;
       if (close.disposition === "landed") await this.#clearAfter(() => waitWrites.clearWaitsOn(this.#records, "increment", id, `its blocker ${id} landed, so the wait on it is cleared`, options));
-      await this.#runClosingSteps(increment, close, increment.fields.outcome, options);
+      await this.#clearAfter(() => this.#settleRemedies(increment, close, increment.fields.outcome, options));
       return corrected;
     });
   }
@@ -528,10 +527,21 @@ export class WorkInFlight {
     if ((await this.arcView(id))?.state === "closed") await waitWrites.clearWaitsOn(this.#records, "arc", id, `its blocker ${id} closed, so the wait on it is cleared`, options);
   }
 
-  async #runClosingSteps(increment: SchemaRecord<"increment">, close: CloseInput, previous: FieldsOf<"increment">["outcome"], options?: WriteOptions): Promise<void> {
-    for (const step of handedClosingSteps()) {
-      const { onIncrementClosed } = step;
-      if (onIncrementClosed !== undefined) await this.#clearAfter(() => onIncrementClosed.call(step, { increment, close, previous, records: this.#records, options }));
+  async #settleRemedies(increment: SchemaRecord<"increment">, close: CloseInput, previous: FieldsOf<"increment">["outcome"], options?: WriteOptions): Promise<void> {
+    const remedies = increment.fields.remedies ?? [];
+    if (remedies.length === 0) return;
+    const landedBefore = previous?.disposition === "landed";
+    if (close.disposition === "landed" && landedBefore) return;
+    const stamp = stampOf(increment.id, close.pr);
+    const elsewhere = close.disposition === "landed" ? new Set<string>() : new Set(
+      (await this.#records.select("increment", ["remedies"], { not: { status: "closed" } }))
+        .filter(({ id }) => id !== increment.id)
+        .flatMap(({ fields }) => fields.remedies ?? []),
+    );
+    const write = { ...options, reason: `increment ${increment.id} closed ${close.disposition} (ADR-1016 D2)` };
+    const undoing = landedBefore ? stampOf(increment.id, previous?.pr) : undefined;
+    for (const id of remedies) {
+      await this.#knowledge.settleRemedy(id, close.disposition === "landed" ? { landed: true, stamp } : { landed: false, undoing, remediedElsewhere: elsewhere.has(id) }, write);
     }
   }
 
@@ -553,7 +563,7 @@ export class WorkInFlight {
   async #checkNames(fields: { readonly capabilities?: unknown; readonly links?: unknown; readonly remedies?: unknown; readonly heldOn?: unknown; readonly escape?: Escape | undefined; readonly risk?: RiskLine | undefined }, recordedStory?: string): Promise<void> {
     await checkReferences(this.#records, "capabilities", fields.capabilities, "capability");
     await checkReferences(this.#records, "links", fields.links, "record");
-    await checkReferences(this.#records, "remedies", fields.remedies, handedClosingSteps().find((step) => step.remedies !== undefined)?.remedies ?? "record");
+    await checkReferences(this.#records, "remedies", fields.remedies, "friction");
     await checkReferences(this.#records, "heldOn", fields.heldOn, "question");
     const escape = fields.escape === "none" ? undefined : fields.escape;
     if (escape?.causedBy.startsWith("increment_") === true) await checkReference(this.#records, "escape.causedBy", escape.causedBy, "increment");

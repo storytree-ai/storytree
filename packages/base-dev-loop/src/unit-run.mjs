@@ -135,7 +135,10 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
     else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
     if (now - watch.quietSince < exitGraceMs) return;
     watch.exitHung = endedNotExited(runningFile, now - exitGraceMs);
-    if (watch.exitHung.length > 0) kill();
+    if (watch.exitHung.length > 0) {
+      watch.running = stillRunning(runningFile).filter(({ file, name }) => name !== undefined && !watch.exitHung.includes(file));
+      kill();
+    }
   }, Math.min(1_000, exitGraceMs / 2));
   return { watch, stop: () => clearInterval(timer) };
 }
@@ -198,7 +201,7 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
         rmSync(runningFile, { force: true });
         removeTemp();
       };
-      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, ...deadline.state, unitLimitMs, started, cleanup });
+      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, cleanup });
       if (report !== undefined) {
         try {
           writeUnitResult({ report, provenance, root, result, spared });
@@ -569,7 +572,10 @@ function unitRowReason({ ms, timedOut, running = [], exitHung = [], unitLimitMs,
   const took = `${(ms / 1000).toFixed(1)} s`;
   const limit = `limit ${unitLimitMs / 1000} s${limitSource ? `, ${limitSource}` : ""}`;
   const shown = (file) => path.relative(root, file).replaceAll("\\", "/");
-  if (exitHung.length > 0) return `failed after ${took} (${limit}), killed; ${exitHung.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`).join("; ")} (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU)`;
+  if (exitHung.length > 0) {
+    const killed = running.filter(({ name }) => name !== undefined).map(({ file, name }) => `killed mid-test: ${shown(file)} › ${name}`).join("; ");
+    return `failed after ${took} (${limit}), killed; ${exitHung.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`).join("; ")} (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU)${killed ? `; ${killed}` : ""}`;
+  }
   if (!timedOut) return limitSource ? `${took} (${limit})` : took;
   const named = running.map(({ file, name }) => {
     const shown = file ? path.relative(root, file).replaceAll("\\", "/") : "(unknown file)";

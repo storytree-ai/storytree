@@ -1,16 +1,29 @@
 // Capability 8 · Storytree's own test and gate entries.
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-
-import { RuleTester } from "oxlint/plugins-dev";
 
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["posix-commands"];
-const at = (file) => path.join(process.cwd(), file);
-const SOURCE = at("packages/procs/src/scan.mjs");
+const RULE = "storytree/posix-commands";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
+const SOURCE = "packages/procs/src/scan.mjs";
 const HEADER = [
   `import { exec, execFile, execFileSync, execSync, spawnSync } from "node:child_process";`,
   `import { promisify } from "node:util";`,
@@ -27,7 +40,7 @@ test("8.16 · storytree/posix-commands refuses ps, lsof, pgrep or pkill as a cal
   assert.match(message, /process\.platform/);
   assert.match(message, /\/\/ eslint-disable-next-line storytree\/posix-commands -- /);
 
-  new RuleTester({ cwd: process.cwd() }).run("posix-commands", rule, {
+  lint({
     valid: [],
     invalid: [
       refused("ps", 5, source(`export const scan = async () => {`, `  const { stdout } = await run("ps", ["-eo", "pid=,args="], { maxBuffer: 64 * 1024 * 1024 });`, `  return stdout;`, `};`)),
@@ -54,12 +67,12 @@ test("8.16 · storytree/posix-commands refuses ps, lsof, pgrep or pkill as a cal
     ],
   });
 
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("posix-commands", rule, {
+  lint({
     valid: [],
     invalid: [
-      refused("ps", 2, `import { spawnSync } from "node:child_process";\nexport const all = (): Buffer => spawnSync("ps", ["-A"]).stdout;`, at("apps/desk/src/main.ts")),
+      refused("ps", 2, `import { spawnSync } from "node:child_process";\nexport const all = (): Buffer => spawnSync("ps", ["-A"]).stdout;`, "apps/desk/src/main.ts"),
     ],
-  });
+  }, "ts");
 });
 
 test("8.16 · storytree/posix-commands passes a command under a platform test (ternary, if, else if, logical, or an earlier if in its block whose test reads platform, win32 or windows and can be true on Windows, such as === \"win32\", !== \"linux\", \"win32\" || any, \"linux\" || an unknown test or its negation, or !! of an unknown test), git and psql, a command named only in a comment, a longer string or a later word of a shell string or segment, a sh -c script with none first in a segment, another program's -c, and any call in a test file or outside packages/ and apps/", () => {
@@ -68,7 +81,7 @@ test("8.16 · storytree/posix-commands passes a command under a platform test (t
     .map((hits) => hits.map(({ line, rule: id }) => `${line} ${id}`));
   assert.deepEqual(hitsAt, [["4 storytree/posix-commands"], [], []]);
 
-  new RuleTester({ cwd: process.cwd() }).run("posix-commands", rule, {
+  lint({
     valid: [
       passes(source(`export const list = (platform) => (platform === "win32" ? run("tasklist", []) : run("ps", ["-A"]));`)),
       passes(source(
@@ -106,17 +119,17 @@ test("8.16 · storytree/posix-commands passes a command under a platform test (t
       passes(source(`export function kill() {`, `  if (process.platform !== "win32") execFileSync("sh", ["-c", "pgrep node | xargs kill"]);`, `}`)),
       passes(source(`export const whole = () => execFileSync("ps -A");`)),
       passes(source(`export const note = "ps -A lists every process";`, `// run("ps", ["-A"]) on the box`)),
-      passes(unbranched, at("packages/procs/src/scan.test.mjs")),
-      passes(unbranched, at("scripts/scan.mjs")),
-      passes(unbranched, at("docs/packages/scan.mjs")),
+      passes(unbranched, "packages/procs/src/scan.test.mjs"),
+      passes(unbranched, "scripts/scan.mjs"),
+      passes(unbranched, "docs/packages/scan.mjs"),
     ],
-    invalid: [refused("ps", 4, unbranched, at("packages/procs/src/scan.mjs"))],
+    invalid: [refused("ps", 4, unbranched, "packages/procs/src/scan.mjs")],
   });
 
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("posix-commands", rule, {
-    valid: [passes(`import { spawnSync } from "node:child_process";\nspawnSync("lsof", []);`, at("apps/desk/src/main.test.ts"))],
+  lint({
+    valid: [passes(`import { spawnSync } from "node:child_process";\nspawnSync("lsof", []);`, "apps/desk/src/main.test.ts")],
     invalid: [],
-  });
+  }, "ts");
 });
 
 test("8.16 · through pnpm lint's config, an unbranched lsof in a package's source is one storytree/posix-commands hit at its line naming lsof, escape_3d876fe9f3df, process.platform and the line disable, and // eslint-disable-next-line storytree/posix-commands -- <why> on the line before it leaves none", () => {

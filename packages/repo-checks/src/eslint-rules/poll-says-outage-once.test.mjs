@@ -1,16 +1,29 @@
 // Capability 8 · Storytree's own test and gate entries.
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-
-import { RuleTester } from "oxlint/plugins-dev";
 
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["poll-says-outage-once"];
-const at = (file) => path.join(process.cwd(), file);
-const SOURCE = at("packages/app/src/updates/follow-releases.ts");
+const RULE = "storytree/poll-says-outage-once";
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const lint = ({ valid, invalid }, extension = "mjs") => {
+  const cases = [...valid.map((entry) => ({ errors: [], ...(typeof entry === "string" ? { code: entry } : entry) })), ...invalid];
+  const results = oxlint.ruleHits(cases.map(({ code, filename = `packages/x/src/case.${extension}` }) => ({ file: filename, text: code })));
+  assert.equal(results.length, cases.length);
+  results.forEach((all, index) => {
+    const { code, errors } = cases[index];
+    const hits = all.filter(({ rule: id }) => id === RULE);
+    assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
+    hits.forEach((hit, at) => {
+      const { messageId, data, message } = errors[at];
+      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
+    });
+  });
+};
+const SOURCE = "packages/app/src/updates/follow-releases.ts";
 const code = (...lines) => lines.join("\n").replaceAll("#{", "${");
 const refused = (line, text, filename = SOURCE) => ({ code: text, filename, errors: [{ messageId: "everyTick", line }] });
 const passes = (text, filename = SOURCE) => ({ code: text, filename });
@@ -87,7 +100,7 @@ test("8.29 · storytree/poll-says-outage-once refuses, in a non-test source file
   assert.match(message, /escape_221a8ba4aaf6/);
   assert.match(message, /outageSaidOnce/);
 
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("poll-says-outage-once", rule, {
+  lint({
     valid: [
       passes(code(
         "export async function checkOnce(updater: { check(): Promise<string> }, log: { error(error: unknown): void }) {",
@@ -147,18 +160,18 @@ test("8.29 · storytree/poll-says-outage-once refuses, in a non-test source file
         "  setInterval(() => void check(), 180_000);",
         "}",
       )),
-      passes(UPDATER, at("packages/app/src/updates/follow-releases.test.ts")),
-      passes(UPDATER, at("scripts/follow-releases.ts")),
+      passes(UPDATER, "packages/app/src/updates/follow-releases.test.ts"),
+      passes(UPDATER, "scripts/follow-releases.ts"),
     ],
     invalid: [
       refused(5, UPDATER),
-      refused(8, READ_WINDOW, at("packages/knowledge-core/src/view/surface.tsx")),
-      refused(4, REARMED, at("packages/forest/src/view/sessions-list.ts")),
+      refused(8, READ_WINDOW, "packages/knowledge-core/src/view/surface.tsx"),
+      refused(4, REARMED, "packages/forest/src/view/sessions-list.ts"),
       refused(6, TEMPLATE),
       refused(5, BY_REFERENCE),
-      refused(5, UPDATER, at("apps/desktop/src/updates.ts")),
+      refused(5, UPDATER, "apps/desktop/src/updates.ts"),
     ],
-  });
+  }, "ts");
 });
 
 test("8.29 · through pnpm lint's config, the pre-fix release check's catch in a package's source is one storytree/poll-says-outage-once hit at its line naming escape_221a8ba4aaf6, and the same text in a test file or outside packages/ and apps/ is none", () => {
@@ -217,9 +230,9 @@ const pollHits = (...texts) => oxlint.ruleHits(texts.map((text) => ({ file: CI_T
   .map((each) => each.filter(({ rule: id }) => id === "storytree/poll-says-outage-once"));
 
 test("8.29 · storytree/poll-says-outage-once refuses a .catch rejection handler passed by the name of a function in the same file, at that function's console.error of its error, when a setInterval poll reaches the .catch, which through pnpm lint's config is one hit at that line naming escape_221a8ba4aaf6; the same named handler on a read outside any poll, none there too, and a named handler in a poll not passing its error, pass", () => {
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("poll-says-outage-once", rule, {
+  lint({
     valid: [
-      passes(ONCE_OUTSIDE_POLL, at(CI_TIMES)),
+      passes(ONCE_OUTSIDE_POLL, CI_TIMES),
       passes(code(
         "const unreadable = (error: unknown): null => {",
         "  console.error(\"ci-times: the CI reading could not be read\");",
@@ -232,12 +245,12 @@ test("8.29 · storytree/poll-says-outage-once refuses a .catch rejection handler
         "  };",
         "  setInterval(() => void draw(), everyMs);",
         "}",
-      ), at(CI_TIMES)),
+      ), CI_TIMES),
     ],
     invalid: [
-      refused(2, NAMED_CATCH, at(CI_TIMES)),
+      refused(2, NAMED_CATCH, CI_TIMES),
     ],
-  });
+  }, "ts");
 
   const [inPoll, outsidePoll] = pollHits(NAMED_CATCH, ONCE_OUTSIDE_POLL);
   assert.deepEqual(inPoll.map(({ line }) => line), [2]);
@@ -246,12 +259,12 @@ test("8.29 · storytree/poll-says-outage-once refuses a .catch rejection handler
 });
 
 test("8.29 · storytree/poll-says-outage-once refuses a .then rejection handler passed by the name of a function declared in the same file, at that function's console.error of its error, when setInterval polls the function holding the .then by reference, which through pnpm lint's config is one hit at that line naming escape_221a8ba4aaf6", () => {
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("poll-says-outage-once", rule, {
+  lint({
     valid: [],
     invalid: [
-      refused(8, NAMED_THEN, at(CI_TIMES)),
+      refused(8, NAMED_THEN, CI_TIMES),
     ],
-  });
+  }, "ts");
 
   const [hits] = pollHits(NAMED_THEN);
   assert.deepEqual(hits.map(({ line }) => line), [8]);
@@ -317,17 +330,17 @@ const DERIVED_HANDLER = code(
 );
 
 test("8.29 · storytree/poll-says-outage-once refuses a console.error or <name>.error call in a setInterval poll whose argument uses a const or let derived from the caught error in the catch or rejection handler body (the drill_5b9807a7bc5a flush, a two-step chain, a let in a .catch handler), one report each at that call's line, which through pnpm lint's config is one hit at the drill's console.error line naming escape_221a8ba4aaf6; a const in the catch body not derived from the error, and the same derived log outside a poll, pass, none there too", () => {
-  new RuleTester({ cwd: process.cwd(), languageOptions: { parserOptions: { lang: "ts" } } }).run("poll-says-outage-once", rule, {
+  lint({
     valid: [
-      passes(UNRELATED, at(JOURNEY)),
-      passes(DERIVED_ONCE, at(JOURNEY)),
+      passes(UNRELATED, JOURNEY),
+      passes(DERIVED_ONCE, JOURNEY),
     ],
     invalid: [
-      refused(7, DERIVED, at(JOURNEY)),
-      refused(8, CHAINED, at(JOURNEY)),
-      refused(5, DERIVED_HANDLER, at(JOURNEY)),
+      refused(7, DERIVED, JOURNEY),
+      refused(8, CHAINED, JOURNEY),
+      refused(5, DERIVED_HANDLER, JOURNEY),
     ],
-  });
+  }, "ts");
 
   const [inPoll, outsidePoll] = oxlint.ruleHits([DERIVED, DERIVED_ONCE].map((text) => ({ file: JOURNEY, text })))
     .map((each) => each.filter(({ rule: id }) => id === "storytree/poll-says-outage-once"));

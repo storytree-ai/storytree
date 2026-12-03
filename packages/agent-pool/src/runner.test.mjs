@@ -569,6 +569,33 @@ test("1.17 · a recovery residue read or edit failure reaches the caller before 
   });
 });
 
+test("1.28 · a lane recorded failed whose recovery residue edit is refused still releases its session's claims, and the refusal still reaches the caller", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abf1";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  options.env.FAST_FAIL_S = "0";
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  options.git = fakeRecoveryGit([{ root: options.cwd, worktree: join(options.home, "release-despite-residue"), branch: "claude/increment-abc-release", status: "", unpushed: 0 }]).git;
+  const told = [];
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "arc" && args[1] === "increment" && args[2] === "edit") throw new Error("residue edit failed");
+    if (args[0] === "library") return "The breakdown.";
+    if (args[0] === "noticeboard") return `2 claims now:\n  - increment increment_abc  Claude Code ${session} (gone), since 2026-10-06T00:00:00Z: build\n  - capability capability_mine  Claude Code ${session} (gone), since 2026-10-06T00:00:00Z: build\n`;
+    return "";
+  };
+  options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+  await assert.rejects(runLane(options), (error) => {
+    assert.equal(error.message, "residue edit failed");
+    return true;
+  });
+  assert.deepEqual(told.filter((args) => args[1] === "release").map((args) => args.slice(0, 5)),
+    [["workspace", "release", "increment_abc", "--holder", session], ["workspace", "release", "capability_mine", "--holder", session]]);
+});
+
 test("1.28 · a lane the runner records failed releases every claim its session still holds, whatever the recorder answers; a lane it requeues releases none", async (t) => {
   const options = await lane(t);
   const session = "7c1d2e3f-0000-4000-8000-0000000000aa";

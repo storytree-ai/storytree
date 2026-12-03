@@ -1,11 +1,15 @@
 // Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { useStoryKinds, type Library } from "@storytree/library";
 import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-feedback/kinds";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { removeTemp } from "@storytree/test-waits";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { withLibrary } from "../friction/testing/pg.js";
@@ -20,6 +24,7 @@ const MINUTE = 60_000;
 const verbNamed = (name: string): Verb<VerbInputs, SessionVerbContext> => SCHEDULE_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === name)!;
 const due = verbNamed("due");
 const ran = verbNamed("ran");
+const prepWake = verbNamed("prep-wake");
 
 const NOTE = { text: "The arcs drawer hides the island I clicked", surface: "arcs", version: "0.3.99", window: { width: 1440, height: 960 }, theme: "dark" as const, at: "2026-10-21T12:00:00.000Z" };
 const PROCESS = { description: "A routine", statement: "S", trigger: "When due", steps: "1. Do it", surfaces: "The box", failureModes: "None" };
@@ -192,6 +197,7 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
     const question = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
     assert.equal(await isDue(), true);
     await assert.rejects(ran.act({ process: prep.id, outcome: "skipped" }, context, WORDS), VerbRefusal, "skipped is refused while a question waits");
+    await library.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
     await library.prepQuestion(question, { stance: "agrees" });
     assert.equal(await isDue(), false, "a prepped question is not work again");
     await library.editQuestion(question, { context: "We send mail, and SES is already set up" });
@@ -208,9 +214,26 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
     await library.scoreQuestion(question, { prediction: "match", recommendation: "match", by: "runner" });
     assert.equal(await isDue(), false, "once scored, nothing waits");
     const unpredicted = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
-    await library.prepQuestion(unpredicted, { stance: "agrees" });
     await library.settleQuestion(unpredicted, { answer: "Mick" });
     assert.equal(await isDue(), false, "a settled question with no would-be answer is left to its raiser's score");
     assert.match((await ran.act({ process: prep.id, outcome: "skipped" }, context, WORDS)).text, /: skipped, no question waits to be prepped or scored\.$/);
+  });
+});
+
+test("18.5 · `schedule prep-wake` hands the questions it names to the prep launcher: with the box held, nothing starts, the ids wait in the prep folder's pending list, and the printed line names the reason", async () => {
+  await withRunner(async (context, library) => {
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
+    const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-"));
+    try {
+      const ids = ["question_000000000001", "question_000000000002"];
+      const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir }, context, WORDS);
+
+      assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
+      assert.deepEqual(await readdir(dir), ["pending.json"], "no run was started");
+      assert.deepEqual(JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")), ids);
+      assert.deepEqual(await library.unheardFyis(), [], "a held wake tells nothing");
+    } finally {
+      await removeTemp(dir);
+    }
   });
 });

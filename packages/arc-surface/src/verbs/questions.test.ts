@@ -121,6 +121,7 @@ test("3.32 · question new links the ids given with --links, comma-separated, as
 
   const shown = await run("show", { question: id });
   assert.match(shown, new RegExp(`Holding: ${increment.id}\\n\\nEvidence: Mailgun's API is the simplest \\[${research.id}\\], One mail service \\[${named.id}\\]$`));
+  await library.predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
   await library.prepQuestion(id, { stance: "agrees" });
   assert.match(await run("list", { arc: undefined }), new RegExp(`${id}  \\[${arc.id}\\]  Which mailer\\?  \\(2 linked\\)  \\(prepped: agrees\\)`));
   const plain = await library.raiseQuestion({ arc: arc.id, ...ASK });
@@ -148,6 +149,81 @@ test("3.33 · question link-named links each named question's, or with --all eve
   assert.equal(await run("link-named", { questions: [], all: true }), `Linked 0 records across 2 questions.`);
   await assert.rejects(run("link-named", { questions: ["question_000000000000"], all: false }), (error: unknown) => error instanceof VerbRefusal && /no question/.test(error.message));
   await assert.rejects(run("link-named", { questions: [], all: false }), VerbRefusal, "name a question or --all");
+});
+
+test("3.47 · question list --ready lists only the open questions whose prep mark is current, then says how many more wait for their assistant prep and names each unheard \"Question prep failed\" FYI about one of them by its id, never a waiting question's id or title", async (t) => {
+  const { library, run } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const ask = (title: string) => library.raiseQuestion({ arc: arc.id, ...ASK, title });
+  const raised = await ask("Freshly raised sender");
+  const edited = await ask("Reworded host");
+  const prepped = await ask("Prepped mailer");
+  const failed = await ask("Failed region");
+  for (const question of [edited, prepped]) {
+    await library.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Simplest" });
+    await library.prepQuestion(question.id, { stance: "agrees" });
+  }
+  await library.editQuestion(edited.id, { context: "Both free, and SES is already set up" });
+  const fyi = (title: string, about: string) => library.recordFyi({ title, what: "prep: the engine died", about, by: "question prep launcher" });
+  const failure = await fyi("Question prep failed", failed.id);
+  const heard = await fyi("Question prep failed", raised.id);
+  await library.markFyisHeard([heard.id]);
+  await fyi("Question prep failed", arc.id);
+  await fyi("Question prep failed", prepped.id);
+  await fyi("A routine was paused", edited.id);
+
+  const ready = await run("list", { arc: undefined, ready: true });
+  const lines = ready.split("\n");
+  assert.equal(lines[0], "1 open across arcs:");
+  assert.match(lines[1]!, new RegExp(`^  - ${prepped.id}  \\[${arc.id}\\]  Prepped mailer  \\(prepped: agrees\\)$`));
+  assert.match(lines.slice(2).join("\n"), /3 more wait for their assistant prep/);
+  assert.match(lines.slice(2).join("\n"), new RegExp(failure.id));
+  for (const unlisted of [heard.id, ...[raised, edited, failed].flatMap((question) => [question.id, question.fields.title])]) {
+    assert.ok(!ready.includes(unlisted), `${unlisted} stays out of the ready list`);
+  }
+  assert.equal(ready.match(/fyi_[0-9a-f]{12}/g)?.length, 1, "only the one unheard failure about a waiting question is named: not a heard one, one about another record or one of another title");
+
+  const everything = await run("list", { arc: undefined });
+  for (const question of [raised, edited, prepped, failed]) assert.ok(everything.includes(question.id), "without --ready the list holds every open question");
+});
+
+test("3.48 · question present refuses an open question whose prep mark is not current, none or edited since, saying it waits for its assistant prep and setting no presenting mark; a prepped one is presented, and --done still clears", async (t) => {
+  const { library, context } = await opened(t);
+  const presented: string[] = [];
+  const stopped: string[] = [];
+  const sessions = stubSessions({
+    async present(_context, question) {
+      presented.push(question);
+      return { ok: true, since: "2026-12-04T09:00:00.000Z" };
+    },
+    async stopPresenting(_context, question) {
+      stopped.push(question);
+      return true;
+    },
+  });
+  const present = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "present") as Verb<VerbInputs, ArcVerbContext>;
+  const act = async (question: string, done = false): Promise<string> => (await present.act({ question, done } as never, { ...context, session: "claude-test", sessions }, WORDS)).text;
+
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const unprepped = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const edited = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const prepped = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  for (const question of [edited, prepped]) {
+    await library.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Simplest" });
+    await library.prepQuestion(question.id, { stance: "agrees" });
+  }
+  await library.editQuestion(edited.id, { context: "Both free, and SES is already set up" });
+
+  for (const waiting of [unprepped, edited]) {
+    await assert.rejects(act(waiting.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(waiting.id) && /waits for its assistant prep/.test(error.message));
+    assert.equal(((await library.get(waiting.id))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "no presenting mark is set");
+  }
+  assert.deepEqual(presented, [], "the session was never asked to mark a waiting question");
+
+  assert.match(await act(prepped.id), new RegExp(`^${prepped.id} is being put to the owner by this session`));
+  assert.deepEqual(presented, [prepped.id]);
+  assert.match(await act(unprepped.id, true), new RegExp(`^${unprepped.id} is no longer being put to the owner by this session`));
+  assert.deepEqual(stopped, [unprepped.id], "--done clears whatever the prep state");
 });
 
 test("3.42 · question list and show and arc list and show read the factory's library or a project it builds when --project names one, from either folder, the answer under that project's name; a project outside the circle is refused (ADR-1348 D2)", async (t) => {

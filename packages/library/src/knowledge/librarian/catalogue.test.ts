@@ -10,15 +10,15 @@ test("35.7 retire retires a note nothing points at, and refuses one a live recor
   await withLibrary(async (library) => {
     const decision = await library.recordDecision({ title: "Send through Mailgun", text: "Simplest API.", status: "accepted" });
     const definition = await library.defineTerm({ term: "Verified domain", meaning: "Mailgun needs a verified domain.", links: [decision.id] });
-    const friction = await library.writeKnowledge("friction", {
-      title: "Mailgun bounced a test email",
+    const remedied = await library.writeKnowledge("principle", {
+      title: "Verify the sending domain",
       description: "An unverified domain bounces.",
       statement: "Mailgun refuses mail from an unverified domain.",
-      evidence: "`curl https://api.mailgun.net/v3/example.com/messages` answered 403 Forbidden.",
-      impact: "Sign-up emails never arrive.",
+      why: "Sign-up emails never arrive.",
+      howToApply: "Add the DNS records before the first send.",
     });
     const arc = await library.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Verify the domain", objective: "Mail arrives", body: "Add the DNS records.", remedies: [friction.id] });
+    const increment = await library.addIncrement({ arc: arc.id, title: "Verify the domain", objective: "Mail arrives", body: "Add the DNS records.", remedies: [remedied.id] });
     const answer = await library.recordDecision({ title: "Use Mailgun", text: "The owner chose Mailgun.", status: "accepted" });
     const question = await library.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "Sign-up needs one.", statement: "Which?", context: "Two options.", options: "Mailgun or Postmark." });
     await library.settleQuestion(question.id, { answer: "Mailgun", decision: answer.id });
@@ -26,7 +26,7 @@ test("35.7 retire retires a note nothing points at, and refuses one a live recor
     const { cursor } = await library.changesSince(0);
 
     await assert.rejects(retire(library, decision.id, "overtaken"), new RegExp(`${definition.id}.*links`));
-    await assert.rejects(retire(library, friction.id, "remedied"), new RegExp(`${increment.id}.*remedies`));
+    await assert.rejects(retire(library, remedied.id, "remedied"), new RegExp(`${increment.id}.*remedies`));
     await assert.rejects(retire(library, answer.id, "done"), new RegExp(`${question.id}.*settled`));
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
 

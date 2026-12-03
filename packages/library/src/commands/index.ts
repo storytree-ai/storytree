@@ -9,9 +9,9 @@ import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInp
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
 export { mediaGuidance } from "./media.js";
-import { ADR_FAMILY, attachedTo, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, rankedSearch, recordLines, refuseStaleEdit, supersededLines, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext } from "../knowledge/index.js";
-import { LaterWriterError, StaleRevertError } from "../records/index.js";
-import { countOf, dormantSaid, ELSEWHERE, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
+import { ADR_FAMILY, attachedTo, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, rankedSearch, recordLines, refuseStaleEdit, stateOf, supersededLines, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext } from "../knowledge/index.js";
+import { handedNoteKind, LaterWriterError, StaleRevertError } from "../records/index.js";
+import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "../knowledge/index.js";
 
@@ -19,14 +19,14 @@ const search = verb({
   command: {
     family: "library",
     name: "search",
-    summary: "the artifacts, stories, capabilities, contracts, arcs and increments closest in meaning to the words, best first, closed arcs and increments after the open ones (10 unless --limit); current state only: resteers, friction and superseded decisions come back with --history, or a resteer or friction with --kind; --project searches its factory's library or a project it builds (all for every one), each under its project",
+    summary: "the artifacts, stories, capabilities, contracts, arcs and increments closest in meaning to the words, best first, closed arcs and increments after the open ones (10 unless --limit); current state only: superseded decisions and records of a kind that keeps history come back with --history, or such a kind with --kind; --project searches its factory's library or a project it builds (all for every one), each under its project",
     usage: "library search <words…> [--limit <n>] [--history] [--kind <kind>] [--project <project|all>]",
   },
   tool: NOT_A_TOOL,
   inputs: {
     words: { kind: "text", word: 0, many: true, optional: true, blank: true, describe: "the words to search for" },
     limit: { kind: "text", optional: true, describe: "how many to show" },
-    history: { kind: "switch", describe: "rank resteers, friction and superseded decisions too" },
+    history: { kind: "switch", describe: "rank superseded decisions and records of a kind that keeps history too" },
     kind: { kind: "text", many: true, optional: true, describe: "only this kind" },
     project: PROJECTS_INPUT,
   },
@@ -44,7 +44,10 @@ const search = verb({
       const ranked = await rankedSearch(reached.opened, query, { ...(count === undefined ? {} : { limit: count }), history, kinds: kind });
       const heading = ranked.by === "meaning" ? `closest in meaning to "${query}":` : `ranked by words: ${ranked.why}; the records holding every word of "${query}":`;
       const dormant = await dormantSaid({ ...context, library: reached.opened }, door);
-      const kindOf = (note: (typeof ranked.hits)[number]["note"]): string => note.type === "friction" ? `friction: ${note.fields.state}` : note.type;
+      const kindOf = (note: (typeof ranked.hits)[number]["note"]): string => {
+        const state = stateOf(note);
+        return state === undefined ? note.type : `${note.type}: ${state}`;
+      };
       const lines = ranked.hits.length === 0 ? ["  none"] : ranked.hits.map(({ note, score, narrowedBy }) => `  ${score === undefined ? "" : `${score.toFixed(2)}  `}${note.id}  [${kindOf(note)}]  ${labelOf(note.fields)}${narrowedSaid(narrowedBy)}`);
       sections.push([...(named === undefined ? [] : [`project ${reached.project}:`]), heading, ...lines, ...dormant].join("\n"));
     }
@@ -156,7 +159,7 @@ const create = verb({
   async act({ "<kind>": given, "<fields>": values }, context: LibraryVerbContext) {
     const kind = needed(given, "the kind of record");
     if (kind === "memory") throw new VerbRefusal("memory belongs to the agent harness, not the library (ADR-0650); write an artifact kind such as decision, definition or principle", { misuse: true });
-    const elsewhere = ELSEWHERE[kind];
+    const elsewhere = capturedOf(kind)?.command;
     if (elsewhere !== undefined) throw new VerbRefusal(`a ${kind} is written with \`${elsewhere}\`, under its evidence rules`, { misuse: true });
     const known = writers();
     const write = Object.hasOwn(known, kind) ? known[kind] : undefined;
@@ -428,15 +431,13 @@ function matches(stored: unknown, value: unknown): boolean {
   return isDeepStrictEqual(stored, value) || (Array.isArray(stored) && stored.some((one) => isDeepStrictEqual(one, value)));
 }
 
-const SETTLED: ReadonlySet<string> = new Set(["resolved", "dismissed"]);
-
 const list = verb({
-  command: { family: "library", name: "list", summary: "every live record of a kind, optionally filtered by fields (a list field matches when its list holds the value, or equals a whole list given as JSON); settled friction (resolved or dismissed) only with --all or a --where on its state; --open keeps only open increments", usage: "library list <kind> [--where <field>=<value>]… [--all] [--open]" },
+  command: { family: "library", name: "list", summary: "every live record of a kind, optionally filtered by fields (a list field matches when its list holds the value, or equals a whole list given as JSON); a kind that declares a state leaves its settled records out unless --all or a --where on that state field; --open keeps only open increments", usage: "library list <kind> [--where <field>=<value>]… [--all] [--open]" },
   tool: NOT_A_TOOL,
   inputs: {
     kind: { kind: "text", word: 0, optional: true, describe: "the kind of record" },
     where: { kind: "text", many: true, optional: true, describe: "<field>=<value> to filter by" },
-    all: { kind: "switch", describe: "settled friction too" },
+    all: { kind: "switch", describe: "settled records of a kind that declares a state too" },
     open: { kind: "switch", describe: "only open increments (proposal or active)" },
   },
   async act({ kind: given, where, all, open }, context: LibraryVerbContext, door) {
@@ -452,10 +453,11 @@ const list = verb({
     const matching = (await context.library.list(kind as RecordType))
       .filter((record) => filters.every(({ field, value }) => matches((record.fields as Fields)[field], value)))
       .filter((record) => !open || OPEN.has(String((record.fields as Fields)["status"])));
-    const hideSettled = kind === "friction" && !all && !filters.some(({ field }) => field === "state");
-    const records = hideSettled ? matching.filter((record) => !SETTLED.has(String((record.fields as Fields)["state"]))) : matching;
+    const declared = handedNoteKind(kind)?.note.state;
+    const hideSettled = declared !== undefined && !all && !filters.some(({ field }) => field === declared.field);
+    const records = hideSettled ? matching.filter((record) => !declared.settled.includes(String((record.fields as Fields)[declared.field]))) : matching;
     const left = matching.length - records.length;
-    const leftOut = left === 0 ? [] : [`${left} settled (resolved or dismissed) left out; --all lists them.`];
+    const leftOut = left === 0 || declared === undefined ? [] : [`${left} settled (${declared.settled.join(" or ")}) left out; --all lists them.`];
     return {
       text: records.length === 0
         ? [`No ${kind} records match.`, ...leftOut].join("\n")

@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { useStoryKinds } from "../../index.js";
 import { MissingReferenceError, SchemaError } from "../../records/index.js";
+import { slip, slipFields } from "../../testing/slip-kind.js";
 import { type KnowledgeKind } from "../index.js";
 import { BACKENDS, type Library } from "./testing/knowledge-library.js";
 
@@ -15,8 +17,6 @@ function fullKinds(noteId: string): Record<string, Record<string, unknown>> {
     techstack: { ...head, statement: "Postgres", whatItIs: "The database", whyThis: "It is everywhere" },
     process: { ...head, statement: "Land a change", trigger: "A branch is green", steps: "1. Open a PR", surfaces: "`gh pr create`", failureModes: "Unreviewed merges" },
     agent: { ...head, oneLine: "Writes the red test", role: "Test writer", outcome: "A failing test", context: [noteId], tools: "The editor", workflow: "Read, write, run" },
-    friction: { ...head, statement: "The seed refused", evidence: "The app holds pgdata (pid 37588)", impact: "The seed waits" },
-    resteer: { ...head, doing: "Adding a checker", redirect: "No checker", evidence: "\"we dont need that\"", disposition: "taste", dispositionBy: "owner" },
   };
 }
 
@@ -27,8 +27,6 @@ const REQUIRED: Record<string, readonly string[]> = {
   techstack: ["title", "description", "statement", "whatItIs", "whyThis"],
   process: ["title", "description", "statement", "trigger", "steps", "surfaces", "failureModes"],
   agent: ["title", "description", "oneLine", "role", "outcome", "context", "tools", "workflow"],
-  friction: ["title", "description", "statement", "evidence", "impact"],
-  resteer: ["title", "description", "doing", "redirect", "evidence", "disposition", "dispositionBy"],
 };
 
 for (const backend of BACKENDS) {
@@ -43,17 +41,16 @@ for (const backend of BACKENDS) {
     });
   };
 
-  contract("6.6", "each of the eight kinds is saved with its required fields, and refused, naming the field, without one", async ({ knowledge, transactions }) => {
+  contract("6.6", "each of the six kinds is saved with its required fields, and refused, naming the field, without one", async ({ knowledge, transactions }) => {
     const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
     const kinds = fullKinds(reading.id);
     assert.deepEqual(Object.keys(kinds).sort(), Object.keys(REQUIRED).sort());
 
     for (const [kind, fields] of Object.entries(kinds)) {
       const saved = await knowledge.writeKnowledge(kind as KnowledgeKind, fields as never);
-      const stored = kind === "friction" ? { ...fields, state: "open" } : fields;
       assert.equal(saved.type, kind);
-      assert.deepEqual(saved.fields, stored, `${kind} is stored as given`);
-      assert.deepEqual((await transactions.get(saved.id))?.fields, stored, `${kind} reads back`);
+      assert.deepEqual(saved.fields, fields, `${kind} is stored as given`);
+      assert.deepEqual((await transactions.get(saved.id))?.fields, fields, `${kind} reads back`);
 
       for (const field of REQUIRED[kind]!) {
         const { [field]: _left, ...without } = fields;
@@ -66,104 +63,6 @@ for (const backend of BACKENDS) {
         assert.deepEqual(await transactions.history(), before, `${kind} without ${field}: nothing written`);
       }
     }
-    assert.equal((await knowledge.search("pgdata")).length, 1, "a friction is found by a word of its evidence");
-  });
-
-  contract("6.7", "friction with no evidence is refused, and so is a re-steer marked a defect with no failure mode", async ({ knowledge, transactions }) => {
-    const { friction, resteer } = fullKinds("unused");
-    const before = await transactions.history();
-
-    for (const evidence of [undefined, ""]) {
-      await assert.rejects(
-        knowledge.writeKnowledge("friction", { ...friction, evidence } as never),
-        (error: unknown) => error instanceof SchemaError && error.fields.includes("evidence"),
-        `friction with evidence ${JSON.stringify(evidence)} is refused`,
-      );
-    }
-    await assert.rejects(
-      knowledge.writeKnowledge("friction", { ...friction, reinforcedBy: [{ branch: "b", date: "2026-09-27" }] } as never),
-      (error: unknown) => error instanceof SchemaError && error.fields.includes("reinforcedBy"),
-    );
-    await assert.rejects(
-      knowledge.writeKnowledge("resteer", { ...resteer, disposition: "defect" } as never),
-      (error: unknown) => error instanceof SchemaError && error.fields.includes("mode") && error.message.includes("defect"),
-      "a defect with no failure mode is refused, saying why",
-    );
-    assert.deepEqual(await transactions.history(), before, "nothing was written");
-
-    await knowledge.writeKnowledge("resteer", resteer as never);
-    const defect = await knowledge.writeKnowledge("resteer", { ...resteer, disposition: "defect", mode: "tool-defect" } as never);
-    assert.equal((defect.fields as Record<string, unknown>).mode, "tool-defect");
-  });
-
-  contract("6.13", "a friction report is filed open, refuses an edit naming its state, and routing moves it: nothing dismisses it, a route routes it, a delivery stamp resolves it", async ({ knowledge, transactions }) => {
-    const { friction } = fullKinds("unused");
-    const before = await transactions.history();
-    await assert.rejects(
-      knowledge.writeKnowledge("friction", { ...friction, state: "resolved" } as never),
-      (error: unknown) => error instanceof RangeError && /state/.test(error.message),
-      "filing names no state: the library writes it",
-    );
-    assert.deepEqual(await transactions.history(), before, "a filing naming its state writes nothing");
-
-    const filed = await knowledge.writeKnowledge("friction", friction as never);
-    assert.equal(filed.fields.state, "open", "filed open");
-    const unjudged = await transactions.history();
-    for (const state of ["resolved", "open"]) {
-      await assert.rejects(
-        knowledge.editNote(filed.id, { state } as never),
-        (error: unknown) => error instanceof RangeError && /state/.test(error.message),
-        `an edit naming state ${state} is refused`,
-      );
-    }
-    assert.deepEqual(await transactions.history(), unjudged, "an edit naming the state writes nothing");
-
-    const stateOf = async (id: string): Promise<unknown> => (await transactions.get(id))?.fields["state"];
-    const routed = await knowledge.writeKnowledge("friction", friction as never);
-    await knowledge.editNote(routed.id, { route: "tool", routeReason: "A verb is missing" });
-    assert.equal(await stateOf(routed.id), "routed", "a route with its remedy still owed reads routed");
-    await knowledge.editNote(routed.id, { routeReason: "A verb is still missing" });
-    assert.equal(await stateOf(routed.id), "routed", "an edit that is not a judgement leaves it");
-    await knowledge.editNote(routed.id, { dischargedBy: "#12" });
-    assert.equal(await stateOf(routed.id), "resolved", "a stamp added later resolves it");
-
-    const dismissed = await knowledge.writeKnowledge("friction", friction as never);
-    await knowledge.editNote(dismissed.id, { route: "nothing", routeReason: "A one-off" });
-    assert.equal(await stateOf(dismissed.id), "dismissed", "routed to nothing it is dismissed");
-
-    const delivered = await knowledge.writeKnowledge("friction", friction as never);
-    await knowledge.editNote(delivered.id, { route: "process", routeReason: "Already fixed", dischargedBy: "#9" });
-    assert.equal(await stateOf(delivered.id), "resolved", "a route carrying its stamp resolves it at once");
-  });
-
-  contract("6.14", "a recurrence on a resolved or dismissed friction report reopens it, clearing its judgement from its fields and keeping it in history; on an open or routed one it leaves the state", async ({ knowledge, transactions }) => {
-    const { friction } = fullKinds("unused");
-    const recurrence = (n: number) => Array.from({ length: n }, (_, i) => ({ branch: `b${i}`, date: "2026-10-12", evidence: `\`pnpm test\` failed again (${i})` }));
-    const fieldsOf = async (id: string): Promise<Record<string, unknown>> => (await transactions.get(id))?.fields ?? {};
-
-    for (const judgement of [
-      { route: "tool" as const, routeReason: "Built the verb", dischargedBy: "#7" },
-      { route: "nothing" as const, routeReason: "A one-off" },
-    ]) {
-      const report = await knowledge.writeKnowledge("friction", friction as never);
-      await knowledge.editNote(report.id, judgement);
-      await knowledge.editNote(report.id, { reinforcedBy: recurrence(1) });
-      const reopened = await fieldsOf(report.id);
-      assert.equal(reopened["state"], "open", `a recurrence after ${judgement.route} reopens it`);
-      for (const field of ["route", "routeReason", "dischargedBy"]) assert.equal(reopened[field], undefined, `${field} leaves its fields`);
-      assert.deepEqual(reopened["reinforcedBy"], recurrence(1), "the recurrence is kept");
-      const judged = (await transactions.history({ id: report.id })).map(({ record }) => record.fields).find((fields) => fields["route"] === judgement.route);
-      assert.equal(judged?.["routeReason"], judgement.routeReason, "the earlier judgement stays in its history");
-    }
-
-    const open = await knowledge.writeKnowledge("friction", friction as never);
-    await knowledge.editNote(open.id, { reinforcedBy: recurrence(1) });
-    assert.equal((await fieldsOf(open.id))["state"], "open");
-    const routed = await knowledge.writeKnowledge("friction", friction as never);
-    await knowledge.editNote(routed.id, { route: "adr", routeReason: "Needs a decision" });
-    await knowledge.editNote(routed.id, { reinforcedBy: recurrence(2) });
-    const still = await fieldsOf(routed.id);
-    assert.deepEqual([still["state"], still["route"]], ["routed", "adr"], "a recurrence on a routed report leaves its judgement standing");
   });
 
   contract("6.12", "a quality control check is saved with its question, the principles or guardrails it enforces and what graduated, each part with the day its trial started or it was struck and the arc a leak parks on, and refused without its question or enforcing none or anything else", async ({ knowledge, transactions }) => {
@@ -250,7 +149,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await transactions.history(), before, "nothing was written");
   });
 
-  contract("6.16", "an artifact refiled as another kind keeps its id, creation date and links, reads as the new kind, and its history keeps what it was; fields that do not fit the new kind, a friction or re-steer, or an id that is no live artifact are refused with nothing written", async ({ knowledge, transactions }) => {
+  contract("6.16", "an artifact refiled as another kind keeps its id, creation date and links, reads as the new kind, and its history keeps what it was; fields that do not fit the new kind, a kind marked captured, or an id that is no live artifact are refused with nothing written", async ({ knowledge, transactions }) => {
     const cited = await knowledge.defineTerm({ term: "Standing delegation", meaning: "A lane acts without asking" });
     const term = await knowledge.defineTerm({ term: "OpenSpec: dated research (2026-10-10)", meaning: "OpenSpec keeps specs beside code", links: [cited.id] });
     const research = { title: "OpenSpec", description: "OpenSpec looked at", researched: "2026-10-10", findings: "OpenSpec keeps specs beside code", links: [cited.id] };
@@ -261,8 +160,11 @@ for (const backend of BACKENDS) {
       (error: unknown) => error instanceof SchemaError && error.fields.includes("researched"),
       "fields that do not fit the new kind are refused",
     );
-    for (const kind of ["friction", "resteer"] as const) {
-      await assert.rejects(knowledge.refile(term.id, kind, {} as never), RangeError, `nothing is refiled as a ${kind}, which has its own capture rules`);
+    const undo = useStoryKinds([slip]);
+    try {
+      await assert.rejects(knowledge.refile(term.id, "slip" as never, { ...slipFields("Seed refused"), state: "open" } as never), (error: unknown) => error instanceof RangeError && /^refile writes [^"]+, not "slip"$/.test(error.message) && !/\bslip\b[^"]*, not "slip"$/.test(error.message), "nothing is refiled as a kind marked captured, which has its own capture rules");
+    } finally {
+      undo();
     }
     await assert.rejects(knowledge.refile(term.id, "research", { ...research, links: ["definition_000000000000"] }), MissingReferenceError, "its links name live artifacts");
     assert.equal(await knowledge.refile("definition_000000000000", "research", research), null, "an id that is no live artifact refiles nothing");

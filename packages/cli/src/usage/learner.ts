@@ -1,5 +1,5 @@
 import type { Library, Line, NewLine, SchemaRecord, WriteOptions } from "@storytree/library";
-import { CaptureError, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
+import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
 
 import { checkDoors } from "./doors-check.js";
 import { BARS, evidenceOf, learnDoors, type Candidate, type CutGroup, type Fallback, type NewPointer, type Pointer, type Surfaces, type Want } from "./learn.js";
@@ -81,7 +81,7 @@ async function shellLinesOf(world: LearnerWorld, want: Want, lines: readonly Doo
 
 async function fileWants(world: LearnerWorld, wants: readonly Want[], lines: readonly DoorLine[], windowStart: string): Promise<string[]> {
   if (wants.length === 0) return [];
-  const filed = new Map((await world.library.list("friction")).map((friction) => [friction.fields.title, friction] as const));
+  const filed = new Map((await frictionRecords(world.library)).map((friction) => [friction.fields.title, friction] as const));
   const said: string[] = [];
   for (const want of wants) {
     const title = wantTitle(want);

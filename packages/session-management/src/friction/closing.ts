@@ -1,6 +1,8 @@
 // Capability 17 · Friction
 import type { ClosedIncrement, FieldsOf, StoryPart } from "@storytree/library";
 
+import { frictionKinds } from "./kind.js";
+
 const stampOf = (increment: string, pr: string | undefined): string => {
   if (pr === undefined) return increment;
   return /^\d+$/.test(pr) ? `#${pr}` : pr;
@@ -36,4 +38,4 @@ async function onIncrementClosed({ increment, close, previous, records, options 
   }
 }
 
-export const frictionParts: readonly StoryPart[] = [{ remedies: "friction", onIncrementClosed }];
+export const frictionParts: readonly StoryPart[] = [...frictionKinds, { remedies: "friction", onIncrementClosed }];

@@ -220,6 +220,55 @@ test("31.28 · `adr pull` shows a decision's justifications as an editable front
   assert.deepEqual(((await library.decision(linking.id))?.record.fields as { justifications?: unknown }).justifications, { [queue.id]: "Follow it for the queue a retry waits in." });
 });
 
+test("31.32 · `adr new --supersedes-clauses` records each { decision, clauses? } entry, the edge it writes satisfies `adr pairs` once the in-place note names it, and a malformed clause map is refused with nothing written", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const scoped = await library.recordDecision({ status: "accepted", title: "Mail retries", text: "D1. Retry. D2. Thrice." });
+  const whole = await library.recordDecision({ status: "accepted", title: "Mail footers", text: "D1. A footer." });
+  const decision = { title: "Retries are twice", text: "D1. Twice.", status: "accepted", basis: "agent-derived", why: [`${scoped.id}=Twice replaces its D2.`, `${whole.id}=Short footers replace part of it.`] };
+
+  const { cursor } = await library.changesSince(0);
+  const malformed: Record<string, string> = {
+    "not JSON": "[{decision:",
+    "not a list": JSON.stringify({ decision: scoped.id, clauses: ["D2"] }),
+    "an entry with no decision": JSON.stringify([{ clauses: ["D2"] }]),
+    "a clause not D<n>": JSON.stringify([{ decision: scoped.id, clauses: ["two"] }]),
+    "a decision that is not live": JSON.stringify([{ decision: "decision_000000000000", clauses: ["D2"] }]),
+  };
+  for (const [name, bad] of Object.entries(malformed)) {
+    await assert.rejects(verbOf("new").act({ ...decision, "supersedes-clauses": bad }, context, WORDS), VerbRefusal, name);
+  }
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
+
+  await verbOf("new").act({ ...decision, "supersedes-clauses": JSON.stringify([{ decision: scoped.id, clauses: ["D2"] }, { decision: whole.id }]) }, context, WORDS);
+  const recorded = (await library.decisions()).find((view) => view.record.fields.title === "Retries are twice")!.record;
+  assert.deepEqual((recorded.fields as { supersedesClauses?: unknown }).supersedesClauses, [{ decision: scoped.id, clauses: ["D2"] }, { decision: whole.id }]);
+
+  await assert.rejects(verbOf("pairs").act({} as never, context, WORDS), VerbRefusal, "no in-place note yet");
+  for (const target of [scoped, whole]) {
+    await library.editNote(target.id, { text: `${target.fields.text}\n\n*Narrowed by ${adrOf(recorded)}*` });
+  }
+  await verbOf("pairs").act({} as never, context, WORDS);
+});
+
+test("31.32 · `adr pull` shows supersedesClauses as an editable front-matter line, and `adr push` writes an edited one back", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const folder = mkdtempSync(path.join(tmpdir(), "library-adr-clauses-"));
+  t.after(() => removeTemp(folder));
+  const scoped = await library.recordDecision({ status: "accepted", title: "Mail retries", text: "D1. Retry. D2. Thrice." });
+  const scoping = await library.recordDecision({ status: "accepted", title: "Retries are twice", text: "D1. Twice.", supersedesClauses: [{ decision: scoped.id, clauses: ["D2"] }], justifications: { [scoped.id]: "Twice replaces its D2." } } as never);
+  const here = { ...context, folder };
+
+  await verbOf("pull").act({ decision: scoping.id, out: "clauses.md" }, here, WORDS);
+  const file = readFileSync(path.join(folder, "clauses.md"), "utf8");
+  const editable = file.slice(0, file.indexOf("# read only"));
+  assert.ok(editable.split("\n").includes(`supersedesClauses: ${JSON.stringify([{ decision: scoped.id, clauses: ["D2"] }])}`), `the clause map sits in the editable front matter:\n${file}`);
+
+  writeFileSync(path.join(folder, "clauses.md"), file.replace(`["D2"]`, `["D1","D2"]`));
+  const pushed = await verbOf("push").act({ decision: scoping.id, file: "clauses.md" }, here, WORDS);
+  assert.equal(pushed.text, `Pushed ${scoping.id}: supersedesClauses.`);
+  assert.deepEqual(((await library.decision(scoping.id))?.record.fields as { supersedesClauses?: unknown }).supersedesClauses, [{ decision: scoped.id, clauses: ["D1", "D2"] }]);
+});
+
 test("31.29 · decisionLinkBacklog and `adr backlog` count the old-shape decision links, stored with no justification, and the decisions holding them, never failing on them; a justified link or a link to a story is not counted, and an old-shape decision's text still edits", async (t) => {
   const { library, records, context, verbOf } = await adrWorld(t);
   const story = await library.addStory({ title: "Mail" });

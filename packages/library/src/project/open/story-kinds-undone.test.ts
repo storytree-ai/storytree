@@ -16,8 +16,8 @@ const SECOND: StoryRecordKind = { kind: "undosecond", version: 1, schema };
 
 test("1.46 · useStoryKinds returns an undo that takes back exactly the closing steps that call handed, while steps handed earlier stay registered", () => {
   const before = handedClosingSteps();
-  const first: ClosingStep = { remedies: "friction" };
-  const second: ClosingStep = { remedies: "resteer" };
+  const first: ClosingStep = { remedies: "principle" };
+  const second: ClosingStep = { remedies: "story" };
   const undoFirst = useStoryKinds([first]);
   try {
     const undoSecond = useStoryKinds([second]);

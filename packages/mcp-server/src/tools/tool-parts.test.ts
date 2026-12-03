@@ -40,10 +40,11 @@ test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives
     [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
     [["measure", "pin", "friction", "resteer", "feedback"], ["code-measures", "map", "session-management", "session-management", "surface-feedback"]],
   );
-  const ownerOf = (wanted: unknown): unknown => storyKinds.owners[storyKinds.parts.indexOf(wanted as never)];
-  assert.deepEqual(frictionParts.map(ownerOf), frictionParts.map(() => "session-management"), "every part Session management hands, its kinds and its closing step, is composed, as its own");
-  assert.equal(frictionParts.filter((part) => "kind" in part).length, 2);
-  assert.equal(frictionParts.filter((part) => "remedies" in part).length, 1);
+  const frictionClosing = frictionParts.find((part) => "remedies" in part)!;
+  const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }], "the closing step is composed once, as Session management's");
+  const handed = storyKinds.parts.flatMap((part, index) => frictionParts.includes(part as never) ? [storyKinds.owners[index]] : []);
+  assert.deepEqual(handed, frictionParts.map(() => "session-management"), "every part Session management hands, its two kinds and its closing step, is composed once, as its own");
   t.after(useStoryKinds(storyKinds.parts));
   await withProject(async ({ library }) => {
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });

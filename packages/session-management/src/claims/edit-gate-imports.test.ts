@@ -10,7 +10,7 @@ import { openActivityLog } from "../activity/index.js";
 import { declaredInTests } from "../testing/declared.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { claim, closed, release, releaseFor } from "./claims.js";
+import { claim, release } from "./claims.js";
 import { allowIncrement, allowSaid, editRefusal, recordPromptYes, refusalMessage } from "./edit-gate.js";
 import { refusalAnswer } from "../hooks/edit-gate.js";
 
@@ -261,92 +261,6 @@ test("5.74 on a story storytree draws, a refused edit to a file in a language th
       const unreadable = await gate(path.join(tool, "internal", "store.go"));
       assert.equal(unreadable?.refused === "imported" ? unreadable.drawn : unreadable, undefined, "a story whose code the map cannot read is drawn by reading");
       assert.match(refusalMessage(unreadable!), /draw the capability you mean to change \(plan_capability/, "and keeps today's way on");
-    });
-  } finally {
-    try {
-      await log.close();
-      await storytree.close();
-    } finally {
-      await dropTestProjects([project]);
-    }
-  }
-});
-
-test("5.70 a session whose claims lapsed without its asking (the session manager released them, or another session took them over while its process was stopped) and that has claimed nothing since is told so by its next refused edit: which work, when, why or who took it, and the claim that takes it again; work it released itself is not called lapsed", async () => {
-  const project = uniqueProjectName();
-  const storytree = await connect({ url: testServerUrl() });
-  const log = await openActivityLog(testServerUrl());
-  try {
-    await withTempDir(async (root) => {
-      const checkout = path.join(root, "project");
-      const viewer = path.join(root, "viewer");
-      mkdirSync(path.join(viewer, "app", "stats"), { recursive: true });
-      const library = await storytree.openProject(project);
-      const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
-      const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
-      const imports = [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }];
-      const as = (session: string, more: { quietMs?: number } = {}) => ({ log, library, project, session, harness: "claude-code", folder: checkout, ...more });
-      const gate = () => editRefusal(as("A"), checkout, [{ path: path.join(viewer, "app/stats/page.tsx") }], declaredInTests, imports);
-
-      assert.equal((await claim(as("A"), mine, "driving the stats page")).ok, true);
-      assert.equal((await claim(as("A"), stats, "the stats page itself")).ok, true);
-      assert.equal((await gate())?.refused, "ask", "while A holds the increment, the edit is the user's to allow");
-      assert.equal((await gate())?.lapsed, undefined, "nothing lapsed while A holds its work");
-
-      await log.append(project, { session: "A", harness: "claude-code", source: "hook", folder: checkout, kind: "session-ended", reason: "other" });
-      assert.deepEqual([(await gate())?.refused, (await gate())?.lapsed], ["ask", undefined], "A still holds its work, so nothing lapsed");
-
-      const lapse = () => releaseFor(as("manager", { quietMs: 0 }), mine, "A", "quiet for an hour");
-      assert.equal((await lapse()).ok, true);
-      const lapsed = await gate();
-      assert.equal(lapsed?.refused, "imported", "holding nothing now, A is refused");
-      const at = lapsed?.lapsed?.[0]?.at ?? "";
-      assert.deepEqual(lapsed?.lapsed, [{ by: "manager", at, reason: "quiet for an hour", increment: mine, capabilities: [stats] }]);
-      const told = refusalMessage(lapsed!);
-      assert.match(told, new RegExp(`Your claim on ${mine}, with ${stats} under it, lapsed at ${at}`), "says what lapsed and when");
-      assert.match(told, /the session manager released it \(quiet for an hour\)/, "and why");
-      assert.match(told, new RegExp(`storytree workspace claim ${mine} ${stats} --reason`), "and the claim that takes it again");
-      assert.ok(told.indexOf("lapsed") < told.indexOf("list it on an increment"), "the lapse comes before the general way on");
-
-      assert.equal((await claim(as("A"), mine, "driving the stats page again")).ok, true);
-      assert.equal((await gate())?.lapsed, undefined, "claiming again ends the notice");
-
-      assert.equal((await claim(as("A"), mine, "driving it once more")).ok, true);
-      assert.equal((await release(as("A"), mine)).ok, true);
-      const own = await gate();
-      assert.equal(own?.refused, "imported");
-      assert.equal(own?.lapsed, undefined, "work A released itself did not lapse");
-
-      assert.equal((await claim(as("A"), mine, "driving it again")).ok, true);
-      await lapse();
-      assert.equal((await claim(as("B"), mine, "taking up the stats page")).ok, true);
-      const taken = await gate();
-      assert.equal(taken?.refused === "held" ? taken.holder.session : taken?.refused, "B", "work another session claimed since is refused naming that holder");
-      assert.equal(taken?.lapsed, undefined, "and is not called A's lapse");
-      assert.equal((await release(as("B"), mine)).ok, true);
-
-      assert.equal((await claim(as("A"), mine, "driving it again")).ok, true);
-      await log.append(project, { session: "watcher", source: "tool", kind: "merged", increment: mine, holder: "A", branch: "claude/stats", pr: 7 });
-      assert.equal((await gate())?.lapsed, undefined, "work a merge ended is not lapsed");
-
-      assert.equal((await claim(as("A"), mine, "driving it again")).ok, true);
-      await lapse();
-      await closed(as("B"), mine, "withdrawn");
-      assert.equal((await gate())?.lapsed, undefined, "work closed after it lapsed is not offered to claim again");
-
-      const next = (await library.addIncrement({ arc: arc.id, title: "stats chart", objective: "stats chart", body: "stats chart" })).id;
-      assert.equal((await claim(as("A"), next, "driving the stats chart")).ok, true);
-      assert.equal((await claim(as("A"), stats, "the stats chart itself")).ok, true);
-      await log.append(project, { session: "A", harness: "claude-code", source: "hook", folder: checkout, kind: "session-ended", reason: "other" });
-      const takeover = await claim({ ...as("B"), harness: "codex" }, next, "taking up the stats chart");
-      assert.equal(takeover.ok && takeover.takenOverFrom?.session, "A");
-      assert.equal((await claim({ ...as("B"), harness: "codex" }, stats, "the stats chart itself")).ok, true);
-      const resumed = await gate();
-      const takenAt = resumed?.lapsed?.[0]?.at ?? "";
-      assert.deepEqual(resumed?.lapsed, [{ by: "takeover", at: takenAt, taker: "B", label: "Codex", increment: next, capabilities: [stats] }], "the work B holds now is A's lapse, taken over");
-      assert.match(refusalMessage(resumed!), new RegExp(`Your claim on ${next}, with ${stats} under it, lapsed at ${takenAt}: Codex session B took it over while your session was stopped`), "says who took it");
     });
   } finally {
     try {

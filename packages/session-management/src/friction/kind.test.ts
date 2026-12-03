@@ -168,7 +168,11 @@ test("17.30 · Session management hands friction and resteer to the library as s
   assert.deepEqual(friction.note?.linkedBy, ["dischargedBy"]);
   assert.equal(resteer.note?.state, undefined, "a re-steer carries no state");
   assert.equal(resteer.note?.linkedBy, undefined, "and nothing names a record by a field");
-  assert.ok(typeof friction.note?.filed === "function" && typeof friction.note?.edited === "function", "friction files open and moves by its edits");
+  const filed = { ...head, statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" };
+  assert.deepEqual(friction.note?.filed?.(filed), { ...filed, state: "open" }, "friction files open");
+  assert.throws(() => friction.note?.filed?.({ ...filed, state: "resolved" }), RangeError, "and names no state");
+  assert.deepEqual(friction.note?.edited?.({ ...filed, state: "open" }, { route: "tool", routeReason: "A verb is missing" }), { route: "tool", routeReason: "A verb is missing", state: "routed" }, "a route moves it");
+  assert.throws(() => friction.note?.edited?.({ ...filed, state: "open" }, { state: "resolved" }), RangeError, "an edit naming the state is refused");
   assert.equal(resteer.note?.filed, undefined);
   assert.equal(resteer.note?.edited, undefined);
 });

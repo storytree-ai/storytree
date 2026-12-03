@@ -595,10 +595,9 @@ test("1.52 · the command line's #parts/storyKinds is its composing module, give
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
-  const byKind = (one: { kind: string }, other: { kind: string }): number => one.kind.localeCompare(other.kind);
   assert.deepEqual(
-    [...recordKinds].sort(byKind),
-    [{ kind: "feedback", owner: "surface-feedback" }, { kind: "friction", owner: "session-management" }, { kind: "measure", owner: "code-measures" }, { kind: "pin", owner: "map" }, { kind: "resteer", owner: "session-management" }],
+    [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
+    [["measure", "pin", "friction", "resteer", "feedback"], ["code-measures", "map", "session-management", "session-management", "surface-feedback"]],
   );
   const ownerOf = (wanted: unknown): unknown => storyKinds.owners[storyKinds.parts.indexOf(wanted as never)];
   assert.deepEqual(frictionParts.map(ownerOf), frictionParts.map(() => "session-management"), "every part Session management hands, its kinds and its closing step, is composed, as its own");

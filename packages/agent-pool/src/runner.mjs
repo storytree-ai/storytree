@@ -403,14 +403,22 @@ function noMoreResidue({ failures, increment, project, day }) {
 async function laneFailed({ increment, project, why, logs, lane, started, failed, storytree, day, dated, cwd, git, recovery = false, release = true }) {
   const failures = await Promise.resolve().then(() => failed({ increment, why, logs, ...(lane ? { lane } : {}), started }, project))
     .catch((error) => { dated(`failed lane on ${increment} not recorded: ${String(error.message).split("\n")[0]}`); return null; });
+  const releaseLaneClaims = async () => {
+    const released = release ? await releaseClaims({ session: lane, reason: `the lane failed (${why}); released by the lane runner`, storytree, dated }) : [];
+    if (released.length) dated(`released ${lane}'s claims: ${released.join(", ")}`);
+  };
   if (failures && recovery) {
     const detail = await recoveryDetail({ failure: failures.at(-1), started, why, logs, increment, cwd, git });
     const residue = `${failures.length === LANE_FAILURES ? noMoreResidue({ failures, increment, project, day }) : `Residue (lane runner, ${day}): a pool lane failed: ${why}.`}${detail}`;
-    await appendResidue({ increment, residue, storytree, dated, required: true });
+    try {
+      await appendResidue({ increment, residue, storytree, dated, required: true });
+    } catch (error) {
+      await releaseLaneClaims();
+      throw error;
+    }
     dated(`residue written on ${increment}`);
   }
-  const released = release ? await releaseClaims({ session: lane, reason: `the lane failed (${why}); released by the lane runner`, storytree, dated }) : [];
-  if (released.length) dated(`released ${lane}'s claims: ${released.join(", ")}`);
+  await releaseLaneClaims();
   if (!failures) return;
   dated(`lane on ${increment} failed (${why}): ${failures.length} of ${LANE_FAILURES}`);
   if (recovery || failures.length !== LANE_FAILURES) return;

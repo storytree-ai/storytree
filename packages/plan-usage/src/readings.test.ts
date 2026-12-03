@@ -66,7 +66,7 @@ test("1.1 · a malformed weekly window records nothing and leaves the earlier re
     ["a reset of zero", statusLine(50, 0)],
     ["a negative reset", statusLine(50, -5)],
     ["a reset that is a string", statusLine(50, "soon")],
-    ["a reset that is missing", statusLine(50, undefined)],
+    ["a reset that is missing", { session_id: "s1", rate_limits: { seven_day: { used_percentage: 50 } } }],
     ["rate_limits null", { session_id: "s1", rate_limits: null }],
     ["no rate_limits", { session_id: "s1" }],
     ["a weekly window that is not an object", { session_id: "s1", rate_limits: { seven_day: 42 } }],

@@ -141,6 +141,19 @@ for (const backend of BACKENDS) {
     const count = (await fyis()).length;
     assert.deepEqual(await health.tellUntold(from), [], "told once, never again");
     assert.equal((await fyis()).length, count);
+
+    await later();
+    const after = new Date().toISOString();
+    await later();
+    await flight.addWaitFor(fix.id, { releaser: "event", note: "the next run", checkBack: tomorrow });
+    await health.recordVerified(contract.id, "failing", { by: "a later local run", note: "folded after the cut" });
+    const foldedFyis = async () => (await fyis()).map(({ title, what, at }) => `${title} ${at} ${what}`);
+    const folded = await foldedFyis();
+    assert.ok(folded.some((line) => line.includes("folded after the cut")), "the later still-red folded into the FYI told before the cut");
+    assert.deepEqual(await health.tellUntold(after), [], "a fold since the cut tells nothing new");
+    assert.deepEqual(await foldedFyis(), folded, "and changes no FYI");
+    assert.deepEqual(await health.tellUntold(after), [], "told again, nothing");
+    assert.deepEqual(await foldedFyis(), folded);
   });
 
   contract("5.33", "a failing verified verdict naming a flaky test parks one investigation increment for that test, on that test's own arc, or attaches the flake as evidence to the investigation already open for it; telling again adds nothing, and a failing verdict naming no flaky test parks none", async ({ work, flight, records }) => {

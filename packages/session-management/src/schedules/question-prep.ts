@@ -99,6 +99,13 @@ interface NamedAttempt {
   attempt: Attempt;
 }
 
+interface Settlement {
+  running: boolean;
+  concerns: PrepSummary[];
+  standing: PrepSummary[];
+  said: string;
+}
+
 const present = (file: string): Promise<boolean> => readFile(file).then(() => true, () => false);
 const readText = (file: string): Promise<string | undefined> => readFile(file, "utf8").then((text) => text, () => undefined);
 const unique = (ids: readonly string[]): string[] => [...new Set(ids)];
@@ -236,8 +243,65 @@ async function cleanPids(dir: string, files: PrepFiles): Promise<void> {
   if ((await readText(shared))?.trim() === pid) await rm(shared, { force: true });
 }
 
-async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promise<{ running: boolean; concerns: PrepSummary[]; standing: PrepSummary[]; said: string }> {
-  const { dir, now, tell } = input;
+async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<void> {
+  const outcome = named.attempt.outcome!;
+  if (named.attempt.recordedAt === undefined) {
+    await input.record({ process: input.process, outcome: outcome.state === "failed" ? "failed" : "ok", attempt: named.name, note: outcomeNote(named.name, outcome) });
+    named.attempt = { ...named.attempt, recordedAt: at };
+    await saveAttempt(input.dir, named);
+  }
+  if (outcome.state !== "failed") return;
+  for (const about of outcome.questions) {
+    if ((named.attempt.surfacedQuestions ?? []).includes(about)) continue;
+    const evidence = [
+      `${named.attempt.launch?.state === "failed" ? "" : "prep: "}${outcome.reason}`,
+      ...(outcome.sessionId === undefined ? [] : [`session ${outcome.sessionId}`]),
+      ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
+      `[attempt=${named.name}]`,
+    ].join("; ");
+    await input.tell({ title: FAILED_TITLE, what: evidence, about, by: LAUNCHER, attempt: named.name });
+    named.attempt = { ...named.attempt, surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), about], surfacedAt: at };
+    await saveAttempt(input.dir, named);
+  }
+}
+
+async function resolveEarlierFailures(dir: string, attempts: readonly NamedAttempt[], at: string): Promise<void> {
+  for (const success of attempts.filter((named) => named.attempt.outcome?.state === "succeeded")) {
+    for (const failed of attempts) {
+      if (failed.attempt.outcome?.state !== "failed" || failed.attempt.resolvedAt !== undefined) continue;
+      if (Date.parse(failed.attempt.startedAt) >= Date.parse(success.attempt.startedAt)) continue;
+      failed.attempt = { ...failed.attempt, resolvedAt: at };
+      await saveAttempt(dir, failed);
+    }
+  }
+}
+
+function outcomeLine(named: NamedAttempt): string {
+  const outcome = named.attempt.outcome!;
+  const attempt = named.attempt.launch?.state === "failed" ? `; [attempt=${named.name}]` : "";
+  return `- ${outcome.reason}${attempt}${outcome.sessionId === undefined ? "" : `; session ${outcome.sessionId}`}${outcome.diagnostic === undefined ? "" : `; diagnostic ${outcome.diagnostic}`}`;
+}
+
+function visibilityOf(attempts: readonly NamedAttempt[], current: ReadonlySet<string>): Omit<Settlement, "running"> {
+  const unresolved = attempts.filter((named) => named.attempt.outcome?.state === "failed" && named.attempt.resolvedAt === undefined);
+  const concerns = unresolved.filter((named) => current.has(named.name));
+  const standing = unresolved.filter((named) => !current.has(named.name));
+  const lines = [
+    ...(concerns.length === 0 ? [] : ["Concerns:", ...concerns.map(outcomeLine)]),
+    ...(standing.length === 0 ? [] : ["Standing:", ...standing.map(outcomeLine)]),
+  ];
+  return { concerns: concerns.map(summaryOf), standing: standing.map(summaryOf), said: lines.length === 0 ? "" : `\n${lines.join("\n")}` };
+}
+
+function withConcern(settled: Settlement, named: NamedAttempt): Settlement {
+  const said = settled.said.startsWith("\nConcerns:\n")
+    ? settled.said.replace("\nConcerns:\n", `\nConcerns:\n${outcomeLine(named)}\n`)
+    : `\nConcerns:\n${outcomeLine(named)}${settled.said}`;
+  return { ...settled, concerns: [summaryOf(named), ...settled.concerns], said };
+}
+
+async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promise<Settlement> {
+  const { dir, now } = input;
   const at = now.toISOString();
   const grace = input.graceMs ?? DEFAULT_GRACE_MS;
   const names = (await readdir(dir)).flatMap((file) => /^(.*)\.questions\.json$/.exec(file)?.[1] ?? []).sort();
@@ -257,7 +321,7 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
     const run = runOf(dir, name, attempt.questions);
     const files = run.files;
     if (attempt.outcome === undefined && await present(path.join(dir, `${name}.handled`))) continue;
-    if (attempt.launch?.state === "failed") continue;
+    if (attempt.launch?.state === "failed" && attempt.outcome === undefined) continue;
     const exact = exactAttempt(name, attempt, files);
     const unit = exact ? input.unitState?.(`question-${name}`) : undefined;
     if (attempt.outcome === undefined && unit === "active") {
@@ -297,44 +361,12 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
     const outcome = named.attempt.outcome!;
     const surfaced = new Set(named.attempt.surfacedQuestions ?? []);
     if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !surfaced.has(question))) current.add(name);
-    if (named.attempt.recordedAt === undefined) {
-      await input.record({ process: input.process, outcome: outcome.state === "failed" ? "failed" : "ok", attempt: name, note: outcomeNote(name, outcome) });
-      named.attempt = { ...named.attempt, recordedAt: at };
-      await saveAttempt(dir, named);
-    }
-    if (outcome.state === "failed") {
-      for (const about of outcome.questions) {
-        if ((named.attempt.surfacedQuestions ?? []).includes(about)) continue;
-        const evidence = [
-          `prep: ${outcome.reason}`,
-          ...(outcome.sessionId === undefined ? [] : [`session ${outcome.sessionId}`]),
-          ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
-          `[attempt=${name}]`,
-        ].join("; ");
-        await tell({ title: FAILED_TITLE, what: evidence, about, by: LAUNCHER, attempt: name });
-        named.attempt = { ...named.attempt, surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), about], surfacedAt: at };
-        await saveAttempt(dir, named);
-      }
-    }
+    await publishOutcome(input, named, at);
     await cleanPids(dir, files);
     await atomicWrite(path.join(dir, `${name}.handled`), "");
   }
-  for (const success of attempts.filter((named) => named.attempt.outcome?.state === "succeeded")) {
-    for (const failed of attempts) {
-      if (failed.attempt.outcome?.state !== "failed" || failed.attempt.resolvedAt !== undefined) continue;
-      if (Date.parse(failed.attempt.startedAt) >= Date.parse(success.attempt.startedAt)) continue;
-      failed.attempt = { ...failed.attempt, resolvedAt: at };
-      await saveAttempt(dir, failed);
-    }
-  }
-  const unresolved = attempts.filter((named) => named.attempt.outcome?.state === "failed" && named.attempt.resolvedAt === undefined);
-  const concerns = unresolved.filter((named) => current.has(named.name)).map(summaryOf);
-  const standing = unresolved.filter((named) => !current.has(named.name)).map(summaryOf);
-  const lines = [
-    ...(concerns.length === 0 ? [] : ["Concerns:", ...unresolved.filter((named) => current.has(named.name)).map((named) => `- ${named.attempt.outcome!.reason}${named.attempt.outcome!.sessionId === undefined ? "" : `; session ${named.attempt.outcome!.sessionId}`}${named.attempt.outcome!.diagnostic === undefined ? "" : `; diagnostic ${named.attempt.outcome!.diagnostic}`}`)]),
-    ...(standing.length === 0 ? [] : ["Standing:", ...unresolved.filter((named) => !current.has(named.name)).map((named) => `- ${named.attempt.outcome!.reason}${named.attempt.outcome!.sessionId === undefined ? "" : `; session ${named.attempt.outcome!.sessionId}`}${named.attempt.outcome!.diagnostic === undefined ? "" : `; diagnostic ${named.attempt.outcome!.diagnostic}`}`)]),
-  ];
-  return { running, concerns, standing, said: lines.length === 0 ? "" : `\n${lines.join("\n")}` };
+  await resolveEarlierFailures(dir, attempts, at);
+  return { running, ...visibilityOf(attempts, current) };
 }
 
 async function pidLive(input: PrepWakeInput): Promise<boolean> {
@@ -345,7 +377,7 @@ async function pidLive(input: PrepWakeInput): Promise<boolean> {
 export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
   const { dir, process, now } = input;
   await mkdir(dir, { recursive: true });
-  const settled = await settleEarlierRuns(input, await pidLive(input));
+  let settled = await settleEarlierRuns(input, await pidLive(input));
   const pending = unique([...(await readPending(dir)), ...input.raised]);
   const result = (state: PrepWake["state"], said: string, run?: string, failed: readonly string[] = []): PrepWake => ({
     state,
@@ -374,9 +406,24 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     await input.launch(run);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    await writeJson(journalOf(dir, run.name), { ...started, launch: { state: "failed", at: now.toISOString(), error: reason } });
+    const at = now.toISOString();
+    const sessionId = (await readText(run.files.session))?.trim() || undefined;
+    const diagnostic = (await readText(run.files.err))?.trim() || undefined;
+    const outcome: AttemptOutcome = {
+      state: "failed",
+      at,
+      reason: `launch: ${reason}`,
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(diagnostic === undefined ? {} : { diagnostic }),
+      questions: pending,
+      files: run.files,
+    };
+    const named: NamedAttempt = { name: run.name, attempt: { ...started, launch: { state: "failed", at, error: reason }, outcome } };
+    await saveAttempt(dir, named);
+    await publishOutcome(input, named, at);
+    await cleanPids(dir, run.files);
     await atomicWrite(path.join(dir, `${run.name}.handled`), "");
-    for (const about of pending) await input.tell({ title: FAILED_TITLE, what: `launch: ${reason}`, about, by: LAUNCHER });
+    settled = withConcern(settled, named);
     await writePending(dir, []);
     return result("failed", `question prep: the start failed (${reason}); ${pending.length} question${pending.length === 1 ? "" : "s"} told as failed.`, run.name, pending);
   }

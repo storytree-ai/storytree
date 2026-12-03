@@ -318,6 +318,15 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     await append("C", { kind: "claim-refused", increment: inc.abandoned, holder: "holder-increment", reason: "yield" }, "2026-11-11T11:01:00.000Z");
     await append("C", { kind: "turn-ended", exits: true, background: 0 }, "2026-11-11T11:02:00.000Z");
 
+    await append("pull-request-8", { kind: "pr-red", pr: 8, increment: inc.sharedA, conflict: false, checks: ["test"] }, "2026-11-12T04:00:00.000Z");
+    await append("X", { kind: "session-started", how: "fix" }, "2026-11-12T04:00:30.000Z");
+    await append("X", { kind: "claim-refused", increment: inc.sharedA, holder: "holder-refusal-only-readable", reason: "first attempt refused" }, "2026-11-12T04:01:00.000Z");
+    await append("X", { kind: "session-ended", reason: "backed off" }, "2026-11-12T04:02:00.000Z");
+    await append("pull-request-8", { kind: "pr-red", pr: 8, increment: inc.sharedA, conflict: false, checks: ["test"] }, "2026-11-12T05:00:00.000Z");
+    await append("W", { kind: "session-started", how: "fix" }, "2026-11-12T05:00:30.000Z");
+    await append("W", { kind: "claim-refused", increment: inc.sharedA, holder: "holder-refusal-only-unread", reason: "first attempt refused" }, "2026-11-12T05:01:00.000Z");
+    await append("W", { kind: "turn-ended", exits: true, background: 0 }, "2026-11-12T05:02:00.000Z");
+
     await append("U", { kind: "claimed", increment: inc.unpriced, reason: "ordinary lane" }, "2026-11-12T12:00:00.000Z");
     await append("U", { kind: "claim-refused", increment: inc.unpriced, holder: "holder-unpriced", reason: "yield" }, "2026-11-12T12:01:00.000Z");
     await append("U", { kind: "session-ended", reason: "backed off" }, "2026-11-12T12:02:00.000Z");
@@ -328,6 +337,7 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     await log.transcripts.store(project, "G", records([claudeLine("req_g", "claude-opus-5-5", { input: 10, output: 2 })]));
     await log.transcripts.store(project, "S", records([claudeLine("req_s", "claude-opus-5-5", { input: 5, output: 1 })]));
     await log.transcripts.store(project, "T", records([claudeLine("req_t", "claude-opus-5-5", { input: 6, output: 1 })]));
+    await log.transcripts.store(project, "X", records([claudeLine("req_x", "claude-opus-5-5", { input: 20, output: 10 })]));
     await log.transcripts.store(project, "U", records([claudeLine("req_u", "claude-unreleased-9", { input: 7, output: 3 })]));
 
     const rows = await laneRows({ log, library, project }, { from: "2026-11-01", to: "2026-11-30" });
@@ -368,6 +378,25 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
         dollars: "session C has no transcript stored in the log",
       },
     }]);
+
+    const refusalOnly = by.get(inc.sharedA)!;
+    assert.equal(refusalOnly.fixSessions, 0, "both reds started a fix whose first attempt was refused, with no successful claim; the second red is excluded too");
+    assert.deepEqual(refusalOnly.sessions, []);
+    assert.deepEqual(backOffsOf(refusalOnly), [
+      {
+        yieldingSession: "X", yieldingIncrement: inc.sharedA,
+        contested: { kind: "increment", id: inc.sharedA, title: "Shared A" }, holder: "holder-refusal-only-readable",
+        tokens: 30, dollars: 0.00028, unattributed: {},
+      },
+      {
+        yieldingSession: "W", yieldingIncrement: inc.sharedA,
+        contested: { kind: "increment", id: inc.sharedA, title: "Shared A" }, holder: "holder-refusal-only-unread",
+        unattributed: {
+          tokens: "session W has no transcript stored in the log",
+          dollars: "session W has no transcript stored in the log",
+        },
+      },
+    ]);
 
     const unpriced = by.get(inc.unpriced)!;
     assert.deepEqual(unpriced.sessions, []);

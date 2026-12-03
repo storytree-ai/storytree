@@ -1,6 +1,7 @@
 // Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -235,5 +236,94 @@ test("18.5 · `schedule prep-wake` hands the questions it names to the prep laun
     } finally {
       await removeTemp(dir);
     }
+  });
+});
+
+const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;
+const PREP_PROCESS = "process_04f988e3237f";
+
+async function withFakeSystemdRun(script: string, body: (box: { dir: string; argv: () => Promise<string[]>; home: string; path: string }) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(path.join(tmpdir(), "prep-wake-fake-"));
+  const bin = path.join(root, "bin");
+  const dir = path.join(root, "prep");
+  await mkdir(bin);
+  await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\n${script}\n`);
+  await chmod(path.join(bin, "systemd-run"), 0o755);
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
+  process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ""}`;
+  process.env.HOME = root;
+  try {
+    await body({ dir, home: root, path: process.env.PATH, argv: () => readFile(path.join(root, "argv"), "utf8").then((text) => text.split("\n").slice(0, -1), () => []) });
+  } finally {
+    if (saved.PATH === undefined) delete process.env.PATH;
+    else process.env.PATH = saved.PATH;
+    if (saved.HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = saved.HOME;
+    await removeTemp(root);
+  }
+}
+
+const RECORD_ARGV = 'printf \'%s\\n\' "$@" > "$HOME/argv"';
+
+test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const ids = ["question_000000000001", "question_000000000002"];
+      const woke = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
+
+      const run = woke.data?.run as string;
+      assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
+      assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed }, { state: "started", pending: [], failed: [] });
+      const argv = await box.argv();
+      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=question-${run}`, `--setenv=PATH=${box.path}`, `--setenv=HOME=${box.home}`, `--working-directory=${process.cwd()}`, "bash", "-c"]);
+      assert.equal(argv.length, 9);
+      assert.ok(argv[8]!.includes(path.join(box.home, "storytree-lanes", "run-lane.sh")), "the script runs the box's lane runner");
+      assert.ok(argv[8]!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
+      const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+      for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
+    });
+  });
+});
+
+test("18.5 · `schedule prep-wake` whose systemd-run fails tells \"Question prep failed\" with its stderr for each question, marks none prepped, and says the start failed", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await withFakeSystemdRun('echo "Failed to connect to bus" >&2\nexit 1', async (box) => {
+      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+      const ids = [(await library.raiseQuestion({ ...ask, title: "Provider" })).id, (await library.raiseQuestion({ ...ask, title: "Sender" })).id];
+      await library.unheardFyis().then(async (before) => assert.deepEqual(before, []));
+      const woke = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: woke.data?.state, failed: woke.data?.failed, pending: woke.data?.pending }, { state: "failed", failed: ids, pending: [] });
+      const fyis = await library.unheardFyis();
+      assert.deepEqual(
+        fyis.map(({ fields }) => ({ title: fields.title, what: fields.what, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
+        [...ids].sort().map((about) => ({ title: "Question prep failed", what: "launch: Failed to connect to bus", about, by: "question prep launcher" })),
+      );
+      for (const id of ids) assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
+    });
+  });
+});
+
+test("18.5 · `schedule prep-wake` with a live pid in prep.pid starts nothing and keeps the new ids pending, while a pid no process holds blocks nothing", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const ids = ["question_000000000001", "question_000000000002"];
+      await mkdir(box.dir);
+      await writeFile(path.join(box.dir, "prep.pid"), `${process.pid}\n`);
+      const waiting = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: waiting.data?.state, run: waiting.data?.run, pending: waiting.data?.pending }, { state: "running", run: undefined, pending: ids });
+      assert.deepEqual(await box.argv(), [], "systemd-run was not run");
+      assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, "pending.json"), "utf8")), ids);
+
+      const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+      await writeFile(path.join(box.dir, "prep.pid"), `${gone}\n`);
+      const started = await prepWake.act({ dir: box.dir }, context, WORDS);
+      assert.deepEqual({ state: started.data?.state, pending: started.data?.pending }, { state: "started", pending: [] });
+      assert.ok((await box.argv()).length > 0, "systemd-run ran");
+      const run = started.data?.run as string;
+      assert.ok((await readFile(path.join(box.dir, `${run}.brief.md`), "utf8")).includes(ids[0]!), "the pending ids start together");
+    });
   });
 });

@@ -334,6 +334,20 @@ const RUN: PrepRun = {
   },
 };
 
+test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<hour>-1, the next in the same hour -2, and a new hour starts again at 1", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    await box.unitStarts(4242);
+    await box.unitEnds(box.launched[0]!, 0);
+    await box.wake([Q[1]], { at: 60 });
+    await box.unitStarts(4343);
+    await box.unitEnds(box.launched[1]!, 0);
+    await box.wake([Q[2]], { at: 3600 });
+
+    assert.deepEqual(box.launched.map((run) => run.name), ["prep-2026-12-04-09-1", "prep-2026-12-04-09-2", "prep-2026-12-04-10-1"]);
+  });
+});
+
 test("18.5 · the prep unit's command is systemd-run for its own user unit, named for the run, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
   const argv = prepUnitCommand(RUN, { home: "/home/mick", path: "/usr/local/bin:/usr/bin", repoDir: "/home/mick/code/storytree03", runLane: "/home/mick/storytree-lanes/run-lane.sh" });
   assert.deepEqual(argv.slice(0, 9), [
@@ -350,7 +364,7 @@ test("18.5 · the prep unit's command is systemd-run for its own user unit, name
   assert.equal(argv.length, 10);
 });
 
-test("18.5 · the prep unit's script writes its own pid to prep.pid, runs the lane with the brief, log and err files, then writes the exit status, the end mark and removes prep.pid, exiting with the lane's status", { skip: process.platform === "win32" ? "the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
+test("18.5 · the prep unit's script writes its own pid to prep.pid, runs the lane with the brief, log and err files, then writes the exit status, the end mark and removes prep.pid, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-unit-"));
   try {
     const run: PrepRun = {

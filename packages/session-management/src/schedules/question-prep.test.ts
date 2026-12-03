@@ -349,15 +349,15 @@ test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<h
 });
 
 test("18.5 · the prep unit's command is systemd-run for its own user unit, named for the run, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
-  const argv = prepUnitCommand(RUN, { home: "/home/mick", path: "/usr/local/bin:/usr/bin", repoDir: "/home/mick/code/storytree03", runLane: "/home/mick/storytree-lanes/run-lane.sh" });
+  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
   assert.deepEqual(argv.slice(0, 9), [
     "systemd-run",
     "--user",
     "--collect",
     "--unit=question-prep-2026-12-04-09-1",
     "--setenv=PATH=/usr/local/bin:/usr/bin",
-    "--setenv=HOME=/home/mick",
-    "--working-directory=/home/mick/code/storytree03",
+    "--setenv=HOME=/home/owner",
+    "--working-directory=/home/owner/code/storytree03",
     "bash",
     "-c",
   ]);

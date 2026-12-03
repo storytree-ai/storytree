@@ -62,3 +62,39 @@ test("5.60 the owners query names each file's capability and who holds it, by cl
     }
   }
 });
+
+test("5.60 a file placed on a capability and on others it also names gets one owner line for each, each with its own holder, yours or free, and the free ones across them offered to claim in one call", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const [form, reset, profile, terms, own] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Profile", "4 · Terms", "5 · Welcome"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string, string, string];
+    const as = (session: string): SessionVerbContext => ({ log, library, project, session, harness: "claude-code", folder: "/checkout" }) as unknown as SessionVerbContext;
+    assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
+    assert.equal((await claim(as("A"), own, "the welcome")).ok, true);
+
+    const pkg = "packages/visitor-can-sign-up";
+    const shared = `${pkg}/src/capability.json`;
+    const placed = [{ file: shared, path: shared, story: { id: story.id, title: "Visitor can sign up" }, package: pkg, capability: terms, inferred: false, also: [reset, own, profile] }] as unknown as PlacedFile[];
+    const owners = WORKSPACE_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "owners")!;
+    const answer = await owners.act({ paths: [shared] }, { ...as("A"), placeFiles: async () => placed }, WORDS);
+
+    const lines = answer.text.split("\n").filter((one) => one.startsWith(`${shared}:`));
+    assert.equal(lines.length, 4, "one line for the capability and one for each also");
+    assert.match(lines[0]!, new RegExp(`4 · Terms \\[${terms}\\].*free`));
+    assert.match(lines[1]!, new RegExp(`2 · Password reset \\[${reset}\\].*held by Claude Code session B \\(the reset link\\)`));
+    assert.match(lines[2]!, new RegExp(`5 · Welcome \\[${own}\\].*yours`));
+    assert.match(lines[3]!, new RegExp(`3 · Profile \\[${profile}\\].*free`));
+    assert.match(answer.text, new RegExp(`storytree workspace claim ${terms} ${profile} --reason`), "the free ones across the capability and its also, in one call");
+    assert.deepEqual((answer.data as { free: string[] }).free, [terms, profile]);
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});

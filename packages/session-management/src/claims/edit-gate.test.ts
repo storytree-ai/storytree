@@ -78,6 +78,63 @@ test("5.31 an edit tool aimed at a capability its session's claimed increment do
   }
 });
 
+test("5.31 an edit placed on several capabilities is refused in one message naming every one it lacks, each unlisted capability and each held one with its holder, with one command to list the unlisted ones beside the listed and one to claim them", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (checkout) => {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
+      mkdirSync(src, { recursive: true });
+      writeFileSync(path.join(src, "capability.json"), "{}\n");
+      const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: checkout });
+      const gate = async () => {
+        const refusal = await editRefusal(as("A"), checkout, [{ path: path.join(src, "capability.json") }], async () => new Map([["packages/visitor-can-sign-up/src/capability.json", [form, reset, terms]]]));
+        return refusalMessage(refusal!);
+      };
+      const times = (text: string, part: string) => text.split(part).length - 1;
+      assert.equal((await claim(as("A"), mine, "driving the email form")).ok, true);
+
+      const unlisted = await gate();
+      assert.match(unlisted, /2 · Password reset/);
+      assert.match(unlisted, /3 · Terms/);
+      assert.equal(times(unlisted, "storytree arc increment edit"), 1, "one command to list them");
+      assert.match(unlisted, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${reset},${terms}(?![\\w,])`));
+      assert.equal(times(unlisted, "storytree workspace claim"), 1, "one command to claim them");
+      assert.match(unlisted, new RegExp(`storytree workspace claim ${reset} ${terms} --reason`));
+
+      assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
+      const mixed = await gate();
+      assert.match(mixed, /2 · Password reset/);
+      assert.match(mixed, /session B/);
+      assert.match(mixed, /3 · Terms/);
+      assert.equal(times(mixed, "storytree arc increment edit"), 1);
+      assert.match(mixed, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${terms}(?![\\w,])`));
+      assert.equal(times(mixed, "storytree workspace claim"), 1);
+      assert.match(mixed, new RegExp(`storytree workspace claim ${terms} --reason`));
+
+      assert.equal((await claim(as("C"), terms, "the terms page")).ok, true);
+      const held = await gate();
+      assert.match(held, /2 · Password reset/);
+      assert.match(held, /session B/);
+      assert.match(held, /3 · Terms/);
+      assert.match(held, /session C/);
+    });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
 test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory folder or a git worktree of it, declaring a capability of that plugin's story, is refused naming the holder or the way through as 5.31 refuses a storytree file; a session's own listed capability, a plugin file that declares none, and a folder that is no checkout of the factory are never refused", async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });

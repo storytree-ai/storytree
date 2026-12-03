@@ -366,7 +366,7 @@ test("1.17 · a lane that ends by its engine's own exit with no report or push i
   assert.deepEqual(recorded[0].logs, [options.log, join(options.lanesDir, "lane.resume.log")]);
   const firstEdit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
   assert.ok(firstEdit, "the first failure writes recovery residue");
-  assert.doesNotMatch(firstEdit[5], /offers it no more/, "but does not stop the pool offering it again");
+  assert.ok(!told.some((args) => args[0] === "arc" && /offers it no more/.test(args[5])), "no first-failure conversation edit says the pool offers it no more");
 
   recorded.length = 0; told.length = 0;
   options.env.EXIT = "3";
@@ -384,6 +384,7 @@ test("1.17 · a lane that ends by its engine's own exit with no report or push i
   assert.match(edit[5], /reoffer increment_\w+ --reason "what was fixed" \(2\.28\)\. Each failure: 1\. 2026-10-04T00:00:00.000Z: exit 0 with no report and no push, twice \(\/lanes\/one\.log\); 2\. /);
   assert.match(edit[5], /2026-10-05T00:00:00.000Z: exit 2/);
   assert.match(edit[5], /exit 3/);
+  assert.equal(told.filter((args) => args[0] === "arc" && args[2] === "edit").length, 1, "the third failure writes its no-more residue once");
 
   recorded.length = 0; told.length = 0;
   options.project = "storytree-website";
@@ -426,7 +427,7 @@ test("1.17 · the first final failure names its full timestamp, engine diagnosti
   options.git = git.git;
   const told = [];
   options.storytree = async (args) => { told.push(args); return args[0] === "library" ? "The breakdown." : ""; };
-  options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+  options.failed = async ({ logs: _logs, ...failure }) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
 
   assert.equal(await runLane(options), 1);
   const edit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
@@ -446,6 +447,32 @@ test("1.17 · the first final failure names its full timestamp, engine diagnosti
   assert.doesNotMatch(residue, /offers it no more/);
   assert.ok(git.calls.some((one) => one.key === "worktree list --porcelain" && one.folder === options.cwd), "the storytree worktree is discovered through git from the lane's cwd");
   assert.ok(git.calls.every((one) => one.key === "worktree list --porcelain" || one.key === "status --porcelain" || one.key.startsWith("rev-list --count ")), "recovery reads git state without committing, pushing or discarding it");
+});
+
+test("1.17 · recovery residue names an unreadable worktree status by its first error line", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abe1";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  options.env.FAST_FAIL_S = "0";
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  const worktree = join(options.home, "unreadable-storytree-abc");
+  await mkdir(worktree);
+  const git = fakeRecoveryGit([{ root: options.cwd, worktree, branch: "claude/increment-abc-unreadable", status: "", unpushed: 0 }]);
+  options.git = async (args, folder) => {
+    if (args[0] === "status") throw new Error("status refused\nsecond line");
+    return git.git(args, folder);
+  };
+  const told = [];
+  options.storytree = async (args) => { told.push(args); return args[0] === "library" ? "The breakdown." : ""; };
+  options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+  assert.equal(await runLane(options), 3);
+  const edit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
+  assert.ok(edit, "an unreadable status still leaves recovery residue");
+  assert.match(edit[5], /uncommitted changes unreadable \(status refused\); 0 unpushed commits/);
+  assert.doesNotMatch(edit[5], /second line/);
 });
 
 test("1.17 · an already clean first final failure names its exact log and err paths, diagnostic and discovered storytree worktree as having no uncommitted or unpushed work", async (t) => {
@@ -508,6 +535,38 @@ test("1.17 · the first failure's recovery residue is appended before the failed
   const releaseIndex = told.findIndex((args) => args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc");
   assert.ok(editIndex >= 0, "the first failure appends recovery residue");
   assert.ok(releaseIndex > editIndex, `residue precedes claim release: ${told.map((args) => args.slice(0, 3).join(" ")).join("\n")}`);
+});
+
+test("1.17 · a recovery residue read or edit failure reaches the caller before the increment claim is released or close-out runs", async (t) => {
+  for (const operation of ["read", "edit"]) await t.test(`${operation} failure`, async () => {
+    const options = await lane(t);
+    const session = `5b0c3c1e-0000-4000-8000-00000000abe${operation === "read" ? "2" : "3"}`;
+    options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
+    await writeFile(join(options.lanesDir, "engine-override"), "claude");
+    options.env.FAST_FAIL_S = "0";
+    options.increment = "increment_abc";
+    options.heads = async () => ({});
+    options.git = fakeRecoveryGit([{ root: options.cwd, worktree: join(options.home, `failed-residue-${operation}`), branch: `claude/increment-abc-residue-${operation}`, status: "", unpushed: 0 }]).git;
+    const message = `residue ${operation} failed`;
+    const told = [];
+    options.storytree = async (args) => {
+      told.push(args);
+      if (operation === "read" && args[0] === "library" && args[1] === "read" && args[2] === "increment_abc" && args[4] === "body") throw new Error(message);
+      if (operation === "edit" && args[0] === "arc" && args[1] === "increment" && args[2] === "edit") throw new Error(message);
+      if (args[0] === "library") return "The breakdown.";
+      if (args[0] === "noticeboard") return `1 claim now:\n  - increment increment_abc  Claude Code ${session} (gone), since 2026-10-06T00:00:00Z: build\n`;
+      return "";
+    };
+    options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+    await assert.rejects(runLane(options), (error) => {
+      assert.equal(error.message, message);
+      return true;
+    });
+    assert.ok(!told.some((args) => args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc"), "the failed session's increment claim stays held");
+    assert.ok(!told.some((args) => args[0] === "session" && args[1] === "close-out"), "no close-out follows a residue write that did not happen");
+    assert.ok(!options.lines.some((line) => line.includes("residue written on increment_abc")), "the runner does not report residue written");
+  });
 });
 
 test("1.28 · a lane the runner records failed releases every claim its session still holds, whatever the recorder answers; a lane it requeues releases none", async (t) => {

@@ -358,6 +358,7 @@ test("1.15 · the push check judges each unpushed commit only by the CodeQL-shap
 
   git("checkout", "-q", "main");
   git("checkout", "-q", "-b", "strips");
+  mkdirSync(path.join(root, "src"), { recursive: true });
   writeFileSync(path.join(root, "src", "view.ts"), 'export const plain = (html: string): string => html.replace(/<[^>]+>/g, "");\n');
   git("add", ".");
   git("commit", "-q", "-m", "strip");

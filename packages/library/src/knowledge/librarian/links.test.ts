@@ -166,3 +166,33 @@ test("35.6 the health report names a check's enforces edge pointing at a princip
     assert.deepEqual(await brokenEdges(library), [{ from: check.id, field: "enforces", to: principle.id }]);
   });
 });
+
+test("35.14 · link makes an arc or an increment link a research record, appending to the links it has, and linking again writes nothing; an arc or increment linking anything but research is refused", async () => {
+  await withLibrary(async (library) => {
+    const research = (title: string) =>
+      library.writeKnowledge("research", { title, description: `${title}, measured`, researched: "2026-12-03", findings: "Cookies are blocked in embedded views." });
+    const first = await research("Cookie behaviour in embedded views");
+    const second = await research("Session storage in embedded views");
+    const decision = await wholeProject(library, "Arcs hold increments");
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green", links: [decision.id] });
+    const linksOf = async (id: string) => ((await library.get(id))?.fields as { links?: string[] }).links;
+
+    await link(library, increment.id, first.id);
+    assert.deepEqual(await linksOf(increment.id), [decision.id, first.id], "an increment keeps the link it had");
+    await link(library, arc.id, first.id);
+    await link(library, arc.id, second.id);
+    assert.deepEqual(await linksOf(arc.id), [first.id, second.id], "an arc gains a research record, and a second keeps the first");
+
+    const { cursor } = await library.changesSince(0);
+    await link(library, increment.id, first.id);
+    await link(library, arc.id, second.id);
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "linking the same research again writes nothing");
+
+    await assert.rejects(link(library, arc.id, decision.id), /research/);
+    await assert.rejects(link(library, increment.id, decision.id), /research/);
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "a refused link writes nothing");
+    assert.deepEqual(await linksOf(increment.id), [decision.id, first.id]);
+    assert.deepEqual(await linksOf(arc.id), [first.id, second.id]);
+  });
+});

@@ -7,7 +7,7 @@ import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "./testing/he
 for (const backend of BACKENDS) {
   const contract = contractOn(backend);
 
-  contract("5.23", "a verified verdict that turns failing, or stays failing but releases a fix waiting on it, records one FYI for the owner with the contract, its cause and what is being done; one that turns passing again records one; a verdict that stays as it was records none", async ({ work, flight, records }) => {
+  contract("5.23", "a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause and what is being done; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own; a verdict that stays as it was records none", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const { capability, contract, sibling } = await smallPlan(work);
     const told = async (act: () => Promise<unknown>) => {
@@ -32,11 +32,48 @@ for (const backend of BACKENDS) {
     const linked = await flight.addIncrement({ arc: arc.id, title: "Re-check the email rule", objective: "Do it", body: "The steps.", links: [contract.id] });
     await later();
     const owned = await flight.addIncrement({ arc: arc.id, title: "Approve the email wording", objective: "Do it", body: "The steps.", links: [contract.id], waitsFor: [{ releaser: "owner", note: "sign off the wording", why: "the form ships" }] });
+    const from = new Date().toISOString();
     const [uncured, ...more] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 6", note: "still accepts bad@" }));
     assert.deepEqual(more, [], "a fix that did not cure it is told once");
     for (const said of ["still accepts bad@", fix.id, "Fix the email check", linked.id]) assert.ok(`${uncured!.title} ${uncured!.what}`.includes(said), `the uncured FYI says ${said}`);
     assert.ok(uncured!.what.endsWith(`Being done: routed to ${fix.id} (Fix the email check, ready), ${linked.id} (Re-check the email rule, ready), ${owned.id} (Approve the email wording, held).`), uncured!.what);
-    assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 7" })), [], "once released, red again tells nothing");
+    assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 7" })), [], "with nothing released, red again tells nothing");
+
+    const stillRed = async () => (await records.list("fyi")).filter(({ fields }) => fields.about === contract.id && fields.title.startsWith("Still red after a fix"));
+    const rewait = () => flight.addWaitFor(fix.id, { releaser: "event", note: "the next run", checkBack: tomorrow });
+    const without = (what: string) => what.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "");
+    const [first] = await stillRed();
+    assert.ok(!/\b2\b/.test(without(first!.fields.what)), "one still-red verdict carries no count of two");
+
+    await later();
+    await rewait();
+    assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 7b", note: "retry still accepts bad@" })), [], "a later still-red releasing the same work records no new FYI");
+    const folded = await stillRed();
+    assert.deepEqual(folded.map(({ id }) => id), [first!.id], "it folds into the unheard one");
+    assert.equal(folded[0]!.fields.at, (await health.health(contract.id)).verified.at, "which now says the latest verdict's time");
+    const { what } = folded[0]!.fields;
+    assert.ok(/\b2\b/.test(without(what)) && /still[- ]red/i.test(what), `and says it carries two still-red verdicts: ${what}`);
+    assert.ok(what.includes("retry still accepts bad@"), "and the latest verdict's note");
+    assert.ok(what.endsWith(`Being done: routed to ${fix.id} (Fix the email check, ready), ${linked.id} (Re-check the email rule, ready), ${owned.id} (Approve the email wording, held).`), what);
+    assert.ok((await records.history({ id: first!.id })).length > 1, "the earlier version stays in history");
+
+    await records.edit(first!.id, { heardAt: new Date().toISOString() });
+    await later();
+    await rewait();
+    const [afterHeard, ...rest] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7c", note: "heard, then still accepts bad@" }));
+    assert.deepEqual(rest, [], "one FYI once the earlier one is heard");
+    assert.ok(afterHeard!.title.startsWith("Still red after a fix") && afterHeard!.what.includes("heard, then still accepts bad@"), "a new FYI, not a fold into the heard one");
+    assert.equal(((await records.get(first!.id))?.fields as { what?: string }).what, what, "the heard FYI is left as it was");
+
+    const other = await flight.addIncrement({ arc: arc.id, title: "Tighten the email check", objective: "Do it", body: "The steps.", capabilities: [capability.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
+    const [elsewhere, ...rather] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7d", note: "different work released" }));
+    assert.deepEqual(rather, [], "one FYI for work released that the unheard one did not carry");
+    assert.ok(elsewhere!.title.startsWith("Still red after a fix") && elsewhere!.what.includes(other.id), "a new FYI naming the other work, not a fold");
+    assert.equal((await stillRed()).length, 3);
+
+    const counts = new Map((await records.list("fyi")).map(({ id, fields }) => [id, fields.what]));
+    await health.tellUntold(from);
+    assert.deepEqual(new Map((await records.list("fyi")).map(({ id, fields }) => [id, fields.what])), counts, "telling untold adds no FYI and changes none of the folded one's count");
 
     const [green, ...again] = await told(() => health.recordVerified(contract.id, "passing", { by: "run 8" }));
     assert.deepEqual(again, [], "one FYI for the return");

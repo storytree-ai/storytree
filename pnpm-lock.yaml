@@ -388,6 +388,9 @@ importers:
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../session-management
     devDependencies:
       '@storytree/plugin-loader':
         specifier: workspace:*
@@ -446,6 +449,9 @@ importers:
       '@storytree/keys':
         specifier: workspace:*
         version: link:../keys
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../leases
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -901,6 +907,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: ^2.1.0
         version: 2.1.0
+      '@storytree/agent-pool':
+        specifier: workspace:*
+        version: link:../agent-pool
       '@storytree/app-setup':
         specifier: workspace:*
         version: link:../app-setup

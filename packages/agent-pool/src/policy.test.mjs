@@ -131,3 +131,47 @@ test("3.54 · the policy step compiles the machine's record, clears the library-
     await assert.rejects(stat(marker), { code: "ENOENT" }, "a library that answers with no record also clears the marker");
   });
 });
+
+test("3.55 · the pool policy's engines hold the engine set (each engine's model and whether it is active, any engine name, the override, the always-on lane and the fallback order) and refuse an override, always-on engine or fallback naming an engine the set lacks", async (t) => {
+  t.after(useStoryKinds(poolPolicyKinds));
+  const dir = await folder(t);
+  const owner = { by: "owner:mick", writer: { actor: "owner:mick" } };
+  const engines = { codex: { model: "gpt-6-astra" }, claude: { model: "claude-opus-5-5", active: true }, switchAt: 95 };
+  const file = await written(dir, "agent-pool.json", { machine: "mint", engines });
+  await withLibrary(async (library) => {
+    await seedPolicy(library, { machine: "mint", file, said: "seeded", ...owner });
+    const set = (values) => setPolicy(library, { machine: "mint", values, said: "engine set", ...owner });
+    const kept = async () => (await policyRecord(library, "mint")).fields.engines;
+
+    await set({ "engines.gpt": '{"model":"gpt-6","active":false,"baseUrl":"http://127.0.0.1:8080","backoffMinutes":30}' });
+    assert.deepEqual((await kept()).gpt, { model: "gpt-6", active: false, baseUrl: "http://127.0.0.1:8080", backoffMinutes: 30 }, "a new engine name joins the set with no schema change");
+    await set({ "engines.override": "gpt", "engines.alwaysOn": '{"engine":"codex","lanes":2}', "engines.fallback": '["claude","gpt","codex"]' });
+    assert.deepEqual(await kept(), {
+      ...engines, gpt: { model: "gpt-6", active: false, baseUrl: "http://127.0.0.1:8080", backoffMinutes: 30 },
+      override: "gpt", alwaysOn: { engine: "codex", lanes: 2 }, fallback: ["claude", "gpt", "codex"],
+    });
+    await set({ "engines.codex": '{"active":true}' });
+    assert.deepEqual((await kept()).codex, { active: true }, "an engine entry holds each of its keys as optional");
+
+    const before = (await policyRecord(library, "mint")).fields;
+    const history = (await library.history({ id: (await policyRecord(library, "mint")).id })).length;
+    for (const [values, named] of [
+      [{ "engines.override": "kimi" }, /kimi/],
+      [{ "engines.alwaysOn": '{"engine":"kimi","lanes":1}' }, /kimi/],
+      [{ "engines.fallback": '["claude","kimi"]' }, /kimi/],
+      [{ "engines.alwaysOn": '{"engine":"codex","lanes":0}' }, /lanes/],
+      [{ "engines.alwaysOn": '{"engine":"codex","lanes":1.5}' }, /lanes/],
+      [{ "engines.alwaysOn": '{"lanes":1}' }, /engine/],
+      [{ "engines.gpt": '{"model":"gpt-6","speed":"fast"}' }, /speed/],
+      [{ "engines.gpt": '{"model":"gpt-6","active":"yes"}' }, /active/],
+    ]) await assert.rejects(set(values), named, JSON.stringify(values));
+    assert.deepEqual((await policyRecord(library, "mint")).fields, before, "every refused set left the record as it was");
+    assert.equal((await library.history({ id: (await policyRecord(library, "mint")).id })).length, history);
+
+    const refused = await written(dir, "refused.json", { machine: "other", engines: { codex: { model: "m" }, override: "kimi" } });
+    await assert.rejects(seedPolicy(library, { machine: "other", file: refused, said: "seeded", ...owner }), /kimi/, "a seed naming an engine the set lacks is refused");
+    assert.equal(await policyRecord(library, "other"), undefined);
+    const fine = await written(dir, "fine.json", { machine: "other", engines: { codex: { model: "m" }, override: "codex", alwaysOn: { engine: "codex", lanes: 1 }, fallback: ["codex"] } });
+    assert.deepEqual((await seedPolicy(library, { machine: "other", file: fine, said: "seeded", ...owner })).fields.engines, { codex: { model: "m" }, override: "codex", alwaysOn: { engine: "codex", lanes: 1 }, fallback: ["codex"] });
+  });
+});

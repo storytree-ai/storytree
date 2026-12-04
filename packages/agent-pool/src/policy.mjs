@@ -9,12 +9,25 @@ export const POLICY_MARKER = "pool-library-unreachable";
 export const POLICY_FIELDS = ["cloud", "engines", "watcher", "projects", "credentialEnds"];
 
 const text = z.string().min(1);
-const model = z.object({ model: text }).strict();
+const engine = z.object({ model: text.optional(), active: z.boolean().optional(), baseUrl: text.optional(), backoffMinutes: z.number().optional() }).strict();
+const ENGINE_SETTINGS = ["switchAt", "override", "alwaysOn", "fallback"];
+const engines = z.object({
+  switchAt: z.number().optional(),
+  override: text.optional(),
+  alwaysOn: z.object({ engine: text, lanes: z.number().int().positive() }).strict().optional(),
+  fallback: z.array(text).optional(),
+}).catchall(engine).superRefine((value, context) => {
+  const set = Object.keys(value).filter((name) => !ENGINE_SETTINGS.includes(name));
+  const named = [["override", value.override], ["alwaysOn", value.alwaysOn?.engine], ...(value.fallback ?? []).map((one) => ["fallback", one])];
+  for (const [path, name] of named) {
+    if (name !== undefined && !set.includes(name)) context.addIssue({ code: "custom", path: [path], message: `${path} names the engine ${name}, which the engine set (${set.join(", ") || "empty"}) lacks` });
+  }
+});
 
 const schema = z.object({
   machine: text,
   cloud: z.object({ enabled: z.boolean().optional(), cap: z.number().optional(), trigger: text.optional(), reviews: z.boolean().optional() }).strict().optional(),
-  engines: z.object({ codex: model.optional(), claude: model.optional(), switchAt: z.number().optional() }).strict().optional(),
+  engines: engines.optional(),
   watcher: z.object({ fixesPerRed: z.number().optional(), fixesPerPullRequest: z.number().optional(), intervalSeconds: z.number().optional() }).strict().optional(),
   projects: z.array(z.object({ name: text, checkout: text.optional(), checks: z.array(text).optional(), review: text.optional() }).strict()).optional(),
   credentialEnds: z.record(text, z.string().regex(/^\d{4}-\d\d-\d\d$/)).optional(),

@@ -2,7 +2,7 @@ import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { listedNotice } from "@storytree/library";
 
 import { listOf, type ArcVerbContext } from "./context.js";
-import { CLOSE_INPUTS, INCREMENT_USAGE, PLAN_INPUTS, closeOf, incrementOf, machineGiven } from "./increment-plan.js";
+import { CLOSE_INPUTS, INCREMENT_USAGE, PLAN_INPUTS, closeOf, incrementOf, machineGiven, poolOnlyOnNew } from "./increment-plan.js";
 import { NO_TOOL, actionRankOf, fieldsOf } from "./verb-fields.js";
 
 export const incrementNew = verb({
@@ -48,6 +48,7 @@ export const incrementAdd = verb({
   inputs: { ...PLAN_INPUTS, ...CLOSE_INPUTS },
   writes: true,
   async act({ disposition, pr, note, date, ...given }, context: ArcVerbContext) {
+    poolOnlyOnNew(given.pool);
     const increment = await context.library.addIncrement({ ...incrementOf(given), ...(await machineGiven(given.machine, context)), outcome: closeOf({ disposition, pr, note, date }) } as never, context.writer);
     return { text: `Recorded increment ${increment.id} on ${increment.fields.arc}, closed.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see its log" }] };
   },
@@ -104,6 +105,7 @@ export const incrementEdit = verb({
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...PLAN_INPUTS },
   writes: true,
   async act({ increment: id, ...given }, context: ArcVerbContext) {
+    poolOnlyOnNew(given.pool);
     const { library } = context;
     const fields: Record<string, unknown> = { ...incrementOf(given), ...(await machineGiven(given.machine, context)) };
     if (((fields.remedies as string[] | undefined) ?? []).length > 0) {

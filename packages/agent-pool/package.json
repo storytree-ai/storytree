@@ -60,6 +60,13 @@
         "from": "./verbs",
         "export": "POOL_FAMILIES"
       }
+    ],
+    "guidance": [
+      {
+        "from": "./verbs",
+        "export": "poolGuidance",
+        "order": 75
+      }
     ]
   }
 }

@@ -8,6 +8,8 @@ export interface CiTimesLines {
   readonly queue: string;
   readonly going: string;
   readonly cycles?: string;
+  readonly reviews?: string;
+  readonly friction?: string;
   readonly usage: readonly string[];
   readonly detail: string;
 }
@@ -53,12 +55,16 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
     run: `Run ${minutesSaid(run.median)}${bound}`,
     queue: `Queue reds ${queue.runs === 0 ? "—" : `${Math.round((queue.reds / queue.runs) * 100)}%`}`,
     ...(reading.cycles === undefined ? {} : { cycles: `${reading.cycles.runs.toFixed(1)} runs to merge, ${reading.cycles.failed.toFixed(1)} failed` }),
+    ...(reading.reviews === undefined ? {} : { reviews: `${reading.reviews.mean.toFixed(1)} reviews to merge` }),
+    ...(reading.friction === undefined ? {} : { friction: `Friction ${reading.friction.filed} this week` }),
     usage: shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]} ${Math.round(one.percent)}% · resets ${WEEKDAYS[new Date(one.resetsAt).getDay()]}`),
     going: `In CI ${reading.now.inCi}, in queue ${reading.now.inQueue}, ${ago(reading.readAt, now)}`,
     detail: [
       `${reading.repository}, the last 7 days against the 7 before.`,
       `To merge: ready for review to merged, the median of ${toMerge.merged} pull requests this week; the bars, each day's median over two weeks, last week's dimmed.`,
       ...(reading.cycles === undefined ? [] : ["Runs to merge: the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many of them failed."]),
+      ...(reading.reviews === undefined ? [] : [`Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over ${reading.reviews.pulls} pull requests, the most ${reading.reviews.most}; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.`]),
+      ...(reading.friction === undefined ? [] : [`Friction: the friction reports filed in the last 7 days, ${reading.friction.filed}, and the recurrences added to any report in those 7 days, ${reading.friction.recurrences}.`]),
       ...shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]}: ${one.source} on ${one.machine}, ${ago(one.seenAt, now)}.`),
     ].join("\n"),
   };

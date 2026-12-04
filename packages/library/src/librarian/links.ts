@@ -1,5 +1,5 @@
-import type { Note, Related } from "../index.js";
-import { handedNoteKind, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import type { Note, Related } from "../knowledge/index.js";
+import { handedNoteKind, type SchemaRecord, type WriteOptions } from "../records/index.js";
 
 import { allNotes, LibrarianRefusal, noteOf, referencesOf, typesOf, type Reference, type LibrarianLibrary } from "./notes.js";
 

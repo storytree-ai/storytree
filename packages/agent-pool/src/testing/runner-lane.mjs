@@ -26,6 +26,12 @@ export async function lane(t) {
     count: async () => 0 };
 }
 
+export async function force(options, engine) {
+  const file = options.env.AGENT_POOL_CONFIG || join(options.home, ".storytree", "agent-pool.json");
+  const config = JSON.parse(await readFile(file, "utf8").catch(() => "{}"));
+  await writeFile(file, JSON.stringify({ ...config, engines: { ...config.engines, override: engine } }));
+}
+
 export async function cutOffLane(t) {
   const options = await lane(t);
   const session = "7e1c0a55-0000-4000-8000-0000000c0ffe";
@@ -38,7 +44,7 @@ export async function cutOffLane(t) {
   options.commands.codex = command(`const fs=require('node:fs'); fs.appendFileSync(${JSON.stringify(runs)}, JSON.stringify(process.argv.slice(1))+'\\n');`
     + ` if (process.argv.includes('resume')) fs.writeFileSync(${JSON.stringify(report)}, 'done');`
     + ` else { console.log(JSON.stringify({type:'thread.started',thread_id:'codex-thread'})); console.log(JSON.stringify({type:'error',message:'stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)'})); process.exitCode=1; }`);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.increment = "increment_abc";
   options.heads = async () => ({});
   const told = [];

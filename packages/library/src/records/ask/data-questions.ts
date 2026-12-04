@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { handedNoteKinds } from "../records/index.js";
+import { handedNoteKinds } from "../rules/index.js";
 
 export const ANSWER_ROWS = 20;
 

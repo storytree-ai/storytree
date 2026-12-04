@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MissingReferenceError } from "../../records/index.js";
-import { useStoryKinds, type Library, type SchemaRecord } from "../../index.js";
-import { fileSlip, slip } from "../../testing/slip-kind.js";
+import { MissingReferenceError } from "../records/index.js";
+import { useStoryKinds, type Library, type SchemaRecord } from "../index.js";
+import { fileSlip, slip } from "../testing/slip-kind.js";
 
 import { withLibrary } from "./testing/pg.js";
 import { worklist } from "./rounds/index.js";

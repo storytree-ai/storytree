@@ -173,6 +173,9 @@ importers:
         specifier: workspace:*
         version: link:../session-management
     devDependencies:
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../property-checks
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits

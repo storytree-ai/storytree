@@ -30,7 +30,6 @@ function queueSaid(queue: readonly QueueEntry[], now: number): string {
 }
 
 const list = verb({
-  consumers: ["user"],
   command: { family: "leases", name: "leases", summary: "the lease queue: each key's holders, then the waiters in the order they are served, with who moved a ticket and why", usage: "leases [key]" },
   tool: NO_TOOL,
   inputs: { key: { kind: "text", optional: true, word: 0, describe: "list only this key's tickets" } },
@@ -42,14 +41,12 @@ const list = verb({
 });
 
 const move = verb({
-  consumers: ["user"],
   command: { family: "leases", name: "move", summary: "put a waiting ticket at the front of its key's queue, so it takes the next freed place; a holder is never moved", usage: "leases move <ticket> --reason <why>" },
   tool: NO_TOOL,
   inputs: {
     ticket: { kind: "text", word: 0, describe: "the waiting ticket's number, from `leases`" },
     reason: { kind: "text", describe: "why it goes first" },
   },
-  writes: true,
   async act({ ticket, reason }, context) {
     const { leasesPool, moveToFront, MoveRefused } = await import("./index.js");
     try {

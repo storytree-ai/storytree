@@ -168,7 +168,6 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
   }
 }
 
-
 export class MoveRefused extends Error {
   constructor(message: string) {
     super(message);

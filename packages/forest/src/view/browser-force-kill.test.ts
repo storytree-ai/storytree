@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import assert from "node:assert/strict";
 import childProcess, { type ChildProcess } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";

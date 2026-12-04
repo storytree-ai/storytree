@@ -59,7 +59,7 @@ test("20.6 · `storytree measures` and its --json show only the lane measures, w
 
       await t.test("--json keeps the lane report and has no catch property or learning-loop wording", async () => {
         const report = JSON.parse(await run({ ...window, json: true })) as { window: unknown; rows: { increment: string }[] };
-        assert.deepEqual(Object.keys(report).sort(), ["capabilities", "rows", "stories", "window"]);
+        assert.deepEqual(Object.keys(report).sort(), ["backOffs", "capabilities", "rows", "stories", "window"]);
         assert.deepEqual(report.window, window);
         assert.deepEqual(report.rows.map((row) => row.increment), [world.built]);
         assert.equal(Object.hasOwn(report, "catch"), false, "no catch property");

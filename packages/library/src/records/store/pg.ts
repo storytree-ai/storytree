@@ -126,6 +126,8 @@ export class PgTransactions implements Transactions {
 
   async list(type: string | readonly string[], filter: ListFilter = {}): Promise<RecordEnvelope[]> {
     filter = listFilter(filter);
+    if (filter.names?.includes("\u0000")) return [];
+    if (filter.ids !== undefined) filter = { ...filter, ids: filter.ids.filter((id) => !id.includes("\u0000")) };
     const params: unknown[] = [type];
     const bind = (value: unknown): string => { params.push(value); return `$${params.length}`; };
     const clauses = [typeof type === "string" ? "type = $1" : "type = ANY($1::text[])"];
@@ -188,7 +190,7 @@ export class PgTransactions implements Transactions {
     const input = revertInput(given);
     return this.#write(async (client) => {
       const current = await lockCurrent(client, input.id);
-      const { rows } = await client.query<{ action: HistoryEntry["action"]; record: RecordEnvelope; newest: string }>(
+      const { rows } = input.id.includes("\u0000") ? { rows: [] } : await client.query<{ action: HistoryEntry["action"]; record: RecordEnvelope; newest: string }>(
         `SELECT action, record, (SELECT MAX(seq) FROM record_event WHERE record_id = $1) AS newest
          FROM record_event WHERE record_id = $1 AND seq = $2`,
         [input.id, input.to],
@@ -228,6 +230,7 @@ export class PgTransactions implements Transactions {
 
   async history(given: HistoryFilter = {}): Promise<HistoryEntry[]> {
     const filter = historyFilter(given);
+    if (filter.id?.includes("\u0000")) return [];
     const conditions: string[] = [];
     const params: unknown[] = [];
     const narrow = (condition: (param: string) => string, value: unknown) => {

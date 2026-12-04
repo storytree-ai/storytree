@@ -1,0 +1,108 @@
+{
+ "nodes": [
+  {
+   "id": "front",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [],
+   "rules": "R2: groups the interface surfaces"
+  },
+  {
+   "id": "api",
+   "parent": "front",
+   "title": "Expose the API",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2: package entry that only re-exports the parts"
+  },
+  {
+   "id": "commands",
+   "parent": "front",
+   "title": "Run the sign-in commands",
+   "files": [
+    "identity/command.ts",
+    "identity/verbs.ts"
+   ],
+   "rules": "R2: command handler and its verb registration"
+  },
+  {
+   "id": "page",
+   "parent": "front",
+   "title": "Show the settings page",
+   "files": [
+    "view/index.ts",
+    "view/render.ts",
+    "view/styles.ts",
+    "view/decision-rights.ts",
+    "settings/panel.ts"
+   ],
+   "rules": "R2: views and the page's answer handler"
+  },
+  {
+   "id": "caller",
+   "parent": null,
+   "title": "Name the calling session",
+   "files": [
+    "caller/index.ts",
+    "caller/caller.ts",
+    "caller/harnesses.ts"
+   ],
+   "rules": "R1, R5: caller folder is one leaf"
+  },
+  {
+   "id": "identity",
+   "parent": null,
+   "title": "Verify and sign in users",
+   "files": [
+    "identity/index.ts",
+    "identity/http.ts",
+    "identity/service.ts",
+    "identity/store.ts",
+    "identity/client.ts",
+    "identity/desktop.ts",
+    "identity/session-store.ts",
+    "identity/workos-token.ts"
+   ],
+   "rules": "R1, R5: identity folder is one leaf"
+  },
+  {
+   "id": "routing",
+   "parent": null,
+   "title": "Find the project and its servers",
+   "files": [
+    "routing/index.ts",
+    "routing/routing.ts",
+    "routing/trunks.ts",
+    "routing/local-handoff.ts",
+    "routing/windows-security.ts",
+    "routing/project-choice.ts"
+   ],
+   "rules": "R1, R5: routing folder with settings nested by R3/R6"
+  },
+  {
+   "id": "settings",
+   "parent": "routing",
+   "title": "Keep computer settings",
+   "files": [
+    "settings/settings.ts",
+    "settings/stored-checks.ts",
+    "settings/bridge.ts",
+    "settings/decision-rights.ts",
+    "settings/delegations.ts",
+    "settings/parts.ts",
+    "settings/services.ts",
+    "settings/system.ts"
+   ],
+   "rules": "R3, R6: only routing uses it (interface does not count); nesting avoids a routing/settings import loop"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "routing.ts imports settings/settings.ts (readLibrary) and settings imports routing/index (storytreeHome), which is a sibling loop. No reaction-style move fits. Settings is used only by routing once the interface is excluded, so R3 puts it inside routing and breaks the loop.",
+  "identity/http.ts is an HTTP handler, but it does real work (status codes, error mapping) and identity/index re-exports it. I kept it in the identity leaf instead of the interface.",
+  "identity/command.ts and verbs.ts were placed in the interface as command handlers. The sign-in client they call stays in identity.",
+  "settings/panel.ts goes with the views as the settings page's answer handler. settings/bridge.ts stays in settings because it defines the shape the page and panel share.",
+  "routing/project-choice.ts is reached only from the root index, but a loose file stays in its folder's capability (R5)."
+ ]
+}

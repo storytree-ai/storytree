@@ -172,7 +172,13 @@ importers:
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../session-management
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
     devDependencies:
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../property-checks
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -379,9 +385,15 @@ importers:
       '@storytree/map':
         specifier: workspace:*
         version: link:../map
+      '@storytree/plan-usage':
+        specifier: workspace:*
+        version: link:../plan-usage
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../session-management
     devDependencies:
       '@storytree/plugin-loader':
         specifier: workspace:*
@@ -440,6 +452,9 @@ importers:
       '@storytree/keys':
         specifier: workspace:*
         version: link:../keys
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../leases
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -701,6 +716,31 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
 
+  packages/leases:
+    dependencies:
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
+      pg:
+        specifier: ^8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
   packages/library:
     dependencies:
       '@huggingface/transformers':
@@ -873,6 +913,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: ^2.1.0
         version: 2.1.0
+      '@storytree/agent-pool':
+        specifier: workspace:*
+        version: link:../agent-pool
       '@storytree/app-setup':
         specifier: workspace:*
         version: link:../app-setup
@@ -925,6 +968,25 @@ importers:
       pg:
         specifier: ^8.23.0
         version: 8.23.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  packages/plan-usage:
+    dependencies:
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
+    devDependencies:
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -1100,6 +1162,9 @@ importers:
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
+      '@storytree/plan-usage':
+        specifier: workspace:*
+        version: link:../plan-usage
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller

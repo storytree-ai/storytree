@@ -12,14 +12,14 @@ import { sessionsFrom } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
 
 import { main, runLane, SIGNALED } from "./runner.mjs";
-import { command, lane, receipt, start } from "./testing/runner-lane.mjs";
+import { command, force, lane, receipt, start } from "./testing/runner-lane.mjs";
 
 const exec = promisify(execFile);
 
 test("1.6 · foreground engines receive the exact brief, model, directories and login environment in the current folder", async (t) => {
   const options = await lane(t);
   for (const engine of ["codex", "claude"]) {
-    await writeFile(join(options.lanesDir, "engine-override"), engine);
+    await force(options, engine);
     assert.equal(await runLane(options), 0);
     const result = JSON.parse(await readFile(options.log, "utf8"));
     const adds = options.addDirs.flatMap((path) => ["--add-dir", path]);
@@ -49,7 +49,7 @@ test("1.14 · A Claude lane loads the Claude Code mod from its plugin folder wit
   options.commands = { codex: command(told), claude: command(told) };
   const ran = {};
   for (const engine of ["codex", "claude"]) {
-    await writeFile(join(options.lanesDir, "engine-override"), engine);
+    await force(options, engine);
     assert.equal(await runLane(options), 0);
     ran[engine] = JSON.parse(await readFile(options.log, "utf8"));
   }
@@ -83,7 +83,7 @@ test("1.7 · a Codex limit stop hands over once, preserving the original brief a
 
 test("1.7 · a completed or externally stopped Codex turn is not handed over, even with a spent reading", async (t) => {
   const options = await lane(t);
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   const day = join(options.home, ".codex", "sessions", "2026", "10", "06");
   await mkdir(day, { recursive: true });
   await writeFile(join(day, "rollout-lane.jsonl"), JSON.stringify({ timestamp: new Date(start).toISOString(), payload: { type: "token_count", rate_limits: { primary: { used_percent: 100, resets_at: start / 1000 + 500 } } } }));
@@ -97,7 +97,7 @@ test("1.7 · a completed or externally stopped Codex turn is not handed over, ev
 test("1.8 · a lane stopped by a signal to its runner exits its own code, not 75, so its queue keeps it, and is not handed over", async (t) => {
   const options = await lane(t);
   options.env.FAST_FAIL_S = "0";
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   options.commands.codex = command("console.log('started'); setTimeout(() => {}, 60_000);");
   const running = runLane(options);
   await waitUntil(async () => (await readFile(options.log, "utf8").catch(() => "")).includes("started"), 10_000, "the engine to say it started");
@@ -151,12 +151,29 @@ test("1.9 · status shows both windows, reset, reached and credits, override and
   assert.equal(await main(["status"], options), 0);
   const status = options.lines.join("\n");
   for (const fragment of ["override: none (automatic)", "exhausted marker: none", "primary 40%", "300 min", "secondary 95%", "10080 min", "2026-10-06T02:00Z", "weekly", "123", "next lane: claude", "switch at 95%"]) assert.ok(status.includes(fragment), fragment);
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   await writeFile(join(options.lanesDir, "codex-exhausted-until"), String(start / 1000 + 3600));
   options.lines.length = 0;
   await main(["status"], options);
   assert.match(options.lines.join("\n"), /exhausted marker: until 2026-10-06T01:00Z/);
   assert.match(options.lines.join("\n"), /next lane: codex \(forced by/);
+});
+
+test("1.35 · status names the override from the pool file and the pool file it comes from, and a bare engine-override file shows none", async (t) => {
+  const options = await lane(t);
+  const pool = join(options.home, ".storytree", "agent-pool.json");
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  assert.equal(await main(["status"], options), 0);
+  assert.ok(options.lines.includes("override: none (automatic)"), "a bare file in the lanes folder is not an override");
+  assert.ok(options.lines.every((line) => !line.includes("forced by")));
+
+  await force(options, "claude");
+  options.lines.length = 0;
+  assert.equal(await main(["status"], options), 0);
+  const line = options.lines.find((one) => one.startsWith("override:"));
+  assert.match(line, /^override: claude\b/);
+  assert.ok(line.includes(pool), `the line names the pool file ${pool}: ${line}`);
+  assert.match(options.lines.join("\n"), /next lane: claude \(forced by/);
 });
 
 test("1.6 · the command front door runs a brief, refuses empty input and supports status without starting an engine", async (t) => {
@@ -175,7 +192,7 @@ test("1.6 · the command front door runs a brief, refuses empty input and suppor
 test("1.24 · a lane started from the command line waits while the box's engines are at its cap, and picks and starts its engine only once one ends", async (t) => {
   const options = await lane(t);
   await writeFile(join(options.lanesDir, "night-max-lanes"), "2\n");
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   const running = [2, 2, 1];
   const slept = [];
   options.count = async () => running.shift();
@@ -193,7 +210,7 @@ test("1.24 · a lane started from the command line waits while the box's engines
 
 test("3.32 · a lane started from the command line holds its reserved slot only until its engine is up, while the process table counts it", async (t) => {
   const options = await lane(t);
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   options.commands.codex = command(`const fs=require('node:fs'),slots=require('node:path').join(process.env.LANES_DIR,'engine-slots');const left=()=>fs.readdirSync(slots).filter((n)=>n.endsWith('.slot')).length;
     const until=Date.now()+5000;(function look(){if(left()&&Date.now()<until)return setTimeout(look,50);console.log(JSON.stringify({reserved:left()}));})();`);
   assert.equal(await main(["run", options.brief, options.log, options.err], options), 0);
@@ -231,10 +248,11 @@ test("1.11 · a lane that exits 0 having left no report or push is resumed once,
   options.commands.claude = command(`const fs=require('node:fs'); fs.appendFileSync(${JSON.stringify(runs)}, JSON.stringify(process.argv.slice(1))+'\\n');`
     + ` console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`
     + ` if (process.env.WRITE_REPORT && process.argv.includes('--resume')) fs.writeFileSync(${JSON.stringify(join(options.lanesDir, "pool-increment_abc.report.md"))}, 'done');`);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   const told = [];
   options.increment = "increment_abc";
   options.heads = async () => ({ "claude/increment-abc-old": "1111" });
+  options.git = async () => "";
   options.storytree = async (args) => {
     told.push(args);
     if (args[0] === "noticeboard") return `2 claims now:\n  - increment increment_abc  Claude Code ${session} (idle, on claude/increment-abc-x), since 2026-10-06T00:00:00Z: build\n  - capability capability_other  Claude Code someone-else (live), since 2026-10-06T00:00:00Z: other\n`;
@@ -270,15 +288,43 @@ test("1.11 · a lane that exits 0 having left no report or push is resumed once,
   assert.ok(!told.some((args) => args[0] === "arc"), "and leaves no residue");
 });
 
+test("1.11 · a resume the engine's signal stops leaves residue on the increment and releases the lane's own claims, recording no failure", { skip: process.platform === "win32" && "platform:posix: the engine stops itself with SIGTERM" }, async (t) => {
+  const options = await lane(t);
+  const session = "1aeed14e-4eef-44a7-a5a0-55f748d0a4b6";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); if (process.argv.includes('--resume')) process.kill(process.pid, 'SIGTERM');`);
+  await force(options, "claude");
+  const told = [];
+  const recorded = [];
+  options.failed = async (failure) => (recorded.push(failure), [failure]);
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  options.git = async () => "";
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "noticeboard") return `1 claim now:\n  - increment increment_abc  Claude Code ${session} (idle, on claude/increment-abc-x), since 2026-10-06T00:00:00Z: build\n`;
+    return args[0] === "library" ? "The breakdown." : "";
+  };
+
+  assert.equal(await runLane(options), 1);
+  assert.deepEqual(told.filter((args) => args[1] === "release").map((args) => args.slice(0, 5)), [["workspace", "release", "increment_abc", "--holder", session]]);
+  const edits = told.filter((args) => args[0] === "arc" && args[2] === "edit");
+  assert.equal(edits.length, 1);
+  assert.deepEqual(edits[0].slice(0, 5), ["arc", "increment", "edit", "increment_abc", "--body"]);
+  assert.match(edits[0][5], /^The breakdown\.\n\nResidue \(lane runner, 2026-10-06\): .*left no report and pushed no branch.*twice/s);
+  assert.match(edits[0][5], new RegExp(`Released its session ${session}'s claims \\(increment_abc\\)`));
+  assert.equal(recorded.length, 0);
+});
+
 test("1.16 · A Claude lane is told a file beside its log to write its session id in; the runner resumes the session that file names, and searches the log only when the file is absent", async (t) => {
   const options = await lane(t);
   const runs = join(options.home, "runs");
   options.commands.claude = command(`const fs=require('node:fs'); fs.appendFileSync(${JSON.stringify(runs)}, JSON.stringify({args:process.argv.slice(1),file:process.env.STORYTREE_SESSION_FILE??null})+'\\n');`
     + ` if (process.env.STORYTREE_SESSION_FILE && !process.env.NO_FILE) fs.writeFileSync(process.env.STORYTREE_SESSION_FILE, 'from-the-mod\\n');`
     + ` console.log(JSON.stringify({type:'system',subtype:'init',session_id:'from-the-log'}));`);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.increment = "increment_abc";
   options.heads = async () => ({});
+  options.git = async () => "";
   options.storytree = async () => "";
   const calls = async () => (await readFile(runs, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 
@@ -294,7 +340,7 @@ test("1.16 · A Claude lane is told a file beside its log to write its session i
   assert.deepEqual((await calls())[1].args.slice(2, 4), ["--resume", "from-the-log"], "without the file, the log's first session id");
 
   await rm(runs);
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   options.commands.codex = command(`require('node:fs').appendFileSync(${JSON.stringify(runs)}, JSON.stringify({file:process.env.STORYTREE_SESSION_FILE??null})+'\\n');`);
   await runLane(options);
   assert.equal((await calls())[0].file, null, "a Codex lane is told no file");
@@ -308,7 +354,7 @@ test("1.12 · each engine runs the model the pool's configuration names, and its
     [{}, { codex: [], claude: [] }]]) {
     await writeFile(config, JSON.stringify({ lanes: options.lanesDir, engines }));
     for (const engine of ["codex", "claude"]) {
-      await writeFile(join(options.lanesDir, "engine-override"), engine);
+      await force(options, engine);
       assert.equal(await runLane(options), 0);
       const { args } = JSON.parse(await readFile(options.log, "utf8"));
       const at = args.indexOf("--model");
@@ -317,14 +363,34 @@ test("1.12 · each engine runs the model the pool's configuration names, and its
   }
 });
 
+function fakeRecoveryGit(roots) {
+  const calls = [];
+  const git = async (args, folder) => {
+    const key = args.join(" ");
+    calls.push({ key, folder });
+    if (key === "worktree list --porcelain") {
+      const root = roots.find((one) => one.root === folder);
+      assert.ok(root, `worktree discovery is rooted at ${folder}`);
+      return `worktree ${root.root}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/main\n\nworktree ${root.worktree}\nHEAD ${"2".repeat(40)}\nbranch refs/heads/${root.branch}\n\n`;
+    }
+    const worktree = roots.find((one) => one.worktree === folder);
+    assert.ok(worktree, `git ${key} reads a discovered worktree, not ${folder}`);
+    if (key === "status --porcelain") return worktree.status;
+    if (["rev-list --count HEAD --not --remotes", `rev-list --count refs/heads/${worktree.branch} --not --remotes`].includes(key)) return `${worktree.unpushed}\n`;
+    throw new Error(`unexpected git ${key} in ${folder}`);
+  };
+  return { calls, git };
+}
+
 test("1.17 · a lane that ends by its engine's own exit with no report or push is recorded failed; at the third, residue names each failure; a report, a push, a signal, a fast failure or a refused claim is no failure", async (t) => {
   const options = await lane(t);
   const session = "5b0c3c1e-0000-4000-8000-00000000abcd";
   options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=Number(process.env.EXIT ?? 0);`);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.increment = "increment_abc";
   let heads = {};
   options.heads = async () => heads;
+  options.git = fakeRecoveryGit([{ root: options.cwd, worktree: join(options.home, "existing-worktree"), branch: "claude/increment-abc-existing", status: "", unpushed: 0 }]).git;
   const told = [];
   options.storytree = async (args) => { told.push(args); return args[0] === "library" ? "The breakdown." : ""; };
   const recorded = [];
@@ -342,7 +408,9 @@ test("1.17 · a lane that ends by its engine's own exit with no report or push i
   assert.equal(recorded[0].started, new Date(start).toISOString());
   assert.match(recorded[0].why, /exit 0.*no report.*no push.*twice/);
   assert.deepEqual(recorded[0].logs, [options.log, join(options.lanesDir, "lane.resume.log")]);
-  assert.ok(!told.some((args) => args[0] === "arc" && /offers it no more/.test(args[5])), "one failure writes only the runner's own residue");
+  const firstEdit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
+  assert.ok(firstEdit, "the first failure writes recovery residue");
+  assert.ok(!told.some((args) => args[0] === "arc" && /offers it no more/.test(args[5])), "no first-failure conversation edit says the pool offers it no more");
 
   recorded.length = 0; told.length = 0;
   options.env.EXIT = "3";
@@ -360,6 +428,7 @@ test("1.17 · a lane that ends by its engine's own exit with no report or push i
   assert.match(edit[5], /reoffer increment_\w+ --reason "what was fixed" \(2\.28\)\. Each failure: 1\. 2026-10-04T00:00:00.000Z: exit 0 with no report and no push, twice \(\/lanes\/one\.log\); 2\. /);
   assert.match(edit[5], /2026-10-05T00:00:00.000Z: exit 2/);
   assert.match(edit[5], /exit 3/);
+  assert.equal(told.filter((args) => args[0] === "arc" && args[2] === "edit").length, 1, "the third failure writes its no-more residue once");
 
   recorded.length = 0; told.length = 0;
   options.project = "storytree-website";
@@ -387,11 +456,195 @@ test("1.17 · a lane that ends by its engine's own exit with no report or push i
   assert.ok(!told.some((args) => args[0] === "arc"), "and leaves no residue");
 });
 
+test("1.17 · the first final failure names its full timestamp, engine diagnostics, initial and resume log and err paths, and the discovered storytree worktree's uncommitted and unpushed state", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abce";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); console.log(JSON.stringify({type:'result',is_error:true,result:'recovery-json-base-1.17'})); console.error('recovery-stderr-base-1.17');`);
+  await force(options, "claude");
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  const worktree = join(options.home, "storytree-abc");
+  await mkdir(worktree);
+  const branch = "claude/increment-abc-storytree";
+  const git = fakeRecoveryGit([{ root: options.cwd, worktree, branch,
+    status: " M packages/agent-pool/src/runner.test.mjs\n?? packages/agent-pool/src/recovery.tmp\n", unpushed: 2 }]);
+  options.git = git.git;
+  const told = [];
+  options.storytree = async (args) => { told.push(args); return args[0] === "library" ? "The breakdown." : ""; };
+  options.failed = async ({ logs: _logs, ...failure }) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+  assert.equal(await runLane(options), 1);
+  const edit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
+  assert.ok(edit, `the first final failure appends recovery residue: ${told.map((args) => args.join(" ")).join("\n")}`);
+  const residue = edit[5];
+  assert.match(residue, /^The breakdown\.\n\nResidue \(lane runner, 2026-10-06\):/);
+  assert.ok(residue.includes("2026-10-06T00:00:00.000Z"), residue);
+  assert.match(residue, /exit 0/);
+  assert.match(residue, /recovery-json-base-1\.17/);
+  assert.match(residue, /recovery-stderr-base-1\.17/);
+  for (const path of [options.log, options.err, join(options.lanesDir, "lane.resume.log"), join(options.lanesDir, "lane.resume.err")]) assert.ok(residue.includes(path), `${path} is named exactly: ${residue}`);
+  assert.ok(residue.includes(worktree), residue);
+  assert.ok(residue.includes(branch), residue);
+  assert.match(residue, /2 uncommitted changes/);
+  assert.match(residue, /2 unpushed commits|2 commits not pushed/);
+  assert.match(residue, /library records may describe unbuilt behaviour and must be checked against the branch/i);
+  assert.doesNotMatch(residue, /offers it no more/);
+  assert.ok(git.calls.some((one) => one.key === "worktree list --porcelain" && one.folder === options.cwd), "the storytree worktree is discovered through git from the lane's cwd");
+  assert.ok(git.calls.every((one) => one.key === "worktree list --porcelain" || one.key === "status --porcelain" || one.key.startsWith("rev-list --count ")), "recovery reads git state without committing, pushing or discarding it");
+});
+
+test("1.17 · recovery residue names an unreadable worktree status by its first error line", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abe1";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
+  await force(options, "claude");
+  options.env.FAST_FAIL_S = "0";
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  const worktree = join(options.home, "unreadable-storytree-abc");
+  await mkdir(worktree);
+  const git = fakeRecoveryGit([{ root: options.cwd, worktree, branch: "claude/increment-abc-unreadable", status: "", unpushed: 0 }]);
+  options.git = async (args, folder) => {
+    if (args[0] === "status") throw new Error("status refused\nsecond line");
+    return git.git(args, folder);
+  };
+  const told = [];
+  options.storytree = async (args) => { told.push(args); return args[0] === "library" ? "The breakdown." : ""; };
+  options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+  assert.equal(await runLane(options), 3);
+  const edit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
+  assert.ok(edit, "an unreadable status still leaves recovery residue");
+  assert.match(edit[5], /uncommitted changes unreadable \(status refused\); 0 unpushed commits/);
+  assert.doesNotMatch(edit[5], /second line/);
+});
+
+test("1.17 · an already clean first final failure names its exact log and err paths, diagnostic and discovered storytree worktree as having no uncommitted or unpushed work", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abcf";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); console.log(JSON.stringify({type:'result',is_error:true,result:'clean-json-base-1.17'})); console.error('clean-stderr-base-1.17'); process.exitCode=3;`);
+  await force(options, "claude");
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  const worktree = join(options.home, "clean-storytree-abc");
+  await mkdir(worktree);
+  const branch = "claude/increment-abc-clean";
+  const git = fakeRecoveryGit([{ root: options.cwd, worktree, branch, status: "", unpushed: 0 }]);
+  options.git = git.git;
+  const told = [];
+  options.storytree = async (args) => { told.push(args); return args[0] === "library" ? "The breakdown." : ""; };
+  let clock = start;
+  options.now = () => clock;
+  options.say = (line) => { options.lines.push(line); if (line.includes(" exit ")) clock += 600_000; };
+  options.failed = async (failure) => [{ ...failure, at: new Date(clock).toISOString() }];
+
+  assert.equal(await runLane(options), 3);
+  const edit = told.find((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
+  assert.ok(edit, "an already clean first failure still appends recovery residue");
+  const residue = edit[5];
+  assert.ok(residue.includes("2026-10-06T00:10:00.000Z"), residue);
+  assert.match(residue, /exit 3/);
+  assert.match(residue, /clean-json-base-1\.17/);
+  assert.match(residue, /clean-stderr-base-1\.17/);
+  for (const path of [options.log, options.err]) assert.ok(residue.includes(path), `${path} is named exactly: ${residue}`);
+  assert.doesNotMatch(residue, /lane\.resume\.(?:log|err)/);
+  assert.ok(residue.includes(worktree), residue);
+  assert.ok(residue.includes(branch), residue);
+  assert.match(residue, /no uncommitted changes|0 uncommitted changes|uncommitted changes: none/i);
+  assert.match(residue, /no unpushed commits|0 unpushed commits|0 commits not pushed|unpushed commits: none/i);
+  assert.doesNotMatch(residue, /offers it no more/);
+});
+
+test("1.17 · the first failure's recovery residue is appended before the failed session's increment claim is released", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abd0";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); console.log(JSON.stringify({type:'result',is_error:true,result:'ordering-json-base-1.17'})); console.error('ordering-stderr-base-1.17'); process.exitCode=3;`);
+  await force(options, "claude");
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  options.git = fakeRecoveryGit([{ root: options.cwd, worktree: join(options.home, "ordering-worktree"), branch: "claude/increment-abc-ordering", status: "", unpushed: 0 }]).git;
+  const told = [];
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "noticeboard") return `2 claims now:\n  - increment increment_abc  Claude Code ${session} (gone, on claude/increment-abc-ordering), since 2026-10-06T00:00:00Z: build\n  - capability capability_other  Claude Code someone-else (live), since 2026-10-06T00:00:00Z: other\n`;
+    return args[0] === "library" ? "The breakdown." : "";
+  };
+  let clock = start;
+  options.now = () => clock;
+  options.say = (line) => { options.lines.push(line); if (line.includes(" exit ")) clock += 600_000; };
+  options.failed = async (failure) => [{ ...failure, at: new Date(clock).toISOString() }];
+
+  assert.equal(await runLane(options), 3);
+  const editIndex = told.findIndex((args) => args[0] === "arc" && args[2] === "edit" && /unbuilt behaviour/.test(args[5]));
+  const releaseIndex = told.findIndex((args) => args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc");
+  assert.ok(editIndex >= 0, "the first failure appends recovery residue");
+  assert.ok(releaseIndex > editIndex, `residue precedes claim release: ${told.map((args) => args.slice(0, 3).join(" ")).join("\n")}`);
+});
+
+test("1.17 · a recovery residue read or edit failure reaches the caller, with the increment claim still released (1.28) and no close-out", async (t) => {
+  for (const operation of ["read", "edit"]) await t.test(`${operation} failure`, async () => {
+    const options = await lane(t);
+    const session = `5b0c3c1e-0000-4000-8000-00000000abe${operation === "read" ? "2" : "3"}`;
+    options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
+    await force(options, "claude");
+    options.env.FAST_FAIL_S = "0";
+    options.increment = "increment_abc";
+    options.heads = async () => ({});
+    options.git = fakeRecoveryGit([{ root: options.cwd, worktree: join(options.home, `failed-residue-${operation}`), branch: `claude/increment-abc-residue-${operation}`, status: "", unpushed: 0 }]).git;
+    const message = `residue ${operation} failed`;
+    const told = [];
+    options.storytree = async (args) => {
+      told.push(args);
+      if (operation === "read" && args[0] === "library" && args[1] === "read" && args[2] === "increment_abc" && args[4] === "body") throw new Error(message);
+      if (operation === "edit" && args[0] === "arc" && args[1] === "increment" && args[2] === "edit") throw new Error(message);
+      if (args[0] === "library") return "The breakdown.";
+      if (args[0] === "noticeboard") return `1 claim now:\n  - increment increment_abc  Claude Code ${session} (gone), since 2026-10-06T00:00:00Z: build\n`;
+      return "";
+    };
+    options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+    await assert.rejects(runLane(options), (error) => {
+      assert.equal(error.message, message);
+      return true;
+    });
+    assert.ok(told.some((args) => args[0] === "workspace" && args[1] === "release" && args[2] === "increment_abc" && args[4] === session), "the failed session's increment claim is released whatever the residue write answered (1.28)");
+    assert.ok(!told.some((args) => args[0] === "session" && args[1] === "close-out"), "no close-out follows a residue write that did not happen");
+    assert.ok(!options.lines.some((line) => line.includes("residue written on increment_abc")), "the runner does not report residue written");
+  });
+});
+
+test("1.28 · a lane recorded failed whose recovery residue edit is refused still releases its session's claims, and the refusal still reaches the caller", async (t) => {
+  const options = await lane(t);
+  const session = "5b0c3c1e-0000-4000-8000-00000000abf1";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
+  await force(options, "claude");
+  options.env.FAST_FAIL_S = "0";
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  options.git = fakeRecoveryGit([{ root: options.cwd, worktree: join(options.home, "release-despite-residue"), branch: "claude/increment-abc-release", status: "", unpushed: 0 }]).git;
+  const told = [];
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "arc" && args[1] === "increment" && args[2] === "edit") throw new Error("residue edit failed");
+    if (args[0] === "library") return "The breakdown.";
+    if (args[0] === "noticeboard") return `2 claims now:\n  - increment increment_abc  Claude Code ${session} (gone), since 2026-10-06T00:00:00Z: build\n  - capability capability_mine  Claude Code ${session} (gone), since 2026-10-06T00:00:00Z: build\n`;
+    return "";
+  };
+  options.failed = async (failure) => [{ ...failure, at: "2026-10-06T00:00:00.000Z" }];
+
+  await assert.rejects(runLane(options), (error) => {
+    assert.equal(error.message, "residue edit failed");
+    return true;
+  });
+  assert.deepEqual(told.filter((args) => args[1] === "release").map((args) => args.slice(0, 5)),
+    [["workspace", "release", "increment_abc", "--holder", session], ["workspace", "release", "capability_mine", "--holder", session]]);
+});
+
 test("1.28 · a lane the runner records failed releases every claim its session still holds, whatever the recorder answers; a lane it requeues releases none", async (t) => {
   const options = await lane(t);
   const session = "7c1d2e3f-0000-4000-8000-0000000000aa";
   options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.exitCode=3;`);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.increment = "increment_abc";
   options.heads = async () => ({});
   const told = [];
@@ -428,7 +681,7 @@ test("1.30 · a Claude or Codex lane that finishes for good releases every claim
   options.commands.codex = command(`console.log(JSON.stringify({type:'thread.started',thread_id:${JSON.stringify(sessions.codex)}}));`);
   for (const engine of ["claude", "codex"]) {
     const session = sessions[engine];
-    await writeFile(join(options.lanesDir, "engine-override"), engine);
+    await force(options, engine);
     let pushed = false;
     options.heads = async () => (pushed = !pushed) ? {} : { "claude/increment-abc-x": "2222" };
     const told = [];
@@ -448,7 +701,7 @@ test("1.29 · after every engine run, a signal's kill included, the runner recor
   const session = "7c1d2e3f-0000-4000-8000-0000000000bb";
   const recorded = [];
   options.exited = async (line) => { recorded.push(line); };
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); process.kill(process.pid, 'SIGKILL');`);
   await runLane(options);
   assert.deepEqual(recorded, [{ session, harness: "claude-code", source: "tool", kind: "turn-ended", background: 0, exits: true }], "a killed Claude lane");
@@ -457,7 +710,7 @@ test("1.29 · after every engine run, a signal's kill included, the runner recor
   assert.equal(sessionsFrom(fold, { now: new Date(start + 3_000) })[0].state, "ended", "Session management reads its line as the session ended");
 
   recorded.length = 0;
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   options.commands.codex = command(`console.log(JSON.stringify({type:'thread.started',thread_id:'thread-9'}));`);
   await runLane(options);
   assert.deepEqual(recorded.map(({ session: id, harness }) => [id, harness]), [["thread-9", "codex"]], "a Codex lane that ended as usual");
@@ -474,12 +727,82 @@ test("1.29 · after every engine run, a signal's kill included, the runner recor
   assert.ok(options.lines.some((line) => line.endsWith("session thread-9's exit not recorded: library unreachable")), options.lines.join("\n"));
 });
 
+test("1.34 · a runner started with --fix <pr>:<increment>:<key> records one fix-started line as the engine's session while the engine still runs, once per lane though a Claude hand-over follows; one started without --fix records none; a malformed --fix is refused with the usage line, exit 2", async (t) => {
+  const options = await lane(t);
+  const session = "5e55105e-0000-4000-8000-0000000000f1";
+  const seen = join(options.home, "fix-started.seen");
+  const recorded = [];
+  options.sessionEveryMs = 20;
+  options.exited = async (line) => {
+    recorded.push(line);
+    if (line.kind === "fix-started") await writeFile(seen, "yes");
+  };
+  const fix = ["--fix", "5:increment_abc:fix-5-1"];
+  const started = (id, harness) => ({ session: id, harness, source: "tool", kind: "fix-started", pr: 5, increment: "increment_abc", fix: "fix-5-1" });
+  const turnEnded = (id, harness) => ({ session: id, harness, source: "tool", kind: "turn-ended", background: 0, exits: true });
+
+  await force(options, "claude");
+  options.commands.claude = command(`const fs=require('node:fs');console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`
+    + `const until=Date.now()+8000;(function look(){if(fs.existsSync(${JSON.stringify(seen)})){console.log(JSON.stringify({type:'result',sawFixStarted:true}));return;}if(Date.now()<until)setTimeout(look,20);})();`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err, ...options.addDirs], options), 0);
+  assert.deepEqual(recorded, [started(session, "claude-code"), turnEnded(session, "claude-code")], "recorded as the engine's session, before it exited");
+  assert.match(await readFile(options.log, "utf8"), /"sawFixStarted":true/, "the line was already recorded while the engine ran");
+
+  recorded.length = 0;
+  await rm(seen, { force: true });
+  await force(options, "codex");
+  options.env.FAST_FAIL_S = "0";
+  options.commands.codex = command(`console.log(JSON.stringify({type:'thread.started',thread_id:'thread-9'}));setTimeout(()=>{console.log(JSON.stringify({type:'turn.failed',error:{message:'usage limit'}}));process.exitCode=1;},300);`);
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded.filter((line) => line.kind === "fix-started"), [started("thread-9", "codex")], "once per lane though Claude's run follows Codex's");
+  assert.ok(recorded.some((line) => line.kind === "turn-ended" && line.session === session), "Claude's run did run");
+
+  recorded.length = 0;
+  await force(options, "claude");
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded, [turnEnded(session, "claude-code")], "a runner started without --fix records no fix-started line");
+
+  recorded.length = 0;
+  await rm(options.log, { force: true });
+  for (const bad of ["5:increment_abc", "five:increment_abc:fix-5-1", "5:increment_abc:fix-5-1:extra", ""]) {
+    options.lines.length = 0;
+    assert.equal(await main(["run", "--fix", bad, options.brief, options.log, options.err], options), 2, bad);
+    assert.deepEqual(options.lines, ["usage: runner.mjs run [--fix <pr>:<increment>:<key>] <brief-file> <log> <err> [add-dir ...] | status"], bad);
+    assert.deepEqual(recorded, [], `${bad}: nothing recorded`);
+    await assert.rejects(readFile(options.log, "utf8"), { code: "ENOENT" }, `${bad}: no engine ran`);
+  }
+});
+
+test("1.34 · a fix session's runner records fix-started when its engine ends before the first poll of its log, and a runner whose engine never names a session records none and leaves no poll timer running", async (t) => {
+  const options = await lane(t);
+  const session = "5e55105e-0000-4000-8000-0000000000f2";
+  const recorded = [];
+  options.sessionEveryMs = 60_000;
+  options.exited = async (line) => { recorded.push(line); };
+  const fix = ["--fix", "5:increment_abc:fix-5-1"];
+  await force(options, "claude");
+
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded.map(({ kind, session: id, fix: key }) => [kind, id, key]), [["fix-started", session, "fix-5-1"], ["turn-ended", session, undefined]], "recorded when the run ended, though no poll came");
+
+  recorded.length = 0;
+  options.commands.claude = command(receipt);
+  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+  const before = timers();
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded, [], "no session id in its log: nothing recorded");
+  assert.equal(timers(), before, "the poll's timer ended with the engine run");
+});
+
 test("1.18 · A lane with no lane token of its own does not start: no engine runs and it stays queued; an engine that starts is told to load no claude.ai tool servers", async (t) => {
   const options = await lane(t);
   const told = `console.log(JSON.stringify({token:process.env.CLAUDE_CODE_OAUTH_TOKEN,connectors:process.env.ENABLE_CLAUDEAI_MCP_SERVERS??null}));`;
   options.commands = { codex: command(told), claude: command(told) };
   for (const engine of ["codex", "claude"]) {
-    await writeFile(join(options.lanesDir, "engine-override"), engine);
+    await force(options, engine);
     assert.equal(await runLane(options), 0);
     assert.deepEqual(JSON.parse(await readFile(options.log, "utf8")), { token: "test-login", connectors: "false" }, engine);
   }

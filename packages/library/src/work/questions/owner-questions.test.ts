@@ -477,6 +477,7 @@ for (const backend of [memory, postgres]) {
   contract("12.15", "an open question carries a prep mark, set in place: when and its stance, with the reason; edited after its mark it reads unprepared, and settling keeps the mark", async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const question = await flight.raiseQuestion({ arc: arc.id, ...ASK, recommendation: "Mailgun" });
+    await flight.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Mailgun is already recommended" });
 
     const history = await transactions.history();
     await assert.rejects(flight.prepQuestion(question.id, { stance: "differs" }), SchemaError, "a stance that differs or proposes retire says why");
@@ -500,6 +501,26 @@ for (const backend of [memory, postgres]) {
     assert.equal(settled?.fields.prep?.stance, "retire", "settling keeps the mark as the record of its prep");
     await assert.rejects(flight.prepQuestion(question.id, { stance: "agrees" }), (error: unknown) => error instanceof RangeError && /settled/.test(error.message));
     assert.equal(await flight.prepQuestion("question_000000000000", { stance: "agrees" }), null, "null for no question");
+  });
+
+  contract("12.22", "prep is refused until a sealed prediction exists, writing nothing; once the prediction exists the same prep succeeds", async ({ flight, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const raised = await flight.raiseQuestion({ arc: arc.id, ...ASK, recommendation: "Mailgun" });
+    const beforeQuestion = (await flight.questions(arc.id)).find(({ id }) => id === raised.id);
+    const beforeHistory = await transactions.history();
+
+    await assert.rejects(
+      flight.prepQuestion(raised.id, { stance: "agrees" }),
+      (error: unknown) => error instanceof RangeError && /prediction/.test(error.message),
+    );
+    assert.deepEqual((await flight.questions(arc.id)).find(({ id }) => id === raised.id), beforeQuestion, "the question is unchanged");
+    assert.deepEqual(await transactions.history(), beforeHistory, "the refused prep writes no event");
+
+    await flight.predictQuestion(raised.id, { pick: 1, confidence: "high", why: "Mailgun is already recommended" });
+    const prepped = await flight.prepQuestion(raised.id, { stance: "agrees" });
+    assert.equal(prepped?.fields.prep?.stance, "agrees");
+    assert.equal(prepped?.fields.prep?.editedAt, undefined);
+    assert.ok(!Number.isNaN(Date.parse(prepped?.fields.prep?.at ?? "")), "the same prep is stamped once the prediction exists");
   });
 
   contract("12.16", "the lapsed list holds only open questions whose lease has lapsed, across every arc, longest lapsed first; fresh and settled ones are left out, and gathering it neither settles nor renews one", async ({ work, flight, transactions }) => {

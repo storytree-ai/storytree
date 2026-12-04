@@ -16,7 +16,14 @@ export interface StoryNoteKind {
   readonly shelf?: string;
   readonly references?: readonly { readonly field: string; readonly types: readonly string[]; readonly why: string }[];
   readonly namedBy?: readonly { readonly kind: string; readonly field: string; readonly why: string }[];
+  readonly captured?: { readonly command: string; readonly tool: string };
+  readonly history?: true;
+  readonly unlinked?: string;
+  readonly state?: { readonly field: string; readonly settled: readonly string[] };
+  readonly linkedBy?: readonly string[];
   checkEdit?(current: SchemaRecord, change: Readonly<Record<string, unknown>>): void;
+  filed?(fields: Readonly<Record<string, unknown>>): Record<string, unknown>;
+  edited?(before: Readonly<Record<string, unknown>>, edit: Readonly<Record<string, unknown>>): Record<string, unknown>;
 }
 
 export interface StoryNoteKinds {}

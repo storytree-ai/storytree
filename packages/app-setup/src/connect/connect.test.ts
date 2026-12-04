@@ -282,6 +282,15 @@ test("2.6 connecting Codex from an administrator terminal says Codex cannot run 
   assert.doesNotMatch(normal!.next, /administrator/);
 });
 
+test("2.6 connecting Codex when the administrator probe could not tell says it could not tell whether the terminal runs as administrator and still names opening Codex from a normal terminal; Claude Code hears nothing of it", async (t) => {
+  const f = fixture(t);
+  const [codex, claude] = await connectAgents({ ...f.options, elevated: async () => "could not tell", harnesses: ["codex", "claude-code"] });
+  assert.match(codex!.next, /could not tell whether this terminal runs as administrator/);
+  assert.match(codex!.next, /normal terminal/);
+  assert.doesNotMatch(codex!.next, /This terminal runs as administrator/, "an unanswered probe is not read as elevated either");
+  assert.doesNotMatch(claude!.next, /administrator|could not tell/);
+});
+
 test("2.3/2.4 a conflicting 0.2 entry, missing harness and invalid settings get separate recovery actions", async (t) => {
   const f = fixture(t);
   const old = JSON.stringify({ mcpServers: { storytree: { command: "storytree-02" } } });

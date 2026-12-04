@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { connect, useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "../index.js";
 import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { fileSlip, slip } from "../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "./index.js";
 
@@ -255,6 +256,46 @@ test("17.15 · library list --where on a list field matches the records whose li
   await assert.rejects(run({ kind: "decision", where: [], open: true }), (error: unknown) => error instanceof VerbRefusal && /--open/.test(error.message));
 });
 
+test("17.15 · library list of a kind that declares a state leaves out the records in its settled states unless --all or a --where on the state field, saying how many it left out and which states are settled; a kind with no state declared lists every record", async (t) => {
+  t.after(useStoryKinds([slip]));
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const open = await fileSlip(library, "Left open");
+  const done = await fileSlip(library, "Finished", { state: "done", settledBy: "#4" });
+  const dropped = await fileSlip(library, "Put down", { state: "dropped" });
+  const principle = await library.writeKnowledge("principle", { title: "Keep it short", description: "Short wins.", statement: "Short.", why: "Reading.", howToApply: "Cut." });
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const list = family.verbs.find((one) => mounted(one.command) && one.command.name === "list")! as Verb<VerbInputs, LibraryVerbContext>;
+  const context: LibraryVerbContext = { library, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const run = async (inputs: { kind: string; where?: string[]; all?: boolean }) => (await list.act({ all: false, where: [], ...inputs } as never, context, WORDS)).text;
+
+  const shown = await run({ kind: "slip" });
+  assert.ok(shown.startsWith("1 slip records:"), shown);
+  assert.ok(shown.includes(open.id) && !shown.includes(done.id) && !shown.includes(dropped.id), shown);
+  assert.ok(shown.endsWith("2 settled (done or dropped) left out; --all lists them."), shown);
+
+  const all = await run({ kind: "slip", all: true });
+  assert.ok(all.startsWith("3 slip records:"), all);
+  for (const { id } of [open, done, dropped]) assert.ok(all.includes(id), all);
+  assert.ok(!all.includes("left out"), all);
+  const asked = await run({ kind: "slip", where: ["state=done"] });
+  assert.ok(asked.includes(done.id) && !asked.includes(open.id) && !asked.includes(dropped.id), asked);
+  assert.ok(!asked.includes("left out"), "a filter on the state field is answered as asked");
+  const byTitle = await run({ kind: "slip", where: ["title=Put down"] });
+  assert.equal(byTitle, "No slip records match.\n1 settled (done or dropped) left out; --all lists them.", "a filter on another field still hides a settled record, saying so");
+
+  const kept = await run({ kind: "principle" });
+  assert.ok(kept.includes(principle.id) && !kept.includes("left out"), kept);
+});
+
 test("14.19 · library search --kind arc|increment and search_notes kinds arc|increment rank only that kind, never refusing it", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
@@ -343,4 +384,45 @@ test("17.14 · library list, search, phrase and exact count a stored story kind 
       (error: unknown) => error instanceof VerbRefusal && error.message === two,
     );
   }
+});
+
+test("17.41 · library changes --actor lists each record one writer wrote, health left out, with each field from before its first write to after its last, and names a later writer", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const context: LibraryVerbContext = { library, project, session: "person:owner", folder: tmpdir(), writer: { actor: "person:owner" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const run = async (name: string, inputs: Record<string, unknown>) => (await verbOf(name).act(inputs as never, context, WORDS)).text;
+  const bob = { actor: "session:bob" };
+  const kept = await library.defineTerm({ term: "Kept", meaning: "First meaning." });
+  const touched = await library.defineTerm({ term: "Touched", meaning: "Before." });
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const contract = await library.addContract({ capability: form.id, title: "It sends" });
+  await library.editNote(kept.id, { meaning: "A bad rewrite." }, bob);
+  await library.editNote(kept.id, { meaning: "A worse rewrite." }, bob);
+  const made = await library.defineTerm({ term: "Bob's", meaning: "New." }, bob);
+  await library.retire(touched.id, "thought overtaken", bob);
+  await library.reportHealth(contract.id, "passing", { by: "test-runner", ...bob });
+  await library.defineTerm({ term: "Someone else's", meaning: "Not bob's." });
+
+  const said = await run("changes", { limit: undefined, actor: "session:bob" });
+  assert.match(said, /session:bob wrote 3 records/);
+  assert.match(said, new RegExp(`${kept.id}\\s+\\[definition\\]\\s+updated by 2 writes\\n\\s+meaning: First meaning\\. -> A worse rewrite\\.`), "the field from before the first write to after the last");
+  assert.match(said, new RegExp(`${made.id}\\s+\\[definition\\]\\s+created\\n\\s+term: \\(none\\) -> Bob's\\n\\s+meaning: \\(none\\) -> New\\.`));
+  assert.match(said, new RegExp(`${touched.id}\\s+\\[definition\\]\\s+retired: thought overtaken`));
+  assert.doesNotMatch(said, /\[health\]|Someone else's|test-runner/);
+
+  await library.editNote(kept.id, { meaning: "Mended." }, { actor: "session:cat" });
+  assert.match(await run("changes", { limit: undefined, actor: "session:bob" }), new RegExp(`${kept.id}[^]*written since by session:cat at entry \\d+`), "a later writer is named");
+  assert.match(await run("changes", { limit: undefined, actor: "session:nobody" }), /session:nobody wrote nothing/);
+  await assert.rejects(run("changes", { limit: "2", actor: "session:bob" }), VerbRefusal, "a writer's records are all shown, so --limit does not go with --actor");
 });

@@ -81,13 +81,13 @@ export const find = verb({
   command: {
     family: "library",
     name: "find",
-    summary: `the records whose title holds every word, any case, ${ANSWER_ROWS} at most, current state only: resteers, friction and superseded decisions come back, last, with --history; a decision by its number (1103 or ADR-1103)`,
+    summary: `the records whose title holds every word, any case, ${ANSWER_ROWS} at most, current state only: superseded decisions and records of a kind that keeps history come back, last, with --history; a decision by its number (1103 or ADR-1103)`,
     usage: "library find <title words…|decision number> [--history]",
   },
   tool: NOT_A_TOOL,
   inputs: {
     words: { kind: "text", word: 0, many: true, optional: true, blank: true, describe: "the title's words, or a decision's number" },
-    history: { kind: "switch", describe: "list resteers, friction and superseded decisions too, after current state" },
+    history: { kind: "switch", describe: "list superseded decisions and records of a kind that keeps history too, after current state" },
   },
   async act({ words, history }, context: LibraryContext) {
     const given = words.flatMap((word) => word.split(/\s+/)).filter((word) => word !== "");

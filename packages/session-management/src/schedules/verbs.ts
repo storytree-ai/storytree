@@ -1,15 +1,23 @@
+import { spawnSync } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+
 import type { Line, SchemaRecord } from "@storytree/library";
-import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
+import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { dueAt } from "./due.js";
 import { readPrecheck } from "./prechecks.js";
+import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
 
 const OUTCOMES = ["ok", "concern", "failed", "missed", "skipped"] as const;
 type Outcome = (typeof OUTCOMES)[number];
 type Ran = Extract<Line, { kind: "process-ran" }>;
 
 const MINUTE = 60_000;
+const PREP_PROCESS_ID = "process_04f988e3237f";
+const COMMAND_WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+const ATTEMPT_MARK = /\[attempt=([^\]]+)\]/;
 const CORE_LIBRARIAN = "librarian-curator";
 const PLUGIN_LIBRARIAN = /^librarian-([a-z0-9][a-z0-9-]*)$/;
 
@@ -143,11 +151,90 @@ const ran = verb({
   },
 });
 
+const prepWake = verb({
+  consumers: ["agent"],
+  command: {
+    family: "schedule",
+    name: "prep-wake",
+    summary: "hand the questions just raised (and any waiting) to the question prep launcher: it starts one detached prep session, or keeps them pending while one runs",
+    usage: "schedule prep-wake [<question>…] [--held <why>] [--dir <folder>]",
+  },
+  tool: { absent: "the prep launcher runs from the box's listener and the session manager's subagent, on the command line" },
+  inputs: {
+    questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised; none for an end-mark wake" },
+    held: { kind: "text", optional: true, describe: "why the box is held, named in the line; prep still starts" },
+    dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
+  },
+  async act({ questions = [], held, dir }, context: SessionVerbContext) {
+    const home = process.env.HOME ?? os.homedir();
+    const lanes = path.join(home, "storytree-lanes");
+    const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
+    const recorded = new Set(runs.flatMap((line) => {
+      if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
+      const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
+      return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
+    }));
+    const fyis = await context.library.list("fyi");
+    const told = new Set(fyis.flatMap(({ fields }) => {
+      if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
+      const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
+      return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
+    }));
+    const woke = await wakeQuestionPrep({
+      dir: dir ?? path.join(lanes, "question-prep"),
+      raised: questions,
+      process: PREP_PROCESS_ID,
+      now: new Date(),
+      alive: (pid) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      launch(run) {
+        const [command, ...args] = prepUnitCommand(run, { home, path: process.env.PATH ?? "", repoDir: context.folder ?? process.cwd(), runLane: path.join(lanes, "run-lane.sh") });
+        const started = spawnSync(command!, args, { encoding: "utf8" });
+        if (started.error !== undefined) throw started.error;
+        if (started.status !== 0) throw new Error(started.stderr.trim() || `${command} exited ${started.status}`);
+      },
+      unitState(unit) {
+        const state = spawnSync("systemctl", ["--user", "is-active", unit], { encoding: "utf8" });
+        if (state.error !== undefined) return undefined;
+        const reading = state.stdout.trim();
+        if (reading === "active" || reading === "activating" || reading === "reloading") return "active";
+        if (reading === "inactive" || reading === "failed") return "terminal";
+        return undefined;
+      },
+      async record(outcome) {
+        const key = `${outcome.attempt}:${outcome.outcome}`;
+        if (recorded.has(key)) return;
+        await ran.act({ process: outcome.process, outcome: outcome.outcome, note: outcome.note }, context, COMMAND_WORDS);
+        recorded.add(key);
+      },
+      async tell(fyi) {
+        const { attempt, ...fields } = fyi;
+        if (attempt === undefined) {
+          await context.library.recordFyi(fields);
+          return;
+        }
+        const key = `${attempt}:${fyi.about}`;
+        if (told.has(key)) return;
+        await context.library.recordFyi(fields);
+        told.add(key);
+      },
+      ...(held === undefined ? {} : { held }),
+    });
+    return { text: woke.said, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
+  },
+});
+
 export const scheduleGuidance: readonly string[] = [
   "Asked to run the factory's routines, `schedule_due` lists the scheduled processes due now: run each through a subagent, then record it with `schedule_ran` and its outcome.",
 ];
 
-export const SCHEDULE_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [due, ran];
+export const SCHEDULE_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [due, ran, prepWake];
 
 export const SCHEDULE_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
   { name: "schedule", summary: "the scheduled processes due now, and recording that one ran (a factory's runner's)", order: 24.5, verbs: SCHEDULE_VERBS },

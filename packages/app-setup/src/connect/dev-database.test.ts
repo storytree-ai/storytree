@@ -15,7 +15,7 @@ const dataDir = path.join(home, "pgdata");
 const ownerFile = `${dataDir}.owner.json`;
 const serverCtl = (...args: string[]) => pgCtl(dataDir, args, { timeoutMs: 15_000 });
 before(() => ensureCluster(dataDir), { timeout: 180_000 });
-after(() => removeTemp(home));
+after(() => removeTemp(home, 2_000));
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   test(`2.2 a dev home's database answers queries and releases its server on ${signal}`, { timeout: 60_000 }, async (t) => {

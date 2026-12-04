@@ -339,6 +339,7 @@ export class WorkInFlight {
   createArc(arc: NewArc, options?: WriteOptions & { readonly id?: string; readonly onlyIfNew?: boolean }): Promise<SchemaRecord<"arc">> {
     return this.#serially(async () => {
       await checkReferences(this.#records, "stories", arc.stories, "story");
+      await checkReferences(this.#records, "links", arc.links, "record");
       return this.#records.create("arc", arc, options);
     });
   }
@@ -347,6 +348,7 @@ export class WorkInFlight {
     return this.#serially(async () => {
       if ((await liveRecord(this.#records, id, ["arc"])) === null) return null;
       await checkReferences(this.#records, "stories", fields.stories, "story");
+      await checkReferences(this.#records, "links", fields.links, "record");
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc"> | null;
     });
   }

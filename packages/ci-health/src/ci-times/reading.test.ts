@@ -19,7 +19,7 @@ async function store(t: { after(fn: () => Promise<void>): void }): Promise<{ db:
   const project = `t-${randomBytes(4).toString("hex")}`;
   t.after(async () => {
     try {
-      for (const table of ["ci_runs", "ci_pulls", "ci_unit_times", "ci_readings", "ci_pull_scopes"]) await db.query(`DELETE FROM ${table} WHERE project = $1`, [project]);
+      for (const table of ["ci_run_attempts", "ci_runs", "ci_pulls", "ci_unit_times", "ci_readings", "ci_pull_scopes"]) await db.query(`DELETE FROM ${table} WHERE project = $1`, [project]);
     } finally {
       await storytree.close();
     }
@@ -143,4 +143,77 @@ test("6.10 Each estimate's setup is learned from the week's timed runs: each run
         VALUES ($1, $2, $3, 'linux', 'x64', 'packages/a', 1, 'pass', $4, false, $5, 'test-timings-Linux-1')`, [project, run, `q${run}`, 10 * 60_000, ago(at + 1)]);
   }
   assert.deepEqual((await ciTimesReading(db, project, NOW))?.legs.pulls, [{ pull: 13, checks: 7, full: false, packages: [], setup: { minutes: 7, runs: 3 } }]);
+});
+
+const cycleSeed = (db: CiTimesDb, project: string) => {
+  let id = 0;
+  return {
+    pull: (pull: number, mergedAgo: number) => db.query("INSERT INTO ci_pulls (project, repository, pull, ready_at, merged_at) VALUES ($1, 'acme/shop', $2, $3, $4)", [project, pull, ago(mergedAgo + 60), ago(mergedAgo)]),
+    run: async (event: string, pull: number | null, createdAgo: number, attempts: (string | null)[]) => {
+      const run = ++id;
+      await db.query(
+        `INSERT INTO ci_runs (project, repository, run_id, attempt, workflow, event, pull, head_sha, created_at, started_at, ended_at, status, conclusion)
+          VALUES ($1, 'acme/shop', $2, $3, 'CI', $4, $5, $6, $7, $7, $7, 'completed', 'success')`,
+        [project, run, attempts.length, event, pull, `sha${run}`, ago(createdAgo)]);
+      for (const [index, conclusion] of attempts.entries()) {
+        await db.query(
+          "INSERT INTO ci_run_attempts (project, run_id, attempt, status, conclusion, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+          [project, run, index + 1, conclusion === null ? "in_progress" : "completed", conclusion, ago(createdAgo)]);
+      }
+    },
+    reading: () => db.query("INSERT INTO ci_readings (project, repository, read_at) VALUES ($1, 'acme/shop', $2)", [project, ago(2)]),
+  };
+};
+
+test("6.19 · the CI times reading gives the mean per pull request merged in the last 7 days of every recorded attempt of its pull-request and merge-queue runs, and of those that failed, a pull request with no run counting as none", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.pull(1, DAY);
+  await seed.pull(2, 2 * DAY);
+  await seed.pull(3, 3 * DAY);
+  await seed.pull(4, 8 * DAY);
+  await seed.reading();
+
+  await seed.run("pull_request", 1, DAY + 90, ["failure", "startup_failure", "success"]);
+  await seed.run("merge_group", 1, DAY + 30, ["success"]);
+  await seed.run("pull_request", 2, 2 * DAY + 90, ["timed_out", "success"]);
+  await seed.run("pull_request", 2, 2 * DAY + 60, ["cancelled"]);
+  await seed.run("merge_group", 2, 2 * DAY + 30, [null]);
+  await seed.run("merge_group", 2, 2 * DAY + 20, ["success"]);
+  await seed.run("pull_request", 4, 8 * DAY + 30, ["failure", "failure", "failure"]);
+  await seed.run("pull_request", 5, 3 * DAY, ["failure"]);
+  await seed.run("push", 1, DAY + 30, ["failure"]);
+  await seed.run("pull_request", null, DAY + 30, ["failure"]);
+
+  assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 3, failed: 1 }, "pull 1 took 4 runs and 2 failed, pull 2 took 5 and 1, pull 3 none: 9 and 3 over 3 pull requests");
+});
+
+test("6.19 · a run created at or after its pull request merged is not a cycle of it, and a pull request merged exactly 7 days ago counts while one merged exactly now does not", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.pull(1, DAY);
+  await seed.pull(2, 7 * DAY);
+  await seed.pull(3, 0);
+  await seed.reading();
+
+  await seed.run("pull_request", 1, DAY + 1, ["success"]);
+  await seed.run("merge_group", 1, DAY, ["failure"]);
+  await seed.run("merge_group", 1, DAY - 1, ["failure"]);
+  await seed.run("pull_request", 2, 7 * DAY + 1, ["failure", "success"]);
+  await seed.run("pull_request", 3, 5, ["failure", "failure", "failure"]);
+
+  assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 1.5, failed: 0.5 });
+});
+
+test("6.19 · with no pull request merged in the last 7 days the CI times reading gives no cycles, whatever else was recorded", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.reading();
+  await seed.pull(1, 8 * DAY);
+  await seed.run("pull_request", 1, 8 * DAY + 30, ["failure"]);
+  await seed.run("pull_request", 2, DAY, ["failure"]);
+
+  const reading = await ciTimesReading(db, project, NOW);
+  assert.ok(reading);
+  assert.equal(reading.cycles, undefined);
 });

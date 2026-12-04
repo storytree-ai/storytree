@@ -14,6 +14,7 @@ import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../in
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { type HeldClaim, type NoteRead } from "../index.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { RECENT_MS, refuseStaleEdit } from "./stale-edit.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -302,7 +303,8 @@ test("6.41 · The open tool opens a contract on an edge whole, as it does a capa
   assert.deepEqual((opened.data as { contract: { edge: unknown } }).contract.edge, { id: edge.id, from: { id: link.id, title: link.fields.title }, to: { id: form.id, title: form.fields.title } });
 });
 
-test("6.42 · library search and search_notes give current state unless told: --history (history) brings back resteers, friction and superseded decisions, --kind (kinds) ranks only the kinds named, an unknown kind is refused as misuse, and a narrowed decision's line names the decision that narrows it", async (t) => {
+test("6.42 · library search and search_notes give current state unless told: --history (history) brings back superseded decisions and records of a kind that keeps history, --kind (kinds) ranks only the kinds named, a kind that declares a state shows it in the search line, an unknown kind is refused as misuse, and a narrowed decision's line names the decision that narrows it", async (t) => {
+  t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -317,9 +319,7 @@ test("6.42 · library search and search_notes give current state unless told: --
   await library.recordDecision({ status: "accepted", title: "Grey for parked", text: "Parked islands are grey, and mapped ones are not.", supersedes: [old.id], justifications: { [old.id]: "It replaces the earlier rule." } });
   const narrowed = await library.recordDecision({ status: "accepted", title: "Mapped is brown", text: "Mapped islands are brown." });
   const narrowing = await library.recordDecision({ status: "accepted", title: "Explored islands take their health", text: "Only unexplored mapped islands stay brown.", supersedesClauses: [{ decision: narrowed.id }], justifications: { [narrowed.id]: "It replaces part of the earlier rule." } });
-  const resteer = await library.writeKnowledge("resteer", {
-    title: "Mapped islands are not grey", description: "Redirected.", doing: "Painting mapped islands", redirect: "Not grey", evidence: "He said so.", disposition: "taste", dispositionBy: "owner",
-  });
+  const kept = await fileSlip(library, "Mapped islands are not grey");
   const reads: NoteRead[] = [];
   const context = {
     library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
@@ -335,18 +335,20 @@ test("6.42 · library search and search_notes give current state unless told: --
 
   const current = await command({});
   assert.ok(current.includes(narrowed.id) && current.includes(narrowing.id), current);
-  assert.ok(!current.includes(old.id) && !current.includes(resteer.id), "a superseded decision and a resteer are history");
+  assert.ok(!current.includes(old.id) && !current.includes(kept.id), "a superseded decision and a record of a history kind are history");
   assert.match(current, new RegExp(`${narrowed.id}  \\[decision\\]  Mapped is brown.*\\(partly superseded by ADR-${String(narrowing.fields.number).padStart(4, "0")}\\)`));
   const all = await command({ history: true });
-  assert.ok(all.includes(old.id) && all.includes(resteer.id), all);
-  const resteers = await command({ kind: ["resteer"] });
-  assert.ok(resteers.includes(resteer.id) && !resteers.includes(narrowed.id), resteers);
+  assert.ok(all.includes(old.id) && all.includes(kept.id), all);
+  const slips = await command({ kind: ["slip"] });
+  assert.ok(slips.includes(kept.id) && !slips.includes(narrowed.id), slips);
+  assert.match(slips, new RegExp(`${kept.id}  \\[slip: open\\]  Mapped islands are not grey`), "a kind that declares a state shows it beside the kind");
+  assert.match(all, new RegExp(`${narrowed.id}  \\[decision\\]  Mapped is brown`), "a kind with no state shows only its kind");
   await assert.rejects(command({ kind: ["question"] }), (error: unknown) => error instanceof VerbRefusal && /question is not a kind a search ranks/.test(error.message));
 
   assert.deepEqual(new Set((await tool({})).map(({ id }) => id)), new Set([narrowed.id, narrowing.id, (await library.decision(old.id))!.supersededBy[0]]));
   assert.deepEqual((await tool({})).find(({ id }) => id === narrowed.id)?.narrowedBy, [{ id: narrowing.id, number: narrowing.fields.number }]);
-  assert.ok((await tool({ history: true })).some(({ id }) => id === resteer.id));
-  assert.deepEqual((await tool({ kinds: ["resteer"] })).map(({ id }) => id), [resteer.id]);
+  assert.ok((await tool({ history: true })).some(({ id }) => id === kept.id));
+  assert.deepEqual((await tool({ kinds: ["slip"] })).map(({ id }) => id), [kept.id]);
 });
 
 test("6.43 · The open tool reads a question with an Evidence line naming each record it links by title, after Holding, or as no longer live once retired, and none when it links nothing", async (t) => {

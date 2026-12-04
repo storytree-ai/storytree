@@ -19,3 +19,5 @@ export type {
   Upgrade,
   Validate,
 } from "./types.js";
+export { changesSince } from "./change-feed.js";
+export type { Change, Changes, ChangesFilter, ChangeSource } from "./change-feed.js";

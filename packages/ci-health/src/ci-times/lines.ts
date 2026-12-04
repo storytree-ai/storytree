@@ -7,11 +7,21 @@ export interface CiTimesLines {
   readonly run: string;
   readonly queue: string;
   readonly going: string;
+  readonly cycles?: string;
+  readonly reviews?: string;
+  readonly friction?: string;
+  readonly usage: readonly string[];
   readonly detail: string;
 }
 
 const SYSTEMS: Readonly<Record<string, string>> = { linux: "Linux", win32: "Windows", darwin: "macOS" };
 const BARS = "▁▂▃▄▅▆▇█";
+const ENGINES = ["claude", "kimi"] as const;
+const ENGINE_NAMES = { claude: "Claude", kimi: "Kimi" } as const;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+const shownUsage = (reading: CiTimesReading) =>
+  ENGINES.flatMap((engine) => (reading.usage ?? []).filter((one) => one.engine === engine));
 
 export function minutesSaid(minutes: number | undefined): string {
   if (minutes === undefined) return "—";
@@ -26,7 +36,7 @@ export function sparkline(days: readonly (number | null)[]): string {
   return days.map((day) => (day === null ? "·" : BARS[high === low ? 3 : Math.round(((day - low) / (high - low)) * (BARS.length - 1))])).join("");
 }
 
-function ago(at: string, now: Date): string {
+export function ago(at: string, now: Date): string {
   const minutes = Math.max(0, Math.round((now.getTime() - Date.parse(at)) / 60_000));
   if (minutes < 1) return "just now";
   if (minutes < 90) return `${minutes} min ago`;
@@ -34,12 +44,7 @@ function ago(at: string, now: Date): string {
   return hours < 36 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
 }
 
-export interface CiGoing {
-  readonly inCi: number;
-  readonly inQueue: number;
-}
-
-export function ciTimesLines(reading: CiTimesReading, now = new Date(), going?: CiGoing): CiTimesLines {
+export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimesLines {
   const { toMerge, run, queue } = reading;
   const spark = sparkline(toMerge.days);
   const bound = run.bound === undefined ? "" : `, ${SYSTEMS[run.bound] ?? run.bound} slowest`;
@@ -49,14 +54,18 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date(), going?: 
     spark: { before: spark.slice(0, 7), week: spark.slice(7) },
     run: `Run ${minutesSaid(run.median)}${bound}`,
     queue: `Queue reds ${queue.runs === 0 ? "—" : `${Math.round((queue.reds / queue.runs) * 100)}%`}`,
-    going: going === undefined ? `In CI ${reading.now.inCi}, in queue ${reading.now.inQueue}, ${ago(reading.readAt, now)}` : `In CI ${going.inCi}, in queue ${going.inQueue}, live`,
+    ...(reading.cycles === undefined ? {} : { cycles: `${reading.cycles.runs.toFixed(1)} runs to merge, ${reading.cycles.failed.toFixed(1)} failed` }),
+    ...(reading.reviews === undefined ? {} : { reviews: `${reading.reviews.mean.toFixed(1)} reviews to merge` }),
+    ...(reading.friction === undefined ? {} : { friction: `Friction ${reading.friction.filed} this week` }),
+    usage: shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]} ${Math.round(one.percent)}% · resets ${WEEKDAYS[new Date(one.resetsAt).getDay()]}`),
+    going: `In CI ${reading.now.inCi}, in queue ${reading.now.inQueue}, ${ago(reading.readAt, now)}`,
     detail: [
       `${reading.repository}, the last 7 days against the 7 before.`,
       `To merge: ready for review to merged, the median of ${toMerge.merged} pull requests this week; the bars, each day's median over two weeks, last week's dimmed.`,
-      `Run: a commit's longest workflow run, start to end, the median of ${run.runs} passing commits; slowest: the system of the longest job in most of them.`,
-      `Queue reds: ${queue.reds} of ${queue.runs} merge-queue runs failed.`,
-      going === undefined ? `In CI and in queue: as the last recording saw them, ${new Date(reading.readAt).toLocaleString()}.`
-        : "In CI and in queue: the open pull requests as their branch states say them now.",
+      ...(reading.cycles === undefined ? [] : ["Runs to merge: the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many of them failed."]),
+      ...(reading.reviews === undefined ? [] : [`Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over ${reading.reviews.pulls} pull requests, the most ${reading.reviews.most}; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.`]),
+      ...(reading.friction === undefined ? [] : [`Friction: the friction reports filed in the last 7 days, ${reading.friction.filed}, and the recurrences added to any report in those 7 days, ${reading.friction.recurrences}.`]),
+      ...shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]}: ${one.source} on ${one.machine}, ${ago(one.seenAt, now)}.`),
     ].join("\n"),
   };
 }

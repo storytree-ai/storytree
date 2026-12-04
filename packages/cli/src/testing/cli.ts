@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { setUpProject } from "@storytree/app-setup/project";
-import { connect, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { frictionParts } from "@storytree/session-management/friction/closing";
 import { removeTemp } from "@storytree/test-waits";
 
 import { buildCommand } from "../bins/build.js";
@@ -139,6 +140,7 @@ export interface World {
 export async function inWorld(command: BuiltCommand, body: (world: World) => Promise<void>): Promise<void> {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-cli-")));
   const project = uniqueProjectName();
+  const undo = useStoryKinds(frictionParts);
   const storytreeServer = await connect({ url: testServerUrl() });
   try {
     const folder = path.join(dir, "site");
@@ -164,6 +166,7 @@ export async function inWorld(command: BuiltCommand, body: (world: World) => Pro
     await storytreeServer.close();
     await dropTestProjects([project]);
     await removeTemp(dir);
+    undo();
   }
 }
 

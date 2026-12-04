@@ -144,10 +144,12 @@ test("stalled", async () => {
   );
   assert.match(output, /not ok \d+ - stalled/, "the test failed at its limit");
   const line = output.split("\n").find((text) => text.startsWith("#") && text.includes("the marker file to appear")) ?? "";
-  assert.match(line, /0\.7 s[^\n]*2\.8 s|2\.8 s[^\n]*0\.7 s/, "a diagnostic names what it waited for with the stated and the scaled budget");
-  const elapsed = (line.match(/\d\.\d s/g) ?? []).map(Number.parseFloat).filter((value) => value !== 0.7 && value !== 2.8);
-  assert.equal(elapsed.length, 1, "and one more figure, how long it had waited");
-  assert.ok(elapsed[0]! >= 0.4 && elapsed[0]! <= 1.5, `it had waited about the test's 0.5 s limit, not ${elapsed[0]} s`);
+  const diagnostic = line.match(/still waiting for the marker file to appear after (\d+\.\d) s when its test ended \(a budget of (\d+\.\d) s, scaled to (\d+\.\d) s here\)/);
+  assert.ok(diagnostic, "a diagnostic names what it waited for with the stated and the scaled budget");
+  assert.equal(diagnostic[2], "0.7", "the stated budget is reported");
+  assert.equal(diagnostic[3], "2.8", "the scaled budget is reported");
+  const elapsed = Number.parseFloat(diagnostic[1]!);
+  assert.ok(elapsed >= 0.4 && elapsed <= 1.5, `it had waited about the test's 0.5 s limit, not ${elapsed} s`);
 });
 
 test("2.4 · a scaled wait that needs longer than its stated budget but finishes inside the test limit passes with no diagnostic", async () => {

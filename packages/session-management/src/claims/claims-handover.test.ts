@@ -136,6 +136,36 @@ test("5.56 a hand-over also holds the session's claims on the handed increment, 
   });
 });
 
+test("5.56 a hand-over also holds the session's claims on the handed increment, and under it (listed or found later), taken on another branch (a cloud lane's worktree branch, its pull request pushed under a branch naming no increment), so that pull request's merge applies the increment's pending plan changes; another increment's claims on another branch stay its own (regression: friction_c302cff5401c)", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const { park } = await arcOf(library);
+    const [story] = (await library.projectTree()).stories;
+    const resetLink = (await library.addCapability({ title: "Reset link", story: story!.id })).id;
+    const lane = await park("email form", [emailForm]);
+    const reset = await park("reset link", [resetLink]);
+    const worktree = as("A", { branch: "claude/increment-d1c0285bed2d-af953a" });
+    assert.ok((await claim(worktree, lane, "driving the email form")).ok);
+    assert.ok((await claim(worktree, emailForm, "building the email form")).ok);
+    assert.ok((await claim(worktree, passwordReset, "found while building: the reset link's form")).ok, "under the lane's increment, though its list does not name it");
+    const other = as("A", { branch: "claude/increment-reset" });
+    assert.ok((await claim(other, reset, "driving the reset link")).ok);
+    assert.ok((await claim(other, resetLink, "building the reset link")).ok);
+    await library.pendChange(lane, { record: emailForm, fields: { title: "Address form" } });
+
+    assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/compassionate-babbage-r9i7pv", lane), [lane, emailForm, passwordReset]);
+    assert.deepEqual((await readClaims(log, project)).map(({ increment, capability, session, branch }) => [increment ?? capability, session, branch]), [
+      [reset, "A", "claude/increment-reset"],
+      [resetLink, "A", "claude/increment-reset"],
+      [lane, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
+      [emailForm, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
+      [passwordReset, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
+    ], "the handed increment and each capability under it are held on the pull request's branch; the other increment's claims stay the session's");
+
+    assert.deepEqual((await letGo(as("C"), 12, "PR #12 merged", { merged: true })).sort(), [emailForm, lane, passwordReset].sort());
+    assert.equal(((await library.get(emailForm))?.fields as { title?: string } | undefined)?.title, "Address form", "the merge applied the increment's pending change");
+  });
+});
+
 test("5.46 letting go of a pull request ends every claim held for it, capabilities first, each a release naming its holder and why, so its unclosed increment is a proposal again; another pull request's held claims stand (ADR-1037 D1, D3)", async () => {
   await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
     const { arc, park } = await arcOf(library);
@@ -216,6 +246,29 @@ test("5.49 a red the watcher handles is a pr-red line on its pull request's hold
       ["pull-request-12", "watcher", 12, "increment_signup", true, []],
     ]);
     assert.deepEqual((await readSessions(log, project)).map((session) => session.session), [], "a pull request's holder is no session");
+  });
+});
+
+test("5.84 a fix session the watcher dispatched records the red's fix key as a fix-started line in its own session, and the watcher's red line carries that key when given and no key field when not", async () => {
+  await withWorld(async ({ log, project, as }) => {
+    const verbs = WORKSPACE_FAMILIES[0]!.verbs;
+    const named = (name: string) => verbs.find((verb) => (verb.command as { name?: string }).name === name)!;
+    const words = { door: "command" as const, say: (step: { command?: string; tool?: string }) => step.command ?? step.tool! };
+
+    await named("red").act({ pr: "12", increment: "increment_signup", conflict: false, check: ["verify"], fix: "12-abc" }, as("C") as never, words);
+    await named("red").act({ pr: "12", increment: "increment_signup", conflict: true, check: [] }, as("C") as never, words);
+    const reds = (await log.lines(project, { kinds: ["pr-red"] })) as unknown as Record<string, unknown>[];
+    assert.deepEqual(reds.map((line) => [line.session, line.pr, line.increment, line.checks, line.fix]), [
+      ["pull-request-12", 12, "increment_signup", ["verify"], "12-abc"],
+      ["pull-request-12", 12, "increment_signup", [], undefined],
+    ]);
+    assert.equal("fix" in reds[1]!, false, "a red dispatched without a key carries no fix field");
+
+    assert.ok(named("fix-started"), "a workspace fix-started verb exists");
+    await named("fix-started").act({ pr: "12", increment: "increment_signup", fix: "12-abc" }, as("D") as never, words);
+    const started = (await log.lines(project, { kinds: ["fix-started"] } as never)) as unknown as Record<string, unknown>[];
+    assert.deepEqual(started.map((line) => [line.session, line.harness, line.pr, line.increment, line.fix]), [["D", "codex", 12, "increment_signup", "12-abc"]], "under the calling session and its harness, not the pull request's holder");
+    assert.deepEqual((await log.lines(project, { sessions: ["pull-request-12"], kinds: ["fix-started"] } as never)), [], "nothing is written under the holder");
   });
 });
 

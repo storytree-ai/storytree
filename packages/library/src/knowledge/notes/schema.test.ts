@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { connect, LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../../project/index.js";
+import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, OWNER_TIME_ZONE, parseSchedule, SchemaError, SchemaRecords, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 
@@ -58,26 +58,6 @@ for (const backend of [memory, postgres]) {
       }
     });
   };
-
-  contract("6.32", "a friction report written before reports carried a state reads one worked out from its route and stamp, and its next write stores it so", async ({ records, transactions }) => {
-    const head = { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" };
-    const stored = [
-      ["friction-unrouted", {}, "open"],
-      ["friction-nothing", { route: "nothing", routeReason: "A one-off" }, "dismissed"],
-      ["friction-stamped", { route: "tool", routeReason: "Built it", dischargedBy: "#4" }, "resolved"],
-      ["friction-owed", { route: "principle", routeReason: "Needs a rule" }, "routed"],
-    ] as const;
-    for (const [id, judgement] of stored) await transactions.save({ id, type: "friction", version: 1, fields: { ...head, ...judgement } });
-    for (const [id, judgement, state] of stored) {
-      const read = await records.get(id);
-      assert.equal(read?.version, SCHEMA_VERSIONS.friction);
-      assert.deepEqual(read?.fields, { ...head, ...judgement, state }, `${id} reads ${state}`);
-    }
-    assert.equal((await transactions.get("friction-owed"))?.version, 1, "reading stores nothing");
-    await records.edit("friction-owed", { impact: "The seed still waits" });
-    const rewritten = await transactions.get("friction-owed");
-    assert.deepEqual([rewritten?.version, rewritten?.fields["state"]], [SCHEMA_VERSIONS.friction, "routed"], "an edit stores it upgraded, in place");
-  });
 
   contract("6.33", "a process's schedule, time zone and precheck are validated: good words (a daily schedule's grace among them) are kept, bad words, a grace on any but a daily schedule, an unknown time zone, a precheck not on the fixed list, or a time zone or precheck with no schedule are refused and named", async ({ records, transactions }) => {
     const process = { title: "Read the spend", description: "Daily spend reading", statement: "S", trigger: "T", steps: "1. Read", surfaces: "GCP", failureModes: "None" };

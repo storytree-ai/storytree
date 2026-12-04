@@ -1,0 +1,341 @@
+{
+ "nodes": [
+  {
+   "id": "records",
+   "parent": null,
+   "title": "Keep and guard the records",
+   "files": [
+    "records/index.ts"
+   ],
+   "rules": "package barrel for the record layer"
+  },
+  {
+   "id": "records-store",
+   "parent": "records",
+   "title": "Save, edit, list, revert and read history of records (memory and Postgres)",
+   "files": [
+    "records/store/index.ts",
+    "records/store/memory.ts",
+    "records/store/pg.ts",
+    "records/store/records.ts",
+    "records/store/seed-connection.ts",
+    "records/store/types.ts",
+    "records/store/waits.ts"
+   ],
+   "rules": "storage engine behind one Transactions interface; shared by data flow"
+  },
+  {
+   "id": "records-store-suite",
+   "parent": "records",
+   "title": "Behaviour suite any store must pass",
+   "files": [
+    "records/store/behaviour-suite-helpers.ts",
+    "records/store/behaviour-suite-history.ts",
+    "records/store/behaviour-suite-reverts.ts",
+    "records/store/behaviour-suite-writes.ts",
+    "records/store/behaviour-suite.ts"
+   ],
+   "rules": "store verification, consumed only by tests; cohesive by imports"
+  },
+  {
+   "id": "records-rules",
+   "parent": "records",
+   "title": "Validate record schemas, references and kinds",
+   "files": [
+    "records/rules/index.ts",
+    "records/rules/activity-line.ts",
+    "records/rules/code-distance.ts",
+    "records/rules/creation-order.ts",
+    "records/rules/errors.ts",
+    "records/rules/fields.ts",
+    "records/rules/plugin-kinds.ts",
+    "records/rules/records.ts",
+    "records/rules/references.ts",
+    "records/rules/schedule.ts",
+    "records/rules/schema.ts",
+    "records/rules/story-kinds.ts"
+   ],
+   "rules": "schema and reference rules over the store; import cluster"
+  },
+  {
+   "id": "project",
+   "parent": null,
+   "title": "Open and connect to a project's library",
+   "files": [
+    "project/index.ts"
+   ],
+   "rules": "barrel for connecting"
+  },
+  {
+   "id": "project-link",
+   "parent": "project",
+   "title": "Reach the database server (address, transport, errors, pool)",
+   "files": [
+    "project/shared/address.ts",
+    "project/shared/connection-error.ts",
+    "project/shared/outside-writer.ts",
+    "project/shared/reads.ts",
+    "project/shared/server.ts",
+    "project/shared/websocket.ts"
+   ],
+   "rules": "connection plumbing; only external dependency is keys"
+  },
+  {
+   "id": "project-open",
+   "parent": "project",
+   "title": "Open a project: names, factory circle, snapshot, switches, cache",
+   "files": [
+    "project/open/storytree.ts",
+    "project/open/factory.ts",
+    "project/open/names.ts",
+    "project/open/record-cache.ts",
+    "project/open/snapshot.ts",
+    "project/open/switches.ts",
+    "project/open/schema.ts",
+    "project/open/schema-merged.ts"
+   ],
+   "rules": "project lifecycle; storytree.ts wires everything"
+  },
+  {
+   "id": "project-schemas",
+   "parent": "project",
+   "title": "Assemble and upgrade the combined record schema",
+   "files": [
+    "project/open/record-schemas.ts",
+    "project/open/upgrades.ts"
+   ],
+   "rules": "composes each domain's schema; co-changes with kinds and schemas"
+  },
+  {
+   "id": "plan",
+   "parent": null,
+   "title": "Hold the product plan: stories, capabilities, contracts, edges",
+   "files": [
+    "plan/index.ts",
+    "plan/plan-guidance.ts",
+    "plan/plan-links.ts",
+    "plan/plan-numbers.ts",
+    "plan/plan-tree.ts",
+    "plan/pr-cutover.ts",
+    "plan/schema.ts",
+    "plan/work-model.ts"
+   ],
+   "rules": "plan model and its schema together"
+  },
+  {
+   "id": "plan-plugin",
+   "parent": "plan",
+   "title": "Sync plugin-supplied plans",
+   "files": [
+    "plan/plugin-plan.ts"
+   ],
+   "rules": "separate job, used by work-model"
+  },
+  {
+   "id": "plan-survey",
+   "parent": "plan",
+   "title": "Survey a story's code",
+   "files": [
+    "plan/story-survey.ts"
+   ],
+   "rules": "types only, used by public entry"
+  },
+  {
+   "id": "work",
+   "parent": null,
+   "title": "Track work under way",
+   "files": [
+    "work/index.ts",
+    "work/schema.ts",
+    "work/routing.ts"
+   ],
+   "rules": "work barrel, schema, routing"
+  },
+  {
+   "id": "work-flight",
+   "parent": "work",
+   "title": "Arcs and increments in flight",
+   "files": [
+    "work/in-flight/work-in-flight.ts",
+    "work/in-flight/work-in-flight-types.ts",
+    "work/in-flight/work-snapshot.ts",
+    "work/in-flight/closing-steps.ts"
+   ],
+   "rules": "lifecycle of arcs and increments"
+  },
+  {
+   "id": "work-waits",
+   "parent": "work",
+   "title": "Waits and holds between work items",
+   "files": [
+    "work/in-flight/waits.ts",
+    "work/in-flight/wait-writes.ts"
+   ],
+   "rules": "wait graph; co-change with fyi"
+  },
+  {
+   "id": "work-plan-hold",
+   "parent": "work",
+   "title": "Hold plan changes pending until work closes",
+   "files": [
+    "work/in-flight/pending-changes.ts",
+    "work/in-flight/plan-hold.ts"
+   ],
+   "rules": "pending plan edits"
+  },
+  {
+   "id": "work-questions",
+   "parent": "work",
+   "title": "Owner questions and FYI notes",
+   "files": [
+    "work/questions/owner-questions.ts",
+    "work/questions/fyi.ts"
+   ],
+   "rules": "question lifecycle"
+  },
+  {
+   "id": "knowledge",
+   "parent": null,
+   "title": "Keep what was learned and decided",
+   "files": [
+    "knowledge/index.ts",
+    "knowledge/schema.ts"
+   ],
+   "rules": "barrel and shared knowledge schema"
+  },
+  {
+   "id": "knowledge-notes",
+   "parent": "knowledge",
+   "title": "Write, read and rank notes",
+   "files": [
+    "knowledge/notes/knowledge.ts",
+    "knowledge/notes/notes.ts",
+    "knowledge/notes/kinds.ts",
+    "knowledge/notes/front-covers.ts",
+    "knowledge/notes/ranked.ts",
+    "knowledge/notes/stale-edit.ts",
+    "knowledge/notes/memory-upgrade.ts",
+    "knowledge/notes/similarity.ts",
+    "knowledge/notes/elsewhere.ts"
+   ],
+   "rules": "strong co-change cluster (kinds, knowledge, notes, memory-upgrade, schema)"
+  },
+  {
+   "id": "knowledge-search",
+   "parent": "knowledge",
+   "title": "Find notes by meaning and words",
+   "files": [
+    "knowledge/search/embedding-model.ts",
+    "knowledge/search/embedding.ts",
+    "knowledge/search/embeddings.ts",
+    "knowledge/search/whole-words.ts"
+   ],
+   "rules": "embedding and vector search"
+  },
+  {
+   "id": "knowledge-decisions",
+   "parent": "knowledge",
+   "title": "Record, supersede and correct decisions",
+   "files": [
+    "knowledge/decisions/index.ts",
+    "knowledge/decisions/adr.ts",
+    "knowledge/decisions/corrections.ts",
+    "knowledge/decisions/decision-log.ts",
+    "knowledge/decisions/schema.ts",
+    "knowledge/decisions/supersede.ts"
+   ],
+   "rules": "decision log and own schema"
+  },
+  {
+   "id": "knowledge-librarian",
+   "parent": "knowledge",
+   "title": "Librarian: curate, link and graduate notes",
+   "files": [
+    "knowledge/librarian/index.ts",
+    "knowledge/librarian/catalogue.ts",
+    "knowledge/librarian/graduation.ts",
+    "knowledge/librarian/links.ts",
+    "knowledge/librarian/notes.ts",
+    "knowledge/librarian/rounds/host.ts",
+    "knowledge/librarian/rounds/index.ts",
+    "knowledge/librarian/rounds/rounds.ts",
+    "knowledge/librarian/rounds/tools.ts"
+   ],
+   "rules": "import cluster; nothing outside imports it"
+  },
+  {
+   "id": "health",
+   "parent": null,
+   "title": "Say whether the product's promises hold",
+   "files": [
+    "health/index.ts",
+    "health/health-reading.ts",
+    "health/health-record.ts",
+    "health/schema.ts"
+   ],
+   "rules": "health record, reading, schema; co-change 13x"
+  },
+  {
+   "id": "api",
+   "parent": null,
+   "title": "Library API for the rest of storytree",
+   "files": [
+    "api/index.ts",
+    "api/library.ts",
+    "api/data-questions.ts",
+    "api/printable.ts"
+   ],
+   "rules": "api barrel co-changes with library and printable"
+  },
+  {
+   "id": "commands",
+   "parent": null,
+   "title": "Verbs and commands over the library",
+   "files": [
+    "verbs/verb.ts",
+    "commands/index.ts",
+    "commands/inputs.ts",
+    "commands/media.ts",
+    "commands/verbs.ts",
+    "commands/data/commands.ts"
+   ],
+   "rules": "verb definition and the commands built on it"
+  },
+  {
+   "id": "entry",
+   "parent": null,
+   "title": "Package public entry",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "re-exports across all domains"
+  }
+ ],
+ "moves": [
+  {
+   "file": "commands/index.ts",
+   "what": "note-tool, holding and decision-saying exports (NOTE_TOOLS, everyHolding, holdingLines, justificationSaid, supersededLines, library naming) duplicate knowledge/notes and decisions; consolidate there",
+   "to": "knowledge-notes"
+  },
+  {
+   "file": "commands/index.ts",
+   "what": "held plan write helpers (heldPending, heldSaid, holdPlanChange, refuseHeldPlanWrite, editPlanRecord) duplicate work/in-flight/plan-hold",
+   "to": "work-plan-hold"
+  },
+  {
+   "file": "knowledge/notes/elsewhere.ts",
+   "what": "cross-project library naming (libraryNamed, contextIn, PROJECT_INPUT) is verb context, not notes",
+   "to": "commands"
+  }
+ ],
+ "judgments": [
+  "Schema files go with the domain whose records they describe (health, work, plan, knowledge, decisions), not into one schema node; project/open/record-schemas.ts only assembles them.",
+  "records/store/behaviour-suite* is test-support but sits in the store package; I made it its own node instead of folding into the store, since only tests use it.",
+  "knowledge/notes/elsewhere.ts stays in notes (only notes and the barrel import it) though it uses verbs; noted as a move.",
+  "api/printable.ts has no importers; placed in api because it co-changes with api/index.ts.",
+  "work/routing.ts placed at work top level because both health and fyi use it, rather than in waits.",
+  "plan/plugin-plan.ts split from the plan core as its own job, though it is tightly coupled to work-model.",
+  "commands/verbs.ts (a re-export) and verbs/verb.ts joined commands instead of a separate verbs node, because the verb system is only used by commands and note tools.",
+  "knowledge/schema.ts kept at the knowledge top, not under notes, because project schemas and the barrel also use it."
+ ]
+}

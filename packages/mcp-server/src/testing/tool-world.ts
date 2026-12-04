@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 
 import { openActivityLog, type ActivityLog } from "@storytree/session-management";
+import { frictionParts } from "@storytree/session-management/friction/closing";
 import { idOf, type Agent } from "./agent.js";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
@@ -62,6 +63,7 @@ export const TOOLS = [
   "present_question",
   "raise_question",
   "read_context",
+  "read_measure",
   "record_friction",
   "record_resteer",
   "reinforce",
@@ -75,10 +77,12 @@ export const TOOLS = [
   "schedule_due",
   "schedule_ran",
   "search_notes",
+  "set_pool_policy",
   "set_up_project",
   "set_wait",
   "settle_question",
   "show_plan",
+  "show_pool_policy",
   "stale_claims",
   "stop_own_run",
   "take_starter_pack",
@@ -97,6 +101,7 @@ export interface World {
 
 export async function withProject(body: (world: World) => Promise<void>): Promise<void> {
   const project = uniqueProjectName();
+  const undo = useStoryKinds(frictionParts);
   await withTempDir(async (dir) => {
     const folder = path.join(dir, "site");
     mkdirSync(folder);
@@ -112,6 +117,7 @@ export async function withProject(body: (world: World) => Promise<void>): Promis
         await storytree.close();
       } finally {
         await dropTestProjects([project]);
+        undo();
       }
     }
   });

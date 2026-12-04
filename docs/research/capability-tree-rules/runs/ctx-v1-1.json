@@ -1,0 +1,100 @@
+{
+ "nodes": [
+  {
+   "id": "front",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [],
+   "rules": "R2 interface parent"
+  },
+  {
+   "id": "api",
+   "parent": "front",
+   "title": "Expose the API",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2 package entry file that only re-exports"
+  },
+  {
+   "id": "commands",
+   "parent": "front",
+   "title": "Run the identity commands",
+   "files": [
+    "identity/command.ts",
+    "identity/verbs.ts"
+   ],
+   "rules": "R2 command handlers and verb table"
+  },
+  {
+   "id": "settingsview",
+   "parent": "front",
+   "title": "Show the settings view",
+   "files": [
+    "view/index.ts",
+    "view/render.ts",
+    "view/styles.ts",
+    "view/decision-rights.ts",
+    "settings/panel.ts"
+   ],
+   "rules": "R2 views and the page channel handler; R5 view folder"
+  },
+  {
+   "id": "projectsettings",
+   "parent": null,
+   "title": "Keep project location and computer settings",
+   "files": [
+    "routing/index.ts",
+    "routing/local-handoff.ts",
+    "routing/project-choice.ts",
+    "routing/routing.ts",
+    "routing/trunks.ts",
+    "routing/windows-security.ts",
+    "settings/bridge.ts",
+    "settings/decision-rights.ts",
+    "settings/delegations.ts",
+    "settings/parts.ts",
+    "settings/services.ts",
+    "settings/settings.ts",
+    "settings/stored-checks.ts",
+    "settings/system.ts"
+   ],
+   "rules": "R1 job; R6 routing and settings import each other, so one capability"
+  },
+  {
+   "id": "caller",
+   "parent": null,
+   "title": "Name the calling session",
+   "files": [
+    "caller/caller.ts",
+    "caller/harnesses.ts",
+    "caller/index.ts"
+   ],
+   "rules": "R5 caller folder with entry"
+  },
+  {
+   "id": "identity",
+   "parent": null,
+   "title": "Verify and remember signed-in users",
+   "files": [
+    "identity/client.ts",
+    "identity/desktop.ts",
+    "identity/http.ts",
+    "identity/index.ts",
+    "identity/service.ts",
+    "identity/session-store.ts",
+    "identity/store.ts",
+    "identity/workos-token.ts"
+   ],
+   "rules": "R5 identity folder with entry, kept whole"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "routing/routing.ts imports settings/settings.ts (readLibrary) and settings/settings.ts imports routing/index.ts (storytreeHome). That makes a loop between two sibling folders. I found no reaction code to move that breaks it. I merged routing and settings into one capability by R6, which overrides R5's rule against merging folders.",
+  "identity/command.ts and identity/verbs.ts are command handlers, so they went to the interface instead of staying with the identity folder. They are the only files taken out of it. identity/http.ts only forwards to the service, but it stays in identity because identity/index.ts re-exports it.",
+  "settings/panel.ts is a page-channel handler that only forwards to settings, so I put it with the views.",
+  "settings/bridge.ts is used by the panel and the views, but also sits in the settings folder. It stays in the merged capability as a loose file (R5) instead of becoming its own part.",
+  "The caller folder stands alone. Nothing else in the package imports it, so R3 puts it at the top."
+ ]
+}

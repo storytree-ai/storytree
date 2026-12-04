@@ -6,7 +6,7 @@ import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOp
 
 import { thisMachine, type ActivityLog } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
-import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, isMainBranch, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
+import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { endClaim } from "./endings.js";
 
@@ -118,7 +118,7 @@ export async function claimAll(context: ClaimContext, ids: readonly string[], re
 }
 
 export async function claimClearingOwnerWait(context: ClaimContext, increment: string, reason: string): Promise<ClaimAnswer> {
-  const answer = await claim(context, increment, reason, { throughOwnerWait: true });
+  const answer = await claim({ ...context, project: context.library.name }, increment, reason, { throughOwnerWait: true });
   if (answer.ok) await context.library.removeWaitFor(increment, "owner", { ...context.writer, reason: `cleared by ${context.session}, which finishes it: ${reason}` });
   return answer;
 }
@@ -210,8 +210,8 @@ export async function holdForPull(context: ClaimContext, session: string, pr: nu
     const own = [...(await heldNow(log, context)).values()].filter((claim) => claim.session === session);
     const handed = new Set([...(increment === undefined ? [] : [increment]), ...own.filter((claim) => claim.branch === branch).flatMap((claim) => claim.increment ?? [])]);
     for (const claim of own) {
-      const branchless = (claim.branch === undefined || isMainBranch(claim.branch)) && [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
-      if (claim.branch !== branch && !branchless) continue;
+      const onHanded = [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
+      if (claim.branch !== branch && !onHanded) continue;
       await log.append({ session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "claimed", ...partOf(claim),
         reason: claim.reason, takenOverFrom: session, branch, ...(claim.under === undefined ? {} : { under: claim.under }) });
       moved.push(claim.increment ?? claim.capability!);
@@ -236,8 +236,12 @@ export async function letGo(context: ClaimContext, pr: number, reason: string, {
   });
 }
 
-export async function recordRed(context: ClaimContext, pr: number, increment: string, conflict: boolean, checks: string[]): Promise<void> {
-  await context.log.append(context.project, { session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "pr-red", pr, increment, conflict, checks });
+export async function recordRed(context: ClaimContext, pr: number, increment: string, conflict: boolean, checks: string[], fix?: string): Promise<void> {
+  await context.log.append(context.project, { session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "pr-red", pr, increment, conflict, checks, ...(fix === undefined ? {} : { fix }) });
+}
+
+export async function recordFixStarted(context: ClaimContext, pr: number, increment: string, fix: string): Promise<void> {
+  await context.log.append(context.project, { ...who(context), kind: "fix-started", pr, increment, fix });
 }
 
 export const WATCHER_SESSION = "watcher";
@@ -252,7 +256,8 @@ export async function recordQueueRed(context: ClaimContext, red: QueueRed): Prom
   await context.log.append(context.project, { session: WATCHER_SESSION, harness: "watcher", source: context.source ?? "tool", kind: "queue-red", ...red });
 }
 
-export async function releaseAsked(context: ClaimContext, increment: string): Promise<string[]> {
+export async function releaseAsked(given: ClaimContext, increment: string): Promise<string[]> {
+  const context = { ...given, project: given.library.name };
   return context.log.locked(context.project, async (log) => {
     const standing = await heldNow(log, context);
     if (standing.get(increment)?.session !== context.session) return [];

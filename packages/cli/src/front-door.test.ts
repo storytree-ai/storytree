@@ -34,6 +34,8 @@ import { PIN_FAMILIES } from "@storytree/map/pin-verbs";
 import { PLUGIN_FAMILIES } from "@storytree/plugin-loader/verbs";
 import { HARVEST_FAMILIES } from "@storytree/ci-harvest/verbs";
 import { CODE_MEASURES_FAMILIES } from "@storytree/code-measures/verbs";
+import { LEASES_FAMILIES } from "@storytree/leases/verbs";
+import { POOL_FAMILIES } from "@storytree/agent-pool/verbs";
 import type { Reading } from "./usage/reading.js";
 
 import * as door from "./door.js";
@@ -44,7 +46,7 @@ import armCheckParts from "./parts/arm-checks.js";
 import { BuiltCommand, dropTestProjects, inWorld, storytree, testServerUrl, uniqueProjectName } from "./testing/cli.js";
 
 const command = new BuiltCommand();
-const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...IDENTITY_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES];
+const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...IDENTITY_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 before(() => command.build());
@@ -372,6 +374,8 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     const stories = await world.run(["story", "list", "--help"]);
     const resteers = await world.run(["resteer", "list", "--help"]);
     const claims = await world.run(["claims", "--help"]);
+    const sessionClaims = await world.run(["session", "claims", "--help"]);
+    const workspaceClaims = await world.run(["workspace", "claims", "--help"]);
 
     assert.equal(waited.code, 0, waited.stderr);
     assert.match(waited.stdout, /storytree wait is storytree arc increment wait\n/);
@@ -394,6 +398,12 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     assert.equal(claims.code, 0, claims.stderr);
     assert.match(claims.stdout, /storytree claims is storytree noticeboard\n/);
     assert.match(claims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
+    assert.equal(sessionClaims.code, 0, sessionClaims.stderr);
+    assert.match(sessionClaims.stdout, /storytree session claims is storytree noticeboard\n/);
+    assert.match(sessionClaims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
+    assert.equal(workspaceClaims.code, 0, workspaceClaims.stderr);
+    assert.match(workspaceClaims.stdout, /storytree workspace claims is storytree noticeboard\n/);
+    assert.match(workspaceClaims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
   });
 });
 
@@ -591,15 +601,19 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
 });
 
-test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: escape, from CI harvest, measure, from Code measures, pin, from Code map, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
+test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Session management, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual([recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)], [["escape", "measure", "pin", "feedback"], ["ci-harvest", "code-measures", "map", "surface-feedback"]]);
-  const frictionClosing = frictionParts[0]!;
+  assert.deepEqual(
+    [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
+    [["pool-policy", "escape", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "code-measures", "map", "session-management", "session-management", "surface-feedback"]],
+  );
+  const frictionClosing = frictionParts.find((part) => "remedies" in part)!;
   const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }]);
-
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }], "the closing step is composed once, as Session management's");
+  const handed = storyKinds.parts.flatMap((part, index) => frictionParts.includes(part as never) ? [storyKinds.owners[index]] : []);
+  assert.deepEqual(handed, frictionParts.map(() => "session-management"), "every part Session management hands, its two kinds and its closing step, is composed once, as its own");
   t.after(useStoryKinds(storyKinds.parts));
   await inWorld(command, async (world) => {
     const library = await world.library();

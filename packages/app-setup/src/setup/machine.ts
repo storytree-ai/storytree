@@ -20,7 +20,7 @@ export interface MachineState {
   readonly git: ToolState;
   readonly node: { readonly state: "ok" | "old" | "missing" | "not answering"; readonly version?: string };
   readonly waitMs: number;
-  readonly elevated?: boolean;
+  readonly elevated?: boolean | "could not tell";
 }
 
 export type MachineOptions = CodexOptions;

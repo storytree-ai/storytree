@@ -1,4 +1,4 @@
-import { ciTimesLines, type CiGoing } from "./lines.js";
+import { ciTimesLines } from "./lines.js";
 import type { CiTimesReading } from "./reading.js";
 
 export const READ_EVERY_MS = 60 * 1000;
@@ -9,28 +9,23 @@ const STYLES = `
   border-radius: 5px; background: rgb(16 20 24 / .95); color: #8d9693; font: 11px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
   white-space: pre; pointer-events: auto; user-select: none; }
 .ci-times[hidden] { display: none; }
-/* A narrow map cuts the last figures first: the live count, then the queue's, and so on; the first gives way last. */
 .ci-times-item { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ci-times-item:nth-child(1) { flex-shrink: 0.01; }
-.ci-times-item:nth-child(2) { flex-shrink: 0.1; }
-.ci-times-item:nth-child(3) { flex-shrink: 1; }
-.ci-times-item:nth-child(4) { flex-shrink: 10; }
-.ci-times-item + .ci-times-item::before { content: "·"; margin: 0 7px; opacity: .5; }
+.ci-times-item + .ci-times-item { margin-left: 14px; }
 .ci-times-spark { letter-spacing: 1px; color: #a9b3af; }
 .ci-times-spark-before { opacity: .45; }
 `;
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (one) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[one]!);
 
-export function renderCiTimes(reading: CiTimesReading, now = new Date(), going?: CiGoing): string {
-  const lines = ciTimesLines(reading, now, going);
+export function renderCiTimes(reading: CiTimesReading, now = new Date()): string {
+  const lines = ciTimesLines(reading, now);
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
-  return [
-    `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}${lines.was === "" ? "" : ` ${escape(lines.was)}`}</span>`,
-    `<span class="ci-times-item" data-ci-times="run">${escape(lines.run)}</span>`,
-    `<span class="ci-times-item" data-ci-times="queue">${escape(lines.queue)}</span>`,
-    `<span class="ci-times-item" data-ci-times="going">${escape(lines.going)}</span>`,
-  ].join("");
+  const cycles = lines.cycles === undefined ? "" : `<span class="ci-times-item" data-ci-times="cycles">${escape(lines.cycles)}</span>`;
+  const reviews = lines.reviews === undefined ? "" : `<span class="ci-times-item" data-ci-times="reviews">${escape(lines.reviews)}</span>`;
+  const friction = lines.friction === undefined ? "" : `<span class="ci-times-item" data-ci-times="friction">${escape(lines.friction)}</span>`;
+  const usage = lines.usage.map((line) => `<span class="ci-times-item" data-ci-times="usage">${escape(line)}</span>`).join("");
+  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${cycles}${reviews}${friction}${usage}`;
 }
 
 export interface CiTimesHost {
@@ -47,7 +42,7 @@ interface Sheet {
   replaceSync(text: string): void;
 }
 
-export function mountCiTimes(host: CiTimesHost, { read, going = () => undefined, everyMs = READ_EVERY_MS, now = () => new Date() }: { read(): Promise<CiTimesReading | undefined>; going?: () => CiGoing | undefined; everyMs?: number; now?: () => Date }): { stop(): void } {
+export function mountCiTimes(host: CiTimesHost, { read, everyMs = READ_EVERY_MS, now = () => new Date() }: { read(): Promise<CiTimesReading | undefined>; everyMs?: number; now?: () => Date }): { stop(): void } {
   const document = host.ownerDocument;
   const sheet = new document.defaultView!.CSSStyleSheet();
   sheet.replaceSync(STYLES);
@@ -58,9 +53,8 @@ export function mountCiTimes(host: CiTimesHost, { read, going = () => undefined,
     const reading = await read().catch(() => null);
     if (stopped || reading === null) return;
     host.hidden = reading === undefined;
-    const live = going();
-    host.innerHTML = reading === undefined ? "" : renderCiTimes(reading, now(), live);
-    host.title = reading === undefined ? "" : ciTimesLines(reading, now(), live).detail;
+    host.innerHTML = reading === undefined ? "" : renderCiTimes(reading, now());
+    host.title = reading === undefined ? "" : ciTimesLines(reading, now()).detail;
   };
   void draw();
   const timer = setInterval(() => void draw(), everyMs);

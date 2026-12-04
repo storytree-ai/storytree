@@ -1,0 +1,299 @@
+{
+ "nodes": [
+  {
+   "id": "records",
+   "parent": null,
+   "title": "Keep records",
+   "files": [
+    "records/index.ts"
+   ],
+   "rules": "R5 folder entry; parent of store and rules"
+  },
+  {
+   "id": "records-store",
+   "parent": "records",
+   "title": "Store and revert records",
+   "files": [
+    "records/store/behaviour-suite-helpers.ts",
+    "records/store/behaviour-suite-history.ts",
+    "records/store/behaviour-suite-reverts.ts",
+    "records/store/behaviour-suite-writes.ts",
+    "records/store/behaviour-suite.ts",
+    "records/store/index.ts",
+    "records/store/memory.ts",
+    "records/store/pg.ts",
+    "records/store/records.ts",
+    "records/store/seed-connection.ts",
+    "records/store/types.ts",
+    "records/store/waits.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "records-check",
+   "parent": "records",
+   "title": "Check records",
+   "files": [
+    "records/rules/activity-line.ts",
+    "records/rules/code-distance.ts",
+    "records/rules/creation-order.ts",
+    "records/rules/errors.ts",
+    "records/rules/fields.ts",
+    "records/rules/index.ts",
+    "records/rules/plugin-kinds.ts",
+    "records/rules/records.ts",
+    "records/rules/references.ts",
+    "records/rules/schedule.ts",
+    "records/rules/schema.ts",
+    "records/rules/story-kinds.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "records-ask",
+   "parent": "records",
+   "title": "Answer fixed questions",
+   "files": [
+    "api/data-questions.ts"
+   ],
+   "rules": "R2 job taken out of the interface; R2b it imports only the records entry"
+  },
+  {
+   "id": "plan",
+   "parent": null,
+   "title": "Keep the plan",
+   "files": [
+    "plan/index.ts",
+    "plan/plan-guidance.ts",
+    "plan/plan-links.ts",
+    "plan/plan-numbers.ts",
+    "plan/plan-tree.ts",
+    "plan/plugin-plan.ts",
+    "plan/pr-cutover.ts",
+    "plan/schema.ts",
+    "plan/story-survey.ts",
+    "plan/work-model.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "health",
+   "parent": null,
+   "title": "Record contract health",
+   "files": [
+    "health/health-reading.ts",
+    "health/health-record.ts",
+    "health/index.ts",
+    "health/schema.ts"
+   ],
+   "rules": "R5 one folder; kept apart from the plan by R6 (it imports work, and work imports plan)"
+  },
+  {
+   "id": "work",
+   "parent": null,
+   "title": "Coordinate the work",
+   "files": [
+    "work/index.ts",
+    "work/schema.ts",
+    "work/routing.ts"
+   ],
+   "rules": "R5 folder with subfolders; its entry, schema and routing are its own files"
+  },
+  {
+   "id": "work-carry",
+   "parent": "work",
+   "title": "Carry arcs and increments",
+   "files": [
+    "work/in-flight/closing-steps.ts",
+    "work/in-flight/pending-changes.ts",
+    "work/in-flight/plan-hold.ts",
+    "work/in-flight/wait-writes.ts",
+    "work/in-flight/waits.ts",
+    "work/in-flight/work-in-flight-types.ts",
+    "work/in-flight/work-in-flight.ts",
+    "work/in-flight/work-snapshot.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "work-owner",
+   "parent": "work",
+   "title": "Ask and tell the owner",
+   "files": [
+    "work/questions/owner-questions.ts",
+    "work/questions/fyi.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "memory",
+   "parent": null,
+   "title": "Keep the memory graph",
+   "files": [
+    "knowledge/index.ts",
+    "knowledge/schema.ts"
+   ],
+   "rules": "R4a the knowledge entry is how users reach its subfolders; they stay its children"
+  },
+  {
+   "id": "memory-notes",
+   "parent": "memory",
+   "title": "Write notes",
+   "files": [
+    "knowledge/notes/elsewhere.ts",
+    "knowledge/notes/front-covers.ts",
+    "knowledge/notes/kinds.ts",
+    "knowledge/notes/knowledge.ts",
+    "knowledge/notes/memory-upgrade.ts",
+    "knowledge/notes/notes.ts",
+    "knowledge/notes/ranked.ts",
+    "knowledge/notes/stale-edit.ts",
+    "knowledge/notes/similarity.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "memory-decisions",
+   "parent": "memory",
+   "title": "Record decisions",
+   "files": [
+    "knowledge/decisions/adr.ts",
+    "knowledge/decisions/corrections.ts",
+    "knowledge/decisions/decision-log.ts",
+    "knowledge/decisions/index.ts",
+    "knowledge/decisions/schema.ts",
+    "knowledge/decisions/supersede.ts"
+   ],
+   "rules": "R5 one folder; R3d its users are notes and the parent entry, so it stays under the parent"
+  },
+  {
+   "id": "memory-rank",
+   "parent": "memory",
+   "title": "Rank records by meaning and words",
+   "files": [
+    "knowledge/search/embedding.ts",
+    "knowledge/search/embedding-model.ts",
+    "knowledge/search/embeddings.ts",
+    "knowledge/search/whole-words.ts"
+   ],
+   "rules": "R5 one folder; R3 its users are notes and the parent entry, so it stays under the parent"
+  },
+  {
+   "id": "librarian",
+   "parent": null,
+   "title": "Tend the library",
+   "files": [
+    "knowledge/librarian/catalogue.ts",
+    "knowledge/librarian/graduation.ts",
+    "knowledge/librarian/index.ts",
+    "knowledge/librarian/links.ts",
+    "knowledge/librarian/notes.ts"
+   ],
+   "rules": "R4c it tends records the memory graph owns, so it is not a child of it; R5 folder with subfolder"
+  },
+  {
+   "id": "librarian-rounds",
+   "parent": "librarian",
+   "title": "Run curation rounds",
+   "files": [
+    "knowledge/librarian/rounds/host.ts",
+    "knowledge/librarian/rounds/index.ts",
+    "knowledge/librarian/rounds/rounds.ts",
+    "knowledge/librarian/rounds/tools.ts"
+   ],
+   "rules": "R5 one folder, one leaf; R3 only the librarian uses it"
+  },
+  {
+   "id": "host",
+   "parent": null,
+   "title": "Host project libraries",
+   "files": [
+    "project/index.ts"
+   ],
+   "rules": "R5 folder entry with subfolders"
+  },
+  {
+   "id": "host-open",
+   "parent": "host",
+   "title": "Open a project",
+   "files": [
+    "project/open/storytree.ts",
+    "project/open/names.ts",
+    "project/open/schema.ts",
+    "project/open/schema-merged.ts",
+    "project/open/record-schemas.ts",
+    "project/open/upgrades.ts",
+    "project/open/factory.ts",
+    "project/open/switches.ts",
+    "project/open/record-cache.ts",
+    "project/open/snapshot.ts"
+   ],
+   "rules": "R5 one folder, one leaf; R3c the wiring imports do not count as use"
+  },
+  {
+   "id": "host-server",
+   "parent": "host",
+   "title": "Reach a shared server",
+   "files": [
+    "project/shared/address.ts",
+    "project/shared/connection-error.ts",
+    "project/shared/server.ts",
+    "project/shared/websocket.ts",
+    "project/shared/reads.ts",
+    "project/shared/outside-writer.ts",
+    "project/shared/where.ts"
+   ],
+   "rules": "R5 one folder, one leaf"
+  },
+  {
+   "id": "door",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2 the package entry is an interface"
+  },
+  {
+   "id": "door-api",
+   "parent": "door",
+   "title": "Expose the API",
+   "files": [
+    "api/index.ts",
+    "api/library.ts",
+    "api/printable.ts"
+   ],
+   "rules": "R2 one child per surface"
+  },
+  {
+   "id": "door-commands",
+   "parent": "door",
+   "title": "Run the library's commands",
+   "files": [
+    "commands/index.ts",
+    "commands/inputs.ts",
+    "commands/media.ts",
+    "commands/verbs.ts",
+    "commands/data/commands.ts"
+   ],
+   "rules": "R2 command handlers are an interface surface"
+  },
+  {
+   "id": "verbs",
+   "parent": null,
+   "title": "Define the command shape",
+   "files": [
+    "verbs/verb.ts"
+   ],
+   "rules": "R3 used by knowledge, project and work, so it goes to the root; R8 shared shape"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "The proposed tree put the plan and contract health together under 'Keep the map' (R4b). That closes a loop between siblings (R6). Health imports work, and work imports plan, which would sit inside that parent. No reaction code could move to break the loop, so health stands at the top and plan is its own top-level capability.",
+  "Decisions and search stay as children of the memory graph instead of going inside notes. Each is used by notes and by the parent's entry file, and R3d counts the entry as the parent, so the lowest shared parent is the memory graph.",
+  "Answer fixed questions (api/data-questions.ts) stays inside Keep records. It does real work and imports only the records entry (R2b).",
+  "The librarian stays at the top level (R4c) even though it co-changes with the memory graph.",
+  "commands/index.ts and commands/verbs.ts mostly re-export and wire, so they stay in the interface with no code moved out."
+ ]
+}

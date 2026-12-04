@@ -32,15 +32,19 @@ test("6.75 the tool server mounts the tool parts its story packages' manifests n
   assert.deepEqual(served("another-project"), [false, true, true, true, true], "another project gets all but the librarian's (ADR-0644 U1)");
 });
 
-test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: escape, from CI harvest, measure, from Code measures, pin, from Code map, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
+test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent runner, escape, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Session management, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("../parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual([recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)], [["escape", "measure", "pin", "feedback"], ["ci-harvest", "code-measures", "map", "surface-feedback"]]);
-  const frictionClosing = frictionParts[0]!;
+  assert.deepEqual(
+    [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
+    [["pool-policy", "escape", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "code-measures", "map", "session-management", "session-management", "surface-feedback"]],
+  );
+  const frictionClosing = frictionParts.find((part) => "remedies" in part)!;
   const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }]);
-
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }], "the closing step is composed once, as Session management's");
+  const handed = storyKinds.parts.flatMap((part, index) => frictionParts.includes(part as never) ? [storyKinds.owners[index]] : []);
+  assert.deepEqual(handed, frictionParts.map(() => "session-management"), "every part Session management hands, its two kinds and its closing step, is composed once, as its own");
   t.after(useStoryKinds(storyKinds.parts));
   await withProject(async ({ library }) => {
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });

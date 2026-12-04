@@ -20,40 +20,6 @@ export const DRILL_FIXERS: Readonly<Record<DrillLayer | "none", "test-writer" | 
 
 const knowledgeHead = { title: nonEmpty, description: nonEmpty, links: ids.optional() };
 
-export const FRICTION_STATES = ["open", "routed", "resolved", "dismissed"] as const;
-export type FrictionState = (typeof FRICTION_STATES)[number];
-
-export function judgedState(route: string, dischargedBy: string | undefined): FrictionState {
-  if (route === "nothing") return "dismissed";
-  return dischargedBy === undefined ? "routed" : "resolved";
-}
-
-const provenance = z
-  .object({ branch: nonEmpty, date: nonEmpty, source: z.enum(["retro", "run-analysis"]) })
-  .strict();
-
-const RESTEER_MODES = [
-  "disobey-task-specification",
-  "disobey-role-specification",
-  "step-repetition",
-  "loss-of-conversation-history",
-  "unaware-of-termination-conditions",
-  "conversation-reset",
-  "fail-to-ask-for-clarification",
-  "task-derailment",
-  "information-withholding",
-  "ignored-other-agents-input",
-  "reasoning-action-mismatch",
-  "premature-termination",
-  "no-or-incomplete-verification",
-  "incorrect-verification",
-  "tool-defect",
-  "environment-defect",
-  "missing-capability",
-  "data-model-gap",
-  "no-mast-home",
-] as const;
-
 export const KNOWLEDGE_RECORD_SCHEMAS = {
   definition: z
     .object({
@@ -118,47 +84,6 @@ export const KNOWLEDGE_RECORD_SCHEMAS = {
       aliases: z.array(nonEmpty).optional(),
     })
     .strict(),
-  friction: z
-    .object({
-      ...knowledgeHead,
-      statement: nonEmpty,
-      evidence: nonEmpty,
-      impact: nonEmpty,
-      state: z.enum(FRICTION_STATES),
-      route: z.enum(["adr", "tool", "principle", "guardrail", "process", "definition", "edit-existing", "nothing"]).optional(),
-      routeReason: nonEmpty.optional(),
-      provenance: provenance.optional(),
-      reinforcedBy: z.array(z.object({ branch: nonEmpty, date: nonEmpty, evidence: nonEmpty }).strict()).optional(),
-      dischargedBy: nonEmpty.optional(),
-      increment: nonEmpty.optional(),
-      from: z.object({ project: nonEmpty, increment: nonEmpty.optional() }).strict().optional(),
-      lease: z.object({ holder: nonEmpty, until: nonEmpty }).strict().optional(),
-      lookup: z.union([z.literal("none"), z.object({ shown: ids, noneMatch: z.boolean() }).strict()]).optional(),
-    })
-    .strict(),
-  resteer: z
-    .object({
-      ...knowledgeHead,
-      doing: nonEmpty,
-      redirect: nonEmpty,
-      evidence: nonEmpty,
-      selfReport: nonEmpty.optional(),
-      disposition: z.enum(["defect", "taste"]),
-      dispositionBy: z.enum(["owner", "agent"]),
-      mode: z.enum(RESTEER_MODES).optional(),
-      provenance: provenance.optional(),
-      increment: nonEmpty.optional(),
-    })
-    .strict()
-    .superRefine((fields, context) => {
-      if (fields.disposition === "defect" && fields.mode === undefined) {
-        context.addIssue({
-          code: "custom",
-          path: ["mode"],
-          message: 'a re-steer marked "defect" needs field "mode", its failure mode ("no-mast-home" when none describes it)',
-        });
-      }
-    }),
   techstack: z
     .object({ ...knowledgeHead, statement: nonEmpty, whatItIs: nonEmpty, whyThis: nonEmpty, constraints: nonEmpty.optional() })
     .strict(),
@@ -256,8 +181,6 @@ export type KnowledgeKind =
   | "pattern"
   | "process"
   | "agent"
-  | "friction"
-  | "resteer"
   | "techstack"
   | "check"
   | "research"
@@ -271,8 +194,6 @@ export const KNOWLEDGE_SCHEMA_VERSIONS: Readonly<Record<keyof typeof KNOWLEDGE_R
   pattern: 1,
   process: 1,
   agent: 1,
-  friction: 2,
-  resteer: 1,
   techstack: 1,
   check: 1,
   research: 1,

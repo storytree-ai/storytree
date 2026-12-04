@@ -34,20 +34,23 @@ function host(): CiTimesHost {
   return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } } };
 }
 
-test("6.6 The map's bottom-left strip shows the CI times reading as four dim figures on one line, time to merge with its sparkline, and no strip with nothing recorded", async (t) => {
-  assert.deepEqual(lines(renderCiTimes(READING, NOW)), [
-    "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂ 57 min last week",
-    "Run 13 min, Windows slowest",
-    "Queue reds 22%",
-    "In CI 2, in queue 1, 3 min ago",
-  ]);
-
+test("6.6 The map's bottom-left strip shows only the median time to merge and its sparkline, with only their hover, when the reading has no cycles, and no strip with nothing recorded", async (t) => {
+  const expected = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
   const shown = host();
   const block = mountCiTimes(shown, { read: async () => READING, now: () => NOW });
   await tick();
   assert.equal(shown.hidden, false);
-  assert.match(shown.innerHTML, /Queue reds 22%/);
-  assert.match(shown.title, /22 of 100 merge-queue runs failed/);
+  assert.deepEqual({ strip: lines(shown.innerHTML), hover: shown.title }, {
+    strip: [expected],
+    hover: [
+      "acme/shop, the last 7 days against the 7 before.",
+      "To merge: ready for review to merged, the median of 40 pull requests this week; the bars, each day's median over two weeks, last week's dimmed.",
+    ].join("\n"),
+  });
+  for (const removed of [/57 min last week/, /Run 13 min|Run:/, /Windows slowest|slowest:/, /Queue reds 22%|Queue reds:/, /In CI 2|In CI and in queue:/, /in queue 1/]) {
+    assert.doesNotMatch(shown.innerHTML, removed);
+    assert.doesNotMatch(shown.title, removed);
+  }
   assert.match((shown.ownerDocument.adoptedStyleSheets as unknown as { text: string }[]).map(({ text }) => text).join(""), /\.ci-times \{ position: absolute; left: calc\(var\(--rail-width, 0px\) \+ 12px\); bottom: 8px/,
     "pinned to the map's bottom-left, beside the rail");
   block.stop();
@@ -61,16 +64,69 @@ test("6.6 The map's bottom-left strip shows the CI times reading as four dim fig
   assert.equal(empty.innerHTML, "");
 });
 
-test("6.6 The strip says a long time to merge in hours, and a last recording hours or days old by its age", () => {
+const CYCLES = { runs: 2.26, failed: 0.66 };
+const CYCLES_LINE = "2.3 runs to merge, 0.7 failed";
+
+test("6.6 · with the CI cycle count of 6.19 the strip shows it after time to merge as its own item, '<runs> runs to merge, <failed> failed', each mean to one decimal and shown when zero", () => {
+  const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES }, NOW)), [MERGE, CYCLES_LINE]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: { runs: 3, failed: 0 } }, NOW)), [MERGE, "3.0 runs to merge, 0.0 failed"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: { runs: 0, failed: 0 } }, NOW)), [MERGE, "0.0 runs to merge, 0.0 failed"]);
+  assert.deepEqual(lines(renderCiTimes(READING, NOW)), [MERGE], "no cycles, no item");
+});
+
+test("6.6 · the cycle count sits between time to merge and the plan usage items", () => {
+  const usage = [
+    { engine: "kimi" as const, percent: 7, resetsAt: "2026-11-15T12:00:00.000Z", source: "Kimi usage page", machine: "mint", seenAt: "2026-11-10T09:00:00.000Z" },
+    { engine: "claude" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" },
+  ];
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW)), ["To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂", CYCLES_LINE, "Claude 42% · resets Thu", "Kimi 7% · resets Sun"]);
+});
+
+test("6.6 · the hover says, after the to-merge line, that the cycle count is the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many failed", async () => {
+  const shown = host();
+  const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES }), now: () => NOW });
+  await tick();
+  block.stop();
+  const hover = shown.title.split("\n");
+  assert.equal(hover.length, 3);
+  assert.equal(hover[0], "acme/shop, the last 7 days against the 7 before.");
+  assert.match(hover[1]!, /^To merge: /);
+  for (const part of [/mean/, /pull request/, /7 days/, /every CI run/, /checks/, /merge.queue/, /re-run/, /failed/]) assert.match(hover[2]!, part);
+  assert.doesNotMatch(hover[2]!, /median/);
+});
+
+const REVIEWS = { mean: 2.5, pulls: 4, most: 5 };
+
+test("6.6 · with the review cycle count of 6.20 the strip shows it after the CI cycle count as its own item, '<mean> reviews to merge' to one decimal, and before the plan usage items", () => {
+  const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  const usage = [{ engine: "claude" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, reviews: REVIEWS, usage }, NOW)), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Claude 42% · resets Thu"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, reviews: { mean: 3, pulls: 1, most: 3 } }, NOW)), [MERGE, "3.0 reviews to merge"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES }, NOW)), [MERGE, CYCLES_LINE], "no reviews, no item");
+});
+
+test("6.6 · the hover says, after the runs-to-merge line, that the review count is reviews taken (code and test slices) per pull request merged in the last 7 days with a reviewed increment, the pull requests covered, the most one took, and that answering turns are not counted", async () => {
+  const shown = host();
+  const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES, reviews: REVIEWS }), now: () => NOW });
+  await tick();
+  block.stop();
+  const hover = shown.title.split("\n");
+  assert.equal(hover.length, 4);
+  assert.match(hover[2]!, /^Runs to merge: /);
+  for (const part of [/reviews taken/, /code and test/, /pull request/, /7 days/, /\b4 pull requests/, /\b5\b/, /answering turns/, /not counted/]) assert.match(hover[3]!, part);
+});
+
+test("6.6 The strip says a long time to merge in hours, without last week's figure or the recording's age", () => {
   const slow: CiTimesReading = { ...READING, toMerge: { ...READING.toMerge, median: 95, was: 150 }, readAt: "2026-11-10T09:00:00.000Z" };
-  assert.deepEqual(lines(renderCiTimes(slow, NOW)).map((line, at) => (at === 0 ? line.replace(/ [▁-█·]+ /, " ") : line)), [
-    "To merge 1 h 35 2 h 30 last week",
-    "Run 13 min, Windows slowest",
-    "Queue reds 22%",
-    "In CI 2, in queue 1, 3 h ago",
-  ]);
-  assert.match(lines(renderCiTimes({ ...slow, readAt: "2026-11-07T12:00:00.000Z" }, NOW))[3]!, /, 3 days ago$/);
-  assert.match(lines(renderCiTimes({ ...slow, readAt: NOW.toISOString(), queue: { reds: 0, runs: 0 } }, NOW)).slice(2).join("|"), /^Queue reds —\|.*, just now$/);
+  const expected = "To merge 1 h 35 ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  for (const reading of [
+    slow,
+    { ...slow, readAt: "2026-11-07T12:00:00.000Z" },
+    { ...slow, readAt: NOW.toISOString(), queue: { reds: 0, runs: 0 } },
+  ]) {
+    assert.deepEqual(lines(renderCiTimes(reading, NOW)), [expected]);
+  }
 });
 
 test("6.6 The app records only from a project folder whose origin is on GitHub, into that repository's times", async (t) => {
@@ -212,21 +268,4 @@ test("6.6 A recording under way when the library closes writes nothing more to i
   await recorded.catch(() => {});
   await tick();
   assert.deepEqual(logged, [], "the closed library is not written to, and no error is said");
-});
-
-test("6.8 Given a live count of the pull requests in CI and in the queue, the strip says it, live, rather than the last recording's; without one it says the recording's", async (t) => {
-  const live = { inCi: 4, inQueue: 0 };
-  assert.equal(lines(renderCiTimes(READING, NOW, live))[3], "In CI 4, in queue 0, live");
-
-  const shown = host();
-  const block = mountCiTimes(shown, { read: async () => READING, going: () => live, now: () => NOW });
-  t.after(() => block.stop());
-  const none = host();
-  const recorded = mountCiTimes(none, { read: async () => READING, going: () => undefined, now: () => NOW });
-  t.after(() => recorded.stop());
-  await tick();
-  assert.match(shown.innerHTML, /In CI 4, in queue 0, live/);
-  assert.match(shown.title, /In CI and in queue: the open pull requests as their branch states say them now\./);
-  assert.match(none.innerHTML, /In CI 2, in queue 1, 3 min ago/, "no live count: the recording's");
-  assert.match(none.title, /In CI and in queue: as the last recording saw them/);
 });

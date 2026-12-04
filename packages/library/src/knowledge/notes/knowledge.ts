@@ -1,7 +1,7 @@
 import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, handedNoteKinds, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
-import { judgedState, type KnowledgeKind } from "../schema.js";
+import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
-import { ARTIFACT_KINDS, knowledgeKinds } from "./kinds.js";
+import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "./kinds.js";
 import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionNumberPlan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
 import { MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";
@@ -14,9 +14,13 @@ const SUPERSESSION_FIELDS: readonly string[] = ["supersedes", "supersedesClauses
 
 const LINK_FIELDS = REFERENCE_FIELD_NAMES.filter((field) => !SUPERSESSION_FIELDS.includes(field));
 
-export type NoteType = "decision" | "definition" | KnowledgeKind;
-export type WrittenKind = KnowledgeKind | (keyof StoryNoteKinds & RecordType);
-export type NewKnowledge<K extends WrittenKind = KnowledgeKind> = K extends "friction" ? Omit<FieldsOf<K>, "state"> : FieldsOf<K>;
+export type HandedNoteType = keyof StoryNoteKinds & RecordType;
+export type CoreNoteType = "decision" | "definition" | KnowledgeKind;
+export type NoteType = CoreNoteType | HandedNoteType;
+export type WrittenKind = KnowledgeKind | HandedNoteType;
+export type NewKnowledge<K extends WrittenKind = KnowledgeKind> = K extends keyof StoryNoteKinds
+  ? StoryNoteKinds[K] extends infer Supplied extends string ? Omit<FieldsOf<K>, Supplied> : FieldsOf<K>
+  : FieldsOf<K>;
 export type Note = SchemaRecord<NoteType>;
 export interface Ranking {
   readonly embedder: EmbedderSource;
@@ -71,7 +75,6 @@ export function noteTypes(): readonly NoteType[] {
 }
 
 const PLAN_KINDS: readonly PlanKind[] = ["story", "capability", "contract", "arc", "increment"];
-const HISTORY_KINDS: readonly string[] = ["resteer", "friction"];
 
 function findableKinds(): readonly (NoteType | PlanKind)[] {
   return [...noteTypes(), ...PLAN_KINDS];
@@ -105,20 +108,6 @@ const OWN_VERBS: Readonly<Record<string, string>> = {
   number: "a decision keeps its assigned number",
   composed: "a composed statement is written with composeStatement",
 };
-
-const UNNAMED_STATE = "a friction report's state is never named: filing makes it open, and routing, a recurrence or closing the increment that remedies it moves it (ADR-1016 D2)";
-
-type FrictionEdit = { [F in keyof FieldsOf<"friction">]?: FieldsOf<"friction">[F] | undefined };
-
-function frictionMove(before: FieldsOf<"friction">, edit: FrictionEdit): FrictionEdit {
-  const after = { ...before, ...edit };
-  const recurred = (after.reinforcedBy?.length ?? 0) > (before.reinforcedBy?.length ?? 0);
-  if (recurred && (before.state === "resolved" || before.state === "dismissed")) {
-    return { ...edit, state: "open", route: undefined, routeReason: undefined, dischargedBy: undefined };
-  }
-  if (!("route" in edit) && !("dischargedBy" in edit)) return edit;
-  return { ...edit, state: after.route === undefined ? "open" : judgedState(after.route, after.dischargedBy) };
-}
 
 function refuseFrozenEdit(note: Note, change: object): void {
   if (note.type !== "experiment") return;
@@ -227,12 +216,10 @@ export class Knowledge {
     if (!knowledgeKinds().includes(kind)) {
       throw new RangeError(`writeKnowledge writes ${knowledgeKinds().join(", ")}, not ${JSON.stringify(kind)}`);
     }
-    await this.#checkNoteReferences(fields, kind);
-    if (kind === "friction") {
-      if ("state" in fields) throw new RangeError(UNNAMED_STATE);
-      return this.#records.create(kind, { ...fields, state: "open" } as FieldsOf<K>, options);
-    }
-    const written = await this.#records.create(kind, fields as FieldsOf<K>, options);
+    const filed = handedNoteKind(kind)?.note.filed;
+    const stored = filed === undefined ? fields : filed(fields as Record<string, unknown>) as NewKnowledge<K>;
+    await this.#checkNoteReferences(stored, kind);
+    const written = await this.#records.create(kind, stored as FieldsOf<K>, options);
     if (kind === "research") await this.#offerResearch(written as SchemaRecord<"research">, options);
     if (kind === "experiment" && (written as SchemaRecord<"experiment">).fields.frozen !== undefined) await this.#offerFrozenPlan(written as SchemaRecord<"experiment">, options);
     return written;
@@ -253,9 +240,10 @@ export class Knowledge {
     return this.#records.create("definition", definition, options);
   }
 
-  async refile<K extends KnowledgeKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K> | null> {
-    if (!knowledgeKinds().includes(kind) || kind === "friction" || kind === "resteer") {
-      throw new RangeError(`refile writes ${knowledgeKinds().filter((one) => one !== "friction" && one !== "resteer").join(", ")}, not ${JSON.stringify(kind)}`);
+  async refile<K extends WrittenKind>(id: string, kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K> | null> {
+    const writable = knowledgeKinds().filter((one) => handedNoteKind(one)?.note.captured === undefined);
+    if (!writable.includes(kind)) {
+      throw new RangeError(`refile writes ${writable.join(", ")}, not ${JSON.stringify(kind)}`);
     }
     const note = await liveRecord(this.#records, id, noteTypes());
     if (note === null) return null;
@@ -278,10 +266,8 @@ export class Knowledge {
     if (own !== undefined) throw new RangeError(`editNote does not change ${JSON.stringify(own)}: ${OWN_VERBS[own]}`);
     const note = await liveRecord(this.#records, id, noteTypes());
     if (note === null) return null;
-    if (note.type === "friction") {
-      if ("state" in fields) throw new RangeError(UNNAMED_STATE);
-      fields = frictionMove(note.fields, fields as FrictionEdit);
-    }
+    const edited = handedNoteKind(note.type)?.note.edited;
+    if (edited !== undefined) fields = edited(note.fields as Record<string, unknown>, fields) as NoteEdit;
     const references = checked(note.fields, fields);
     await this.#checkNoteReferences(references, note.type);
     if (LINK_FIELDS.some((field) => field in fields)) await this.#refuseLinkLoop(id, { ...note.fields, ...fields });
@@ -335,7 +321,7 @@ export class Knowledge {
       return all.filter((record) => {
         if (kinds !== undefined && !kinds.includes(record.type)) return false;
         if (history) return true;
-        if (HISTORY_KINDS.includes(record.type)) return kinds !== undefined;
+        if (historyKinds().includes(record.type)) return kinds !== undefined;
         return !superseded.has(record.id);
       });
     }, query, options, (record) => closed.has(record.id));

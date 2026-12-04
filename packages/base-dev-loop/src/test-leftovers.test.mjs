@@ -101,8 +101,15 @@ async function untilGone(at, what) {
   await waitUntil(() => !existsSync(at), 120_000, what);
 }
 
+function showWindowsPostgres(t, at) {
+  const listed = spawnSync("tasklist", ["/fi", "IMAGENAME eq postgres.exe", "/fo", "csv", "/nh"], { encoding: "utf8" });
+  t.diagnostic(`live postgres.exe processes while ${at} is still held:\n${listed.stdout || listed.stderr || listed.error?.message || `tasklist exited ${listed.status}`}`);
+}
+
 test("4.20 · a unit's end stops every Postgres server running on a data folder in its temp folder, whether it passed, failed or was killed, before the folder is removed", { timeout: 900_000 }, async (t) => {
   const steps = cleanups(t);
+  const errors = [];
+  t.mock.method(console, "error", (...args) => errors.push(args.map(String).join(" ")));
   for (const [ending, kill] of [["", false], ["throw new Error('red');", false], ["await new Promise(() => {});", true]]) {
     const root = serverUnit(steps, ending);
     let child;
@@ -113,7 +120,13 @@ test("4.20 · a unit's end stops every Postgres server running on a data folder 
     const result = await run;
     assert.equal(result.code === 0, ending === "", `the unit ${ending === "" ? "passed" : "did not pass"}:\n${result.output}`);
     await waitUntil(stopped, 1_000, `the server a unit left running (${ending || "pass"}) to be stopped when the unit ends`);
-    await untilGone(seen.temp, `the unit's temp folder (${ending || "pass"}) to be removed with the data folder in it`);
+    const removed = !existsSync(seen.temp);
+    if (!removed && process.platform === "win32") {
+      showWindowsPostgres(t, seen.temp);
+      assert.ok(errors.some((line) => line.startsWith("test harness: the unit's temp folder: ") && line.includes(`${path.basename(seen.temp)} is still held (`) && line.endsWith("); removing it once it lets go")), `the unit's temp folder (${ending || "pass"}) is removed or its background removal is pending:\n${errors.join("\n")}`);
+    } else {
+      assert.equal(removed, true, `the unit's temp folder (${ending || "pass"}) is removed with the data folder in it`);
+    }
   }
 });
 
@@ -132,10 +145,18 @@ test("4.21 · a run's start stops any Postgres server in Temp left by a run that
   const liveRun = path.join(temp, `st-unit-${process.pid}-LiVe99`);
   mkdirSync(liveRun);
 
-  sweepLeftovers({ tmp: temp });
+  const logged = [];
+  const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message) });
 
   await waitUntil(orphanStopped, 10_000, "the server in a gone run's unit folder to be stopped");
-  await untilGone(deadRun, "the gone run's unit folder to be removed");
+  const removed = !existsSync(deadRun);
+  if (!removed && process.platform === "win32") {
+    showWindowsPostgres(t, deadRun);
+    assert.ok(logged.some((line) => line.startsWith(`${deadRun} is still held (`) && line.endsWith("); removing it once it lets go")), `the gone run's unit folder is removed or its background removal is pending:\n${logged.join("\n")}`);
+  } else {
+    assert.equal(removed, true, "the gone run's unit folder is removed when the sweep returns");
+    assert.ok(swept.removed.includes(deadRun), "the sweep says it removed the gone run's unit folder");
+  }
   await waitUntil(staleStopped, 10_000, "a server in a storytree scratch folder whose owner has gone to be stopped");
   assert.equal(alive(postmaster(owned.dataDir)), true, "a server whose owner lives is left running");
   assert.equal(existsSync(liveRun), true, "a live run's unit folder is left alone");

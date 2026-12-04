@@ -445,6 +445,7 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
   pnpm run test --rerun-failed     run what the last run in this checkout failed or never reached
   pnpm run test --jobs=<n>         test n units at once (else STORYTREE_TEST_JOBS, else 2, a core left free, or 1 on Windows arm64); 1 runs them one by one
   pnpm run test <files>            run just those files, as one unit
+  pnpm run test --against-main <files>   run those files with the branch's production files put back as the merge base has them, then restore them (a regression test must fail there)
   pnpm run test <package folders>  run those packages, as --only would
   pnpm run test --set-limit=<unit>=<seconds> --reason="..."   set a unit's deadline on this machine
   pnpm run test --clear-limit=<unit>                          clear it again
@@ -453,7 +454,7 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
 node --test's own options (--test-name-pattern=..., --test-only, ...) go to every unit; give them in --name=value form.`;
 
 export function parseTestArgs(argv) {
-  const flags = { full: false, scope: false, rerunFailed: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
+  const flags = { full: false, scope: false, rerunFailed: false, againstMain: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
   const testArgs = [];
   let help = false;
   let refusal;
@@ -463,13 +464,14 @@ export function parseTestArgs(argv) {
     else if (arg === "--full") flags.full = true;
     else if (arg === "--scope") flags.scope = true;
     else if (arg === "--rerun-failed") flags.rerunFailed = true;
+    else if (arg === "--against-main") flags.againstMain = true;
     else if (arg.startsWith("--only=")) flags.only.push(...arg.slice("--only=".length).split(",").filter(Boolean));
     else if (arg.startsWith("--set-limit=")) flags.setLimit = arg.slice("--set-limit=".length);
     else if (arg.startsWith("--clear-limit=")) flags.clearLimit = arg.slice("--clear-limit=".length);
     else if (arg.startsWith("--reason=")) flags.reason = arg.slice("--reason=".length);
     else if (arg.startsWith("--jobs=")) flags.jobs = arg.slice("--jobs=".length);
     else if (!arg.startsWith("-") || /^--(experimental-)?test-/.test(arg)) testArgs.push(arg);
-    else refusal ??= `unknown flag ${arg}; the known ones are --full, --scope, --only=<packages>, --rerun-failed, --jobs=<n>, --set-limit=, --clear-limit=, --reason=, --help, and node --test's --test-* options`;
+    else refusal ??= `unknown flag ${arg}; the known ones are --full, --scope, --only=<packages>, --rerun-failed, --against-main, --jobs=<n>, --set-limit=, --clear-limit=, --reason=, --help, and node --test's --test-* options`;
   }
   return { flags, testArgs, help, refusal };
 }

@@ -5,9 +5,12 @@ import { test } from "node:test";
 import { z } from "zod";
 
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
-import { MissingReferenceError, useStoryKinds, type StoryRecordKind } from "../../index.js";
-import { withLibrary } from "../../testing/pg.js";
+import { connect, MissingReferenceError, useStoryKinds, type StoryRecordKind } from "../../index.js";
+import { testServerUrl, uniqueProjectName, withLibrary, withTestClient } from "../../testing/pg.js";
+import { SLIP_NAMED_STATE, slip, slipFields } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
+
+const fieldsOf = (note: { readonly fields: unknown } | null | undefined): Record<string, unknown> => (note?.fields ?? {}) as Record<string, unknown>;
 
 const WORDS: DoorWords = { door: "tool", say: (step) => step.tool ?? `storytree ${step.command}` };
 
@@ -151,4 +154,81 @@ test("6.51 · a handed kind's namedBy makes a core note kind's field name a live
     }
     assert.deepEqual(await library.history(), settled, "nothing was written");
   });
+});
+
+test("6.51 · a note declaration's filed hook decides the fields writeKnowledge stores and its edited hook, given the stored fields and the edit, the edit editNote stores; a hook that refuses writes nothing", async (t) => {
+  t.after(useStoryKinds([slip]));
+  await withLibrary(async (library) => {
+    const before = await library.history();
+    await assert.rejects(
+      library.writeKnowledge("slip" as never, slipFields("Named early", { state: "done" }) as never),
+      (error: unknown) => error instanceof RangeError && error.message === SLIP_NAMED_STATE,
+      "the filed hook's refusal reaches the caller whole",
+    );
+    assert.deepEqual(await library.history(), before, "a refused filing writes nothing");
+
+    const filed = await library.writeKnowledge("slip" as never, slipFields("Seed refused") as never) as { id: string; fields: Record<string, unknown> };
+    assert.deepEqual(filed.fields, { title: "Seed refused", description: "Seed refused, in one line.", detail: "Seed refused, in full.", state: "open" }, "the hook's fields are what is stored");
+    assert.deepEqual(fieldsOf(await library.get(filed.id)), filed.fields, "and what reads back");
+
+    const filedHistory = await library.history();
+    await assert.rejects(
+      library.editNote(filed.id, { state: "done" } as never),
+      (error: unknown) => error instanceof RangeError && error.message === SLIP_NAMED_STATE,
+      "the edited hook's refusal reaches the caller whole",
+    );
+    assert.deepEqual(await library.history(), filedHistory, "a refused edit writes nothing");
+
+    const reworded = await library.editNote(filed.id, { detail: "Seed refused again." } as never);
+    assert.deepEqual([fieldsOf(reworded)["state"], fieldsOf(reworded)["detail"]], ["open", "Seed refused again."], "an edit the hook leaves alone is stored as given");
+
+    const settled = await library.editNote(filed.id, { settledBy: "#7" } as never);
+    assert.deepEqual([fieldsOf(settled)["state"], fieldsOf(settled)["settledBy"]], ["done", "#7"], "the hook adds the state the edit implies");
+
+    const calmer = await library.editNote(filed.id, { description: "A calmer line." } as never);
+    assert.deepEqual([fieldsOf(calmer)["state"], fieldsOf(calmer)["settledBy"]], ["done", "#7"], "an edit the hook leaves alone leaves the settled state");
+
+    const reopened = await library.editNote(filed.id, { detail: "Seed refused once more." } as never);
+    assert.deepEqual([fieldsOf(reopened)["state"], "settledBy" in fieldsOf(reopened)], ["open", false], "the hook reads the stored fields: rewording a settled slip reopens it and clears its stamp");
+    const kept = (await library.history({ id: filed.id })).map(({ record }) => record.fields).find((fields) => fields["settledBy"] === "#7");
+    assert.equal(kept?.["state"], "done", "its history keeps the settled form");
+  });
+});
+
+test("6.51 · with no story kind handed, friction and resteer are kinds the library does not know: a stored record of either reads dormant as stored, is in no list, and writeKnowledge refuses both naming the kind", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const head = { title: "The seed refused", description: "One line" };
+  const stored = [
+    { id: "friction_000000000001", type: "friction", version: 2, fields: { ...head, statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits", state: "open" } },
+    { id: "resteer_000000000001", type: "resteer", version: 1, fields: { ...head, doing: "Adding a checker", redirect: "No checker", evidence: "\"we dont need that\"", disposition: "taste", dispositionBy: "owner" } },
+  ];
+  await withTestClient(async (client) => {
+    for (const { id, type, version, fields } of stored) {
+      await client.query("INSERT INTO record (id, type, version, fields, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())", [id, type, version, JSON.stringify(fields)]);
+    }
+  }, `storytree_${project}`);
+
+  for (const record of stored) {
+    const read = await library.get(record.id);
+    assert.deepEqual([read?.type, read?.fields, read?.dormant], [record.type, record.fields, true], `${record.type} reads dormant, as stored`);
+    assert.deepEqual(await library.list(record.type as never), [], `${record.type} is in no list`);
+  }
+  const before = await library.history();
+  for (const record of stored) {
+    await assert.rejects(
+      library.writeKnowledge(record.type as never, record.fields as never),
+      (error: unknown) => error instanceof RangeError && error.message.includes(`"${record.type}"`),
+      `writeKnowledge refuses ${record.type}`,
+    );
+  }
+  assert.deepEqual(await library.history(), before, "nothing was written");
 });

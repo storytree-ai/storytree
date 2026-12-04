@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { test } from "node:test";
 
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
-import { connect } from "../../index.js";
+import { connect, useStoryKinds } from "../../index.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { ARTIFACT_KINDS, type HeldClaim, type NoteRead } from "../index.js";
@@ -164,7 +165,8 @@ test("6.46 · library search and read, and the search_notes and open tools, read
   assert.match(named.text, /project elsewhere: not read: it could not be opened from this computer: permission denied for table record/);
 });
 
-test("6.47 · Every kind ARTIFACT_KINDS registers is ranked by library search --kind; one it marks captured is refused by library new and write_note naming its capture command and tool (friction and resteer only), and any other reaches its writer, refused only for its missing fields", async (t) => {
+test("6.47 · Every kind ARTIFACT_KINDS registers or a story hands is ranked by library search --kind; one whose note declares it captured is refused by library new and write_note naming its capture command and tool, and any other reaches its writer, refused only for its missing fields; the core registers neither friction nor a re-steer", async (t) => {
+  t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -186,11 +188,9 @@ test("6.47 · Every kind ARTIFACT_KINDS registers is ranked by library search --
   const writeNote = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note") as Verb<VerbInputs, NoteToolContext>;
   const refusal = (attempt: Promise<unknown>): Promise<string> => attempt.then(() => "written", (error: Error) => error.message);
 
-  assert.deepEqual(
-    Object.entries(ARTIFACT_KINDS).filter(([, kind]) => kind.captured !== undefined).map(([name, kind]) => [name, kind.captured]),
-    [["friction", { command: "storytree friction new", tool: "record_friction" }], ["resteer", { command: "storytree resteer new", tool: "record_resteer" }]],
-  );
-  for (const [kind, { captured }] of Object.entries(ARTIFACT_KINDS)) {
+  assert.deepEqual(Object.keys(ARTIFACT_KINDS).filter((name) => name === "friction" || name === "resteer"), [], "the core registers neither friction nor a re-steer");
+  const kinds: readonly [string, { command: string; tool: string } | undefined][] = [...Object.keys(ARTIFACT_KINDS).map((name): [string, undefined] => [name, undefined]), ["slip", { command: "storytree slip new", tool: "record_slip" }]];
+  for (const [kind, captured] of kinds) {
     await verb("search").act({ words: ["anything"], limit: undefined, history: false, kind: [kind] } as never, context, WORDS);
     const made = await refusal(verb("new").act({ "<kind>": kind, "<fields>": {} } as never, context, WORDS));
     const noted = await refusal(writeNote.act({ kind, fields: {}, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined } as never, context, WORDS));
@@ -295,7 +295,8 @@ test("6.49 · A search hit on a decision superseded in part says so after its ti
   assert.equal(narrowedSaid([]), "");
 });
 
-test("6.50 · library links, library read's \"Linked from:\" and the open tool's \"Linked from:\" list every record linking to a decision, an increment, a question and a friction it discharged beside a note, and not a note citing it only in its text; reading or opening a decision says \"Superseded by ADR-n\" when a later one supersedes it whole and \"Superseded in part by ADR-n (D2, D3)\" when one supersedes those clauses", async (t) => {
+test("6.50 · library links, library read's \"Linked from:\" and the open tool's \"Linked from:\" list every record linking to a decision, an increment, a question and a record of a kind whose linkedBy field names it beside a note, and not a note citing it only in its text, each line of a kind that declares a state saying it; reading or opening a decision says \"Superseded by ADR-n\" when a later one supersedes it whole and \"Superseded in part by ADR-n (D2, D3)\" when one supersedes those clauses", async (t) => {
+  t.after(useStoryKinds([slip]));
   const { library, verbOf, toolOf, context, tools } = await justifiedWorld(t);
   const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "D1. Queue. D2. Retry. D3. Bounce." });
   const hand = await library.recordDecision({ status: "accepted", title: "Mail by hand", text: "By hand." });
@@ -307,14 +308,11 @@ test("6.50 · library links, library read's \"Linked from:\" and the open tool's
   const principle = await library.writeKnowledge("principle", {
     title: "Never send inline", description: "Inline sends block the request.", statement: "Mail leaves through the queue.", why: "Requests stay fast.", howToApply: "Enqueue, never send.", links: [queue.id],
   });
-  const friction = await library.writeKnowledge("friction", {
-    title: "Mail sent inline", description: "A send blocked sign-up.", statement: "Sign-up waited on the mail server.", evidence: "Sign-up took 9 s.", impact: "Visitors left.",
-  });
-  await library.editNote(friction.id, { route: "adr", routeReason: "Decided to queue.", dischargedBy: queue.id });
+  const settled = await fileSlip(library, "Mail sent inline", { state: "done", settledBy: queue.id });
   const citing = await library.writeKnowledge("principle", {
     title: "Mail is cheap", description: "Sending costs little.", statement: `As ${queue.id} says, mail is queued.`, why: "It is.", howToApply: "Send freely.",
   });
-  const linking = [increment, question, principle, friction];
+  const linking = [increment, question, principle, settled];
 
   const listed = (await verbOf("links").act({ artifact: queue.id }, context, WORDS)).text;
   const listedLines = listed.split("\n");
@@ -338,8 +336,39 @@ test("6.50 · library links, library read's \"Linked from:\" and the open tool's
   const openFrom = openLines.slice(openLines.indexOf("Linked from:") + 1);
   for (const record of linking) assert.ok(openFrom.some((line) => line.includes(record.id)), `open lists the ${record.type} under Linked from:\n${opened.text}`);
   assert.deepEqual((opened.data as { linkedFrom: { id: string }[] }).linkedFrom.map(({ id }) => id).sort(), linking.map(({ id }) => id).sort());
+  assert.ok(openFrom.some((line) => line.includes(`(${settled.id}, done)`)), `open says the state of a record whose kind declares one:\n${opened.text}`);
+  assert.ok(openFrom.some((line) => line.includes(`(${increment.id})`)), `and none of a kind that declares none:\n${opened.text}`);
+  assert.deepEqual((opened.data as { linkedFrom: { id: string; state?: string }[] }).linkedFrom.map(({ id, state }) => [id, state]).sort(), linking.map(({ id }) => [id, id === settled.id ? "done" : undefined]).sort(), "and its data carries the state");
   assert.ok(!opened.text.includes(citing.id), `not the note citing it in its text:\n${opened.text}`);
   assert.ok(openLines.includes("Superseded in part by ADR-0004 (D2, D3)"), `open names the clause supersession:\n${opened.text}`);
   const openedHand = (await toolOf("open").act({ id: hand.id }, tools, WORDS)).text;
   assert.ok(openedHand.split("\n").includes("Superseded by ADR-0003"), `open names the whole supersession:\n${openedHand}`);
+});
+
+test("13.6 · search_notes on a meaning-ranked answer groups it as the words fallback does, says it ranked by meaning with ` under <id>` before its colon, applies limit inside the scope, and passes history and kinds on to the ranking", async (t) => {
+  const { library, toolOf, tools } = await justifiedWorld(t);
+  const story = await library.addStory({ title: "Sign up" });
+  const email = await library.addCapability({ story: story.id, title: "Email" });
+  const billing = await library.addCapability({ story: story.id, title: "Billing" });
+  const elsewhere = await library.addContract({ capability: billing.id, title: "Invoice goes from a verified sender", description: "Never" });
+  const before = await library.addContract({ capability: email.id, title: "Sender is verified before sending", description: "Always" });
+  const domain = await library.addContract({ capability: email.id, title: "Verified sender domain", description: "Once" });
+  const asked: { query: string; options: Record<string, unknown> }[] = [];
+  t.mock.method(library, "rankAll", async (query: string, options: Record<string, unknown>) => {
+    asked.push({ query, options });
+    return { by: "meaning", hits: [elsewhere, before, domain].map((note, at) => ({ note, score: 0.9 - at * 0.1 })) };
+  });
+
+  const answer = await toolOf("search_notes").act({ query: "verified sender", limit: 1, under: email.id, history: true, kinds: ["contract"], projects: undefined }, tools, WORDS);
+
+  assert.deepEqual(answer.text.split("\n"), [
+    `closest in meaning to "verified sender" under ${email.id}:`,
+    `${story.fields.title} ${story.id} > ${email.fields.title} ${email.id} (story: 1 shown, 2 hits, +1 more; capability: 1 shown, 2 hits, +1 more)`,
+    `"${before.fields.title}" (${before.id}): Always  hits 2`,
+  ]);
+  assert.equal(answer.data!.by, "meaning");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]!.query, "verified sender");
+  assert.equal(asked[0]!.options.history, true);
+  assert.deepEqual(asked[0]!.options.kinds, ["contract"]);
 });

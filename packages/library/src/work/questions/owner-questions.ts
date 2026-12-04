@@ -218,6 +218,7 @@ export async function prepQuestion(records: SchemaRecords, id: string, prep: Pre
   const question = await liveRecord(records, id, ["question"]);
   if (question === null) return null;
   if (question.fields.lifecycle === "settled") throw new RangeError(`question ${JSON.stringify(id)} is settled, so it takes no prep mark: the one it has is the record of its prep`);
+  if ((await questionPrediction(records, id)) === null) throw new RangeError(`question ${JSON.stringify(id)} has no sealed prediction, so it takes no prep mark: record its would-be answer first (question predict)`);
   const mark = { at: new Date().toISOString(), stance: prep.stance, ...(prep.reason === undefined ? {} : { reason: prep.reason }) };
   return (await records.edit(id, { prep: mark }, options)) as SchemaRecord<"question"> | null;
 }

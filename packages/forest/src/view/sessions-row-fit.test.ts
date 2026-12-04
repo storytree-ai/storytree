@@ -15,28 +15,37 @@ const { machine: _, ...plain } = { ...row, id: "plain" };
 
 type Fit = { machineShown: boolean; label: number; plainLabel: number; context: number };
 
-test("7.13 a row's machine name shows beside its name while the row has room; on a narrow row it is the first thing dropped, before the name or the context bar are cut", async t => {
+test("7.13 · a row's machine label shows beside its name at every width the rail takes; on a narrow row the name is cut to make room for it, and the context bar keeps its width while the name still has room to give", async t => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   const css = await readFile(path.join(import.meta.dirname, "styles.css"), "utf8");
   await page.setContent(`<style>${css}</style><div id="rail" style="width:384px;height:400px">${renderToStaticMarkup(createElement(SessionsList, { rows: [row, plain], onHighlight() {} }))}</div>`);
-  const fit = (width: number): Promise<Fit> => page.evaluate(width => {
+  const fit = (width: number): Promise<Fit & { machineWhole: boolean; machineWidth: number }> => page.evaluate(width => {
     document.querySelector<HTMLElement>("#rail")!.style.width = `${width}px`;
+    const element = document.querySelector<HTMLElement>(".session-machine")!;
     const [rowBox, machine, label, context, plainLabel] = [".session-row", ".session-machine", ".session-label", ".session-context-slot",
       '[data-session-id="plain"] .session-label'].map(selector => document.querySelector(selector)!.getBoundingClientRect());
-    return { machineShown: machine!.width > 0 && machine!.top >= rowBox!.top && machine!.bottom <= rowBox!.bottom && machine!.right <= rowBox!.right,
+    return { machineShown: machine!.width > 0 && machine!.top >= rowBox!.top && machine!.bottom <= rowBox!.bottom && machine!.right <= rowBox!.right && machine!.left >= rowBox!.left,
+      machineWhole: element.scrollWidth <= element.clientWidth && element.textContent === "mint", machineWidth: machine!.width,
       label: label!.width, plainLabel: plainLabel!.width, context: context!.width };
   }, width);
   const wide = await fit(384);
   assert.ok(wide.machineShown, "the rail at its widest has room for the machine");
   assert.ok(wide.label >= 100, `the name keeps its room beside it (${wide.label}px)`);
+  for (const width of [360, 340, 320, 300, 290]) {
+    const narrow = await fit(width);
+    assert.ok(narrow.machineShown, `a ${width}px row still shows the machine label inside it`);
+    assert.ok(narrow.machineWhole, `a ${width}px row shows the machine label whole, not cut`);
+    assert.equal(narrow.machineWidth, wide.machineWidth, `the machine label keeps its size at ${width}px`);
+    assert.equal(narrow.context, wide.context, `the context bar keeps its width at ${width}px while the name still gives`);
+  }
   const narrow = await fit(290);
-  assert.equal(narrow.machineShown, false, "a narrow row drops the machine");
-  assert.equal(narrow.label, narrow.plainLabel, "the name takes the room the machine gave up");
-  assert.equal(narrow.context, wide.context, "the context bar is never cut");
-  const anyWidth = await Promise.all([300, 320, 340, 360].map(fit));
-  for (const each of anyWidth) assert.ok(!each.machineShown || each.label >= 100, `the machine shows only while the name keeps 100px (${each.label}px)`);
+  assert.ok(narrow.label < narrow.plainLabel, `the name is cut to give the machine room (${narrow.label}px against ${narrow.plainLabel}px for a row with none)`);
+  assert.ok(narrow.label > 0, "the name is cut, not removed, while the context bar has not given");
+  const narrowest = await fit(240);
+  assert.ok(narrowest.machineShown, "even the narrowest row keeps the machine label inside it");
+  assert.ok(narrowest.machineWhole, "and whole");
 });
 
 test("7.1, 7.13 a row working in two worktrees counts them by a number beside a small icon, so at the rail's default width its machine name still shows", async t => {

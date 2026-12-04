@@ -1,0 +1,107 @@
+{
+ "nodes": [
+  {
+   "id": "door",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [],
+   "rules": "R2 interface group"
+  },
+  {
+   "id": "door-api",
+   "parent": "door",
+   "title": "Expose the package entry",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2 package entry, forwards only"
+  },
+  {
+   "id": "door-cmd",
+   "parent": "door",
+   "title": "Run the identity commands",
+   "files": [
+    "identity/command.ts",
+    "identity/verbs.ts"
+   ],
+   "rules": "R2 command handlers"
+  },
+  {
+   "id": "door-view",
+   "parent": "door",
+   "title": "Show the settings page",
+   "files": [
+    "view/decision-rights.ts",
+    "view/index.ts",
+    "view/render.ts",
+    "view/styles.ts"
+   ],
+   "rules": "R2 views"
+  },
+  {
+   "id": "settings",
+   "parent": null,
+   "title": "Keep settings on this computer",
+   "files": [
+    "settings/bridge.ts",
+    "settings/decision-rights.ts",
+    "settings/delegations.ts",
+    "settings/panel.ts",
+    "settings/parts.ts",
+    "settings/services.ts",
+    "settings/settings.ts",
+    "settings/stored-checks.ts",
+    "settings/system.ts"
+   ],
+   "rules": "R1 job; R5 settings folder own files; R3 shared by routing and view so top-level"
+  },
+  {
+   "id": "routing",
+   "parent": "settings",
+   "title": "Find and route to the project",
+   "files": [
+    "routing/index.ts",
+    "routing/local-handoff.ts",
+    "routing/project-choice.ts",
+    "routing/routing.ts",
+    "routing/trunks.ts",
+    "routing/windows-security.ts"
+   ],
+   "rules": "R5 folder leaf; R6 placed inside settings to break the routing/settings import loop; R3 only settings uses it"
+  },
+  {
+   "id": "caller",
+   "parent": null,
+   "title": "Tell which session is calling",
+   "files": [
+    "caller/caller.ts",
+    "caller/harnesses.ts",
+    "caller/index.ts"
+   ],
+   "rules": "R1 job; R5 folder leaf"
+  },
+  {
+   "id": "identity",
+   "parent": null,
+   "title": "Sign in and keep users",
+   "files": [
+    "identity/client.ts",
+    "identity/desktop.ts",
+    "identity/http.ts",
+    "identity/index.ts",
+    "identity/service.ts",
+    "identity/session-store.ts",
+    "identity/store.ts",
+    "identity/workos-token.ts"
+   ],
+   "rules": "R1 job; R5 folder kept whole"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "routing and settings import each other (routing.ts reads readLibrary; settings.ts reads storytreeHome). No reaction code to move, so I changed the placement: routing sits inside settings. Settings code imports routing's entry, which a parent may do. Routing's file imports the parent's own file. The other option was settings inside routing, but view also uses settings, so that would push a shared part down.",
+  "identity/command.ts does a little work (it formats messages) but mostly forwards to the client and session store, so I left it in the interface with verbs.ts.",
+  "identity/index.ts is the folder entry for the server-side service. I kept it in the identity leaf instead of moving it to the front door, because R5 keeps the folder whole.",
+  "view files are views, so they go under the front door (R2) even though they hold rendering code."
+ ]
+}

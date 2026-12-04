@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { connect, type Storytree } from "@storytree/library";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
-import { machineOf, registerTrunk } from "@storytree/project-and-caller";
+import { machineOf, registerTrunk, trunksPool } from "@storytree/project-and-caller";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import { MACHINE_VERBS, SESSION_VERBS, type SessionVerbContext } from "../sessions/verbs.js";
 import { removeTempDir } from "@storytree/project-and-caller/testing/folders";
@@ -102,7 +102,7 @@ test("11.2 · `storytree machine list` shows the project's machines, each with i
   });
 });
 
-test("11.3 · The sessions list shows each session's machine by its short name, or by its hostname while it has none", async () => {
+test("11.3 · The sessions list shows each session's machine by its short name, or by its hostname while it has none, an unnamed cloud container (hostname `vm`) as `cloud`", async () => {
   await withMachines(async (machines) => {
     const { storytree, log, homes: [here] } = machines;
     const project = uniqueProjectName();
@@ -110,8 +110,11 @@ test("11.3 · The sessions list shows each session's machine by its short name, 
     const bareHost = `host-${randomBytes(4).toString("hex")}`;
     const mint = uniqueName();
     await nameThisMachine(storytree, mint, { home: here, host: namedHost });
+    await machineNames(storytree);
+    await (await trunksPool(storytree)).query("DELETE FROM machines WHERE hostname = 'vm'");
     await log.append(project, { session: "on-mint", harness: "codex", source: "hook", kind: "prompt-submitted", machine: namedHost });
     await log.append(project, { session: "elsewhere", harness: "claude-code", source: "hook", kind: "prompt-submitted", machine: bareHost });
+    await log.append(project, { session: "in-cloud", harness: "claude-code", source: "hook", kind: "prompt-submitted", machine: "vm" });
 
     const list = command(SESSION_VERBS, "session", "list");
     const context = await caller(machines, here, project);
@@ -119,9 +122,12 @@ test("11.3 · The sessions list shows each session's machine by its short name, 
     const blockOf = (session: string) => text.split("\n\n").find((block) => block.includes(` ${session}:`)) ?? "";
     assert.ok(blockOf("on-mint").includes(`  machine: ${mint}`), text);
     assert.ok(blockOf("elsewhere").includes(`  machine: ${bareHost}`), text);
+    assert.ok(blockOf("in-cloud").includes("  machine: cloud"), text);
+    assert.ok(!blockOf("in-cloud").includes("  machine: vm"), text);
 
     const json = JSON.parse((await list.act({ all: true, json: true }, context, WORDS)).text) as { session: string; machine?: string }[];
     assert.equal(json.find((one) => one.session === "on-mint")?.machine, namedHost);
+    assert.equal(json.find((one) => one.session === "in-cloud")?.machine, "vm");
   });
 });
 

@@ -47,6 +47,7 @@ export const WORK_RECORD_SCHEMAS = {
       intent: nonEmpty,
       endState: nonEmpty,
       rules: nonEmpty.optional(),
+      links: ids.optional(),
       parked: z.literal(true).optional(),
       parkedUntil: z
         .string()
@@ -74,6 +75,7 @@ export const WORK_RECORD_SCHEMAS = {
       waitsFor,
       heldOn: ids.optional(),
       machine: nonEmpty.optional(),
+      pool: z.literal("never").optional(),
       pending: z.array(pendingChange).optional(),
       escape: z
         .union([

@@ -184,6 +184,9 @@ function stoppedCalls(folder: string): [string, Record<string, unknown>][] {
     ["present_question", { question: "question_000000000000" }],
     ["retire_question", { question: "question_000000000000", reason: "asked in error" }],
     ["read_context", {}],
+    ["read_measure", {}],
+    ["show_pool_policy", {}],
+    ["set_pool_policy", { "<fields>": { "cloud.cap": "4" }, said: "more cloud lanes" }],
     ["close_out", { safe: true, why: "all merged" }],
     ["name_session", { title: "Building signup" }],
     ["point_at", { capability: "capability_000000000000", why: "A picture to judge" }],
@@ -410,6 +413,9 @@ test("13.7 search_notes says each friction report's state, so a settled one foun
         assert.ok(found.text.includes(`(${id}, ${state})`), found.text);
         assert.equal((found.data.notes as { id: string; state?: string }[]).find((note) => note.id === id)?.state, state);
       }
+      const named = await agent.call("search_notes", { query: "seed refused", kinds: ["friction"] });
+      assert.equal(named.isError, false, named.text);
+      assert.deepEqual((named.data.notes as { id: string }[]).map(({ id }) => id).sort(), [open, resolved, dismissed].map(({ id }) => id).sort(), "kinds given as a list names the history kind, so its reports come back without history");
     });
   });
 });

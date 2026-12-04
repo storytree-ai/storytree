@@ -21,7 +21,9 @@
     "@storytree/base-dev-loop": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
-    "@storytree/project-and-caller": "workspace:*"
+    "@storytree/project-and-caller": "workspace:*",
+    "@storytree/session-management": "workspace:*",
+    "@storytree/plan-usage": "workspace:*"
   },
   "devDependencies": {
     "@storytree/plugin-loader": "workspace:*",

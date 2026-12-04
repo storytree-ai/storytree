@@ -9,6 +9,7 @@ import { waitUntil } from "@storytree/test-waits";
 import { openActivityLog } from "../activity/index.js";
 import { type ReachLog } from "./hooks.js";
 import { hookTools } from "./tools.js";
+import { uploadQueued } from "./queue.js";
 import { AFTER_TOOL, codexToolArguments } from "./codex-delivery.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
@@ -116,6 +117,7 @@ test("3.41 Codex hands the tool server each event its handler's template carries
         }
         await command(input("post-tool-use-bash", "no-tool"));
 
+        await uploadQueued(home, log, async () => true);
         const lines = await linesOf(project);
         const kinds = (session: string) => lines.filter((line) => line.session === `${project}-${session}`).map((line) => line.kind);
         assert.deepEqual(events.map(kinds), [["session-started"], ["command-started"], ["command-run"], ["turn-ended"]], "each event once, whichever way it came");

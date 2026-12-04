@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
-import { MemoryTransactions, SchemaRecords } from "../../records/index.js";
+import { handedStoryKinds, MemoryTransactions, SchemaRecords, withStoryKinds } from "../../records/index.js";
+import { useStoryKinds, type StoryRecordKind } from "../../index.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { Knowledge, MemoryVectors, type Embedder, type EmbedderSource } from "../index.js";
 
@@ -63,7 +65,7 @@ interface Backend {
 const memory: Backend = {
   label: "memory",
   async open(embedder) {
-    const records = new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA);
+    const records = new SchemaRecords(new MemoryTransactions(), withStoryKinds(LIBRARY_SCHEMA, handedStoryKinds()));
     const vectors = new MemoryVectors();
     return {
       knowledge: new Knowledge(records, undefined, { embedder, vectors }),
@@ -106,14 +108,19 @@ const postgres: Backend = {
 };
 
 for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (embedder: ReturnType<typeof fakeEmbedder>, opened: Opened) => Promise<void>): void => {
+  const contract = (number: string, title: string, body: (embedder: ReturnType<typeof fakeEmbedder>, opened: Opened) => Promise<void>, kinds: readonly StoryRecordKind[] = []): void => {
     test(`${number} [${backend.label}] ${title}`, async () => {
       const embedder = fakeEmbedder();
-      const opened = await backend.open(async () => embedder);
+      const undo = useStoryKinds(kinds);
       try {
-        await body(embedder, opened);
+        const opened = await backend.open(async () => embedder);
+        try {
+          await body(embedder, opened);
+        } finally {
+          await opened.cleanup();
+        }
       } finally {
-        await opened.cleanup();
+        undo();
       }
     });
   };
@@ -245,27 +252,22 @@ for (const backend of [memory, postgres]) {
     assert.equal(many, few, "three times the records and title words, the same patterns compiled");
   });
 
-  contract("14.18", "rankAll ranks current state unless told: resteers, friction and superseded decisions come back with history, a resteer or friction when its kind is named, and a decision superseded in part (clause-scoped, or a narrows not yet moved) names the decisions that supersede its clauses, and the clauses each names", async (_, { knowledge, records }) => {
+  contract("14.18", "rankAll ranks current state unless told: superseded decisions and records of a kind that keeps history come back with history, such a kind when it is named, and a decision superseded in part (clause-scoped, or a narrows not yet moved) names the decisions that supersede its clauses, and the clauses each names", async (_, { knowledge, records }) => {
     const old = await knowledge.recordDecision({ status: "accepted", title: "Email through Mailgun", text: "Every email goes through Mailgun." });
     const successor = await knowledge.recordDecision({ status: "accepted", title: "Email through Postmark", text: "Every email goes through Postmark.", supersedes: [old.id], justifications: { [old.id]: "It replaces the earlier rule." } });
     const narrowed = await knowledge.recordDecision({ status: "accepted", title: "Email the sender", text: "The sender gets an email copy." });
     const narrowing = await knowledge.recordDecision({ status: "accepted", title: "Email copies are opt-in", text: "A sender asks for an email copy.", supersedesClauses: [{ decision: narrowed.id, clauses: ["D2"] }], justifications: { [narrowed.id]: "It replaces the earlier rule's D2." } });
     const partly = await knowledge.recordDecision({ status: "accepted", title: "Email receipts", text: "Every receipt goes by email." });
     const legacy = await records.create("decision", { status: "accepted", title: "Email receipts are printed too", text: "A receipt is printed beside its email.", narrows: [partly.id] });
-    const resteer = await knowledge.writeKnowledge("resteer", {
-      title: "Not Mailgun email", description: "The owner redirected the mailer.", doing: "Wiring Mailgun email", redirect: "Use Postmark for email",
-      evidence: "He said: email goes through Postmark.", disposition: "taste", dispositionBy: "owner",
-    });
-    const friction = await knowledge.writeKnowledge("friction", {
-      title: "Email bounced", description: "A test email bounced.", statement: "Mailgun bounced an email.", evidence: "403 on send.", impact: "No email arrives.",
-    });
+    const kept = await fileSlip(records, "Not Mailgun email", { detail: "The owner redirected the mailer: email goes through Postmark." });
+    const alsoKept = await fileSlip(records, "Email bounced", { detail: "Mailgun bounced an email." });
     const ids = async (options: Parameters<Knowledge["rankAll"]>[1]): Promise<Set<string>> =>
       new Set((await knowledge.rankAll("email", { limit: 20, ...options })).hits.map(({ note }) => note.id));
     const decisions = [successor.id, narrowed.id, narrowing.id, partly.id, legacy.id];
 
     assert.deepEqual(await ids({}), new Set(decisions), "current state only");
-    assert.deepEqual(await ids({ history: true }), new Set([old.id, ...decisions, resteer.id, friction.id]), "history brings the rest back");
-    assert.deepEqual(await ids({ kinds: ["resteer", "friction"] }), new Set([resteer.id, friction.id]), "a named history kind is ranked");
+    assert.deepEqual(await ids({ history: true }), new Set([old.id, ...decisions, kept.id, alsoKept.id]), "history brings the rest back");
+    assert.deepEqual(await ids({ kinds: ["slip" as never] }), new Set([kept.id, alsoKept.id]), "a named history kind is ranked");
     assert.deepEqual(await ids({ kinds: ["decision"] }), new Set(decisions), "a superseded decision needs history");
     assert.deepEqual(await ids({ kinds: ["decision"], history: true }), new Set([old.id, ...decisions]));
 
@@ -274,7 +276,7 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(hits.find(({ note }) => note.id === partly.id)?.narrowedBy, [{ id: legacy.id }], "a narrows not yet moved reads as partial");
     assert.ok(hits.filter(({ note }) => note.id !== narrowed.id && note.id !== partly.id).every(({ narrowedBy }) => narrowedBy === undefined), "only the decisions superseded in part are marked");
     await assert.rejects(knowledge.rankAll("email", { kinds: ["question" as "story"] }), /unknown kind to search: question/);
-  });
+  }, [slip]);
 
   contract("14.19", "rankAll finds an arc by its title, intent or end state and an increment by its title, objective or body, each ranked under its own type with the rest", async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Library", description: "The library keeps the plan." });
@@ -416,6 +418,33 @@ for (const backend of [memory, postgres]) {
       assert.match(ranked.why ?? "", /switched off/);
       assert.deepEqual(ranked.hits.map(({ note }) => note.id), [mailer.id]);
       assert.deepEqual(await opened.knowledge.rankAll(capability.id).then(({ hits }) => hits.map(({ note }) => note.id)), [], "a contract's capability is an id, not its words");
+    } finally {
+      await opened.cleanup();
+    }
+  });
+
+  test(`14.20 [${backend.label}] a search embeds the 40 texts its cache lacks in batches of at most 16, each text once, so a library of many notes completes`, async () => {
+    const batches: string[][] = [];
+    const embedder: Embedder = {
+      model: "fake-batches",
+      async embed(texts) {
+        batches.push([...texts]);
+        return texts.map((_, at) => Float32Array.from({ length: 4 }, (__, axis) => (axis === at % 4 ? 1 : 0)));
+      },
+    };
+    const opened = await backend.open(async () => embedder);
+    try {
+      const terms = Array.from({ length: 40 }, (_, at) => `Term ${at}`);
+      for (const term of terms) await opened.knowledge.defineTerm({ term, meaning: `Meaning number ${term.split(" ")[1]} of the library.` });
+
+      const ranked = await opened.knowledge.rank("meaning", { limit: 40 });
+
+      assert.equal(ranked.hits.length, 40);
+      const sizes = batches.map((batch) => batch.length);
+      assert.ok(Math.max(...sizes) <= 16, `no embed call holds more than 16 texts, saw sizes ${sizes.join(",")}`);
+      const missing = batches.filter((batch) => batch.length > 1 || batch[0] !== "meaning").flat();
+      assert.equal(missing.length, 40, "every cache-missing text is embedded once");
+      assert.equal(new Set(missing).size, 40);
     } finally {
       await opened.cleanup();
     }

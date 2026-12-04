@@ -6,10 +6,11 @@ import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type Line } from "@storytree/library";
+import { type Line, type NewLine } from "@storytree/library";
 import pg from "pg";
 import { openActivityLog } from "../activity/index.js";
 import { buildHook } from "./hook-bin.js";
+import { queueFolder } from "../hooks/queue.js";
 import type { HookReading } from "../hooks/timing.js";
 import { removeTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, placeTestServer, testServerUrl } from "@storytree/project-and-caller/testing/pg";
@@ -70,6 +71,13 @@ export async function linesOf(project: string, { starts = false } = {}): Promise
   } finally {
     await log.close();
   }
+}
+
+export function waitingLines(home: string): NewLine[] {
+  const folder = queueFolder(home);
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).filter((name) => name.endsWith(".jsonl")).sort()
+    .flatMap((name) => readFileSync(path.join(folder, name), "utf8").trim().split("\n").map((text) => (JSON.parse(text) as { line: NewLine }).line));
 }
 
 export async function hookReadings(home: string, project: string): Promise<HookReading[] | undefined> {

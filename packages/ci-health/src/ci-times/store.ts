@@ -58,6 +58,21 @@ export const CI_TIMES_SCHEMA: readonly string[] = [
     read_at     timestamptz NOT NULL,
     PRIMARY KEY (project, pull)
   )`,
+  `ALTER TABLE ci_runs ADD COLUMN IF NOT EXISTS head_branch text`,
+  `CREATE TABLE IF NOT EXISTS ci_run_attempts (
+    project     text NOT NULL,
+    run_id      bigint NOT NULL,
+    attempt     integer NOT NULL,
+    status      text NOT NULL,
+    conclusion  text,
+    created_at  timestamptz NOT NULL,
+    started_at  timestamptz,
+    ended_at    timestamptz,
+    PRIMARY KEY (project, run_id, attempt)
+  )`,
+  `INSERT INTO ci_run_attempts (project, run_id, attempt, status, conclusion, created_at, started_at, ended_at)
+    SELECT project, run_id, attempt, status, conclusion, created_at, started_at, ended_at FROM ci_runs
+    ON CONFLICT DO NOTHING`,
 ];
 
 export interface CiTimesDb {

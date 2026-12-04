@@ -362,7 +362,7 @@ async function deliver(w: Writing, opened: Opened): Promise<void> {
     return;
   }
   if (firstLine !== undefined) await watchImports(storytree, where.project, homeOf(locate), home, firstLine, failed, git);
-  await w.queue.uploadQueued(home, log, async (project, folder) => rememberedImports(home, project).some((place) => place.folder === folder) || approved(storytree, project, folder, homeOf(locate)));
+  await w.queue.uploadQueued(home, log, async (project, folder) => rememberedImports(home, project).some((place) => place.folder === folder) || approved(storytree, project, folder, homeOf(locate)), firstLine?.kind === "session-started" ? firstLine.session : undefined);
   await recordStart(home, log, where.project, made.lines[0]);
   await appendEvent(log, where.project, made.lines, w.delivered, w.written);
   leaveWaiting = undefined;

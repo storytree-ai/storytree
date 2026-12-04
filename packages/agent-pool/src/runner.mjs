@@ -1,16 +1,17 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, homedir, hostname } from "node:os";
-import { appendFile, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { constants, homedir } from "node:os";
+import { appendFile, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { FUNCTION_HOOKS, PLUGIN_FOLDER, SESSION_FILE } from "@storytree/claude-code-mod";
 
-import { LANE_FAILURES, recordLaneFailure, withLibrary } from "./feed.mjs";
+import { recordLaneFailure, withLibrary } from "./feed.mjs";
 import { assessAllowance, detectLimitHit, engineControls, iso, laneSettings, pickEngine, pickFresh, readLatestAllowance, readOptional } from "./engine.mjs";
 import { laneMemoryMax, poolConfig, readCap } from "./pool-config.mjs";
+import { TOKEN_ARC, appendResidue, askForToken, laneFailed, leaveResidue, releaseClaims } from "./recovery.mjs";
 import { countEngines, ENGINE_SLOTS, processTable, reserveSlot, WINDOWS_PROCESSES } from "./queue.mjs";
 
 async function loginEnvironment(home, env, identity) {
@@ -29,38 +30,6 @@ async function loginEnvironment(home, env, identity) {
   if (identity) for (const [name, value] of Object.entries({ GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email,
     GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email })) login[name] ||= value;
   return login;
-}
-
-const TOKEN_QUESTION = "lane-token.question";
-const TOKEN_ARC = "arc_cae8dffd9fe7";
-
-async function askForToken({ lanesDir, increment, storytree, dated }) {
-  const file = join(lanesDir, TOKEN_QUESTION);
-  const asked = await readFile(file, "utf8").catch(() => null);
-  if (asked !== null) {
-    const id = asked.trim();
-    if (!id && await stat(file).then((found) => Date.now() - found.mtimeMs < 10 * 60_000, () => true)) return;
-    const open = id && await storytree(["question", "show", id]).then((text) => !/, (settled|retired)\b/.test(text.split("\n")[1] ?? ""), () => true);
-    if (open) { dated(`no lane token: the owner was asked in ${id}`); return; }
-    await rm(file, { force: true });
-  }
-  try { await writeFile(file, "", { flag: "wx" }); } catch { return; }
-  try {
-    const arc = increment ? (await storytree(["library", "read", increment, "--field", "arc"])).trim() : "";
-    const machine = hostname();
-    const raised = await storytree(["question", "new", "--arc", arc || TOKEN_ARC, "--title", `Make a new lane token for ${machine}`,
-      "--stakes", `No pool lane, fix session or release fix on ${machine} starts until it has its own lane token: lanes run only on that token, never on the machine's claude.ai login (ADR-1175).`,
-      "--statement", "The lane runner found no lane token (CLAUDE_CODE_OAUTH_TOKEN, in its environment or ~/.storytree/secrets.json), or an empty one, so it started no lane. Will you make a new one and put it there?",
-      "--context", `Lanes stay queued and start again on their own once the token is in place. The runner asks this once, while this question stands open, however often it retries.${increment ? ` First refused: ${increment}.` : ""}`,
-      "--options", `A. Make a new token with \`claude setup-token\` on ${machine} and save it as CLAUDE_CODE_OAUTH_TOKEN in ~/.storytree/secrets.json, then settle this question. B. Leave the pool stopped for now: write pool-stop in the lanes folder.`]);
-    const id = /question_\w+/.exec(raised)?.[0];
-    if (!id) throw new Error("no question id in its answer");
-    await writeFile(file, id);
-    dated(`no lane token: asked the owner to make one in ${id}`);
-  } catch (error) {
-    await rm(file, { force: true });
-    dated(`no lane token, and asking the owner for one failed: ${String(error.message).split("\n")[0]}`);
-  }
 }
 
 const run = promisify(execFile);
@@ -137,7 +106,7 @@ export async function readHolders(folder, proc = "/proc") {
 }
 
 export const LANE_RUN = "STORYTREE_LANE_RUN";
-const REAP = { settleMs: 60_000, graceMs: 10_000, everyMs: 1_000 };
+const REAP = { settleMs: 60_000, graceMs: 10_000, killWaitMs: 5_000, everyMs: 1_000 };
 
 async function leftBehind({ group, mark }) {
   const found = [];
@@ -156,7 +125,7 @@ async function leftBehind({ group, mark }) {
 
 async function reapLeftovers({ group, mark, dated, reap = REAP }) {
   if (process.platform !== "linux") return;
-  const { settleMs, graceMs, everyMs } = { ...REAP, ...reap };
+  const { settleMs, graceMs, killWaitMs, everyMs } = { ...REAP, ...reap };
   const pause = () => new Promise((done) => setTimeout(done, everyMs));
   const until = async (ms) => {
     const end = performance.now() + ms;
@@ -170,14 +139,14 @@ async function reapLeftovers({ group, mark, dated, reap = REAP }) {
   signal(survivors.map((one) => one.pid), "SIGTERM");
   const stubborn = await until(graceMs);
   signal(stubborn.map((one) => one.pid), "SIGKILL");
-  if (stubborn.length) await until(graceMs);
+  if (stubborn.length) await until(killWaitMs);
   const killed = new Set(stubborn.map((one) => one.pid));
   for (const { pid, command } of new Map([...survivors, ...stubborn].map((one) => [one.pid, one])).values()) {
     dated(`left running by the engine, stopped${killed.has(pid) ? " by SIGKILL" : ""}: pid ${pid} (${command})`);
   }
 }
 
-async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, memoryMax, holdersEveryMs = HOLDERS_EVERY_MS }) {
+async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, memoryMax, holdersEveryMs = HOLDERS_EVERY_MS, poll }) {
   const output = await open(log, "w");
   let errors;
   try {
@@ -201,6 +170,14 @@ async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated =
         if (!closed && (!folder || read)) reading = setTimeout(readScope, holdersEveryMs);
       };
       if (scope.unit && child.pid) reading = setTimeout(readScope, 0);
+      let polling;
+      if (poll) {
+        const again = async () => {
+          if (await poll.tick() === true || closed) return;
+          polling = setTimeout(again, poll.everyMs);
+        };
+        polling = setTimeout(again, poll.everyMs);
+      }
       if (watch) {
         let size = -1, quietSince = watch.clock();
         const look = async () => {
@@ -225,6 +202,7 @@ async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated =
         const ended = performance.now();
         clearTimeout(timer);
         clearTimeout(reading);
+        clearTimeout(polling);
         process.off("SIGINT", interrupt); process.off("SIGTERM", terminate);
         if (failure) await errors.write(`${failure.message}\n`);
         if (child.pid) await reapLeftovers({ group: child.pid, mark, dated, reap });
@@ -306,48 +284,6 @@ async function sessionOf(log) {
   return (await readOptional(sessionFile(log)))?.trim() || /"(?:session_id|thread_id)":"([^"]+)"/.exec(await readOptional(log) ?? "")?.[1];
 }
 
-async function releaseClaims({ session, reason, storytree, dated }) {
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const released = [];
-  if (!session) return released;
-  for (const line of (await tell(["noticeboard"])).split("\n")) {
-    const held = /^\s*- (?:increment|capability) (\S+)\s/.exec(line);
-    if (held && line.includes(` ${session} (`)) {
-      await tell(["workspace", "release", held[1], "--holder", session, "--reason", reason]);
-      released.push(held[1]);
-    }
-  }
-  return released;
-}
-
-async function leaveResidue({ increment, session, logs, storytree, day, dated }) {
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const released = await releaseClaims({ session, reason: "the lane ended twice having left nothing; released by the lane runner", storytree, dated });
-  const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
-  const residue = `Residue (lane runner, ${day}): a pool lane's engine exited 0 having left no report and pushed no branch for this increment, twice (started, then resumed once).`
-    + ` ${session ? `Released its session ${session}'s claims${released.length ? ` (${released.join(", ")})` : " (none held)"}.` : "Its session id was not in its log, so no claim was released."}`
-    + ` Logs: ${logs.join(", ")}. Read the logs and any worktree it left before starting again.`;
-  await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
-  dated(`residue written on ${increment}${released.length ? `; released ${released.join(", ")}` : ""}`);
-}
-
-async function laneFailed({ increment, project, why, logs, lane, started, failed, storytree, day, dated, release = true }) {
-  const failures = await Promise.resolve().then(() => failed({ increment, why, logs, ...(lane ? { lane } : {}), started }, project))
-    .catch((error) => { dated(`failed lane on ${increment} not recorded: ${String(error.message).split("\n")[0]}`); return null; });
-  const released = release ? await releaseClaims({ session: lane, reason: `the lane failed (${why}); released by the lane runner`, storytree, dated }) : [];
-  if (released.length) dated(`released ${lane}'s claims: ${released.join(", ")}`);
-  if (!failures) return;
-  dated(`lane on ${increment} failed (${why}): ${failures.length} of ${LANE_FAILURES}`);
-  if (failures.length !== LANE_FAILURES) return;
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
-  const residue = `Residue (lane runner, ${day}): this increment's pool lanes failed ${failures.length} times, so the pool offers it no more (Agent runner 2.27) until a session that fixed the cause offers it again: node packages/agent-pool/src/feed.mjs reoffer ${increment}${project === "storytree" ? "" : ` --project ${project}`} --reason "what was fixed" (2.28).`
-    + ` Each failure: ${failures.map((one, n) => `${n + 1}. ${one.at}: ${one.why}${one.logs?.length ? ` (${one.logs.join(", ")})` : ""}`).join("; ")}.`
-    + " Read those logs and any worktree they left before starting again.";
-  await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
-  dated(`residue written on ${increment}: the pool offers it no more`);
-}
-
 const CUT_OFF = /^API Error: (?:Unable to connect to API|Connection dropped|Connection refused|Can't reach the API server|No internet route|Request timed out)|stream disconnected before completion|error sending request for url/;
 
 async function lostConnection({ log, err }) {
@@ -386,12 +322,6 @@ export async function bothAnswer(options) {
 }
 
 const OFFLINE = { ceilingMs: 12 * 3_600_000, pollMs: 60_000, quietMs: 15 * 60_000, everyMs: 60_000, clock: () => performance.now() };
-
-async function appendResidue({ increment, residue, storytree, dated }) {
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
-  await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
-}
 
 async function holdForNetwork({ reachable, sleep, now, offline }) {
   const began = now();
@@ -445,9 +375,20 @@ async function ended(lane, code, from) {
 }
 
 async function launchEngine(lane, engine, text, { session, files, watched = true }) {
-  const { commands, settings, login, addDirs, cwd, dated, reap, holdersEveryMs, onSpawn, memoryMax, exited, watch } = lane;
+  const { commands, settings, login, addDirs, cwd, dated, reap, holdersEveryMs, onSpawn, memoryMax, exited, watch, fix, sessionEveryMs } = lane;
+  const recordFix = async () => {
+    if (!fix || lane.fixLine) return Boolean(lane.fixLine);
+    const id = await sessionOf(files.log);
+    if (!id) return false;
+    lane.fixLine = exited({ session: id, harness: HARNESSES[engine], source: "tool", kind: "fix-started", pr: Number(fix.pr), increment: fix.increment, fix: fix.key })
+      .catch((error) => dated(`session ${id}'s fix ${fix.key} not recorded as started: ${String(error.message).split("\n")[0]}`));
+    return true;
+  };
   const result = await runEngineOnce(commands[engine], argumentsFor(engine, text, addDirs, session, settings.models[engine]),
-    { cwd, env: engineEnvironment(engine, login, files.log), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, memoryMax });
+    { cwd, env: engineEnvironment(engine, login, files.log), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, memoryMax,
+      ...(fix ? { poll: { everyMs: sessionEveryMs, tick: recordFix } } : {}) });
+  await recordFix();
+  await lane.fixLine;
   const found = await sessionOf(files.log);
   try { if (found) await exited({ session: found, harness: HARNESSES[engine], source: "tool", kind: "turn-ended", background: 0, exits: true }); }
   catch (error) { dated(`session ${found}'s exit not recorded: ${String(error.message).split("\n")[0]}`); }
@@ -553,7 +494,7 @@ async function reconnect(lane) {
 }
 
 async function resumeSilent(lane) {
-  const { last, original, dated, increment, project, began, failed, storytree, day, before } = lane;
+  const { last, original, dated, increment, project, began, failed, storytree, day, before, cwd, git } = lane;
   const session = await sessionOf(last.log);
   const base = last.log.replace(/\.log$/, "");
   const resumed = { log: `${base}.resume.log`, err: `${base}.resume.err` };
@@ -563,21 +504,21 @@ async function resumeSilent(lane) {
   if (result.interrupted) return signaled(lane);
   if (result.oom) return outOfMemory(lane, [last.log, resumed.log]);
   if (leftSomething(before, await trace(lane))) return ended(lane, result.code, resumed.log);
-  await leaveResidue({ increment, session, logs: [last.log, resumed.log], storytree, day, dated });
-  if (!result.signaled) await laneFailed({ increment, project, why: `exit 0 with no report and no push, twice (started, then resumed once; the resume exited ${result.code})`, logs: [last.log, resumed.log],
-    lane: session, started: began, failed, storytree, day, dated, release: false });
+  if (result.signaled) await leaveResidue({ increment, session, logs: [last.log, resumed.log], storytree, day, dated });
+  else await laneFailed({ increment, project, why: `exit 0 with no report and no push, twice (started, then resumed once; the resume exited ${result.code})`, logs: [last.log, resumed.log],
+    lane: session, started: began, failed, storytree, day, dated, cwd, git, recovery: true });
   return 1;
 }
 
 async function finishLane(lane) {
-  const { env, now, started, dated, result, before, last, increment, project, began, failed, storytree, day } = lane;
+  const { env, now, started, dated, result, before, last, increment, project, began, failed, storytree, day, cwd, git } = lane;
   const fastFail = Number(env.FAST_FAIL_S ?? 120);
   if (result.code !== 0 && (now() - started) / 1000 < fastFail) {
     dated(`engine failed within ${fastFail}s: exit 75 so the runner keeps this lane queued`);
     return 75;
   }
   if (before && result.code !== 0 && !result.signaled && !leftSomething(before, await trace(lane))) {
-    await laneFailed({ increment, project, why: `exit ${result.code} with no report and no push`, logs: [last.log], lane: await sessionOf(last.log), started: began, failed, storytree, day, dated });
+    await laneFailed({ increment, project, why: `exit ${result.code} with no report and no push`, logs: [last.log], lane: await sessionOf(last.log), started: began, failed, storytree, day, dated, cwd, git, recovery: true });
     return result.code;
   }
   return ended(lane, result.code, last.log);
@@ -585,10 +526,11 @@ async function finishLane(lane) {
 
 export async function runLane({ brief, log, err, addDirs = [], cwd = process.cwd(), home = homedir(), env = process.env,
   commands = { codex: ["codex"], claude: ["claude"] }, now = Date.now, say = console.log, increment, project = "storytree",
-  heads = (id) => remoteHeads(id, cwd), failed = (failure, where) => recordLaneFailure(failure, where), exited = (line) => recordLaneExit(line, project),
+  heads = (id) => remoteHeads(id, cwd), git = async (args, folder) => (await run("git", args, { cwd: folder, maxBuffer: 16 * 1024 * 1024 })).stdout,
+  failed = (failure, where) => recordLaneFailure(failure, where), exited = (line) => recordLaneExit(line, project),
   storytree = async (args) => (await run(...storytreeCommand(args, process.platform, project, commands.storytree), { cwd, env, maxBuffer: 16 * 1024 * 1024 })).stdout,
-  reachable = () => bothAnswer({ cwd, env, project, installed: commands.storytree }), sleep = (ms) => new Promise((done) => setTimeout(done, ms)), offline: limits = {}, reap, holdersEveryMs, onSpawn }) {
-  const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn });
+  reachable = () => bothAnswer({ cwd, env, project, installed: commands.storytree }), sleep = (ms) => new Promise((done) => setTimeout(done, ms)), offline: limits = {}, reap, holdersEveryMs, onSpawn, fix, sessionEveryMs = 2000 }) {
+  const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, git, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn, fix, sessionEveryMs });
   await firstAttempt(lane);
   if (lane.result.interrupted) return signaled(lane);
   if (lane.result.oom) return outOfMemory(lane, [lane.last.log]);
@@ -603,8 +545,8 @@ export async function runLane({ brief, log, err, addDirs = [], cwd = process.cwd
 async function showStatus({ home, env, now = Date.now, say = console.log }) {
   const settings = laneSettings({ home, env });
   const seconds = now() / 1000;
-  const { override, until } = await engineControls(settings.lanesDir, seconds);
-  say(`override: ${override || "none (automatic)"}`);
+  const { until } = await engineControls(settings.lanesDir, seconds);
+  say(`override: ${settings.override ? `${settings.override} (engines.override in ${settings.poolFile})` : "none (automatic)"}`);
   say(`exhausted marker: ${until === null ? "none" : `until ${iso(until)}`}`);
   const reading = await readLatestAllowance(settings.sessionsDir);
   if (reading === null) say("latest reading: none");
@@ -645,13 +587,19 @@ export async function main(args, options = {}) {
   const complain = options.say ?? console.error;
   try {
     if (args[0] === "status" || args.length === 0) { await showStatus(options); return 0; }
-    if (args[0] !== "run" || args.length < 4) {
-      complain("usage: runner.mjs run <brief-file> <log> <err> [add-dir ...] | status");
+    let fix;
+    if (args[0] === "run" && args[1] === "--fix") {
+      const [pr, increment, key] = (/^(\d+):([^:]+):([^:]+)$/.exec(args[2] ?? "") ?? []).slice(1);
+      fix = pr ? { pr, increment, key } : null;
+      args = [args[0], ...args.slice(3)];
+    }
+    if (args[0] !== "run" || args.length < 4 || fix === null) {
+      complain("usage: runner.mjs run [--fix <pr>:<increment>:<key>] <brief-file> <log> <err> [add-dir ...] | status");
       return 2;
     }
     const slot = await reserveCap(options);
     const project = options.project ?? await checkoutProject(options.cwd ?? process.cwd());
-    try { return await runLane({ ...options, project, brief: args[1], log: args[2], err: args[3], addDirs: args.slice(4), onSpawn: slot.release }); }
+    try { return await runLane({ ...options, project, brief: args[1], log: args[2], err: args[3], addDirs: args.slice(4), onSpawn: slot.release, ...(fix ? { fix } : {}) }); }
     finally { await slot.release(); }
   } catch (error) {
     complain(`lane runner: ${error.message}; exit 75 so the runner keeps this lane queued`);

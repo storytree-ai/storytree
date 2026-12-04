@@ -1,5 +1,5 @@
 import type { SchemaRecord } from "@storytree/library";
-import { CaptureError, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
+import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
 
 import type { CutGroup, Lesson, Pointer } from "./learn.js";
 import type { LearnerWorld } from "./learner.js";
@@ -34,7 +34,7 @@ export async function checkDoors(world: LearnerWorld, lesson: Lesson, pointers: 
   }
   const since = new Date(world.now.getTime() - CHECK.days * DAY_MS);
   const [reading] = await readDoors(world.log, world.project, world.surfaces, world.now, [CHECK.days]);
-  const filed = new Map((await world.library.list("friction")).map((friction) => [friction.fields.title, friction] as const));
+  const filed = new Map((await frictionRecords(world.library)).map((friction) => [friction.fields.title, friction] as const));
   const asked = await world.library.questions(world.arcs.cuts);
   const items = [
     ...words(reading!, pointers, titles.want, world.now),

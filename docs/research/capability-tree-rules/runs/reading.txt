@@ -1,0 +1,21 @@
+lib-confirm	calls 5	reads proposed-tree.json,digest.md,files.json	src files read 0	greps 2	outside 0	tokens 44539	cacheRead 48515
+lib-floor	calls 3	reads digest.md,co-change.md,files.json	src files read 0	greps 0	outside 0	tokens 33960	cacheRead 10050
+lib-v1-1	calls 2	reads digest.md,files.json	src files read 0	greps 0	outside 0	tokens 34913	cacheRead 11900
+lib-v1-2	calls 2	reads digest.md,files.json	src files read 0	greps 0	outside 0	tokens 35194	cacheRead 11899
+lib-v1-3	calls 3	reads digest.md,files.json,co-change.md	src files read 0	greps 0	outside 3	tokens 40132	cacheRead 11070
+lib-v2-1	calls 3	reads digest.md,files.json,co-change.md	src files read 0	greps 0	outside 0	tokens 39864	cacheRead 12240
+lib-v2-2	calls 8	reads digest.md,files.json,co-change.md	src files read 3	greps 2	outside 0	tokens 50888	cacheRead 89972
+lib-v2-3	calls 4	reads digest.md,files.json	src files read 0	greps 2	outside 0	tokens 41268	cacheRead 45593
+lib-v3-1	calls 4	reads digest.md,files.json	src files read 1	greps 1	outside 0	tokens 39656	cacheRead 45763
+lib-v3-2	calls 2	reads digest.md,files.json	src files read 0	greps 0	outside 0	tokens 36047	cacheRead 12326
+lib-v3-3	calls 2	reads digest.md,files.json	src files read 0	greps 0	outside 0	tokens 35293	cacheRead 12327
+ctx-v1-1	calls 6	reads digest.md,files.json,co-change.md	src files read 0	greps 3	outside 6	tokens 17784	cacheRead 40925
+ctx-v1-2	calls 6	reads digest.md,files.json,co-change.md	src files read 2	greps 1	outside 0	tokens 16256	cacheRead 41448
+ctx-v1-3	calls 8	reads digest.md,co-change.md,files.json	src files read 3	greps 2	outside 0	tokens 18567	cacheRead 42063
+ctx-v2-1	calls 4	reads digest.md,co-change.md,files.json	src files read 0	greps 1	outside 0	tokens 13093	cacheRead 26565
+ctx-v2-2	calls 4	reads digest.md,co-change.md,files.json	src files read 0	greps 1	outside 0	tokens 13799	cacheRead 26573
+ctx-v2-3	calls 4	reads digest.md,co-change.md,files.json	src files read 0	greps 1	outside 0	tokens 13435	cacheRead 26575
+ctx-v3-1	calls 4	reads digest.md,co-change.md,files.json	src files read 0	greps 1	outside 0	tokens 14032	cacheRead 26743
+ctx-v3-2	calls 4	reads digest.md,co-change.md	src files read 0	greps 2	outside 0	tokens 13119	cacheRead 26187
+ctx-v3-3	calls 5	reads digest.md,files.json,co-change.md	src files read 0	greps 2	outside 0	tokens 14454	cacheRead 26747
+total non-cache-read 566293 cache read 595481

@@ -7,14 +7,16 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { connect } from "../index.js";
+import { connect, useStoryKinds } from "../index.js";
 import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { slip, slipFields } from "../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
 import { LIBRARY_FAMILIES, type HeldClaim, type LibraryVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
 test("17.1 · The library declares the library family first among storytree's families, its fourteen verbs as commands, then capability 27's three, and none as a tool; a verb reads a phrase from @file in the caller's folder and refile rewrites an artifact as another kind under its id (holding a planned record's edit on the caller's increment is 10.29's)", async (t) => {
+  t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-library-verbs-"));
@@ -57,7 +59,12 @@ test("17.1 · The library declares the library family first among storytree's fa
   const refiled = await verbOf("refile").act({ "<id>": held.id, "<kind>": "research", "<fields>": { title: "Analytics", description: "Services compared", researched: "2026-10-02", findings: "Plausible counts pages without cookies" } }, contextOf("person:owner"), WORDS);
   assert.equal(refiled.text, `Refiled ${held.id} as research.`);
   assert.deepEqual(await library.get(held.id).then((record) => [record?.type, (record?.fields as { findings?: string } | undefined)?.findings]), ["research", "Plausible counts pages without cookies"], "it reads as research under the same id");
-  await assert.rejects(verbOf("refile").act({ "<id>": held.id, "<kind>": "friction", "<fields>": {} }, contextOf("person:owner"), WORDS), VerbRefusal, "a friction report is not refiled into");
+  await assert.rejects(
+    verbOf("refile").act({ "<id>": held.id, "<kind>": "slip", "<fields>": { ...slipFields("Seed refused"), state: "open" } }, contextOf("person:owner"), WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message.includes('"slip"'),
+    "a kind whose note declares it captured is not refiled into, though its fields are whole",
+  );
+  assert.equal((await library.get(held.id))?.type, "research", "it stays what it was");
 
   await verbOf("edit").act({ "<id>": form.id, "<fields>": { description: "Typed here" } }, contextOf("person:owner"), WORDS);
   const formSeqs = (await library.history({ id: form.id })).map((entry) => entry.seq);

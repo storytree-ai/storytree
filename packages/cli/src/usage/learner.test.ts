@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { recordFriction } from "@storytree/session-management/friction";
+import { frictionParts } from "@storytree/session-management/friction/closing";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { openActivityLog, type ActivityLog } from "@storytree/session-management";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
@@ -20,6 +21,7 @@ const surfaces: Surfaces = {
 
 async function inProject(words: readonly string[], body: (world: LearnerWorld, library: Library) => Promise<void>, sessions = 100): Promise<void> {
   const project = `t-${randomBytes(4).toString("hex")}`;
+  const undo = useStoryKinds(frictionParts);
   const storytree = await connect({ url: testServerUrl() });
   const log: ActivityLog = await openActivityLog(testServerUrl());
   try {
@@ -46,6 +48,7 @@ async function inProject(words: readonly string[], body: (world: LearnerWorld, l
     await log.close();
     await storytree.close();
     await dropTestDatabases([`storytree_${project}`]);
+    undo();
   }
 }
 

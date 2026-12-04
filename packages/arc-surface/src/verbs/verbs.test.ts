@@ -81,7 +81,7 @@ test("3.17 · `arc increment edit --escape-of <pr|increment> --escape-commit <sh
   assert.equal(await escapeOf(), undefined);
 });
 
-test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clears an increment's remedies, and `--remedies <friction>` adds to those it had", async (t) => {
+test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clears an increment's remedies, and `--remedies <record>` adds to those it had", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
@@ -96,9 +96,9 @@ test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clea
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
-  const friction = (title: string) => library.writeKnowledge("friction", { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait", lookup: "none", provenance: { branch: "(no branch)", date: new Date().toISOString().slice(0, 10), source: "retro" } });
-  const first = await friction("Slow mail");
-  const later = await friction("Slow mail again");
+  const remedy = (title: string) => library.writeKnowledge("principle", { title, description: "Delay", statement: "Retry on timeout", why: "Mail times out", howToApply: "Retry twice" });
+  const first = await remedy("Slow mail");
+  const later = await remedy("Slow mail again");
   const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const fix = await library.addIncrement({ arc: plan.id, title: "Retry mail", objective: "Retry", body: "…", remedies: [first.id] });
   const remedies = async () => ((await library.get(fix.id))?.fields as { remedies?: string[] }).remedies ?? [];
@@ -210,4 +210,45 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   await verbOf(increment, "edit").act({ increment: work, "leaves-out": "none" }, context, WORDS);
   const cleared = await fieldsOf(work);
   assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
+});
+
+test("3.49 · `arc increment new --pool never` parks the increment with pool never stored in the same write, and any other --pool value is refused as misuse with nothing parked, and `arc increment edit --pool` and `arc increment add --pool` are refused as misuse with nothing written", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const library = await storytree.openProject(project);
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const plan = await library.createArc({ title: "Drills", intent: "Plant", endState: "Caught" });
+  const parkedIds = async () => (await library.workSurvey(new Date(), {})).increments.map((one) => one.id);
+
+  await assert.rejects(verbOf(increment, "new").act({ arc: plan.id, title: "Scratch", objective: "Plant", body: "The steps.", pool: "sometimes" }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.misuse);
+  assert.deepEqual(await parkedIds(), [], "nothing parked");
+
+  const parked = await verbOf(increment, "new").act({ arc: plan.id, title: "Scratch", objective: "Plant", body: "The steps.", pool: "never" }, context, WORDS);
+  const scratch = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  assert.equal(((await library.get(scratch))?.fields as { pool?: string }).pool, "never");
+  const ordinary = await verbOf(increment, "new").act({ arc: plan.id, title: "Ordinary", objective: "Do", body: "The steps." }, context, WORDS);
+  assert.equal("pool" in ((await library.get(/^Parked increment (\S+) on /.exec(ordinary.text)![1]!))?.fields as object), false, "an increment parked without --pool carries none");
+
+  const ordinaryId = /^Parked increment (\S+) on /.exec(ordinary.text)![1]!;
+  const poolOf = async (id: string) => ((await library.get(id))?.fields as { pool?: string }).pool;
+  const misuse = (error: unknown) => error instanceof VerbRefusal && error.misuse && /never changed after/.test(error.message);
+  await assert.rejects(verbOf(increment, "edit").act({ increment: ordinaryId, pool: "never", title: "Renamed" }, context, WORDS), misuse);
+  assert.deepEqual([await poolOf(ordinaryId), ((await library.get(ordinaryId))?.fields as { title: string }).title], [undefined, "Ordinary"], "a refused edit writes nothing");
+  await assert.rejects(verbOf(increment, "edit").act({ increment: scratch, pool: "never" }, context, WORDS), misuse);
+
+  const logged = async () => (await library.arcView(plan.id))!.increments.length;
+  const before = await logged();
+  await assert.rejects(verbOf(increment, "add").act({ arc: plan.id, title: "Landed", objective: "Done", body: "The steps.", pool: "never", disposition: "landed" }, context, WORDS), misuse);
+  assert.equal(await logged(), before, "a refused add records nothing");
 });

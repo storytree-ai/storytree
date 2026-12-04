@@ -122,7 +122,7 @@ function section(text: string, title: string, titles: readonly string[]): string
 const day = (n: number) => `2026-11-${String(n).padStart(2, "0")}T12:00:00.000Z`;
 const WINDOW = { from: "2026-11-01", to: "2026-11-14" };
 
-test("4.3 · storytree code-measures story prints every story in the plan, or the one named by id or title, with each base measure and each of its own dedicated measures: latest, the series in the window, limits and reading, or no readings; refused without the server, report only", async (t) => {
+test("4.3 · storytree code-measures story [<story>] [--from] [--to] [--raw] [--json] prints every story in the plan, or the one named, with each base and dedicated measure summarised as storytree measure summarises it (its headline, its trend and readings held, no series), or that it has none, and with --raw each measure's latest, series and limits: report only, exit 0", async (t) => {
   const story = storyVerb();
   const { library, db, context, alpha, beta, gamma } = await world(t);
   const lines = (await library.writeKnowledge("measure", measure("Source lines", alpha, true, "lines", 1) as never)).id;
@@ -141,9 +141,9 @@ test("4.3 · storytree code-measures story prints every story in the plan, or th
   ]);
 
   const { server: _server, ...unserved } = context;
-  await assert.rejects(story.act({ json: true, ...WINDOW }, unserved, WORDS), (error: unknown) => error instanceof VerbRefusal, "refused as the verb's own no without the server");
+  await assert.rejects(story.act({ json: true, raw: true, ...WINDOW }, unserved, WORDS), (error: unknown) => error instanceof VerbRefusal, "refused as the verb's own no without the server");
 
-  const report = JSON.parse((await story.act({ json: true, ...WINDOW }, context, WORDS)).text) as StoryReport;
+  const report = JSON.parse((await story.act({ json: true, raw: true, ...WINDOW }, context, WORDS)).text) as StoryReport;
   assert.deepEqual(report.window, WINDOW);
   assert.deepEqual(report.stories.map(({ id }) => id).sort(), [alpha, beta, gamma].sort(), "every story in the plan, the one with no readings too");
   const of = (id: string) => report.stories.find((one) => one.id === id)!;
@@ -176,7 +176,7 @@ test("4.3 · storytree code-measures story prints every story in the plan, or th
     assert.equal(none.limits, undefined);
   }
 
-  const text = (await story.act({ json: false, ...WINDOW }, context, WORDS)).text;
+  const text = (await story.act({ json: false, raw: true, ...WINDOW }, context, WORDS)).text;
   const titles = ["Alpha tools", "Beta kit", "Gamma bare"];
   const alphaText = section(text, "Alpha tools", titles);
   assert.match(alphaText, /Source lines \(base\)[^\n]*shifted up/, "a base measure's line says it is base");
@@ -187,13 +187,37 @@ test("4.3 · storytree code-measures story prints every story in the plan, or th
   assert.match(betaText, /Beta reach[^\n]*no readings/);
   assert.match(section(text, "Gamma bare", titles), /Source lines[^\n]*no readings/);
 
+  interface Summarised {
+    readonly measure: string;
+    readonly held: number;
+    readonly stats: { latest?: { value: number; runs: number }; median?: number };
+    readonly trend?: { reads: string };
+    readonly readings?: unknown;
+  }
+  const summarised = JSON.parse((await story.act({ json: true, ...WINDOW }, context, WORDS)).text) as { stories: { id: string; measures: Summarised[] }[] };
+  assert.doesNotMatch(JSON.stringify(summarised), /"commit"|"readings":\[/, "the default holds no reading series");
+  const summary = (id: string, measure: string) => summarised.stories.find((one) => one.id === id)!.measures.find((one) => one.measure === measure)!;
+  assert.deepEqual([summary(alpha, lines).held, summary(alpha, lines).stats.latest?.value, summary(alpha, lines).stats.median, summary(alpha, lines).trend?.reads], [6, 12_400, 12_130, "shifted up"], "a base measure summarised: its readings in the window, none from before it");
+  assert.deepEqual([summary(alpha, timing).held, summary(alpha, timing).stats.latest?.runs, summary(alpha, timing).trend?.reads], [3, 5, "too few readings"]);
+  assert.deepEqual([summary(beta, betaOwn).held, summary(beta, betaOwn).stats, summary(beta, betaOwn).trend], [0, {}, undefined], "a measure with no readings has no statistic and no trend");
+  assert.equal(summary(beta, lines).trend?.reads, "not shown");
+  const summaryText = (await story.act({ json: false, ...WINDOW }, context, WORDS)).text;
+  const alphaSummary = section(summaryText, "Alpha tools", titles);
+  assert.match(alphaSummary, /latest 12,400 on 2026-11-07/);
+  assert.match(alphaSummary, /latest 802\.25 on 2026-11-04 \(5 runs\)/);
+  assert.match(alphaSummary, /6 readings held/);
+  assert.match(alphaSummary, /shifted up/);
+  assert.doesNotMatch(summaryText, /12,040|12,110|2026-11-03/, "no series in the default text");
+  assert.match(section(summaryText, "Beta kit", titles), /not shown/);
+  assert.match(section(summaryText, "Gamma bare", titles), /no readings/);
+
   for (const named of ["Beta kit", beta]) {
-    const one = JSON.parse((await story.act({ json: true, story: named, ...WINDOW }, context, WORDS)).text) as StoryReport;
+    const one = JSON.parse((await story.act({ json: true, raw: true, story: named, ...WINDOW }, context, WORDS)).text) as StoryReport;
     assert.deepEqual(one.stories.map(({ id }) => id), [beta], `the story named ${named} alone`);
   }
 
   const today = new Date().toISOString().slice(0, 10);
-  const month = JSON.parse((await story.act({ json: true }, context, WORDS)).text) as StoryReport;
+  const month = JSON.parse((await story.act({ json: true, raw: true }, context, WORDS)).text) as StoryReport;
   assert.deepEqual(month.window, { from: new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10), to: today }, "the 30 days ending today unless given");
 });
 
@@ -276,14 +300,14 @@ test("4.5 · storytree code-measures story prints Mutation score, read beside Te
   ]);
   const served = { ...context, library: withMeasures(library, records) } as VerbContext;
 
-  const report = JSON.parse((await story.act({ json: true, ...WINDOW }, served, WORDS)).text) as StoryReport;
+  const report = JSON.parse((await story.act({ json: true, raw: true, ...WINDOW }, served, WORDS)).text) as StoryReport;
   const of = (id: string, measure: string) => report.stories.find((one) => one.id === id)?.measures.find((one) => one.measure === measure);
   assert.deepEqual(of(alpha, MUTATION_SCORE)?.beside, { measure: TEST_COUNT, title: "Test count", latest: 112, unit: "tests" }, "Alpha's latest Test count in the window, not the later one outside it");
   assert.deepEqual([of(beta, MUTATION_SCORE)?.beside?.measure, of(beta, MUTATION_SCORE)?.beside?.title, of(beta, MUTATION_SCORE)?.beside?.latest], [TEST_COUNT, "Test count", undefined], "Beta's only Test count was read on another machine: none beside it");
   assert.deepEqual([of(gamma, MUTATION_SCORE)?.latest, of(gamma, MUTATION_SCORE)?.beside?.latest], [undefined, 7], "Gamma has no Mutation score reading, and its Test count is still beside the line");
   assert.equal(of(alpha, TEST_COUNT)?.beside, undefined, "Test count is read beside nothing");
 
-  const text = (await story.act({ json: false, ...WINDOW }, served, WORDS)).text;
+  const text = (await story.act({ json: false, raw: true, ...WINDOW }, served, WORDS)).text;
   const titles = ["Alpha tools", "Beta kit", "Gamma bare", "Delta none"];
   const line = (title: string, measure: string) => section(text, title, titles).split("\n").find((one) => one.trimStart().startsWith(measure)) ?? "";
   assert.match(line("Alpha tools", "Mutation score"), /: latest 0\.63 share of 2 readings; too few readings, beside Test count 112 tests$/, "the readings form, with the latest Test count appended");
@@ -291,4 +315,9 @@ test("4.5 · storytree code-measures story prints Mutation score, read beside Te
   assert.match(line("Gamma bare", "Mutation score"), /: no readings, beside Test count 7 tests$/, "the no-readings form, with the latest Test count appended");
   assert.match(line("Delta none", "Mutation score"), /: no readings, beside Test count: no readings$/);
   assert.doesNotMatch(line("Alpha tools", "Test count"), /beside/, "Test count's own line is printed alone");
+
+  const summarised = (await story.act({ json: false, ...WINDOW }, served, WORDS)).text;
+  assert.match(section(summarised, "Alpha tools", titles), /beside Test count 112 tests/, "the summary keeps the latest Test count beside Mutation score");
+  assert.match(section(summarised, "Gamma bare", titles), /beside Test count 7 tests/);
+  assert.match(section(summarised, "Beta kit", titles), /beside Test count: no readings/);
 });

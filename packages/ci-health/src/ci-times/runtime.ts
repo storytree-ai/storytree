@@ -7,6 +7,7 @@ import type { GitHub } from "../read-ci/read-ci.js";
 import { CI_TIMES_CHANNELS, type CiTimesBridge } from "./bridge.js";
 import { ciTimesReading, type CiTimesReading } from "./reading.js";
 import type { ActionsReader } from "./record.js";
+import { reviewsToMerge, type ReviewKeeper } from "./reviews.js";
 import { ciTimesPool, type CiTimesDb } from "./store.js";
 
 export const RECORD_AFTER_MS = 10 * 60 * 1000;
@@ -14,6 +15,7 @@ export const RECORD_AFTER_MS = 10 * 60 * 1000;
 export interface CiTimesPageFrame {
   server(): Pick<Storytree, "ownDatabase" | "listProjects" | "openProject"> | undefined;
   library(): { projectFolder(project: unknown): Promise<string | undefined> };
+  projectRecords?(): readonly ReviewKeeper[];
 }
 
 export type CiTimesRecorder = (db: CiTimesDb, project: string, folder: string) => Promise<void>;
@@ -44,9 +46,17 @@ export function ciTimesAnswers(frame: CiTimesPageFrame, { record = (db, project,
       }
       if (reading === undefined) return reading;
       const usage = await planUsageStore(server).then((usageDb) => liveReadings(usageDb, now())).catch(() => []);
-      return usage.length === 0 ? reading : { ...reading, usage };
+      const reviews = await reviewsOf(frame, server, db, project, now()).catch(() => undefined);
+      return { ...reading, ...(reviews === undefined ? {} : { reviews }), ...(usage.length === 0 ? {} : { usage }) };
     },
   };
+}
+
+async function reviewsOf(frame: CiTimesPageFrame, server: Pick<Storytree, "ownDatabase" | "openProject">, db: CiTimesDb, project: string, now: Date) {
+  const keepers = frame.projectRecords?.() ?? [];
+  if (!keepers.some((one) => one.reviewRounds !== undefined)) return undefined;
+  const library = await openOnce(server, project);
+  return reviewsToMerge(db, server, keepers, project, await library.list("increment"), now);
 }
 
 type Opener = Pick<Storytree, "openProject">;

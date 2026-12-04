@@ -265,6 +265,7 @@ function answerParts(page: PageHandlers, appVersion: string, treesRead: Map<unkn
     surveyWorker: path.join(__dirname, "survey-worker.cjs"),
     declaredSurfaces: declaredSurfaces([SURFACES, NAMED_SURFACES], partsOff),
     server: () => storytree,
+    projectRecords: () => windowProjectRecords(PROJECT_RECORDS, readStandIns(home.dir), partsOff),
     captureWindow: async (rect) => {
       const shown = BrowserWindow.getAllWindows().find((each) => !each.isDestroyed() && each.isVisible());
       return shown === undefined ? undefined : new Uint8Array((await shown.webContents.capturePage(rect)).toJPEG(70));

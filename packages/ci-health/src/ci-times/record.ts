@@ -59,9 +59,10 @@ export async function recordCiTimes({ db, project, repository, actions, now = ne
       }
     }
   }
+  await readEarlierAttempts(db, project, repository, actions, backfillFloor(now, backfillDays));
   await readBounds(db, project, repository, actions, jobsPerPass);
   const units = await readTimings(db, project, repository, actions);
-  const pulls = await recordPulls(db, project, repository, actions, since);
+  const pulls = await recordPulls(db, project, repository, actions, since, backfillFloor(now, backfillDays));
   const scopes = scopeOf === undefined ? 0 : await recordScopes(db, project, repository, actions, scopeOf, now);
   await db.query(
     `INSERT INTO ci_readings (project, repository, read_at) VALUES ($1, $2, $3)
@@ -72,12 +73,16 @@ export async function recordCiTimes({ db, project, repository, actions, now = ne
 }
 
 async function recordFrom(db: CiTimesDb, project: string, now: Date, backfillDays: number): Promise<Date> {
-  const floor = new Date(now.getTime() - backfillDays * DAY_MS);
+  const floor = backfillFloor(now, backfillDays);
   const { rows: [last] } = await db.query<{ read_at: Date }>("SELECT read_at FROM ci_readings WHERE project = $1", [project]);
   if (last === undefined) return floor;
   const { rows: [going] } = await db.query<{ oldest: Date | null }>("SELECT min(created_at) AS oldest FROM ci_runs WHERE project = $1 AND status <> 'completed' AND created_at >= $2", [project, floor]);
   const from = Math.min(last.read_at.getTime() - 60 * 60 * 1000, going?.oldest?.getTime() ?? Infinity);
   return new Date(Math.max(from, floor.getTime()));
+}
+
+function backfillFloor(now: Date, backfillDays: number): Date {
+  return new Date(now.getTime() - backfillDays * DAY_MS);
 }
 
 function startOfDay(at: Date): Date {
@@ -109,17 +114,45 @@ function pullOf(listed: ListedRun): number | null {
 async function saveRun(db: CiTimesDb, project: string, repository: string, listed: ListedRun): Promise<void> {
   const completed = listed.status === "completed";
   await db.query(
-    `INSERT INTO ci_runs (project, repository, run_id, attempt, workflow, event, pull, head_sha, created_at, started_at, ended_at, status, conclusion)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    `INSERT INTO ci_runs (project, repository, run_id, attempt, workflow, event, pull, head_sha, created_at, started_at, ended_at, status, conclusion, head_branch)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       ON CONFLICT (project, run_id) DO UPDATE SET
-        repository = EXCLUDED.repository, workflow = EXCLUDED.workflow, pull = EXCLUDED.pull, head_sha = EXCLUDED.head_sha,
+        repository = EXCLUDED.repository, workflow = EXCLUDED.workflow, pull = COALESCE(EXCLUDED.pull, ci_runs.pull), head_sha = EXCLUDED.head_sha,
+        head_branch = EXCLUDED.head_branch,
         created_at = EXCLUDED.created_at, started_at = EXCLUDED.started_at, ended_at = EXCLUDED.ended_at,
         status = EXCLUDED.status, conclusion = EXCLUDED.conclusion, attempt = EXCLUDED.attempt,
         bound = CASE WHEN ci_runs.attempt = EXCLUDED.attempt THEN ci_runs.bound END,
         timed = ci_runs.timed AND ci_runs.attempt = EXCLUDED.attempt`,
     [project, repository, listed.id, listed.run_attempt ?? 1, listed.name ?? "", listed.event, pullOf(listed), listed.head_sha,
-      listed.created_at, listed.run_started_at ?? null, completed ? listed.updated_at : null, listed.status, completed ? listed.conclusion : null],
+      listed.created_at, listed.run_started_at ?? null, completed ? listed.updated_at : null, listed.status, completed ? listed.conclusion : null,
+      listed.head_branch ?? null],
   );
+  await saveAttempt(db, project, listed);
+}
+
+async function saveAttempt(db: CiTimesDb, project: string, listed: ListedRun): Promise<void> {
+  const completed = listed.status === "completed";
+  await db.query(
+    `INSERT INTO ci_run_attempts (project, run_id, attempt, status, conclusion, created_at, started_at, ended_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      ON CONFLICT (project, run_id, attempt) DO UPDATE SET
+        status = EXCLUDED.status, conclusion = EXCLUDED.conclusion, created_at = EXCLUDED.created_at,
+        started_at = EXCLUDED.started_at, ended_at = EXCLUDED.ended_at`,
+    [project, listed.id, listed.run_attempt ?? 1, listed.status, completed ? listed.conclusion : null, listed.created_at,
+      listed.run_started_at ?? null, completed ? listed.updated_at : null],
+  );
+}
+
+async function readEarlierAttempts(db: CiTimesDb, project: string, repository: string, actions: ActionsReader, floor: Date): Promise<void> {
+  const { rows } = await db.query<{ run_id: string; attempt: number }>(
+    `SELECT r.run_id, k AS attempt FROM ci_runs r CROSS JOIN LATERAL generate_series(1, r.attempt - 1) AS k
+      WHERE r.project = $1 AND r.repository = $2 AND r.created_at >= $3
+        AND NOT EXISTS (SELECT 1 FROM ci_run_attempts a WHERE a.project = r.project AND a.run_id = r.run_id AND a.attempt = k)`,
+    [project, repository, floor]);
+  await eachAtMost(rows, AT_ONCE, async ({ run_id, attempt }) => {
+    const listed: ListedRun = await actions.json(`repos/${repository}/actions/runs/${run_id}/attempts/${attempt}`);
+    await saveAttempt(db, project, { ...listed, run_attempt: attempt });
+  });
 }
 
 type Job = { name?: string; labels?: string[]; started_at?: string | null; completed_at?: string | null; conclusion?: string | null };
@@ -194,32 +227,50 @@ function timingRows(folder: string): TimingRow[] {
   });
 }
 
-const MERGED = `query($q: String!, $after: String) {
+const PULLS = `query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 100, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { number createdAt mergedAt timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } } } }
+    nodes { ... on PullRequest { number createdAt mergedAt headRefName commits(last: 100) { nodes { commit { oid } } } timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } } } }
   }
 }`;
 
-type MergedPull = { number?: number; createdAt?: string; mergedAt?: string | null; timelineItems?: { nodes?: { createdAt?: string }[] } };
+type SearchedPull = {
+  number?: number; createdAt?: string; mergedAt?: string | null; headRefName?: string;
+  commits?: { nodes?: { commit?: { oid?: string } }[] }; timelineItems?: { nodes?: { createdAt?: string }[] };
+};
 
-async function recordPulls(db: CiTimesDb, project: string, repository: string, actions: ActionsReader, since: Date): Promise<number> {
-  let pulls = 0;
+async function recordPulls(db: CiTimesDb, project: string, repository: string, actions: ActionsReader, since: Date, floor: Date): Promise<number> {
+  const { rows: untied } = await db.query<{ run_id: string; head_sha: string; head_branch: string | null; created_at: Date }>(
+    `SELECT run_id, head_sha, head_branch, created_at FROM ci_runs
+      WHERE project = $1 AND repository = $2 AND event = 'pull_request' AND pull IS NULL AND created_at >= $3`,
+    [project, repository, floor]);
+  const from = new Date(Math.min(since.getTime(), ...untied.map(({ created_at }) => created_at.getTime())));
+  const found: SearchedPull[] = [];
   let after: string | undefined;
   do {
-    const answer = await actions.graphql(MERGED, { q: `repo:${repository} is:pr is:merged merged:>=${since.toISOString().slice(0, 10)}`, ...(after === undefined ? {} : { after }) });
+    const answer = await actions.graphql(PULLS, { q: `repo:${repository} is:pr updated:>=${from.toISOString().slice(0, 10)}`, ...(after === undefined ? {} : { after }) });
     const search = answer?.data?.search;
-    for (const pull of (search?.nodes ?? []) as MergedPull[]) {
-      if (pull.number === undefined || !pull.mergedAt || !pull.createdAt) continue;
-      const ready = pull.timelineItems?.nodes?.at(-1)?.createdAt ?? pull.createdAt;
-      await db.query(
-        `INSERT INTO ci_pulls (project, repository, pull, ready_at, merged_at) VALUES ($1, $2, $3, $4, $5)
-          ON CONFLICT (project, pull) DO UPDATE SET repository = EXCLUDED.repository, ready_at = EXCLUDED.ready_at, merged_at = EXCLUDED.merged_at`,
-        [project, repository, pull.number, ready, pull.mergedAt]);
-      pulls++;
-    }
+    found.push(...((search?.nodes ?? []) as SearchedPull[]).filter((pull) => pull.number !== undefined && pull.createdAt));
     after = search?.pageInfo?.hasNextPage ? search.pageInfo.endCursor : undefined;
   } while (after !== undefined);
+  let pulls = 0;
+  for (const pull of found) {
+    if (!pull.mergedAt) continue;
+    const ready = pull.timelineItems?.nodes?.at(-1)?.createdAt ?? pull.createdAt;
+    await db.query(
+      `INSERT INTO ci_pulls (project, repository, pull, ready_at, merged_at) VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (project, pull) DO UPDATE SET repository = EXCLUDED.repository, ready_at = EXCLUDED.ready_at, merged_at = EXCLUDED.merged_at`,
+      [project, repository, pull.number, ready, pull.mergedAt]);
+    pulls++;
+  }
+  const latest = (candidates: SearchedPull[]) => candidates.reduce<SearchedPull | undefined>((best, one) => (best === undefined || Date.parse(one.createdAt!) > Date.parse(best.createdAt!) ? one : best), undefined);
+  for (const run of untied) {
+    const held = latest(found.filter((pull) => pull.commits?.nodes?.some((node) => node.commit?.oid === run.head_sha)));
+    const opened = run.head_branch === null ? undefined
+      : latest(found.filter((pull) => pull.headRefName === run.head_branch && Date.parse(pull.createdAt!) <= run.created_at.getTime()));
+    const tied = held ?? opened;
+    if (tied !== undefined) await db.query("UPDATE ci_runs SET pull = $3 WHERE project = $1 AND run_id = $2 AND pull IS NULL", [project, run.run_id, tied.number]);
+  }
   return pulls;
 }
 

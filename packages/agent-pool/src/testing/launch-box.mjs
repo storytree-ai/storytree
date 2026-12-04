@@ -21,7 +21,7 @@ export async function box(t, extra = {}) {
     home: lanesDir, env: {},
     say: (line) => lines.push(line), argsOf: async () => "", maxLanes: async () => 5,
     pace: async () => undefined, briefPaths: undefined, laneRepo: undefined, projects: () => [{ name: "storytree" }],
-    power: async () => "Online", refusals: async () => [],
+    power: async () => "Online", refusals: async () => [], policy: async () => {},
     count: async () => { events.push("count"); return counts.length ? counts.shift() : 0; },
     lock: async (fn) => { events.push("lock"); await fn(); events.push("unlock"); },
     prepare: async () => { events.push("prepare"); },

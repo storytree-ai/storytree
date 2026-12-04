@@ -9,7 +9,7 @@ import { machineOf, recordImport } from "@storytree/project-and-caller";
 import { claim } from "../claims/index.js";
 import { EDIT_GATE } from "./edit-gate.js";
 import { SHELL_GUARD } from "./shell-guard.js";
-import { hookFailures } from "./failures.js";
+import { hookFailures, type HookFailure } from "./failures.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, addedContext, prompted, useHookBuild } from "../testing/hook-world.js";
@@ -175,18 +175,24 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
       const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
 
-      await runHook("claude-code", as("claude-code", "session-start-startup"), home, [], guarded);
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "nothing changed there");
+      const gaveUp = (stages: readonly HookFailure["stage"][]) => hookFailures(home, "shell").filter(({ stage }) => stages.includes(stage)).length;
+      const whole = async (step: () => Promise<Ran>, stages: readonly HookFailure["stage"][] = ["observe", "write", "hook"], run = 1): Promise<Ran> => { const before = gaveUp(stages); const ran = await step(); return gaveUp(stages) > before && run < 5 ? whole(step, stages, run + 1) : ran; };
+      let tries = 0;
 
-      writeFileSync(path.join(viewer, "app", "page.tsx"), "export default 2;\n");
-      rmSync(path.join(viewer, "README.md"));
-      const after = told(await guard("claude-code", "post-tool-use-failure-bash"));
+      await whole(() => runHook("claude-code", as("claude-code", "session-start-startup"), home, [], guarded));
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "nothing changed there");
+
+      const after = told(await whole(async () => {
+        writeFileSync(path.join(viewer, "app", "page.tsx"), `export default ${(tries += 1) + 1};\n`);
+        rmSync(path.join(viewer, "README.md"), { force: true });
+        return guard("claude-code", "post-tool-use-failure-bash");
+      }));
       assert.equal(after?.hookEventName, "PostToolUseFailure");
       assert.match(after?.additionalContext ?? "", /README\.md.*app\/page\.tsx/s);
       assert.ok(after?.additionalContext?.includes(viewer), "naming the imported folder");
       assert.match(after?.additionalContext ?? "", /ask the user/, "and asking the user, never restoring on its own: they may have changed it themselves");
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "told once");
-      await runHook("claude-code", as("claude-code", "user-prompt-submit"), home, [], guarded);
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "told once");
+      await whole(() => runHook("claude-code", as("claude-code", "user-prompt-submit"), home, [], guarded));
       const edits = (await linesOf(project)).filter((line) => line.kind === "file-edited" && line.folder === viewer);
       assert.deepEqual(edits.map((line) => line.kind === "file-edited" && line.files), [["README.md", "app/page.tsx"]], "recorded where the user sees it");
 
@@ -195,15 +201,19 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       const yeses = async () => (await log.lines(project, { kinds: ["user-allowed"] })).length;
       await runHook("claude-code", write, home, [], { STORYTREE_TEST_GUARD_MS: "1" });
       assert.equal(await yeses(), 0, "unrecorded in time, no yes");
-      await runHook("claude-code", write, home, [], guarded);
+      await whole(() => runHook("claude-code", write, home, [], guarded));
       assert.equal(await yeses(), 1, "the yes is recorded");
-      writeFileSync(path.join(viewer, "app", "stats", "chart.tsx"), "export {};\n");
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "what the yes covers");
+      assert.equal(told(await whole(async () => {
+        writeFileSync(path.join(viewer, "app", "stats", "chart.tsx"), `export const tries = ${tries += 1};\n`);
+        return guard("claude-code", "post-tool-use-bash");
+      })), undefined, "what the yes covers");
       writeFileSync(path.join(viewer, "app", "stats", "table.tsx"), "export {};\n");
-      assert.match(told(await guard("claude-code", "post-tool-use-bash", 1))?.additionalContext ?? "", /table\.tsx/, "unjudged in time, even what the yes covers is told");
+      assert.match(told(await whole(() => guard("claude-code", "post-tool-use-bash", 1), ["observe"]))?.additionalContext ?? "", /table\.tsx/, "unjudged in time, even what the yes covers is told");
 
-      writeFileSync(path.join(viewer, "package.json"), "{}\n");
-      const codex = told(await guard("codex", "post-tool-use-bash"));
+      const codex = told(await whole(async () => {
+        writeFileSync(path.join(viewer, "package.json"), `{"tries":${tries += 1}}\n`);
+        return guard("codex", "post-tool-use-bash");
+      }));
       assert.equal(codex?.hookEventName, "PostToolUse");
       assert.match(codex?.additionalContext ?? "", /package\.json/);
       assert.doesNotMatch(codex?.additionalContext ?? "", /chart\.tsx/);

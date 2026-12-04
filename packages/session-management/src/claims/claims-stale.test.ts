@@ -6,7 +6,7 @@ import { ACTIVITY_DATABASE } from "../activity/index.js";
 import { readClaim, readClaims } from "../index.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { claim, closed, closeRefusal, release, releaseFor, type ClaimContext } from "./index.js";
+import { claim, claimClearingOwnerWait, closed, closeRefusal, release, releaseAsked, releaseFor, type ClaimContext } from "./index.js";
 import { type OpenPull } from "./merges.js";
 import { staleClaims } from "./stale-claims.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
@@ -178,6 +178,44 @@ test("5.77 · closing an increment from a checkout whose folder names another pr
 
       const refused = await closeRefusal(fromStorytree("A"), other);
       assert.equal(refused?.holder.session, "B", "B holds it live in mono-assessment, so A's close from storytree's checkout is refused naming B");
+    });
+  });
+});
+
+test("5.77 · the session manager's asked release from a checkout whose folder names another project returns its holder's claims on the increment and on the capability taken under it in the project whose library holds it, writing nothing to the folder's project", async () => {
+  await withWorld(async ({ log, project, as }) => {
+    await withOtherProject(async (mono) => {
+      const { park } = await arcOf(mono);
+      const work = await park("mark assessments");
+      const [story] = (await mono.projectTree()).stories;
+      const marking = (await mono.addCapability({ title: "Marking", story: story!.id })).id;
+      const inMono = (session: "A" | "B"): ClaimContext => ({ ...as(session), library: mono, project: mono.name });
+      const fromStorytree = (session: "A" | "B"): ClaimContext => ({ ...as(session), library: mono });
+      assert.ok((await claim(inMono("A"), work, "marking assessments")).ok);
+      assert.ok((await claim(inMono("A"), marking, "building marking")).ok);
+      const before = (await log.since(project, 0)).lines;
+
+      assert.deepEqual((await releaseAsked(fromStorytree("A"), work)).sort(), [marking, work].sort(), "A's claim on the increment and the capability under it are returned");
+      assert.deepEqual(await readClaims(log, mono.name), [], "A holds nothing in mono-assessment any more");
+      assert.deepEqual((await log.since(project, 0)).lines, before, "nothing is written to the folder's project");
+    });
+  });
+});
+
+test("5.77 · a session clearing an owner wait from a checkout whose folder names another project claims the increment in the project whose library holds it and clears the wait there, writing no claim to the folder's project", async () => {
+  await withWorld(async ({ log, project, as }) => {
+    await withOtherProject(async (mono) => {
+      const { park } = await arcOf(mono);
+      const work = await park("mark assessments");
+      await mono.addWaitFor(work, { releaser: "owner", note: "run the install", why: "it unblocks the work" });
+      const before = (await log.since(project, 0)).lines;
+
+      const cleared = await claimClearingOwnerWait({ ...as("A"), library: mono }, work, "finishing it");
+      assert.ok(cleared.ok, JSON.stringify(cleared));
+      assert.equal((await readClaim(log, mono.name, work))?.session, "A", "A holds it in mono-assessment");
+      assert.equal(await readClaim(log, project, work), undefined, "the folder's project holds no claim on it");
+      assert.deepEqual(await mono.waitsFor(work), [], "the owner wait is cleared in mono-assessment");
+      assert.deepEqual((await log.since(project, 0)).lines, before, "nothing is written to the folder's project");
     });
   });
 });

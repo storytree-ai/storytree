@@ -442,12 +442,15 @@ export function prepUnitCommand(run: PrepRun, env: { readonly home: string; read
     "exit $status",
   ].join("; ");
   const forUnit = script.replaceAll("$", () => "$$").replaceAll("%", () => "%%");
+  const localBin = path.posix.join(env.home, ".local", "bin");
+  const entries = env.path.split(":").filter((entry) => entry !== "");
+  const unitPath = (entries.includes(localBin) ? entries : [...entries, localBin]).join(":");
   return [
     "systemd-run",
     "--user",
     "--collect",
     `--unit=question-${run.name}`,
-    `--setenv=PATH=${env.path}`,
+    `--setenv=PATH=${unitPath}`,
     `--setenv=HOME=${env.home}`,
     `--working-directory=${env.repoDir}`,
     "bash",

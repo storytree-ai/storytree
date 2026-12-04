@@ -40,7 +40,7 @@ export interface PrepSummary {
 }
 
 export interface PrepWake {
-  readonly state: "started" | "running" | "held" | "idle" | "failed";
+  readonly state: "started" | "running" | "idle" | "failed";
   readonly run?: string;
   readonly pending: readonly string[];
   readonly failed: readonly string[];
@@ -386,12 +386,8 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     failed,
     concerns: settled.concerns,
     standing: settled.standing,
-    said: `${said}${settled.said}`,
+    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
   });
-  if (input.held !== undefined) {
-    await writePending(dir, pending);
-    return result("held", `question prep waits: ${input.held}; ${pending.length} question${pending.length === 1 ? "" : "s"} pending.`);
-  }
   if (settled.running) {
     await writePending(dir, pending);
     return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);

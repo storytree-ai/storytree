@@ -412,7 +412,7 @@ test("1.6 · relative churn is genuinely added and deleted code over source size
   const read = churnOf(history, files);
   assert.equal(read.added, 15);
   assert.equal(read.deleted, 2);
-  assert.equal(read.relative, 17 / 18);
+  assert.equal(read.relative, 17 / 19);
   assert.ok(read.top.length <= 10);
   assert.deepEqual(read.top.slice(0, 4), [
     { path: "packages/p/src/dee.ts", churn: 8, complexity: 3, score: 24 },

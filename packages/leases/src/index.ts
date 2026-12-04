@@ -1,5 +1,5 @@
 import type { Storytree } from "@storytree/library";
-import { isUnreachable, LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
+import { isUnreachable, LIBRARY_UNREACHABLE, sqlState } from "@storytree/library/connection-error";
 import type pg from "pg";
 
 export const LEASES_DATABASE = "storytree-leases";
@@ -70,6 +70,17 @@ function processAlive(pid: number): boolean {
   }
 }
 
+const CUT_OFF = /terminating connection|Client has encountered a connection error and is not queryable/i;
+
+function isOutage(error: unknown): boolean {
+  if (isUnreachable(error)) return true;
+  const state = sqlState(error);
+  if (state === "57P01" || state === "57P02" || state === "57P03") return true;
+  return error instanceof Error && CUT_OFF.test(error.message);
+}
+
+const ignore = (): void => undefined;
+
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
@@ -78,6 +89,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
 
   const look = async (): Promise<{ granted: boolean; inUse: number }> => {
     const client = await db.connect();
+    client.on("error", ignore);
     let failed = false;
     try {
       await client.query("BEGIN");
@@ -106,13 +118,14 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
       await client.query("ROLLBACK").catch(() => undefined);
       throw error;
     } finally {
+      client.off("error", ignore);
       client.release(failed);
     }
   };
 
   const giveUp = async (error: unknown): Promise<never> => {
     if (ticket !== undefined) await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
-    throw isUnreachable(error) ? new LeaseOutage(error) : error;
+    throw isOutage(error) ? new LeaseOutage(error) : error;
   };
 
   let waited = false;

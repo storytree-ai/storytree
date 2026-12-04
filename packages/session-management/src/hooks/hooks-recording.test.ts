@@ -105,11 +105,11 @@ for (const harness of ["claude-code", "codex"] as const) test(`3.22 ${harness} s
     writeFileSync(path.join(folder, file), "export const email = 0;\r\n");
     const input = (event: string, extra: Record<string, unknown> = {}) => JSON.stringify({ session_id: session, cwd: folder, hook_event_name: event, ...extra });
     const gaveUp = () => hookFailures(home, session).filter(({ stage }) => stage === "observe").length;
-    const fire = async (event: string, extra: Record<string, unknown> = {}): Promise<void> => {
+    const fire = async (event: string, extra: Record<string, unknown> = {}, run = 1): Promise<void> => {
       const before = gaveUp();
       const ran = await runHook(harness, input(event, extra), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" });
-      if (gaveUp() > before) await fire(event, extra);
+      if (gaveUp() > before && run < 5) await fire(event, extra, run + 1);
     };
     let call = 0;
     const command = async (script: string, fails = false) => {

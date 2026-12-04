@@ -1,4 +1,3 @@
-// Capability 4 · Look inside and inspect an artifact
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

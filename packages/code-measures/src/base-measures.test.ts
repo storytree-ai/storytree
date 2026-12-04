@@ -427,7 +427,7 @@ test("1.6 · a cross-file move and split and comment-only changes count no churn
   const target = file("packages/p/src/target.ts", ["export const target = 0;", "export function moved(): number {", "  return 1;", "}"]);
   const splitA = file("packages/p/src/split-a.ts", ["export const one = 1;", "export const two = 2;"]);
   const splitB = file("packages/p/src/split-b.ts", ["export const three = 3;", "export const four = 4;"]);
-  const comments = file("packages/p/src/comments.ts", ["export const same = 1;", "// added comment", "export const alsoSame = 2;", "/* another", "comment */"]);
+  const comments = file("packages/p/src/comments.ts", ["export const same = 1;", "// added comment", "export const value = pick(key);", "/* another", "comment */"]);
   const edit = file("packages/p/src/edit.ts", ["export function edit(x: number): number {", "  if (x > 0) return x;", "  return x > 1 ? 1 : -1;", "}"]);
   const copy = file("packages/p/src/copy.ts", ["export const stays = 1;"]);
   const history: ChurnCommit[] = [{
@@ -443,7 +443,7 @@ test("1.6 · a cross-file move and split and comment-only changes count no churn
       { after: splitA },
       { after: splitB },
       {
-        before: file("packages/p/src/comments.ts", ["// remove me", "export const same = 1; // trailing", "/* block", "comment */", "export const alsoSame = 2;"]),
+        before: file("packages/p/src/comments.ts", ["// remove me", "export const same = 1; // trailing", "/* block", "comment */", "export const value = pick(/* old */key);"]),
         after: comments,
       },
       {

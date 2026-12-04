@@ -157,9 +157,11 @@ export async function gated<T>(harness: string, edit: NonNullable<ReturnType<typ
   const { route, requireApproval, openNamedProject, ProjectFolderError, importsOf, machineOf } = await import("@storytree/project-and-caller");
   const where = route(edit.folder, locate);
   if (where.status !== "routed") return undefined;
-  const [{ openActivityLog, thisMachine, connectWithKinds }, { worktreeRoot }] = await Promise.all([import("../activity/index.js"), import("../activity/branch.js")]);
+  const [{ openActivityLog, thisMachine }, { worktreeRoot }, { connect }] = await Promise.all([
+    import("../activity/index.js"), import("../activity/branch.js"), import("@storytree/library"),
+  ]);
   const checkout = worktreeRoot(edit.folder) ?? path.resolve(edit.folder);
-  const storytree = await connectWithKinds(withDeadline(where.library, limitMs, limitMs));
+  const storytree = await connect(withDeadline(where.library, limitMs, limitMs));
   try {
     try {
       await requireApproval(storytree, where.project, where.folder, home);

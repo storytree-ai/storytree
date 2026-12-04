@@ -364,11 +364,11 @@ export function libraryIdentity(folder: string = process.cwd()): string {
 }
 
 export async function libraryRules(increment: string, folder: string = process.cwd()): Promise<readonly string[]> {
-  const [{ findProject, locateLibrary, openNamedProject }, { connectWithKinds }] = await Promise.all([import("@storytree/project-and-caller"), import("../activity/connect-with-kinds.js")]);
+  const [{ findProject, locateLibrary, openNamedProject }, { connect }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/library")]);
   const where = locateLibrary();
   if (!where.found) throw new Error(where.message);
   const found = findProject(folder);
-  const storytree = await connectWithKinds(withDeadline(where.connect, 4_000, 4_000));
+  const storytree = await connect(withDeadline(where.connect, 4_000, 4_000));
   try {
     const library = await openNamedProject(storytree, found.project ?? "storytree", found.project === undefined ? undefined : found.identity);
     try {

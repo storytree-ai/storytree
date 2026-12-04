@@ -2,7 +2,6 @@ import type { Storytree } from "@storytree/library";
 import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
-import { CATCH_LAYERS, catchRateLines, catchReading, catchText } from "./catch.js";
 import type { LaneRow, LaneWindow } from "./lanes.js";
 import { MEASURES, type GroupMeasures } from "./summary.js";
 
@@ -48,7 +47,7 @@ const MEASURES_REPORT = verb({
   command: {
     family: "measures",
     name: "measures",
-    summary: `each closed increment's lane cost, review rounds and pass measures, per story and per capability, and each story's catch rate by layer (as \`measures catch\` reads it; report only). Per lane: ${MEASURES.map((measure) => `${measure.name}, ${measure.means}`).join("; ")}`,
+    summary: `each closed increment's lane cost, review rounds and pass measures, per story and per capability (report only). Per lane: ${MEASURES.map((measure) => `${measure.name}, ${measure.means}`).join("; ")}`,
     usage: "measures [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]",
   },
   tool: { absent: "a report read at the command line, where the part keeping the QA ledger hands in its review rounds" },
@@ -60,33 +59,11 @@ const MEASURES_REPORT = verb({
   async act({ from, to, json }, context: MeasuresContext) {
     const window = windowOf(from, to);
     const [{ groupMeasures, measuresText }, { rows, stories }] = await Promise.all([import("./summary.js"), laneReading(context, window)]);
-    const caught = (await catchReading(context.library, window)).stories;
-    if (!json) return { text: [measuresText(rows, window), "", ...catchRateLines(caught)].join("\n") };
-    return { text: JSON.stringify({ window, rows, stories, capabilities: groupMeasures(rows, (row) => row.capabilities), catch: caught }, null, 2), raw: true };
-  },
-});
-
-const CATCH_REPORT = verb({
-  command: {
-    family: "measures",
-    name: "catch",
-    summary: `where faults were first caught, by layer (report only): the field reading, escape patterns harvested in the window caught by CI or escaped, and the drill reading, each layer's first catches and not-run counts over the red team's drills dated in it, overall, per pattern and per story, a reviewer's catches by the planter's model counted same-model. The layers, earliest to latest: ${CATCH_LAYERS.map((layer) => `${layer.name}, ${layer.means}`).join("; ")}`,
-    usage: "measures catch [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]",
-  },
-  tool: { absent: "a report read at the command line, beside the lane measures" },
-  inputs: {
-    from: { kind: "text", optional: true, describe: `the first day harvests and drills count from (UTC); ${DEFAULT_DAYS} days before the last unless given` },
-    to: { kind: "text", optional: true, describe: "the last day harvests and drills count to (UTC); today unless given" },
-    json: { kind: "switch", describe: "the window and the catch reading, as JSON" },
-  },
-  async act({ from, to, json }, context: MeasuresContext) {
-    const window = windowOf(from, to);
-    const reading = await catchReading(context.library, window);
-    if (!json) return { text: catchText(reading, window) };
-    return { text: JSON.stringify({ window, ...reading }, null, 2), raw: true };
+    if (!json) return { text: measuresText(rows, window) };
+    return { text: JSON.stringify({ window, rows, stories, capabilities: groupMeasures(rows, (row) => row.capabilities) }, null, 2), raw: true };
   },
 });
 
 export const MEASURES_FAMILIES: readonly VerbFamily<MeasuresContext>[] = [
-  { name: "measures", summary: "each closed increment's lane cost, review rounds and pass measures, per story and per capability, and where faults were first caught (report only; Session management's)", order: 37, verbs: [CATCH_REPORT as Verb<VerbInputs, MeasuresContext>], bare: MEASURES_REPORT as Verb<VerbInputs, MeasuresContext> },
+  { name: "measures", summary: "each closed increment's lane cost, review rounds and pass measures, per story and per capability (report only; Session management's)", order: 37, verbs: [], bare: MEASURES_REPORT as Verb<VerbInputs, MeasuresContext> },
 ];

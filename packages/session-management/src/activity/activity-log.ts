@@ -3,11 +3,10 @@ import { hostname } from "node:os";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
-import { NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
+import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
 import { leaveAfterMs, readExperiment } from "@storytree/project-and-caller";
 
 import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, FOLD_LINES, foldValues, inViewValues, selectLines, SESSION_COUNT, SESSIONS_IN_VIEW, STANDING_CLAIMS, STATE_LINES, stateValues, type LineFilter } from "./bounded.js";
-import { connectWithKinds } from "./connect-with-kinds.js";
 import { holdersOf, LONGEST_COMMAND_MS, type Beat } from "../readings.js";
 import { PgLibraryReads, READS_SCHEMA, READS_SCHEMA_FILE, type LibraryReads } from "./library-reads.js";
 import { BEATS_SCHEMA, BEATS_SCHEMA_FILE, beatsOf, PgSessionBeats, type SessionBeats } from "./session-beats.js";
@@ -163,7 +162,7 @@ export async function openActivityLog(server: string | Storytree, options: OpenO
   const experiment = readExperiment(options.home);
   const stamp: Stamp = { machine: options.machine, branchOf: options.branchOf, ...(experiment === undefined ? {} : { labels: { experiment: experiment.name, arm: experiment.arm } }) };
   if (typeof server !== "string") return new PgActivityLog(await activityPool(server), stamp);
-  const own = await connectWithKinds({ url: server, connectTimeoutMs: options.connectTimeoutMs ?? 5_000 });
+  const own = await connect({ url: server, connectTimeoutMs: options.connectTimeoutMs ?? 5_000 });
   try {
     return new PgActivityLog(await activityPool(own), stamp, own);
   } catch (error) {

@@ -31,12 +31,13 @@ function sessionIn(input: unknown): { session?: string; folder?: string } {
 }
 
 async function lineFor(where: ConnectOptions, project: string, session: string, folder: string, identity: string | undefined, checkout: string): Promise<string> {
-  const [{ openActivityLog, connectWithKinds }, { readClaims }, { readSessionStates }] = await Promise.all([
+  const [{ openActivityLog }, { connect }, { readClaims }, { readSessionStates }] = await Promise.all([
     import("../activity/index.js"),
+    import("@storytree/library"),
     import("../claims/index.js"),
     import("../sessions/index.js"),
   ]);
-  const storytree = await connectWithKinds(withDeadline(where, WAIT_MS));
+  const storytree = await connect(withDeadline(where, WAIT_MS));
   await requireApproval(storytree, project, checkout).catch(async (error: unknown) => {
     await storytree.close();
     throw error;

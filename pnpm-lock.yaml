@@ -1097,9 +1097,6 @@ importers:
 
   packages/session-management:
     dependencies:
-      '@storytree/ci-harvest':
-        specifier: workspace:*
-        version: link:../ci-harvest
       '@storytree/library':
         specifier: workspace:*
         version: link:../library

@@ -24,9 +24,9 @@ export async function codexLaneMessages(harness: string, input: unknown, at: Tak
   try {
     const where = route(folder, locate);
     if (where.status !== "routed" || !approvedHere(where.project, folder, home)) return undefined;
-    const [{ openActivityLog, TAKE_MARGIN_MS, connectWithKinds }, { deliveryText }] = await Promise.all([import("../activity/index.js"), import("../sessions/message-lane.js")]);
+    const [{ openActivityLog, TAKE_MARGIN_MS }, { connect }, { deliveryText }] = await Promise.all([import("../activity/index.js"), import("@storytree/library"), import("../sessions/message-lane.js")]);
     stage = "lane-connect";
-    const storytree = await connectWithKinds(withDeadline(where.library, connectMs));
+    const storytree = await connect(withDeadline(where.library, connectMs));
     try {
       const log = await openActivityLog(storytree, { connectTimeoutMs: connectMs });
       try {

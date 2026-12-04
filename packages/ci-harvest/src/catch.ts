@@ -1,7 +1,7 @@
-import { escapesOf } from "@storytree/ci-harvest/kinds";
 import type { FieldsOf, Library } from "@storytree/library";
+import { verb, VerbRefusal, type VerbContext } from "@storytree/library/verbs";
 
-import type { LaneWindow } from "./lanes.js";
+import { escapesOf } from "./kind.js";
 
 export const CATCH_LAYERS = [
   { name: "test writer", means: "the test writer's failing tests, written before the code, went red on it" },
@@ -77,6 +77,11 @@ export interface CatchReading {
   readonly stories: readonly StoryCatch[];
 }
 
+interface CatchWindow {
+  readonly from: string;
+  readonly to: string;
+}
+
 type Drill = FieldsOf<"drill">;
 
 function fieldCount(caughtAt: readonly FieldsOf<"escape">["caughtAt"][]): FieldCount {
@@ -97,7 +102,7 @@ function drillReading(drills: readonly Drill[]): DrillReading {
   };
 }
 
-export async function catchReading(library: Library, window: LaneWindow): Promise<CatchReading> {
+export async function catchReading(library: Library, window: CatchWindow): Promise<CatchReading> {
   const inWindow = (day: string): boolean => day >= window.from && day <= window.to;
   const [escapes, allDrills, tree] = await Promise.all([escapesOf(library), library.list("drill"), library.projectTree()]);
   const harvested = escapes.filter((one) => inWindow(one.createdAt.slice(0, 10))).map((one) => one.fields);
@@ -132,16 +137,7 @@ function layerLines(reading: DrillReading, indent: string): string[] {
 
 const drillsText = (count: number): string => `${count} drill${count === 1 ? "" : "s"}`;
 
-export function catchRateLines(stories: readonly StoryCatch[]): string[] {
-  const lines = ["Catch rate per story (escape patterns harvested and drills dated in the window, by the layer that caught each first; report only):"];
-  if (stories.length === 0) return [...lines, "  No escape pattern or drill in that window."];
-  for (const story of stories) {
-    lines.push(`  ${named(story.story, story.title)}:`, `    field: ${fieldText(story.field)}`, `    ${drillsText(story.drills.drills)}:`, ...layerLines(story.drills, "      "));
-  }
-  return lines;
-}
-
-export function catchText(reading: CatchReading, window: LaneWindow): string {
+export function catchText(reading: CatchReading, window: CatchWindow): string {
   return [
     `Catch by layer for escape patterns harvested and drills dated ${window.from} to ${window.to} (report only: nothing gates on these, and none is a verdict).`,
     "The layers, earliest to latest:",
@@ -161,3 +157,39 @@ export function catchText(reading: CatchReading, window: LaneWindow): string {
     ...reading.stories.filter((story) => story.drills.drills > 0).flatMap((story) => [`  ${named(story.story, story.title)}, ${drillsText(story.drills.drills)}:`, ...layerLines(story.drills, "    ")]),
   ].join("\n");
 }
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DEFAULT_DAYS = 7;
+
+function dayBefore(now: Date, days: number): string {
+  return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function windowOf(from: string | undefined, to: string | undefined): CatchWindow {
+  const last = to ?? dayBefore(new Date(), 0);
+  const first = from ?? dayBefore(new Date(`${last}T00:00:00Z`), DEFAULT_DAYS - 1);
+  for (const day of [first, last]) if (!DAY.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw new VerbRefusal(`"${day}" is not a day: give it as YYYY-MM-DD.`, { misuse: true });
+  if (first > last) throw new VerbRefusal(`--from ${first} is after --to ${last}.`, { misuse: true });
+  return { from: first, to: last };
+}
+
+export const CATCH_REPORT = verb({
+  command: {
+    family: "harvest",
+    name: "catch",
+    summary: `where faults were first caught, by layer (report only): the field reading, escape patterns harvested in the window caught by CI or escaped, and the drill reading, each layer's first catches and not-run counts over the red team's drills dated in it, overall, per pattern and per story, a reviewer's catches by the planter's model counted same-model. The layers, earliest to latest: ${CATCH_LAYERS.map((layer) => `${layer.name}, ${layer.means}`).join("; ")}`,
+    usage: "harvest catch [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]",
+  },
+  tool: { absent: "a report read at the command line, beside the CI harvest" },
+  inputs: {
+    from: { kind: "text", optional: true, describe: `the first day harvests and drills count from (UTC); ${DEFAULT_DAYS} days before the last unless given` },
+    to: { kind: "text", optional: true, describe: "the last day harvests and drills count to (UTC); today unless given" },
+    json: { kind: "switch", describe: "the window and the catch reading, as JSON" },
+  },
+  async act({ from, to, json }, context: VerbContext) {
+    const window = windowOf(from, to);
+    const reading = await catchReading(context.library, window);
+    if (!json) return { text: catchText(reading, window) };
+    return { text: JSON.stringify({ window, ...reading }, null, 2), raw: true };
+  },
+});

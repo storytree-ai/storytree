@@ -1,6 +1,5 @@
 export { ACTIVITY_DATABASE, forgetProjectActivity, openActivityLog, thisMachine } from "./activity-log.js";
 export { currentBranch } from "./branch.js";
-export { connectWithKinds } from "./connect-with-kinds.js";
 export { callLines } from "./call-lines.js";
 export { cachedLines } from "./lines-cache.js";
 export type { LinesCache } from "./lines-cache.js";

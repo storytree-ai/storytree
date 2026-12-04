@@ -28,8 +28,8 @@ export async function contextCommand({ folder, env, json = false, locate }: Cont
   if (!session) return said(json, `This shell names no agent session (none of ${SESSION_VARIABLES.join(", ")} is set), so there is no context reading. In a harness storytree has no hooks for, set ${SESSION_ENV} to the session id check_setup names.`);
   const where = route(folder, locate);
   if (where.status !== "routed") return said(json, `No context reading: ${where.message}.`);
-  const { openActivityLog, connectWithKinds } = await import("../activity/index.js");
-  const storytree = await connectWithKinds(where.library);
+  const [{ openActivityLog }, { connect }] = await Promise.all([import("../activity/index.js"), import("@storytree/library")]);
+  const storytree = await connect(where.library);
   try {
     const home = locate?.home ?? (locate?.dataDir === undefined ? undefined : path.dirname(path.resolve(locate.dataDir)));
     try {

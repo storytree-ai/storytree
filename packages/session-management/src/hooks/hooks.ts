@@ -205,8 +205,8 @@ async function mayRunGit(where: Exclude<Route, { status: "not-a-project" }>, fol
   if (approvedHere(where.project, folder, homeOf(locate))) return true;
   if (where.status !== "routed") return false;
   try {
-    const { connectWithKinds } = await import("../activity/index.js");
-    const storytree = await connectWithKinds(withDeadline(where.library, CONNECT_TIMEOUT_MS));
+    const { connect } = await import("@storytree/library");
+    const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
     try {
       return await approved(storytree, where.project, folder, homeOf(locate));
     } finally {
@@ -313,10 +313,10 @@ async function coveredByTool(harness: string, flags: readonly string[], made: Ho
 }
 
 async function logOpener(): Promise<(where: RoutedWhere, locate: LocateOptions | undefined) => Promise<Opened>> {
-  const { openActivityLog, thisMachine, currentBranch, connectWithKinds } = await import("../activity/index.js");
+  const [{ openActivityLog, thisMachine, currentBranch }, { connect }] = await Promise.all([import("../activity/index.js"), import("@storytree/library")]);
   const machine = thisMachine();
   return async (where, locate) => {
-    const storytree = await connectWithKinds(withDeadline(where.library, CONNECT_TIMEOUT_MS));
+    const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
     const log = await (async () => {
       await requireApproval(storytree, where.project, where.folder, homeOf(locate));
       return openActivityLog(storytree, { connectTimeoutMs: CONNECT_TIMEOUT_MS, branchOf: currentBranch, ...(machine === undefined ? {} : { machine }) });
@@ -450,9 +450,9 @@ async function upkeep(made: HookLines, merges: MergeWatch | undefined, locate: L
   const [first] = made.lines;
   const where = route(made.folder, locate);
   if (first === undefined || where.status !== "routed") return;
-  const { openActivityLog, currentBranch, thisMachine, connectWithKinds } = await import("../activity/index.js");
+  const [{ openActivityLog, currentBranch, thisMachine }, { connect }] = await Promise.all([import("../activity/index.js"), import("@storytree/library")]);
   const machine = thisMachine();
-  const storytree = await connectWithKinds(withDeadline(where.library, CONNECT_TIMEOUT_MS, UPKEEP_DEADLINE_MS));
+  const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS, UPKEEP_DEADLINE_MS));
   try {
     if (!(await approved(storytree, where.project, where.folder, homeOf(locate)))) return;
     const log = await openActivityLog(storytree, { connectTimeoutMs: CONNECT_TIMEOUT_MS, branchOf: currentBranch, ...(machine === undefined ? {} : { machine }) });
@@ -501,8 +501,8 @@ async function contextForPrompt({ harness, session, folder, prompt }: Prompted):
   if (isHarnessNotice(prompt)) return undefined;
   const where = route(folder);
   if (where.status !== "routed") return undefined;
-  const { connectWithKinds } = await import("../activity/index.js");
-  const storytree = await connectWithKinds(withDeadline(where.library, CONNECT_TIMEOUT_MS));
+  const { connect } = await import("@storytree/library");
+  const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
   try {
     if (!(await approved(storytree, where.project, where.folder, storytreeHome()))) return undefined;
     const library = await openNamedProject(storytree, where.project, where.identity);
@@ -537,8 +537,8 @@ async function fileBigInjection(handed: unknown): Promise<void> {
   if (typeof session !== "string" || typeof folder !== "string" || report === undefined) return;
   const where = route(folder);
   if (where.status !== "routed") return;
-  const [{ recordFriction }, { currentBranch, connectWithKinds }] = await Promise.all([import("../friction/index.js"), import("../activity/index.js")]);
-  const storytree = await connectWithKinds(withDeadline(where.library, CONNECT_TIMEOUT_MS));
+  const [{ recordFriction }, { currentBranch }, { connect }] = await Promise.all([import("../friction/index.js"), import("../activity/branch.js"), import("@storytree/library")]);
+  const storytree = await connect(withDeadline(where.library, CONNECT_TIMEOUT_MS));
   try {
     if (!(await approved(storytree, where.project, where.folder, storytreeHome()))) return;
     const library = await openNamedProject(storytree, where.project, where.identity);

@@ -161,8 +161,8 @@ test("4.1 a branch's checks lay over the pending changes of the increment its pu
 test("4.2 a branch's checks read the plan with its increment's pending changes laid over, and each pending change written against an older record is a problem naming both entries", async () => {
   const asked = [];
   const library = { projectTree: async (options) => (asked.push(options), tree) };
-  assert.equal(await branchTree(library, "claude/increment-ca8ba53211b7-f8f424"), tree);
-  await branchTree(library, "claude/dazzling-jones-f96c61");
+  assert.equal(await branchTree(library, "claude/increment-ca8ba53211b7-f8f424", {}), tree);
+  await branchTree(library, "claude/dazzling-jones-f96c61", {});
   assert.deepEqual(asked, [{ pendingOf: "increment_ca8ba53211b7" }, { pendingOf: undefined }], "the branch's increment, or none");
 
   assert.deepEqual(staleProblems("increment_ca8ba53211b7", []), []);

@@ -1,7 +1,7 @@
 export { brokenEdges, link, relatedUnlinked, unrestedDecisions } from "./links.js";
 export type { BrokenEdge } from "./links.js";
-export { annotate, correct, supersede } from "../index.js";
-export type { Annotation, Correction, Successor } from "../index.js";
+export { annotate, correct, supersede } from "../knowledge/index.js";
+export type { Annotation, Correction, Successor } from "../knowledge/index.js";
 export { newNotes, retire } from "./catalogue.js";
 export type { NewNote } from "./catalogue.js";
 export { claudeCodeMemoryFolder, graduate, memoryWorklist, PARK_DAYS, park, processGaps } from "./graduation.js";

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Note } from "../index.js";
-import type { WriteOptions } from "../../records/index.js";
+import type { Note } from "../knowledge/index.js";
+import type { WriteOptions } from "../records/index.js";
 
 import { allNotes, LibrarianRefusal, type LibrarianLibrary } from "./notes.js";
 

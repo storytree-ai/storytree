@@ -133,32 +133,32 @@
   "35": 17,
   "36": 1
  },
- "src/knowledge/librarian/catalogue.ts": {
+ "src/librarian/catalogue.ts": {
   "26": 117,
   "35": 170
  },
- "src/knowledge/librarian/graduation.ts": {
+ "src/librarian/graduation.ts": {
   "26": 63,
   "35": 80
  },
- "src/knowledge/librarian/links.ts": {
+ "src/librarian/links.ts": {
   "26": 117,
   "35": 163
  },
- "src/knowledge/librarian/notes.ts": {
+ "src/librarian/notes.ts": {
   "26": 63,
   "31": 8,
   "35": 125
  },
- "src/knowledge/librarian/rounds/rounds.ts": {
+ "src/librarian/rounds/rounds.ts": {
   "26": 144,
   "35": 83
  },
- "src/knowledge/librarian/rounds/tools.ts": {
+ "src/librarian/rounds/tools.ts": {
   "26": 108,
   "31": 24
  },
- "src/knowledge/librarian/testing/pg.ts": {
+ "src/librarian/testing/pg.ts": {
   "26": 108,
   "35": 51
  },

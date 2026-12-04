@@ -30,7 +30,7 @@ async function clearOwnProject(): Promise<void> {
   }
 }
 
-test("agent-runner 3.52 · set_pool_policy saves the change {by, fields, said, at} with the calling session as who set it, refuses a field outside the policy, and show_pool_policy prints it back with his words", async (t) => {
+test("agent-pool 3.52 · set_pool_policy saves the change {by, fields, said, at} with the calling session as who set it, refuses a field outside the policy, and show_pool_policy prints it back with his words", async (t) => {
   const { default: storyKinds } = await import("#parts/storyKinds");
   t.after(useStoryKinds(storyKinds.parts));
   const machines = mkdtempSync(path.join(tmpdir(), "pool-tools-"));

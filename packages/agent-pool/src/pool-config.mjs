@@ -36,6 +36,7 @@ export function poolConfig({ home = homedir(), env = process.env, file = env.AGE
     sessions: number(raw.sessions),
     ...(raw.laneMemory ? { laneMemory: raw.laneMemory } : {}),
     models: { codex: raw.engines?.codex?.model, claude: raw.engines?.claude?.model },
+    ...(typeof raw.engines?.override === "string" && raw.engines.override.trim() ? { override: raw.engines.override.trim() } : {}),
     switchAt: number(env.CODEX_STOP_AT, raw.engines?.switchAt) ?? 100,
     identity: raw.identity?.name && raw.identity?.email ? { name: raw.identity.name, email: raw.identity.email } : undefined,
     watcher: {

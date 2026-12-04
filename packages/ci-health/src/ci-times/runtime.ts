@@ -1,6 +1,7 @@
 import type { Library, Storytree } from "@storytree/library";
 
 import { liveReadings, planUsageStore } from "@storytree/plan-usage";
+import { frictionWeek } from "@storytree/session-management/friction";
 
 import { readCiOnRefresh, type CiLook } from "../read-ci/on-refresh.js";
 import type { GitHub } from "../read-ci/read-ci.js";
@@ -47,7 +48,8 @@ export function ciTimesAnswers(frame: CiTimesPageFrame, { record = (db, project,
       if (reading === undefined) return reading;
       const usage = await planUsageStore(server).then((usageDb) => liveReadings(usageDb, now())).catch(() => []);
       const reviews = await reviewsOf(frame, server, db, project, now()).catch(() => undefined);
-      return { ...reading, ...(reviews === undefined ? {} : { reviews }), ...(usage.length === 0 ? {} : { usage }) };
+      const friction = await frictionOf(server, project, now()).catch(() => undefined);
+      return { ...reading, ...(reviews === undefined ? {} : { reviews }), ...(friction === undefined ? {} : { friction }), ...(usage.length === 0 ? {} : { usage }) };
     },
   };
 }
@@ -57,6 +59,10 @@ async function reviewsOf(frame: CiTimesPageFrame, server: Pick<Storytree, "ownDa
   if (!keepers.some((one) => one.reviewRounds !== undefined)) return undefined;
   const library = await openOnce(server, project);
   return reviewsToMerge(db, server, keepers, project, await library.list("increment"), now);
+}
+
+async function frictionOf(server: Pick<Storytree, "openProject">, project: string, now: Date) {
+  return frictionWeek(await openOnce(server, project), now);
 }
 
 type Opener = Pick<Storytree, "openProject">;

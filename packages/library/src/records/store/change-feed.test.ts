@@ -1,13 +1,13 @@
-// Capability 7 · Front door
+// Capability 2 · Store and revert records
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Change, Library } from "@storytree/library";
 
-import { assertIncreasing, at, healthRecord, untyped, withoutSeq, withStorytree } from "../testing/library-api.js";
-import { uniqueProjectName, withTestClient } from "../testing/pg.js";
+import { assertIncreasing, at, healthRecord, untyped, withoutSeq, withStorytree } from "../../testing/library-api.js";
+import { uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
-test("7.2 changesSince(n) returns only the changes after n, in order, each carrying the cursor to pass next time", async () => {
+test("2.27 changesSince(n) returns only the changes after n, in order, each carrying the cursor to pass next time", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -138,7 +138,7 @@ async function assertRacedWritesFollowed(lib: Library, feed: Feed): Promise<void
   assert.deepEqual(feed.followed, (await lib.changesSince(0)).changes, "the whole history, followed with no gap and no repeat");
 }
 
-test("7.25 changesSince(n, { types, actions }) hands out only the changes of those types and actions after n, oldest first, with the cursor of the last one it kept", async () => {
+test("2.28 changesSince(n, { types, actions }) hands out only the changes of those types and actions after n, oldest first, with the cursor of the last one it kept", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -160,7 +160,7 @@ test("7.25 changesSince(n, { types, actions }) hands out only the changes of tho
   });
 });
 
-test("7.27 changesSince(n, { fields, healthColumns }) keeps only those record fields, and of health only those columns' changes, with the cursor of the latest change it read past", async () => {
+test("2.29 changesSince(n, { fields, healthColumns }) keeps only those record fields, and of health only those columns' changes, with the cursor of the latest change it read past", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);

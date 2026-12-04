@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { quietFor } from "@storytree/test-waits";
 
 import { bothAnswer, main, refusals, runLane, storytreeCommand } from "./runner.mjs";
-import { command, cutOffLane, lane, start } from "./testing/runner-lane.mjs";
+import { command, cutOffLane, force, lane, start } from "./testing/runner-lane.mjs";
 
 const exec = promisify(execFile);
 
@@ -87,11 +87,11 @@ test("1.20 · A lane cut off by a lost connection is held until the library and 
   delete options.env.THIRD;
 
   await reset();
-  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  await force(options, "codex");
   script.answers = [false, true];
   assert.equal(await runLane(options), 0, "a Codex lane cut off is held and resumed too");
   assert.deepEqual((await calls())[1].slice(0, 3), ["exec", "resume", "codex-thread"]);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
 
   await reset();
   Object.assign(options.env, { FIRST: "fail" });
@@ -155,7 +155,7 @@ test("1.21 · A lane whose worktree has no git identity configured still commits
   const owner = "Lane Owner <owner@example.com>";
   for (const engine of ["codex", "claude"]) {
     await rm(join(options.cwd, ".git"), { recursive: true, force: true });
-    await writeFile(join(options.lanesDir, "engine-override"), engine);
+    await force(options, engine);
     assert.equal(await runLane(options), 0, await readFile(options.err, "utf8"));
     assert.equal((await readFile(options.log, "utf8")).trim(), `${owner} / ${owner}`, engine);
   }
@@ -176,7 +176,7 @@ test("1.22 · on Windows the runner reaches storytree through node, not pnpm's .
   const options = await lane(t);
   options.env.AGENT_POOL_CONFIG = join(options.home, "laptop-pool.json");
   await writeFile(options.env.AGENT_POOL_CONFIG, JSON.stringify({ lanes: options.lanesDir, engines: { claude: { model: "claude-laptop" } } }));
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.commands.claude = command("console.log(JSON.stringify({args:process.argv.slice(1),config:process.env.AGENT_POOL_CONFIG??null}));");
   assert.equal(await runLane(options), 0);
   const result = JSON.parse(await readFile(options.log, "utf8"));
@@ -186,7 +186,7 @@ test("1.22 · on Windows the runner reaches storytree through node, not pnpm's .
 
 test("1.23 · when its engine exits, the runner stops what the engine left running, a detached child or a shell's background job, and names each; one that ends on its own within the settling time is left be", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
   const options = await lane(t);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   const pids = join(options.home, "pids");
   options.commands.claude = command(`const { spawn, execFileSync } = require("node:child_process"); const fs = require("node:fs");
     const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "lane-server"], { detached: true, stdio: "ignore" }); server.unref();
@@ -227,7 +227,7 @@ setTimeout(() => process.exit(), 20000);`;
 
 test("1.33 · after it kills what ignored SIGTERM, the runner waits on its own bound (killWaitMs), not the graceful-shutdown wait (graceMs): with graceMs 6 s and killWaitMs 1 s and the engine's mark still appearing on new processes, it stops waiting about 1 s after the kill", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
   const options = await lane(t);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   const pids = join(options.home, "pids"), died = join(options.home, "died");
   options.commands.claude = command(`const { spawn, execFileSync } = require("node:child_process"); const fs = require("node:fs");
     const stubborn = Number(execFileSync("sh", ["-c", "trap '' TERM; exec sleep 303 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }).trim());
@@ -247,7 +247,7 @@ test("1.33 · after it kills what ignored SIGTERM, the runner waits on its own b
 
 test("4.43 · a watcher a lane starts by its hand-over outlives the lane: the runner does not stop it", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
   const options = await lane(t);
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   const pid = join(options.home, "watcher.pid");
   const watch = new URL("./watch.mjs", import.meta.url).href;
   options.commands.claude = command(`import(${JSON.stringify(watch)}).then(({ freeOf }) => {

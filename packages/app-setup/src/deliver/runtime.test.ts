@@ -37,6 +37,16 @@ function nodeArchive(dir: string, executable: Buffer): { bytes: Uint8Array<Array
   return { bytes, sha256: sha256(bytes) };
 }
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const retryingDownload: typeof fetch = async (input, init) => {
+  let failure: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch(input, { ...init, signal: AbortSignal.timeout(70_000) });
+      return new Response(await r.arrayBuffer(), { status: r.status });
+    } catch (error) { failure = error; }
+  }
+  throw failure;
+};
 
 test("1.11: a Mac runtime is staged from Node's pinned darwin-arm64 archive, checksum-verified, extracted executable and reusable offline", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree mac runtime "));
@@ -71,12 +81,12 @@ test("1.11: a Mac runtime is staged from Node's pinned darwin-arm64 archive, che
 
 test("1.11: the pinned darwin-arm64 runtime runs on an Apple Silicon Mac", {
   skip: (process.platform !== "darwin" || process.arch !== "arm64") && "platform:darwin-arm64: only an Apple Silicon Mac can run Node's darwin-arm64 build",
-  timeout: 240_000,
+  timeout: 300_000,
 }, async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree mac runtime "));
   const file = path.join(dir, "storytree.app", "Contents", "Resources", "agent-tools", "node");
   try {
-    await stageRuntime(file, macRuntime("arm64"));
+    await stageRuntime(file, macRuntime("arm64"), retryingDownload);
     const result = spawnSync(file, ["--version"], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), `v${NODE_VERSION}`);
@@ -94,12 +104,12 @@ test("1.11: a Linux runtime is pinned to Node's linux-x64 archive and its execut
 
 test("1.11: the pinned linux-x64 runtime runs on x64 Linux", {
   skip: (process.platform !== "linux" || process.arch !== "x64") && "platform:linux-x64: only x64 Linux can run Node's linux-x64 build",
-  timeout: 240_000,
+  timeout: 300_000,
 }, async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree linux runtime "));
   const file = path.join(dir, "linux-unpacked", "resources", "agent-tools", "node");
   try {
-    await stageRuntime(file, linuxRuntime("x64"));
+    await stageRuntime(file, linuxRuntime("x64"), retryingDownload);
     const result = spawnSync(file, ["--version"], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), `v${NODE_VERSION}`);

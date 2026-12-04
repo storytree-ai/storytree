@@ -11,6 +11,7 @@ const STYLES = `
 .ci-times[hidden] { display: none; }
 .ci-times-item { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ci-times-item:nth-child(1) { flex-shrink: 0.01; }
+.ci-times-item + .ci-times-item { margin-left: 14px; }
 .ci-times-spark { letter-spacing: 1px; color: #a9b3af; }
 .ci-times-spark-before { opacity: .45; }
 `;
@@ -20,7 +21,8 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (one) => ({ "&": "&amp;
 export function renderCiTimes(reading: CiTimesReading, now = new Date()): string {
   const lines = ciTimesLines(reading, now);
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
-  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>`;
+  const usage = lines.usage.map((line) => `<span class="ci-times-item" data-ci-times="usage">${escape(line)}</span>`).join("");
+  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${usage}`;
 }
 
 export interface CiTimesHost {

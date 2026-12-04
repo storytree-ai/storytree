@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { Line, SchemaRecord } from "@storytree/library";
-import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
+import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { dueAt } from "./due.js";
@@ -16,6 +16,8 @@ type Ran = Extract<Line, { kind: "process-ran" }>;
 
 const MINUTE = 60_000;
 const PREP_PROCESS_ID = "process_04f988e3237f";
+const COMMAND_WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+const ATTEMPT_MARK = /\[attempt=([^\]]+)\]/;
 const CORE_LIBRARIAN = "librarian-curator";
 const PLUGIN_LIBRARIAN = /^librarian-([a-z0-9][a-z0-9-]*)$/;
 
@@ -167,6 +169,18 @@ const prepWake = verb({
   async act({ questions = [], held, dir }, context: SessionVerbContext) {
     const home = process.env.HOME ?? os.homedir();
     const lanes = path.join(home, "storytree-lanes");
+    const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
+    const recorded = new Set(runs.flatMap((line) => {
+      if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
+      const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
+      return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
+    }));
+    const fyis = await context.library.list("fyi");
+    const told = new Set(fyis.flatMap(({ fields }) => {
+      if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
+      const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
+      return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
+    }));
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
@@ -186,10 +200,34 @@ const prepWake = verb({
         if (started.error !== undefined) throw started.error;
         if (started.status !== 0) throw new Error(started.stderr.trim() || `${command} exited ${started.status}`);
       },
-      tell: (fyi) => context.library.recordFyi(fyi),
+      unitState(unit) {
+        const state = spawnSync("systemctl", ["--user", "is-active", unit], { encoding: "utf8" });
+        if (state.error !== undefined) return undefined;
+        const reading = state.stdout.trim();
+        if (reading === "active" || reading === "activating" || reading === "reloading") return "active";
+        if (reading === "inactive" || reading === "failed") return "terminal";
+        return undefined;
+      },
+      async record(outcome) {
+        const key = `${outcome.attempt}:${outcome.outcome}`;
+        if (recorded.has(key)) return;
+        await ran.act({ process: outcome.process, outcome: outcome.outcome, note: outcome.note }, context, COMMAND_WORDS);
+        recorded.add(key);
+      },
+      async tell(fyi) {
+        const { attempt, ...fields } = fyi;
+        if (attempt === undefined) {
+          await context.library.recordFyi(fields);
+          return;
+        }
+        const key = `${attempt}:${fyi.about}`;
+        if (told.has(key)) return;
+        await context.library.recordFyi(fields);
+        told.add(key);
+      },
       ...(held === undefined ? {} : { held }),
     });
-    return { text: woke.said, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed } };
+    return { text: woke.said, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
   },
 });
 

@@ -7,11 +7,18 @@ export interface CiTimesLines {
   readonly run: string;
   readonly queue: string;
   readonly going: string;
+  readonly usage: readonly string[];
   readonly detail: string;
 }
 
 const SYSTEMS: Readonly<Record<string, string>> = { linux: "Linux", win32: "Windows", darwin: "macOS" };
 const BARS = "▁▂▃▄▅▆▇█";
+const ENGINES = ["claude", "kimi"] as const;
+const ENGINE_NAMES = { claude: "Claude", kimi: "Kimi" } as const;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+const shownUsage = (reading: CiTimesReading) =>
+  ENGINES.flatMap((engine) => (reading.usage ?? []).filter((one) => one.engine === engine));
 
 export function minutesSaid(minutes: number | undefined): string {
   if (minutes === undefined) return "—";
@@ -26,7 +33,7 @@ export function sparkline(days: readonly (number | null)[]): string {
   return days.map((day) => (day === null ? "·" : BARS[high === low ? 3 : Math.round(((day - low) / (high - low)) * (BARS.length - 1))])).join("");
 }
 
-function ago(at: string, now: Date): string {
+export function ago(at: string, now: Date): string {
   const minutes = Math.max(0, Math.round((now.getTime() - Date.parse(at)) / 60_000));
   if (minutes < 1) return "just now";
   if (minutes < 90) return `${minutes} min ago`;
@@ -44,10 +51,12 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
     spark: { before: spark.slice(0, 7), week: spark.slice(7) },
     run: `Run ${minutesSaid(run.median)}${bound}`,
     queue: `Queue reds ${queue.runs === 0 ? "—" : `${Math.round((queue.reds / queue.runs) * 100)}%`}`,
+    usage: shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]} ${Math.round(one.percent)}% · resets ${WEEKDAYS[new Date(one.resetsAt).getDay()]}`),
     going: `In CI ${reading.now.inCi}, in queue ${reading.now.inQueue}, ${ago(reading.readAt, now)}`,
     detail: [
       `${reading.repository}, the last 7 days against the 7 before.`,
       `To merge: ready for review to merged, the median of ${toMerge.merged} pull requests this week; the bars, each day's median over two weeks, last week's dimmed.`,
+      ...shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]}: ${one.source} on ${one.machine}, ${ago(one.seenAt, now)}.`),
     ].join("\n"),
   };
 }

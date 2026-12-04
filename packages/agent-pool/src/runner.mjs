@@ -331,20 +331,98 @@ async function leaveResidue({ increment, session, logs, storytree, day, dated })
   dated(`residue written on ${increment}${released.length ? `; released ${released.join(", ")}` : ""}`);
 }
 
-async function laneFailed({ increment, project, why, logs, lane, started, failed, storytree, day, dated, release = true }) {
-  const failures = await Promise.resolve().then(() => failed({ increment, why, logs, ...(lane ? { lane } : {}), started }, project))
-    .catch((error) => { dated(`failed lane on ${increment} not recorded: ${String(error.message).split("\n")[0]}`); return null; });
-  const released = release ? await releaseClaims({ session: lane, reason: `the lane failed (${why}); released by the lane runner`, storytree, dated }) : [];
-  if (released.length) dated(`released ${lane}'s claims: ${released.join(", ")}`);
-  if (!failures) return;
-  dated(`lane on ${increment} failed (${why}): ${failures.length} of ${LANE_FAILURES}`);
-  if (failures.length !== LANE_FAILURES) return;
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
-  const residue = `Residue (lane runner, ${day}): this increment's pool lanes failed ${failures.length} times, so the pool offers it no more (Agent runner 2.27) until a session that fixed the cause offers it again: node packages/agent-pool/src/feed.mjs reoffer ${increment}${project === "storytree" ? "" : ` --project ${project}`} --reason "what was fixed" (2.28).`
+const firstLine = (error) => String(error?.stderr || error?.message || error).trim().split("\n")[0];
+
+async function recoveryDiagnostics(logs) {
+  const found = [];
+  for (const log of logs) {
+    const err = `${log.replace(/\.log$/, "")}.err`;
+    const output = await readFile(log, "utf8").then((text) => ({ text }), (error) => ({ error }));
+    const errors = await readFile(err, "utf8").then((text) => ({ text }), (error) => ({ error }));
+    const events = [];
+    if (output.text !== undefined) for (const line of output.text.trimEnd().split("\n").slice(-20)) {
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      if (!event || typeof event !== "object") continue;
+      if (event.type === "result" && ("result" in event || "error" in event)) events.push({ result: event.result, error: event.error });
+      if (event.type === "error" || event.type === "turn.failed") events.push({ error: event.error ?? event.message });
+    }
+    found.push(`${log}; corresponding err ${err}: diagnostic JSON result/error ${output.error ? `unreadable (${firstLine(output.error)})` : events.length ? JSON.stringify(events) : "none"}; stderr ${errors.error ? `unreadable (${firstLine(errors.error)})` : errors.text.trim() ? errors.text.trimEnd().split("\n").slice(-5).join("\n") : "none"}`);
+  }
+  return found.join("\n") || "none";
+}
+
+async function recoveryWorktrees({ increment, cwd, git, roots = [{ label: "storytree", folder: cwd }] }) {
+  const mark = `increment-${increment.replace(/^increment_/, "")}`;
+  const found = [];
+  for (const { label, folder } of roots) {
+    let listing;
+    try { listing = await Promise.resolve().then(() => git(["worktree", "list", "--porcelain"], folder)); }
+    catch (error) { found.push(`${label} repository ${folder}: worktrees unreadable (${firstLine(error)})`); continue; }
+    const matching = [];
+    for (const record of String(listing).split(/\r?\n\r?\n/)) {
+      const lines = record.split(/\r?\n/);
+      const path = lines.find((line) => line.startsWith("worktree "))?.slice(9);
+      const ref = lines.find((line) => line.startsWith("branch "))?.slice(7);
+      if (path && ref?.includes(mark)) matching.push({ path, branch: ref.replace(/^refs\/heads\//, "") });
+    }
+    if (!matching.length) found.push(`${label} repository ${folder}: no matching worktrees`);
+    for (const { path, branch } of matching) {
+      let changes, unpushed;
+      try {
+        const status = await Promise.resolve().then(() => git(["status", "--porcelain"], path));
+        const count = String(status).split("\n").filter(Boolean).length;
+        changes = `${count} uncommitted change${count === 1 ? "" : "s"}`;
+      } catch (error) { changes = `uncommitted changes unreadable (${firstLine(error)})`; }
+      try {
+        const reading = String(await Promise.resolve().then(() => git(["rev-list", "--count", "HEAD", "--not", "--remotes"], path))).trim();
+        if (!/^\d+$/.test(reading)) throw new Error(`not a commit count: ${reading || "empty"}`);
+        const count = Number(reading);
+        unpushed = `${count} unpushed commit${count === 1 ? "" : "s"}`;
+      } catch (error) { unpushed = `unpushed commits unreadable (${firstLine(error)})`; }
+      found.push(`${label} repository: worktree ${path}; branch ${branch}; ${changes}; ${unpushed}`);
+    }
+  }
+  return found.join("\n");
+}
+
+async function recoveryDetail({ failure, started, why, logs, increment, cwd, git }) {
+  const current = failure ?? { at: started, why, logs };
+  const files = current.logs ?? logs;
+  const diagnostics = await recoveryDiagnostics(files).catch((error) => `unreadable (${firstLine(error)})`);
+  const worktrees = await recoveryWorktrees({ increment, cwd, git }).catch((error) => `worktrees unreadable (${firstLine(error)})`);
+  return ` This failure: ${current.at ?? started}: ${current.why ?? why}. Logs and engine diagnostics:\n${diagnostics}\nWorktrees:\n${worktrees}\nWarning: library records may describe unbuilt behaviour and must be checked against the branch.`;
+}
+
+function noMoreResidue({ failures, increment, project, day }) {
+  return `Residue (lane runner, ${day}): this increment's pool lanes failed ${failures.length} times, so the pool offers it no more (Agent runner 2.27) until a session that fixed the cause offers it again: node packages/agent-pool/src/feed.mjs reoffer ${increment}${project === "storytree" ? "" : ` --project ${project}`} --reason "what was fixed" (2.28).`
     + ` Each failure: ${failures.map((one, n) => `${n + 1}. ${one.at}: ${one.why}${one.logs?.length ? ` (${one.logs.join(", ")})` : ""}`).join("; ")}.`
     + " Read those logs and any worktree they left before starting again.";
-  await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
+}
+
+async function laneFailed({ increment, project, why, logs, lane, started, failed, storytree, day, dated, cwd, git, recovery = false, release = true }) {
+  const failures = await Promise.resolve().then(() => failed({ increment, why, logs, ...(lane ? { lane } : {}), started }, project))
+    .catch((error) => { dated(`failed lane on ${increment} not recorded: ${String(error.message).split("\n")[0]}`); return null; });
+  const releaseLaneClaims = async () => {
+    const released = release ? await releaseClaims({ session: lane, reason: `the lane failed (${why}); released by the lane runner`, storytree, dated }) : [];
+    if (released.length) dated(`released ${lane}'s claims: ${released.join(", ")}`);
+  };
+  if (failures && recovery) {
+    const detail = await recoveryDetail({ failure: failures.at(-1), started, why, logs, increment, cwd, git });
+    const residue = `${failures.length === LANE_FAILURES ? noMoreResidue({ failures, increment, project, day }) : `Residue (lane runner, ${day}): a pool lane failed: ${why}.`}${detail}`;
+    try {
+      await appendResidue({ increment, residue, storytree, dated, required: true });
+    } catch (error) {
+      await releaseLaneClaims();
+      throw error;
+    }
+    dated(`residue written on ${increment}`);
+  }
+  await releaseLaneClaims();
+  if (!failures) return;
+  dated(`lane on ${increment} failed (${why}): ${failures.length} of ${LANE_FAILURES}`);
+  if (recovery || failures.length !== LANE_FAILURES) return;
+  await appendResidue({ increment, residue: noMoreResidue({ failures, increment, project, day }), storytree, dated });
   dated(`residue written on ${increment}: the pool offers it no more`);
 }
 
@@ -387,8 +465,8 @@ export async function bothAnswer(options) {
 
 const OFFLINE = { ceilingMs: 12 * 3_600_000, pollMs: 60_000, quietMs: 15 * 60_000, everyMs: 60_000, clock: () => performance.now() };
 
-async function appendResidue({ increment, residue, storytree, dated }) {
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
+async function appendResidue({ increment, residue, storytree, dated, required = false }) {
+  const tell = (args) => required ? storytree(args) : storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
   const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
   await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
 }
@@ -553,7 +631,7 @@ async function reconnect(lane) {
 }
 
 async function resumeSilent(lane) {
-  const { last, original, dated, increment, project, began, failed, storytree, day, before } = lane;
+  const { last, original, dated, increment, project, began, failed, storytree, day, before, cwd, git } = lane;
   const session = await sessionOf(last.log);
   const base = last.log.replace(/\.log$/, "");
   const resumed = { log: `${base}.resume.log`, err: `${base}.resume.err` };
@@ -563,21 +641,21 @@ async function resumeSilent(lane) {
   if (result.interrupted) return signaled(lane);
   if (result.oom) return outOfMemory(lane, [last.log, resumed.log]);
   if (leftSomething(before, await trace(lane))) return ended(lane, result.code, resumed.log);
-  await leaveResidue({ increment, session, logs: [last.log, resumed.log], storytree, day, dated });
-  if (!result.signaled) await laneFailed({ increment, project, why: `exit 0 with no report and no push, twice (started, then resumed once; the resume exited ${result.code})`, logs: [last.log, resumed.log],
-    lane: session, started: began, failed, storytree, day, dated, release: false });
+  if (result.signaled) await leaveResidue({ increment, session, logs: [last.log, resumed.log], storytree, day, dated });
+  else await laneFailed({ increment, project, why: `exit 0 with no report and no push, twice (started, then resumed once; the resume exited ${result.code})`, logs: [last.log, resumed.log],
+    lane: session, started: began, failed, storytree, day, dated, cwd, git, recovery: true });
   return 1;
 }
 
 async function finishLane(lane) {
-  const { env, now, started, dated, result, before, last, increment, project, began, failed, storytree, day } = lane;
+  const { env, now, started, dated, result, before, last, increment, project, began, failed, storytree, day, cwd, git } = lane;
   const fastFail = Number(env.FAST_FAIL_S ?? 120);
   if (result.code !== 0 && (now() - started) / 1000 < fastFail) {
     dated(`engine failed within ${fastFail}s: exit 75 so the runner keeps this lane queued`);
     return 75;
   }
   if (before && result.code !== 0 && !result.signaled && !leftSomething(before, await trace(lane))) {
-    await laneFailed({ increment, project, why: `exit ${result.code} with no report and no push`, logs: [last.log], lane: await sessionOf(last.log), started: began, failed, storytree, day, dated });
+    await laneFailed({ increment, project, why: `exit ${result.code} with no report and no push`, logs: [last.log], lane: await sessionOf(last.log), started: began, failed, storytree, day, dated, cwd, git, recovery: true });
     return result.code;
   }
   return ended(lane, result.code, last.log);
@@ -585,10 +663,11 @@ async function finishLane(lane) {
 
 export async function runLane({ brief, log, err, addDirs = [], cwd = process.cwd(), home = homedir(), env = process.env,
   commands = { codex: ["codex"], claude: ["claude"] }, now = Date.now, say = console.log, increment, project = "storytree",
-  heads = (id) => remoteHeads(id, cwd), failed = (failure, where) => recordLaneFailure(failure, where), exited = (line) => recordLaneExit(line, project),
+  heads = (id) => remoteHeads(id, cwd), git = async (args, folder) => (await run("git", args, { cwd: folder, maxBuffer: 16 * 1024 * 1024 })).stdout,
+  failed = (failure, where) => recordLaneFailure(failure, where), exited = (line) => recordLaneExit(line, project),
   storytree = async (args) => (await run(...storytreeCommand(args, process.platform, project, commands.storytree), { cwd, env, maxBuffer: 16 * 1024 * 1024 })).stdout,
   reachable = () => bothAnswer({ cwd, env, project, installed: commands.storytree }), sleep = (ms) => new Promise((done) => setTimeout(done, ms)), offline: limits = {}, reap, holdersEveryMs, onSpawn }) {
-  const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn });
+  const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, git, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn });
   await firstAttempt(lane);
   if (lane.result.interrupted) return signaled(lane);
   if (lane.result.oom) return outOfMemory(lane, [lane.last.log]);

@@ -103,6 +103,28 @@ test("1.20 · A lane cut off by a lost connection is held until the library and 
   assert.equal(recorded.length, 1);
 });
 
+test("1.20 · a connection-loss residue edit the library refuses is said in the runner's log, never thrown: a lane held past the ceiling still ends 75, and a lane handed to a fresh one still finishes 0", async (t) => {
+  const { options, told, script, reset } = await cutOffLane(t);
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "arc" && args[1] === "increment" && args[2] === "edit") throw new Error("residue edit refused\nsecond line");
+    return args[0] === "library" ? "The breakdown." : "";
+  };
+  const said = () => options.lines.filter((line) => line.includes("storytree arc increment edit refused: residue edit refused"));
+
+  Object.assign(options.env, { FIRST: "cut", LATER: "report" });
+  script.answers = Array(100).fill(false);
+  assert.equal(await runLane(options), 75, "a network that does not return leaves the lane queued though its residue was refused");
+  assert.equal(said().length, 1, "the refusal is said once, by its first line");
+  assert.ok(!said()[0].includes("second line"));
+
+  await reset();
+  Object.assign(options.env, { FIRST: "cut", LATER: "empty" });
+  script.answers = [true];
+  assert.equal(await runLane(options), 0, "the fresh lane finishes though its residue was refused");
+  assert.equal(said().length, 1);
+});
+
 test("1.20 · the network is back only when both the library and GitHub answer", async () => {
   for (const [down, expected] of [[[], true], [["pnpm"], false], [["gh"], false]]) {
     const asked = [];

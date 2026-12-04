@@ -1,11 +1,11 @@
-// Capability 7 · Front door
+// Capability 12 · Owner's inbox
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { withStorytree, untyped } from "../testing/library-api.js";
-import { uniqueProjectName } from "../testing/pg.js";
+import { withStorytree, untyped } from "../../testing/library-api.js";
+import { uniqueProjectName } from "../../testing/pg.js";
 
-test("7.23 recordFyi keeps what the owner should know with its title, what happened, when, what it is about and who noticed it; unheardFyis lists those he has not heard, oldest first; markFyisHeard marks them heard, so they are listed no more but stay in history, and refuses an id that is no FYI with nothing written (ADR-1184 D3)", async () => {
+test("12.23 recordFyi keeps what the owner should know with its title, what happened, when, what it is about and who noticed it; unheardFyis lists those he has not heard, oldest first; markFyisHeard marks them heard, so they are listed no more but stay in history, and refuses an id that is no FYI with nothing written (ADR-1184 D3)", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -35,7 +35,7 @@ test("7.23 recordFyi keeps what the owner should know with its title, what happe
   });
 });
 
-test("7.31 recordFyi about a research or frozen experiment record replaces its unheard automatic FYI, so one FYI about it stays unheard, the hand-written one; once the automatic one was heard, or for an FYI about anything else, it is added", async () => {
+test("12.24 recordFyi about a research or frozen experiment record replaces its unheard automatic FYI, so one FYI about it stays unheard, the hand-written one; once the automatic one was heard, or for an FYI about anything else, it is added", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);

@@ -83,7 +83,7 @@ test("8.43 · killWaitRepoProblems reads only tracked non-test .js, .mjs, .ts an
   ]);
 });
 
-test("8.43 · 1.33 · this repository's tracked sources give every forced kill its own wait: pnpm lint's kill-wait rule finds no problem, the runner's reapLeftovers waiting on killWaitMs and not graceMs after its SIGKILL", async () => {
+test("8.43 · this repository's tracked sources give every forced kill its own wait: pnpm lint's kill-wait rule finds no problem in them", async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   assert.deepEqual(await killWaitRepoProblems(root), []);
 });

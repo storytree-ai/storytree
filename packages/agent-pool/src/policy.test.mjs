@@ -116,9 +116,9 @@ test("3.54 · the policy step compiles the machine's record, clears the library-
   const source = await written(dir, "source.json", SOURCE);
   const marker = join(lanesDir, POLICY_MARKER);
   await withLibrary(async (library) => {
-    const down = new Error("connect ECONNREFUSED 100.64.0.1:5432");
+    const down = new Error("connect ECONNREFUSED 127.0.0.1:5432");
     await assert.rejects(policyStep({ read: async () => { throw down; }, file, lanesDir })(), (error) => error === down);
-    assert.match(await readFile(marker, "utf8"), /ECONNREFUSED 100\.64\.0\.1:5432/, "the marker holds the reason");
+    assert.match(await readFile(marker, "utf8"), /ECONNREFUSED 127\.0\.0\.1:5432/, "the marker holds the reason");
     assert.equal(JSON.parse(await readFile(file, "utf8")).cloud.cap, 2, "the file is left as it was while the library is unreachable");
 
     await seedPolicy(library, { machine: "mint", file: source, said: "seeded", by: "owner:mick", writer: {} });

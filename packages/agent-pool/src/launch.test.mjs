@@ -468,7 +468,7 @@ test("3.21 · `ready --drained` also lists, after the arcs it would plan, every 
 
 test("3.54 · the dispatcher compiles the pool policy before each survey, and while the library cannot be reached it starts no lane and no cloud lane, says why once per outage, and resumes when it answers", async () => {
   const events = [], lines = [], pauses = [];
-  const reason = "connect ECONNREFUSED 100.64.0.1:5432";
+  const reason = "connect ECONNREFUSED 127.0.0.1:5432";
   const script = [true, true, false, true, false];
   let turns = 0;
   const cloud = {
@@ -498,7 +498,7 @@ test("3.54 · the dispatcher compiles the pool policy before each survey, and wh
   const said = lines.filter((line) => /pool stopped/.test(line));
   assert.equal(said.length, 2, `one line for each of two outages, not one for each of three failed turns: ${lines.join("\n")}`);
   for (const line of said) {
-    assert.match(line, /pool stopped: the library cannot be reached \(connect ECONNREFUSED 100\.64\.0\.1:5432\)/);
+    assert.match(line, /pool stopped: the library cannot be reached \(connect ECONNREFUSED 127\.0\.0\.1:5432\)/);
     assert.match(line, /\(ADR-1455 D2\)\s*$/);
   }
 });
@@ -522,8 +522,8 @@ test("3.54 · a dispatcher with every slot full starts no cloud lane while the l
 
 test("3.54 · `pool` runs the policy step it is given before it surveys: an unreachable library starts no lane and says why in the pool's status", async (t) => {
   const b = await box(t, { survey: async () => poolWork(["increment_one"]), count: async () => 0, maxLanes: async () => 2 });
-  b.policy = async () => { b.events.push("policy"); throw new Error("connect ECONNREFUSED 100.64.0.1:5432"); };
+  b.policy = async () => { b.events.push("policy"); throw new Error("connect ECONNREFUSED 127.0.0.1:5432"); };
   assert.equal(await main(["pool"], b), 0);
   assert.equal(b.events.includes("lane"), false, "no lane ran");
-  assert.ok(b.lines.some((line) => /pool stopped: the library cannot be reached \(connect ECONNREFUSED 100\.64\.0\.1:5432\).*\(ADR-1455 D2\)/.test(line)), b.lines.join("\n"));
+  assert.ok(b.lines.some((line) => /pool stopped: the library cannot be reached \(connect ECONNREFUSED 127\.0\.0\.1:5432\).*\(ADR-1455 D2\)/.test(line)), b.lines.join("\n"));
 });

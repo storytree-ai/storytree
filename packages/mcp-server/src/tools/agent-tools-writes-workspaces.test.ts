@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { Library } from "@storytree/library";
 import { recordFriction, route } from "@storytree/session-management/friction";
 import { claim, readClaims } from "@storytree/session-management";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
@@ -160,15 +161,81 @@ test("11.2 a Claude Code session attaches the linked worktree it is in through t
   });
 });
 
-test("13.6 search_notes answers with the library's ranked search (capability 14), at most `limit`, and says why when it fell back to words", async () => {
+const WORDS_HEADING = (under = "") => new RegExp(`^ranked by words: the embedding model is switched off.*; the records holding every word of "courier pigeon"${under}:$`);
+
+async function courierLibrary(library: Library) {
+  const dovecote = await library.defineTerm({ term: "Dovecote", meaning: "A courier pigeon house" });
+  const story = await library.addStory({ title: "Sign up", description: "Sends a courier pigeon" });
+  const email = await library.addCapability({ story: story.id, title: "Email", description: "Courier by pigeon" });
+  const confirmation = await library.addContract({ capability: email.id, title: "Confirmation goes out by courier pigeon", description: "Sent once" });
+  const unreliable = await library.addContract({ capability: email.id, title: "Courier pigeons are unreliable", description: "Birds get lost" });
+  const relay = await library.addContract({ capability: email.id, title: "Pigeon courier relay", description: "Hands over mail" });
+  const reset = await library.addCapability({ story: story.id, title: "Reset", description: "Password reset" });
+  const resetRelay = await library.addContract({ capability: reset.id, title: "Courier pigeon relay in reset", description: "Same relay" });
+  return { dovecote, story, email, confirmation, unreliable, relay, reset, resetRelay };
+}
+
+test("13.6 search_notes answers with the library's ranked search grouped in the line-free form, its exact text pinned on a fixed library: a heading per branch naming its story and capability in full with ids and counts, records flush left with their hit counts, no explanation line, and says why when it fell back to words", async () => {
   await withProject(async ({ folder, library }) => {
-    for (const n of [1, 2, 3]) await library.defineTerm({ term: `Mailer ${n}`, meaning: "The mailer needs a verified sender domain." });
+    const { dovecote, story, email, confirmation } = await courierLibrary(library);
 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
-      const answer = await agent.call("search_notes", { query: "mailer", limit: 2 });
+      const answer = await agent.call("search_notes", { query: "courier pigeon", limit: 4 });
 
-      assert.match(answer.text, /ranked by words: the embedding model is switched off/);
-      assert.equal(answer.text.match(/"Mailer \d"/g)?.length, 2);
+      assert.equal(answer.isError, false, answer.text);
+      const [heading, ...lines] = answer.text.split("\n");
+      assert.match(heading!, WORDS_HEADING());
+      assert.deepEqual(lines, [
+        "on no story or capability (1 shown, 2 hits, +0 more)",
+        `"Dovecote" (${dovecote.id}): A courier pigeon house  hits 2`,
+        `${story.fields.title} ${story.id}, on the story itself (story: 3 shown, 6 hits, +2 more; on the story itself: 1 shown, 2 hits, +0 more)`,
+        `"${story.fields.title}" (${story.id}): Sends a courier pigeon  hits 2`,
+        `${story.fields.title} ${story.id} > ${email.fields.title} ${email.id} (story: 3 shown, 6 hits, +2 more; capability: 2 shown, 4 hits, +1 more)`,
+        `"${email.fields.title}" (${email.id}): Courier by pigeon  hits 2`,
+        `"${confirmation.fields.title}" (${confirmation.id}): Sent once  hits 2`,
+      ]);
+      const notes = answer.data.notes as { id: string; hits: number; story?: string; capability?: string }[];
+      assert.deepEqual(
+        notes.map(({ id, hits, story, capability }) => ({ id, hits, story, capability })).sort((a, b) => a.id.localeCompare(b.id)),
+        [
+          { id: dovecote.id, hits: 2, story: undefined, capability: undefined },
+          { id: story.id, hits: 2, story: story.id, capability: undefined },
+          { id: email.id, hits: 2, story: story.id, capability: email.id },
+          { id: confirmation.id, hits: 2, story: story.id, capability: email.id },
+        ].sort((a, b) => a.id.localeCompare(b.id)),
+      );
+      assert.equal(notes.length, 4);
+    });
+  });
+});
+
+test("13.6 search_notes takes `under`, a story or capability id, keeping only that branch's records with the limit and counts applied inside it, and refuses an id that is neither", async () => {
+  await withProject(async ({ folder, library }) => {
+    const { dovecote, story, email, confirmation, reset } = await courierLibrary(library);
+
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const narrow = await agent.call("search_notes", { query: "courier pigeon", under: email.id, limit: 2 });
+
+      assert.equal(narrow.isError, false, narrow.text);
+      const [heading, ...lines] = narrow.text.split("\n");
+      assert.match(heading!, WORDS_HEADING(` under ${email.id}`));
+      assert.deepEqual(lines, [
+        `${story.fields.title} ${story.id} > ${email.fields.title} ${email.id} (story: 2 shown, 4 hits, +1 more; capability: 2 shown, 4 hits, +1 more)`,
+        `"${email.fields.title}" (${email.id}): Courier by pigeon  hits 2`,
+        `"${confirmation.fields.title}" (${confirmation.id}): Sent once  hits 2`,
+      ]);
+
+      const wide = await agent.call("search_notes", { query: "courier pigeon", under: story.id });
+      assert.equal(wide.isError, false, wide.text);
+      assert.ok(!wide.text.includes(dovecote.id), wide.text);
+      assert.ok(wide.text.includes(`${story.fields.title} ${story.id} > ${reset.fields.title} ${reset.id}`), wide.text);
+      assert.ok(wide.text.split("\n").some((line) => line.startsWith(`${story.fields.title} ${story.id}, on the story itself (story: 6 shown, 11 hits, +0 more;`)), wide.text);
+
+      for (const neither of [dovecote.id, confirmation.id, "capability_000000000000"]) {
+        const refused = await agent.call("search_notes", { query: "courier pigeon", under: neither });
+        assert.equal(refused.isError, true, refused.text);
+        assert.ok(refused.text.includes(`under takes a story or capability id; ${neither} is neither`), refused.text);
+      }
     });
   });
 });

@@ -165,7 +165,6 @@ const prepWake = verb({
     held: { kind: "text", optional: true, describe: "why the box is held, so nothing starts" },
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
-  agentOnly: "it starts a prep session for the agent that runs it",
   async act({ questions = [], held, dir }, context: SessionVerbContext) {
     const home = process.env.HOME ?? os.homedir();
     const lanes = path.join(home, "storytree-lanes");

@@ -366,57 +366,59 @@ test("18.5 · `schedule prep-wake` with a live pid in prep.pid starts nothing an
 
 test("18.5 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", async () => {
   await withRunner(async (context, library, log) => {
-    const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
-    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
-    const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-terminal-"));
-    const run = "prep-2026-12-04-09-1";
-    const question = "question_000000000001";
-    const at = (extension: string) => path.join(dir, `${run}.${extension}`);
-    const files = { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") };
-    const journalFile = at("questions.json");
-    try {
-      await mkdir(dir, { recursive: true });
-      await writeFile(files.brief, "prep brief\n");
-      await writeFile(files.log, "runner returned\n");
-      await writeFile(files.err, "claude-code: unrecognized_model\n");
-      await writeFile(files.session, "session-real-sinks\n");
-      await writeFile(files.exit, "0\n");
-      await writeFile(files.ended, "0\n");
-      await writeFile(journalFile, JSON.stringify({ questions: [question], startedAt: new Date(Date.now() - 60_000).toISOString(), unit: `question-${run}`, files, launch: { state: "succeeded", at: new Date(Date.now() - 60_000).toISOString() } }));
+    await withFakeSystemdRun("exit 0", async () => {
+      const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+      await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
+      const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-terminal-"));
+      const run = "prep-2026-12-04-09-1";
+      const question = "question_000000000001";
+      const at = (extension: string) => path.join(dir, `${run}.${extension}`);
+      const files = { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") };
+      const journalFile = at("questions.json");
+      try {
+        await mkdir(dir, { recursive: true });
+        await writeFile(files.brief, "prep brief\n");
+        await writeFile(files.log, "runner returned\n");
+        await writeFile(files.err, "claude-code: unrecognized_model\n");
+        await writeFile(files.session, "session-real-sinks\n");
+        await writeFile(files.exit, "0\n");
+        await writeFile(files.ended, "0\n");
+        await writeFile(journalFile, JSON.stringify({ questions: [question], startedAt: new Date(Date.now() - 60_000).toISOString(), unit: `question-${run}`, files, launch: { state: "succeeded", at: new Date(Date.now() - 60_000).toISOString() } }));
 
-      const first = await prepWake.act({ dir }, context, WORDS);
-      const failed = JSON.parse(await readFile(journalFile, "utf8")) as { outcome?: { state?: string; code?: number; sessionId?: string; diagnostic?: string; at?: string }; recordedAt?: string; surfacedQuestions?: string[]; surfacedAt?: string; resolvedAt?: string; handled?: string };
-      assert.deepEqual([failed.outcome?.state, failed.outcome?.code, failed.outcome?.sessionId, failed.outcome?.diagnostic], ["failed", 0, "session-real-sinks", "claude-code: unrecognized_model"]);
-      assert.equal(failed.recordedAt, failed.outcome?.at);
-      assert.deepEqual(failed.surfacedQuestions, [question]);
-      assert.deepEqual(first.data?.concerns, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
-      const fyis = await library.unheardFyis();
-      assert.deepEqual(fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })), [{ title: "Question prep failed", about: question, by: "question prep launcher" }]);
-      assert.match(fyis[0]!.fields.what, new RegExp(`${run}[\\s\\S]*session-real-sinks[\\s\\S]*unrecognized_model|${run}[\\s\\S]*unrecognized_model[\\s\\S]*session-real-sinks`));
-      const failedLines = async () => (await log.lines(context.project, { kinds: ["process-ran"] })).filter((line) => line.kind === "process-ran" && line.process === PREP_PROCESS && line.outcome === "failed");
-      const [failedLine] = await failedLines();
-      assert.equal((await failedLines()).length, 1);
-      assert.match(failedLine?.kind === "process-ran" ? failedLine.note ?? "" : "", new RegExp(`${run}.*unrecognized_model|${run}.*exit 0`));
+        const first = await prepWake.act({ dir }, context, WORDS);
+        const failed = JSON.parse(await readFile(journalFile, "utf8")) as { outcome?: { state?: string; code?: number; sessionId?: string; diagnostic?: string; at?: string }; recordedAt?: string; surfacedQuestions?: string[]; surfacedAt?: string; resolvedAt?: string; handled?: string };
+        assert.deepEqual([failed.outcome?.state, failed.outcome?.code, failed.outcome?.sessionId, failed.outcome?.diagnostic], ["failed", 0, "session-real-sinks", "claude-code: unrecognized_model"]);
+        assert.equal(failed.recordedAt, failed.outcome?.at);
+        assert.deepEqual(failed.surfacedQuestions, [question]);
+        assert.deepEqual(first.data?.concerns, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
+        const fyis = await library.unheardFyis();
+        assert.deepEqual(fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })), [{ title: "Question prep failed", about: question, by: "question prep launcher" }]);
+        assert.match(fyis[0]!.fields.what, new RegExp(`${run}[\\s\\S]*session-real-sinks[\\s\\S]*unrecognized_model|${run}[\\s\\S]*unrecognized_model[\\s\\S]*session-real-sinks`));
+        const failedLines = async () => (await log.lines(context.project, { kinds: ["process-ran"] })).filter((line) => line.kind === "process-ran" && line.process === PREP_PROCESS && line.outcome === "failed");
+        const [failedLine] = await failedLines();
+        assert.equal((await failedLines()).length, 1);
+        assert.match(failedLine?.kind === "process-ran" ? failedLine.note ?? "" : "", new RegExp(`${run}.*unrecognized_model|${run}.*exit 0`));
 
-      const interrupted = JSON.parse(await readFile(journalFile, "utf8")) as Record<string, unknown>;
-      delete interrupted.recordedAt;
-      delete interrupted.surfacedQuestions;
-      delete interrupted.surfacedAt;
-      await writeFile(journalFile, JSON.stringify(interrupted));
-      await rm(at("handled"), { force: true });
-      await prepWake.act({ dir }, context, WORDS);
-      assert.equal((await library.unheardFyis()).length, 1, "the externally written FYI is not duplicated when its local marker is absent");
-      assert.equal((await failedLines()).length, 1, "the externally written activity outcome is not duplicated when its local marker is absent");
+        const interrupted = JSON.parse(await readFile(journalFile, "utf8")) as Record<string, unknown>;
+        delete interrupted.recordedAt;
+        delete interrupted.surfacedQuestions;
+        delete interrupted.surfacedAt;
+        await writeFile(journalFile, JSON.stringify(interrupted));
+        await rm(at("handled"), { force: true });
+        await prepWake.act({ dir }, context, WORDS);
+        assert.equal((await library.unheardFyis()).length, 1, "the externally written FYI is not duplicated when its local marker is absent");
+        assert.equal((await failedLines()).length, 1, "the externally written activity outcome is not duplicated when its local marker is absent");
 
-      await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
-      const standing = await prepWake.act({ dir }, context, WORDS);
-      assert.deepEqual(standing.data?.concerns, []);
-      assert.deepEqual(standing.data?.standing, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
-      assert.match(standing.text, new RegExp(`Standing[\\s\\S]*${run}`));
-      assert.equal((await library.unheardFyis()).length, 1);
-      assert.equal((await failedLines()).length, 1);
-    } finally {
-      await removeTemp(dir);
-    }
+        await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
+        const standing = await prepWake.act({ dir }, context, WORDS);
+        assert.deepEqual(standing.data?.concerns, []);
+        assert.deepEqual(standing.data?.standing, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
+        assert.match(standing.text, new RegExp(`Standing[\\s\\S]*${run}`));
+        assert.equal((await library.unheardFyis()).length, 1);
+        assert.equal((await failedLines()).length, 1);
+      } finally {
+        await removeTemp(dir);
+      }
+    });
   });
 });

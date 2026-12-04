@@ -79,10 +79,13 @@ test("18.5 · the voice listener, which has no agent session in its environment,
 test("18.5 · the voice listener's end-mark wake, `schedule prep-wake` with no ids and no agent session in its environment, is not refused: with nothing raised, pending or running it says there is nothing to start and starts nothing", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
-    const woke = await fromTheListener(() => prepWake.act(parseArgs(["--dir", dir], [], "/work"), listener));
+    await withFakeSystemdRun(async (argv) => {
+      const woke = await fromTheListener(() => prepWake.act(parseArgs(["--dir", dir], [], "/work"), listener));
 
-    assert.equal(woke.text, "question prep: nothing to start.");
-    assert.deepEqual(await readdir(dir), [], "no run was started and nothing is pending");
+      assert.equal(woke.text, "question prep: nothing to start.");
+      assert.deepEqual(await readdir(dir), [], "no run was started and nothing is pending");
+      assert.deepEqual(await argv(), [], "systemd-run was not run");
+    });
   } finally {
     await removeTemp(dir);
   }

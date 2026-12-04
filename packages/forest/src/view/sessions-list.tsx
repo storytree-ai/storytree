@@ -21,6 +21,7 @@ export interface SessionsReads extends LiveReads {
   contextReadings?(project: string, sessions: readonly string[]): Promise<readonly ContextReading[]>;
   idleAfterMs?(): Promise<number>;
   leaveAfterMs?(): Promise<number>;
+  machineNames?(): Promise<Record<string, string>>;
 }
 
 const READING_EVERY_MS = 10_000;
@@ -45,8 +46,8 @@ export function sessionsOutage(): OutageSaidOnce {
   return outageSaidOnce((line, ...error) => console.error(`forest sessions list: ${line}`, ...error));
 }
 
-export function readContext(reads: Pick<SessionsReads, "idleAfterMs" | "leaveAfterMs" | "contextReadings">, project: string, sessions: readonly string[],
-  heard: { idleAfterMs(ms: number): void; leaveAfterMs(ms: number): void; readings(answers: readonly ContextReading[]): void },
+export function readContext(reads: Pick<SessionsReads, "idleAfterMs" | "leaveAfterMs" | "contextReadings" | "machineNames">, project: string, sessions: readonly string[],
+  heard: { idleAfterMs(ms: number): void; leaveAfterMs(ms: number): void; readings(answers: readonly ContextReading[]): void; machineNames?(names: Record<string, string>): void },
   outage: OutageSaidOnce = sessionsOutage()): Promise<void> {
   const failed = (what: string) => (error: unknown): void => { outage.failed(`${what} could not be read`, error); };
   const answered = <T,>(hear: (answer: T) => void) => (answer: T): void => { outage.answered(); hear(answer); };
@@ -54,6 +55,7 @@ export function readContext(reads: Pick<SessionsReads, "idleAfterMs" | "leaveAft
     reads.idleAfterMs?.().then(answered(ms => heard.idleAfterMs(ms)), failed("the idle-after setting")),
     reads.leaveAfterMs?.().then(answered(ms => heard.leaveAfterMs(ms)), failed("the leave-after setting")),
     reads.contextReadings?.(project, sessions).then(answered(answers => heard.readings(answers)), failed("the context readings")),
+    reads.machineNames?.().then(answered(names => heard.machineNames?.(names)), failed("the machine names")),
   ]).then(() => {});
 }
 
@@ -183,6 +185,7 @@ export function mountSessionsList(container: HTMLElement, options: MountOptions)
   let readings: ReadonlyMap<string, SessionDetails> = new Map();
   let quietMs: number | undefined;
   let leaveMs: number | undefined;
+  let machines: ReadonlyMap<string, string> = new Map();
   let askedAt = -Infinity;
   let asking = false;
   let selected: string | undefined;
@@ -205,12 +208,13 @@ export function mountSessionsList(container: HTMLElement, options: MountOptions)
     draw();
   };
   const askReadings = (): void => {
-    if (options.reads.contextReadings === undefined || asking || Date.now() - askedAt < READING_EVERY_MS || rows.length === 0) return;
+    if ((options.reads.contextReadings === undefined && options.reads.machineNames === undefined) || asking || Date.now() - askedAt < READING_EVERY_MS || rows.length === 0) return;
     asking = true;
     askedAt = Date.now();
     readContext(options.reads, options.project, everyId(rows), {
       idleAfterMs: ms => { quietMs = ms; },
       leaveAfterMs: ms => { leaveMs = ms; },
+      machineNames: names => { machines = new Map(Object.entries(names)); },
       readings: answers => { readings = new Map(answers.map(reading => [reading.session, detailsOf(reading)])); },
     }, outage).finally(() => {
       asking = false;
@@ -219,7 +223,7 @@ export function mountSessionsList(container: HTMLElement, options: MountOptions)
   };
   const refresh = (now: Date, ask = true): void => {
     if (live.stopped || live.tree === undefined || live.arcs === undefined) return;
-    const all = sessionRows(live.tree, live.log, live.arcs, now, mergedDetails(details, readings), quietMs, leaveMs);
+    const all = sessionRows(live.tree, live.log, live.arcs, now, mergedDetails(details, readings), quietMs, leaveMs, machines);
     rows = listedRows(all);
     kept.write(rows);
     options.onWisps?.(sessionWisps(all, live.log, now, quietMs));

@@ -1,6 +1,6 @@
 import type { ActivityLog } from "../activity/index.js";
 import type { MergeContext } from "../claims/merges.js";
-import type { Session, SessionOptions } from "../readings.js";
+import { machineLabel, type Session, type SessionOptions } from "../readings.js";
 import { resolveBranches, type BranchWatch } from "./branch-states.js";
 import { readSessions } from "./sessions.js";
 
@@ -32,7 +32,7 @@ export async function sessionShown(log: ActivityLog, project: string, id: string
 function block(session: Session, names?: ReadonlyMap<string, string>): string {
   const lines = [`${session.label} ${session.session}: ${session.state}, ${session.listing}`];
   if (session.name !== undefined) lines.push(`  named: ${session.name}`);
-  if (session.machine !== undefined) lines.push(`  machine: ${names?.get(session.machine) ?? session.machine}`);
+  if (session.machine !== undefined) lines.push(`  machine: ${machineLabel(session.machine, names)}`);
   if (session.folder !== undefined) lines.push(`  folder: ${session.folder}`);
   const resolved = session.branches.filter((branch) => !session.openWork.includes(branch));
   if (session.openWork.length > 0) lines.push(`  open work: ${session.openWork.join(", ")}`);

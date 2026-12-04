@@ -1,4 +1,4 @@
-export { capabilityStatus, capabilityWhy, heldBack, NOT_VERIFIED, wordAndWhy } from "./health-reading.js";
+export { capabilityStatus, capabilityWhy, entryOf, healthId, heldBack, NOT_VERIFIED, verdictOf, wordAndWhy } from "./health-reading.js";
 export { HealthRecord } from "./health-record.js";
 export type {
   AnnotatedCapability,
@@ -25,7 +25,7 @@ export type {
   PendingRun,
   HealthSource,
   SkipKind,
-  ToldTurn,
-  FlakeSeen,
+  ParkedOn,
+  VerdictReactions,
   VerifiedVerdict,
 } from "./health-record.js";

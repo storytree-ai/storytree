@@ -1,4 +1,3 @@
-// Capability 8 · Code survey
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -224,6 +224,7 @@ async function foldedIncrements(t: { after: (hook: () => Promise<void>) => void 
   const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
   const story = await library.addStory({ title: "Sign up" });
   const form = await library.addCapability({ story: story.id, title: "Form" });
+  const mail = await library.addCapability({ story: story.id, title: "Mail" });
   const own = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
   const folded = await library.addIncrement({ arc: arc.id, title: "Mail copy", objective: "Reword it", body: "Red then green" });
   const other = await library.addIncrement({ arc: arc.id, title: "Thanks page", objective: "Add it", body: "Red then green" });
@@ -231,7 +232,7 @@ async function foldedIncrements(t: { after: (hook: () => Promise<void>) => void 
   const description = async (): Promise<string | undefined> => ((await library.get(form.id))?.fields as { description?: string } | undefined)?.description;
   const pendingOn = async (id: string): Promise<string[]> => (((await library.get(id))?.fields as { pending?: { record: string }[] } | undefined)?.pending ?? []).map((change) => change.record);
   const branchOf = (id: string): string => `claude/increment-${id.slice("increment_".length)}-abc`;
-  return { library, form, own, folded, other, description, pendingOn, branchOf };
+  return { library, form, mail, own, folded, other, description, pendingOn, branchOf };
 }
 
 test("10.71 · a plan edit naming an increment pends on it when its session holds it claimed on a branch, however later another was claimed, and is refused unwritten, saying why and what to do, when the session holds another increment on a branch but not the named one there; a session holding none on a branch applies it live", async (t) => {
@@ -275,15 +276,15 @@ test("10.71 · a plan edit naming an increment pends on it when its session hold
 });
 
 test("10.72 · a plan edit naming no increment, from a session holding several claimed on branches, pends on the one whose claim's branch carries its id, before any later-claimed one, however the claims are ordered", async (t) => {
-  const { library, form, own, folded, description, pendingOn, branchOf } = await foldedIncrements(t);
+  const { library, form, mail, own, folded, description, pendingOn, branchOf } = await foldedIncrements(t);
   const writer = { actor: "session:lane" };
-  const edit = (claims: readonly { session: string; increment: string; since: string; branch: string }[], text: string) =>
-    editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: text } }, writer);
+  const edit = (claims: readonly { session: string; increment: string; since: string; branch: string }[], id: string, text: string) =>
+    editPlanRecord(library, claims, "lane", { type: "capability", id, fields: { description: text } }, writer);
 
   const ownFirst = await edit([
     { session: "lane", increment: own.id, since: "2026-12-04T10:00:00.000Z", branch: branchOf(own.id) },
     { session: "lane", increment: folded.id, since: "2026-12-04T11:00:00.000Z", branch: "claude/mail-copy" },
-  ], "Where they type it");
+  ], form.id, "Where they type it");
   assert.deepEqual(ownFirst, { held: own.id }, "the worktree's increment, claimed first, takes the change");
   assert.deepEqual(await pendingOn(own.id), [form.id]);
   assert.deepEqual(await pendingOn(folded.id), [], "the later-claimed one carries none");
@@ -291,9 +292,9 @@ test("10.72 · a plan edit naming no increment, from a session holding several c
   const foldedFirst = await edit([
     { session: "lane", increment: folded.id, since: "2026-12-04T10:00:00.000Z", branch: branchOf(folded.id) },
     { session: "lane", increment: own.id, since: "2026-12-04T11:00:00.000Z", branch: "claude/address-form" },
-  ], "Where they mail it");
+  ], mail.id, "Where they mail it");
   assert.deepEqual(foldedFirst, { held: folded.id }, "the one whose branch carries its id takes it, whichever was claimed first");
-  assert.deepEqual(await pendingOn(folded.id), [form.id]);
+  assert.deepEqual(await pendingOn(folded.id), [mail.id]);
   assert.deepEqual(await pendingOn(own.id), [form.id], "the earlier change stays where it was");
   assert.equal(await description(), undefined, "the live record is unchanged");
 });

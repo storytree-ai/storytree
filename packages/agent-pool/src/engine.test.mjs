@@ -80,6 +80,7 @@ test("1.4 · an override wins over an exhausted marker; invalid overrides and ex
   await writeFile(join(lanesDir, "codex-exhausted-until"), `${now + 100}\n`);
   assert.equal((await pick()).engine, "claude");
   assert.equal((await pick("codex")).engine, "codex");
+  assert.equal((await pick(" CODEX ")).engine, "codex");
   assert.equal((await pick("invalid")).engine, "claude");
   for (const marker of [String(now), String(now - 1), "bad"]) {
     await writeFile(join(lanesDir, "codex-exhausted-until"), marker);
@@ -115,7 +116,9 @@ test("1.35 · a lane's engine override is read from the pool file's engines.over
   const forced = await settings({ switchAt: 95, override: "claude" });
   const pick = await pickEngine({ ...forced, reading: reading(77), now });
   assert.deepEqual([pick.engine, pick.basis], ["claude", "override"], "the override from the pool file wins over a Codex reading");
-  assert.match(pick.reason, /^forced by /);
+  assert.equal(pick.reason, `forced by engines.override in ${file}`);
+  assert.equal((await pickEngine({ lanesDir, reading: reading(77), now, override: "claude" })).reason, "forced by engines.override in the pool file");
+  assert.equal((await settings({ override: "  Claude " })).override, "Claude");
   const freshForced = await pickFresh({ ...forced, sessionsDir, now });
   assert.deepEqual([freshForced.engine, freshForced.basis], ["claude", "override"]);
   await writeFile(join(lanesDir, "engine-override"), "codex");

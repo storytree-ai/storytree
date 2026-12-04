@@ -4,6 +4,14 @@ import { tierOf, WATCHED_HARNESSES, type Tier } from "@storytree/project-and-cal
 
 export const QUIET_MS = 30 * 60 * 1000;
 
+export const CLOUD_MACHINE = "cloud";
+
+const CLOUD_HOSTNAME = "vm";
+
+export function machineLabel(hostname: string, names?: ReadonlyMap<string, string>): string {
+  return names?.get(hostname) ?? (hostname === CLOUD_HOSTNAME ? CLOUD_MACHINE : hostname);
+}
+
 export const LONGEST_COMMAND_MS = 12 * 60 * 60 * 1000;
 
 export const CLAUDE_CODE_COMMAND_MS = 10 * 60 * 1000;

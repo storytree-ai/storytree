@@ -33,6 +33,7 @@ export interface PageReadsBridge {
   contextReadings(name: string, sessions: readonly string[]): Promise<ContextReading[]>;
   idleAfterMs(): Promise<number>;
   leaveAfterMs(): Promise<number>;
+  machineNames?(): Promise<Record<string, string>>;
   windowReading(name: string, session: string): Promise<SessionWindow>;
 }
 
@@ -54,6 +55,7 @@ export const PAGE_READS_CHANNELS = {
   contextReadings: "storytree:context-readings",
   idleAfterMs: "storytree:idle-after-ms",
   leaveAfterMs: "storytree:leave-after-ms",
+  machineNames: "storytree:machine-names",
   windowReading: "storytree:window-reading",
 } as const;
 

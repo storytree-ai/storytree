@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";
+import { machineNames } from "@storytree/session-management/machines";
 import { idleAfterMs, importsOf, leaveAfterMs, machineOf, storytreeHome, standingDelegations, trunkedProjects } from "@storytree/project-and-caller";
 import type { ChangesFilter, DayWindow, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
 import { pinRecords } from "@storytree/map/pins";
@@ -181,6 +182,7 @@ export function pageReads({ storytree, transcriptCacheHome, home, kinds }: PageR
     listProjects: () => storytree.listProjects(),
     idleAfterMs: async () => idleAfterMs(),
     leaveAfterMs: async () => leaveAfterMs(),
+    machineNames: async () => Object.fromEntries(await machineNames(storytree)),
     projectBuildsItself: async (name) => (await trunkedProjects(storytree)).has(await known(r, name)),
     projectImports: async (name) => (await importsOf(storytree, await known(r, name), machineOf(home ?? storytreeHome()).id))
       .map(({ folder, repository }) => ({ folder, ...(repository === undefined ? {} : { repository }) })),

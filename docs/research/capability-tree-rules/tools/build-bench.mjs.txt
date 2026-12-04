@@ -1,0 +1,42 @@
+import fs from 'node:fs'; import path from 'node:path'; import cp from 'node:child_process';
+const [repo, pkg, out, purpose] = process.argv.slice(2);
+const src = path.join(repo, 'packages', pkg, 'src');
+const all = cp.execSync(`find ${src} -name '*.ts' ! -name '*.test.ts'`).toString().trim().split('\n')
+  .map(f => path.relative(src, f)).filter(f => !f.split('/').includes('testing')).sort();
+fs.rmSync(out, { recursive: true, force: true });
+for (const f of all) { const d = path.join(out, 'src', f); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(path.join(src, f), d); }
+const set = new Set(all);
+const resolve = (from, spec) => {
+  const base = path.normalize(path.join(path.dirname(from), spec));
+  for (const c of [base, base.replace(/\.js$/, '.ts'), base + '.ts', base + '/index.ts']) if (set.has(c)) return c;
+  return null;
+};
+const info = {};
+for (const f of all) {
+  const text = fs.readFileSync(path.join(src, f), 'utf8');
+  const lines = text.split('\n').length;
+  const exp = new Set();
+  for (const m of text.matchAll(/export\s+(?:declare\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|type|interface|enum)\s+([A-Za-z0-9_$]+)/g)) exp.add(m[1]);
+  for (const m of text.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}/g)) for (const n of m[1].split(',')) { const s = n.trim().split(/\s+as\s+/).pop().replace(/^type\s+/, ''); if (s) exp.add(s); }
+  const rel = new Set(), ext = new Set();
+  for (const m of text.matchAll(/(?:import|export)[^'"`;]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+    const s = m[1] || m[2];
+    if (s.startsWith('.')) { const r = resolve(f, s); if (r) rel.add(r); } else if (s.startsWith('@storytree/')) ext.add(s);
+  }
+  info[f] = { lines, exports: [...exp], imports: [...rel].sort(), external: [...ext].sort(), importedBy: [] };
+}
+for (const f of all) for (const i of info[f].imports) info[i].importedBy.push(f);
+let md = `# ${pkg}: file digest\n\nPurpose of this package: ${purpose}\n\nEvery source file under src/ (tests and test helpers left out), ${all.length} files. For each: lines, exported names, the files of this package it imports (\`uses\`), the files that import it (\`used by\`), and other storytree packages it imports. The source itself is under src/ beside this file.\n\n`;
+for (const f of all) { const i = info[f];
+  md += `## ${f} (${i.lines} lines)\n- exports: ${i.exports.join(', ') || '(none)'}\n- uses: ${i.imports.join(', ') || '(none)'}\n- used by: ${i.importedBy.sort().join(', ') || '(none)'}\n${i.external.length ? `- other packages: ${i.external.join(', ')}\n` : ''}\n`; }
+fs.writeFileSync(path.join(out, 'digest.md'), md);
+const log = cp.execSync(`git -C ${repo} log --no-merges --format=@@%H --name-only -- packages/${pkg}/src`, { maxBuffer: 1 << 28 }).toString();
+const commits = log.split('@@').slice(1).map(c => [...new Set(c.split('\n').slice(1).filter(Boolean).map(p => p.replace(`packages/${pkg}/src/`, '')).filter(p => set.has(p)))]).filter(c => c.length >= 1 && c.length <= 30);
+const N = commits.length, n = {}, pair = {};
+for (const c of commits) { for (const a of c) n[a] = (n[a] || 0) + 1; if (c.length < 2) continue; for (let x = 0; x < c.length; x++) for (let y = x + 1; y < c.length; y++) { const k = [c[x], c[y]].sort().join('|'); pair[k] = (pair[k] || 0) + 1; } }
+const rows = Object.entries(pair).map(([k, c]) => { const [a, b] = k.split('|'); return { a, b, c, lift: c * N / (n[a] * n[b]) }; }).filter(r => r.c >= 3 && r.lift >= 2).sort((p, q) => q.lift * Math.log(q.c) - p.lift * Math.log(p.c)).slice(0, 200);
+let cc = `# ${pkg}: co-change\n\nFrom ${N} commits that changed between 1 and 30 of these files (git history to ${process.env.AT}). Pairs changed together at least 3 times with lift at least 2 (lift = how many times more often than chance), strongest first, at most 200.\n\n| file A | file B | together | lift |\n|---|---|---|---|\n`;
+for (const r of rows) cc += `| ${r.a} | ${r.b} | ${r.c} | ${r.lift.toFixed(1)} |\n`;
+fs.writeFileSync(path.join(out, 'co-change.md'), cc);
+fs.writeFileSync(path.join(out, 'files.json'), JSON.stringify(all, null, 1));
+console.log(pkg, all.length, 'files', N, 'commits', rows.length, 'pairs', md.length, 'digest chars');

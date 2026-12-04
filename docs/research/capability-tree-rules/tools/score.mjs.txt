@@ -1,0 +1,46 @@
+import fs from 'node:fs';
+export function load(tree, files) {
+  const nodes = tree.nodes.map(n => ({ id: String(n.id), parent: n.parent == null || n.parent === '' ? null : String(n.parent), title: n.title, own: (n.files || []).map(f => f.replace(/^.*?src\//, '')) }));
+  const by = new Map(nodes.map(n => [n.id, n]));
+  for (const n of nodes) if (n.parent && !by.has(n.parent)) n.parent = null;
+  const seen = new Map(); const problems = [];
+  for (const n of nodes) for (const f of n.own) { if (!files.includes(f)) problems.push('unknown ' + f); else if (seen.has(f)) problems.push('twice ' + f); else seen.set(f, n.id); }
+  const missing = files.filter(f => !seen.has(f));
+  for (const n of nodes) n.sub = new Set();
+  for (const [f, id] of seen) { let n = by.get(id); while (n) { n.sub.add(f); n = n.parent ? by.get(n.parent) : null; } }
+  const top = f => { let n = by.get(seen.get(f)); while (n && n.parent) n = by.get(n.parent); return n ? n.id : '∅'; };
+  return { nodes: nodes.filter(n => n.sub.size), by, seen, missing, problems, top, leaf: f => seen.get(f) || '∅' };
+}
+const jac = (a, b) => { let i = 0; for (const x of a) if (b.has(x)) i++; return i / (a.size + b.size - i || 1); };
+function best(x, Y) { let m = null, j = 0; for (const y of Y.nodes) { const v = jac(x.sub, y.sub); if (v > j) { j = v; m = y; } } return j >= 0.5 ? m : null; }
+function oneWay(X, Y) {
+  let ok = 0; const misses = [];
+  for (const x of X.nodes) {
+    const y = best(x, Y);
+    let same = false;
+    if (y) {
+      if (!x.parent) same = !y.parent;
+      else { const px = X.by.get(x.parent); const py = best(px, Y); same = !!py && y.parent === py.id; }
+    }
+    if (same) ok++; else misses.push(x.title);
+  }
+  return { share: ok / X.nodes.length, misses };
+}
+function ari(files, a, b) {
+  const c2 = n => n * (n - 1) / 2; const t = {}, ra = {}, rb = {};
+  for (const f of files) { const p = a(f), q = b(f); t[p + '\u0000' + q] = (t[p + '\u0000' + q] || 0) + 1; ra[p] = (ra[p] || 0) + 1; rb[q] = (rb[q] || 0) + 1; }
+  const s = Object.values(t).reduce((s, n) => s + c2(n), 0), sa = Object.values(ra).reduce((s, n) => s + c2(n), 0), sb = Object.values(rb).reduce((s, n) => s + c2(n), 0);
+  const e = sa * sb / c2(files.length), mx = (sa + sb) / 2;
+  return mx === e ? 1 : (s - e) / (mx - e);
+}
+export function compare(X, Y, files) {
+  const a = oneWay(X, Y), b = oneWay(Y, X);
+  return { sameParent: (a.share + b.share) / 2, topARI: ari(files, X.top, Y.top), leafARI: ari(files, X.leaf, Y.leaf), missesA: a.misses, missesB: b.misses };
+}
+if (process.argv[2]) {
+  const [filesPath, ...trees] = process.argv.slice(2);
+  const files = JSON.parse(fs.readFileSync(filesPath, 'utf8'));
+  const T = trees.map(p => ({ p, t: load(JSON.parse(fs.readFileSync(p, 'utf8')), files) }));
+  for (const { p, t } of T) console.log(p, 'nodes', t.nodes.length, 'top', t.nodes.filter(n => !n.parent).length, 'missing', t.missing.length, 'problems', t.problems.length);
+  for (let i = 0; i < T.length; i++) for (let j = i + 1; j < T.length; j++) { const c = compare(T[i].t, T[j].t, files); console.log(T[i].p, 'vs', T[j].p, 'sameParent', c.sameParent.toFixed(3), 'topARI', c.topARI.toFixed(3), 'leafARI', c.leafARI.toFixed(3)); }
+}

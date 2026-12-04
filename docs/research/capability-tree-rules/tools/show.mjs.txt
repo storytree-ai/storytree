@@ -1,0 +1,6 @@
+import fs from 'node:fs';
+for (const p of process.argv.slice(2)) { const t = JSON.parse(fs.readFileSync(p)); console.log('=== ' + p);
+  const kids = id => t.nodes.filter(n => (n.parent ?? null) === id);
+  const pr = (n, d) => { console.log('  '.repeat(d) + `${n.title} [${n.files.length}] ${n.files.join(' ').slice(0, 150)}`); kids(n.id).forEach(k => pr(k, d + 1)); };
+  kids(null).forEach(n => pr(n, 0));
+  console.log('moves:', JSON.stringify(t.moves).slice(0, 500)); }

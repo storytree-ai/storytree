@@ -1,0 +1,92 @@
+{
+ "nodes": [
+  {
+   "id": "front-door",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2: package entry file is an own file of the front door"
+  },
+  {
+   "id": "settings-view",
+   "parent": "front-door",
+   "title": "Show the settings view",
+   "files": [
+    "view/decision-rights.ts",
+    "view/index.ts",
+    "view/render.ts",
+    "view/styles.ts"
+   ],
+   "rules": "R2: the views folder is a surface of the interface"
+  },
+  {
+   "id": "keep-settings",
+   "parent": null,
+   "title": "Keep settings",
+   "files": [
+    "settings/bridge.ts",
+    "settings/decision-rights.ts",
+    "settings/delegations.ts",
+    "settings/panel.ts",
+    "settings/parts.ts",
+    "settings/services.ts",
+    "settings/settings.ts",
+    "settings/stored-checks.ts",
+    "settings/system.ts"
+   ],
+   "rules": "R1 and R5: the settings folder is one leaf that holds the routing folder; R6a decides the nesting"
+  },
+  {
+   "id": "find-project",
+   "parent": "keep-settings",
+   "title": "Find the project and its trunks",
+   "files": [
+    "routing/index.ts",
+    "routing/local-handoff.ts",
+    "routing/project-choice.ts",
+    "routing/routing.ts",
+    "routing/trunks.ts",
+    "routing/windows-security.ts"
+   ],
+   "rules": "R5: one folder with one entry, kept whole; R6a: nested inside settings to break the import loop"
+  },
+  {
+   "id": "name-caller",
+   "parent": null,
+   "title": "Name the calling session",
+   "files": [
+    "caller/caller.ts",
+    "caller/harnesses.ts",
+    "caller/index.ts"
+   ],
+   "rules": "R1 and R5: the caller folder is one leaf"
+  },
+  {
+   "id": "sign-in",
+   "parent": null,
+   "title": "Sign in and verify users",
+   "files": [
+    "identity/client.ts",
+    "identity/command.ts",
+    "identity/desktop.ts",
+    "identity/http.ts",
+    "identity/index.ts",
+    "identity/service.ts",
+    "identity/session-store.ts",
+    "identity/store.ts",
+    "identity/verbs.ts",
+    "identity/workos-token.ts"
+   ],
+   "rules": "R1 and R5: the identity folder is one leaf. Its command and verb files are single files inside a job's folder, so R2 leaves them there."
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "Routing and settings import each other: routing/routing.ts calls readLibrary, and the settings files call storytreeHome. Both calls only read, so there is no reaction to move. R6a applies. Each part's only users, not counting the interface, are the other part, so the smaller one goes inside the larger. Routing is about 716 lines and settings about 952, so routing goes inside settings.",
+  "identity/command.ts, identity/verbs.ts and identity/http.ts look like interface code. They sit in the identity job's folder, so R5 keeps them there. I did not split identity into a client side and a server side, because R5 keeps a folder whole.",
+  "The view folder is the only surface besides the package entry. I made it the single child of the front door, and the root index.ts is an own file of the front door.",
+  "Co-change evidence is a single pair (routing/index.ts with routing/routing.ts). It agrees with the placement and decided nothing."
+ ]
+}

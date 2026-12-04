@@ -1,0 +1,92 @@
+{
+ "nodes": [
+  {
+   "id": "door",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2 package entry file is an own file of the front door"
+  },
+  {
+   "id": "views",
+   "parent": "door",
+   "title": "Show the settings views",
+   "files": [
+    "view/decision-rights.ts",
+    "view/index.ts",
+    "view/render.ts",
+    "view/styles.ts"
+   ],
+   "rules": "R2 views folder is a surface, one child; R5 folder kept whole"
+  },
+  {
+   "id": "settings",
+   "parent": null,
+   "title": "Keep settings on this computer",
+   "files": [
+    "settings/bridge.ts",
+    "settings/decision-rights.ts",
+    "settings/delegations.ts",
+    "settings/panel.ts",
+    "settings/parts.ts",
+    "settings/services.ts",
+    "settings/settings.ts",
+    "settings/stored-checks.ts",
+    "settings/system.ts"
+   ],
+   "rules": "R1 job; R5 own files of the settings folder; R2a/R3b interface use does not move it"
+  },
+  {
+   "id": "routing",
+   "parent": "settings",
+   "title": "Find and open the project",
+   "files": [
+    "routing/index.ts",
+    "routing/local-handoff.ts",
+    "routing/project-choice.ts",
+    "routing/routing.ts",
+    "routing/trunks.ts",
+    "routing/windows-security.ts"
+   ],
+   "rules": "R5 folder kept whole; R6a mutual import with settings, so nested in the larger one"
+  },
+  {
+   "id": "caller",
+   "parent": null,
+   "title": "Recognize the calling session",
+   "files": [
+    "caller/caller.ts",
+    "caller/harnesses.ts",
+    "caller/index.ts"
+   ],
+   "rules": "R1 job; R5 folder with its own entry"
+  },
+  {
+   "id": "identity",
+   "parent": null,
+   "title": "Sign in and verify users",
+   "files": [
+    "identity/client.ts",
+    "identity/command.ts",
+    "identity/desktop.ts",
+    "identity/http.ts",
+    "identity/index.ts",
+    "identity/service.ts",
+    "identity/session-store.ts",
+    "identity/store.ts",
+    "identity/verbs.ts",
+    "identity/workos-token.ts"
+   ],
+   "rules": "R1 job; R5 folder kept whole, so its command and verb files stay with it"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "routing and settings import each other (readLibrary vs storytreeHome). Neither import creates, edits or releases the other's records, so no R6 move applies. Both parts' only users besides the interface are each other, so R6a picks by size: routing (about 716 lines) goes inside settings (about 952 lines).",
+  "identity/command.ts and identity/verbs.ts look like command handlers, but R2 says a single file inside a job's folder stays with that folder by R5. I kept identity whole instead of adding a command surface under the front door.",
+  "settings/panel.ts and settings/bridge.ts serve the views but sit in the settings folder, so they stay in settings (R2). The views folder is the only surface for settings.",
+  "The caller and identity folders are not used by any other part, so R3 does not move them. Both stay at the top as separate jobs."
+ ]
+}

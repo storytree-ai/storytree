@@ -1,0 +1,299 @@
+{
+ "nodes": [
+  {
+   "id": "front",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [],
+   "rules": "R2 interface group"
+  },
+  {
+   "id": "front-entry",
+   "parent": "front",
+   "title": "Expose the package entry",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2 package entry"
+  },
+  {
+   "id": "front-api",
+   "parent": "front",
+   "title": "Expose the API",
+   "files": [
+    "api/index.ts",
+    "api/library.ts",
+    "api/printable.ts"
+   ],
+   "rules": "R2 API facade"
+  },
+  {
+   "id": "front-cmd",
+   "parent": "front",
+   "title": "Run the commands",
+   "files": [
+    "commands/index.ts",
+    "commands/inputs.ts",
+    "commands/media.ts",
+    "commands/verbs.ts",
+    "commands/data/commands.ts"
+   ],
+   "rules": "R2 command handlers"
+  },
+  {
+   "id": "verbs",
+   "parent": null,
+   "title": "Define the verb shape",
+   "files": [
+    "verbs/verb.ts"
+   ],
+   "rules": "R3 shared by knowledge, work and project (different top-level parts); top-level folder with one file"
+  },
+  {
+   "id": "records",
+   "parent": null,
+   "title": "Keep records",
+   "files": [
+    "records/index.ts",
+    "api/data-questions.ts"
+   ],
+   "rules": "R3 used by everything; R2b data-questions imports only the records entry"
+  },
+  {
+   "id": "rules",
+   "parent": "records",
+   "title": "Check record rules and schemas",
+   "files": [
+    "records/rules/activity-line.ts",
+    "records/rules/code-distance.ts",
+    "records/rules/creation-order.ts",
+    "records/rules/errors.ts",
+    "records/rules/fields.ts",
+    "records/rules/index.ts",
+    "records/rules/plugin-kinds.ts",
+    "records/rules/records.ts",
+    "records/rules/references.ts",
+    "records/rules/schedule.ts",
+    "records/rules/schema.ts",
+    "records/rules/story-kinds.ts"
+   ],
+   "rules": "R5 folder with entry"
+  },
+  {
+   "id": "store",
+   "parent": "records",
+   "title": "Store and revert records",
+   "files": [
+    "records/store/behaviour-suite-helpers.ts",
+    "records/store/behaviour-suite-history.ts",
+    "records/store/behaviour-suite-reverts.ts",
+    "records/store/behaviour-suite-writes.ts",
+    "records/store/behaviour-suite.ts",
+    "records/store/index.ts",
+    "records/store/memory.ts",
+    "records/store/pg.ts",
+    "records/store/records.ts",
+    "records/store/seed-connection.ts",
+    "records/store/types.ts",
+    "records/store/waits.ts"
+   ],
+   "rules": "R5 folder with entry"
+  },
+  {
+   "id": "plan",
+   "parent": null,
+   "title": "Keep the plan",
+   "files": [
+    "plan/index.ts",
+    "plan/plan-guidance.ts",
+    "plan/plan-links.ts",
+    "plan/plan-numbers.ts",
+    "plan/plan-tree.ts",
+    "plan/plugin-plan.ts",
+    "plan/pr-cutover.ts",
+    "plan/schema.ts",
+    "plan/story-survey.ts",
+    "plan/work-model.ts"
+   ],
+   "rules": "R1, R5 one folder one leaf; story-survey used only by interface stays in its folder (R2a)"
+  },
+  {
+   "id": "work",
+   "parent": null,
+   "title": "Keep work under way",
+   "files": [
+    "work/index.ts",
+    "work/routing.ts",
+    "work/schema.ts"
+   ],
+   "rules": "R1, R5 folder with subfolders: own files stay in parent"
+  },
+  {
+   "id": "inflight",
+   "parent": "work",
+   "title": "Track increments and waits in flight",
+   "files": [
+    "work/in-flight/closing-steps.ts",
+    "work/in-flight/pending-changes.ts",
+    "work/in-flight/plan-hold.ts",
+    "work/in-flight/wait-writes.ts",
+    "work/in-flight/waits.ts",
+    "work/in-flight/work-in-flight-types.ts",
+    "work/in-flight/work-in-flight.ts",
+    "work/in-flight/work-snapshot.ts"
+   ],
+   "rules": "R5 folder"
+  },
+  {
+   "id": "questions",
+   "parent": "work",
+   "title": "Keep owner questions",
+   "files": [
+    "work/questions/fyi.ts",
+    "work/questions/owner-questions.ts"
+   ],
+   "rules": "R5 folder; used by in-flight, so a sibling child (no loop)"
+  },
+  {
+   "id": "health",
+   "parent": null,
+   "title": "Keep health verdicts",
+   "files": [
+    "health/health-reading.ts",
+    "health/health-record.ts",
+    "health/index.ts",
+    "health/schema.ts"
+   ],
+   "rules": "R1, R5; R4b would pair with plan but R6 loop"
+  },
+  {
+   "id": "knowledge",
+   "parent": null,
+   "title": "Keep knowledge",
+   "files": [
+    "knowledge/index.ts",
+    "knowledge/schema.ts"
+   ],
+   "rules": "R1, R5 folder with subfolders: own files in parent"
+  },
+  {
+   "id": "notes",
+   "parent": "knowledge",
+   "title": "Keep notes",
+   "files": [
+    "knowledge/notes/elsewhere.ts",
+    "knowledge/notes/front-covers.ts",
+    "knowledge/notes/kinds.ts",
+    "knowledge/notes/knowledge.ts",
+    "knowledge/notes/memory-upgrade.ts",
+    "knowledge/notes/notes.ts",
+    "knowledge/notes/ranked.ts",
+    "knowledge/notes/similarity.ts",
+    "knowledge/notes/stale-edit.ts"
+   ],
+   "rules": "R5 folder"
+  },
+  {
+   "id": "decisions",
+   "parent": "knowledge",
+   "title": "Keep decisions",
+   "files": [
+    "knowledge/decisions/adr.ts",
+    "knowledge/decisions/corrections.ts",
+    "knowledge/decisions/decision-log.ts",
+    "knowledge/decisions/index.ts",
+    "knowledge/decisions/schema.ts",
+    "knowledge/decisions/supersede.ts"
+   ],
+   "rules": "R5 folder"
+  },
+  {
+   "id": "search",
+   "parent": "knowledge",
+   "title": "Search notes by meaning",
+   "files": [
+    "knowledge/search/embedding-model.ts",
+    "knowledge/search/embedding.ts",
+    "knowledge/search/embeddings.ts",
+    "knowledge/search/whole-words.ts"
+   ],
+   "rules": "R5 folder"
+  },
+  {
+   "id": "tend",
+   "parent": null,
+   "title": "Tend the catalogue",
+   "files": [
+    "knowledge/librarian/catalogue.ts",
+    "knowledge/librarian/graduation.ts",
+    "knowledge/librarian/index.ts",
+    "knowledge/librarian/links.ts",
+    "knowledge/librarian/notes.ts"
+   ],
+   "rules": "R4c tends notes, stands at top; own files of folder with subfolder"
+  },
+  {
+   "id": "rounds",
+   "parent": "tend",
+   "title": "Run librarian rounds",
+   "files": [
+    "knowledge/librarian/rounds/host.ts",
+    "knowledge/librarian/rounds/index.ts",
+    "knowledge/librarian/rounds/rounds.ts",
+    "knowledge/librarian/rounds/tools.ts"
+   ],
+   "rules": "R4c parts only it uses go inside; R5 folder"
+  },
+  {
+   "id": "project",
+   "parent": null,
+   "title": "Keep projects",
+   "files": [
+    "project/index.ts"
+   ],
+   "rules": "R4a folder entry reaches subfolders"
+  },
+  {
+   "id": "open",
+   "parent": "project",
+   "title": "Open and snapshot a project",
+   "files": [
+    "project/open/factory.ts",
+    "project/open/names.ts",
+    "project/open/record-cache.ts",
+    "project/open/record-schemas.ts",
+    "project/open/schema-merged.ts",
+    "project/open/schema.ts",
+    "project/open/snapshot.ts",
+    "project/open/storytree.ts",
+    "project/open/switches.ts",
+    "project/open/upgrades.ts"
+   ],
+   "rules": "R5 folder; composition root imports don't count (R3c)"
+  },
+  {
+   "id": "shared",
+   "parent": "project",
+   "title": "Connect to the project server",
+   "files": [
+    "project/shared/address.ts",
+    "project/shared/connection-error.ts",
+    "project/shared/outside-writer.ts",
+    "project/shared/reads.ts",
+    "project/shared/server.ts",
+    "project/shared/websocket.ts",
+    "project/shared/where.ts"
+   ],
+   "rules": "R5 folder"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "Health verdicts are about plan capabilities (R4b), but pairing them under one parent would make that parent and Keep work under way import each other in a loop (health uses work, work uses plan). I kept health at the top (R6).",
+  "api/data-questions.ts computes answers and imports only the records entry, so by R2b it sits in Keep records. I placed it in the parent's own files, not in a child.",
+  "The librarian tends notes, so it stands at the top (R4c). Its rounds folder is its child because only the librarian uses it.",
+  "verbs/verb.ts is used by knowledge, work and project, so it goes at the root as its own part. Imports from commands don't count (R3b).",
+  "Work questions and in-flight are siblings. Only in-flight imports questions, so there is no loop. routing.ts and schema.ts stay as the parent's own files.",
+  "I found no code inside interface files that needs moving, so I listed no moves."
+ ]
+}

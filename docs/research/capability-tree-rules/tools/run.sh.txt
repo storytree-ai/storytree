@@ -1,0 +1,34 @@
+#!/bin/bash
+# usage: run.sh <story-dir> <arm: rules-v1|rules-v2|confirm|floor> <run-name>
+set -u
+S=$(cd "$(dirname "$0")/.." && pwd); B=$S/bench/$1; ARM=$2; NAME=$3
+R=$HOME/capbench/$NAME; rm -rf "$R"; mkdir -p "$R"; cp -r "$B"/. "$R"/
+TASK="You are cutting one story's code into a capability tree. Everything you need is in this folder ($R): digest.md (every source file with its lines, exported names, the files it imports, the files that import it, and other packages it uses), co-change.md (pairs of files that changed together in the git history), files.json (the list of source files to place) and src/ (the source itself). Read only files in this folder."
+case $ARM in
+  rules-v1|rules-v2|rules-v3) TASK="$TASK
+
+Cut the story into a capability tree by the rules below, applying them yourself.
+
+$(cat $S/$ARM.md)";;
+  confirm) cp $S/reference/library-drawing.json "$R/proposed-tree.json"; TASK="$TASK
+
+Cut the story into a capability tree by the rules below, applying them yourself. proposed-tree.json in this folder is a tree that was cut for this code by these rules: check it against the rules and return the tree the rules give, changing it only where it breaks a rule.
+
+$(cat $S/rules-v1.md)";;
+  floor) TASK="$TASK
+
+Cut the story into a capability tree: nested capabilities, each naming a job the story does, with every source file in exactly one capability.";;
+esac
+TASK="$TASK
+
+When you are done, reply with ONLY one JSON object and nothing else, of this shape:
+{\"nodes\": [{\"id\": \"short-id\", \"parent\": \"id of its parent, or null at the top\", \"title\": \"its name\", \"files\": [\"paths relative to src/, as in files.json\"], \"rules\": \"which rules placed it, in a few words\"}], \"moves\": [{\"file\": \"path\", \"what\": \"code that must move\", \"to\": \"node id\"}], \"judgments\": [\"each place where you chose between two placements that both seemed to pass, and why\"]}
+Every path in files.json appears in exactly one node's files."
+printf '%s' "$TASK" > "$R/.prompt.txt"
+cd "$R" && timeout 3000 claude -p "$TASK" --model sonnet --output-format stream-json --verbose --strict-mcp-config --setting-sources project --tools "Read,Glob,Grep" --permission-mode dontAsk --allowedTools "Read(./**)" "Glob(./**)" "Grep(./**)" > "$S/logs/$NAME.jsonl" 2> "$S/logs/$NAME.err"
+node -e '
+const fs=require("fs");const lines=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);
+const res=lines.filter(l=>l.type==="result").pop();if(!res){console.log("NO RESULT");process.exit(1)}
+let t=res.result.trim();const a=t.indexOf("{"),b=t.lastIndexOf("}");fs.writeFileSync(process.argv[2],t.slice(a,b+1));
+const u=res.usage;console.log(process.argv[3],"turns",res.num_turns,"in",u.input_tokens,"cacheCreate",u.cache_creation_input_tokens,"cacheRead",u.cache_read_input_tokens,"out",u.output_tokens);
+' "$S/logs/$NAME.jsonl" "$S/out/$NAME.json" "$NAME"

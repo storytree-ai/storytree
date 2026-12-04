@@ -1,0 +1,275 @@
+{
+ "nodes": [
+  {
+   "id": "records",
+   "parent": null,
+   "title": "Keep records",
+   "files": [
+    "records/index.ts"
+   ]
+  },
+  {
+   "id": "records-store",
+   "parent": "records",
+   "title": "Store and revert records",
+   "files": [
+    "records/store/behaviour-suite-helpers.ts",
+    "records/store/behaviour-suite-history.ts",
+    "records/store/behaviour-suite-reverts.ts",
+    "records/store/behaviour-suite-writes.ts",
+    "records/store/behaviour-suite.ts",
+    "records/store/index.ts",
+    "records/store/memory.ts",
+    "records/store/pg.ts",
+    "records/store/records.ts",
+    "records/store/seed-connection.ts",
+    "records/store/types.ts",
+    "records/store/waits.ts"
+   ]
+  },
+  {
+   "id": "records-check",
+   "parent": "records",
+   "title": "Check records",
+   "files": [
+    "records/rules/activity-line.ts",
+    "records/rules/code-distance.ts",
+    "records/rules/creation-order.ts",
+    "records/rules/errors.ts",
+    "records/rules/fields.ts",
+    "records/rules/index.ts",
+    "records/rules/plugin-kinds.ts",
+    "records/rules/records.ts",
+    "records/rules/references.ts",
+    "records/rules/schedule.ts",
+    "records/rules/schema.ts",
+    "records/rules/story-kinds.ts"
+   ]
+  },
+  {
+   "id": "records-ask",
+   "parent": "records",
+   "title": "Answer fixed questions",
+   "files": [
+    "api/data-questions.ts"
+   ]
+  },
+  {
+   "id": "map",
+   "parent": null,
+   "title": "Keep the map",
+   "files": []
+  },
+  {
+   "id": "map-plan",
+   "parent": "map",
+   "title": "Shape the plan",
+   "files": [
+    "plan/index.ts",
+    "plan/plan-guidance.ts",
+    "plan/plan-links.ts",
+    "plan/plan-numbers.ts",
+    "plan/plan-tree.ts",
+    "plan/plugin-plan.ts",
+    "plan/pr-cutover.ts",
+    "plan/schema.ts",
+    "plan/story-survey.ts",
+    "plan/work-model.ts"
+   ]
+  },
+  {
+   "id": "map-health",
+   "parent": "map",
+   "title": "Record contract health",
+   "files": [
+    "health/health-reading.ts",
+    "health/health-record.ts",
+    "health/index.ts",
+    "health/schema.ts"
+   ]
+  },
+  {
+   "id": "work",
+   "parent": null,
+   "title": "Coordinate the work",
+   "files": [
+    "work/index.ts",
+    "work/schema.ts",
+    "work/routing.ts"
+   ]
+  },
+  {
+   "id": "work-carry",
+   "parent": "work",
+   "title": "Carry arcs and increments",
+   "files": [
+    "work/in-flight/closing-steps.ts",
+    "work/in-flight/pending-changes.ts",
+    "work/in-flight/plan-hold.ts",
+    "work/in-flight/wait-writes.ts",
+    "work/in-flight/waits.ts",
+    "work/in-flight/work-in-flight-types.ts",
+    "work/in-flight/work-in-flight.ts",
+    "work/in-flight/work-snapshot.ts"
+   ]
+  },
+  {
+   "id": "work-owner",
+   "parent": "work",
+   "title": "Ask and tell the owner",
+   "files": [
+    "work/questions/owner-questions.ts",
+    "work/questions/fyi.ts"
+   ]
+  },
+  {
+   "id": "memory",
+   "parent": null,
+   "title": "Keep the memory graph",
+   "files": [
+    "knowledge/index.ts",
+    "knowledge/schema.ts"
+   ]
+  },
+  {
+   "id": "memory-notes",
+   "parent": "memory",
+   "title": "Write notes",
+   "files": [
+    "knowledge/notes/elsewhere.ts",
+    "knowledge/notes/front-covers.ts",
+    "knowledge/notes/kinds.ts",
+    "knowledge/notes/knowledge.ts",
+    "knowledge/notes/memory-upgrade.ts",
+    "knowledge/notes/notes.ts",
+    "knowledge/notes/ranked.ts",
+    "knowledge/notes/stale-edit.ts",
+    "knowledge/notes/similarity.ts"
+   ]
+  },
+  {
+   "id": "memory-decisions",
+   "parent": "memory",
+   "title": "Record decisions",
+   "files": [
+    "knowledge/decisions/adr.ts",
+    "knowledge/decisions/corrections.ts",
+    "knowledge/decisions/decision-log.ts",
+    "knowledge/decisions/index.ts",
+    "knowledge/decisions/schema.ts",
+    "knowledge/decisions/supersede.ts"
+   ]
+  },
+  {
+   "id": "memory-rank",
+   "parent": "memory",
+   "title": "Rank records by meaning and words",
+   "files": [
+    "knowledge/search/embedding.ts",
+    "knowledge/search/embedding-model.ts",
+    "knowledge/search/embeddings.ts",
+    "knowledge/search/whole-words.ts"
+   ]
+  },
+  {
+   "id": "librarian",
+   "parent": null,
+   "title": "Tend the library",
+   "files": [
+    "knowledge/librarian/catalogue.ts",
+    "knowledge/librarian/graduation.ts",
+    "knowledge/librarian/index.ts",
+    "knowledge/librarian/links.ts",
+    "knowledge/librarian/notes.ts"
+   ]
+  },
+  {
+   "id": "librarian-rounds",
+   "parent": "librarian",
+   "title": "Run curation rounds",
+   "files": [
+    "knowledge/librarian/rounds/host.ts",
+    "knowledge/librarian/rounds/index.ts",
+    "knowledge/librarian/rounds/rounds.ts",
+    "knowledge/librarian/rounds/tools.ts"
+   ]
+  },
+  {
+   "id": "host",
+   "parent": null,
+   "title": "Host project libraries",
+   "files": [
+    "project/index.ts"
+   ]
+  },
+  {
+   "id": "host-open",
+   "parent": "host",
+   "title": "Open a project",
+   "files": [
+    "project/open/storytree.ts",
+    "project/open/names.ts",
+    "project/open/schema.ts",
+    "project/open/schema-merged.ts",
+    "project/open/record-schemas.ts",
+    "project/open/upgrades.ts",
+    "project/open/factory.ts",
+    "project/open/switches.ts",
+    "project/open/record-cache.ts",
+    "project/open/snapshot.ts"
+   ]
+  },
+  {
+   "id": "host-server",
+   "parent": "host",
+   "title": "Reach a shared server",
+   "files": [
+    "project/shared/address.ts",
+    "project/shared/connection-error.ts",
+    "project/shared/server.ts",
+    "project/shared/websocket.ts",
+    "project/shared/reads.ts",
+    "project/shared/outside-writer.ts",
+    "project/shared/where.ts"
+   ]
+  },
+  {
+   "id": "door",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [
+    "index.ts"
+   ]
+  },
+  {
+   "id": "door-api",
+   "parent": "door",
+   "title": "Expose the API",
+   "files": [
+    "api/index.ts",
+    "api/library.ts",
+    "api/printable.ts"
+   ]
+  },
+  {
+   "id": "door-commands",
+   "parent": "door",
+   "title": "Run the library’s commands",
+   "files": [
+    "commands/index.ts",
+    "commands/inputs.ts",
+    "commands/media.ts",
+    "commands/verbs.ts",
+    "commands/data/commands.ts"
+   ]
+  },
+  {
+   "id": "verbs",
+   "parent": null,
+   "title": "Define the command shape",
+   "files": [
+    "verbs/verb.ts"
+   ]
+  }
+ ]
+}

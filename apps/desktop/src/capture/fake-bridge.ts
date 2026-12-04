@@ -69,6 +69,7 @@ const QUIET: StorytreeBridge = {
   contextReadings: async (_, sessions) => sessions.map(unread),
   idleAfterMs: async () => 30 * 60_000,
   leaveAfterMs: async () => 60 * 60_000,
+  machineNames: async () => ({}),
   windowReading: async (_, session) => unread(session),
   projectTree: async () => ({ stories: [], arcs: [] }),
   changesSince: async (_, cursor) => ({ changes: [], cursor }),

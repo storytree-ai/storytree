@@ -98,6 +98,10 @@ const compile = verb({
   },
 });
 
+export const poolGuidance = [
+  "In storytree's own project, `show_pool_policy` reads the agent pool's policy kept for a machine, with who last changed it and his words for why; `set_pool_policy` changes fields of it, only when the owner asks, and keeps his words for why.",
+];
+
 export const POOL_FAMILIES = [
   { name: "pool", summary: "the agent pool's policy, kept in the library: show it, set a field with his words for why, seed it from the machine file, compile it into that file", order: 15.5, verbs: [show, set, seed, compile] },
 ];

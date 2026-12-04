@@ -232,3 +232,66 @@ test("5.24 · `plugin import-plan` from a git checkout edits a kept capability's
     await dropTestDatabases([`storytree_${run}`]);
   }
 });
+
+test("5.27 · `plugin import-plan` refuses, writing nothing, when any contract it would add, edit or retire is on a capability another live session holds (by claim, or on the capabilities list of the increment it holds), naming the contract, the capability, the holder and the wait to set, as `library edit` does; the importing session's own claims, and a person's import, are not refused", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "storytree-home-"));
+  const saved = process.env.STORYTREE_HOME;
+  process.env.STORYTREE_HOME = home;
+  t.after(async () => {
+    if (saved === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = saved;
+    await removeTemp(home);
+  });
+  const plugin = path.join(home, "your-factory", "plugins", "voice");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "voice", storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }));
+  const writePlan = (address: string[], reads: string[]) => writeFileSync(path.join(plugin, "plan.json"), JSON.stringify({
+    story: { title: "Voice" },
+    capabilities: [
+      { title: "1 · The address", contracts: address.map((title) => ({ title })) },
+      { title: "2 · The read tools", contracts: reads.map((title) => ({ title })) },
+    ],
+  }));
+  writePlan(["1.1 · A wrong path is answered 404", "1.2 · A wrong method is answered 405"], ["2.1 · catch_up says what needs the owner"]);
+
+  const { PLUGIN_FAMILIES } = await import("./verbs.js");
+  const importVerb = PLUGIN_FAMILIES[0]!.verbs.find((each) => "name" in each.command && each.command.name === "import-plan")!;
+  const words = { door: "command" as const, say: (step: { command?: string }) => `storytree ${step.command}` };
+  const run = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const library = await storytree.openProject(run);
+    let claims: unknown[] = [];
+    const importAs = (session: string) => importVerb.act({ plugin: "voice" } as never, { folder: home, project: run, library, session, claims: async () => claims } as never, words);
+    await importAs("lane");
+    const tree = async () => (await library.projectTree()).stories.find(({ plugin: named }) => named === "voice")!;
+    const [address] = (await tree()).capabilities;
+    const held = address!.contracts.find(({ title }) => title.startsWith("1.1"))!;
+    const before = await library.projectTree();
+
+    writePlan(["1.1 · A wrong path is answered 404 with its reason", "1.3 · A wrong host is answered 421"], ["2.1 · catch_up says what needs the owner, newest first"]);
+    const names = (holder: string) => (error: unknown) =>
+      error instanceof VerbRefusal && error.message.includes(held.id) && error.message.includes(address!.id) && error.message.includes(holder) && error.message.includes(`on: ${address!.id}`);
+
+    claims = [{ session: "form-lane", capability: address!.id, since: "2026-12-04T00:00:00.000Z", holder: "live" }];
+    await assert.rejects(importAs("lane"), names("form-lane"), "another session's claim on the capability refuses the import");
+    assert.deepEqual(await library.projectTree(), before, "nothing was added, edited or retired, on the held capability or on the other");
+
+    const arc = await library.createArc({ title: "Voice", intent: "Talk", endState: "Talks" });
+    const increment = await library.addIncrement({ arc: arc.id, title: "Address", objective: "Guard it", body: "Red then green", capabilities: [address!.id] });
+    claims = [{ session: "listing-lane", increment: increment.id, since: "2026-12-04T00:00:00.000Z", branch: "claude/address", holder: "live" }];
+    await assert.rejects(importAs("lane"), names("listing-lane"), "another session's increment listing the capability refuses the import");
+    assert.deepEqual(await library.projectTree(), before, "nothing was written");
+
+    claims = [{ session: "lane", capability: address!.id, since: "2026-12-04T00:00:00.000Z", holder: "live" }];
+    assert.match((await importAs("lane")).text, /: 1 added, 2 edited, 1 retired, 3 kept\.$/, "the importing session's own claim is not refused");
+    assert.equal((await tree()).capabilities[1]!.contracts[0]!.title, "2.1 · catch_up says what needs the owner, newest first");
+
+    writePlan(["1.1 · A wrong path is answered 404"], ["2.1 · catch_up says what needs the owner"]);
+    claims = [{ session: "form-lane", capability: address!.id, since: "2026-12-04T00:00:00.000Z", holder: "live" }];
+    assert.match((await importAs("person:owner")).text, /^Imported voice's plan into story_\w+: 0 added, 2 edited, 1 retired, 3 kept\.$/, "a person's import is not refused");
+  } finally {
+    await storytree.close();
+    await dropTestDatabases([`storytree_${run}`]);
+  }
+});

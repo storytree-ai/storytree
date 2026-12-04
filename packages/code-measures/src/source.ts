@@ -125,7 +125,7 @@ export function codeLinesOf(file: SourceText): string[] {
     const parts: string[] = [];
     let at = 0;
     for (const comment of comments) {
-      parts.push(file.text.slice(at, comment.start), file.text.slice(comment.start, comment.end).replace(/[^\r\n]/g, " "));
+      parts.push(file.text.slice(at, comment.start), file.text.slice(comment.start, comment.end).replace(/[^\r\n]/g, ""));
       at = comment.end;
     }
     parts.push(file.text.slice(at));

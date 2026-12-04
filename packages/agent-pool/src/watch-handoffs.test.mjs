@@ -341,6 +341,28 @@ test("4.30 · a hand-over that finds no machine names the file to set it in; on 
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
 });
 
+test("4.67 · a hand-over off the box where GitHub's GraphQL is refused holds the session's claims on the pull request's own head branch, read through the REST API, never on the branch of the folder it runs from", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-rest-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const pull = { number: 41, state: "open", head: { ref: "claude/pr-41", repo: { name: "storytree", full_name: "storytree-ai/storytree", owner: { login: "storytree-ai" } } },
+    base: { repo: { full_name: "storytree-ai/storytree" } } };
+  const lines = [], stories = [];
+  const exec = async (command, args) => {
+    const words = args.join(" ");
+    if (command === "git") return { stdout: "claude/cloud-harness\n" };
+    if (command === "gh" && /\bgraphql\b|\bpr view\b/.test(words)) throw Object.assign(new Error(`gh ${words}`), { stderr: "HTTP 403: GraphQL is not available" });
+    if (command === "gh" && words.includes("repos/storytree-ai/storytree/pulls/41")) return { stdout: JSON.stringify(pull) };
+    if (command === "gh") throw new Error(`unexpected gh ${words}`);
+    stories.push(args.slice(2));
+    return { stdout: "" };
+  };
+  assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, exec, out: (line) => lines.push(line) }), 0, lines.join("\n"));
+  assert.deepEqual(stories.find((args) => args[0] === "workspace" && args[1] === "hold"),
+    ["workspace", "hold", "41", "--holder", SESSION, "--branch", "claude/pr-41", "--increment", "increment_one"], lines.join("\n"));
+});
+
 test("4.44 · a hand-over GitHub cannot be asked about names why, a missing shared checkout or gh's own error, never a fork's refusal", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "lane-watch-"));
   t.after(() => removeTemp(dir));

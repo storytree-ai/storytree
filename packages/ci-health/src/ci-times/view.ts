@@ -23,8 +23,9 @@ export function renderCiTimes(reading: CiTimesReading, now = new Date()): string
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
   const cycles = lines.cycles === undefined ? "" : `<span class="ci-times-item" data-ci-times="cycles">${escape(lines.cycles)}</span>`;
   const reviews = lines.reviews === undefined ? "" : `<span class="ci-times-item" data-ci-times="reviews">${escape(lines.reviews)}</span>`;
+  const friction = lines.friction === undefined ? "" : `<span class="ci-times-item" data-ci-times="friction">${escape(lines.friction)}</span>`;
   const usage = lines.usage.map((line) => `<span class="ci-times-item" data-ci-times="usage">${escape(line)}</span>`).join("");
-  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${cycles}${reviews}${usage}`;
+  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${cycles}${reviews}${friction}${usage}`;
 }
 
 export interface CiTimesHost {

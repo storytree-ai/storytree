@@ -60,6 +60,9 @@ async function revertRefusesStaleOrForeign(store: Transactions): Promise<void> {
   const other = (await store.history({ id: "s-2" }))[0]!;
   await assert.rejects(store.revert({ id: "s-1", to: other.seq, read: before.history.at(-1)!.seq }), RangeError, "another record's entry");
   await assert.rejects(store.revert({ id: "never", to: first!.seq, read: first!.seq }), RangeError, "no such record");
+  for (const id of ["s-\u00001", "s-1\u0000", "\u0000"]) {
+    await assert.rejects(store.revert({ id, to: first!.seq, read }), RangeError, `revert(${JSON.stringify(id)}) is a missing record`);
+  }
   await assert.rejects(
     store.revert({ id: "s-1", to: first!.seq, read: (await store.history({ id: "s-1" })).at(-1)!.seq, validate: () => { throw new Error("refused by the check"); } }),
     /refused by the check/,

@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { useStoryKinds } from "@storytree/library";
+import { withLibrary } from "@storytree/library/testing/pg";
+import { removeTemp } from "@storytree/test-waits";
+
+import { compilePolicy, POLICY_FIELDS, POLICY_KIND, POLICY_MARKER, policyRecord, policyStep, poolPolicyKinds, seedPolicy, setPolicy } from "./policy.mjs";
+
+const SOURCE = {
+  machine: "mint", checkout: "~/code/storytree03", lanes: "~/storytree-lanes", sessions: 3, identity: { name: "Mick", email: "m@example.com" },
+  cloud: { enabled: true, cap: 2, trigger: "night" }, engines: { codex: { model: "gpt-6-astra" }, switchAt: 95 }, projects: [{ name: "storytree" }],
+};
+
+async function folder(t) {
+  const path = await mkdtemp(join(tmpdir(), "pool-policy-"));
+  t.after(() => removeTemp(path));
+  return path;
+}
+
+async function written(dir, name, value) {
+  const file = join(dir, name);
+  await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
+  return file;
+}
+
+test("3.52 · a pool-policy set saves the new values, who set them and his words for why in the machine's record history, and refuses a field outside the policy", async (t) => {
+  t.after(useStoryKinds(poolPolicyKinds));
+  assert.deepEqual(POLICY_FIELDS, ["cloud", "engines", "watcher", "projects", "credentialEnds"]);
+  assert.deepEqual(poolPolicyKinds.map(({ kind, version }) => [kind, version]), [[POLICY_KIND, 1]]);
+  assert.equal(POLICY_KIND, "pool-policy");
+  const dir = await folder(t);
+  const file = await written(dir, "agent-pool.json", SOURCE);
+  await withLibrary(async (library) => {
+    await seedPolicy(library, { machine: "mint", file, said: "first record from the box's file", by: "owner:mick", writer: { actor: "owner:mick" } });
+    const record = await setPolicy(library, {
+      machine: "mint", values: { "cloud.cap": "4", "engines.switchAt": "90", "cloud.trigger": "idle" },
+      said: "more cloud lanes while Codex is cheap", by: "owner:mick", writer: { actor: "owner:mick" },
+    });
+    const kept = await policyRecord(library, "mint");
+    assert.equal(kept.id, record.id);
+    assert.deepEqual(kept.fields.cloud, { enabled: true, cap: 4, trigger: "idle" }, "a number parses as a number, a word stays text, the rest of the field stays");
+    assert.deepEqual(kept.fields.engines, { codex: { model: "gpt-6-astra" }, switchAt: 90 });
+    assert.deepEqual(kept.fields.projects, [{ name: "storytree" }]);
+    assert.deepEqual(kept.fields.change, { by: "owner:mick", fields: ["cloud.cap", "engines.switchAt", "cloud.trigger"], said: "more cloud lanes while Codex is cheap", at: kept.fields.change.at });
+    assert.match(kept.fields.change.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/);
+
+    const history = await library.history({ id: record.id });
+    const last = history.at(-1);
+    assert.equal(last.action, "updated");
+    assert.equal(last.actor, "owner:mick");
+    assert.deepEqual(last.record.fields.change, kept.fields.change, "the history entry holds who changed what and his words");
+    assert.equal(history.at(-2).record.fields.cloud.cap, 2, "the entry before it holds the earlier values");
+
+    await assert.rejects(setPolicy(library, { machine: "mint", values: { "cloud.cap": "9" }, said: "", by: "owner:mick", writer: {} }), /said/);
+    await assert.rejects(setPolicy(library, { machine: "mint", values: { "cloud.cap": "9" }, said: "   ", by: "owner:mick", writer: {} }), /said/);
+    for (const outside of ["machine", "checkout", "lanes", "identity.name", "sessions", "github"]) {
+      await assert.rejects(setPolicy(library, { machine: "mint", values: { "cloud.cap": "9", [outside]: "x" }, said: "trying", by: "owner:mick", writer: {} }), new RegExp(outside.split(".")[0]), outside);
+    }
+    const after = await policyRecord(library, "mint");
+    assert.deepEqual(after.fields, kept.fields, "every refused set left the record as it was");
+    assert.equal((await library.history({ id: record.id })).length, history.length);
+  });
+});
+
+test("3.53 · compiling the pool policy writes only its fields into the machine file, keeps every other key, and leaves the file alone with no record; seeding makes the record once from the file", async (t) => {
+  t.after(useStoryKinds(poolPolicyKinds));
+  const dir = await folder(t);
+  const source = await written(dir, "source.json", SOURCE);
+  const target = await written(dir, "target.json", {
+    machine: "mint", checkout: "/elsewhere", lanes: "/lanes", sessions: 7, identity: { name: "Other", email: "o@example.com" }, github: "app",
+    cloud: { enabled: false, cap: 9 }, watcher: { fixesPerRed: 5 }, credentialEnds: "2027-01-01",
+  });
+  await withLibrary(async (library) => {
+    assert.equal(await policyRecord(library, "mint"), undefined, "a machine with no record has none");
+    const absent = await compilePolicy({ record: undefined, file: target });
+    assert.equal(absent.changed, false);
+    assert.equal(JSON.parse(await readFile(target, "utf8")).cloud.cap, 9, "no record leaves the file alone");
+
+    const seeded = await seedPolicy(library, { machine: "mint", file: source, said: "seeded from the file", by: "owner:mick", writer: { actor: "owner:mick" } });
+    const fields = Object.keys(seeded.fields);
+    assert.deepEqual(fields.filter((key) => !["machine", "change", ...POLICY_FIELDS].includes(key)), [], "the record keeps only policy fields, never the file's other keys");
+    assert.equal(seeded.fields.machine, "mint");
+    assert.deepEqual([seeded.fields.cloud, seeded.fields.engines, seeded.fields.projects], [SOURCE.cloud, SOURCE.engines, SOURCE.projects]);
+    assert.equal(seeded.fields.watcher, undefined);
+    await assert.rejects(seedPolicy(library, { machine: "mint", file: target, said: "again", by: "owner:mick", writer: {} }), /mint|already|record/i);
+    assert.deepEqual((await policyRecord(library, "mint")).fields, seeded.fields, "a refused seed changed nothing");
+
+    const record = await policyRecord(library, "mint");
+    const first = await compilePolicy({ record, file: target });
+    assert.equal(first.changed, true);
+    assert.deepEqual(JSON.parse(await readFile(target, "utf8")), {
+      machine: "mint", checkout: "/elsewhere", lanes: "/lanes", sessions: 7, identity: { name: "Other", email: "o@example.com" }, github: "app",
+      cloud: SOURCE.cloud, engines: SOURCE.engines, projects: SOURCE.projects,
+    }, "policy keys replaced by the record's, a key the record lacks removed, every other key kept");
+
+    const old = new Date("2026-01-01T00:00:00Z");
+    await utimes(target, old, old);
+    const text = await readFile(target, "utf8");
+    const again = await compilePolicy({ record, file: target });
+    assert.equal(again.changed, false);
+    assert.equal(await readFile(target, "utf8"), text);
+    assert.equal((await stat(target)).mtimeMs, old.getTime(), "an unchanged policy does not rewrite the file");
+  });
+});
+
+test("3.54 · the policy step compiles the machine's record, clears the library-unreachable marker once the library answers, and leaves the marker with its reason and rethrows when it does not", async (t) => {
+  t.after(useStoryKinds(poolPolicyKinds));
+  assert.equal(POLICY_MARKER, "pool-library-unreachable");
+  const dir = await folder(t);
+  const lanesDir = await folder(t);
+  const file = await written(dir, "agent-pool.json", { machine: "mint", sessions: 3, cloud: { enabled: false, cap: 2 } });
+  const source = await written(dir, "source.json", SOURCE);
+  const marker = join(lanesDir, POLICY_MARKER);
+  await withLibrary(async (library) => {
+    const down = new Error("connect ECONNREFUSED 100.64.0.1:5432");
+    await assert.rejects(policyStep({ read: async () => { throw down; }, file, lanesDir })(), (error) => error === down);
+    assert.match(await readFile(marker, "utf8"), /ECONNREFUSED 100\.64\.0\.1:5432/, "the marker holds the reason");
+    assert.equal(JSON.parse(await readFile(file, "utf8")).cloud.cap, 2, "the file is left as it was while the library is unreachable");
+
+    await seedPolicy(library, { machine: "mint", file: source, said: "seeded", by: "owner:mick", writer: {} });
+    await policyStep({ read: () => policyRecord(library, "mint"), file, lanesDir })();
+    await assert.rejects(stat(marker), { code: "ENOENT" }, "the marker is gone once the library answers");
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { machine: "mint", sessions: 3, cloud: SOURCE.cloud, engines: SOURCE.engines, projects: SOURCE.projects });
+
+    await writeFile(marker, "stale");
+    await policyStep({ read: async () => undefined, file, lanesDir })();
+    await assert.rejects(stat(marker), { code: "ENOENT" }, "a library that answers with no record also clears the marker");
+  });
+});

@@ -710,6 +710,76 @@ test("1.29 · after every engine run, a signal's kill included, the runner recor
   assert.ok(options.lines.some((line) => line.endsWith("session thread-9's exit not recorded: library unreachable")), options.lines.join("\n"));
 });
 
+test("1.34 · a runner started with --fix <pr>:<increment>:<key> records one fix-started line as the engine's session while the engine still runs, once per lane though a Claude hand-over follows; one started without --fix records none; a malformed --fix is refused with the usage line, exit 2", async (t) => {
+  const options = await lane(t);
+  const session = "5e55105e-0000-4000-8000-0000000000f1";
+  const seen = join(options.home, "fix-started.seen");
+  const recorded = [];
+  options.sessionEveryMs = 20;
+  options.exited = async (line) => {
+    recorded.push(line);
+    if (line.kind === "fix-started") await writeFile(seen, "yes");
+  };
+  const fix = ["--fix", "5:increment_abc:fix-5-1"];
+  const started = (id, harness) => ({ session: id, harness, source: "tool", kind: "fix-started", pr: 5, increment: "increment_abc", fix: "fix-5-1" });
+  const turnEnded = (id, harness) => ({ session: id, harness, source: "tool", kind: "turn-ended", background: 0, exits: true });
+
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  options.commands.claude = command(`const fs=require('node:fs');console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`
+    + `const until=Date.now()+8000;(function look(){if(fs.existsSync(${JSON.stringify(seen)})){console.log(JSON.stringify({type:'result',sawFixStarted:true}));return;}if(Date.now()<until)setTimeout(look,20);})();`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err, ...options.addDirs], options), 0);
+  assert.deepEqual(recorded, [started(session, "claude-code"), turnEnded(session, "claude-code")], "recorded as the engine's session, before it exited");
+  assert.match(await readFile(options.log, "utf8"), /"sawFixStarted":true/, "the line was already recorded while the engine ran");
+
+  recorded.length = 0;
+  await rm(seen, { force: true });
+  await writeFile(join(options.lanesDir, "engine-override"), "codex");
+  options.env.FAST_FAIL_S = "0";
+  options.commands.codex = command(`console.log(JSON.stringify({type:'thread.started',thread_id:'thread-9'}));setTimeout(()=>{console.log(JSON.stringify({type:'turn.failed',error:{message:'usage limit'}}));process.exitCode=1;},300);`);
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded.filter((line) => line.kind === "fix-started"), [started("thread-9", "codex")], "once per lane though Claude's run follows Codex's");
+  assert.ok(recorded.some((line) => line.kind === "turn-ended" && line.session === session), "Claude's run did run");
+
+  recorded.length = 0;
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded, [turnEnded(session, "claude-code")], "a runner started without --fix records no fix-started line");
+
+  recorded.length = 0;
+  await rm(options.log, { force: true });
+  for (const bad of ["5:increment_abc", "five:increment_abc:fix-5-1", "5:increment_abc:fix-5-1:extra", ""]) {
+    options.lines.length = 0;
+    assert.equal(await main(["run", "--fix", bad, options.brief, options.log, options.err], options), 2, bad);
+    assert.deepEqual(options.lines, ["usage: runner.mjs run [--fix <pr>:<increment>:<key>] <brief-file> <log> <err> [add-dir ...] | status"], bad);
+    assert.deepEqual(recorded, [], `${bad}: nothing recorded`);
+    await assert.rejects(readFile(options.log, "utf8"), { code: "ENOENT" }, `${bad}: no engine ran`);
+  }
+});
+
+test("1.34 · a fix session's runner records fix-started when its engine ends before the first poll of its log, and a runner whose engine never names a session records none and leaves no poll timer running", async (t) => {
+  const options = await lane(t);
+  const session = "5e55105e-0000-4000-8000-0000000000f2";
+  const recorded = [];
+  options.sessionEveryMs = 60_000;
+  options.exited = async (line) => { recorded.push(line); };
+  const fix = ["--fix", "5:increment_abc:fix-5-1"];
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded.map(({ kind, session: id, fix: key }) => [kind, id, key]), [["fix-started", session, "fix-5-1"], ["turn-ended", session, undefined]], "recorded when the run ended, though no poll came");
+
+  recorded.length = 0;
+  options.commands.claude = command(receipt);
+  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+  const before = timers();
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded, [], "no session id in its log: nothing recorded");
+  assert.equal(timers(), before, "the poll's timer ended with the engine run");
+});
+
 test("1.18 · A lane with no lane token of its own does not start: no engine runs and it stays queued; an engine that starts is told to load no claude.ai tool servers", async (t) => {
   const options = await lane(t);
   const told = `console.log(JSON.stringify({token:process.env.CLAUDE_CODE_OAUTH_TOKEN,connectors:process.env.ENABLE_CLAUDEAI_MCP_SERVERS??null}));`;

@@ -142,7 +142,7 @@ test("4.40 · --against-main removes a production file the branch added and rest
   assert.equal(status, "");
 });
 
-test("4.40 · --against-main leaves an executable production file the branch added as executable as HEAD has it", { skip: process.platform === "win32" ? "POSIX file modes: Windows has no executable bit" : false }, (t) => {
+test("4.40 · --against-main leaves an executable production file the branch added as executable as HEAD has it", { skip: process.platform === "win32" ? "platform:posix: Windows has no executable file mode bit" : false }, (t) => {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "against-main-mode-")));
   t.after(() => removeTemp(dir));
   const { checkout } = branchWithAFix(dir, { lane: { "bin/tool.mjs": { content: ADDED, mode: 0o755 } } });
@@ -154,7 +154,7 @@ test("4.40 · --against-main leaves an executable production file the branch add
   assert.equal(status, "");
 });
 
-test("4.40 · --against-main that cannot put a production file back puts back the ones it did, runs nothing, and fails with that file's own error", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "POSIX directory permissions, which Windows and root do not enforce" : false }, (t) => {
+test("4.40 · --against-main that cannot put a production file back puts back the ones it did, runs nothing, and fails with that file's own error", { skip: process.platform === "win32" ? "platform:posix: Windows does not enforce POSIX directory permissions" : process.getuid?.() === 0 ? "platform:posix: root is not stopped by POSIX directory permissions" : false }, (t) => {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "against-main-swap-fails-")));
   const { checkout } = branchWithAFix(dir, {
     base: { "zz-gone.mjs": GONE },

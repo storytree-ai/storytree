@@ -18,7 +18,7 @@ export interface ConnectionOptions {
   readonly home?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly run?: RunHarness;
-  readonly elevated?: () => Promise<boolean>;
+  readonly elevated?: () => Promise<boolean | "could not tell">;
 }
 export interface ConnectionResult {
   readonly harness: Harness;
@@ -69,17 +69,18 @@ async function openSettings(harness: Harness, options: ConnectionOptions): Promi
   return harness !== "codex" ? claudeSettings(where.files[harness], harness === "pi" ? PI_ENTRY : {}) : codexSettings(where.files[harness], options.run ?? runHarness, where.env, where.codex === path.join(where.home, ".codex") ? undefined : where.codex);
 }
 const ELEVATED = "This terminal runs as administrator, and Codex cannot run commands when started from one (its Windows sandbox times out on each): open Codex from a normal terminal, not \"Run as administrator\".";
+const ELEVATION_UNKNOWN = "Storytree could not tell whether this terminal runs as administrator, and Codex cannot run commands when started from one (its Windows sandbox times out on each): open Codex from a normal terminal, not \"Run as administrator\".";
 const conflict = (file: string) => `The existing storytree entry in ${file} is incompatible and was kept (including any 0.2 entry). Review or move that entry yourself before retrying. The name storytree is required by the existing hooks.`;
 
 export async function connectAgents(options: ConnectionOptions): Promise<ConnectionResult[]> {
   const where = locations(options);
   const results: ConnectionResult[] = [];
-  const elevated = options.harnesses.includes("codex") && await (options.elevated ?? runsElevated)().catch(() => false);
+  const elevated = options.harnesses.includes("codex") && await (options.elevated ?? runsElevated)().catch(() => false as const);
   const hook = hookCommand(options.installed);
   for (const harness of new Set(options.harnesses)) {
     const settingsFile = where.files[harness];
     const result = (tools: ConnectionResult["tools"], next: string, hooks: ConnectionResult["hooks"] = "not verified", where?: string) =>
-      results.push({ harness, settingsFile, tools, hooks, next: harness === "codex" && elevated ? `${next} ${ELEVATED}` : next, ...(where === undefined ? {} : { where }) });
+      results.push({ harness, settingsFile, tools, hooks, next: harness === "codex" && elevated !== false ? `${next} ${elevated === true ? ELEVATED : ELEVATION_UNKNOWN}` : next, ...(where === undefined ? {} : { where }) });
     try {
       const installed = installedToolServerCommand(options.installed.command, options.installed.args[0]);
       if (options.installed.args.length !== 1 || ![installed.command, installed.args[0]].every((file) => statSync(file).isFile())) throw new Error("Missing installed tools");

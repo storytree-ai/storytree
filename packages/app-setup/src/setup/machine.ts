@@ -73,7 +73,7 @@ export async function machineState(options: MachineOptions = {}): Promise<Machin
     node(env, waitMs),
     runsElevated({ ...(options.path === undefined ? {} : { path: options.path }), waitMs }),
   ]);
-  return { claude, codex, cursor, pi, antigravity, git: gitState, node: nodeState, waitMs, elevated: elevatedState };
+  return { claude, codex, cursor, pi, antigravity, git: gitState, node: nodeState, waitMs, elevated: elevatedState === true };
 }
 
 export async function ghState(options: MachineOptions = {}): Promise<GhState> {

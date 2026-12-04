@@ -176,11 +176,11 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
 
       const gaveUp = (stages: readonly HookFailure["stage"][]) => hookFailures(home, "shell").filter(({ stage }) => stages.includes(stage)).length;
-      const whole = async (step: () => Promise<Ran>, stages: readonly HookFailure["stage"][] = ["observe", "write", "hook"]): Promise<Ran> => { const before = gaveUp(stages); const ran = await step(); return gaveUp(stages) > before ? whole(step, stages) : ran; };
+      const whole = async (step: () => Promise<Ran>, stages: readonly HookFailure["stage"][] = ["observe", "write", "hook"], run = 1): Promise<Ran> => { const before = gaveUp(stages); const ran = await step(); return gaveUp(stages) > before && run < 5 ? whole(step, stages, run + 1) : ran; };
       let tries = 0;
 
       await whole(() => runHook("claude-code", as("claude-code", "session-start-startup"), home, [], guarded));
-      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"))), undefined, "nothing changed there");
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "nothing changed there");
 
       const after = told(await whole(async () => {
         writeFileSync(path.join(viewer, "app", "page.tsx"), `export default ${(tries += 1) + 1};\n`);
@@ -191,7 +191,7 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       assert.match(after?.additionalContext ?? "", /README\.md.*app\/page\.tsx/s);
       assert.ok(after?.additionalContext?.includes(viewer), "naming the imported folder");
       assert.match(after?.additionalContext ?? "", /ask the user/, "and asking the user, never restoring on its own: they may have changed it themselves");
-      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"))), undefined, "told once");
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "told once");
       await whole(() => runHook("claude-code", as("claude-code", "user-prompt-submit"), home, [], guarded));
       const edits = (await linesOf(project)).filter((line) => line.kind === "file-edited" && line.folder === viewer);
       assert.deepEqual(edits.map((line) => line.kind === "file-edited" && line.files), [["README.md", "app/page.tsx"]], "recorded where the user sees it");

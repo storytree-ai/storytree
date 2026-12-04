@@ -118,7 +118,7 @@ export async function claimAll(context: ClaimContext, ids: readonly string[], re
 }
 
 export async function claimClearingOwnerWait(context: ClaimContext, increment: string, reason: string): Promise<ClaimAnswer> {
-  const answer = await claim(context, increment, reason, { throughOwnerWait: true });
+  const answer = await claim({ ...context, project: context.library.name }, increment, reason, { throughOwnerWait: true });
   if (answer.ok) await context.library.removeWaitFor(increment, "owner", { ...context.writer, reason: `cleared by ${context.session}, which finishes it: ${reason}` });
   return answer;
 }
@@ -256,7 +256,8 @@ export async function recordQueueRed(context: ClaimContext, red: QueueRed): Prom
   await context.log.append(context.project, { session: WATCHER_SESSION, harness: "watcher", source: context.source ?? "tool", kind: "queue-red", ...red });
 }
 
-export async function releaseAsked(context: ClaimContext, increment: string): Promise<string[]> {
+export async function releaseAsked(given: ClaimContext, increment: string): Promise<string[]> {
+  const context = { ...given, project: given.library.name };
   return context.log.locked(context.project, async (log) => {
     const standing = await heldNow(log, context);
     if (standing.get(increment)?.session !== context.session) return [];

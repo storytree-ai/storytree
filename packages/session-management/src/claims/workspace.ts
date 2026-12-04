@@ -226,9 +226,16 @@ async function listedCapabilities(context: WorkspaceContext, id: string, reason:
 
 async function fillCapabilities(context: WorkspaceContext, id: string, body: string, links: string[]): Promise<string[]> {
   const named = new Set(body.match(/capability_[0-9a-f]+/g) ?? []);
-  for (const link of links) {
+  for (const link of new Set([...links, ...(body.match(/contract_[0-9a-f]+/g) ?? [])])) {
     const linked = await context.library.get(link);
     if (linked?.type === "contract") named.add((linked.fields as { capability?: string }).capability ?? "");
+  }
+  const numbers = new Set(body.match(/(?<![\d.])\d+\.\d+(?!\d|\.\d)/g) ?? []);
+  if (numbers.size > 0) {
+    for (const contract of await context.library.list("contract")) {
+      const number = /^(\d+\.\d+)(?![\d.])/.exec(String(contract.fields.title ?? ""))?.[1];
+      if (number !== undefined && numbers.has(number)) named.add((contract.fields as { capability?: string }).capability ?? "");
+    }
   }
   const live: string[] = [];
   for (const capability of [...named].sort()) if ((await context.library.get(capability))?.type === "capability") live.push(capability);

@@ -7,6 +7,7 @@ export const CLAIM_GRACE_MS = 30 * 60_000;
 export const FIRE_BACKOFF_MS = 30 * 60_000;
 
 const BOX_ONLY = /\binfra\/|\bsystemd\b|\bssh mint\b|\bmint box\b|\bthe box\b|\bwatcher\b|\bdispatcher\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b|\blaptop\b|\bwindows\b|\bmacos\b|\bfactory\b/i;
+const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b/i;
 const PLUGIN_PATH = /\bplugins\/([\w.-]+)\//g;
 const ROLES = /\bagent roles?\b|\.claude\/agents\b|\bguidance\b|\bhabits card\b/i;
 
@@ -19,7 +20,7 @@ export function whyNotCloud(one) {
   const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])];
   if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;
   if (one.plugins === null) return "it stays home: nothing tells where its code lives";
-  const box = text.match(BOX_ONLY);
+  const box = text.match(Array.isArray(one.plugins) ? BOX_NEEDS : BOX_ONLY);
   if (box) return `box-only: it names ${box[0]}`;
   const role = text.match(ROLES);
   if (role) return `it may edit agent roles: it names ${role[0]}`;

@@ -14,6 +14,12 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { claudeCode, withAgent } from "../testing/agent.js";
 
+interface PolicyFields {
+  machine: string;
+  cloud: { cap: number; trigger: string };
+  change: { by: string; fields: string[]; said: string; at: string };
+}
+
 async function clearOwnProject(): Promise<void> {
   const storytree = await connect({ url: testServerUrl() });
   try {
@@ -59,13 +65,13 @@ test("agent-runner 3.52 · set_pool_policy saves the change {by, fields, said, a
       const storytree = await connect({ url: testServerUrl() });
       try {
         const library = await storytree.openProject("storytree");
-        await library.createStoryRecord("pool-policy", { machine, cloud: { enabled: true, cap: 2, trigger: "night" }, change: { by: "owner:mick", fields: ["cloud"], said: "first record", at: "2026-12-01T00:00:00.000Z" } });
+        await library.createStoryRecord("pool-policy" as never, { machine, cloud: { enabled: true, cap: 2, trigger: "night" }, change: { by: "owner:mick", fields: ["cloud"], said: "first record", at: "2026-12-01T00:00:00.000Z" } } as never);
+      const kept = async () => ((await library.list("pool-policy" as never)) as unknown as { fields: PolicyFields }[]).find((record) => record.fields.machine === machine)!.fields;
 
         const set = await agent.call("set_pool_policy", { "<fields>": { "cloud.cap": "4" }, said: "more cloud lanes" });
         assert.equal(set.isError, false, set.text);
         assert.match(set.text, new RegExp(`^Changed cloud\\.cap in the pool policy for ${machine}\\.`));
-        const kept = (await library.list("pool-policy")).find((record) => record.fields.machine === machine);
-        const fields = kept?.fields as { cloud: { cap: number; trigger: string }; change: { by: string; fields: string[]; said: string; at: string } };
+        const fields = await kept();
         assert.equal(fields.cloud.cap, 4);
         assert.equal(fields.cloud.trigger, "night");
         assert.deepEqual([fields.change.by, fields.change.fields, fields.change.said], ["session:pool-caller", ["cloud.cap"], "more cloud lanes"]);
@@ -74,7 +80,7 @@ test("agent-runner 3.52 · set_pool_policy saves the change {by, fields, said, a
         const outside = await agent.call("set_pool_policy", { "<fields>": { checkout: "/elsewhere" }, said: "not mine to set" });
         assert.equal(outside.isError, true, "a field outside the policy is refused");
         assert.match(outside.text, /checkout is outside the pool policy/);
-        assert.equal(((await library.list("pool-policy")).find((record) => record.fields.machine === machine)?.fields as { cloud: { cap: number } }).cloud.cap, 4, "the refused set left the record as it was");
+        assert.equal((await kept()).cloud.cap, 4, "the refused set left the record as it was");
 
         const shown = await agent.call("show_pool_policy", {});
         assert.equal(shown.isError, false, shown.text);

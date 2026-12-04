@@ -1,4 +1,3 @@
-// Capability 1 · A first-come, first-served queue for a counted lease
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";

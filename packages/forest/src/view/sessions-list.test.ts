@@ -204,6 +204,22 @@ test("7.33 a failed read of the rows' context readings or of the idle-after and 
   ]);
 });
 
+test("7.13 · the page's poll hears the machines store's hostname-to-short-name names when its reads offer them, keeps what it heard when that read fails, and logs the failure", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const heard: unknown[] = [];
+  const hear = { idleAfterMs: () => {}, leaveAfterMs: () => {}, readings: () => {}, machineNames: (names: Record<string, string>) => heard.push(names) };
+  await readContext({ machineNames: async () => ({ "mickh-A520I-AC": "mint" }) }, "p", ["a"], hear);
+  assert.deepEqual(heard, [{ "mickh-A520I-AC": "mint" }]);
+  heard.length = 0;
+  await readContext({}, "p", ["a"], hear);
+  assert.deepEqual(heard, [], "a read that is not offered is not asked");
+  assert.equal(logged.mock.callCount(), 0);
+  await readContext({ machineNames: async () => { throw new Error("no names") } }, "p", ["a"], hear);
+  assert.deepEqual(heard, [], "nothing read replaces what stands");
+  assert.deepEqual(logged.mock.calls.map(call => [call.arguments[0], (call.arguments[1] as Error).message]),
+    [["forest sessions list: the machine names could not be read", "no names"]]);
+});
+
 test("7.33 · a library outage across several polls of the context readings is written once, with no error, and its recovery once", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   const hear = { idleAfterMs: () => {}, leaveAfterMs: () => {}, readings: () => {} };

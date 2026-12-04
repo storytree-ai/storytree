@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { ACTIVITY_DATABASE, openActivityLog, pruneTranscripts, RETAIN_MS, shipTranscript, type ActivityLog } from "@storytree/session-management";
+import { nameThisMachine } from "@storytree/session-management/machines";
 import { forgetTrunk, machineOf, recordImport, registerTrunk } from "@storytree/project-and-caller";
 import { countingStore, longHistory } from "@storytree/project-and-caller/testing/egress";
 import { connect, type Storytree } from "@storytree/library";
@@ -476,6 +477,25 @@ test("3.11 the page's survey reads the folders this machine imports for the proj
     await reads.close();
     await storytree.close();
     await dropLibraries([shown, other, missing]);
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("7.13 · the page can ask the app for the machines store's hostname-to-short-name names, so the sessions list names each session's machine by its short name", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "app-machines-"));
+  const [host, bare] = [`host-${randomBytes(4).toString("hex")}`, `host-${randomBytes(4).toString("hex")}`];
+  const name = `m-${randomBytes(4).toString("hex")}`;
+  const url = testServerUrl();
+  const storytree = await connect({ url });
+  const reads = pageReads({ storytree, home });
+  try {
+    await nameThisMachine(storytree, name, { home, host });
+    const names = await reads.machineNames();
+    assert.equal(names[host], name, "a named machine's hostname answers its short name");
+    assert.equal(names[bare], undefined, "a hostname with no name is absent, so the view falls back to the hostname");
+  } finally {
+    await reads.close();
+    await storytree.close();
     rmSync(home, { recursive: true, force: true });
   }
 });

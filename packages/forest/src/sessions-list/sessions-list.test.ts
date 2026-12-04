@@ -125,16 +125,32 @@ test("7.35 a row named by its claim's reason shows one of 40 characters or fewer
   assert.equal(reasoned("x".repeat(60)), `${"x".repeat(39)}…`, "a reason with no word boundary in reach is cut at 39 characters");
 });
 
-test("7.13 each row names the machine its session runs on only when the listed sessions span more than one machine", () => {
-  const lines = log({ ...parent, kind: "session-started", machine: "laptop" }, { ...off, kind: "session-started", machine: "mint" },
+test("7.13 · every row names the machine its session runs on, whether the listed sessions span one machine or several, and a session that names none names none", () => {
+  const several = log({ ...parent, kind: "session-started", machine: "laptop" }, { ...off, kind: "session-started", machine: "mint" },
     { session: "quiet", harness: "codex", source: "hook", kind: "session-started" });
-  assert.deepEqual(sessionRows(tree, lines, [], now).map(row => row.machine), ["laptop", "mint", undefined]);
+  assert.deepEqual(sessionRows(tree, several, [], now).map(row => row.machine), ["laptop", "mint", undefined]);
   const one = log({ ...parent, kind: "session-started", machine: "laptop" }, { ...off, kind: "session-started", machine: "laptop" });
-  assert.deepEqual(sessionRows(tree, one, [], now).map(row => row.machine), [undefined, undefined], "one machine is not worth naming");
+  assert.deepEqual(sessionRows(tree, one, [], now).map(row => row.machine), ["laptop", "laptop"], "one machine is still named on every row");
   const idleElsewhere = log({ ...parent, kind: "session-started", machine: "laptop" },
     { ...off, kind: "session-started", machine: "mint", at: "2026-09-28T11:15:00Z" });
-  assert.deepEqual(listedRows(sessionRows(tree, idleElsewhere, [], now)).map(row => [row.id, row.machine]), [["parent", undefined]],
-    "an idle session on another machine is not listed, so the list spans one machine");
+  assert.deepEqual(listedRows(sessionRows(tree, idleElsewhere, [], now)).map(row => [row.id, row.machine]), [["parent", "laptop"]],
+    "a lone listed session names its machine");
+  const moved = log({ ...parent, kind: "session-started", machine: "laptop" }, { ...parent, kind: "prompt-submitted", machine: "mint" });
+  assert.deepEqual(sessionRows(tree, moved, [], now).map(row => row.machine), ["mint"], "the latest machine its activity lines name");
+});
+
+test("7.13 · a row names its machine by the short name the machines store gives its hostname, an unnamed `vm` as `cloud`, and any other unnamed hostname as itself", () => {
+  const lines = log({ ...parent, kind: "session-started", machine: "mickh-A520I-AC" }, { ...off, kind: "session-started", machine: "vm" },
+    { session: "far", harness: "codex", source: "hook", kind: "session-started", machine: "build-box-9" },
+    { session: "named-vm", harness: "codex", source: "hook", kind: "session-started", machine: "vm-7" });
+  const names = new Map([["mickh-A520I-AC", "mint"], ["vm-7", "lab"]]);
+  const machines = (rows: ReturnType<typeof sessionRows>) => rows.map(row => [row.id, row.machine]);
+  assert.deepEqual(machines(sessionRows(tree, lines, [], now, new Map(), undefined, undefined, names)),
+    [["parent", "mint"], ["off", "cloud"], ["far", "build-box-9"], ["named-vm", "lab"]]);
+  assert.deepEqual(machines(sessionRows(tree, lines, [], now)),
+    [["parent", "mickh-A520I-AC"], ["off", "cloud"], ["far", "build-box-9"], ["named-vm", "vm-7"]], "with no names given the hostname stands, still cloud for vm");
+  const everyOnOne = log({ ...parent, kind: "session-started", machine: "mickh-A520I-AC" }, { ...off, kind: "session-started", machine: "mickh-A520I-AC" });
+  assert.deepEqual(sessionRows(tree, everyOnOne, [], now, new Map(), undefined, undefined, names).map(row => row.machine), ["mint", "mint"], "an all-mint list says mint on every row");
 });
 
 test("a session whose hooks report no turns is judged by the idle-after setting the list is given, not a fixed 30 minutes", () => {

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { affectedProject, changedOnMain, movedInFactory, namedOnMain, type AffectedOptions } from "./affected.js";
 import type { AnnotatedTree, HealthWorkItem, Library } from "@storytree/library";
@@ -54,12 +54,16 @@ export async function focusProject(library: PlanReader, folder: string, options:
   return focus(graph, { ...options, select: insideCheckout(graph, top, options.select) }, { exists: file => existsSync(path.join(top, file)) });
 }
 
+function resolved(file: string): string {
+  try { return realpathSync.native(file); } catch { return file; }
+}
+
 function insideCheckout(graph: ProjectGraph, top: string, select: string): string {
   const wanted = select.startsWith("file:") ? select.slice(5) : undefined;
   if (wanted === undefined || !path.isAbsolute(wanted)) return select;
   const mapped = normalizePath(wanted);
   if (graph.nodes.some(node => (node.kind === "file" || node.kind === "test") && normalizePath(node.id.slice(5)) === mapped)) return select;
-  const inside = path.relative(top, wanted);
+  const inside = path.relative(resolved(top), resolved(wanted));
   if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) throw new Error(`Map selection not found: ${select}: ${wanted} is outside the checkout the map reads (${top}).`);
   return `file:${inside.replaceAll("\\", "/")}`;
 }

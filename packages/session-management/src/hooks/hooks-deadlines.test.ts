@@ -127,7 +127,7 @@ test("3.45 a `claude -p` session's last turn is recorded without the mod though 
         clearTimeout(term);
         clearTimeout(kill);
         if (ended.at(-1) === "SIGTERM" || ended.at(-1) === "SIGKILL") return false;
-        await waitUntil(async () => (await kindsOf(session)).includes("turn-ended") || waitingFor(session), 15_000, `the handed-on copy's line to land or be left waiting (the hook's runs ended: ${runs()}; its failures: ${failures()})`);
+        await waitUntil(async () => (await kindsOf(session)).includes("turn-ended") || waitingFor(session), 15_000, `the handed-on copy to write its line or leave it waiting on this machine: it did neither (the hook's runs ended: ${runs()}; its failures: ${failures()})`);
         if (!(await kindsOf(session)).includes("turn-ended")) return false;
         written = session;
         return true;
@@ -136,6 +136,10 @@ test("3.45 a `claude -p` session's last turn is recorded without the mod though 
         throw new Error(`${error.message} (the hook's runs ended: ${runs()}; its failures: ${failures()})`);
       });
       assert.deepEqual(await kindsOf(written!), ["turn-ended"], `the hook's runs ended: ${runs()}`);
+      const lines = await linesOf(project);
+      assert.deepEqual(lines.filter((line) => line.kind !== "turn-ended").map((line) => line.kind), [], `nothing but turn-ended lines may be in the project's log (the hook's runs ended: ${runs()})`);
+      const perSession = lines.map((line) => line.session);
+      assert.deepEqual(perSession.filter((session, at) => perSession.indexOf(session) !== at), [], `no session has more than one turn-ended line (the hook's runs ended: ${runs()})`);
     });
   } finally {
     slow.close();

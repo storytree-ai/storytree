@@ -41,6 +41,7 @@ export function pickPool(survey, { attempts = new Map(), running = [], max = 1, 
   for (const one of candidates) {
     const why = (() => {
       if (running.includes(one.id)) return "running now";
+      if (one.pool === "never") return "parked pool never: the pool never offers it";
       const failures = failuresOf.get(one.id) ?? [];
       if (failures.length >= LANE_FAILURES) return `its lanes failed ${failures.length} times (${failures.map((failure) => failure.at).join(", ")}): the pool offers it no more until a session that fixed the cause offers it again (feed.mjs reoffer ${one.id}${one.project && one.project !== "storytree" ? ` --project ${one.project}` : ""} --reason …)`;
       const attempt = attempts.get(one.id);
@@ -139,7 +140,7 @@ export async function readSurvey({ library, claims, refusals = async () => [], f
   const byArc = Map.groupBy(work.increments, (record) => record.fields.arc);
   const increments = work.arcs.flatMap((arc) => byArc.get(arc.id) ?? []).map((record) => ({
     id: record.id, arc: record.fields.arc, arcState: arcOf.get(record.fields.arc)?.state, title: record.fields.title,
-    status: record.fields.status, capabilities: record.fields.capabilities ?? [], machine: record.fields.machine, parked: record.fields.parked ?? iso(record.createdAt), priority: arcOf.get(record.fields.arc)?.priority,
+    status: record.fields.status, capabilities: record.fields.capabilities ?? [], machine: record.fields.machine, pool: record.fields.pool, parked: record.fields.parked ?? iso(record.createdAt), priority: arcOf.get(record.fields.arc)?.priority,
     ...(record.fields.outcome?.disposition ? { disposition: record.fields.outcome.disposition } : {}),
   }));
   const holds = work.holds({ claimed: new Set(liveCapabilities(held, increments).keys()) });

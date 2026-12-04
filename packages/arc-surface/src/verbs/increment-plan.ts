@@ -15,6 +15,7 @@ export const PLAN_INPUTS = {
   remedies: { kind: "text", optional: true, blank: true, describe: "the friction it remedies, comma-separated, or none to clear" },
   "held-on": { kind: "text", optional: true, blank: true, describe: "the owner's questions it is held on, comma-separated, or none to clear" },
   machine: { kind: "text", optional: true, describe: "the one machine that can take it, cloud for work only a cloud container can prove (no dispatcher takes it), or none to clear" },
+  pool: { kind: "text", optional: true, describe: "never: the pool never dispatches it (a drill's scratch increment), on a new increment only" },
   "escape-of": { kind: "text", optional: true, describe: "the pull request (#123) or increment that caused the escape it fixes, or none to clear" },
   "escape-commit": { kind: "text", optional: true, describe: "the merge commit of the pull request --escape-of names (numbers restarted at #2 on 2026-10-26)" },
   "escape-story": { kind: "text", optional: true, describe: "the story that escape hit, with --escape-of" },
@@ -23,11 +24,14 @@ export const PLAN_INPUTS = {
 
 export type PlanGiven = { readonly [K in keyof typeof PLAN_INPUTS]?: string | undefined };
 
-export function incrementOf({ capabilities, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
+export function incrementOf({ capabilities, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, pool, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
   if (touches !== undefined) {
     throw new VerbRefusal("--touches is retired (ADR-0949 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
   }
-  const fields: Record<string, unknown> = { ...fieldsOf(rest), ...rulesOf(rules) };
+  if (pool !== undefined && pool !== "never") {
+    throw new VerbRefusal(`--pool is never, or left off: not "${pool}"`, { misuse: true });
+  }
+  const fields: Record<string, unknown> = { ...fieldsOf(rest), ...rulesOf(rules), ...(pool === undefined ? {} : { pool }) };
   if (leavesOut !== undefined) fields.leavesOut = leavesOut === "none" ? undefined : listOf(leavesOut, "leaves-out");
   for (const [flag, field, value] of [["capabilities", "capabilities", capabilities], ["links", "links", links], ["remedies", "remedies", remedies], ["held-on", "heldOn", heldOn]] as const) {
     const list = listOf(value, flag);
@@ -45,6 +49,10 @@ export function incrementOf({ capabilities, links, remedies, rules, "leaves-out"
   return fields;
 }
 
+export function poolOnlyOnNew(pool: string | undefined): void {
+  if (pool !== undefined) throw new VerbRefusal("--pool is set when an increment is parked (`arc increment new --pool never`), never changed after", { misuse: true });
+}
+
 export async function machineGiven(name: string | undefined, context: ArcVerbContext): Promise<{ machine?: string | undefined }> {
   if (name === undefined) return {};
   if (context.server === undefined) throw new VerbRefusal("--machine: the machines' names cannot be read here");
@@ -53,7 +61,7 @@ export async function machineGiven(name: string | undefined, context: ArcVerbCon
   return { machine: named.machine };
 }
 
-export const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
+export const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--pool never] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
 
 export const CLOSE_INPUTS = {
   disposition: { kind: "text", optional: true, describe: "landed, failed or withdrawn" },

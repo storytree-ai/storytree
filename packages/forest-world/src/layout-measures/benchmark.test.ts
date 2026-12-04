@@ -1,4 +1,3 @@
-// Capability 6 · Layout and routing time and memory measured
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import diagnostics from "node:diagnostics_channel";

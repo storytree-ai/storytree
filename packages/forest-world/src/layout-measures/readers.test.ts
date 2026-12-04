@@ -1,4 +1,3 @@
-// Capability 6 · Layout and routing time and memory measured
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

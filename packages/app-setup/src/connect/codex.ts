@@ -66,8 +66,9 @@ export function installedCodexVersion(options: CodexOptions = {}): string | unde
   return undefined;
 }
 
-export async function runsElevated(options: { readonly path?: string; readonly waitMs?: number } = {}): Promise<boolean> {
+export async function runsElevated(options: { readonly path?: string; readonly waitMs?: number } = {}): Promise<boolean | "could not tell"> {
   if (process.platform !== "win32") return false;
   const answer = await ask("whoami", ["/groups", "/fo", "csv"], pathEnv(options.path), options.waitMs ?? 5_000);
-  return answer.answered && answer.code === 0 && /S-1-16-(12288|16384)\b/.test(answer.out);
+  if (!answer.answered) return "could not tell";
+  return answer.code === 0 && /S-1-16-(12288|16384)\b/.test(answer.out);
 }

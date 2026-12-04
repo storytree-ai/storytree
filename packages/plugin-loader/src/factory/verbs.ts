@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import type { LibraryVerbContext } from "@storytree/library/commands";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 
 import type { Composition, ProvidingFamily } from "../switch/switch.js";
@@ -153,14 +154,16 @@ const importPlan = verb({
     from: { kind: "text", optional: true, describe: "the factory folder to read the plugin from, such as a lane's own factory worktree, instead of this computer's" },
   },
   writes: true,
-  async act({ plugin, adopt, from }, { library, writer }: VerbContext) {
-    const [{ factoryFolder }, { pluginPlan, pluginPlanHeld }] = await Promise.all([import("@storytree/project-and-caller"), import("./factory.js")]);
+  async act({ plugin, adopt, from }, { library, writer, session, claims }: VerbContext & Partial<Pick<LibraryVerbContext, "claims">>) {
+    const [{ factoryFolder }, { pluginPlan, pluginPlanHeld }, { refuseHeldPlanWrite }] = await Promise.all([import("@storytree/project-and-caller"), import("./factory.js"), import("@storytree/library/commands")]);
     try {
       const folder = from === undefined ? factoryFolder().folder : path.resolve(from);
       const plan = pluginPlan(folder, plugin);
       if (plan === undefined) throw new Error(`${plugin}'s storytree manifest names no plan`);
       const held = pluginPlanHeld(folder, plugin);
-      const done = await library.importPluginPlan(plugin, plan, { ...writer, ...(adopt === undefined ? {} : { adopt }), ...(held === undefined ? {} : { held }) });
+      const standing = claims === undefined ? undefined : await claims();
+      const refuse = standing === undefined ? {} : { refuse: (id: string) => refuseHeldPlanWrite(library, standing, session, id) };
+      const done = await library.importPluginPlan(plugin, plan, { ...writer, ...(adopt === undefined ? {} : { adopt }), ...(held === undefined ? {} : { held }), ...refuse });
       const left = done.left.length === 0 ? "" : `\n${done.left.length} live in the plan that this folder's plan has never held were left, not retired: ${done.left.join(", ")}. Another lane may have landed them since this folder was cut: merge the factory's main and import again; retire by hand any that no plan holds.`;
       const stood = done.stood.length === 0 ? "" : `\n${done.stood.length} with text this folder's plan has never held were not edited back: ${done.stood.join(", ")}. Another lane may have changed it since this folder was cut: merge the factory's main and import again.`;
       const counts = [...(done.left.length === 0 ? [] : [`${done.left.length} left`]), ...(done.stood.length === 0 ? [] : [`${done.stood.length} stood`])];

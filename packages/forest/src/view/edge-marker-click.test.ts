@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import assert from "node:assert/strict";
 import path from "node:path";
 import { after, test } from "node:test";

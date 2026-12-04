@@ -1,4 +1,3 @@
-// Capability 6 · Repeating a change's new tests
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";

@@ -1,4 +1,3 @@
-// Capability 7 · Whole-run times measured
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

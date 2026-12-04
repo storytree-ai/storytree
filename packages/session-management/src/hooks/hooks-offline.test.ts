@@ -4,13 +4,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { type NewLine } from "@storytree/library";
 import { openActivityLog } from "../activity/index.js";
 import { hookFailures, hookFailuresFile } from "./failures.js";
 import { queueFolder } from "./queue.js";
 import { git, removeTempDir, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { MACHINE, recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, linesAnywhereFor, written, closedPort, useHookBuild } from "../testing/hook-world.js";
+import { MACHINE, recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, linesAnywhereFor, waitingLines, written, closedPort, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
 
@@ -202,15 +201,17 @@ test("3.54 a Claude Code turn that ends in print mode (`claude -p`) says its pro
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
     const stop = JSON.parse(recorded("claude-code", "stop", folder));
+    const took: number[] = [];
     for (const entrypoint of ["sdk-cli", "cli", "sdk-ts"]) {
       const ran = await runHook("claude-code", JSON.stringify({ ...stop, session_id: entrypoint }), home, [], { CLAUDE_CODE_ENTRYPOINT: entrypoint });
       assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, entrypoint);
+      took.push(ran.ms);
     }
-    assert.deepEqual((await linesOf(project)).map((line) => ({ session: line.session, kind: line.kind, exits: (line as { exits?: boolean }).exits })), [
+    assert.deepEqual([...(await linesOf(project)), ...waitingLines(home).filter((line) => line.kind !== "machine-started" && line.kind !== "hook-times")].map((line) => ({ session: line.session, kind: line.kind, exits: (line as { exits?: boolean }).exits })), [
       { session: "sdk-cli", kind: "turn-ended", exits: true },
       { session: "cli", kind: "turn-ended", exits: undefined },
       { session: "sdk-ts", kind: "turn-ended", exits: undefined },
-    ]);
+    ], `the hooks took ${took.map((ms) => `${Math.round(ms)} ms`).join(", ")}; ${existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8") : "no hook failures traced"}`);
   });
 });
 
@@ -244,9 +245,7 @@ test("4.22 a hook run from a subfolder of a worktree records the worktree's root
       await runHook("claude-code", recorded("claude-code", "session-start-startup", folder), home),
       await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", inPackage), home),
     ];
-    const waiting = (existsSync(queueFolder(home)) ? readdirSync(queueFolder(home), { withFileTypes: true }) : []).filter((entry) => entry.name.endsWith(".jsonl"))
-      .flatMap((entry) => readFileSync(path.join(queueFolder(home), entry.name), "utf8").trim().split("\n").map((text) => (JSON.parse(text) as { line: NewLine }).line));
-    assert.deepEqual([...(await linesOf(project)), ...waiting].filter((line) => line.kind !== "branch-state").map((line) => [line.kind, line.folder]).sort(), [
+    assert.deepEqual([...(await linesOf(project)), ...waitingLines(home)].filter((line) => line.kind !== "branch-state").map((line) => [line.kind, line.folder]).sort(), [
       ["command-run", folder],
       ["session-started", folder],
     ], `the hooks took ${ran.map(({ ms }) => `${Math.round(ms)} ms`).join(" and ")}; ${existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8") : "no hook failures traced"}`);
@@ -261,9 +260,7 @@ test("4.33 a hook run from a subfolder of a project with no git repository recor
     const inPackage = path.join(folder, "packages", "x");
     mkdirSync(inPackage, { recursive: true });
     const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", inPackage), home);
-    const waiting = (existsSync(queueFolder(home)) ? readdirSync(queueFolder(home), { withFileTypes: true }) : []).filter((entry) => entry.name.endsWith(".jsonl"))
-      .flatMap((entry) => readFileSync(path.join(queueFolder(home), entry.name), "utf8").trim().split("\n").map((text) => (JSON.parse(text) as { line: NewLine }).line));
-    assert.deepEqual([...(await linesOf(project)), ...waiting].filter((line) => line.kind !== "branch-state").map((line) => [line.kind, line.folder]), [["command-run", folder]],
+    assert.deepEqual([...(await linesOf(project)), ...waitingLines(home)].filter((line) => line.kind !== "branch-state").map((line) => [line.kind, line.folder]), [["command-run", folder]],
       `the hook took ${Math.round(ran.ms)} ms; ${existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8") : "no hook failures traced"}`);
   });
 });

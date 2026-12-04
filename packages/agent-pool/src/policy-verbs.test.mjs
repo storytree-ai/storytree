@@ -67,19 +67,22 @@ test("3.52 · pool set credits the writer's actor and keeps his words, falls bac
   });
 });
 
-test("3.52 · pool show prints the record and the change entries of its history, each with who changed it and his words", async (t) => {
+test("3.52 · pool show prints the record and the change entries of its history, each with who changed it and his words, oldest first", async (t) => {
   t.after(useStoryKinds(poolPolicyKinds));
   await machineFile(t);
   await withLibrary(async (library) => {
-    await run("seed", { said: "first words" }, contextOf(library, { writer: mick }));
-    await run("set", { "<fields>": { "cloud.cap": "4" }, said: "second words" }, contextOf(library, { writer: { actor: "owner:other" } }));
+    await run("seed", { said: "words one" }, contextOf(library, { writer: mick }));
+    for (const [n, cap] of [["two", "3"], ["three", "4"], ["four", "5"], ["five", "6"]]) {
+      await run("set", { "<fields>": { "cloud.cap": cap }, said: `words ${n}` }, contextOf(library, { writer: { actor: `owner:${n}` } }));
+    }
     const { text } = await run("show", {}, contextOf(library));
     assert.match(text, /pool policy for mint/);
-    assert.match(text, /"cap": 4/);
+    assert.match(text, /"cap": 6/);
     assert.match(text, /"trigger": "night"/);
-    assert.match(text, /owner:mick[^\n]*first words/, "the seed's entry");
-    assert.match(text, /owner:other[^\n]*second words/, "the set's entry");
-    assert.ok(text.indexOf("first words") < text.indexOf("second words"), "oldest first");
+    assert.match(text, /owner:mick: words one/, "the seed's entry");
+    const order = [...text.matchAll(/words (\w+)/g)].map((match) => match[1]);
+    assert.deepEqual(order, ["one", "two", "three", "four", "five"], "every entry once, oldest first");
+    assert.match(text, /owner:five: words five \(cloud\.cap\)/);
   });
 });
 

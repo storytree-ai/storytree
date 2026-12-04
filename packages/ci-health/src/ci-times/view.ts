@@ -21,8 +21,9 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (one) => ({ "&": "&amp;
 export function renderCiTimes(reading: CiTimesReading, now = new Date()): string {
   const lines = ciTimesLines(reading, now);
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
+  const cycles = lines.cycles === undefined ? "" : `<span class="ci-times-item" data-ci-times="cycles">${escape(lines.cycles)}</span>`;
   const usage = lines.usage.map((line) => `<span class="ci-times-item" data-ci-times="usage">${escape(line)}</span>`).join("");
-  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${usage}`;
+  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${cycles}${usage}`;
 }
 
 export interface CiTimesHost {

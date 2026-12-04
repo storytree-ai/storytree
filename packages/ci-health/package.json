@@ -12,7 +12,8 @@
     "./runtime": "./src/ci-times/runtime.ts",
     "./store": "./src/ci-times/store.ts",
     "./view": "./src/ci-times/view.ts",
-    "./measures": "./src/ci-times/measures.ts"
+    "./measures": "./src/ci-times/measures.ts",
+    "./kimi-usage": "./src/kimi-usage.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
@@ -54,6 +55,16 @@
       {
         "from": "./measures",
         "export": "CI_TIME_MEASURE_READERS"
+      }
+    ],
+    "services": [
+      {
+        "name": "kimi-usage",
+        "from": "./kimi-usage",
+        "export": "kimiUsage",
+        "run": {
+          "every": "15m"
+        }
       }
     ]
   }

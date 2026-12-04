@@ -10,7 +10,8 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@storytree/library": "workspace:*"
+    "@storytree/library": "workspace:*",
+    "@storytree/project-and-caller": "workspace:*"
   },
   "devDependencies": {
     "@storytree/test-waits": "workspace:*",

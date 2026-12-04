@@ -1,4 +1,12 @@
+import type { PlanUsageReading, PlanUsageWindow } from "@storytree/plan-usage";
+
 import type { CiTimesReading } from "./reading.js";
+
+export interface UsageGauge {
+  readonly engine: PlanUsageReading["engine"];
+  readonly name: string;
+  readonly percent: number;
+}
 
 export interface CiTimesLines {
   readonly toMerge: string;
@@ -8,7 +16,7 @@ export interface CiTimesLines {
   readonly queue: string;
   readonly going: string;
   readonly cycles?: string;
-  readonly usage: readonly string[];
+  readonly gauges: readonly UsageGauge[];
   readonly detail: string;
 }
 
@@ -17,9 +25,19 @@ const BARS = "▁▂▃▄▅▆▇█";
 const ENGINES = ["claude", "kimi"] as const;
 const ENGINE_NAMES = { claude: "Claude", kimi: "Kimi" } as const;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const WINDOWS: readonly PlanUsageWindow[] = ["week", "month", "five-hours"];
+const WINDOW_NAMES: Readonly<Record<PlanUsageWindow, string>> = { week: "week", month: "month", "five-hours": "five hours" };
+const HEADLINE: Readonly<Record<PlanUsageReading["engine"], PlanUsageWindow>> = { claude: "week", kimi: "month" };
 
-const shownUsage = (reading: CiTimesReading) =>
-  ENGINES.flatMap((engine) => (reading.usage ?? []).filter((one) => one.engine === engine));
+const liveUsage = (reading: CiTimesReading) =>
+  ENGINES.flatMap((engine) => WINDOWS.flatMap((window) => (reading.usage ?? []).filter((one) => one.engine === engine && one.window === window).slice(0, 1)));
+
+const resetSaid = (one: PlanUsageReading) => {
+  const at = new Date(one.resetsAt);
+  if (one.window === "month") return `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+  return `${WEEKDAYS[at.getDay()]} ${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
+};
 
 export function minutesSaid(minutes: number | undefined): string {
   if (minutes === undefined) return "—";
@@ -53,13 +71,13 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
     run: `Run ${minutesSaid(run.median)}${bound}`,
     queue: `Queue reds ${queue.runs === 0 ? "—" : `${Math.round((queue.reds / queue.runs) * 100)}%`}`,
     ...(reading.cycles === undefined ? {} : { cycles: `${reading.cycles.runs.toFixed(1)} runs to merge, ${reading.cycles.failed.toFixed(1)} failed` }),
-    usage: shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]} ${Math.round(one.percent)}% · resets ${WEEKDAYS[new Date(one.resetsAt).getDay()]}`),
+    gauges: liveUsage(reading).filter((one) => one.window === HEADLINE[one.engine]).map((one) => ({ engine: one.engine, name: ENGINE_NAMES[one.engine], percent: one.percent })),
     going: `In CI ${reading.now.inCi}, in queue ${reading.now.inQueue}, ${ago(reading.readAt, now)}`,
     detail: [
       `${reading.repository}, the last 7 days against the 7 before.`,
       `To merge: ready for review to merged, the median of ${toMerge.merged} pull requests this week; the bars, each day's median over two weeks, last week's dimmed.`,
       ...(reading.cycles === undefined ? [] : ["Runs to merge: the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many of them failed."]),
-      ...shownUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]}: ${one.source} on ${one.machine}, ${ago(one.seenAt, now)}.`),
+      ...liveUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]} ${WINDOW_NAMES[one.window]}: ${Math.round(one.percent)}% of its limit, resets ${resetSaid(one)} · ${one.source} on ${one.machine}, ${ago(one.seenAt, now)}`),
     ].join("\n"),
   };
 }

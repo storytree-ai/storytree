@@ -75,13 +75,14 @@ test("3.52 · pool show prints the record and the change entries of its history,
     for (const [n, cap] of [["two", "3"], ["three", "4"], ["four", "5"], ["five", "6"]]) {
       await run("set", { "<fields>": { "cloud.cap": cap }, said: `words ${n}` }, contextOf(library, { writer: { actor: `owner:${n}` } }));
     }
-    const { text } = await run("show", {}, contextOf(library));
+    const newestFirst = new Proxy(library, { get: (target, key) => (key === "history" ? async (filter) => (await target.history(filter)).reverse() : Reflect.get(target, key)) });
+    const { text } = await run("show", {}, contextOf(newestFirst));
     assert.match(text, /pool policy for mint/);
     assert.match(text, /"cap": 6/);
     assert.match(text, /"trigger": "night"/);
     assert.match(text, /owner:mick: words one/, "the seed's entry");
     const order = [...text.matchAll(/words (\w+)/g)].map((match) => match[1]);
-    assert.deepEqual(order, ["one", "two", "three", "four", "five"], "every entry once, oldest first");
+    assert.deepEqual(order, ["one", "two", "three", "four", "five"], "every entry once, oldest first, whatever order the library hands its history in");
     assert.match(text, /owner:five: words five \(cloud\.cap\)/);
   });
 });

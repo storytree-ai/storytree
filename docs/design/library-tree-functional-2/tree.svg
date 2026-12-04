@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1960" height="1246" viewBox="0 0 1960 1246" font-family="Segoe UI, Helvetica, Arial, sans-serif"><rect width="100%" height="100%" fill="white"/>
+<text x="30" y="45" font-size="18" font-weight="700">Today: domain-first (21 capabilities, 9 at the top)</text>
+<rect x="30" y="70" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="92" font-size="14.5" font-weight="700">36 · Storage<tspan fill="#678" font-weight="400" font-size="11">  1 file</tspan></text>
+<rect x="56" y="104" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="121" font-size="13" font-weight="400">2 · The store<tspan fill="#678" font-weight="400" font-size="11">  12 files</tspan></text>
+<rect x="56" y="134" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="151" font-size="13" font-weight="400">3 · Record rules<tspan fill="#678" font-weight="400" font-size="11">  12 files</tspan></text>
+<rect x="30" y="184" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="206" font-size="14.5" font-weight="700">34 · Projects<tspan fill="#678" font-weight="400" font-size="11">  1 file</tspan></text>
+<rect x="56" y="218" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="235" font-size="13" font-weight="400">1 · Opening a project<tspan fill="#678" font-weight="400" font-size="11">  10 files</tspan></text>
+<rect x="56" y="248" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="265" font-size="13" font-weight="400">28 · Shared library<tspan fill="#678" font-weight="400" font-size="11">  7 files</tspan></text>
+<rect x="30" y="298" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="320" font-size="14.5" font-weight="700">4 · The plan<tspan fill="#678" font-weight="400" font-size="11">  10 files</tspan></text>
+<rect x="30" y="346" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="368" font-size="14.5" font-weight="700">5 · Health record<tspan fill="#678" font-weight="400" font-size="11">  4 files · beside The plan</tspan></text>
+<rect x="30" y="394" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="416" font-size="14.5" font-weight="700">32 · Work<tspan fill="#678" font-weight="400" font-size="11">  3 files</tspan></text>
+<rect x="56" y="428" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="445" font-size="13" font-weight="400">10 · Arcs and increments<tspan fill="#678" font-weight="400" font-size="11">  8 files</tspan></text>
+<rect x="56" y="458" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="475" font-size="13" font-weight="400">12 · Owner's inbox<tspan fill="#678" font-weight="400" font-size="11">  2 files</tspan></text>
+<rect x="30" y="508" width="600" height="194" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="530" font-size="14.5" font-weight="700">33 · Knowledge<tspan fill="#678" font-weight="400" font-size="11">  2 files</tspan></text>
+<rect x="56" y="542" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="559" font-size="13" font-weight="400">6 · Notes<tspan fill="#678" font-weight="400" font-size="11">  9 files</tspan></text>
+<rect x="56" y="572" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="589" font-size="13" font-weight="400">14 · Search<tspan fill="#678" font-weight="400" font-size="11">  4 files</tspan></text>
+<rect x="56" y="602" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="619" font-size="13" font-weight="400">31 · Decisions<tspan fill="#678" font-weight="400" font-size="11">  6 files</tspan></text>
+<rect x="56" y="632" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="649" font-size="13" font-weight="400">35 · The librarian<tspan fill="#678" font-weight="400" font-size="11">  5 files</tspan></text>
+<rect x="82" y="662" width="538" height="24" rx="5" fill="#f3f6fa" stroke="#9ab" stroke-width="1"/>
+<text x="90" y="679" font-size="12.5" font-weight="400">26 · Rounds<tspan fill="#678" font-weight="400" font-size="11">  4 files</tspan></text>
+<rect x="30" y="712" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="734" font-size="14.5" font-weight="700">7 · Front door<tspan fill="#678" font-weight="400" font-size="11">  5 files</tspan></text>
+<rect x="30" y="760" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="782" font-size="14.5" font-weight="700">16 · Commands protocol<tspan fill="#678" font-weight="400" font-size="11">  1 file</tspan></text>
+<rect x="30" y="808" width="600" height="74" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="830" font-size="14.5" font-weight="700">17 · Commands<tspan fill="#678" font-weight="400" font-size="11">  4 files</tspan></text>
+<rect x="56" y="842" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="64" y="859" font-size="13" font-weight="400">27 · Saved queries<tspan fill="#678" font-weight="400" font-size="11">  1 file</tspan></text>
+<text x="670" y="45" font-size="18" font-weight="700">First proposal, PR #1408 (28, 8 at the top)</text>
+<rect x="670" y="70" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="92" font-size="14.5" font-weight="700">Keep records<tspan fill="#678" font-weight="400" font-size="11">  from 36</tspan></text>
+<rect x="696" y="104" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="121" font-size="13" font-weight="400">Store and revert records<tspan fill="#678" font-weight="400" font-size="11">  from 2</tspan></text>
+<rect x="696" y="134" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="151" font-size="13" font-weight="400">Check records<tspan fill="#678" font-weight="400" font-size="11">  from 3</tspan></text>
+<rect x="670" y="184" width="600" height="194" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="206" font-size="14.5" font-weight="700">Reach a project's library<tspan fill="#678" font-weight="400" font-size="11">  from 34</tspan></text>
+<rect x="696" y="218" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="235" font-size="13" font-weight="400">Open a project<tspan fill="#678" font-weight="400" font-size="11">  from 1</tspan></text>
+<rect x="696" y="248" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="265" font-size="13" font-weight="400">Cache records locally<tspan fill="#678" font-weight="400" font-size="11">  from 1</tspan></text>
+<rect x="696" y="278" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="295" font-size="13" font-weight="400">Back up and restore a project<tspan fill="#678" font-weight="400" font-size="11">  from 1</tspan></text>
+<rect x="696" y="308" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="325" font-size="13" font-weight="400">Connect to a server<tspan fill="#678" font-weight="400" font-size="11">  from 28</tspan></text>
+<rect x="696" y="338" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="355" font-size="13" font-weight="400">Fence outside writers<tspan fill="#678" font-weight="400" font-size="11">  from 28</tspan></text>
+<rect x="670" y="388" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="410" font-size="14.5" font-weight="700">Describe the product<tspan fill="#678" font-weight="400" font-size="11">  new</tspan></text>
+<rect x="696" y="422" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="439" font-size="13" font-weight="400">Shape the plan<tspan fill="#678" font-weight="400" font-size="11">  from 4</tspan></text>
+<rect x="696" y="452" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="469" font-size="13" font-weight="400">Record health<tspan fill="#678" font-weight="400" font-size="11">  from 5</tspan></text>
+<rect x="670" y="502" width="600" height="134" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="524" font-size="14.5" font-weight="700">Coordinate the work<tspan fill="#678" font-weight="400" font-size="11">  from 32</tspan></text>
+<rect x="696" y="536" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="553" font-size="13" font-weight="400">Carry increments to landing<tspan fill="#678" font-weight="400" font-size="11">  from 10</tspan></text>
+<rect x="696" y="566" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="583" font-size="13" font-weight="400">Hold and release work<tspan fill="#678" font-weight="400" font-size="11">  from 10, 32</tspan></text>
+<rect x="696" y="596" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="613" font-size="13" font-weight="400">Ask and tell the owner<tspan fill="#678" font-weight="400" font-size="11">  from 12</tspan></text>
+<rect x="670" y="646" width="600" height="164" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="668" font-size="14.5" font-weight="700">Keep what was learned<tspan fill="#678" font-weight="400" font-size="11">  from 33</tspan></text>
+<rect x="696" y="680" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="697" font-size="13" font-weight="400">Write notes<tspan fill="#678" font-weight="400" font-size="11">  from 6</tspan></text>
+<rect x="696" y="710" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="727" font-size="13" font-weight="400">Record decisions<tspan fill="#678" font-weight="400" font-size="11">  from 31</tspan></text>
+<rect x="696" y="740" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="757" font-size="13" font-weight="400">Tend the library<tspan fill="#678" font-weight="400" font-size="11">  from 35</tspan></text>
+<rect x="722" y="770" width="538" height="24" rx="5" fill="#f3f6fa" stroke="#9ab" stroke-width="1"/>
+<text x="730" y="787" font-size="12.5" font-weight="400">Run curation rounds<tspan fill="#678" font-weight="400" font-size="11">  from 26</tspan></text>
+<rect x="670" y="820" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="842" font-size="14.5" font-weight="700">Find records<tspan fill="#678" font-weight="400" font-size="11">  new</tspan></text>
+<rect x="696" y="854" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="871" font-size="13" font-weight="400">Rank records by meaning and words<tspan fill="#678" font-weight="400" font-size="11">  from 14, 6</tspan></text>
+<rect x="696" y="884" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="901" font-size="13" font-weight="400">Answer fixed questions<tspan fill="#678" font-weight="400" font-size="11">  from 7, 27</tspan></text>
+<rect x="670" y="934" width="600" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="956" font-size="14.5" font-weight="700">Serve callers<tspan fill="#678" font-weight="400" font-size="11">  from 7, 17</tspan></text>
+<rect x="696" y="968" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="985" font-size="13" font-weight="400">Expose one API<tspan fill="#678" font-weight="400" font-size="11">  from 7</tspan></text>
+<rect x="696" y="998" width="564" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="704" y="1015" font-size="13" font-weight="400">Run the library's commands<tspan fill="#678" font-weight="400" font-size="11">  from 17, 27</tspan></text>
+<rect x="670" y="1048" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="1070" font-size="14.5" font-weight="700">Define the command shape<tspan fill="#678" font-weight="400" font-size="11">  from 16</tspan></text>
+<text x="1310" y="45" font-size="18" font-weight="700">Second proposal (23, 8 at the top)</text>
+<rect x="1310" y="70" width="620" height="134" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="92" font-size="14.5" font-weight="700">Keep records<tspan fill="#678" font-weight="400" font-size="11">  from 36</tspan></text>
+<rect x="1336" y="104" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="121" font-size="13" font-weight="400">Store and revert records<tspan fill="#678" font-weight="400" font-size="11">  from 2</tspan></text>
+<rect x="1336" y="134" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="151" font-size="13" font-weight="400">Check records<tspan fill="#678" font-weight="400" font-size="11">  from 3</tspan></text>
+<rect x="1336" y="164" width="584" height="24" rx="5" fill="#e3f4e3" stroke="#393" stroke-width="1"/>
+<text x="1344" y="181" font-size="13" font-weight="400">Answer fixed questions<tspan fill="#363" font-weight="400" font-size="11">  from 27 · engine out of the door</tspan></text>
+<rect x="1310" y="214" width="620" height="104" rx="8" fill="#fff7e6" stroke="#c80" stroke-width="1.6"/>
+<text x="1324" y="236" font-size="14.5" font-weight="700">Keep the map<tspan fill="#a60" font-weight="400" font-size="11">  new parent · his "the map"</tspan></text>
+<rect x="1336" y="248" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="265" font-size="13" font-weight="400">Shape the plan<tspan fill="#678" font-weight="400" font-size="11">  from 4</tspan></text>
+<rect x="1336" y="278" width="584" height="24" rx="5" fill="#e3f4e3" stroke="#393" stroke-width="1"/>
+<text x="1344" y="295" font-size="13" font-weight="400">Record contract health<tspan fill="#363" font-weight="400" font-size="11">  from 5 · inside the map</tspan></text>
+<rect x="1310" y="328" width="620" height="104" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="350" font-size="14.5" font-weight="700">Coordinate the work<tspan fill="#678" font-weight="400" font-size="11">  from 32 · takes health’s reactions</tspan></text>
+<rect x="1336" y="362" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="379" font-size="13" font-weight="400">Carry arcs and increments<tspan fill="#678" font-weight="400" font-size="11">  from 10</tspan></text>
+<rect x="1336" y="392" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="409" font-size="13" font-weight="400">Ask and tell the owner<tspan fill="#678" font-weight="400" font-size="11">  from 12</tspan></text>
+<rect x="1310" y="442" width="620" height="134" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="464" font-size="14.5" font-weight="700">Keep the memory graph<tspan fill="#678" font-weight="400" font-size="11">  from 33 · renamed</tspan></text>
+<rect x="1336" y="476" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="493" font-size="13" font-weight="400">Write notes<tspan fill="#678" font-weight="400" font-size="11">  from 6</tspan></text>
+<rect x="1336" y="506" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="523" font-size="13" font-weight="400">Record decisions<tspan fill="#678" font-weight="400" font-size="11">  from 31</tspan></text>
+<rect x="1336" y="536" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="553" font-size="13" font-weight="400">Rank records by meaning and words<tspan fill="#678" font-weight="400" font-size="11">  from 14</tspan></text>
+<rect x="1310" y="586" width="620" height="74" rx="8" fill="#eef8ee" stroke="#393" stroke-width="1.6"/>
+<text x="1324" y="608" font-size="14.5" font-weight="700">Tend the library<tspan fill="#363" font-weight="400" font-size="11">  from 35 · out of the memory graph</tspan></text>
+<rect x="1336" y="620" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="637" font-size="13" font-weight="400">Run curation rounds<tspan fill="#678" font-weight="400" font-size="11">  from 26</tspan></text>
+<rect x="1310" y="670" width="620" height="104" rx="8" fill="#fdeeee" stroke="#b44" stroke-width="1.6"/>
+<text x="1324" y="692" font-size="14.5" font-weight="700">Host project libraries<tspan fill="#a33" font-weight="400" font-size="11">  from 34 · pushback: connecting stays here, not in the door</tspan></text>
+<rect x="1336" y="704" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="721" font-size="13" font-weight="400">Open a project<tspan fill="#678" font-weight="400" font-size="11">  from 1</tspan></text>
+<rect x="1336" y="734" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="751" font-size="13" font-weight="400">Reach a shared server<tspan fill="#678" font-weight="400" font-size="11">  from 28</tspan></text>
+<rect x="1310" y="784" width="620" height="104" rx="8" fill="#fff7e6" stroke="#c80" stroke-width="1.6"/>
+<text x="1324" y="806" font-size="14.5" font-weight="700">Offer the front door<tspan fill="#a60" font-weight="400" font-size="11">  new parent · interface only</tspan></text>
+<rect x="1336" y="818" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="835" font-size="13" font-weight="400">Expose the API<tspan fill="#678" font-weight="400" font-size="11">  from 7, its jobs moved out</tspan></text>
+<rect x="1336" y="848" width="584" height="24" rx="5" fill="#e3f4e3" stroke="#393" stroke-width="1"/>
+<text x="1344" y="865" font-size="13" font-weight="400">Run the library’s commands<tspan fill="#363" font-weight="400" font-size="11">  from 17 · into the door</tspan></text>
+<rect x="1310" y="898" width="620" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="920" font-size="14.5" font-weight="700">Define the command shape<tspan fill="#678" font-weight="400" font-size="11">  from 16</tspan></text>
+<text x="30" y="1126" font-size="13" font-weight="700">Second proposal’s colours:</text>
+<rect x="230" y="1113" width="16" height="16" rx="3" fill="#fff7e6" stroke="#c80"/>
+<text x="252" y="1126" font-size="13" font-weight="400">new parent</text>
+<rect x="354.0" y="1113" width="16" height="16" rx="3" fill="#eef8ee" stroke="#393"/>
+<text x="376.0" y="1126" font-size="13" font-weight="400">moved from where it sits today</text>
+<rect x="622.0" y="1113" width="16" height="16" rx="3" fill="#fdeeee" stroke="#b44"/>
+<text x="644.0" y="1126" font-size="13" font-weight="400">his placement pushed back (README, c)</text>
+<text x="30" y="1152" font-size="13" font-weight="400">"from N" names the capability of today’s tree a part is made from. Spitballing from the owner’s call of 2026-12-04, not settled: a proposal only; no plan or code changed.</text>
+<text x="30" y="1176" font-size="13" font-weight="400">Second proposal’s readings: cycle gate passes (today’s fails since 2026-12-04: the librarian imports the work, inside Knowledge); co-change inside groups 35.5% (today 38.6%, first 39.4%).</text>
+<text x="30" y="1200" font-size="13" font-weight="400">It passes only with health’s reactions to a verdict moved into Coordinate the work; without that move the map and the work import each other.</text>
+</svg>

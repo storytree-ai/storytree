@@ -32,6 +32,12 @@ export function median(values: readonly number[]): number | undefined {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
+export function p90(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(0.9 * sorted.length) - 1]!;
+}
+
 export const minutes = (ms: number) => ms / 60_000;
 
 export type RunRow = { event: string; pull: number | null; head_sha: string; created_at: Date; started_at: Date | null; ended_at: Date | null; status: string; conclusion: string | null; bound: string | null };

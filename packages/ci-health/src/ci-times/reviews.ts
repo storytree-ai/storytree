@@ -1,0 +1,41 @@
+import type { Storytree } from "@storytree/library";
+
+import type { CiTimesDb } from "./store.js";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface ReviewKeeper {
+  reviewRounds?(server: Pick<Storytree, "ownDatabase">, project: string, increments: readonly string[]): Promise<ReadonlyMap<string, number>>;
+}
+
+interface Landed {
+  readonly id: string;
+  readonly fields: { readonly outcome?: { readonly disposition?: unknown; readonly pr?: unknown } | undefined };
+}
+
+export async function reviewsToMerge(
+  db: CiTimesDb,
+  server: Pick<Storytree, "ownDatabase">,
+  keepers: readonly ReviewKeeper[],
+  project: string,
+  increments: readonly Landed[],
+  now: Date,
+): Promise<{ mean: number; pulls: number; most: number } | undefined> {
+  const keeper = keepers.find((one) => one.reviewRounds !== undefined);
+  if (keeper === undefined) return undefined;
+  const { rows } = await db.query<{ pull: number }>("SELECT pull FROM ci_pulls WHERE project = $1 AND merged_at >= $2 AND merged_at < $3", [project, new Date(now.getTime() - WEEK_MS), now]);
+  const merged = new Set(rows.map(({ pull }) => Number(pull)));
+  const pullOf = new Map<string, number>();
+  for (const { id, fields } of increments) {
+    const { disposition, pr } = fields.outcome ?? {};
+    const pull = typeof pr === "string" ? Number(pr.replace(/^#/, "")) : undefined;
+    if (disposition === "landed" && pull !== undefined && merged.has(pull)) pullOf.set(id, pull);
+  }
+  if (pullOf.size === 0) return undefined;
+  const rounds = await keeper.reviewRounds!(server, project, [...pullOf.keys()]);
+  const perPull = new Map<number, number>();
+  for (const [id, pull] of pullOf) perPull.set(pull, (perPull.get(pull) ?? 0) + (rounds.get(id) ?? 0));
+  const counts = [...perPull.values()].filter((one) => one > 0);
+  if (counts.length === 0) return undefined;
+  return { mean: counts.reduce((sum, one) => sum + one, 0) / counts.length, pulls: counts.length, most: Math.max(...counts) };
+}

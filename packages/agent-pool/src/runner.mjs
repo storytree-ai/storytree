@@ -146,7 +146,7 @@ async function reapLeftovers({ group, mark, dated, reap = REAP }) {
   }
 }
 
-async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, memoryMax, holdersEveryMs = HOLDERS_EVERY_MS }) {
+async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated = () => {}, reap, onSpawn, memoryMax, holdersEveryMs = HOLDERS_EVERY_MS, poll }) {
   const output = await open(log, "w");
   let errors;
   try {
@@ -170,6 +170,14 @@ async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated =
         if (!closed && (!folder || read)) reading = setTimeout(readScope, holdersEveryMs);
       };
       if (scope.unit && child.pid) reading = setTimeout(readScope, 0);
+      let polling;
+      if (poll) {
+        const again = async () => {
+          if (await poll.tick() === true || closed) return;
+          polling = setTimeout(again, poll.everyMs);
+        };
+        polling = setTimeout(again, poll.everyMs);
+      }
       if (watch) {
         let size = -1, quietSince = watch.clock();
         const look = async () => {
@@ -194,6 +202,7 @@ async function runEngineOnce(command, args, { cwd, env, log, err, watch, dated =
         const ended = performance.now();
         clearTimeout(timer);
         clearTimeout(reading);
+        clearTimeout(polling);
         process.off("SIGINT", interrupt); process.off("SIGTERM", terminate);
         if (failure) await errors.write(`${failure.message}\n`);
         if (child.pid) await reapLeftovers({ group: child.pid, mark, dated, reap });
@@ -366,9 +375,20 @@ async function ended(lane, code, from) {
 }
 
 async function launchEngine(lane, engine, text, { session, files, watched = true }) {
-  const { commands, settings, login, addDirs, cwd, dated, reap, holdersEveryMs, onSpawn, memoryMax, exited, watch } = lane;
+  const { commands, settings, login, addDirs, cwd, dated, reap, holdersEveryMs, onSpawn, memoryMax, exited, watch, fix, sessionEveryMs } = lane;
+  const recordFix = async () => {
+    if (!fix || lane.fixLine) return Boolean(lane.fixLine);
+    const id = await sessionOf(files.log);
+    if (!id) return false;
+    lane.fixLine = exited({ session: id, harness: HARNESSES[engine], source: "tool", kind: "fix-started", pr: Number(fix.pr), increment: fix.increment, fix: fix.key })
+      .catch((error) => dated(`session ${id}'s fix ${fix.key} not recorded as started: ${String(error.message).split("\n")[0]}`));
+    return true;
+  };
   const result = await runEngineOnce(commands[engine], argumentsFor(engine, text, addDirs, session, settings.models[engine]),
-    { cwd, env: engineEnvironment(engine, login, files.log), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, memoryMax });
+    { cwd, env: engineEnvironment(engine, login, files.log), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, memoryMax,
+      ...(fix ? { poll: { everyMs: sessionEveryMs, tick: recordFix } } : {}) });
+  await recordFix();
+  await lane.fixLine;
   const found = await sessionOf(files.log);
   try { if (found) await exited({ session: found, harness: HARNESSES[engine], source: "tool", kind: "turn-ended", background: 0, exits: true }); }
   catch (error) { dated(`session ${found}'s exit not recorded: ${String(error.message).split("\n")[0]}`); }
@@ -509,8 +529,8 @@ export async function runLane({ brief, log, err, addDirs = [], cwd = process.cwd
   heads = (id) => remoteHeads(id, cwd), git = async (args, folder) => (await run("git", args, { cwd: folder, maxBuffer: 16 * 1024 * 1024 })).stdout,
   failed = (failure, where) => recordLaneFailure(failure, where), exited = (line) => recordLaneExit(line, project),
   storytree = async (args) => (await run(...storytreeCommand(args, process.platform, project, commands.storytree), { cwd, env, maxBuffer: 16 * 1024 * 1024 })).stdout,
-  reachable = () => bothAnswer({ cwd, env, project, installed: commands.storytree }), sleep = (ms) => new Promise((done) => setTimeout(done, ms)), offline: limits = {}, reap, holdersEveryMs, onSpawn }) {
-  const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, git, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn });
+  reachable = () => bothAnswer({ cwd, env, project, installed: commands.storytree }), sleep = (ms) => new Promise((done) => setTimeout(done, ms)), offline: limits = {}, reap, holdersEveryMs, onSpawn, fix, sessionEveryMs = 2000 }) {
+  const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, git, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn, fix, sessionEveryMs });
   await firstAttempt(lane);
   if (lane.result.interrupted) return signaled(lane);
   if (lane.result.oom) return outOfMemory(lane, [lane.last.log]);
@@ -567,13 +587,19 @@ export async function main(args, options = {}) {
   const complain = options.say ?? console.error;
   try {
     if (args[0] === "status" || args.length === 0) { await showStatus(options); return 0; }
-    if (args[0] !== "run" || args.length < 4) {
-      complain("usage: runner.mjs run <brief-file> <log> <err> [add-dir ...] | status");
+    let fix;
+    if (args[0] === "run" && args[1] === "--fix") {
+      const [pr, increment, key] = (/^(\d+):([^:]+):([^:]+)$/.exec(args[2] ?? "") ?? []).slice(1);
+      fix = pr ? { pr, increment, key } : null;
+      args = [args[0], ...args.slice(3)];
+    }
+    if (args[0] !== "run" || args.length < 4 || fix === null) {
+      complain("usage: runner.mjs run [--fix <pr>:<increment>:<key>] <brief-file> <log> <err> [add-dir ...] | status");
       return 2;
     }
     const slot = await reserveCap(options);
     const project = options.project ?? await checkoutProject(options.cwd ?? process.cwd());
-    try { return await runLane({ ...options, project, brief: args[1], log: args[2], err: args[3], addDirs: args.slice(4), onSpawn: slot.release }); }
+    try { return await runLane({ ...options, project, brief: args[1], log: args[2], err: args[3], addDirs: args.slice(4), onSpawn: slot.release, ...(fix ? { fix } : {}) }); }
     finally { await slot.release(); }
   } catch (error) {
     complain(`lane runner: ${error.message}; exit 75 so the runner keeps this lane queued`);

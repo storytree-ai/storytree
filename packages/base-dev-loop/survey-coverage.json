@@ -1,64 +1,116 @@
 {
+ "src/against-main.mjs": {
+  "4": 45,
+  "9": 18
+ },
+ "src/exit-capture.mjs": {
+  "1": 26,
+  "4": 297
+ },
  "src/gate.mjs": {
-  "1": 51,
-  "2": 57
+  "1": 156,
+  "2": 27,
+  "7": 98
  },
  "src/junit.mjs": {
   "1": 6,
-  "4": 73
+  "4": 67
  },
  "src/land-enqueue.mjs": {
-  "5": 3
+  "5": 8
  },
  "src/node-runtime.mjs": {
-  "1": 2,
-  "4": 29,
-  "9": 3
+  "1": 8,
+  "2": 36,
+  "3": 96,
+  "4": 144,
+  "7": 21,
+  "9": 18
  },
  "src/provision-worktree.mjs": {
-  "3": 858
+  "3": 2561
  },
  "src/queue-verdict.mjs": {
   "5": 6
  },
+ "src/red-run-reporter.mjs": {
+  "4": 18,
+  "9": 27
+ },
  "src/red-runs.mjs": {
-  "1": 2,
-  "4": 35,
-  "9": 18
+  "4": 113,
+  "7": 35,
+  "9": 46
+ },
+ "src/repeat-new-tests.mjs": {
+  "1": 160,
+  "3": 80,
+  "6": 120
  },
  "src/server-log.mjs": {
-  "4": 3
+  "4": 6
  },
  "src/test-leftovers.mjs": {
-  "1": 12,
-  "4": 193,
-  "9": 15
+  "1": 16,
+  "4": 561,
+  "7": 56,
+  "9": 40
  },
  "src/test-running-reporter.mjs": {
   "4": 1
  },
  "src/test-scope.mjs": {
-  "1": 2,
-  "2": 1596,
-  "4": 25,
-  "9": 3
+  "1": 214,
+  "2": 2133,
+  "4": 1670,
+  "7": 420,
+  "9": 206
  },
  "src/test.mjs": {
-  "1": 28,
-  "2": 19,
-  "4": 348,
-  "9": 39
+  "1": 8,
+  "2": 36,
+  "4": 626,
+  "7": 203,
+  "9": 91
+ },
+ "src/testing/provision-worktree-fixtures.mjs": {
+  "3": 451
+ },
+ "src/testing/test-scope-fixtures.mjs": {
+  "1": 12,
+  "2": 129
+ },
+ "src/testing/unit-run-fixtures.mjs": {
+  "1": 14,
+  "4": 287
+ },
+ "src/timing-history.mjs": {
+  "4": 9
  },
  "src/unit-pool.mjs": {
   "1": 6,
-  "2": 38,
-  "4": 283,
-  "9": 9
+  "2": 27,
+  "4": 311,
+  "7": 140,
+  "9": 15
  },
  "src/unit-run.mjs": {
-  "1": 178,
-  "2": 38,
-  "4": 2185,
-  "9": 81
+  "1": 172,
+  "2": 27,
+  "4": 4753,
+  "7": 469,
+  "9": 208
+ },
+ "src/whole-run-measures.mjs": {
+  "7": 24
+ },
+ "src/whole-runs.mjs": {
+  "1": 30,
+  "4": 66,
+  "7": 58,
+  "9": 10
+ },
+ "src/worktree-run.mjs": {
+  "4": 24
  }
 }

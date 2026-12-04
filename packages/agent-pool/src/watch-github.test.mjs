@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { fc, propertyCheck } from "@storytree/property-checks";
+
 import { asRun, HOME, isFixSession, onMain, failedOnQueue, queueOutcome, queueRemovals, readFailures, readPull, reachOf, jobFields, lookOnGitHub, readScan, scanSetup, watchOnce } from "./watch.mjs";
 import { at, minutes, box, pull, failed, passed, red, handOff, saved, logged, job, ci } from "./testing/watch-box.mjs";
 
@@ -186,6 +188,47 @@ test("4.34 · a failed test is placed in its own unit's package: under a single-
     { "1.1 · the unit's own failure": "packages/keys" }, "a repeat-pass failure the repeat line does not list stays unplaced, though the job failed one unit");
   assert.ok(readFailures([ci([job("verify on Windows 1/2", logged("=== packages/keys ===", "  FAIL    packages/keys — 1 s", listed, "✖ 9.9 · a test the repeat line never listed (4ms)"))])], reach)
     .tests.includes("9.9 · a test the repeat line never listed"), "an unplaced repeat-pass failure is still a failing test");
+});
+
+const PACKAGES = ["packages/keys", "packages/library", "packages/forest", "apps/desktop", "apps/web"];
+const heading = fc.constantFrom(...PACKAGES).chain((pkg) => fc.oneof(
+  fc.constant({ pkg, line: `=== ${pkg} ===` }),
+  fc.constantFrom("src/a.test.ts", "src/view/b.test.ts", "src/renderer/c.test.ts").map((file) => ({ pkg, line: `=== ${pkg}/${file} ===` })),
+));
+const logSections = fc.record({
+  sections: fc.array(fc.record({ head: heading, failures: fc.integer({ min: 1, max: 3 }), unit: fc.boolean() }), { minLength: 1, maxLength: 5 }),
+  repeat: fc.option(fc.record({ first: fc.constantFrom(...PACKAGES), passes: fc.array(fc.record({ pkg: fc.constantFrom(...PACKAGES), listed: fc.boolean() }), { maxLength: 3 }) }), { nil: undefined }),
+});
+
+test("4.34 · every failed test in a job log is placed in its own section's package, under a package or single-file heading or in the repeat pass, and a repeat-pass test the repeat line does not list is left unplaced (escape_ac1b6db0b855)", async (t) => {
+  await propertyCheck(t, { why: { pattern: "escape_ac1b6db0b855" } }, fc.property(logSections, ({ sections, repeat }) => {
+    let next = 0;
+    const lines = [], expected = {}, unplaced = [];
+    for (const { head, failures, unit } of sections) {
+      lines.push(head.line);
+      for (let i = 0; i < failures; i += 1) {
+        const name = `${next += 1}.1 · a test fails`;
+        lines.push(`✖ ${name} (${next}ms)`);
+        expected[name] = head.pkg;
+      }
+      if (unit) lines.push(`  PASS    ${head.pkg} — 1 s`);
+    }
+    if (repeat) {
+      const entries = [], failed = [];
+      for (const { pkg, listed } of [{ pkg: repeat.first, listed: true }, ...repeat.passes]) {
+        const name = `${next += 1}.1 · a repeat fails`;
+        failed.push(`✖ ${name} (${next}ms)`);
+        if (listed) {
+          entries.push(`${pkg}/src/r${next}.test.ts › ${name}`);
+          expected[name] = pkg;
+        } else unplaced.push(name);
+      }
+      lines.push(`repeat: ${entries.length} new tests, 5 times each: ${entries.join("; ")}`, ...failed);
+    }
+    const read = readFailures([ci([job("verify on Windows 1/2", logged(...lines))])], reachOf([]));
+    assert.deepEqual(read.where, expected, `placed by each test's own section: ${lines.join(" | ")}`);
+    for (const name of unplaced) assert.ok(read.tests.includes(name), `${name} is still a failing test`);
+  }));
 });
 
 test("4.65 · a unit killed for a hung file reads as that file's failure and its files' own failed subtests, and a file the kill cut short with no failed subtest of its own is no failing test", () => {

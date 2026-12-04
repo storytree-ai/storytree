@@ -47,6 +47,7 @@ export const WORK_RECORD_SCHEMAS = {
       intent: nonEmpty,
       endState: nonEmpty,
       rules: nonEmpty.optional(),
+      links: ids.optional(),
       parked: z.literal(true).optional(),
       parkedUntil: z
         .string()

@@ -1,4 +1,4 @@
-import { inCi, logReading, QUIET_MS, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
+import { inCi, logReading, machineLabel, QUIET_MS, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
 import type { AnnotatedTree, ArcView, Line } from "@storytree/library";
 import { sessionColour } from "../agent-claims/agent-claims.js";
 
@@ -44,7 +44,7 @@ export interface SessionRow {
 const LABEL_LIMIT = 40;
 
 export function sessionRows(tree: AnnotatedTree, log: readonly Line[] | LogReading, arcs: readonly ArcView[], now: Date,
-  details: ReadonlyMap<string, SessionDetails> = new Map(), quietMs?: number, leaveMs?: number): SessionRow[] {
+  details: ReadonlyMap<string, SessionDetails> = new Map(), quietMs?: number, leaveMs?: number, names?: ReadonlyMap<string, string>): SessionRow[] {
   const judged = quietMs === undefined ? { now } : { now, quietMs };
   const { fold, lines } = logReading(log);
   const sessions = fold.sessions(leaveMs === undefined ? judged : { ...judged, leaveMs });
@@ -100,9 +100,7 @@ export function sessionRows(tree: AnnotatedTree, log: readonly Line[] | LogReadi
   for (const row of roots) includeChildren(row);
   for (const row of roots) row.idle &&= !row.children.some(child => child.state === "working");
   const machines = fold.machines();
-  if (new Set(listedRows(roots).flatMap(row => machines.has(row.id) ? [machines.get(row.id)!] : [])).size > 1) {
-    for (const row of roots) if (machines.has(row.id)) row.machine = machines.get(row.id)!;
-  }
+  for (const row of roots) if (machines.has(row.id)) row.machine = machineLabel(machines.get(row.id)!, names);
   return roots;
 }
 

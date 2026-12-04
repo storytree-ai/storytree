@@ -195,3 +195,79 @@ test("3.12 a repeat map or focus on an unchanged checkout reads and parses no fi
     await removeTemp(folder);
   }
 });
+
+test("3.4 file:<absolute path> of a file inside the checkout selects the node its repository-relative path selects, from the checkout's root or a folder below it", async () => {
+  const folder = realpathSync(await mkdtemp(path.join(tmpdir(), "map-absolute-")));
+  try {
+    await mkdir(path.join(folder, "packages/app/src"), { recursive: true });
+    await writeFile(path.join(folder, "packages/app/src/view.ts"), "export const view = 1;");
+    await writeFile(path.join(folder, "packages/app/src/view.test.ts"), 'import { view } from "./view.js"; test("2.5 empty view", () => view);');
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: folder, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+    const plan = { arcs: [], stories: [{ id: "app", title: "The app", health, capabilities: [{ id: "projects", title: "2 · Projects", health, dependsOn: [], contracts: [{ id: "empty", title: "2.5 empty view", health }] }] }] } as unknown as AnnotatedTree;
+    const library = { projectTree: async () => plan };
+    const selected = async (from: string, select: string) => JSON.parse(await mapCommand(library, from, { select, up: 0, mode: "show" }, true));
+    const relative = await selected(folder, "file:packages/app/src/view.ts");
+    assert.deepEqual(relative.selected, ["file:packages/app/src/view.ts"]);
+    for (const from of [folder, path.join(folder, "packages/app")]) {
+      const absolute = await selected(from, `file:${path.join(folder, "packages/app/src/view.ts")}`);
+      assert.deepEqual(absolute.selected, relative.selected, `from ${from}`);
+      assert.deepEqual(absolute.rows, relative.rows, `from ${from}`);
+    }
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
+test("3.4 file:<absolute path> outside the checkout the map reads is refused, naming the path", async () => {
+  const folder = realpathSync(await mkdtemp(path.join(tmpdir(), "map-outside-")));
+  const elsewhere = realpathSync(await mkdtemp(path.join(tmpdir(), "map-elsewhere-")));
+  try {
+    await mkdir(path.join(folder, "packages/app/src"), { recursive: true });
+    await writeFile(path.join(folder, "packages/app/src/view.ts"), "export const view = 1;");
+    await writeFile(path.join(elsewhere, "stray.ts"), "export const stray = 1;");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: folder, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+    const plan = { arcs: [], stories: [{ id: "app", title: "The app", health, capabilities: [] }] } as unknown as AnnotatedTree;
+    const library = { projectTree: async () => plan };
+    const stray = path.join(elsewhere, "stray.ts");
+    await assert.rejects(
+      mapCommand(library, folder, { select: `file:${stray}`, up: 0, mode: "show" }, true),
+      (error: Error) => error.message.includes(stray) && /outside/i.test(error.message),
+    );
+  } finally {
+    await removeTemp(folder);
+    await removeTemp(elsewhere);
+  }
+});
+
+test("3.7 mapCommand selects a file of an imported folder by its full path, though the path is outside the checkout the map reads", async () => {
+  const trunk = realpathSync(await mkdtemp(path.join(tmpdir(), "map-import-trunk-")));
+  const shop = realpathSync(await mkdtemp(path.join(tmpdir(), "map-import-shop-")));
+  try {
+    await mkdir(path.join(shop, "packages/cart/src"), { recursive: true });
+    await writeFile(path.join(shop, "package.json"), JSON.stringify({ name: "shop" }));
+    await writeFile(path.join(shop, "packages/cart/package.json"), JSON.stringify({ name: "@shop/cart" }));
+    await writeFile(path.join(shop, "packages/cart/src/index.ts"), "export const cart = 1;\n");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: shop, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    const repository = "https://example.test/shop.git";
+    const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+    const plan = { arcs: [], stories: [{ id: "story-cart", title: "@shop/cart", health, capabilities: [], mapped: { from: repository, package: "packages/cart", folders: ["packages/cart"] } }] } as unknown as AnnotatedTree;
+    const library = { projectTree: async () => plan };
+    const file = path.join(shop, "packages/cart/src/index.ts");
+    const answer = JSON.parse(await mapCommand(library, trunk, { select: `file:${file}`, up: 0, mode: "show" }, true, [{ folder: shop, repository }]));
+    assert.deepEqual(answer.selected, [`file:${file.replaceAll("\\", "/")}`]);
+  } finally {
+    await removeTemp(trunk);
+    await removeTemp(shop);
+  }
+});

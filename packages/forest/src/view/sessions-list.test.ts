@@ -1,8 +1,12 @@
 import { createElement } from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { renderToStaticMarkup } from "react-dom/server";
-import { arcsAfter, FAILURES_WINDOW_MS, isSessionRows, NEWS_STEP, readContext, refreshFailures, sessionsOutage, SessionsList, StepFailed } from "./sessions-list.js";
+import { Window } from "happy-dom";
+import { heldReading, type PageReading } from "@storytree/session-management/page-reading";
+import { waitUntil } from "@storytree/test-waits";
+import { arcsAfter, FAILURES_WINDOW_MS, isSessionRows, mountSessionsList, NEWS_STEP, readContext, refreshFailures, sessionsOutage, SessionsList, StepFailed } from "./sessions-list.js";
 import type { ArcView } from "@storytree/library";
 import { LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
 import { sessionColour } from "../agent-claims/agent-claims.js";
@@ -202,6 +206,50 @@ test("7.33 a failed read of the rows' context readings or of the idle-after and 
     ["forest sessions list: the idle-after setting could not be read", "no idle-after"],
     ["forest sessions list: the leave-after setting could not be read", "no leave-after"],
   ]);
+});
+
+test("7.13 · the page's poll hears the machines store's hostname-to-short-name names when its reads offer them, keeps what it heard when that read fails, and logs the failure", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const heard: unknown[] = [];
+  const hear = { idleAfterMs: () => {}, leaveAfterMs: () => {}, readings: () => {}, machineNames: (names: Record<string, string>) => heard.push(names) };
+  await readContext({ machineNames: async () => ({ "box-a520": "mint" }) }, "p", ["a"], hear);
+  assert.deepEqual(heard, [{ "box-a520": "mint" }]);
+  heard.length = 0;
+  await readContext({}, "p", ["a"], hear);
+  assert.deepEqual(heard, [], "a read that is not offered is not asked");
+  assert.equal(logged.mock.callCount(), 0);
+  await readContext({ machineNames: async () => { throw new Error("no names") } }, "p", ["a"], hear);
+  assert.deepEqual(heard, [], "nothing read replaces what stands");
+  assert.deepEqual(logged.mock.calls.map(call => [call.arguments[0], (call.arguments[1] as Error).message]),
+    [["forest sessions list: the machine names could not be read", "no names"]]);
+});
+
+test("7.13 · a mounted list whose reads offer only the machine names labels each row by the short name its hostname maps to, and by the hostname until they answer", async (t) => {
+  const window = new Window();
+  const globals = { document: window.document, window };
+  const had = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  Object.assign(globalThis, globals);
+  const at = "2026-09-28T12:00:00Z";
+  const lines = [{ project: "demo", seq: 1, at, session: "lane", harness: "claude-code", source: "hook", kind: "prompt-submitted", machine: "box-a520" }] as const;
+  let listener: Parameters<PageReading["subscribe"]>[0] | undefined;
+  const reading: PageReading = { subscribe(next) { listener = next; return () => {}; }, held: () => heldReading({ changes: [], lines: [...lines] }), stop() {} };
+  const host = window.document.createElement("div");
+  window.document.body.append(host);
+  let answer: (names: Record<string, string>) => void = () => {};
+  const mounted = mountSessionsList(host as unknown as HTMLElement, { project: "demo", onHighlight() {}, reading, now: () => new Date(at),
+    reads: { projectTree: async () => ({ stories: [], arcs: [] }), arcViews: async () => [], changesSince: async (_p: string, cursor: number) => ({ changes: [], cursor }),
+      linesSince: async (_p: string, cursor: number) => ({ lines: [], cursor }), machineNames: () => new Promise(resolve => { answer = resolve; }) } as never });
+  t.after(async () => {
+    mounted.stop();
+    await setImmediate();
+    await window.happyDOM.close();
+    for (const key of Object.keys(globals)) { const kept = had[key]; if (kept) Object.defineProperty(globalThis, key, kept); else Reflect.deleteProperty(globalThis, key); }
+  });
+  await listener!.onNews({ changes: [], lines: [...lines] });
+  const machine = () => host.querySelector(".session-machine")?.textContent;
+  assert.equal(await waitUntil(machine, 5000, "the row names its machine by hostname before the names answer"), "box-a520");
+  answer({ "box-a520": "mint" });
+  assert.equal(await waitUntil(() => machine() === "mint" ? machine() : undefined, 5000, "the row names its machine by its short name once the names answer"), "mint");
 });
 
 test("7.33 · a library outage across several polls of the context readings is written once, with no error, and its recovery once", async (t) => {

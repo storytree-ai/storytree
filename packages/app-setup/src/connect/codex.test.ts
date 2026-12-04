@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 
+import { fakeTool } from "../testing/homes.js";
 import { installedCodexVersion, runsElevated } from "./codex.js";
 
 test("2.21 the Codex version connecting reads is the one Codex on the PATH says (on Windows its npm .cmd, which only a shell runs), else the desktop app's CLI's, and none where no Codex answers", async () => {
@@ -32,8 +33,23 @@ test("2.21 the Codex version connecting reads is the one Codex on the PATH says 
   });
 });
 
-test("2.6 asked with no options, the administrator probe gives whoami time to answer: it reads what a generous wait reads, never a reading cut short", {
+test("2.6 asked with no options, the administrator probe never reads a cut-short whoami as not an administrator: it reads what a generous wait reads, or says it could not tell", {
   skip: process.platform !== "win32" && "platform:win32: only Windows has an administrator token to read; elsewhere it is never so",
 }, async () => {
-  assert.equal(await runsElevated(), await runsElevated({ waitMs: 30_000 }));
+  const asked = await runsElevated();
+  assert.ok([await runsElevated({ waitMs: 30_000 }), "could not tell"].includes(asked), `the default wait read ${String(asked)}`);
+});
+
+test("2.6 a whoami that does not answer within the wait reads as could not tell, never as not an administrator; one that answers in time reads its token", {
+  skip: process.platform !== "win32" && "platform:win32: only Windows has an administrator token to read; elsewhere it is never so",
+}, async () => {
+  await withTempDir(async (dir) => {
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    fakeTool(bin, "whoami", { "/groups /fo csv": { out: '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""', code: 0 } }, 3);
+    assert.equal(await runsElevated({ path: bin, waitMs: 500 }), "could not tell");
+    assert.equal(await runsElevated({ path: bin, waitMs: 20_000 }), true);
+    fakeTool(bin, "whoami", { "/groups /fo csv": { out: '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""', code: 0 } }, 1);
+    assert.equal(await runsElevated({ path: bin }), true, "the default wait lets a whoami that answers after a second finish");
+  });
 });

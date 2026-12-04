@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { affectedProject, changedOnMain, movedInFactory, namedOnMain, type AffectedOptions } from "./affected.js";
 import type { AnnotatedTree, HealthWorkItem, Library } from "@storytree/library";
 import { readFile } from "node:fs/promises";
 import { codeSurveyReader, surveyCodeName, type ImportedFolder } from "./code-survey/read-survey.js";
 import { pinWorldOf, type PinWorld } from "./pins/pins.js";
-import { buildGraph, type ProjectGraph } from "./graph.js";
+import { buildGraph, normalizePath, type ProjectGraph } from "./graph.js";
 import { focus, formatFocus, type FocusAnswer, type FocusOptions } from "./focus.js";
 import { crossingsOf, formatCrossing, type CrossingAnswer, type CrossingOptions } from "./code-survey/crossings.js";
 import { formatLinks, linksOf, type LinksAnswer } from "./code-survey/links.js";
@@ -50,7 +50,22 @@ export async function readMap(library: PlanReader, folder: string, imports: read
 export async function focusProject(library: PlanReader, folder: string, options: FocusOptions, imports: readonly ImportedFolder[] = []): Promise<FocusAnswer> {
   if (options.select.startsWith("diff:")) return affectedProject(onBranch(library, folder), folder, { ...options, range: options.select.slice(5) }, current);
   const top = await topOf(folder);
-  return focus(await readMap(library, folder, imports), options, { exists: file => existsSync(path.join(top, file)) });
+  const graph = await readMap(library, folder, imports);
+  return focus(graph, { ...options, select: insideCheckout(graph, top, options.select) }, { exists: file => existsSync(path.join(top, file)) });
+}
+
+function resolved(file: string): string {
+  try { return realpathSync.native(file); } catch { return file; }
+}
+
+function insideCheckout(graph: ProjectGraph, top: string, select: string): string {
+  const wanted = select.startsWith("file:") ? select.slice(5) : undefined;
+  if (wanted === undefined || !path.isAbsolute(wanted)) return select;
+  const mapped = normalizePath(wanted);
+  if (graph.nodes.some(node => (node.kind === "file" || node.kind === "test") && normalizePath(node.id.slice(5)) === mapped)) return select;
+  const inside = path.relative(resolved(top), resolved(wanted));
+  if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) throw new Error(`Map selection not found: ${select}: ${wanted} is outside the checkout the map reads (${top}).`);
+  return `file:${inside.replaceAll("\\", "/")}`;
 }
 
 export async function mapCommand(library: PlanReader, folder: string, options: FocusOptions, json = false, imports: readonly ImportedFolder[] = []): Promise<string> {

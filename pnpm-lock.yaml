@@ -173,6 +173,9 @@ importers:
         specifier: workspace:*
         version: link:../session-management
     devDependencies:
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../property-checks
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -376,6 +379,9 @@ importers:
       '@storytree/map':
         specifier: workspace:*
         version: link:../map
+      '@storytree/plan-usage':
+        specifier: workspace:*
+        version: link:../plan-usage
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
@@ -923,6 +929,25 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
 
+  packages/plan-usage:
+    dependencies:
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
+    devDependencies:
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
   packages/plugin-loader:
     dependencies:
       '@storytree/library':
@@ -1091,6 +1116,9 @@ importers:
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
+      '@storytree/plan-usage':
+        specifier: workspace:*
+        version: link:../plan-usage
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller

@@ -1,3 +1,5 @@
+import type { PlanUsageReading } from "@storytree/plan-usage";
+
 import { ciEstimates, type CiEstimate } from "./estimate.js";
 import type { CiTimesDb } from "./store.js";
 
@@ -14,6 +16,7 @@ export interface CiTimesReading {
   readonly legs: { readonly checks?: number; readonly queue?: number; readonly pulls: readonly CiEstimate[] };
   readonly queue: { readonly reds: number; readonly runs: number };
   readonly now: { readonly inCi: number; readonly inQueue: number };
+  readonly usage?: readonly PlanUsageReading[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,6 +30,12 @@ export function median(values: readonly number[]): number | undefined {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+export function p90(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(0.9 * sorted.length) - 1]!;
 }
 
 export const minutes = (ms: number) => ms / 60_000;

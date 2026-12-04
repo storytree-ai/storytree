@@ -1,7 +1,7 @@
 // Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { access, mkdtemp, readdir, readFile, writeFile, rm, chmod } from "node:fs/promises";
+import { access, mkdtemp, readFile, writeFile, chmod, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -22,32 +22,95 @@ interface Told {
   readonly what: string;
   readonly about: string;
   readonly by: string;
+  readonly attempt?: string;
 }
+
+type AttemptFiles = PrepRun["files"] & { readonly session: string; readonly report: string; readonly pid: string };
+
+interface AttemptJournal {
+  readonly questions: readonly string[];
+  readonly startedAt: string;
+  readonly unit: string;
+  readonly files: AttemptFiles;
+  readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
+  readonly outcome?: {
+    readonly state: "failed" | "succeeded";
+    readonly at: string;
+    readonly code?: number;
+    readonly reason: string;
+    readonly sessionId?: string;
+    readonly diagnostic?: string;
+    readonly questions: readonly string[];
+    readonly files: AttemptFiles;
+  };
+  readonly recordedAt?: string;
+  readonly surfacedQuestions?: readonly string[];
+  readonly surfacedAt?: string;
+  readonly resolvedAt?: string;
+}
+
+interface AttemptSummary {
+  readonly run: string;
+  readonly sessionId?: string;
+  readonly diagnostic?: string;
+  readonly questions: readonly string[];
+  readonly files: AttemptFiles;
+}
+
+interface ScheduledOutcome {
+  readonly process: string;
+  readonly outcome: "ok" | "failed";
+  readonly attempt: string;
+  readonly note: string;
+}
+
+type Wake = PrepWake & { readonly concerns?: readonly AttemptSummary[]; readonly standing?: readonly AttemptSummary[] };
 
 interface Box {
   readonly dir: string;
   readonly launched: PrepRun[];
   readonly told: Told[];
+  readonly recorded: ScheduledOutcome[];
   readonly live: Set<number>;
-  wake(raised: readonly string[], options?: { at?: number; held?: string; launch?: (run: PrepRun) => void | Promise<void>; tell?: (fyi: Told) => Promise<unknown>; graceMs?: number }): Promise<PrepWake>;
+  readonly units: Map<string, "active" | "terminal">;
+  wake(raised: readonly string[], options?: {
+    at?: number;
+    held?: string;
+    launch?: (run: PrepRun) => void | Promise<void>;
+    tell?: (fyi: Told) => Promise<unknown>;
+    record?: (outcome: ScheduledOutcome) => void | Promise<unknown>;
+    unitState?: (unit: string) => "active" | "terminal" | undefined;
+    graceMs?: number;
+  }): Promise<Wake>;
   pending(): Promise<string[]>;
-  unitStarts(pid: number): Promise<void>;
-  unitEnds(run: PrepRun, code: number | undefined): Promise<void>;
+  journal(run: PrepRun): Promise<AttemptJournal>;
+  unitStarts(run: PrepRun, pid: number): Promise<void>;
+  unitEnds(run: PrepRun, code: number | undefined, options?: { report?: boolean }): Promise<void>;
   exists(file: string): Promise<boolean>;
 }
+
+const reportOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.md`);
+const sessionOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.session`);
+const pidOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.pid`);
+const unitOf = (run: PrepRun): string => `question-${run.name}`;
 
 async function withBox(body: (box: Box) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-"));
   const launched: PrepRun[] = [];
   const told: Told[] = [];
+  const recorded: ScheduledOutcome[] = [];
   const live = new Set<number>();
+  const units = new Map<string, "active" | "terminal">();
   const exists = (file: string) => access(file).then(() => true, () => false);
+  const journal = async (run: PrepRun) => JSON.parse(await readFile(path.join(dir, `${run.name}.questions.json`), "utf8")) as AttemptJournal;
   const box: Box = {
     dir,
     launched,
     told,
+    recorded,
     live,
-    wake: (raised, { at = 0, held, launch, tell, graceMs } = {}) =>
+    units,
+    wake: (raised, { at = 0, held, launch, tell, record, unitState, graceMs } = {}) =>
       wakeQuestionPrep({
         dir,
         raised,
@@ -56,20 +119,30 @@ async function withBox(body: (box: Box) => Promise<void>): Promise<void> {
         alive: (pid) => live.has(pid),
         launch: launch ?? ((run) => void launched.push(run)),
         tell: tell ?? (async (fyi) => void told.push(fyi)),
+        record: record ?? ((outcome) => void recorded.push(outcome)),
+        unitState: unitState ?? ((unit) => units.get(unit)),
         ...(held === undefined ? {} : { held }),
         ...(graceMs === undefined ? {} : { graceMs }),
       }),
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
-    async unitStarts(pid) {
+    journal,
+    async unitStarts(run, pid) {
       await writeFile(path.join(dir, "prep.pid"), `${pid}\n`);
+      await writeFile(pidOf(run), `${pid}\n`);
       live.add(pid);
+      units.set(unitOf(run), "active");
     },
-    async unitEnds(run, code) {
+    async unitEnds(run, code, { report = code === 0 } = {}) {
       if (code !== undefined) await writeFile(run.files.exit, `${code}\n`);
-      await writeFile(run.files.ended, "");
-      const pid = await readFile(path.join(dir, "prep.pid"), "utf8").catch(() => "");
+      await writeFile(run.files.ended, code === undefined ? "" : `${code}\n`);
+      if (report) {
+        await writeFile(reportOf(run), `# ${run.name}\n`);
+        const at = new Date(Date.parse((await journal(run)).startedAt) + SECOND);
+        await utimes(reportOf(run), at, at);
+      }
+      const pid = await readFile(pidOf(run), "utf8").catch(() => "");
       live.delete(Number(pid.trim()));
-      await rm(path.join(dir, "prep.pid"), { force: true });
+      units.set(unitOf(run), "terminal");
     },
     exists,
   };
@@ -109,24 +182,35 @@ test("18.5 · a committed question creation notifies question_raised with its id
   });
 });
 
-test("18.5 · a raise with nothing running starts one prep run at once, naming the process and the questions in its brief, and leaves nothing pending", async () => {
+test("18.5 · a raise with nothing running atomically journals the whole attempt before one launch, then records its launch outcome, names the process and questions in its brief, and leaves nothing pending", async () => {
   await withBox(async (box) => {
-    const woke = await box.wake([Q[0], Q[1]]);
+    let observed: AttemptJournal | undefined;
+    const woke = await box.wake([Q[0], Q[1]], {
+      launch: async (run) => {
+        box.launched.push(run);
+        observed = await box.journal(run);
+      },
+    });
 
     assert.equal(box.launched.length, 1, "launched once");
     const run = box.launched[0]!;
     assert.match(run.name, /^prep-2026-12-04-09-[0-9]+$/);
     assert.deepEqual(run.questions, [Q[0], Q[1]]);
-    assert.deepEqual(run.files, {
+    const files: AttemptFiles = {
       brief: path.join(box.dir, `${run.name}.brief.md`),
       log: path.join(box.dir, `${run.name}.log`),
       err: path.join(box.dir, `${run.name}.err`),
+      session: sessionOf(run),
+      report: reportOf(run),
       exit: path.join(box.dir, `${run.name}.exit`),
       ended: path.join(box.dir, `${run.name}.ended`),
-    });
+      pid: pidOf(run),
+    };
+    assert.deepEqual(run.files, files);
+    assert.deepEqual(observed, { questions: [Q[0], Q[1]], startedAt: T0.toISOString(), unit: unitOf(run), files }, "the launcher can observe a complete journal before systemd-run");
+    assert.deepEqual(await box.journal(run), { ...observed, launch: { state: "succeeded", at: T0.toISOString() } });
     const brief = await readFile(run.files.brief, "utf8");
-    for (const named of [PROCESS, Q[0], Q[1]]) assert.ok(brief.includes(named), `the brief names ${named}`);
-    assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, `${run.name}.questions.json`), "utf8")), { questions: [Q[0], Q[1]], startedAt: T0.toISOString() });
+    for (const named of [PROCESS, Q[0], Q[1], files.report]) assert.ok(brief.includes(named), `the brief names ${named}`);
     assert.deepEqual(await box.pending(), []);
     assert.deepEqual({ state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed }, { state: "started", run: run.name, pending: [], failed: [] });
     assert.equal(box.told.length, 0);
@@ -142,7 +226,7 @@ test("18.5 · raises while a session runs start nothing: their ids are added to 
     assert.equal(early.state, "running", "no pid yet, but the run began 30 seconds ago, inside its grace");
     assert.deepEqual(await box.pending(), [Q[1]]);
 
-    await box.unitStarts(4242);
+    await box.unitStarts(run, 4242);
     const queued = await box.wake([Q[1], Q[2]], { at: 600 });
     assert.deepEqual({ state: queued.state, pending: queued.pending }, { state: "running", pending: [Q[1], Q[2]] });
     assert.deepEqual(await box.pending(), [Q[1], Q[2]], "coalesced with no duplicate");
@@ -151,11 +235,11 @@ test("18.5 · raises while a session runs start nothing: their ids are added to 
   });
 });
 
-test("18.5 · a run that ends with exit 0 tells nothing, then exactly one follow-on run starts with the whole pending set, and a wake after it starts nothing more", async () => {
+test("18.5 · a run that ends with exit 0 and its own report succeeds without an FYI, then exactly one follow-on run starts with the whole pending set, and a wake after it starts nothing more", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const first = box.launched[0]!;
-    await box.unitStarts(4242);
+    await box.unitStarts(first, 4242);
     await box.wake([Q[1]], { at: 60 });
     await box.wake([Q[2]], { at: 120 });
     assert.equal(box.launched.length, 1);
@@ -169,11 +253,18 @@ test("18.5 · a run that ends with exit 0 tells nothing, then exactly one follow
     assert.notEqual(second.name, first.name);
     assert.deepEqual(await box.pending(), []);
     assert.equal(box.told.length, 0, "a successful run records no failure");
+    const completed = await box.journal(first);
+    assert.equal(completed.outcome?.state, "succeeded");
+    assert.equal(completed.outcome?.code, 0);
+    assert.equal(completed.outcome?.at, new Date(T0.getTime() + 180 * SECOND).toISOString());
+    assert.deepEqual(completed.outcome?.questions, [Q[0]]);
+    assert.deepEqual(completed.outcome?.files.report, reportOf(first));
+    assert.equal(box.told.length, 0);
 
     assert.equal((await box.wake([], { at: 181 })).state, "running");
     assert.equal(box.launched.length, 2, "the end mark is taken once");
 
-    await box.unitStarts(4343);
+    await box.unitStarts(second, 4343);
     await box.wake([Q[3]], { at: 240 });
     await box.unitEnds(second, 0);
     await box.wake([Q[4]], { at: 300 });
@@ -194,8 +285,10 @@ test("18.5 · a run's nonzero exit, or an end mark with no exit, tells an FYI fo
   await withBox(async (box) => {
     await box.wake([Q[0], Q[1]]);
     const failing = box.launched[0]!;
-    await box.unitStarts(4242);
+    await box.unitStarts(failing, 4242);
     await box.wake([Q[2]], { at: 60 });
+    await writeFile(sessionOf(failing), "session-nonzero\n");
+    await writeFile(failing.files.err, "engine exited 3\n");
     await box.unitEnds(failing, 3);
 
     await box.wake([], { at: 120 });
@@ -210,13 +303,22 @@ test("18.5 · a run's nonzero exit, or an end mark with no exit, tells an FYI fo
       assert.match(fyi.what, new RegExp(`^prep: .*${failing.name}.*\\b3\\b`));
     }
     assert.ok(await box.exists(path.join(box.dir, `${failing.name}.handled`)), "the run is marked handled");
+    const failed = await box.journal(failing);
+    assert.equal(failed.outcome?.state, "failed");
+    assert.equal(failed.outcome?.code, 3);
+    assert.equal(failed.outcome?.sessionId, "session-nonzero");
+    assert.equal(failed.outcome?.diagnostic, "engine exited 3");
+    assert.deepEqual(failed.outcome?.questions, [Q[0], Q[1]]);
+    assert.deepEqual(failed.outcome?.files.report, reportOf(failing));
+    assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: failing.name }]);
+    assert.match(box.recorded[0]?.note ?? "", new RegExp(`${failing.name}.*\\b3\\b`));
     assert.deepEqual(box.launched[1]?.questions, [Q[2]], "the follow-on carries only what was raised, never the failed questions");
 
     await box.wake([], { at: 180 });
     assert.equal(box.told.length, 2, "told once");
 
     const second = box.launched[1]!;
-    await box.unitStarts(4343);
+    await box.unitStarts(second, 4343);
     await box.unitEnds(second, undefined);
     await box.wake([], { at: 240 });
     assert.deepEqual(box.told.slice(2).map(({ about, title, by }) => ({ about, title, by })), [{ about: Q[2], title: "Question prep failed", by: "question prep launcher" }]);
@@ -232,41 +334,92 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
     const [first, second, third] = raised as [string, string, string];
 
     await withBox(async (box) => {
+      const error = "systemd-run: unit question-prep already exists";
       const woke = await box.wake([first, second], {
-        launch: () => {
-          throw new Error("systemd-run: unit question-prep already exists");
+        launch: async (run) => {
+          await writeFile(sessionOf(run), "session-launch-failure\n");
+          await writeFile(run.files.err, "launch diagnostic\n");
+          throw new Error(error);
         },
-        tell: async (fyi) => library.recordFyi(fyi),
+        tell: async (fyi) => {
+          box.told.push(fyi);
+          await library.recordFyi({ title: fyi.title, what: fyi.what, about: fyi.about, by: fyi.by });
+        },
       });
+      assert.ok(woke.run);
+      const launchName = woke.run;
       assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [first, second] });
+      const launchJournal = JSON.parse(await readFile(path.join(box.dir, `${launchName}.questions.json`), "utf8")) as AttemptJournal;
+      assert.deepEqual(launchJournal.launch, { state: "failed", at: T0.toISOString(), error });
+      assert.deepEqual(launchJournal.questions, [first, second]);
+      assert.equal(launchJournal.outcome?.state, "failed");
+      assert.equal(launchJournal.outcome?.at, T0.toISOString());
+      assert.match(launchJournal.outcome?.reason ?? "", /launch[\s\S]*systemd-run: unit question-prep already exists/i);
+      assert.equal(launchJournal.outcome?.sessionId, "session-launch-failure");
+      assert.equal(launchJournal.outcome?.diagnostic, "launch diagnostic");
+      assert.deepEqual(launchJournal.outcome?.questions, [first, second]);
+      assert.deepEqual(launchJournal.outcome?.files, launchJournal.files);
+      assert.equal(launchJournal.recordedAt, T0.toISOString());
+      assert.deepEqual(launchJournal.surfacedQuestions, [first, second]);
+      assert.equal(launchJournal.surfacedAt, T0.toISOString());
+      assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: launchName }]);
+      assert.match(box.recorded[0]?.note ?? "", new RegExp(`launch[\\s\\S]*systemd-run: unit question-prep already exists[\\s\\S]*\\[attempt=${launchName}\\]`, "i"));
+      assert.deepEqual(box.told.map(({ title, about, by, attempt }) => ({ title, about, by, attempt })), [first, second].map((about) => ({ title: "Question prep failed", about, by: "question prep launcher", attempt: launchName })));
+      for (const fyi of box.told) assert.match(fyi.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; session session-launch-failure; diagnostic launch diagnostic; \\[attempt=${launchName}\\]$`));
+      assert.deepEqual(woke.concerns?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first, second] }]);
+      assert.deepEqual(woke.standing, []);
+      assert.match(woke.said, new RegExp(`Concerns:[\\s\\S]*${launchName}[\\s\\S]*session session-launch-failure[\\s\\S]*diagnostic launch diagnostic`));
       const fyis = await library.unheardFyis();
       assert.deepEqual(
         fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
         [first, second].sort().map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })),
       );
-      for (const { fields } of fyis) assert.match(fields.what, /^launch: .*systemd-run: unit question-prep already exists/);
+      for (const { fields } of fyis) assert.match(fields.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; session session-launch-failure; diagnostic launch diagnostic; \\[attempt=${launchName}\\]$`));
       for (const id of [first, second]) {
         assert.equal(await library.questionPrediction(id), null, "no sealed prediction");
         assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
       }
       assert.deepEqual(await box.pending(), [], "a failed start is not kept to be told again");
 
+      const reconciled = await box.wake([], { at: 1 });
+      assert.equal(reconciled.state, "idle");
+      assert.deepEqual(reconciled.concerns, []);
+      assert.deepEqual(reconciled.standing?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first, second] }]);
+      assert.match(reconciled.said, new RegExp(`Standing:[\\s\\S]*${launchName}[\\s\\S]*session session-launch-failure[\\s\\S]*diagnostic launch diagnostic`));
+      assert.equal(box.told.length, 2, "reconciliation does not repeat either FYI");
+      assert.equal(box.recorded.length, 1, "reconciliation does not repeat the scheduled failure");
+      box.recorded.push({ process: PROCESS, outcome: "ok", attempt: "retry-start-only", note: "retry started" });
+
       const later = await box.wake([third], { at: 10 });
       assert.equal(later.state, "started", "the failed run does not count as running");
       assert.deepEqual(box.launched.map(({ questions }) => questions), [[third]]);
+      assert.deepEqual(later.standing?.map(({ run }) => run), [launchName], "a retry's start-only ok does not hide the launch failure");
+      const duringRetry = await box.wake([], { at: 11 });
+      assert.equal(duringRetry.state, "running");
+      assert.deepEqual(duringRetry.standing?.map(({ run }) => run), [launchName]);
+      assert.equal(box.told.length, 2);
+      assert.equal(box.recorded.filter(({ attempt }) => attempt === launchName).length, 1);
     });
   });
 });
 
 test("18.5 · a launch that rejects is told the same way, for each question, with the rejection's message", async () => {
   await withBox(async (box) => {
-    const woke = await box.wake([Q[0], Q[1]], { launch: async () => Promise.reject(new Error("spawn EAGAIN")) });
+    const woke = await box.wake([Q[0], Q[1]], {
+      launch: async (run) => {
+        await writeFile(sessionOf(run), " \t\n");
+        throw new Error("spawn EAGAIN");
+      },
+    });
     assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [Q[0], Q[1]] });
+    const journal = JSON.parse(await readFile(path.join(box.dir, `${woke.run}.questions.json`), "utf8")) as AttemptJournal;
+    assert.equal(journal.outcome?.sessionId, undefined, "a whitespace-only launch session is no session id");
     assert.deepEqual(box.told.map(({ about }) => about), [Q[0], Q[1]]);
     for (const fyi of box.told) {
       assert.equal(fyi.title, "Question prep failed");
       assert.equal(fyi.by, "question prep launcher");
-      assert.match(fyi.what, /^launch: .*spawn EAGAIN/);
+      assert.equal(fyi.attempt, woke.run);
+      assert.match(fyi.what, new RegExp(`^launch: .*spawn EAGAIN; \\[attempt=${woke.run}\\]$`));
     }
   });
 });
@@ -280,29 +433,217 @@ test("18.5 · a run with no end mark past its grace and no live pid is told fail
     assert.equal(inside.state, "running", "a pid-less run is still starting within its grace");
     assert.equal(box.told.length, 0);
 
-    const after = await box.wake([], { at: 121 });
-    assert.equal(after.state, "started", "past its grace with no pid, the lost run no longer blocks");
-    assert.deepEqual(box.launched[1]?.questions, [Q[1]], "what was raised meanwhile starts the follow-on");
-    assert.equal(box.told.length, 1);
+    await box.unitStarts(lost, 4242);
+    await writeFile(path.join(box.dir, "prep.pid"), "9999\n");
+    const alive = await box.wake([], { at: 3_600, unitState: () => undefined });
+    assert.equal(alive.state, "running", "the attempt's own live pid holds it when the global pid is stale");
+    assert.equal(box.launched.length, 1);
+    assert.equal(box.told.length, 0);
+    assert.equal((await box.journal(lost)).outcome, undefined);
+
+    box.live.delete(4242);
+    const dead = await box.wake([], { at: 3_601, unitState: () => undefined });
+    assert.equal(dead.state, "started", "a dead attempt pid past grace permits reconciliation and the follow-on");
+    assert.deepEqual(box.launched[1]?.questions, [Q[1]]);
     assert.deepEqual({ title: box.told[0]?.title, about: box.told[0]?.about, by: box.told[0]?.by }, { title: "Question prep failed", about: Q[0], by: "question prep launcher" });
     assert.match(box.told[0]!.what, new RegExp(`^prep: .*${lost.name}.*no end mark`));
+    assert.equal((await box.journal(lost)).outcome?.state, "failed");
     assert.ok(await box.exists(path.join(box.dir, `${lost.name}.handled`)));
 
-    await box.wake([], { at: 122 });
+    await box.wake([], { at: 3_602 });
     assert.equal(box.told.length, 1, "told once");
+  });
+});
+
+test("18.5 · an exact-unit terminal reading reconciles a missing end mark as a durable no-report failure instead of waiting for grace or a global pid", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const lost = box.launched[0]!;
+    await box.unitStarts(lost, 4242);
+    box.live.delete(4242);
+    box.units.set(unitOf(lost), "terminal");
+
+    const inside = await box.wake([Q[1]], { at: 30, unitState: (unit) => unit === unitOf(lost) ? "terminal" : undefined });
+    assert.equal(inside.state, "started", "the exact unit is terminal even inside the old pid-less grace");
+    assert.deepEqual(box.launched[1]?.questions, [Q[1]]);
+    assert.equal(box.told.length, 1);
+    assert.match(box.told[0]!.what, new RegExp(`^prep: .*${lost.name}.*no (end mark|report)`));
+    const journal = await box.journal(lost);
+    assert.equal(journal.outcome?.state, "failed");
+    assert.match(journal.outcome?.reason ?? "", /terminal|no end mark|no report/);
+
+    await box.wake([], { at: 31 });
+    assert.equal(box.told.length, 1, "the exact-unit failure is surfaced once");
+  });
+});
+
+test("18.5 · an active exact attempt is adopted without a duplicate launch even when its global pid reading is stale", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const run = box.launched[0]!;
+    await box.unitStarts(run, 4242);
+    box.live.delete(4242);
+
+    const adopted = await box.wake([Q[1]], { at: 3_600, unitState: (unit) => unit === unitOf(run) ? "active" : undefined });
+    assert.equal(adopted.state, "running");
+    assert.equal(box.launched.length, 1);
+    assert.deepEqual(adopted.pending, [Q[1]]);
+    assert.equal(box.told.length, 0);
+    assert.equal((await box.journal(run)).outcome, undefined);
+  });
+});
+
+test("18.5 · a crash after launch but before its launch-outcome update is reconciled from the attempt's terminal unit and evidence", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const run = box.launched[0]!;
+    const interrupted = JSON.parse(await readFile(path.join(box.dir, `${run.name}.questions.json`), "utf8")) as Record<string, unknown>;
+    delete interrupted.launch;
+    await writeFile(path.join(box.dir, `${run.name}.questions.json`), JSON.stringify(interrupted));
+    box.units.set(unitOf(run), "terminal");
+    await writeFile(run.files.exit, "0\n");
+
+    const woke = await box.wake([], { at: 60, unitState: () => "terminal" });
+    assert.equal(woke.state, "idle");
+    const journal = await box.journal(run);
+    assert.equal(journal.outcome?.state, "failed");
+    assert.equal(journal.outcome?.code, 0);
+    assert.match(journal.outcome?.reason ?? "", /report/);
+    assert.deepEqual(box.told.map(({ about }) => about), [Q[0]]);
+  });
+});
+
+test("18.5 · exit 0 without its attempt report is durably failed with session and diagnostic evidence, recorded and told before its markers, with the outcome persisted before only its own pid is cleaned", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0], Q[1]]);
+    const run = box.launched[0]!;
+    await box.unitStarts(run, 4242);
+    await writeFile(sessionOf(run), "session-zero-no-report\n");
+    await writeFile(run.files.err, "claude-code: unrecognized_model\n");
+    await writeFile(run.files.log, "engine returned successfully without the report\n");
+    await box.unitEnds(run, 0, { report: false });
+    await writeFile(path.join(box.dir, "prep.pid"), "4343\n");
+    const at = new Date(T0.getTime() + 60 * SECOND).toISOString();
+
+    const woke = await box.wake([], {
+      at: 60,
+      record: async (outcome) => {
+        const during = await box.journal(run);
+        assert.equal(during.outcome?.state, "failed", "the terminal outcome is durable before the external outcome write");
+        assert.equal(during.recordedAt, undefined, "the external-write marker is not written early");
+        assert.equal(await box.exists(pidOf(run)), true, "the attempt pid is not cleaned before its outcome");
+        box.recorded.push(outcome);
+      },
+      tell: async (fyi) => {
+        const during = await box.journal(run);
+        assert.equal(during.recordedAt, at, "the scheduled outcome is marked before briefing");
+        assert.equal(during.surfacedQuestions?.includes(fyi.about) ?? false, false, "each FYI precedes its surfaced marker");
+        box.told.push(fyi);
+      },
+    });
+
+    assert.equal(woke.state, "idle");
+    const journal = await box.journal(run);
+    assert.equal(journal.outcome?.state, "failed");
+    assert.equal(journal.outcome?.at, at);
+    assert.equal(journal.outcome?.code, 0);
+    assert.match(journal.outcome?.reason ?? "", /exit 0.*report|report.*exit 0/);
+    assert.equal(journal.outcome?.sessionId, "session-zero-no-report");
+    assert.equal(journal.outcome?.diagnostic, "claude-code: unrecognized_model");
+    assert.deepEqual(journal.outcome?.questions, [Q[0], Q[1]]);
+    assert.deepEqual(journal.outcome?.files, { ...journal.files });
+    assert.equal(journal.recordedAt, at);
+    assert.deepEqual(journal.surfacedQuestions, [Q[0], Q[1]]);
+    assert.equal(journal.surfacedAt, at);
+    assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: run.name }]);
+    assert.equal(box.recorded[0]?.note, `run ${run.name} ended with exit 0 but no report; session session-zero-no-report; diagnostic claude-code: unrecognized_model; [attempt=${run.name}]`);
+    assert.deepEqual(box.told.map(({ title, about, by }) => ({ title, about, by })), [Q[0], Q[1]].map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })));
+    assert.match(box.told[0]!.what, /session-zero-no-report[\s\S]*unrecognized_model|unrecognized_model[\s\S]*session-zero-no-report/);
+    assert.deepEqual(woke.concerns?.map(({ run: name, sessionId, diagnostic, questions }) => ({ run: name, sessionId, diagnostic, questions })), [{ run: run.name, sessionId: "session-zero-no-report", diagnostic: "claude-code: unrecognized_model", questions: [Q[0], Q[1]] }]);
+    assert.deepEqual(woke.standing, []);
+    assert.match(woke.said, new RegExp(`Concerns[\\s\\S]*${run.name}`));
+    assert.equal(await box.exists(pidOf(run)), false, "the matching attempt pid is removed after its outcome");
+    assert.equal((await readFile(path.join(box.dir, "prep.pid"), "utf8")).trim(), "4343", "another attempt's global pid is left alone");
+    for (const file of [run.files.brief, run.files.log, run.files.err, sessionOf(run), run.files.exit, run.files.ended, path.join(box.dir, `${run.name}.questions.json`)]) {
+      assert.equal(await box.exists(file), true, `${path.basename(file)} remains as attempt evidence`);
+    }
+  });
+});
+
+test("18.5 · stale evidence and another attempt's report or session path cannot make an attempt succeed", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const run = box.launched[0]!;
+    await box.unitStarts(run, 4242);
+    await writeFile(reportOf(run), "# an earlier attempt\n");
+    await writeFile(sessionOf(run), "stale-session\n");
+    await writeFile(run.files.err, "stale diagnostic\n");
+    const stale = new Date(Date.parse((await box.journal(run)).startedAt) - SECOND);
+    for (const file of [reportOf(run), sessionOf(run), run.files.err]) await utimes(file, stale, stale);
+    await box.unitEnds(run, 0, { report: false });
+
+    await box.wake([], { at: 60 });
+    const journal = await box.journal(run);
+    assert.equal(journal.outcome?.state, "failed", "a report older than startedAt is not this attempt's report");
+    assert.equal(journal.outcome?.sessionId, undefined);
+    assert.equal(journal.outcome?.diagnostic, undefined);
   });
 
   await withBox(async (box) => {
     await box.wake([Q[0]]);
-    await box.unitStarts(4242);
-    const stale = await box.wake([Q[1]], { at: 3_600 });
-    assert.equal(stale.state, "running", "a live pid is a running session, however old");
-    assert.equal(box.told.length, 0);
+    const run = box.launched[0]!;
+    await box.unitStarts(run, 4242);
+    const foreign = JSON.parse(await readFile(path.join(box.dir, `${run.name}.questions.json`), "utf8")) as AttemptJournal & { files: { report: string; session: string } };
+    const otherReport = path.join(box.dir, "prep-other.md");
+    const otherSession = path.join(box.dir, "prep-other.session");
+    await writeFile(otherReport, "# another attempt succeeded\n");
+    await writeFile(otherSession, "another-attempt-session\n");
+    await writeFile(path.join(box.dir, `${run.name}.questions.json`), JSON.stringify({ ...foreign, files: { ...foreign.files, report: otherReport, session: otherSession } }));
+    await box.unitEnds(run, 0, { report: false });
 
-    box.live.delete(4242);
-    const dead = await box.wake([], { at: 3_601 });
-    assert.equal(dead.state, "started", "the pid is gone with no end mark");
-    assert.match(box.told[0]?.what ?? "", /^prep: .*no end mark/);
+    await box.wake([], { at: 60 });
+    const journal = await box.journal(run);
+    assert.equal(journal.outcome?.state, "failed", "another attempt's report path is rejected");
+    assert.equal(journal.outcome?.sessionId, undefined, "another attempt's session path is rejected");
+  });
+});
+
+test("18.5 · an unsurfaced failure reads as Concerns, a surfaced unresolved one as Standing through a retry's start-only ok, and only the retry's own successful report resolves it", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const failedRun = box.launched[0]!;
+    await box.unitStarts(failedRun, 4242);
+    await writeFile(sessionOf(failedRun), "session-standing\n");
+    await box.unitEnds(failedRun, 0, { report: false });
+
+    const concern = await box.wake([], { at: 60 });
+    assert.deepEqual(concern.concerns?.map(({ run }) => run), [failedRun.name]);
+    assert.deepEqual(concern.standing, []);
+    assert.deepEqual((await box.journal(failedRun)).surfacedQuestions, [Q[0]]);
+
+    const standing = await box.wake([], { at: 61 });
+    assert.deepEqual(standing.concerns, []);
+    assert.deepEqual(standing.standing?.map(({ run, sessionId }) => ({ run, sessionId })), [{ run: failedRun.name, sessionId: "session-standing" }]);
+    assert.match(standing.said, new RegExp(`Standing[\\s\\S]*${failedRun.name}`));
+    assert.equal(box.told.length, 1);
+
+    const retry = await box.wake([Q[1]], { at: 120 });
+    assert.equal(retry.state, "started");
+    const retryRun = box.launched[1]!;
+    assert.notEqual(retryRun.name, failedRun.name);
+    box.recorded.push({ process: PROCESS, outcome: "ok", attempt: retryRun.name, note: `retry ${retryRun.name} started` });
+    await box.unitStarts(retryRun, 4343);
+    const duringRetry = await box.wake([], { at: 121 });
+    assert.deepEqual(duringRetry.standing?.map(({ run }) => run), [failedRun.name], "the start-only ok does not erase journal-backed visibility");
+    assert.equal((await box.journal(failedRun)).resolvedAt, undefined);
+
+    await box.unitEnds(retryRun, 0);
+    const resolved = await box.wake([], { at: 180 });
+    assert.deepEqual(resolved.concerns, []);
+    assert.deepEqual(resolved.standing, []);
+    assert.equal((await box.journal(retryRun)).outcome?.state, "succeeded");
+    assert.equal((await box.journal(failedRun)).resolvedAt, new Date(T0.getTime() + 180 * SECOND).toISOString());
+    assert.equal(box.told.length, 1, "resolution writes no second failure FYI");
   });
 });
 
@@ -329,18 +670,21 @@ const RUN: PrepRun = {
     brief: "/lanes/question-prep/prep-2026-12-04-09-1.brief.md",
     log: "/lanes/question-prep/prep-2026-12-04-09-1.log",
     err: "/lanes/question-prep/prep-2026-12-04-09-1.err",
+    session: "/lanes/question-prep/prep-2026-12-04-09-1.session",
+    report: "/lanes/question-prep/prep-2026-12-04-09-1.md",
     exit: "/lanes/question-prep/prep-2026-12-04-09-1.exit",
     ended: "/lanes/question-prep/prep-2026-12-04-09-1.ended",
+    pid: "/lanes/question-prep/prep-2026-12-04-09-1.pid",
   },
 };
 
 test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<hour>-1, the next in the same hour -2, and a new hour starts again at 1", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
-    await box.unitStarts(4242);
+    await box.unitStarts(box.launched[0]!, 4242);
     await box.unitEnds(box.launched[0]!, 0);
     await box.wake([Q[1]], { at: 60 });
-    await box.unitStarts(4343);
+    await box.unitStarts(box.launched[1]!, 4343);
     await box.unitEnds(box.launched[1]!, 0);
     await box.wake([Q[2]], { at: 3600 });
 
@@ -364,13 +708,22 @@ test("18.5 · the prep unit's command is systemd-run for its own user unit, name
   assert.equal(argv.length, 10);
 });
 
-test("18.5 · the prep unit's script writes its own pid to prep.pid, runs the lane with the brief, log and err files, then writes the exit status, the end mark and removes prep.pid, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
+test("18.5 · the prep unit's script writes its own global and attempt pids, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves both pids for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-unit-"));
   try {
     const run: PrepRun = {
       name: "prep-2026-12-04-09-2",
       questions: [Q[0]],
-      files: Object.fromEntries(["brief.md", "log", "err", "exit", "ended"].map((ext) => [ext === "brief.md" ? "brief" : ext, path.join(dir, `prep-2026-12-04-09-2.${ext}`)])) as unknown as PrepRun["files"],
+      files: {
+        brief: path.join(dir, "prep-2026-12-04-09-2.brief.md"),
+        log: path.join(dir, "prep-2026-12-04-09-2.log"),
+        err: path.join(dir, "prep-2026-12-04-09-2.err"),
+        session: path.join(dir, "prep-2026-12-04-09-2.session"),
+        report: path.join(dir, "prep-2026-12-04-09-2.md"),
+        exit: path.join(dir, "prep-2026-12-04-09-2.exit"),
+        ended: path.join(dir, "prep-2026-12-04-09-2.ended"),
+        pid: path.join(dir, "prep-2026-12-04-09-2.pid"),
+      },
     };
     const runLane = path.join(dir, "run-lane.sh");
     await writeFile(runLane, `printf '%s\\n' "$1" "$2" "$3" > "${dir}/lane.args"\ncat "${dir}/prep.pid" > "${dir}/lane.pid"\nprintf '%s\\n' "$PPID" > "${dir}/lane.ppid"\nexit 7\n`);
@@ -384,8 +737,10 @@ test("18.5 · the prep unit's script writes its own pid to prep.pid, runs the la
     assert.deepEqual((await readFile(path.join(dir, "lane.args"), "utf8")).split("\n").slice(0, 3), [run.files.brief, run.files.log, run.files.err]);
     assert.equal((await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), (await readFile(path.join(dir, "lane.ppid"), "utf8")).trim(), "prep.pid held the starting shell's own pid while the lane ran");
     assert.equal((await readFile(run.files.exit, "utf8")).trim(), "7");
-    assert.equal(await readFile(run.files.ended, "utf8"), "");
-    assert.deepEqual((await readdir(dir)).filter((name) => name === "prep.pid"), [], "prep.pid is removed once the lane ends");
+    assert.equal(await readFile(run.files.ended, "utf8"), "7\n");
+    const pid = (await readFile(path.join(dir, "prep.pid"), "utf8")).trim();
+    assert.equal(pid, (await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), "the global pid remains for reconciliation");
+    assert.equal((await readFile(run.files.pid, "utf8")).trim(), pid, "the attempt pid remains for outcome-first cleanup");
   } finally {
     await removeTemp(dir);
   }

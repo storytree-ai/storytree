@@ -426,6 +426,41 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
   });
 });
 
+test("20.10 · a keyed red is joined to the session whose fix-started line carries its fix key and increment after it, and discounted only when that session backed off; a session merely named like a fix, an ordinary session, a key on another increment and a fix-started line before the red join nothing", async () => {
+  await withWorld(async ({ log, library, project, inc }) => {
+    const hook = { source: "hook", folder: "/work", harness: "claude-code" } as const;
+    const append = (session: string, line: Record<string, unknown>, at: string) => log.append(project, { ...hook, session, ...line } as NewLine, { at });
+
+    await append("pull-request-5", { kind: "pr-red", pr: 5, increment: inc.built, conflict: false, checks: ["test"], fix: "5-k1" }, "2026-11-10T01:00:00.000Z");
+    await append("K", { kind: "fix-started", pr: 5, increment: inc.built, fix: "5-k1" }, "2026-11-10T01:00:30.000Z");
+    await append("K", { kind: "claim-refused", increment: inc.built, holder: "holder-lane", reason: "yield" }, "2026-11-10T01:01:00.000Z");
+    await append("K", { kind: "session-ended", reason: "backed off" }, "2026-11-10T01:02:00.000Z");
+
+    await append("pull-request-8", { kind: "pr-red", pr: 8, increment: inc.sharedA, conflict: false, checks: ["test"], fix: "8-k2" }, "2026-11-12T04:00:00.000Z");
+    await append("N", { kind: "session-named", title: "Fix PR #8, session 1" }, "2026-11-12T04:00:30.000Z");
+    await append("N", { kind: "claim-refused", increment: inc.sharedA, holder: "holder-named", reason: "yield" }, "2026-11-12T04:01:00.000Z");
+    await append("N", { kind: "session-ended", reason: "backed off" }, "2026-11-12T04:02:00.000Z");
+    await append("O", { kind: "session-started", how: "startup" }, "2026-11-12T04:03:00.000Z");
+    await append("O", { kind: "claim-refused", increment: inc.sharedA, holder: "holder-ordinary", reason: "yield" }, "2026-11-12T04:04:00.000Z");
+    await append("O", { kind: "session-ended", reason: "backed off" }, "2026-11-12T04:05:00.000Z");
+
+    await append("Y", { kind: "fix-started", pr: 9, increment: inc.sharedB, fix: "9-k5" }, "2026-11-11T09:00:00.000Z");
+    await append("pull-request-9", { kind: "pr-red", pr: 9, increment: inc.sharedB, conflict: false, checks: ["test"], fix: "9-k4" }, "2026-11-11T09:10:00.000Z");
+    await append("Z", { kind: "fix-started", pr: 9, increment: inc.built, fix: "9-k4" }, "2026-11-11T09:11:00.000Z");
+    await append("Z", { kind: "claim-refused", increment: inc.sharedB, holder: "holder-other", reason: "yield" }, "2026-11-11T09:12:00.000Z");
+    await append("Z", { kind: "session-ended", reason: "backed off" }, "2026-11-11T09:13:00.000Z");
+    await append("pull-request-9", { kind: "pr-red", pr: 9, increment: inc.sharedB, conflict: false, checks: ["test"], fix: "9-k5" }, "2026-11-11T10:00:00.000Z");
+    await append("Y", { kind: "claim-refused", increment: inc.sharedB, holder: "holder-early", reason: "yield" }, "2026-11-11T10:01:00.000Z");
+    await append("Y", { kind: "session-ended", reason: "backed off" }, "2026-11-11T10:02:00.000Z");
+
+    const rows = await laneRows({ log, library, project }, { from: "2026-11-01", to: "2026-11-30" });
+    const by = new Map(rows.map((one) => [one.increment, one]));
+    assert.equal(by.get(inc.built)!.fixSessions, 0, "the fix session its key names backed off, though nothing in its name says it is a fix");
+    assert.equal(by.get(inc.sharedA)!.fixSessions, 1, "a session named like the fix and an ordinary session that backed off discount a keyed red with no fix-started line for it: neither");
+    assert.equal(by.get(inc.sharedB)!.fixSessions, 2, "a fix-started line of another increment, or from before the red, joins nothing");
+  });
+});
+
 test("20.9 · measuresText groups back-offs by contested capability or increment with counts, distinct holders, yielding increments and sessions, and each back-off's spend or unattribution", () => {
   const capability = { kind: "capability", id: "capability_c", title: "Email form" } as const;
   const capabilityBackOffs: BackOff[] = [

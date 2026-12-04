@@ -321,8 +321,9 @@ test("8.27 a start's reader answers its first ask from the main already fetched 
     git(stalled, "remote", "set-url", "origin", `git://127.0.0.1:${address.port}/stall.git`);
     const restarted = codeSurveyReader({ startFromFetched: true });
     assert.equal(await claimLines(restarted.read(stalled, tree)), 2);
+    await waitUntil(() => connections > 0, 4_000, "the start's fetch to connect");
     assert.equal(connections, 1, "the start's fetch was asked for");
-    assert.equal(sockets.size, 1, "and is still open when the first answer lands");
+    assert.equal(sockets.size, 1, "and is still open after the first answer, which did not wait on it");
     assert.equal(await claimLines(restarted.read(stalled, tree)), 2, "a fetch that fails leaves the next ask on the main already fetched");
     assert.equal(connections, 1, "the next ask waits on the start's fetch rather than starting another");
     await waitUntil(() => sockets.size === 0, 5_000, "the start's fetch's connection to close: no git process the reading started outlives it");

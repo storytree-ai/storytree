@@ -2,6 +2,9 @@ import { hostname } from "node:os";
 
 import type { Storytree } from "@storytree/library";
 
+import { CLOUD_MACHINE } from "../readings.js";
+
+export { CLOUD_MACHINE };
 import { machineOf, storytreeHome, trunksPool } from "@storytree/project-and-caller";
 
 export type Server = Pick<Storytree, "ownDatabase">;
@@ -21,7 +24,6 @@ const SHORT_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 
 export const NO_MACHINE = "none";
 
-export const CLOUD_MACHINE = "cloud";
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS machines (
   id       text PRIMARY KEY,

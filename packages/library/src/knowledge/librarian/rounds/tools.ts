@@ -36,7 +36,7 @@ export function librarianTools({ tools }: { tools?: () => readonly string[] } = 
         });
         return { text: "The librarian's worklist. Review graduation at every landing; each other list shows its first few, with counts: read any note whole by its ID.", data: { worklist: worklistView(full) } };
       }, { consumers: ["agent"] });
-      define("link", "Make one note rest on another, preserving its existing links. A definition rests only on the decision that created its term. A question, open or settled, links the evidence it cites this way: a note, decision, research, increment or another question. A decision linking a decision gives why: at most two lines, why an agent would follow it and why it was linked.", z.object({ from: text, to: text, why: text.optional() }), async ({ from, to, why }, { library, writer }) => {
+      define("link", "Make one note rest on another, preserving its existing links. A definition rests only on the decision that created its term. A question, open or settled, links the evidence it cites this way: a note, decision, research, increment or another question. An arc or increment links the research it produced this way, keeping the links it has, and links only research. A decision linking a decision gives why: at most two lines, why an agent would follow it and why it was linked.", z.object({ from: text, to: text, why: text.optional() }), async ({ from, to, why }, { library, writer }) => {
         const note = await link(library, from, to, writer, why);
         return { text: `${from} rests on ${to}.`, data: { id: note.id } };
       }, { writes: true });

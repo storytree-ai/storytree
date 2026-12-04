@@ -103,6 +103,28 @@ test("1.20 · A lane cut off by a lost connection is held until the library and 
   assert.equal(recorded.length, 1);
 });
 
+test("1.20 · a connection-loss residue edit the library refuses is said in the runner's log, never thrown: a lane held past the ceiling still ends 75, and a lane handed to a fresh one still finishes 0", async (t) => {
+  const { options, told, script, reset } = await cutOffLane(t);
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "arc" && args[1] === "increment" && args[2] === "edit") throw new Error("residue edit refused\nsecond line");
+    return args[0] === "library" ? "The breakdown." : "";
+  };
+  const said = () => options.lines.filter((line) => line.includes("storytree arc increment edit refused: residue edit refused"));
+
+  Object.assign(options.env, { FIRST: "cut", LATER: "report" });
+  script.answers = Array(100).fill(false);
+  assert.equal(await runLane(options), 75, "a network that does not return leaves the lane queued though its residue was refused");
+  assert.equal(said().length, 1, "the refusal is said once, by its first line");
+  assert.ok(!said()[0].includes("second line"));
+
+  await reset();
+  Object.assign(options.env, { FIRST: "cut", LATER: "empty" });
+  script.answers = [true];
+  assert.equal(await runLane(options), 0, "the fresh lane finishes though its residue was refused");
+  assert.equal(said().length, 1);
+});
+
 test("1.20 · the network is back only when both the library and GitHub answer", async () => {
   for (const [down, expected] of [[[], true], [["pnpm"], false], [["gh"], false]]) {
     const asked = [];
@@ -190,6 +212,37 @@ test("1.23 · when its engine exits, the runner stops what the engine left runni
   assert.match(said, new RegExp(`left running by the engine, stopped by SIGKILL: pid ${stubborn} \\(sleep 302\\)`));
   assert.doesNotMatch(said, new RegExp(`pid ${hook} `), "a hand-off that ended on its own is not named");
   assert.equal(options.lines.at(-1), "2026-10-06T00:00:00Z engine claude exit 0");
+});
+
+const FEEDER = `const fs = require("node:fs"), { spawn } = require("node:child_process");
+const [stubborn, mark, out] = process.argv.slice(1);
+const alive = (pid) => { try { const stat = fs.readFileSync("/proc/" + pid + "/stat", "utf8"); return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z"; } catch { return false; } };
+let died = 0;
+setInterval(() => {
+  if (!died && !alive(stubborn)) { died = Date.now(); fs.writeFileSync(out, String(died)); }
+  if (died && Date.now() - died > 4000) process.exit();
+  spawn("sleep", ["2"], { env: { ...process.env, STORYTREE_LANE_RUN: mark }, detached: true, stdio: "ignore" }).unref();
+}, 20);
+setTimeout(() => process.exit(), 20000);`;
+
+test("1.33 · after it kills what ignored SIGTERM, the runner waits on its own bound (killWaitMs), not the graceful-shutdown wait (graceMs): with graceMs 6 s and killWaitMs 1 s and the engine's mark still appearing on new processes, it stops waiting about 1 s after the kill", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
+  const options = await lane(t);
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  const pids = join(options.home, "pids"), died = join(options.home, "died");
+  options.commands.claude = command(`const { spawn, execFileSync } = require("node:child_process"); const fs = require("node:fs");
+    const stubborn = Number(execFileSync("sh", ["-c", "trap '' TERM; exec sleep 303 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }).trim());
+    const env = { ...process.env }; const mark = env.STORYTREE_LANE_RUN; delete env.STORYTREE_LANE_RUN;
+    const feeder = spawn(process.execPath, ["-e", ${JSON.stringify(FEEDER)}, String(stubborn), mark, ${JSON.stringify(died)}], { env, detached: true, stdio: "ignore" }); feeder.unref();
+    fs.writeFileSync(${JSON.stringify(pids)}, JSON.stringify({ stubborn, feeder: feeder.pid }));`);
+  options.reap = { settleMs: 300, graceMs: 6_000, killWaitMs: 1_000, everyMs: 100 };
+  assert.equal(await runLane(options), 0, await readFile(options.err, "utf8"));
+  const returned = Date.now();
+  const { stubborn, feeder } = JSON.parse(await readFile(pids, "utf8"));
+  t.after(() => { for (const pid of [stubborn, feeder]) try { process.kill(pid, "SIGKILL"); } catch {} });
+  assert.match(options.lines.join("\n"), new RegExp(`left running by the engine, stopped by SIGKILL: pid ${stubborn} `));
+  const waited = returned - Number(await readFile(died, "utf8"));
+  assert.ok(waited >= 700, `waited ${waited} ms after the kill: the wait after SIGKILL is on killWaitMs, 1000 ms`);
+  assert.ok(waited < 3_500, `waited ${waited} ms after the kill: the wait after SIGKILL is not on graceMs, 6000 ms`);
 });
 
 test("4.43 · a watcher a lane starts by its hand-over outlives the lane: the runner does not stop it", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {

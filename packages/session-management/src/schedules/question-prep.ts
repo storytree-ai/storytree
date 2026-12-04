@@ -1,20 +1,26 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const FAILED_TITLE = "Question prep failed";
 const LAUNCHER = "question prep launcher";
 const DEFAULT_GRACE_MS = 120_000;
 
+type PrepFiles = {
+  readonly brief: string;
+  readonly log: string;
+  readonly err: string;
+  readonly session: string;
+  readonly report: string;
+  readonly exit: string;
+  readonly ended: string;
+  readonly pid: string;
+};
+
 export interface PrepRun {
   readonly name: string;
   readonly questions: readonly string[];
-  readonly files: {
-    readonly brief: string;
-    readonly log: string;
-    readonly err: string;
-    readonly exit: string;
-    readonly ended: string;
-  };
+  readonly files: PrepFiles;
 }
 
 export interface PrepFailure {
@@ -22,6 +28,15 @@ export interface PrepFailure {
   readonly what: string;
   readonly about: string;
   readonly by: string;
+  readonly attempt?: string;
+}
+
+export interface PrepSummary {
+  readonly run: string;
+  readonly sessionId?: string;
+  readonly diagnostic?: string;
+  readonly questions: readonly string[];
+  readonly files: PrepFiles;
 }
 
 export interface PrepWake {
@@ -29,7 +44,16 @@ export interface PrepWake {
   readonly run?: string;
   readonly pending: readonly string[];
   readonly failed: readonly string[];
+  readonly concerns: readonly PrepSummary[];
+  readonly standing: readonly PrepSummary[];
   readonly said: string;
+}
+
+export interface ScheduledPrepOutcome {
+  readonly process: string;
+  readonly outcome: "ok" | "failed";
+  readonly attempt: string;
+  readonly note: string;
 }
 
 export interface PrepWakeInput {
@@ -40,38 +64,89 @@ export interface PrepWakeInput {
   readonly alive: (pid: number) => boolean;
   readonly launch: (run: PrepRun) => void | Promise<void>;
   readonly tell: (failure: PrepFailure) => Promise<unknown>;
+  readonly record: (outcome: ScheduledPrepOutcome) => void | Promise<unknown>;
+  readonly unitState?: (unit: string) => "active" | "terminal" | undefined;
   readonly held?: string;
   readonly graceMs?: number;
 }
 
-interface Started {
+interface AttemptOutcome {
+  readonly state: "failed" | "succeeded";
+  readonly at: string;
+  readonly code?: number;
+  readonly reason: string;
+  readonly sessionId?: string;
+  readonly diagnostic?: string;
+  readonly questions: readonly string[];
+  readonly files: PrepFiles;
+}
+
+interface Attempt {
   readonly questions: readonly string[];
   readonly startedAt: string;
+  readonly unit?: string;
+  readonly files?: PrepFiles;
+  readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
+  readonly outcome?: AttemptOutcome;
+  readonly recordedAt?: string;
+  readonly surfacedQuestions?: readonly string[];
+  readonly surfacedAt?: string;
+  readonly resolvedAt?: string;
+}
+
+interface NamedAttempt {
+  readonly name: string;
+  attempt: Attempt;
+}
+
+interface Settlement {
+  running: boolean;
+  concerns: PrepSummary[];
+  standing: PrepSummary[];
+  said: string;
 }
 
 const present = (file: string): Promise<boolean> => readFile(file).then(() => true, () => false);
 const readText = (file: string): Promise<string | undefined> => readFile(file, "utf8").then((text) => text, () => undefined);
 const unique = (ids: readonly string[]): string[] => [...new Set(ids)];
 
+async function atomicWrite(file: string, text: string): Promise<void> {
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, text);
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+const writeJson = (file: string, value: unknown): Promise<void> => atomicWrite(file, `${JSON.stringify(value)}\n`);
+const journalOf = (dir: string, name: string): string => path.join(dir, `${name}.questions.json`);
+const saveAttempt = (dir: string, named: NamedAttempt): Promise<void> => writeJson(journalOf(dir, named.name), named.attempt);
+
 async function readPending(dir: string): Promise<string[]> {
   const text = await readText(path.join(dir, "pending.json"));
   return text === undefined ? [] : (JSON.parse(text) as string[]);
 }
 
-const writePending = (dir: string, ids: readonly string[]): Promise<void> => writeFile(path.join(dir, "pending.json"), `${JSON.stringify(ids)}\n`);
+const writePending = (dir: string, ids: readonly string[]): Promise<void> => writeJson(path.join(dir, "pending.json"), ids);
 
 function runOf(dir: string, name: string, questions: readonly string[]): PrepRun {
   const at = (extension: string) => path.join(dir, `${name}.${extension}`);
-  return { name, questions, files: { brief: at("brief.md"), log: at("log"), err: at("err"), exit: at("exit"), ended: at("ended") } };
+  return {
+    name,
+    questions,
+    files: { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") },
+  };
 }
 
-function briefOf(run: PrepRun, process: string, report: string): string {
+function briefOf(run: PrepRun, process: string): string {
   return [
     "Working dir ~/code/storytree03 on the Mint box (follow its CLAUDE.md, but you change only the library, never code, and you open no worktree).",
     `You are the question prep session. Read process ${process} whole (\`pnpm -s storytree library read ${process}\`) and follow PREP SESSION, steps 4 to 12.`,
     `This run names: ${run.questions.join(", ")}.`,
     "Re-read the current precheck before choosing work, and score what it names to score.",
-    `Write your report to ${report}.`,
+    `Write your report to ${run.files.report}.`,
     "",
   ].join("\n");
 }
@@ -87,31 +162,211 @@ async function nextName(dir: string, now: Date): Promise<string> {
   return `${prefix}${Math.max(0, ...taken) + 1}`;
 }
 
-async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promise<{ running: boolean }> {
-  const { dir, now, tell } = input;
+async function fileTime(file: string): Promise<number | undefined> {
+  try {
+    const info = await stat(file);
+    return info.isFile() ? info.mtimeMs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function freshFile(file: string, startedAt: string, intentAt: number, beforeAt: number): Promise<boolean> {
+  const modified = await fileTime(file);
+  return modified !== undefined && (modified >= Date.parse(startedAt) || (modified >= intentAt && modified <= beforeAt));
+}
+
+async function freshText(file: string, startedAt: string, intentAt: number, beforeAt: number): Promise<string | undefined> {
+  return await freshFile(file, startedAt, intentAt, beforeAt) ? readText(file) : undefined;
+}
+
+function filesMatch(actual: PrepFiles | undefined, expected: PrepFiles): boolean {
+  return actual !== undefined && (Object.keys(expected) as (keyof PrepFiles)[]).every((key) => actual[key] === expected[key]);
+}
+
+function exactAttempt(name: string, attempt: Attempt, files: PrepFiles): boolean {
+  return attempt.unit === `question-${name}` && filesMatch(attempt.files, files);
+}
+
+function outcomeOf(name: string, attempt: Attempt, files: PrepFiles, at: string, code: number | undefined, report: boolean, terminal: boolean, ended: boolean, sessionId?: string, diagnostic?: string): AttemptOutcome {
+  let reason: string;
+  let state: "failed" | "succeeded" = "failed";
+  if (code === 0 && report) {
+    state = "succeeded";
+    reason = `run ${name} wrote its report`;
+  } else if (code === 0) {
+    reason = ended ? `run ${name} ended with exit 0 but no report` : `run ${name} is terminal with no end mark and no report`;
+  } else if (!ended && terminal) {
+    reason = `run ${name} is terminal with no end mark${code === undefined ? "" : ` and exit code ${code}`}`;
+  } else if (code === undefined) {
+    reason = `run ${name} ended with no exit status`;
+  } else {
+    reason = `run ${name} ended with exit code ${code}`;
+  }
+  return {
+    state,
+    at,
+    ...(code === undefined ? {} : { code }),
+    reason,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(diagnostic === undefined ? {} : { diagnostic }),
+    questions: attempt.questions,
+    files,
+  };
+}
+
+function summaryOf(named: NamedAttempt): PrepSummary {
+  const outcome = named.attempt.outcome!;
+  return {
+    run: named.name,
+    ...(outcome.sessionId === undefined ? {} : { sessionId: outcome.sessionId }),
+    ...(outcome.diagnostic === undefined ? {} : { diagnostic: outcome.diagnostic }),
+    questions: outcome.questions,
+    files: outcome.files,
+  };
+}
+
+function outcomeNote(name: string, outcome: AttemptOutcome): string {
+  return [
+    `${outcome.reason}`,
+    ...(outcome.sessionId === undefined ? [] : [`session ${outcome.sessionId}`]),
+    ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
+    `[attempt=${name}]`,
+  ].join("; ");
+}
+
+async function cleanPids(dir: string, files: PrepFiles): Promise<void> {
+  const pid = (await readText(files.pid))?.trim();
+  await rm(files.pid, { force: true });
+  if (pid === undefined || pid === "") return;
+  const shared = path.join(dir, "prep.pid");
+  if ((await readText(shared))?.trim() === pid) await rm(shared, { force: true });
+}
+
+async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<void> {
+  const outcome = named.attempt.outcome!;
+  if (named.attempt.recordedAt === undefined) {
+    await input.record({ process: input.process, outcome: outcome.state === "failed" ? "failed" : "ok", attempt: named.name, note: outcomeNote(named.name, outcome) });
+    named.attempt = { ...named.attempt, recordedAt: at };
+    await saveAttempt(input.dir, named);
+  }
+  if (outcome.state !== "failed") return;
+  for (const about of outcome.questions) {
+    if ((named.attempt.surfacedQuestions ?? []).includes(about)) continue;
+    const evidence = [
+      `${named.attempt.launch?.state === "failed" ? "" : "prep: "}${outcome.reason}`,
+      ...(outcome.sessionId === undefined ? [] : [`session ${outcome.sessionId}`]),
+      ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
+      `[attempt=${named.name}]`,
+    ].join("; ");
+    await input.tell({ title: FAILED_TITLE, what: evidence, about, by: LAUNCHER, attempt: named.name });
+    named.attempt = { ...named.attempt, surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), about], surfacedAt: at };
+    await saveAttempt(input.dir, named);
+  }
+}
+
+async function resolveEarlierFailures(dir: string, attempts: readonly NamedAttempt[], at: string): Promise<void> {
+  for (const success of attempts.filter((named) => named.attempt.outcome?.state === "succeeded")) {
+    for (const failed of attempts) {
+      if (failed.attempt.outcome?.state !== "failed" || failed.attempt.resolvedAt !== undefined) continue;
+      if (Date.parse(failed.attempt.startedAt) >= Date.parse(success.attempt.startedAt)) continue;
+      failed.attempt = { ...failed.attempt, resolvedAt: at };
+      await saveAttempt(dir, failed);
+    }
+  }
+}
+
+function outcomeLine(named: NamedAttempt): string {
+  const outcome = named.attempt.outcome!;
+  const attempt = named.attempt.launch?.state === "failed" ? `; [attempt=${named.name}]` : "";
+  return `- ${outcome.reason}${attempt}${outcome.sessionId === undefined ? "" : `; session ${outcome.sessionId}`}${outcome.diagnostic === undefined ? "" : `; diagnostic ${outcome.diagnostic}`}`;
+}
+
+function visibilityOf(attempts: readonly NamedAttempt[], current: ReadonlySet<string>): Omit<Settlement, "running"> {
+  const unresolved = attempts.filter((named) => named.attempt.outcome?.state === "failed" && named.attempt.resolvedAt === undefined);
+  const concerns = unresolved.filter((named) => current.has(named.name));
+  const standing = unresolved.filter((named) => !current.has(named.name));
+  const lines = [
+    ...(concerns.length === 0 ? [] : ["Concerns:", ...concerns.map(outcomeLine)]),
+    ...(standing.length === 0 ? [] : ["Standing:", ...standing.map(outcomeLine)]),
+  ];
+  return { concerns: concerns.map(summaryOf), standing: standing.map(summaryOf), said: lines.length === 0 ? "" : `\n${lines.join("\n")}` };
+}
+
+function withConcern(settled: Settlement, named: NamedAttempt): Settlement {
+  const said = settled.said.startsWith("\nConcerns:\n")
+    ? settled.said.replace("\nConcerns:\n", `\nConcerns:\n${outcomeLine(named)}\n`)
+    : `\nConcerns:\n${outcomeLine(named)}${settled.said}`;
+  return { ...settled, concerns: [summaryOf(named), ...settled.concerns], said };
+}
+
+async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promise<Settlement> {
+  const { dir, now } = input;
+  const at = now.toISOString();
   const grace = input.graceMs ?? DEFAULT_GRACE_MS;
-  let running = pidAlive;
   const names = (await readdir(dir)).flatMap((file) => /^(.*)\.questions\.json$/.exec(file)?.[1] ?? []).sort();
+  const attempts: NamedAttempt[] = [];
+  const current = new Set<string>();
+  let running = names.length === 0 && pidAlive;
   for (const name of names) {
-    const mark = (extension: string) => path.join(dir, `${name}.${extension}`);
-    if (await present(mark("handled"))) continue;
-    const started = JSON.parse((await readText(mark("questions.json"))) ?? "{}") as Started;
-    const code = (await readText(mark("exit")))?.trim();
-    let reason: string | undefined;
-    if (await present(mark("ended"))) {
-      if (code !== "0") reason = code === undefined || code === "" ? `run ${name} ended with no exit status` : `run ${name} ended with exit code ${code}`;
-    } else if (!pidAlive && now.getTime() - Date.parse(started.startedAt) >= grace) {
-      reason = `run ${name} ended with no end mark: no process holds prep.pid and ${Math.round(grace / 1000)} seconds have passed`;
-    } else {
+    let attempt: Attempt;
+    try {
+      attempt = JSON.parse((await readText(journalOf(dir, name))) ?? "{}") as Attempt;
+      if (!Array.isArray(attempt.questions) || Number.isNaN(Date.parse(attempt.startedAt))) continue;
+    } catch {
+      continue;
+    }
+    const named: NamedAttempt = { name, attempt };
+    attempts.push(named);
+    const run = runOf(dir, name, attempt.questions);
+    const files = run.files;
+    if (attempt.outcome === undefined && await present(path.join(dir, `${name}.handled`))) continue;
+    if (attempt.launch?.state === "failed" && attempt.outcome === undefined) continue;
+    const exact = exactAttempt(name, attempt, files);
+    const unit = exact ? input.unitState?.(`question-${name}`) : undefined;
+    if (attempt.outcome === undefined && unit === "active") {
       running = true;
       continue;
     }
-    if (reason !== undefined) {
-      for (const about of started.questions) await tell({ title: FAILED_TITLE, what: `prep: ${reason}`, about, by: LAUNCHER });
+    if (attempt.outcome === undefined) {
+      const intentAt = await fileTime(files.brief) ?? Date.parse(attempt.startedAt);
+      const readingAt = Date.now() + 1_000;
+      const endedAt = await fileTime(files.ended);
+      const ended = endedAt !== undefined && (endedAt >= Date.parse(attempt.startedAt) || (endedAt >= intentAt && endedAt <= readingAt));
+      const beforeAt = ended && endedAt !== undefined ? endedAt : readingAt;
+      const exit = (await freshText(files.exit, attempt.startedAt, intentAt, beforeAt))?.trim();
+      const code = exit !== undefined && exit !== "" && Number.isInteger(Number(exit)) ? Number(exit) : undefined;
+      const terminal = unit === "terminal";
+      if (!terminal && !ended) {
+        const age = now.getTime() - Date.parse(attempt.startedAt);
+        const ownPid = Number((await readText(files.pid))?.trim());
+        const ownAlive = Number.isInteger(ownPid) && ownPid > 0 && input.alive(ownPid);
+        if (pidAlive || ownAlive || age < grace) {
+          running = true;
+          continue;
+        }
+      }
+      const canonicalEvidence = exact || (attempt.unit === undefined && attempt.files === undefined);
+      const report = canonicalEvidence && await freshFile(files.report, attempt.startedAt, intentAt, beforeAt);
+      const sessionId = canonicalEvidence ? (await freshText(files.session, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
+      const diagnostic = canonicalEvidence ? (await freshText(files.err, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
+      const base = outcomeOf(name, attempt, files, at, code, report, terminal, ended, sessionId, diagnostic);
+      const reason = !terminal && !ended && code === undefined
+        ? `run ${name} ended with no end mark: no process holds prep.pid and ${Math.round(grace / 1000)} seconds have passed`
+        : base.reason;
+      named.attempt = { ...attempt, outcome: { ...base, reason } };
+      attempt = named.attempt;
+      await saveAttempt(dir, named);
     }
-    await writeFile(mark("handled"), "");
+    const outcome = named.attempt.outcome!;
+    const surfaced = new Set(named.attempt.surfacedQuestions ?? []);
+    if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !surfaced.has(question))) current.add(name);
+    await publishOutcome(input, named, at);
+    await cleanPids(dir, files);
+    await atomicWrite(path.join(dir, `${name}.handled`), "");
   }
-  return { running };
+  await resolveEarlierFailures(dir, attempts, at);
+  return { running, ...visibilityOf(attempts, current) };
 }
 
 async function pidLive(input: PrepWakeInput): Promise<boolean> {
@@ -122,33 +377,59 @@ async function pidLive(input: PrepWakeInput): Promise<boolean> {
 export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
   const { dir, process, now } = input;
   await mkdir(dir, { recursive: true });
-  const { running } = await settleEarlierRuns(input, await pidLive(input));
+  let settled = await settleEarlierRuns(input, await pidLive(input));
   const pending = unique([...(await readPending(dir)), ...input.raised]);
+  const result = (state: PrepWake["state"], said: string, run?: string, failed: readonly string[] = []): PrepWake => ({
+    state,
+    ...(run === undefined ? {} : { run }),
+    pending: state === "started" || state === "failed" ? [] : pending,
+    failed,
+    concerns: settled.concerns,
+    standing: settled.standing,
+    said: `${said}${settled.said}`,
+  });
   if (input.held !== undefined) {
     await writePending(dir, pending);
-    return { state: "held", pending, failed: [], said: `question prep waits: ${input.held}; ${pending.length} question${pending.length === 1 ? "" : "s"} pending.` };
+    return result("held", `question prep waits: ${input.held}; ${pending.length} question${pending.length === 1 ? "" : "s"} pending.`);
   }
-  if (running) {
+  if (settled.running) {
     await writePending(dir, pending);
-    return { state: "running", pending, failed: [], said: `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.` };
+    return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);
   }
-  if (pending.length === 0) return { state: "idle", pending, failed: [], said: "question prep: nothing to start." };
+  if (pending.length === 0) return result("idle", "question prep: nothing to start.");
 
   const run = runOf(dir, await nextName(dir, now), pending);
-  const started: Started = { questions: pending, startedAt: now.toISOString() };
-  await writeFile(run.files.brief, briefOf(run, process, path.join(dir, `${run.name}.md`)));
-  await writeFile(path.join(dir, `${run.name}.questions.json`), JSON.stringify(started));
+  const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit: `question-${run.name}`, files: run.files };
+  await writeFile(run.files.brief, briefOf(run, process));
+  await writeJson(journalOf(dir, run.name), started);
   try {
     await input.launch(run);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    await writeFile(path.join(dir, `${run.name}.handled`), "");
-    for (const about of pending) await input.tell({ title: FAILED_TITLE, what: `launch: ${reason}`, about, by: LAUNCHER });
+    const at = now.toISOString();
+    const sessionId = (await readText(run.files.session))?.trim() || undefined;
+    const diagnostic = (await readText(run.files.err))?.trim() || undefined;
+    const outcome: AttemptOutcome = {
+      state: "failed",
+      at,
+      reason: `launch: ${reason}`,
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(diagnostic === undefined ? {} : { diagnostic }),
+      questions: pending,
+      files: run.files,
+    };
+    const named: NamedAttempt = { name: run.name, attempt: { ...started, launch: { state: "failed", at, error: reason }, outcome } };
+    await saveAttempt(dir, named);
+    await publishOutcome(input, named, at);
+    await cleanPids(dir, run.files);
+    await atomicWrite(path.join(dir, `${run.name}.handled`), "");
+    settled = withConcern(settled, named);
     await writePending(dir, []);
-    return { state: "failed", run: run.name, pending: [], failed: pending, said: `question prep: the start failed (${reason}); ${pending.length} question${pending.length === 1 ? "" : "s"} told as failed.` };
+    return result("failed", `question prep: the start failed (${reason}); ${pending.length} question${pending.length === 1 ? "" : "s"} told as failed.`, run.name, pending);
   }
+  await writeJson(journalOf(dir, run.name), { ...started, launch: { state: "succeeded", at: now.toISOString() } });
   await writePending(dir, []);
-  return { state: "started", run: run.name, pending: [], failed: [], said: `question prep: started ${run.name} for ${pending.join(", ")}.` };
+  return result("started", `question prep: started ${run.name} for ${pending.join(", ")}.`, run.name);
 }
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
@@ -157,11 +438,11 @@ export function prepUnitCommand(run: PrepRun, env: { readonly home: string; read
   const pidFile = path.join(path.dirname(run.files.brief), "prep.pid");
   const script = [
     `echo $$ > ${quoted(pidFile)}`,
+    `echo $$ > ${quoted(run.files.pid)}`,
     `bash ${quoted(env.runLane)} ${quoted(run.files.brief)} ${quoted(run.files.log)} ${quoted(run.files.err)}`,
     "status=$?",
     `echo $status > ${quoted(run.files.exit)}`,
-    `rm -f ${quoted(pidFile)}`,
-    `: > ${quoted(run.files.ended)}`,
+    `echo $status > ${quoted(run.files.ended)}`,
     "exit $status",
   ].join("; ");
   const forUnit = script.replaceAll("$", () => "$$").replaceAll("%", () => "%%");

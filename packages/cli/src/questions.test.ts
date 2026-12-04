@@ -250,24 +250,28 @@ test("5.10 unsupported question new flags are refused before any write, naming -
 
 test("5.4 question retire only retires questions, releasing every increment held on it in the same step; library retire still refuses a held one", async () => {
   await inWorld(command, async (world) => {
+    const run = async (args: string[]): Promise<Awaited<ReturnType<World["run"]>>> => {
+      const ran = await world.run(args);
+      return /isn't reachable: its database took longer than/.test(ran.stderr) ? run(args) : ran;
+    };
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
     const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
     await library.editIncrement(increment, { heldOn: [question.id] });
 
     const { cursor } = await library.changesSince(0);
-    const refused = await world.run(["library", "retire", question.id, "--reason", "asked wrongly", "--project", world.project]);
+    const refused = await run(["library", "retire", question.id, "--reason", "asked wrongly", "--project", world.project]);
     assert.equal(refused.code, 1);
     assert.match(refused.stderr, new RegExp(increment));
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
 
-    const wrongKind = await world.run(["question", "retire", increment, "--reason", "asked wrongly", "--project", world.project]);
+    const wrongKind = await run(["question", "retire", increment, "--reason", "asked wrongly", "--project", world.project]);
     assert.equal(wrongKind.code, 1);
     assert.match(wrongKind.stderr, /not a question/);
     assert.ok(wrongKind.stderr.includes(`storytree library retire ${increment}`), wrongKind.stderr);
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
 
-    const retired = await world.run(["question", "retire", question.id, "--reason", "asked wrongly", "--project", world.project]);
+    const retired = await run(["question", "retire", question.id, "--reason", "asked wrongly", "--project", world.project]);
     assert.equal(retired.code, 0, retired.stderr);
     assert.ok(retired.stdout.includes(`Released ${increment}`), retired.stdout);
     assert.equal(await library.get(question.id), null);

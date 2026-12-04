@@ -1,12 +1,12 @@
 import { referenceEdgesOf, type DecisionLibrary, type Knowledge, type Note } from "../index.js";
 import type { SchemaRecord, SchemaRecords, WriteOptions } from "../../records/index.js";
-import type { WorkInFlight } from "../../work/index.js";
 
 export interface LibrarianLibrary
   extends Pick<Knowledge, "search" | "searchEach" | "editNote" | "defineTerm" | "writeKnowledge" | "relatedEach">,
     Pick<DecisionLibrary, "inOneWrite" | "decision" | "decisions" | "recordDecision" | "get" | "list">,
-    Pick<SchemaRecords, "history">,
-    Pick<WorkInFlight, "editArc" | "editIncrement"> {
+    Pick<SchemaRecords, "history"> {
+  editArc(id: string, fields: { readonly links?: string[] }, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null>;
+  editIncrement(id: string, fields: { readonly links?: string[] }, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null>;
   retire(id: string, reason: string, options?: WriteOptions): Promise<void>;
   editQuestion(id: string, fields: { readonly links?: readonly string[] }, options?: WriteOptions): Promise<SchemaRecord<"question"> | null>;
   lapsedQuestions(at?: Date): Promise<SchemaRecord<"question">[]>;

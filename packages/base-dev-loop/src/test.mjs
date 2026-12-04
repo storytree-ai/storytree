@@ -169,24 +169,28 @@ async function main() {
       });
       if (worktreeRun.stopped) return 130;
     }
-    let put;
-    if (flags.againstMain) {
-      put = putProductionBack(root);
-      if (put.refusal !== undefined) {
-        console.error(`test harness: ${put.refusal}`);
-        return 1;
-      }
-      againstSha = put.base;
-      console.log(put.line);
-    }
-    try {
-      return await runHeavy(units);
-    } finally {
-      put?.restore();
-      worktreeRun.release();
-    }
+    return await runHeld(units, worktreeRun);
   } finally {
     release();
+  }
+}
+
+async function runHeld(units, worktreeRun) {
+  let put;
+  if (flags.againstMain) {
+    put = putProductionBack(root);
+    if (put.refusal !== undefined) {
+      console.error(`test harness: ${put.refusal}`);
+      return 1;
+    }
+    againstSha = put.base;
+    console.log(put.line);
+  }
+  try {
+    return await runHeavy(units);
+  } finally {
+    put?.restore();
+    worktreeRun.release();
   }
 }
 

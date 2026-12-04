@@ -358,7 +358,7 @@ test("4.67 · a hand-over off the box where GitHub's GraphQL is refused holds th
     stories.push(args.slice(2));
     return { stdout: "" };
   };
-  assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, exec, out: (line) => lines.push(line) }), 0, lines.join("\n"));
+  assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "linux", exec, out: (line) => lines.push(line) }), 0, lines.join("\n"));
   assert.deepEqual(stories.find((args) => args[0] === "workspace" && args[1] === "hold"),
     ["workspace", "hold", "41", "--holder", SESSION, "--branch", "claude/pr-41", "--increment", "increment_one"], lines.join("\n"));
 });
@@ -377,7 +377,7 @@ test("4.32 · a hand-over read through the REST API refuses a pull request whose
       commands.push(args.slice(2));
       return { stdout: "" };
     };
-    const code = await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, exec, out: (line) => lines.push(line) });
+    const code = await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "linux", exec, out: (line) => lines.push(line) });
     return { code, text: lines.join("\n"), commands };
   };
   const base = { full_name: "storytree-ai/storytree" };

@@ -1,6 +1,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { allocationProblems } from "./allocation.mjs";
+import { killWaitRepoProblems } from "./kill-wait.mjs";
 import { lengthReport, lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 import { boundaryProblems } from "./package-boundaries.mjs";
@@ -13,6 +14,7 @@ export const RULES = [
   { name: "package-boundaries", problems: boundaryProblems },
   { name: "allocation", problems: allocationProblems },
   { name: "process-match", problems: processMatchProblems },
+  { name: "kill-wait", problems: killWaitRepoProblems },
   { name: "workflow-env", problems: workflowEnvProblems },
   { name: "oxlint", problems: oxlintProblems },
   { name: "length", warnings: lengthWarnings },

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 import { NO_REPOSITORY_COMMANDS } from "../activity/git.js";
@@ -56,6 +56,7 @@ export interface WorkspaceOptions {
   readonly despiteOpenPulls?: boolean;
   readonly despiteLocalBranches?: boolean;
   readonly setupLimits?: SetupLimits;
+  readonly newWorktree?: boolean;
 }
 
 const FETCH_TIMEOUT_MS = 120_000;
@@ -67,7 +68,7 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
   if (refused !== undefined) return refused;
   const listed = await listedCapabilities(context, id, reason);
   if (!Array.isArray(listed)) return listed;
-  const linked = linkedWorktree(context.folder);
+  const linked = options.newWorktree === true ? undefined : linkedWorktree(context.folder);
   const capability = linked !== undefined && (await context.library.get(id))?.type === "capability";
   if (linked !== undefined && !capability) {
     const at = linked.branch ? `on branch ${linked.branch}` : "on a detached HEAD";
@@ -126,6 +127,34 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
     ...(claimed.takenOverFrom === undefined ? {} : { takenOverFrom: claimed.takenOverFrom }),
     ...(setup === undefined ? {} : { setup }),
   };
+}
+
+export type FactoryWorktreeAnswer = { ok: true; folder: string; branch: string; base: string } | { ok: false; refused: "no-workspace"; why: string };
+
+export async function makeFactoryWorktree(context: WorkspaceContext, id: string, options: { readonly factory: string }): Promise<FactoryWorktreeAnswer> {
+  const refuse = (why: string): FactoryWorktreeAnswer => ({ ok: false, refused: "no-workspace", why });
+  const linked = linkedWorktree(context.folder);
+  if (linked === undefined) return refuse(`${context.folder} is not a linked worktree: make a factory worktree from the worktree you work in`);
+  if ((await readClaim(context.log, context.project, id))?.session !== context.session) return refuse(`this session does not hold ${id}: claim it first`);
+  const storytree = repositoryOf(context.folder);
+  if (typeof storytree !== "string") return storytree;
+  const factory = repositoryOf(options.factory);
+  if (typeof factory !== "string") return factory;
+  const main = defaultBranch(factory);
+  const fetched = fetchMain(factory, main);
+  if (fetched !== undefined) return fetched;
+  const base = `origin/${main}`;
+  const name = nameFor(id);
+  const where = { folder: path.join(linked.folder, ".claude", "worktrees", `factory-${name}`), branch: `claude/${name}` };
+  try {
+    mkdirSync(path.dirname(where.folder), { recursive: true });
+    run(factory, ["worktree", "add", "-b", where.branch, where.folder, `refs/remotes/${base}`], WORKTREE_ADD_TIMEOUT_MS);
+    symlinkSync(storytree, path.join(where.folder, "storytree"), "dir");
+  } catch (error) {
+    unmake(factory, where);
+    return refuse(`git could not make the factory worktree: ${failureOf(error)}`);
+  }
+  return { ok: true, folder: where.folder, branch: where.branch, base };
 }
 
 export async function attachWorkspace(context: WorkspaceContext, id: string, reason: string, attachment: WorkspaceAttachment, watch: MergeWatch = {}): Promise<ClaimedWorkspace | WorkspaceRefusal> {
@@ -299,7 +328,7 @@ function worktreeFolders(repository: string): Map<string, string> {
   return folders;
 }
 
-function linkedWorktree(folder: string): { folder: string; branch: string } | undefined {
+export function linkedWorktree(folder: string): { folder: string; branch: string } | undefined {
   try {
     const absolute = (flag: string) => realpathSync(run(folder, ["rev-parse", "--path-format=absolute", flag]).trim());
     if (absolute("--absolute-git-dir") === absolute("--git-common-dir")) return undefined;

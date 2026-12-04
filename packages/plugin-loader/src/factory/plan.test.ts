@@ -279,9 +279,10 @@ test("5.27 · `plugin import-plan` refuses, writing nothing, when any contract i
 
     const arc = await library.createArc({ title: "Voice", intent: "Talk", endState: "Talks" });
     const increment = await library.addIncrement({ arc: arc.id, title: "Address", objective: "Guard it", body: "Red then green", capabilities: [address!.id] });
+    const listed = await library.projectTree();
     claims = [{ session: "listing-lane", increment: increment.id, since: "2026-12-04T00:00:00.000Z", branch: "claude/address", holder: "live" }];
     await assert.rejects(importAs("lane"), names("listing-lane"), "another session's increment listing the capability refuses the import");
-    assert.deepEqual(await library.projectTree(), before, "nothing was written");
+    assert.deepEqual(await library.projectTree(), listed, "nothing was written");
 
     claims = [{ session: "lane", capability: address!.id, since: "2026-12-04T00:00:00.000Z", holder: "live" }];
     assert.match((await importAs("lane")).text, /: 1 added, 2 edited, 1 retired, 3 kept\.$/, "the importing session's own claim is not refused");

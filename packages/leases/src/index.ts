@@ -16,6 +16,15 @@ const tables: readonly string[] = [
     held_at  timestamptz
   )`,
   `CREATE INDEX IF NOT EXISTS lease_tickets_key ON lease_tickets (key, ticket)`,
+  `ALTER TABLE lease_tickets ADD COLUMN IF NOT EXISTS place double precision, ADD COLUMN IF NOT EXISTS moved_by text, ADD COLUMN IF NOT EXISTS moved_reason text`,
+  `CREATE TABLE IF NOT EXISTS lease_moves (
+    id      serial PRIMARY KEY,
+    key     text NOT NULL,
+    ticket  integer NOT NULL,
+    by      text NOT NULL,
+    reason  text NOT NULL,
+    at      timestamptz NOT NULL DEFAULT now()
+  )`,
 ];
 
 export class LeaseOutage extends Error {
@@ -55,7 +64,11 @@ interface TicketRow {
   readonly machine: string;
   readonly pid: number;
   readonly held_at: Date | null;
+  readonly place: number | null;
 }
+
+const served = (row: Pick<TicketRow, "ticket" | "place">): number => row.place ?? row.ticket;
+const serveOrder = (a: TicketRow, b: TicketRow): number => served(a) - served(b) || a.ticket - b.ticket;
 
 export function leasesPool(server: Pick<Storytree, "ownDatabase">): Promise<pg.Pool> {
   return server.ownDatabase(LEASES_DATABASE, { tables, declaredIn: [import.meta.url] });
@@ -101,12 +114,13 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
         );
         ticket = inserted.rows[0]!.ticket;
       }
-      const all = await client.query<TicketRow>("SELECT ticket, machine, pid, held_at FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key]);
+      const all = await client.query<TicketRow>("SELECT ticket, machine, pid, held_at, place FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key]);
       const dead = all.rows.filter((row) => row.machine === holder.machine && row.ticket !== ticket && !alive(row.pid)).map((row) => row.ticket);
       if (dead.length > 0) await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [dead]);
       const live = all.rows.filter((row) => !dead.includes(row.ticket));
       const held = live.filter((row) => row.held_at !== null).length;
-      const older = live.filter((row) => row.held_at === null && row.ticket < ticket!).length;
+      const mine = live.find((row) => row.ticket === ticket)!;
+      const older = live.filter((row) => row.held_at === null && serveOrder(row, mine) < 0).length;
       const inUse = (await outside()) + held;
       const places = typeof capacity === "number" ? capacity : await capacity();
       const granted = inUse + older < places;
@@ -152,4 +166,107 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
     }
     await sleep(pollMs);
   }
+}
+
+export class MoveRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MoveRefused";
+  }
+}
+
+export interface QueueEntry {
+  readonly ticket: string;
+  readonly key: string;
+  readonly reason: string;
+  readonly machine: string;
+  readonly pid: number;
+  readonly session?: string;
+  readonly since: Date;
+  readonly heldAt?: Date;
+  readonly movedBy?: string;
+  readonly movedReason?: string;
+}
+
+export interface Move {
+  readonly ticket: string;
+  readonly key: string;
+  readonly by: string;
+  readonly reason: string;
+  readonly at: Date;
+}
+
+interface QueueRow {
+  readonly ticket: number;
+  readonly key: string;
+  readonly reason: string;
+  readonly machine: string;
+  readonly pid: number;
+  readonly session: string | null;
+  readonly since: Date;
+  readonly held_at: Date | null;
+  readonly place: number | null;
+  readonly moved_by: string | null;
+  readonly moved_reason: string | null;
+}
+
+export async function queueOf(db: pg.Pool, key?: string): Promise<QueueEntry[]> {
+  const { rows } = await db.query<QueueRow>(
+    `SELECT ticket, key, reason, machine, pid, session, since, held_at, place, moved_by, moved_reason FROM lease_tickets
+     WHERE ($1::text IS NULL OR key = $1) ORDER BY key, (held_at IS NULL), held_at, COALESCE(place, ticket), ticket`,
+    [key ?? null],
+  );
+  return rows.map((row) => ({
+    ticket: String(row.ticket),
+    key: row.key,
+    reason: row.reason,
+    machine: row.machine,
+    pid: row.pid,
+    ...(row.session === null ? {} : { session: row.session }),
+    since: row.since,
+    ...(row.held_at === null ? {} : { heldAt: row.held_at }),
+    ...(row.moved_by === null ? {} : { movedBy: row.moved_by }),
+    ...(row.moved_reason === null ? {} : { movedReason: row.moved_reason }),
+  }));
+}
+
+export async function movesOf(db: pg.Pool, key: string): Promise<Move[]> {
+  const { rows } = await db.query<{ ticket: number; key: string; by: string; reason: string; at: Date }>(
+    "SELECT ticket, key, by, reason, at FROM lease_moves WHERE key = $1 ORDER BY id",
+    [key],
+  );
+  return rows.map((row) => ({ ...row, ticket: String(row.ticket) }));
+}
+
+export async function moveToFront(options: { readonly db: pg.Pool; readonly ticket: string | number; readonly by: string; readonly reason: string }): Promise<QueueEntry[]> {
+  const { db, by, reason } = options;
+  const ticket = Number(options.ticket);
+  if (reason.trim() === "") throw new MoveRefused("a move needs a reason: say why this ticket goes first");
+  const gone = new MoveRefused(`ticket ${options.ticket} is no longer in the queue`);
+  const found = Number.isInteger(ticket) ? await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE ticket = $1", [ticket]) : undefined;
+  if (found === undefined || found.rows.length === 0) throw gone;
+  const key = found.rows[0]!.key;
+  const client = await db.connect();
+  client.on("error", ignore);
+  let failed = false;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [key]);
+    const all = await client.query<TicketRow>("SELECT ticket, machine, pid, held_at, place FROM lease_tickets WHERE key = $1", [key]);
+    const mine = all.rows.find((row) => row.ticket === ticket);
+    if (mine === undefined) throw gone;
+    if (mine.held_at !== null) throw new MoveRefused(`ticket ${ticket} already holds a place, so there is nothing to move it ahead of`);
+    const front = Math.min(...all.rows.filter((row) => row.held_at === null).map(served)) - 1;
+    await client.query("UPDATE lease_tickets SET place = $2, moved_by = $3, moved_reason = $4 WHERE ticket = $1", [ticket, front, by, reason]);
+    await client.query("INSERT INTO lease_moves (key, ticket, by, reason) VALUES ($1, $2, $3, $4)", [key, ticket, by, reason]);
+    await client.query("COMMIT");
+  } catch (error) {
+    failed = !(error instanceof MoveRefused);
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.off("error", ignore);
+    client.release(failed);
+  }
+  return queueOf(db, key);
 }

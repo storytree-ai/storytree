@@ -108,28 +108,72 @@ const STORY = verb({
   command: {
     family: "code-measures",
     name: "story",
-    summary: "each story's base and dedicated measures over a window of committed days, each latest reading against the natural process limits of the earlier ones, with the story's lane cost beside them (report only)",
-    usage: "code-measures story [<story>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--json]",
+    summary: "each story's base and dedicated measures over a window of committed days, each summarised by its headline statistics, its trend against the natural process limits of the earlier readings and the readings held, with the story's lane cost beside them; --raw prints each latest reading, series and limits instead (report only)",
+    usage: "code-measures story [<story>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--raw] [--json]",
   },
   tool: { absent: "a report read at the command line over the readings kept beside the library" },
   inputs: {
     story: { kind: "text", word: 0, optional: true, describe: "one story to read, by id or title; every story unless given" },
     from: { kind: "text", optional: true, describe: `the first committed day counted (UTC); ${OVER_TIME_DAYS} days before the last unless given` },
     to: { kind: "text", optional: true, describe: "the last committed day counted (UTC); today unless given" },
+    raw: { kind: "switch", describe: "each measure's latest reading, its series in the window and its limits, instead of its summary" },
     json: { kind: "switch", describe: "the window and each story's measures and lane cost, as JSON" },
   },
-  async act({ story, from, to, json }, context: VerbContext) {
+  async act({ story, from, to, raw, json }, context: VerbContext) {
     if (context.server === undefined) throw new VerbRefusal("Measure readings are kept beside the library, and this door has no library server open.");
-    const [{ windowOf, storyLaneMeasures }, { measureReadingsPool }, { seriesIn, storiesOverTime, overTimeText }, { BASE_MEASURE_READERS }] = await Promise.all([import("@storytree/session-management/measures/verbs"), import("./readings.js"), import("./over-time.js"), import("./measures.js")]);
+    const [{ windowOf, storyLaneMeasures }, { measureReadingsPool }, over, summary, { BASE_MEASURE_READERS }] = await Promise.all([import("@storytree/session-management/measures/verbs"), import("./readings.js"), import("./over-time.js"), import("./summary.js"), import("./measures.js")]);
     const window = windowOf(from, to, OVER_TIME_DAYS);
     const stories = (await storiesOf(context.library)).filter(({ id, title }) => story === undefined || story === id || story === title);
     if (stories.length === 0) throw new VerbRefusal(`No story in the plan is "${story}": name one by its id or title.`, { misuse: true });
     const db = await measureReadingsPool(context.server);
-    const [records, series, lanes] = await Promise.all([measuresOf(context.library), seriesIn(db, { project: context.project, ...window }), storyLaneMeasures(context as Parameters<typeof storyLaneMeasures>[0], window)]);
     const besides = Object.fromEntries(BASE_MEASURE_READERS.flatMap(({ measure, beside }) => (beside === undefined ? [] : [[measure, beside]])));
-    const report = storiesOverTime({ stories, records: records.map(({ id, fields }) => ({ id, fields: fields as Record<string, unknown> })), series, lanes, besides });
+    const definitions = (await measuresOf(context.library)).map(({ id, fields }) => ({ id, fields: fields as Record<string, unknown> }));
+    const lanes = await storyLaneMeasures(context as Parameters<typeof storyLaneMeasures>[0], window);
+    if (raw) {
+      const series = await over.seriesIn(db, { project: context.project, ...window });
+      const report = over.storiesOverTime({ stories, records: definitions, series, lanes, besides });
+      if (json) return { text: JSON.stringify({ window, stories: report }, null, 2), raw: true };
+      return { text: over.overTimeText(window, report) };
+    }
+    const rows = await summary.readingsIn(db, { project: context.project, ...window });
+    const report = await summary.storySummaries({ db, project: context.project, window, rows, records: definitions, besides }, { stories, lanes });
     if (json) return { text: JSON.stringify({ window, stories: report }, null, 2), raw: true };
-    return { text: overTimeText(window, report) };
+    return { text: summary.storySummariesText(window, report) };
+  },
+});
+
+const MEASURE = verb({
+  command: {
+    family: "measure",
+    name: "measure",
+    summary: "summarise measures from the readings kept beside the library, a bounded answer by default: each measure's headline statistics, its trend and the readings held over a window of committed days, per machine; --raw lists the readings (report only)",
+    usage: "measure [<words>…] [--of <story|capability|measure>] [--days <n>] [--to YYYY-MM-DD] [--stat a,b] [--raw] [--limit <n>] [--json]",
+  },
+  tool: {
+    name: "read_measure",
+    description: "Summarise measures from the readings kept beside the library (report only). With no argument, the measures marked factory health; `of` names a story (by id or exact title), a capability or one measure by its id; `words` keep the measures whose titles hold every word. Each measure answers with its headline statistics (latest, median and interquartile range unless its record names others, or `stat` does), its trend (XmR) and how many readings it holds over `days` committed days (30 unless given, at most 90) ending at `to` (today unless given), one summary per machine, never pooled. `raw` also lists each measure's readings, newest first, at most `limit` (30, at most 200). Reads at most 20 measures a call.",
+  },
+  inputs: {
+    words: { kind: "text", word: 0, many: true, optional: true, describe: "words every measure's title must hold, whatever the case" },
+    of: { kind: "text", optional: true, describe: "a story (id or exact title), a capability (id) or a measure (id) to read; the measures marked factory health unless given" },
+    days: { kind: "count", optional: true, describe: "committed days in the window, 1 to 90; 30 unless given" },
+    to: { kind: "text", optional: true, describe: "the last committed day counted (UTC), YYYY-MM-DD; today unless given" },
+    stat: { kind: "text", optional: true, describe: "statistics to give instead of the headline, comma separated: latest, median, iqr, mean, min, max, p10, p25, p75, p90" },
+    raw: { kind: "switch", describe: "also list each measure's readings, newest first" },
+    limit: { kind: "count", optional: true, describe: "with raw, the most readings listed per measure, 1 to 200; 30 unless given" },
+    json: { kind: "switch", describe: "the window and each measure's summary, as JSON" },
+  },
+  async act({ words, of, days, to, stat, raw, limit, json }, context: VerbContext) {
+    if (context.server === undefined) throw new VerbRefusal("Measure readings are kept beside the library, and this door has no library server open.");
+    const [{ windowOf }, { measureReadingsPool }, { asked, measureAnswer }] = await Promise.all([import("@storytree/session-management/measures/verbs"), import("./readings.js"), import("./summary.js")]);
+    const checked = asked({ ...(days === undefined ? {} : { days }), raw, ...(limit === undefined ? {} : { limit }), ...(stat === undefined ? {} : { stat }) });
+    const window = windowOf(undefined, to, checked.days);
+    const [db, records, stories] = await Promise.all([measureReadingsPool(context.server), measuresOf(context.library), storiesOf(context.library)]);
+    return measureAnswer(
+      { words: words ?? [], ...(of === undefined ? {} : { of }), asked: checked, json },
+      window,
+      { library: context.library, project: context.project, db, records: records.map(({ id, fields }) => ({ id, fields: fields as Record<string, unknown> })), stories },
+    );
   },
 });
 
@@ -154,6 +198,11 @@ const TREE = verb({
   },
 });
 
+export const measureGuidance: readonly string[] = [
+  "To read how a measure is doing, `read_measure` answers a bounded summary: its headline statistics, its trend and the readings held over a window of committed days, per machine. With no argument it reads the measures marked factory health; name a story, a capability or one measure to read, and words to narrow by title; ask for the readings to list those behind a summary.",
+];
+
 export const CODE_MEASURES_FAMILIES: readonly VerbFamily[] = [
+  { name: "measure", summary: "summarise measures from the readings kept beside the library (report only; Code measures')", order: 37.6, verbs: [], bare: MEASURE as Verb<VerbInputs, VerbContext> },
   { name: "code-measures", summary: "each story's base code-structure measures at a commit (report only; Code measures')", order: 37.5, verbs: [PAIR as Verb<VerbInputs, VerbContext>, RECORD as Verb<VerbInputs, VerbContext>, MUTATION as Verb<VerbInputs, VerbContext>, STORY as Verb<VerbInputs, VerbContext>, TREE as Verb<VerbInputs, VerbContext>], bare: CODE_MEASURES as Verb<VerbInputs, VerbContext> },
 ];

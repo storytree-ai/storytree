@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import type { z } from "zod";
 
-import { verb, type Verb } from "@storytree/library/verbs";
+import { verb, VerbRefusal, type Verb } from "@storytree/library/verbs";
 
 import { mountTools } from "./mount.js";
 import type { Answer, Call, Define } from "./server.js";
@@ -109,4 +109,24 @@ test("6.78 a mounted verb's count input is a whole number above 0 in its tool ca
   assert.equal((await tool.act(full, call)).text, `Measured 3 rows, 2 bed, notes {"oak":["by the gate"],"elm":{"height":4}}.`);
   assert.equal((await tool.act(tool.input.parse({ rows: 3 }), call)).text, "Measured 3 rows, every bed, notes {}.");
   for (const rows of [0, 2.5, "3", undefined]) assert.equal(tool.input.safeParse({ rows }).success, false, `rows ${String(rows)} is refused`);
+});
+
+test("6.110 · a verb served as a tool is handed the library server the tool server opened for the call, as the command line hands its own", async () => {
+  const opened = { name: "the call's library server" };
+  const reads: Verb = {
+    command: { family: "store", name: "read", summary: "read a store kept beside the library" },
+    tool: { name: "read_store", description: "Read a store." },
+    inputs: {},
+    async act(_inputs, context) {
+      if (context.server === undefined) throw new VerbRefusal("This door has no library server open.");
+      return { text: context.server === (opened as unknown) ? "the server of the call" : "another server" };
+    },
+  };
+  const served = new Map<string, (args: Record<string, unknown>, call: Call) => Promise<Answer>>();
+  const define = ((name, _description, _input, act) => served.set(name, act as never)) as Define;
+  mountTools(define, [reads]);
+
+  const answer = await served.get("read_store")!({}, { caller: { session: "s1" }, folder: process.cwd(), storytree: opened } as unknown as Call);
+  assert.equal(answer.text, "the server of the call");
+  assert.equal(answer.refused, undefined);
 });

@@ -44,6 +44,13 @@
         "from": "./measures",
         "export": "BASE_MEASURE_READERS"
       }
+    ],
+    "guidance": [
+      {
+        "from": "./verbs",
+        "export": "measureGuidance",
+        "order": 74
+      }
     ]
   }
 }

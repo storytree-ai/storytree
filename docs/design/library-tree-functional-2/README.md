@@ -232,3 +232,5 @@ gate on the librarian. That is parked on its own, as a defect, on the arc whose 
 - The scorer on the plan, on the first proposal's `tree.json`, on this `tree.json`, and on alternatives built the same
   way for J2 to J5, his connecting-in-the-door placement (c), the librarian kept inside the memory graph (e), and this
   tree without health's move (a). The node fields `was`, `rule` and `why` are for the reader; the scorer ignores them.
+
+In the evidence bucket for #1434, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1434/library-tree-second-proposal.png`.

@@ -9,6 +9,7 @@ import { connect } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 
 import { recordCiTimes, type ActionsReader } from "./record.js";
+import { ciTimesReading } from "./reading.js";
 import { ciScopeRule } from "./scope.js";
 import { ciTimesPool, type CiTimesDb } from "./store.js";
 
@@ -23,12 +24,14 @@ function run(id: number, fields: Partial<Run> & Pick<Run, "event" | "created_at"
   return { id, name: "CI", status: "completed", conclusion: "success", head_sha: `sha${id}`, head_branch: "feature", run_attempt: 1, run_started_at: fields.created_at, updated_at: fields.created_at, pull_requests: [], ...fields };
 }
 
-function actions(world: { runs: Run[]; jobs?: Record<number, Job[]>; artifacts?: Record<number, Artifact[]>; files?: Record<string, string>; pulls?: object[]; open?: { number: number; sha: string; files: number | string[] }[] }): ActionsReader & { asked: string[]; downloads: number[] } {
+function actions(world: { runs: Run[]; jobs?: Record<number, Job[]>; artifacts?: Record<number, Artifact[]>; files?: Record<string, string>; attempts?: Record<string, Run>; pulls?: object[]; open?: { number: number; sha: string; files: number | string[] }[] }): ActionsReader & { asked: string[]; downloads: number[]; searched: string[] } {
   const asked: string[] = [];
   const downloads: number[] = [];
+  const searched: string[] = [];
   return {
     asked,
     downloads,
+    searched,
     async json(route) {
       asked.push(route);
       const [where = "", query = ""] = route.split("?");
@@ -38,6 +41,8 @@ function actions(world: { runs: Run[]; jobs?: Record<number, Job[]>; artifacts?:
         const listed = world.runs.filter((one) => one.event === params.get("event") && one.created_at.startsWith(params.get("created")!));
         return { total_count: listed.length, workflow_runs: page === 1 ? listed : [] };
       }
+      const attempt = /^repos\/acme\/shop\/actions\/runs\/(\d+)\/attempts\/(\d+)$/.exec(where);
+      if (attempt) return world.attempts![`${attempt[1]}/${attempt[2]}`];
       const jobs = /actions\/runs\/(\d+)\/attempts\/\d+\/jobs$/.exec(where);
       if (jobs) return { jobs: world.jobs?.[Number(jobs[1])] ?? [] };
       const artifacts = /actions\/runs\/(\d+)\/artifacts$/.exec(where);
@@ -56,7 +61,8 @@ function actions(world: { runs: Run[]; jobs?: Record<number, Job[]>; artifacts?:
       }
       throw new Error(`HTTP 404: ${route}`);
     },
-    async graphql() {
+    async graphql(_query, variables) {
+      searched.push(variables.q!);
       return { data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: world.pulls ?? [] } } };
     },
     async download(repository, id, pattern, into) {
@@ -79,7 +85,7 @@ async function store(t: { after(fn: () => Promise<void>): void }): Promise<{ db:
   const project = `t-${randomBytes(4).toString("hex")}`;
   t.after(async () => {
     try {
-      for (const table of ["ci_runs", "ci_pulls", "ci_unit_times", "ci_readings", "ci_pull_scopes"]) await db.query(`DELETE FROM ${table} WHERE project = $1`, [project]);
+      for (const table of ["ci_runs", "ci_pulls", "ci_unit_times", "ci_readings", "ci_pull_scopes", "ci_run_attempts"]) await db.query(`DELETE FROM ${table} WHERE project = $1`, [project]);
     } finally {
       await storytree.close();
     }
@@ -234,4 +240,109 @@ test("6.9 An open pull request's scope is read by CI's own rule over the recordi
   assert.deepEqual(scopeOf(["packages/forest/src/a.ts"]), { full: false, dirs: ["packages/forest", "packages/map"] }, "its dependent too");
   assert.deepEqual(scopeOf(["packages/cli/src/b.ts"]), { full: false, dirs: ["packages/cli"] });
   assert.deepEqual(scopeOf(["README.md", "packages/cli/src/b.ts"]), { full: true, dirs: [] }, "a root file runs everything");
+});
+
+const at = (iso: string) => new Date(iso);
+const pullRow = (number: number, createdAt: string, headRefName: string, oids: string[], mergedAt: string | null = null) => (
+  { number, createdAt, mergedAt, headRefName, timelineItems: { nodes: [] }, commits: { nodes: oids.map((oid) => ({ commit: { oid } })) } });
+
+test("6.17 Recording CI times ties a pull-request run GitHub names no pull request for to the pull request holding its head commit, else the latest one opened by then from its head branch; a pull request once read is kept, and the recording asks nothing more per run", async (t) => {
+  const { db, project } = await store(t);
+  const world = {
+    runs: [
+      run(1, { event: "pull_request", created_at: "2026-11-10T10:00:00Z", head_branch: "feat-named", pull_requests: [{ number: 5 }] }),
+      run(2, { event: "pull_request", created_at: "2026-11-10T10:30:00Z", head_sha: "shaA", head_branch: "feat-a" }),
+      run(3, { event: "pull_request", created_at: "2026-11-10T10:40:00Z", head_sha: "shaB", head_branch: "feat-b" }),
+      run(4, { event: "pull_request", created_at: "2026-11-09T09:00:00Z", head_sha: "shaZ", head_branch: "ghost" }),
+    ],
+    pulls: [
+      pullRow(5, "2026-11-09T08:00:00Z", "feat-named", ["shaNamed"], "2026-11-10T10:30:00Z"),
+      pullRow(7, "2026-11-10T09:00:00Z", "other", ["shaA"]),
+      pullRow(8, "2026-11-10T09:30:00Z", "feat-a", ["unrelated"]),
+      pullRow(20, "2026-11-05T08:00:00Z", "feat-b", ["b1"], "2026-11-06T08:00:00Z"),
+      pullRow(21, "2026-11-09T08:00:00Z", "feat-b", ["b2"]),
+      pullRow(22, "2026-11-10T11:00:00Z", "feat-b", ["b3"]),
+    ] as object[],
+  };
+  const github = actions(world);
+  const stored = async () => (await db.query<Record<string, unknown>>("SELECT run_id::int AS id, pull, head_branch FROM ci_runs WHERE project = $1 ORDER BY run_id", [project])).rows;
+
+  await recordCiTimes({ db, project, repository: REPO, actions: github, now: NOW, backfillDays: 2 });
+  assert.deepEqual(github.searched, [`repo:${REPO} is:pr updated:>=2026-11-08`]);
+  assert.deepEqual(await stored(), [
+    { id: 1, pull: 5, head_branch: "feat-named" },
+    { id: 2, pull: 7, head_branch: "feat-a" },
+    { id: 3, pull: 21, head_branch: "feat-b" },
+    { id: 4, pull: null, head_branch: "ghost" },
+  ]);
+  const { rows: pulls } = await db.query<{ pull: number }>("SELECT pull FROM ci_pulls WHERE project = $1 ORDER BY pull", [project]);
+  assert.deepEqual(pulls.map(({ pull }) => pull), [5, 20], "only merged pull requests are kept as pulls");
+
+  world.runs[0] = { ...world.runs[0]!, pull_requests: [] };
+  world.pulls = [];
+  await recordCiTimes({ db, project, repository: REPO, actions: github, now: new Date("2026-11-10T12:10:00Z"), backfillDays: 2 });
+  assert.deepEqual((await stored()).map(({ pull }) => pull), [5, 7, 21, null], "listing a run again never clears the pull request it was tied to");
+  assert.equal(github.searched[1], `repo:${REPO} is:pr updated:>=2026-11-09`, "the search reaches back to the oldest untied pull-request run");
+  assert.deepEqual(github.asked.filter((route) => /\/pulls|\/commits/.test(route)), [], "no call per run to find its pull request");
+});
+
+test("6.17 Recording CI times ties pull-request runs recorded before head branches were kept by their head commit on the next recording, searching back only to the oldest untied pull-request run within the backfill window", async (t) => {
+  const { db, project } = await store(t);
+  const old = (id: number, event: string, sha: string, created: string, conclusion: string) => db.query(
+    `INSERT INTO ci_runs (project, repository, run_id, attempt, workflow, event, pull, head_sha, created_at, started_at, ended_at, status, conclusion)
+      VALUES ($1, $2, $3, 1, 'CI', $4, NULL, $5, $6, $6, $6, 'completed', $7)`, [project, REPO, id, event, sha, created, conclusion]);
+  await old(100, "pull_request", "old1", "2026-11-06T09:00:00Z", "success");
+  await old(101, "merge_group", "old2", "2026-11-04T09:00:00Z", "failure");
+  await old(102, "pull_request", "old3", "2026-11-01T09:00:00Z", "failure");
+  await db.query("INSERT INTO ci_readings (project, repository, read_at) VALUES ($1, $2, $3)", [project, REPO, at("2026-11-10T11:50:00Z")]);
+  const github = actions({ runs: [], pulls: [pullRow(9, "2026-11-06T08:00:00Z", "x", ["old1"])] });
+
+  await recordCiTimes({ db, project, repository: REPO, actions: github, now: NOW, backfillDays: 7 });
+  assert.deepEqual(github.searched, [`repo:${REPO} is:pr updated:>=2026-11-06`]);
+  const { rows } = await db.query<Record<string, unknown>>("SELECT run_id::int AS id, pull FROM ci_runs WHERE project = $1 ORDER BY run_id", [project]);
+  assert.deepEqual(rows, [{ id: 100, pull: 9 }, { id: 101, pull: null }, { id: 102, pull: null }]);
+});
+
+test("6.18 Recording CI times keeps every attempt of a run with its own outcome: a re-run leaves the attempt before it, an attempt never seen is read once from the attempt route, a run never re-run asks none, and the readings still read each run's latest attempt", async (t) => {
+  const { db, project } = await store(t);
+  const world = {
+    runs: [
+      run(30, { event: "merge_group", created_at: "2026-11-10T09:00:00Z", run_started_at: "2026-11-10T09:00:05Z", updated_at: "2026-11-10T09:20:00Z", conclusion: "failure", head_sha: "q30", head_branch: "gh-readonly-queue/main/pr-30-a" }),
+      run(31, { event: "merge_group", created_at: "2026-11-10T10:00:00Z", run_attempt: 3, run_started_at: "2026-11-10T10:40:00Z", updated_at: "2026-11-10T10:55:00Z", head_sha: "q31", head_branch: "gh-readonly-queue/main/pr-31-a" }),
+      run(32, { event: "pull_request", created_at: "2026-11-10T10:30:00Z", updated_at: "2026-11-10T10:45:00Z" }),
+    ],
+    attempts: {
+      "31/1": run(31, { event: "merge_group", created_at: "2026-11-10T10:00:00Z", run_attempt: 1, run_started_at: "2026-11-10T10:00:05Z", updated_at: "2026-11-10T10:10:00Z", conclusion: "failure" }),
+      "31/2": run(31, { event: "merge_group", created_at: "2026-11-10T10:00:00Z", run_attempt: 2, run_started_at: "2026-11-10T10:20:00Z", updated_at: "2026-11-10T10:25:00Z", conclusion: "cancelled" }),
+    },
+  };
+  const github = actions(world);
+  const attempts = async () => (await db.query<Record<string, unknown>>(
+    "SELECT run_id::int AS run, attempt, status, conclusion, created_at, started_at, ended_at FROM ci_run_attempts WHERE project = $1 ORDER BY run_id, attempt", [project])).rows;
+  const attemptRoutes = () => github.asked.filter((route) => /\/attempts\/\d+$/.test(route)).sort();
+  const row = (runId: number, attempt: number, conclusion: string, created: string, started: string, ended: string) =>
+    ({ run: runId, attempt, status: "completed", conclusion, created_at: at(created), started_at: at(started), ended_at: at(ended) });
+
+  await recordCiTimes({ db, project, repository: REPO, actions: github, now: NOW, backfillDays: 2 });
+  assert.deepEqual(await attempts(), [
+    row(30, 1, "failure", "2026-11-10T09:00:00Z", "2026-11-10T09:00:05Z", "2026-11-10T09:20:00Z"),
+    row(31, 1, "failure", "2026-11-10T10:00:00Z", "2026-11-10T10:00:05Z", "2026-11-10T10:10:00Z"),
+    row(31, 2, "cancelled", "2026-11-10T10:00:00Z", "2026-11-10T10:20:00Z", "2026-11-10T10:25:00Z"),
+    row(31, 3, "success", "2026-11-10T10:00:00Z", "2026-11-10T10:40:00Z", "2026-11-10T10:55:00Z"),
+    row(32, 1, "success", "2026-11-10T10:30:00Z", "2026-11-10T10:30:00Z", "2026-11-10T10:45:00Z"),
+  ]);
+  assert.deepEqual(attemptRoutes(), ["repos/acme/shop/actions/runs/31/attempts/1", "repos/acme/shop/actions/runs/31/attempts/2"]);
+
+  world.runs[0] = { ...world.runs[0]!, run_attempt: 2, conclusion: "success", run_started_at: "2026-11-10T09:30:00Z", updated_at: "2026-11-10T09:50:00Z" };
+  await recordCiTimes({ db, project, repository: REPO, actions: github, now: new Date("2026-11-10T12:10:00Z"), backfillDays: 2 });
+  assert.deepEqual((await attempts()).filter(({ run }) => run === 30), [
+    row(30, 1, "failure", "2026-11-10T09:00:00Z", "2026-11-10T09:00:05Z", "2026-11-10T09:20:00Z"),
+    row(30, 2, "success", "2026-11-10T09:00:00Z", "2026-11-10T09:30:00Z", "2026-11-10T09:50:00Z"),
+  ], "the re-run leaves the attempt before it");
+  assert.equal(attemptRoutes().length, 2, "an attempt already kept is not asked again, and a run never re-run asks none");
+  const { rows: [latest] } = await db.query<Record<string, unknown>>("SELECT attempt, conclusion FROM ci_runs WHERE project = $1 AND run_id = 30", [project]);
+  assert.deepEqual(latest, { attempt: 2, conclusion: "success" });
+  const reading = await ciTimesReading(db, project, new Date("2026-11-10T12:10:00Z"));
+  assert.deepEqual(reading?.queue, { reds: 0, runs: 2 }, "a run red then green reads as one passing run");
+  assert.equal(reading?.run.runs, 3);
 });

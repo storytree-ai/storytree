@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { checkReferences, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
@@ -32,7 +33,7 @@ export interface PluginPlanHeld {
   readonly contracts: readonly string[];
   readonly versions?: readonly unknown[];
 }
-export type PluginPlanOptions = WriteOptions & { adopt?: string; held?: PluginPlanHeld };
+export type PluginPlanOptions = WriteOptions & { adopt?: string; held?: PluginPlanHeld; refuse?: (id: string) => Promise<string | undefined> };
 
 export const PLUGIN_STORY_FIELDS = ["title", "description", "text", "plugin"] as const;
 export const PLUGIN_CAPABILITY_FIELDS = ["title", "description", "text", "proposed", "dependsOn", "story"] as const;
@@ -50,6 +51,44 @@ interface PlanImport {
 }
 
 export async function syncPluginPlan(records: SchemaRecords, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
+  const { refuse: refusing, ...write } = options;
+  if (refusing !== undefined) {
+    const targets = new Set<string>();
+    await sync(recordingTargets(records, targets), plugin, plan, write);
+    for (const id of targets) {
+      const message = await refusing(id);
+      if (message !== undefined) throw new Error(message);
+    }
+  }
+  return sync(records, plugin, plan, write);
+}
+
+function recordingTargets(records: SchemaRecords, targets: Set<string>): SchemaRecords {
+  const standIn: Pick<SchemaRecords, "create" | "edit" | "retire"> = {
+    async create(type, fields) {
+      if (type === "contract") targets.add((fields as { capability: string }).capability);
+      const now = new Date().toISOString();
+      return { id: `${type}_${randomUUID().replaceAll("-", "").slice(0, 12)}`, type, fields, version: 1, createdAt: now, updatedAt: now } as never;
+    },
+    async edit(id) {
+      if ((await records.get(id))?.type === "contract") targets.add(id);
+      return records.get(id);
+    },
+    async retire(id) {
+      if ((await records.get(id))?.type === "contract") targets.add(id);
+    },
+  };
+  return new Proxy(records, {
+    get: (target, name) => (name in standIn ? standIn[name as keyof typeof standIn] : bound(target, name)),
+  });
+}
+
+function bound(target: SchemaRecords, name: string | symbol): unknown {
+  const value = Reflect.get(target, name, target);
+  return typeof value === "function" ? value.bind(target) : value;
+}
+
+async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
   if (typeof plugin !== "string" || plugin === "") refuse("plugin", "a plugin's story names its plugin");
   const stories = await records.list("story");
   const own = stories.find((story) => story.fields.plugin === plugin);

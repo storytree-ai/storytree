@@ -317,6 +317,8 @@ const edit = verb({
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
     const values = placedOnly(record.type, fieldsOf(named));
+    const givenIncrement = fieldsOf(named).increment;
+    const increment = isPlanRecordType(record.type) && !Object.hasOwn(values, "increment") && typeof givenIncrement === "string" ? givenIncrement : undefined;
     if (record.type === "question" && record.fields.lifecycle === "settled" && (remove.length > 0 || Object.keys(values).some((field) => field !== "links" && field !== "unbuilt"))) {
       throw new VerbRefusal(`question ${id} is settled, so its wording cannot change: its answer stands (it may only gain --links, and record --unbuilt)`);
     }
@@ -332,7 +334,7 @@ const edit = verb({
     const story = typeof fields.story === "string" ? fields.story : String((record.fields as { story?: string }).story);
     const levels = nesting && fields.parent !== undefined ? { levels: (await context.levelsBehind?.(story, fields.parent as string)) ?? [] } : {};
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, nests: nesting }, { ...writer, ...levels });
+      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, nests: nesting, increment }, { ...writer, ...levels });
       const edited =
         record.type === "question"
           ? await library.editQuestion(id, fields as never, writer)

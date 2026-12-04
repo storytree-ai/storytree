@@ -1,7 +1,7 @@
 // Capability 4 · Running the tests
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -20,7 +20,19 @@ import { answer } from "./lib.mjs";
 test("9.1 · the answer is two", () => assert.equal(answer(), 2));
 `;
 
-function branchWithAFix(dir) {
+function put(checkout, file, entry) {
+  const at = path.join(checkout, file);
+  if (entry === null) {
+    rmSync(at);
+    return;
+  }
+  const { content, mode } = typeof entry === "string" ? { content: entry } : entry;
+  mkdirSync(path.dirname(at), { recursive: true });
+  writeFileSync(at, content);
+  if (mode !== undefined) chmodSync(at, mode);
+}
+
+function branchWithAFix(dir, { base: baseFiles = {}, lane = {} } = {}) {
   const origin = path.join(dir, "origin.git");
   const checkout = path.join(dir, "checkout");
   const git = (...args) => {
@@ -36,6 +48,7 @@ function branchWithAFix(dir) {
   writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ name: "fixture", private: true }));
   writeFileSync(path.join(checkout, ".gitignore"), ".pgtest/\n");
   writeFileSync(path.join(checkout, "lib.mjs"), BASE_LIB);
+  for (const [file, entry] of Object.entries(baseFiles)) put(checkout, file, entry);
   git("add", ".");
   git("commit", "-q", "-m", "base");
   git("push", "-q", "origin", "main");
@@ -43,6 +56,7 @@ function branchWithAFix(dir) {
   git("checkout", "-q", "-b", "lane");
   writeFileSync(path.join(checkout, "lib.mjs"), FIXED_LIB);
   writeFileSync(path.join(checkout, "fix.test.mjs"), REGRESSION_TEST);
+  for (const [file, entry] of Object.entries(lane)) put(checkout, file, entry);
   git("add", ".");
   git("commit", "-q", "-m", "fix lib and pin it");
   return { checkout, base, head: git("rev-parse", "HEAD") };
@@ -99,4 +113,68 @@ test("4.40 · --against-main refuses, running nothing and changing nothing, when
   assert.doesNotMatch(refused.output, /unknown flag/);
   assert.equal(readFileSync(path.join(checkout, "lib.mjs"), "utf8"), edited);
   assert.deepEqual(redRuns(checkout), []);
+});
+
+const GONE = "export const gone = 1;\n";
+const ADDED = "export const added = 1;\n";
+const SEES_THE_BASE = `import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+test("9.2 · the branch's added file is absent and its deleted file is back", () => {
+  assert.equal(existsSync(new URL("./added.mjs", import.meta.url)), false);
+  assert.equal(readFileSync(new URL("./gone.mjs", import.meta.url), "utf8"), ${JSON.stringify(GONE)});
+});
+`;
+
+test("4.40 · --against-main removes a production file the branch added and restores one it deleted for the run, then puts both back as HEAD has them", (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "against-main-added-")));
+  t.after(() => removeTemp(dir));
+  const { checkout } = branchWithAFix(dir, {
+    base: { "gone.mjs": GONE },
+    lane: { "gone.mjs": null, "added.mjs": ADDED, "sees-the-base.test.mjs": SEES_THE_BASE },
+  });
+
+  const againstMain = pnpmTest(dir, checkout, ["--against-main", "sees-the-base.test.mjs"]);
+  assert.equal(againstMain.status, 0, againstMain.output);
+  assert.equal(readFileSync(path.join(checkout, "added.mjs"), "utf8"), ADDED);
+  assert.equal(existsSync(path.join(checkout, "gone.mjs")), false);
+  const status = spawnSync("git", ["status", "--porcelain"], { cwd: checkout, encoding: "utf8" }).stdout;
+  assert.equal(status, "");
+});
+
+test("4.40 · --against-main leaves an executable production file the branch added as executable as HEAD has it", { skip: process.platform === "win32" ? "POSIX file modes: Windows has no executable bit" : false }, (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "against-main-mode-")));
+  t.after(() => removeTemp(dir));
+  const { checkout } = branchWithAFix(dir, { lane: { "bin/tool.mjs": { content: ADDED, mode: 0o755 } } });
+
+  const againstMain = pnpmTest(dir, checkout, ["--against-main", "fix.test.mjs"]);
+  assert.equal(againstMain.status, 1, againstMain.output);
+  assert.equal(statSync(path.join(checkout, "bin", "tool.mjs")).mode & 0o777, 0o755);
+  const status = spawnSync("git", ["status", "--porcelain"], { cwd: checkout, encoding: "utf8" }).stdout;
+  assert.equal(status, "");
+});
+
+test("4.40 · --against-main that cannot put a production file back puts back the ones it did, runs nothing, and fails with that file's own error", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "POSIX directory permissions, which Windows and root do not enforce" : false }, (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "against-main-swap-fails-")));
+  const { checkout } = branchWithAFix(dir, {
+    base: { "zz-gone.mjs": GONE },
+    lane: { "zz-gone.mjs": null, "sub/new.mjs": ADDED },
+  });
+  const locked = path.join(checkout, "sub");
+  chmodSync(locked, 0o555);
+  t.after(() => {
+    chmodSync(locked, 0o755);
+    removeTemp(dir);
+  });
+
+  const againstMain = pnpmTest(dir, checkout, ["--against-main", "fix.test.mjs"]);
+  assert.notEqual(againstMain.status, 0, againstMain.output);
+  assert.match(againstMain.output, /EACCES/);
+  assert.doesNotMatch(againstMain.output, /ENOENT/);
+  assert.deepEqual(redRuns(checkout), []);
+  assert.equal(readFileSync(path.join(checkout, "lib.mjs"), "utf8"), FIXED_LIB);
+  assert.equal(readFileSync(path.join(locked, "new.mjs"), "utf8"), ADDED);
+  assert.equal(existsSync(path.join(checkout, "zz-gone.mjs")), false);
+  const status = spawnSync("git", ["status", "--porcelain"], { cwd: checkout, encoding: "utf8" }).stdout;
+  assert.equal(status, "");
 });

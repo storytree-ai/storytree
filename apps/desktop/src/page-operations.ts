@@ -70,6 +70,7 @@ export interface PageFrame {
   readonly surveyWorker: string;
   readonly declaredSurfaces: readonly DeclaredSurface[];
   server(): { listProjects: Storytree["listProjects"]; openProject(name: string, options?: { create?: boolean }): Promise<Pick<Library, "createStoryRecord" | "attachMedia" | "retire">>; ownDatabase: Storytree["ownDatabase"] } | undefined;
+  projectRecords?(): readonly object[];
   captureWindow(rect?: { x: number; y: number; width: number; height: number }): Promise<Uint8Array | undefined>;
 }
 

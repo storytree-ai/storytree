@@ -384,10 +384,10 @@ async function notOpen(c, record, pull, { reviewing }) {
 async function launch(c, record, pull, { failures, allowed, counted, verdict, reviewing }) {
   const { dir, dated, tell, now, behind, folders, cap, startFix, startReview } = c;
   const { pr, increment } = record, at = libraryOf(record);
-  await tell(["workspace", "red", String(pr), "--increment", increment, ...(pull.conflict ? ["--conflict"] : []),
-    ...(pull.checks ?? []).flatMap((check) => ["--check", check])], record.project);
-  if (!record.closed) await tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} went red: ${reviewing ? "a review" : "a fix"} session starts on it`], at);
   const n = record.fixes.length + 1;
+  await tell(["workspace", "red", String(pr), "--increment", increment, ...(pull.conflict ? ["--conflict"] : []),
+    ...(pull.checks ?? []).flatMap((check) => ["--check", check]), ...(reviewing ? [] : ["--fix", `fix-${pr}-${n}`])], record.project);
+  if (!record.closed) await tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} went red: ${reviewing ? "a review" : "a fix"} session starts on it`], at);
   const fixLogs = record.fixes.filter((one) => one.log && !one.review).map((one) => one.log);
   const lag = !reviewing && behind ? await behind(pull.head, repoOf(record)).catch(() => undefined) : undefined;
   const where = at ? { ...folders, checkout: at.folder, pool: folders.checkout } : folders;

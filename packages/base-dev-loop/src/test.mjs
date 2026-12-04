@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { DataDirInUseError, start } from "@storytree/local-postgres";
 
+import { putProductionBack } from "./against-main.mjs";
 import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
@@ -34,6 +35,7 @@ let server;
 let phase = "deciding the scope";
 let plannedShards;
 let decided;
+let againstSha;
 let clock;
 
 const holdNothing = async () => () => {};
@@ -64,6 +66,11 @@ export function testCommand({ argv: given = process.argv.slice(2), hold: takeHol
     process.exit(parsed.help ? 0 : 2);
   }
   namedFiles = testArgs.some((arg) => !arg.startsWith("-"));
+  if (flags.againstMain && !namedFiles) {
+    console.error("test harness: --against-main needs the test files to run named on the command line\n");
+    console.error(TEST_USAGE);
+    process.exit(2);
+  }
 
   deadline = runDeadline(process.env);
   if (deadline !== undefined) {
@@ -162,13 +169,28 @@ async function main() {
       });
       if (worktreeRun.stopped) return 130;
     }
-    try {
-      return await runHeavy(units);
-    } finally {
-      worktreeRun.release();
-    }
+    return await runHeld(units, worktreeRun);
   } finally {
     release();
+  }
+}
+
+async function runHeld(units, worktreeRun) {
+  let put;
+  if (flags.againstMain) {
+    put = putProductionBack(root);
+    if (put.refusal !== undefined) {
+      console.error(`test harness: ${put.refusal}`);
+      return 1;
+    }
+    againstSha = put.base;
+    console.log(put.line);
+  }
+  try {
+    return await runHeavy(units);
+  } finally {
+    put?.restore();
+    worktreeRun.release();
   }
 }
 
@@ -277,7 +299,7 @@ function keepWholeRun(units, passed) {
 
 function keepReds(runs) {
   try {
-    const notice = recordReds(root, { tests: runs.flatMap((run) => run.tests ?? []), unloaded: runs.flatMap((run) => run.unloaded ?? []) });
+    const notice = recordReds(root, { tests: runs.flatMap((run) => run.tests ?? []), unloaded: runs.flatMap((run) => run.unloaded ?? []), against: againstSha });
     if (notice) console.log(`test harness: ${notice}`);
   } catch (error) {
     console.log(`test harness: could not keep this run's failing tests in .pgtest/red-runs.jsonl: ${error.message}`);

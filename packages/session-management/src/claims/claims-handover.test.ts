@@ -136,24 +136,32 @@ test("5.56 a hand-over also holds the session's claims on the handed increment, 
   });
 });
 
-test("5.56 a hand-over also holds the session's claims on the handed increment, and under it, taken on another branch (a cloud lane's worktree branch, its pull request pushed under a branch naming no increment), so that pull request's merge applies the increment's pending plan changes; a claim on other work on another branch stays its own (regression: friction_c302cff5401c)", async () => {
+test("5.56 a hand-over also holds the session's claims on the handed increment, and under it (listed or found later), taken on another branch (a cloud lane's worktree branch, its pull request pushed under a branch naming no increment), so that pull request's merge applies the increment's pending plan changes; another increment's claims on another branch stay its own (regression: friction_c302cff5401c)", async () => {
   await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
     const { park } = await arcOf(library);
+    const [story] = (await library.projectTree()).stories;
+    const resetLink = (await library.addCapability({ title: "Reset link", story: story!.id })).id;
     const lane = await park("email form", [emailForm]);
+    const reset = await park("reset link", [resetLink]);
     const worktree = as("A", { branch: "claude/increment-d1c0285bed2d-af953a" });
     assert.ok((await claim(worktree, lane, "driving the email form")).ok);
     assert.ok((await claim(worktree, emailForm, "building the email form")).ok);
-    assert.ok((await claim(worktree, passwordReset, "fixing the reset link")).ok, "other work, under no increment");
+    assert.ok((await claim(worktree, passwordReset, "found while building: the reset link's form")).ok, "under the lane's increment, though its list does not name it");
+    const other = as("A", { branch: "claude/increment-reset" });
+    assert.ok((await claim(other, reset, "driving the reset link")).ok);
+    assert.ok((await claim(other, resetLink, "building the reset link")).ok);
     await library.pendChange(lane, { record: emailForm, fields: { title: "Address form" } });
 
-    assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/compassionate-babbage-r9i7pv", lane), [lane, emailForm]);
+    assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/compassionate-babbage-r9i7pv", lane), [lane, emailForm, passwordReset]);
     assert.deepEqual((await readClaims(log, project)).map(({ increment, capability, session, branch }) => [increment ?? capability, session, branch]), [
-      [passwordReset, "A", "claude/increment-d1c0285bed2d-af953a"],
+      [reset, "A", "claude/increment-reset"],
+      [resetLink, "A", "claude/increment-reset"],
       [lane, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
       [emailForm, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
-    ], "the handed increment and its capability are held on the pull request's branch; the other work stays the session's");
+      [passwordReset, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
+    ], "the handed increment and each capability under it are held on the pull request's branch; the other increment's claims stay the session's");
 
-    assert.deepEqual(await letGo(as("C"), 12, "PR #12 merged", { merged: true }), [emailForm, lane]);
+    assert.deepEqual((await letGo(as("C"), 12, "PR #12 merged", { merged: true })).sort(), [emailForm, lane, passwordReset].sort());
     assert.equal(((await library.get(emailForm))?.fields as { title?: string } | undefined)?.title, "Address form", "the merge applied the increment's pending change");
   });
 });

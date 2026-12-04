@@ -41,30 +41,50 @@ async function slowStore(delayMs: number): Promise<Server> {
   return slow;
 }
 
-test("3.19 a Claude Code session's end is recorded though Claude Code stops its end hook after 1.5 s and the store takes longer than that to answer: the hook, run as setup registers it, hands its line to one that outlives it", { timeout: 150_000 }, async () => {
-  const project = uniqueProjectName();
+test("3.19 a Claude Code session's end is recorded though Claude Code stops its end hook after 1.5 s and the store takes longer than that to answer: the hook, run as setup registers it, hands its line to one that outlives it (a copy cut off at its own deadline leaves its line waiting, 3.14, and the run is tried again, seen on CI, 2026-12-03)", { timeout: 150_000 }, async () => {
   const slow = await slowStore(800);
   try {
     await withTempDir(async (dir) => {
-      const home = path.join(dir, "slow-home");
-      const folder = await projectFolder(dir, project, home);
-      placeTestServer(path.join(home, "pgdata"), { port: (slow.address() as AddressInfo).port });
-      const [command, args] = [process.execPath, [hook, "claude-code", BACKGROUND]];
+      const tried: string[] = [];
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const project = uniqueProjectName();
+        const root = path.join(dir, `attempt-${attempt}`);
+        mkdirSync(root);
+        const home = path.join(root, "slow-home");
+        const folder = await projectFolder(root, project, home);
+        placeTestServer(path.join(home, "pgdata"), { port: (slow.address() as AddressInfo).port });
+        const [command, args] = [process.execPath, [hook, "claude-code", BACKGROUND]];
+        const copies = async () => {
+          const readings = await hookReadings(home, project);
+          return readings === undefined ? undefined : readings.filter((reading) => reading.event.endsWith(HANDED)).length;
+        };
+        const failures = () => (existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8").trim() : "none");
+        const waiting = () => existsSync(queueFolder(home)) && readdirSync(queueFolder(home)).some((name) => name.endsWith(".jsonl"));
+        const kinds = async () => (await linesOf(project)).map((line) => line.kind);
 
-      const ended: string[] = [];
-      for (let run = 0; run < 10 && (ended.length === 0 || ended.at(-1) === "SIGKILL"); run++) {
-        const child = spawn(command, args, { env: { ...process.env, STORYTREE_HOME: home }, stdio: ["pipe", "ignore", "ignore"], shell: false });
-        child.stdin.on("error", () => undefined);
-        const cut = setTimeout(() => child.kill("SIGKILL"), 1_500);
-        ended.push(await new Promise<string>((resolve) => {
-          child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`));
-          child.stdin.end(recorded("claude-code", "session-end", folder));
-        }));
-        clearTimeout(cut);
+        const ended: string[] = [];
+        for (let run = 0; run < 10 && (ended.length === 0 || ended.at(-1) === "SIGKILL"); run++) {
+          const child = spawn(command, args, { env: { ...process.env, STORYTREE_HOME: home }, stdio: ["pipe", "ignore", "ignore"], shell: false });
+          child.stdin.on("error", () => undefined);
+          const cut = setTimeout(() => child.kill("SIGKILL"), 1_500);
+          ended.push(await new Promise<string>((resolve) => {
+            child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`));
+            child.stdin.end(recorded("claude-code", "session-end", folder));
+          }));
+          clearTimeout(cut);
+        }
+        const how = `attempt ${attempt}: the hook's runs ended: ${ended.join(", ")}; its failures: ${failures()}`;
+
+        await waitUntil(async () => (await kinds()).includes("session-ended") || ((await copies()) ?? 0) > 0, 30_000, `the handed-on copy's session-ended line or its end (${how})`);
+        const landed = await kinds();
+        if (landed.includes("session-ended")) {
+          assert.deepEqual(landed, ["session-ended"], how);
+          return;
+        }
+        assert.ok(waiting(), `the copy ended without its line landing and left nothing waiting on this machine (${how})`);
+        tried.push(how);
       }
-
-      await waitUntil(async () => (await linesOf(project)).some((line) => line.kind === "session-ended"), 30_000, `the handed-on copy's session-ended line (the hook's runs ended: ${ended.join(", ")})`);
-      assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["session-ended"], `the hook's runs ended: ${ended.join(", ")}`);
+      assert.fail(`no handed-on copy wrote its line in 3 attempts, each left it waiting on this machine (${tried.join(" | ")})`);
     });
   } finally {
     slow.close();

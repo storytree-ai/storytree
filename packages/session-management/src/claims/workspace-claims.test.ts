@@ -195,6 +195,11 @@ test("5.85 · a number or contract id that resolves to no contract fills nothing
     assert.deepEqual(await listOf(unknown), []);
     assert.deepEqual(await mine(), [unknown]);
 
+    const mixed = await increment("mixed", "Pin contract 99.9, contract_000000000000 and contract 18.7.");
+    const some = await makeWorkspace(as("A", site), mixed, "building the mixed one");
+    assert.ok(some.ok && some.status === "ready", JSON.stringify(some));
+    assert.deepEqual(await listOf(mixed), [first]);
+
     const listed = await increment("listed", `Pin contract 18.7 and ${named}.`, [second!]);
     const kept = await makeWorkspace(as("A", site), listed, "building the listed one");
     assert.ok(kept.ok && kept.status === "ready", JSON.stringify(kept));

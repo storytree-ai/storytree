@@ -2,168 +2,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { z } from "zod";
+
+import { useStoryKinds, type StoryRecordKind } from "../../index.js";
 import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import { BACKENDS, type Library } from "./testing/knowledge-library.js";
 
-for (const backend of BACKENDS) {
-  test(`6.21 [${backend.label}] an escape pattern is saved with its instance, where it was caught and its reasoning, judged later with its reason; a judgement without its reason, a yes without its construct and places, or an escape naming no increment is refused`, async () => {
-    const { knowledge, transactions, cleanup } = await backend.open();
-    try {
-      const pattern = {
-        title: "A path joined with / that breaks on Windows",
-        description: "3.112 failed on Windows at a head and passed once the join was fixed",
-        instance: { run: 19234567890, pr: 941, head: "8d402aeb1234", test: "3.112 · the pins read", contract: "contract_aaaaaaaaaaaa", story: "story_bbbbbbbbbbbb", capability: "capability_cccccccccccc" },
-        caughtAt: "ci" as const,
-        reasoning: "It failed at 8d402aeb and passed only after the pull request changed packages/forest, the unit it is in",
-      };
-      const saved = await knowledge.writeKnowledge("escape", pattern);
-      assert.equal(saved.type, "escape");
-      assert.deepEqual((await transactions.get(saved.id))?.fields, pattern, "an unjudged pattern reads back as given");
+const postgres = BACKENDS.find((one) => one.label === "postgres")!;
 
-      const judged = { construct: "a path built with a literal / and read on Windows", elsewhere: "packages/map/src/read.ts, packages/cli/src/front-door.ts", generalises: "yes" as const, generalisesWhy: "nameable, two other places, a lint shape can see it" };
-      assert.deepEqual((await knowledge.editNote(saved.id, judged))?.fields, { ...pattern, ...judged }, "the agent's judgement is added to it");
+const sighting: StoryRecordKind = {
+  kind: "sighting",
+  version: 1,
+  schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
+  note: {
+    name: "Sighting",
+    namedBy: [{ kind: "drill", field: "pattern", why: "a drill replants a sighting" }],
+  },
+};
 
-      const before = await transactions.history();
-      for (const [field, wrong, why] of [
-        ["generalisesWhy", { generalises: "no" }, "a judgement carries its reason"],
-        ["generalises", { generalises: "yes", generalisesWhy: "it recurs" }, "a yes names its construct and the other places"],
-        ["instance", { caughtAt: "escaped" }, "an escaped pattern names the increment carrying its escape"],
-        ["instance", { instance: { test: "3.112 · the pins read" } }, "one CI caught names its run or pull request"],
-        ["caughtAt", { caughtAt: "review" }, "it was caught by CI or escaped"],
-        ["reasoning", { reasoning: "" }, "it says why it is real"],
-      ] as const) {
-        await assert.rejects(
-          knowledge.writeKnowledge("escape", { ...pattern, ...wrong } as never),
-          (error: unknown) => error instanceof SchemaError && error.fields.includes(field),
-          why,
-        );
-      }
-      assert.deepEqual(await transactions.history(), before, "nothing was written");
-
-      const escaped = await knowledge.writeKnowledge("escape", { ...pattern, instance: { pr: 900, escape: "increment_dddddddddddd", story: "story_bbbbbbbbbbbb" }, caughtAt: "escaped" as const });
-      assert.equal(escaped.fields.caughtAt, "escaped", "one that reached main is saved naming its escape");
-    } finally {
-      await cleanup();
-    }
-  });
-}
-
-for (const backend of BACKENDS) {
-  test(`6.22 [${backend.label}] an escape pattern judged yes takes the blue team's rung with its reason and, but for none, its defences; a rung without its reason, a reason without its rung, a defended rung naming no defence, an unknown rung, or a rung on a pattern not judged yes is refused`, async () => {
-    const { knowledge, transactions, cleanup } = await backend.open();
-    try {
-      const pattern = {
-        title: "A path joined with / that breaks on Windows",
-        description: "3.112 failed on Windows at a head and passed once the join was fixed",
-        instance: { run: 19234567890, pr: 941, head: "8d402aeb1234", test: "3.112 · the pins read" },
-        caughtAt: "ci" as const,
-        reasoning: "It failed at 8d402aeb and passed only after the pull request changed packages/forest, the unit it is in",
-      };
-      const judged = { ...pattern, construct: "a path built with a literal / and read on Windows", elsewhere: "packages/map/src/read.ts", generalises: "yes" as const, generalisesWhy: "nameable, recurs, a lint shape can see it" };
-      const saved = await knowledge.writeKnowledge("escape", judged);
-
-      const lint = { rung: "lint", rungWhy: "a literal / in a path join is a syntax shape, so the first rung holds it", defences: ["contract_eeeeeeeeeeee"] };
-      assert.deepEqual((await knowledge.editNote(saved.id, lint as never))?.fields, { ...judged, ...lint }, "a judged-yes pattern is edited to add its rung, its reason and its defences");
-      for (const rung of ["property", "fault-injection", "learned-break", "reviewer-check"]) {
-        assert.deepEqual((await knowledge.editNote(saved.id, { rung } as never))?.fields, { ...judged, ...lint, rung }, `${rung} is a rung`);
-      }
-
-      const none = { rung: "none", rungWhy: "no lint shape, property, fault or reviewer check can see a path read only on Windows" };
-      const undefended = await knowledge.writeKnowledge("escape", { ...judged, ...none } as never);
-      assert.deepEqual((await transactions.get(undefended.id))?.fields, { ...judged, ...none }, "rung none is saved with its reason and no defences");
-
-      const before = await transactions.history();
-      for (const [field, wrong, why] of [
-        ["rungWhy", { ...judged, rung: "lint", defences: ["contract_eeeeeeeeeeee"] }, "a rung carries its reason"],
-        ["rung", { ...judged, rungWhy: "a lint shape can see it", defences: ["contract_eeeeeeeeeeee"] }, "a reason carries its rung"],
-        ["rungWhy", { ...judged, ...lint, rungWhy: "" }, "a rung's reason is not empty"],
-        ["defences", { ...judged, rung: "property", rungWhy: "no lint shape can see it; a property can" }, "a rung other than none names its defences"],
-        ["defences", { ...judged, rung: "property", rungWhy: "no lint shape can see it; a property can", defences: [] }, "an empty defence list names no defence"],
-        ["rung", { ...judged, rung: "unit-test", rungWhy: "a test can see it", defences: ["contract_eeeeeeeeeeee"] }, "a rung is one of the six"],
-        ["rung", { ...judged, generalises: "no", ...lint }, "a rung is chosen only on a pattern judged yes, not no"],
-        ["rung", { ...judged, generalises: "local", ...lint }, "a rung is chosen only on a pattern judged yes, not local"],
-        ["rung", { ...pattern, ...lint }, "a rung is chosen only on a judged pattern"],
-      ] as const) {
-        await assert.rejects(
-          knowledge.writeKnowledge("escape", wrong as never),
-          (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, [field], why) === undefined,
-          why,
-        );
-      }
-      assert.deepEqual(await transactions.history(), before, "nothing was written");
-    } finally {
-      await cleanup();
-    }
-  });
-}
-
-for (const backend of BACKENDS) {
-  test(`6.52 [${backend.label}] an escaped pattern records a leaked UI bug's replay: the commit, the check, and the drive agent's and a separate reader's verdicts side by side; a replay on a pattern CI caught, a verdict outside the three, a failed or inconclusive verdict without its why, or a replay missing its commit, check or either verdict is refused`, async () => {
-    const { knowledge, transactions, cleanup } = await backend.open();
-    try {
-      const escaped = {
-        title: "A panel that opens off screen",
-        description: "The details panel opened past the window edge and the review passed it",
-        instance: { pr: 900, escape: "increment_dddddddddddd", story: "story_bbbbbbbbbbbb" },
-        caughtAt: "escaped" as const,
-        reasoning: "The panel was off screen at main and no review drove it",
-      };
-      const replay = {
-        commit: "8d402aeb1234",
-        check: "the details panel opens inside the window at 1280 by 720",
-        driveAgent: { verdict: "failed", why: "the panel's right edge sat 140 pixels past the window" },
-        reader: { verdict: "inconclusive", why: "the capture cut off before the panel finished opening" },
-      };
-
-      const saved = await knowledge.writeKnowledge("escape", { ...escaped, replay } as never);
-      assert.deepEqual((await transactions.get(saved.id))?.fields, { ...escaped, replay }, "a replay reads back as given, both verdicts side by side");
-
-      const passed = { ...replay, driveAgent: { verdict: "passed" }, reader: { verdict: "passed" } };
-      const kept = await knowledge.writeKnowledge("escape", { ...escaped, title: "A passing replay", replay: passed } as never);
-      assert.deepEqual((await transactions.get(kept.id))?.fields.replay, passed, "a passed verdict needs no why");
-
-      const full = { ...replay, commit: "8d402aeb12345678901234567890123456789012" };
-      const long = await knowledge.writeKnowledge("escape", { ...escaped, title: "A full-length commit", replay: full } as never);
-      assert.deepEqual((await transactions.get(long.id))?.fields.replay, full, "a commit of 40 hex characters is a commit");
-
-      const plain = await knowledge.writeKnowledge("escape", { ...escaped, title: "No replay yet" });
-      assert.equal((await transactions.get(plain.id))?.fields.replay, undefined, "a replay is optional");
-
-      const { commit: _commit, ...noCommit } = replay;
-      const { check: _check, ...noCheck } = replay;
-      const { driveAgent: _driveAgent, ...noDriveAgent } = replay;
-      const { reader: _reader, ...noReader } = replay;
-      const before = await transactions.history();
-      for (const [wrong, why] of [
-        [{ ...escaped, caughtAt: "ci", instance: { pr: 941, test: "3.112 · the pins read" }, replay }, "a replay is recorded only on a pattern that escaped, not one CI caught"],
-        [{ ...escaped, replay: noCommit }, "a replay names the commit replayed"],
-        [{ ...escaped, replay: { ...replay, commit: "8d402a" } }, "a commit is at least 7 hex characters"],
-        [{ ...escaped, replay: { ...replay, commit: "8d402aeb12345678901234567890123456789012a" } }, "a commit is at most 40 hex characters"],
-        [{ ...escaped, replay: { ...replay, commit: "not-a-commit" } }, "a commit is hex"],
-        [{ ...escaped, replay: noCheck }, "a replay names the check the drive judged"],
-        [{ ...escaped, replay: { ...replay, check: "" } }, "the check is not empty"],
-        [{ ...escaped, replay: noDriveAgent }, "a replay carries the drive agent's verdict"],
-        [{ ...escaped, replay: noReader }, "a replay carries the separate reader's verdict"],
-        [{ ...escaped, replay: { ...replay, driveAgent: { verdict: "passed-ish" } } }, "the drive agent's verdict is passed, failed or inconclusive"],
-        [{ ...escaped, replay: { ...replay, reader: { verdict: "skipped" } } }, "the reader's verdict is passed, failed or inconclusive"],
-        [{ ...escaped, replay: { ...replay, driveAgent: { verdict: "failed" } } }, "a failed drive verdict carries its why"],
-        [{ ...escaped, replay: { ...replay, driveAgent: { verdict: "inconclusive", why: "" } } }, "an inconclusive drive verdict's why is not empty"],
-        [{ ...escaped, replay: { ...replay, reader: { verdict: "failed" } } }, "a failed reader verdict carries its why"],
-        [{ ...escaped, replay: { ...replay, reader: { verdict: "inconclusive" } } }, "an inconclusive reader verdict carries its why"],
-        [{ ...escaped, replay: { ...replay, screenshot: "panel.png" } }, "a replay keeps no pictures"],
-      ] as const) {
-        await assert.rejects(
-          knowledge.writeKnowledge("escape", wrong as never),
-          (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, ["replay"], why) === undefined,
-          why,
-        );
-      }
-      assert.deepEqual(await transactions.history(), before, "nothing was written");
-    } finally {
-      await cleanup();
-    }
-  });
-}
+const jotting: StoryRecordKind = {
+  kind: "jotting",
+  version: 1,
+  schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
+  note: { name: "Jotting" },
+};
 
 const DRILL_LAYERS = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"] as const;
 type DrillResult = "caught" | "missed" | "not-run";
@@ -177,18 +39,11 @@ const nr = "not-run", m = "missed", c = "caught";
 
 type Knowledge = Library["knowledge"];
 
-async function writeLiveEscape(knowledge: Knowledge) {
-  return knowledge.writeKnowledge("escape", {
+async function writeLiveSighting(knowledge: Knowledge) {
+  return knowledge.writeKnowledge("sighting" as never, {
     title: "A path joined with / that breaks on Windows",
     description: "3.112 failed on Windows at a head and passed once the join was fixed",
-    instance: { run: 19234567890, pr: 941, head: "8d402aeb1234", test: "3.112 · the pins read" },
-    caughtAt: "ci" as const,
-    reasoning: "It failed at 8d402aeb and passed only after the pull request changed packages/forest, the unit it is in",
-    construct: "a path built with a literal / and read on Windows",
-    elsewhere: "packages/map/src/read.ts, packages/cli/src/front-door.ts",
-    generalises: "yes" as const,
-    generalisesWhy: "nameable, two other places, a lint shape can see it",
-  });
+  } as never) as Promise<{ id: string; fields: Record<string, unknown> }>;
 }
 
 function drillBase(pattern: string) {
@@ -263,16 +118,18 @@ function refusedDrills(base: DrillBase) {
   ] as const;
 }
 
-async function refuseDrillsNamingNoLiveEscape(library: Pick<Library, "knowledge" | "transactions">, escape: Awaited<ReturnType<typeof writeLiveEscape>>, base: DrillBase): Promise<void> {
+async function refuseDrillsNamingNoLiveSighting(library: Pick<Library, "knowledge" | "transactions">, sighting: Awaited<ReturnType<typeof writeLiveSighting>>, base: DrillBase): Promise<void> {
   const { knowledge, transactions } = library;
   const rule = await knowledge.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
-  const retired = await knowledge.writeKnowledge("escape", { ...escape.fields, title: "A retired escape" } as never);
+  const jotted = await knowledge.writeKnowledge("jotting" as never, { title: "A path joined with / jotted down", description: "A live record of a handed kind that declares no drill names it" } as never) as { id: string };
+  const retired = await knowledge.writeKnowledge("sighting" as never, { ...sighting.fields, title: "A retired sighting" } as never) as { id: string };
   await transactions.retire({ id: retired.id, reason: "judged a duplicate" });
   const settled = await transactions.history();
   for (const [id, why] of [
-    ["escape_000000000000", "a drill naming no stored escape is refused"],
-    [rule.id, "a drill naming a principle, not an escape pattern, is refused"],
-    [retired.id, "a drill naming a retired escape pattern is refused"],
+    ["sighting_000000000000", "a drill naming no stored record is refused"],
+    [rule.id, "a drill naming a principle, not a sighting, is refused"],
+    [retired.id, "a drill naming a retired sighting is refused"],
+    [jotted.id, "a drill naming a live record of a handed kind that declares no drill names it is refused"],
   ] as const) {
     await assert.rejects(
       knowledge.writeKnowledge("drill", { ...drillCaughtByMutation(base), pattern: id } as never),
@@ -284,32 +141,55 @@ async function refuseDrillsNamingNoLiveEscape(library: Pick<Library, "knowledge"
 }
 
 for (const backend of BACKENDS) {
-  test(`6.23 [${backend.label}] a red-team drill is saved with the live escape it replants, its plant, mode, each layer's result in the fixed order, the first catching layer, the fixer from the fixed table, a same-model flag on a reviewer catch, its session and date; a drill naming no live escape, a disagreeing first layer or fixer, a Windows leg that ran, or a defect drill whose test writer or builder ran is refused`, async () => {
+  test(`6.23 [${backend.label}] with no handed story kind declaring that a drill's pattern names it, a drill is refused whatever its pattern names, a stored record of any kind included`, async () => {
     const { knowledge, transactions, cleanup } = await backend.open();
     try {
-      const escape = await writeLiveEscape(knowledge);
-      const base = drillBase(escape.id);
-
-      for (const [why, drill] of acceptedDrills()) {
-        const fields = { ...base, ...drill };
-        const saved = await knowledge.writeKnowledge("drill", fields as never);
-        assert.equal(saved.type, "drill", why);
-        assert.deepEqual((await transactions.get(saved.id))?.fields, fields, `${why}: it reads back as given`);
-      }
-
-      const before = await transactions.history();
-      for (const [field, wrong, why] of refusedDrills(base)) {
+      const rule = await knowledge.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+      const base = drillBase(rule.id);
+      const settled = await transactions.history();
+      for (const [id, why] of [
+        ["escape_000000000000", "a drill naming no stored record is refused"],
+        [rule.id, "a drill naming a stored principle is refused"],
+      ] as const) {
         await assert.rejects(
-          knowledge.writeKnowledge("drill", wrong as never),
-          (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, [field], why) === undefined,
+          knowledge.writeKnowledge("drill", { ...drillCaughtByMutation(base), pattern: id } as never),
+          (error: unknown) => error instanceof MissingReferenceError && error.field === "pattern" && error.id === id,
           why,
         );
       }
-      assert.deepEqual(await transactions.history(), before, "nothing was written");
-
-      await refuseDrillsNamingNoLiveEscape({ knowledge, transactions }, escape, base);
+      assert.deepEqual(await transactions.history(), settled, "nothing was written");
     } finally {
       await cleanup();
     }
   });
 }
+
+test("6.23 · a red-team drill is saved with the live record it replants, of a handed story kind declaring that a drill's pattern names it, its plant, mode, each layer's result in the fixed order, the first catching layer, the fixer from the fixed table, a same-model flag on a reviewer catch, its session and date; a drill naming no such live record, one naming a live record of a handed kind that declares nothing, a disagreeing first layer or fixer, a Windows leg that ran, or a defect drill whose test writer or builder ran is refused", async () => {
+  useStoryKinds([sighting, jotting]);
+  const { knowledge, transactions, cleanup } = await postgres.open();
+  try {
+    const seen = await writeLiveSighting(knowledge);
+    const base = drillBase(seen.id);
+
+    for (const [why, drill] of acceptedDrills()) {
+      const fields = { ...base, ...drill };
+      const saved = await knowledge.writeKnowledge("drill", fields as never);
+      assert.equal(saved.type, "drill", why);
+      assert.deepEqual((await transactions.get(saved.id))?.fields, fields, `${why}: it reads back as given`);
+    }
+
+    const before = await transactions.history();
+    for (const [field, wrong, why] of refusedDrills(base)) {
+      await assert.rejects(
+        knowledge.writeKnowledge("drill", wrong as never),
+        (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, [field], why) === undefined,
+        why,
+      );
+    }
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+
+    await refuseDrillsNamingNoLiveSighting({ knowledge, transactions }, seen, base);
+  } finally {
+    await cleanup();
+  }
+});

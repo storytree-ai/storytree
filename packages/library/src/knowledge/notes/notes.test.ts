@@ -29,6 +29,12 @@ test("6.36 · The library declares search_notes, find_text, open, write_note and
       await storytree.close();
     }
   });
+  useStoryKinds([{
+    kind: "sighting",
+    version: 1,
+    schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
+    note: { name: "Sighting", namedBy: [{ kind: "drill", field: "pattern", why: "a drill replants a sighting" }] },
+  }]);
   const library = await storytree.openProject(project);
 
   const tools = NOTE_TOOLS.map((one) => mounted(one.tool) ? one.tool.name : undefined);
@@ -64,20 +70,13 @@ test("6.36 · The library declares search_notes, find_text, open, write_note and
 
   await assert.rejects(toolOf("write_note").act({ kind: "memory", fields: {}, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS), VerbRefusal);
 
-  const pattern = { title: "A window's end treated as inclusive", description: "Found by the CI harvest", instance: { run: 7, test: "2.1 · totals" }, caughtAt: "ci", reasoning: "It passed only once its pull request changed the window" };
-  const escaped = await toolOf("write_note").act({ kind: "escape", fields: pattern, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS);
-  assert.deepEqual(await library.get((escaped.data as { id: string }).id).then((record) => [record?.type, (record?.fields as { caughtAt?: string } | undefined)?.caughtAt]), ["escape", "ci"], "an escape pattern is written through the door");
-  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
-  const made = await create.act({ "<kind>": "escape", "<fields>": { ...pattern, title: "A retry counted as a pass", instance: JSON.stringify({ run: 8, test: "2.2 · retries" }) } }, { ...context, testedNumbers: async () => ({ tested: [], untested: [] }) }, WORDS);
-  assert.match(made.text, /^Wrote escape escape_[0-9a-f]{12}\./, "and through library new");
-  const narrowed = await toolOf("search_notes").act({ query: "retry counted as a pass", limit: undefined, history: false, kinds: ["escape"], projects: undefined }, context, WORDS);
-  assert.match(narrowed.text, /A retry counted as a pass/, "a search narrows to escape patterns");
+  const sighting = await library.writeKnowledge("sighting" as never, { title: "A retry counted as a pass", description: "Found by the CI harvest" } as never) as { id: string };
   const layers = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"].map((layer) => ({ layer, result: ["test-writer", "builder", "ci-windows"].includes(layer) ? "not-run" : "missed", evidence: `${layer} ran on the scratch branch and said nothing` }));
-  const drill = { title: "Drill: a retry tallied twice", description: "The window pattern replanted in the retry tally", pattern: (escaped.data as { id: string }).id, plant: { story: story.id, capability: form.id, file: "packages/form/src/tally.ts", shape: "a retry's end counted as inside its window" }, mode: "defect", layers, caughtBy: "none", fixer: "escaped", session: "red-team-lane", date: "2026-11-18" };
+  const drill = { title: "Drill: a retry tallied twice", description: "The window pattern replanted in the retry tally", pattern: sighting.id, plant: { story: story.id, capability: form.id, file: "packages/form/src/tally.ts", shape: "a retry's end counted as inside its window" }, mode: "defect", layers, caughtBy: "none", fixer: "escaped", session: "red-team-lane", date: "2026-11-18" };
   await toolOf("write_note").act({ kind: "drill", fields: drill, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS);
   const drills = await toolOf("search_notes").act({ query: "retry tallied", limit: undefined, history: false, kinds: ["drill"], projects: undefined }, context, WORDS);
   assert.match(drills.text, /Drill: a retry tallied twice/, "a red-team drill is written through the door, and a search narrows to drills");
-  assert.doesNotMatch(drills.text, /A retry counted as a pass/, "and finds no escape pattern there");
+  assert.doesNotMatch(drills.text, /A retry counted as a pass/, "and finds no sighting there");
 });
 
 test("6.37 · One field round-trips byte for byte: library read --field and the open tool's field give a record's stored value exactly, and library edit @file writes it back unchanged", async (t) => {

@@ -1,14 +1,15 @@
-// Capability 27 · Saved queries
+// Capability 27 · Answer fixed questions
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test, type TestContext } from "node:test";
 
-import { connect, useStoryKinds, type Library } from "../index.js";
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../commands/index.js";
-import { connect as connectProject } from "../project/index.js";
-import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
-import { fileSlip, slip } from "../testing/slip-kind.js";
-import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../verbs/verb.js";
+import { connect, useStoryKinds, type Library } from "../../index.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
+import { connect as connectProject } from "../../project/index.js";
+import { withStorytree } from "../../testing/library-api.js";
+import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
+import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
@@ -146,30 +147,53 @@ test("27.4 · library read takes a decision's number, 1103 or ADR-1103, in place
   await assert.rejects(run("read", { ids: [String(number + 50)], linked: false, field: undefined }), (error: unknown) => error instanceof VerbRefusal && new RegExp(`${number + 50}`).test(error.message));
 });
 
-test("27.5 · library changes --actor lists each record one writer wrote, health left out, with each field from before its first write to after its last, and names a later writer", async (t) => {
-  const { library, run } = await world(t);
-  const bob = { actor: "session:bob" };
-  const kept = await library.defineTerm({ term: "Kept", meaning: "First meaning." });
-  const touched = await library.defineTerm({ term: "Touched", meaning: "Before." });
-  const story = await library.addStory({ title: "Sign up" });
-  const form = await library.addCapability({ story: story.id, title: "Form" });
-  const contract = await library.addContract({ capability: form.id, title: "It sends" });
-  await library.editNote(kept.id, { meaning: "A bad rewrite." }, bob);
-  await library.editNote(kept.id, { meaning: "A worse rewrite." }, bob);
-  const made = await library.defineTerm({ term: "Bob's", meaning: "New." }, bob);
-  await library.retire(touched.id, "thought overtaken", bob);
-  await library.reportHealth(contract.id, "passing", { by: "test-runner", ...bob });
-  await library.defineTerm({ term: "Someone else's", meaning: "Not bob's." });
 
-  const said = await run("changes", { limit: undefined, actor: "session:bob" });
-  assert.match(said, /session:bob wrote 3 records/);
-  assert.match(said, new RegExp(`${kept.id}\\s+\\[definition\\]\\s+updated by 2 writes\\n\\s+meaning: First meaning\\. -> A worse rewrite\\.`), "the field from before the first write to after the last");
-  assert.match(said, new RegExp(`${made.id}\\s+\\[definition\\]\\s+created\\n\\s+term: \\(none\\) -> Bob's\\n\\s+meaning: \\(none\\) -> New\\.`));
-  assert.match(said, new RegExp(`${touched.id}\\s+\\[definition\\]\\s+retired: thought overtaken`));
-  assert.doesNotMatch(said, /\[health\]|Someone else's|test-runner/);
+test("27.7 · naming(id) returns every live record but health that names the id in a field or among a list field's members, whole and in id order, leaving out prose mentions, and none for an id nothing names", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const story = await lib.addStory({ title: "Visitor can sign up" });
+    const form = await lib.addCapability({ title: "Email form", story: story.id });
+    const link = await lib.addCapability({ title: "Confirmation link", story: story.id, dependsOn: [form.id] });
+    const contract = await lib.addContract({ title: "Rejects a bad email", capability: form.id });
+    const cover = await lib.recordDecision({ status: "accepted", title: "Ask for the address once", text: "One field.", frontCoverOf: form.id });
+    await lib.recordDecision({ status: "accepted", title: "Mentions the form", text: `The form ${form.id} is mentioned here, in prose.` });
+    const gone = await lib.recordDecision({ status: "accepted", title: "Once on the shelf", text: "Overtaken.", frontCoverOf: form.id });
+    await lib.retire(gone.id, "overtaken");
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await lib.addIncrement({ arc: arc.id, title: "Address form", objective: "Build it", body: "Red then green", capabilities: [form.id], links: [contract.id] });
+    await lib.reportHealth(contract.id, "passing");
 
-  await library.editNote(kept.id, { meaning: "Mended." }, { actor: "session:cat" });
-  assert.match(await run("changes", { limit: undefined, actor: "session:bob" }), new RegExp(`${kept.id}[^]*written since by session:cat at entry \\d+`), "a later writer is named");
-  assert.match(await run("changes", { limit: undefined, actor: "session:nobody" }), /session:nobody wrote nothing/);
-  await assert.rejects(run("changes", { limit: "2", actor: "session:bob" }), VerbRefusal, "a writer's records are all shown, so --limit does not go with --actor");
+    const edge = (await lib.list("edge")).find(({ fields }) => fields.from === link.id && fields.to === form.id)!;
+    const expected = await Promise.all([contract.id, cover.id, increment.id, edge.id].sort().map((id) => lib.get(id)));
+    assert.deepEqual(await lib.naming(form.id), expected, "its contract, its cover, the increment listing it and the edge on which another capability depends on it, whole, in id order");
+    assert.deepEqual(await lib.naming(contract.id), [await lib.get(increment.id)], "the health record naming the contract is left out");
+    assert.deepEqual(await lib.naming("capability_000000000000"), []);
+  });
+});
+
+test("27.8 · linkingIn(id) returns every live record whose stored links hold the id (an increment, a question, a note) and every record whose kind names a linkedBy field that holds the id, whole and in id order, leaving out a record naming it only in its text or in another field, and none for an id nothing links to", async (t) => {
+  t.after(useStoryKinds([slip]));
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const queue = await lib.recordDecision({ status: "accepted", title: "Mail by queue", text: "Send mail from a queue." });
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await lib.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [queue.id] });
+    const question = await lib.raiseQuestion({ arc: arc.id, title: "Which queue?", stakes: "Mail needs one.", statement: "Which?", context: "Two.", options: "Redis or Postgres.", links: [queue.id] });
+    const principle = await lib.writeKnowledge("principle", {
+      title: "Never send inline", description: "Inline sends block the request.", statement: "Mail leaves through the queue.", why: "Requests stay fast.", howToApply: "Enqueue, never send.", links: [queue.id],
+    });
+    const settled = await fileSlip(lib, "Mail sent inline", { state: "done", settledBy: queue.id });
+    await lib.writeKnowledge("principle", {
+      title: "Mail is cheap", description: "Sending costs little.", statement: `As ${queue.id} says, mail is queued.`, why: "It is.", howToApply: "Send freely.",
+    });
+    await lib.recordDecision({ status: "accepted", title: "Mail by topic", text: "Topics replace the queue.", supersedes: [queue.id], justifications: { [queue.id]: "It replaces the queue rule." } } as never);
+    await fileSlip(lib, "Bounces unread", { state: "done", settledBy: "#12" });
+    await fileSlip(lib, "Names it in another field", { detail: queue.id });
+
+    const expected = await Promise.all([increment.id, question.id, principle.id, settled.id].sort().map((id) => lib.get(id)));
+    assert.deepEqual(await lib.linkingIn(queue.id), expected, "the increment, question and note linking it and the slip it settled, whole, in id order; not the note citing it in its text nor the decision superseding it");
+    assert.deepEqual(await lib.linkingIn("decision_000000000000"), []);
+  });
 });

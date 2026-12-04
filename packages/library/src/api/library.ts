@@ -1,8 +1,7 @@
 import type { AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain } from "../health/index.js";
 import { connect as connectServer, InheritedRecords, SCHEMA_VERSIONS, type ConnectOptions, type OpenOptions, type OwnDatabaseOptions, type Project, type ProjectSnapshot, type Reached, type Storytree as Server } from "../project/index.js";
 import type { Pool } from "pg";
-import { DataQuestions } from "./data-questions.js";
-import { couldBeId, type FieldEdit, type FieldsOf, handedNoteKind, handedNoteKinds, type HistoryEntry, isPluginKind, type RecordEnvelope, type RecordType, type SchemaRecord, UnknownTypeError, type WriteOptions } from "../records/index.js";
+import { couldBeId, DataQuestions, type FieldEdit, type FieldsOf, type HistoryEntry, isPluginKind, linkingIn, naming, type RecordEnvelope, type RecordType, type SchemaRecord, UnknownTypeError, type WriteOptions } from "../records/index.js";
 import { createHash } from "node:crypto";
 
 import type { SurveyOptions, WorkSurvey } from "../work/index.js";
@@ -228,12 +227,8 @@ function libraryOf(project: Project): Library {
     list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]> {
       return project.records.list(kind);
     },
-    naming: (id) => project.records.list([...(Object.keys(SCHEMA_VERSIONS) as RecordType[]), ...handedNoteKinds().map(({ kind }) => kind as RecordType)].filter((kind) => kind !== "health"), { names: id }),
-    linkingIn: async (id) => (await library.naming(id)).filter((record) => {
-      const fields = record.fields as Record<string, unknown>;
-      const links = fields["links"];
-      return (Array.isArray(links) && links.includes(id)) || (handedNoteKind(record.type)?.note.linkedBy ?? []).some((field) => fields[field] === id);
-    }),
+    naming: (id) => naming(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
+    linkingIn: (id) => linkingIn(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
     inherited: async () => (project.records instanceof InheritedRecords ? project.records.inherited() : []),
     factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= { ...libraryOf(project.factory), close: async () => undefined })),
     reach: async (name) => other(await project.reach(name)),

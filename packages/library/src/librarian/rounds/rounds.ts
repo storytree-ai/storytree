@@ -1,5 +1,5 @@
-import type { Related } from "../../index.js";
-import type { SchemaRecord } from "../../../records/index.js";
+import type { Related } from "../../knowledge/index.js";
+import type { SchemaRecord } from "../../records/index.js";
 
 import { markedWrites, newNotes, type MarkedWrite, type NewNote } from "../catalogue.js";
 import { memoryWorklist, processGaps, type MemoryItem, type ProcessGaps } from "../graduation.js";

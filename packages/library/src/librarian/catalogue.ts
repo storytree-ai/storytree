@@ -1,5 +1,5 @@
-import type { Note } from "../index.js";
-import type { WriteOptions } from "../../records/index.js";
+import type { Note } from "../knowledge/index.js";
+import type { WriteOptions } from "../records/index.js";
 
 import { allNotes, LibrarianRefusal, noteOf, referencesOf, typesOf, type Reference, type LibrarianLibrary } from "./notes.js";
 

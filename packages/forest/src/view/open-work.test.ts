@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Mesh, MeshBasicMaterial, type Object3D, Vector3 } from "three";

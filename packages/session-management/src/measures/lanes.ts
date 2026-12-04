@@ -178,6 +178,7 @@ function sessionsByIncrement(lines: readonly Line[]): Map<string, Set<string>> {
 type Refusal = Extract<Line, { kind: "claim-refused" }>;
 type Named = Extract<Line, { kind: "session-named" }>;
 type Red = Extract<Line, { kind: "pr-red" }>;
+type FixStarted = Extract<Line, { kind: "fix-started" }>;
 
 function backedOffRefusals(refused: readonly Line[], endings: readonly Line[], landings: readonly Line[], handovers: readonly Line[]): Refusal[] {
   const backed: Refusal[] = [];
@@ -202,14 +203,19 @@ function includeBackOffClaims(drove: Map<string, Map<string, number>>, refused: 
   }
 }
 
-function fixCount(increment: string, reds: readonly Red[], named: readonly Named[], backed: readonly Refusal[]): number {
+function fixCount(increment: string, reds: readonly Red[], named: readonly Named[], started: readonly FixStarted[], backed: readonly Refusal[]): number {
   const mine = reds.filter((line) => line.increment === increment);
   let backedFixes = 0;
   for (const [index, red] of mine.entries()) {
     const next = mine[index + 1]?.seq ?? Number.POSITIVE_INFINITY;
+    const backedOff = (session: string, after: number) => backed.some((refusal) =>
+      refusal.session === session && (refusal.increment ?? refusal.under) === increment && refusal.seq > after && refusal.seq < next);
+    if (red.fix !== undefined) {
+      if (started.some((one) => one.fix === red.fix && one.increment === increment && one.seq > red.seq && one.seq < next && backedOff(one.session, one.seq))) backedFixes += 1;
+      continue;
+    }
     const marker = new RegExp(`^Fix PR #${red.pr}, session \\d+$`);
-    if (named.some((one) => marker.test(one.title) && one.seq > red.seq && one.seq < next && backed.some((refusal) =>
-      refusal.session === one.session && (refusal.increment ?? refusal.under) === increment && refusal.seq > one.seq && refusal.seq < next))) backedFixes += 1;
+    if (named.some((one) => marker.test(one.title) && one.seq > red.seq && one.seq < next && backedOff(one.session, one.seq))) backedFixes += 1;
   }
   return mine.length - backedFixes;
 }
@@ -390,10 +396,11 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
   const tree = await library.projectTree();
   const capabilityOf = new Map(tree.stories.flatMap((story) => story.capabilities.map((capability) => [capability.id, { title: capability.title, story }] as const)));
 
-  const [own, under, reds, queued, refusedOwn, refusedUnder] = await Promise.all([
+  const [own, under, reds, started, queued, refusedOwn, refusedUnder] = await Promise.all([
     log.lines(project, { kinds: ["claimed"], where: { increment: ids } }),
     log.lines(project, { kinds: ["claimed"], where: { under: ids } }),
     log.lines(project, { kinds: ["pr-red"], where: { increment: ids } }) as Promise<Red[]>,
+    log.lines(project, { kinds: ["fix-started"], where: { increment: ids } }) as Promise<FixStarted[]>,
     log.lines(project, { kinds: ["queue-red"], where: { increment: ids } }),
     log.lines(project, { kinds: ["claim-refused"], where: { increment: ids } }),
     log.lines(project, { kinds: ["claim-refused"], where: { under: ids } }),
@@ -415,7 +422,7 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
   ]);
   includeBackOffClaims(drove, backed);
   const spends = await spendsOf(log, project, allSessions, drove);
-  const fixes = new Map(ids.map((id) => [id, fixCount(id, reds, named, backed)]));
+  const fixes = new Map(ids.map((id) => [id, fixCount(id, reds, named, started, backed)]));
   const increments = new Map(closed.map((one) => [one.id, one.fields.title]));
   const backOffs = new Map(ids.map((id) => [id, backed.filter((line) => (line.increment ?? line.under) === id).map((line) => backOffOf(line, spends, capabilityOf, increments))]));
   const rounds = sources.reviewRounds === undefined ? undefined : await sources.reviewRounds(ids);

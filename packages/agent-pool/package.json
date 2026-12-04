@@ -21,6 +21,7 @@
     "./watch": "./src/watch.mjs"
   },
   "devDependencies": {
+    "@storytree/property-checks": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "tsx": "^4.23.15"
   },

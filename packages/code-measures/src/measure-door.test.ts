@@ -358,6 +358,10 @@ test("4.9 · storytree measure --raw lists each measure's readings newest first,
 
   const text = await say(context, { ...wide, raw: true });
   assert.match(text, /\b5 more\b/);
+  const newest = text.split("\n").find((one) => one.trimStart().startsWith("2026-12-05"))!;
+  assert.match(newest, /\b35\b/, "a listed reading's value");
+  assert.match(newest, /\b2 runs\b/, "its runs");
+  assert.match(newest, /spread 0\.5/, "and its spread");
   assert.match(text, /2026-10-03 to 2026-12-31/, "the window");
   assert.ok(text.indexOf("2026-12-05") >= 0 && text.indexOf("2026-12-05") < text.indexOf("2026-11-06"), "newest first");
   assert.doesNotMatch(text, /2026-11-05/, "the readings past the limit are not listed");

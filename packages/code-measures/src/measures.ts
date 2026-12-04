@@ -74,7 +74,7 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   reader("measure_0055d2326d24", (story) => story.coupling?.dependents.length),
   reader("measure_cf2dac1e33d1", (story) => story.surface),
   reader("measure_34498f5ac5b2", loosenessPer1000),
-  reader("measure_99b7b76e0140", (story) => story.churn?.relative),
+  { ...reader("measure_99b7b76e0140", (story) => story.churn?.relative), version: 2 },
   treeReader("measure_95b08bc74a9e", ({ cycles }) => cycles.length),
   treeReader("measure_6988ced57cee", ({ inversions }) => inversions.length),
   treeReader("measure_048f67f6e8f6", ({ entries }) => entries.share),

@@ -62,7 +62,7 @@ export interface Node {
 export interface Parsed {
   readonly program: Node | undefined;
   readonly tokens: readonly Token[];
-  readonly comments: readonly { readonly value: string; readonly loc: Token["loc"] }[];
+  readonly comments: readonly { readonly value: string; readonly loc: Token["loc"]; readonly start: number; readonly end: number }[];
   readonly codeLines: ReadonlySet<number>;
   readonly commentLines: ReadonlySet<number>;
 }
@@ -117,6 +117,22 @@ export function parsed(file: SourceText): Parsed {
 export const sourcesOf = (files: readonly SourceText[]): SourceText[] => files.filter((file) => kindOf(file) === "source");
 
 export const linesOf = (file: SourceText): number => parsed(file).codeLines.size;
+
+export function codeLinesOf(file: SourceText): string[] {
+  const { comments } = parsed(file);
+  let text = file.text;
+  if (comments.length > 0) {
+    const parts: string[] = [];
+    let at = 0;
+    for (const comment of comments) {
+      parts.push(file.text.slice(at, comment.start), file.text.slice(comment.start, comment.end).replace(/[^\r\n]/g, " "));
+      at = comment.end;
+    }
+    parts.push(file.text.slice(at));
+    text = parts.join("");
+  }
+  return text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+}
 
 export function sizeOf(files: readonly SourceText[]): Size {
   let count = 0;

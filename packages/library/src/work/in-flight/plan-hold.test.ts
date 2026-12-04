@@ -2,10 +2,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { tmpdir } from "node:os";
+
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
+import { mounted, VerbRefusal, type DoorWords } from "../../commands/verbs.js";
 import { connect } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import * as planHold from "./plan-hold.js";
-import { editPlanRecord } from "./plan-hold.js";
+import { editPlanRecord, type PlanClaim } from "./plan-hold.js";
+
+const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
 test("10.62 · a plan edit made from a session holding an increment on a branch waits on it as a pending change until its branch merges, the live record unchanged; one made from a session holding none, an increment claimed on no branch or the main line, or to a record the increment planned, is applied live", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
@@ -202,4 +208,126 @@ test("10.67 · a capability edit giving its parent beside another field, from a 
   assert.equal((await read(own.id))?.title, "Confirmation mail");
   assert.equal((await read(own.id))?.parent, form.id);
   assert.deepEqual(await pending(), [], "nothing waits on the increment");
+});
+
+async function foldedIncrements(t: { after: (hook: () => Promise<void>) => void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const mail = await library.addCapability({ story: story.id, title: "Mail" });
+  const own = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+  const folded = await library.addIncrement({ arc: arc.id, title: "Mail copy", objective: "Reword it", body: "Red then green" });
+  const other = await library.addIncrement({ arc: arc.id, title: "Thanks page", objective: "Add it", body: "Red then green" });
+  for (const increment of [own, folded, other]) await library.advanceIncrement(increment.id, "active");
+  const description = async (): Promise<string | undefined> => ((await library.get(form.id))?.fields as { description?: string } | undefined)?.description;
+  const pendingOn = async (id: string): Promise<string[]> => (((await library.get(id))?.fields as { pending?: { record: string }[] } | undefined)?.pending ?? []).map((change) => change.record);
+  const branchOf = (id: string): string => `claude/increment-${id.slice("increment_".length)}-abc`;
+  return { library, form, mail, own, folded, other, description, pendingOn, branchOf };
+}
+
+test("10.71 · a plan edit naming an increment pends on it when its session holds it claimed on a branch, however later another was claimed, and is refused unwritten, saying why and what to do, when the session holds another increment on a branch but not the named one there; a session holding none on a branch applies it live", async (t) => {
+  const { library, form, own, folded, other, description, pendingOn } = await foldedIncrements(t);
+  const writer = { actor: "session:lane" };
+  const claims = [
+    { session: "lane", increment: own.id, since: "2026-12-04T10:00:00.000Z", branch: "claude/address-form" },
+    { session: "lane", increment: folded.id, since: "2026-12-04T11:00:00.000Z", branch: "claude/mail-copy" },
+  ];
+
+  const named = await editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: "Where they type it" }, increment: own.id }, writer);
+  assert.deepEqual(named, { held: own.id }, "the edit waits on the increment it names, not the last one claimed");
+  assert.deepEqual(await pendingOn(own.id), [form.id], "the named increment carries the change");
+  assert.deepEqual(await pendingOn(folded.id), [], "the last-claimed increment carries none");
+  assert.equal(await description(), undefined, "the live record is unchanged");
+
+  for (const [what, held] of [
+    ["an increment the session does not hold", [claims[0]!]],
+    ["an increment the session holds on no branch", [claims[0]!, { session: "lane", increment: other.id, since: "2026-12-04T12:00:00.000Z" }]],
+    ["an increment only another session holds on a branch", [claims[0]!, { session: "rival", increment: other.id, since: "2026-12-04T12:00:00.000Z", branch: "claude/thanks-page" }]],
+  ] as const) {
+    const refused = await editPlanRecord(library, held, "lane", { type: "capability", id: form.id, fields: { description: "Typed anyway" }, increment: other.id }, writer);
+    assert.ok(refused !== null && "refused" in refused, `${what} is refused: ${JSON.stringify(refused)}`);
+    assert.ok(refused.refused.includes(other.id) && refused.refused.includes(own.id), `it names the increment given and the one held: ${refused.refused}`);
+    assert.match(refused.refused, /claim|--live|without --increment/i, `it says what to do: ${refused.refused}`);
+    assert.equal(await description(), undefined, `${what} wrote nothing live`);
+    assert.deepEqual(await pendingOn(other.id), [], `${what} wrote nothing pending on the named increment`);
+    assert.deepEqual(await pendingOn(own.id), [form.id], `${what} left the held increment's pending as it was`);
+  }
+
+  for (const [what, none] of [
+    ["no claim", []],
+    ["a claim on the main line", [{ session: "lane", increment: own.id, since: "2026-12-04T10:00:00.000Z", branch: "main" }]],
+    ["a claim on no branch", [{ session: "lane", increment: own.id, since: "2026-12-04T10:00:00.000Z" }]],
+  ] as const) {
+    const applied = await editPlanRecord(library, none, "lane", { type: "capability", id: form.id, fields: { description: `Typed with ${what}` }, increment: other.id }, writer);
+    assert.ok(applied !== null && "edited" in applied, `with ${what}, naming an increment applies live: ${JSON.stringify(applied)}`);
+    assert.equal(await description(), `Typed with ${what}`);
+  }
+  assert.deepEqual(await pendingOn(other.id), [], "the live edits waited on nothing");
+});
+
+test("10.72 · a plan edit naming no increment, from a session holding several claimed on branches, pends on the one whose claim's branch carries its id, before any later-claimed one, however the claims are ordered", async (t) => {
+  const { library, form, mail, own, folded, description, pendingOn, branchOf } = await foldedIncrements(t);
+  const writer = { actor: "session:lane" };
+  const edit = (claims: readonly { session: string; increment: string; since: string; branch: string }[], id: string, text: string) =>
+    editPlanRecord(library, claims, "lane", { type: "capability", id, fields: { description: text } }, writer);
+
+  const ownFirst = await edit([
+    { session: "lane", increment: own.id, since: "2026-12-04T10:00:00.000Z", branch: branchOf(own.id) },
+    { session: "lane", increment: folded.id, since: "2026-12-04T11:00:00.000Z", branch: "claude/mail-copy" },
+  ], form.id, "Where they type it");
+  assert.deepEqual(ownFirst, { held: own.id }, "the worktree's increment, claimed first, takes the change");
+  assert.deepEqual(await pendingOn(own.id), [form.id]);
+  assert.deepEqual(await pendingOn(folded.id), [], "the later-claimed one carries none");
+
+  const foldedFirst = await edit([
+    { session: "lane", increment: folded.id, since: "2026-12-04T10:00:00.000Z", branch: branchOf(folded.id) },
+    { session: "lane", increment: own.id, since: "2026-12-04T11:00:00.000Z", branch: "claude/address-form" },
+  ], mail.id, "Where they mail it");
+  assert.deepEqual(foldedFirst, { held: folded.id }, "the one whose branch carries its id takes it, whichever was claimed first");
+  assert.deepEqual(await pendingOn(folded.id), [mail.id]);
+  assert.deepEqual(await pendingOn(own.id), [form.id], "the earlier change stays where it was");
+  assert.equal(await description(), undefined, "the live record is unchanged");
+});
+
+test("10.71 · library edit --increment, run by a session holding that increment on a branch and a later one on another, waits on the named one; naming one it does not hold on a branch is refused with nothing written; a session holding none applies it live", async (t) => {
+  const { library, form, own, folded, other, description, pendingOn } = await foldedIncrements(t);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const contextOf = (claims: PlanClaim[]): LibraryVerbContext => ({
+    library, project: "storytree", session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => claims,
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+  const holding = contextOf([
+    { session: "lane", increment: own.id, since: "2026-12-04T10:00:00.000Z", branch: "claude/address-form" },
+    { session: "lane", increment: folded.id, since: "2026-12-04T11:00:00.000Z" },
+  ]);
+
+  const held = await edit.act({ "<id>": form.id, "<fields>": { description: "Where they type it", increment: own.id }, live: false }, holding, WORDS);
+  assert.ok(held.text.includes(`pending on increment ${own.id}`), held.text);
+  assert.deepEqual(await pendingOn(own.id), [form.id], "the named increment carries the change");
+  assert.deepEqual(await pendingOn(folded.id), [], "the last-claimed one carries none");
+  assert.equal(await description(), undefined, "the live record is unchanged");
+
+  await assert.rejects(
+    edit.act({ "<id>": form.id, "<fields>": { description: "Typed anyway", increment: other.id }, live: false }, holding, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message.includes(other.id) && error.message.includes(own.id),
+    "an increment it does not hold is refused, naming both",
+  );
+  assert.equal(await description(), undefined, "the refusal wrote nothing live");
+  assert.deepEqual(await pendingOn(other.id), [], "the refusal wrote nothing pending");
+  assert.deepEqual(await pendingOn(own.id), [form.id], "the held increment's pending is as it was");
+
+  const free = await edit.act({ "<id>": form.id, "<fields>": { description: "Typed live", increment: other.id }, live: false }, contextOf([]), WORDS);
+  assert.match(free.text, /^Edited capability/, free.text);
+  assert.equal(await description(), "Typed live", "a session holding none applies it live");
 });

@@ -256,9 +256,14 @@ test("18.5 · `schedule prep-wake` given a held reason still starts the run for 
 
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [] });
       assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
-      assert.ok((await box.argv()).length > 0, "systemd-run ran");
       const run = woke.data?.run as string;
-      assert.ok((await readFile(path.join(box.dir, `${run}.brief.md`), "utf8")).includes(ids[1]!), "the brief names the questions");
+      assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
+      const argv = await box.argv();
+      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=question-${run}`]);
+      assert.ok(argv.at(-1)!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
+      const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+      for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
+      assert.deepEqual(await library.unheardFyis(), [], "a held wake that starts cleanly tells nothing");
     });
   });
 });

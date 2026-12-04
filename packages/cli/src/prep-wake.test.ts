@@ -63,9 +63,11 @@ test("18.5 · the voice listener, which has no agent session in its environment,
 
       assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
       assert.match(woke.text, /question prep: started prep-\d{4}-\d\d-\d\d-\d\d-1 for /, woke.text);
-      assert.ok((await argv()).length > 0, "systemd-run ran");
       const run = /started (prep-[\d-]+) for/.exec(woke.text)![1]!;
       assert.deepEqual((await readdir(dir)).includes("pending.json") ? JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) : [], [], "nothing is left pending");
+      const asked = await argv();
+      assert.deepEqual(asked.slice(0, 3), ["--user", "--collect", `--unit=question-${run}`]);
+      assert.ok(asked.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
       const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
       for (const id of ids) assert.ok(brief.includes(id), `the brief names ${id}`);
     });

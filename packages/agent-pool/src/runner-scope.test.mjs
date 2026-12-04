@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { laneScope, OUT_OF_MEMORY, readHolders, runLane, SIGNALED } from "./runner.mjs";
 import { laneMemoryMax } from "./pool-config.mjs";
-import { command, lane } from "./testing/runner-lane.mjs";
+import { command, force, lane } from "./testing/runner-lane.mjs";
 
 const exec = promisify(execFile);
 
@@ -32,7 +32,7 @@ test("1.27 · a lane whose engine runs out of its scope's memory is killed alone
   const options = await lane(t);
   options.env.INVOCATION_ID = process.env.INVOCATION_ID;
   await writeFile(join(options.home, ".storytree", "agent-pool.json"), JSON.stringify({ laneMemory: "64M" }));
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.increment = "increment_abc";
   options.heads = async () => ({});
   options.storytree = async () => "";
@@ -67,7 +67,7 @@ test("1.31 · a lane killed out of memory leaves residue naming its scope's larg
   const options = await lane(t);
   options.env.INVOCATION_ID = process.env.INVOCATION_ID;
   await writeFile(join(options.home, ".storytree", "agent-pool.json"), JSON.stringify({ laneMemory: "160M" }));
-  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  await force(options, "claude");
   options.increment = "increment_abc";
   options.heads = async () => ({});
   options.failed = async (failure) => [failure];

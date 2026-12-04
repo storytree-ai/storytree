@@ -401,10 +401,10 @@ test("3.9 `search` draws the tree for a person: stories and the unplaced branch 
       `      0.90  ${invoice.id}  [contract]  ${invoice.fields.title}  hits 2`,
       `${signUp.fields.title}  ${signUp.id}  (3 shown, 8 hits, +1 more)`,
       `  ${email.fields.title}  ${email.id}  (2 shown, 7 hits, +0 more)`,
-      `      0.80  ${domain.id}  [decision: accepted]  Sender domain is verified  hits 5`,
+      `      0.80  ${domain.id}  [decision]  Sender domain is verified  hits 5`,
       `      0.50  ${before.id}  [contract]  ${before.fields.title}  hits 2`,
       `  on the story itself  (1 shown, 1 hits, +0 more)`,
-      `      0.60  ${mailVerified.id}  [decision: accepted]  Mail is verified  hits 1`,
+      `      0.60  ${mailVerified.id}  [decision]  Mail is verified  hits 1`,
       `on no story or capability  (1 shown, 3 hits, +0 more)`,
       `      0.70  ${sender.id}  [definition]  Sender  hits 3`,
     ].join("\n"));
@@ -517,7 +517,7 @@ test("3.9 `search` with no model gives at most --limit word matches, grouped, an
     assert.equal(ran.code, 0, ran.stderr);
     const [heading, branch, ...records] = treeOf(ran.stdout);
     assert.match(heading!, WORDS_HEADING("mailer"));
-    assert.equal(branch, "on no story or capability (2 shown, 4 hits, +1 more)");
+    assert.equal(branch, "on no story or capability  (2 shown, 4 hits, +1 more)");
     assert.equal(records.length, 2, ran.stdout);
     const hits = records.map((line) => line.match(/^      (definition_\w+)  \[definition\]  (.+)  hits 2$/));
     assert.ok(hits.every((hit) => hit !== null), ran.stdout);

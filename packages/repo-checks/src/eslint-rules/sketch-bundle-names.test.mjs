@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";

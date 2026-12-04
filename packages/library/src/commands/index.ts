@@ -316,9 +316,9 @@ const edit = verb({
     if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
-    const values = placedOnly(record.type, fieldsOf(named));
-    const givenIncrement = fieldsOf(named).increment;
-    const increment = isPlanRecordType(record.type) && !Object.hasOwn(values, "increment") && typeof givenIncrement === "string" ? givenIncrement : undefined;
+    const asGiven = fieldsOf(named);
+    const values = placedOnly(record.type, asGiven);
+    const increment = typeof asGiven.increment === "string" ? asGiven.increment : undefined;
     if (record.type === "question" && record.fields.lifecycle === "settled" && (remove.length > 0 || Object.keys(values).some((field) => field !== "links" && field !== "unbuilt"))) {
       throw new VerbRefusal(`question ${id} is settled, so its wording cannot change: its answer stands (it may only gain --links, and record --unbuilt)`);
     }

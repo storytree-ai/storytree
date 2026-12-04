@@ -4,6 +4,10 @@ import { SchemaError, type FieldsOf, type Library, type SchemaRecord, type Story
 
 const nonEmpty = z.string().min(1);
 
+export const STATISTICS = ["latest", "median", "iqr", "mean", "min", "max", "p10", "p25", "p75", "p90"] as const;
+
+export type Statistic = (typeof STATISTICS)[number];
+
 const schema = z
   .object({
     title: nonEmpty,
@@ -18,6 +22,8 @@ const schema = z
     machine: nonEmpty,
     runs: z.number().int().min(1),
     version: z.number().int().min(1),
+    headline: z.array(z.enum(STATISTICS)).min(1).refine((names) => new Set(names).size === names.length, "a statistic is named once").optional(),
+    factoryHealth: z.boolean().optional(),
   })
   .strict();
 

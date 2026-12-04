@@ -271,3 +271,21 @@ test("8.11 · with the agent pool switched off and a stand-in that exports no ./
   assert.deepEqual(used, []);
   assert.deepEqual(lines, []);
 });
+
+test("8.12 · while the pool is stopped because the library cannot be reached, pool health reports it as a concern, saying since when and why", async (t) => {
+  const { POLICY_MARKER, policyStep } = await import("./policy.mjs");
+  const clear = await box(t);
+  assert.equal(await main([], clear.b), 0);
+  assert.doesNotMatch(clear.lines.join("\n"), /library cannot be reached/, "with no marker there is no such concern");
+
+  const stopped = await box(t);
+  await assert.rejects(policyStep({ read: async () => { throw new Error("connect ECONNREFUSED 127.0.0.1:5432"); }, file: join(stopped.lanesDir, "agent-pool.json"), lanesDir: stopped.lanesDir })());
+  await utimes(join(stopped.lanesDir, POLICY_MARKER), ago(40), ago(40));
+  assert.equal(await main([], stopped.b), 1);
+  const concerns = stopped.lines.filter((line) => line.startsWith("concern: "));
+  assert.equal(concerns.length, 1, concerns.join("\n"));
+  assert.match(concerns[0], /pool is stopped/i);
+  assert.match(concerns[0], /library cannot be reached/);
+  assert.match(concerns[0], /ECONNREFUSED 127\.0\.0\.1:5432/, "it says why");
+  assert.match(concerns[0], /40m|2026-10-21T11:20/, "it says since when");
+});

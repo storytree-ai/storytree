@@ -213,3 +213,37 @@ test("6.2 · a measure's edit that changes what it reads without raising its ver
     assert.deepEqual((await library.editNote(saved.id, { story: other.id, base: true, version: 3 } as never))?.fields, { ...coldStart(desktop.id), ...worded, ...raised, story: other.id, base: true, version: 3 }, "its story and base move with its version raised");
   });
 });
+
+test("6.3 · a measure may name its headline statistics, a non-empty list of latest, median, iqr, mean, min, max, p10, p25, p75 and p90 with no repeat, and be marked factory health; one naming an unknown statistic, an empty or repeating list or a factory health that is not a boolean is refused naming the field, and an edit of either at the same version is saved", async () => {
+  await withLibrary(async (library) => {
+    const story = await library.addStory({ title: "Desktop app" });
+    const measure = coldStart(story.id);
+
+    const named = { ...measure, headline: ["median", "p90"], factoryHealth: true };
+    const saved = await library.writeKnowledge("measure" as never, named as never) as { id: string };
+    assert.deepEqual((await library.get(saved.id))?.fields, named, "the headline and the mark read back as given");
+    const all = ["latest", "median", "iqr", "mean", "min", "max", "p10", "p25", "p75", "p90"];
+    assert.deepEqual(((await library.writeKnowledge("measure" as never, { ...measure, headline: all } as never)) as { fields: { headline: string[] } }).fields.headline, all, "every named statistic is one");
+
+    const before = await library.history();
+    for (const [field, wrong, why] of [
+      ["headline", { ...measure, headline: ["median", "p95"] }, "an unknown statistic"],
+      ["headline", { ...measure, headline: [] }, "an empty list"],
+      ["headline", { ...measure, headline: ["median", "median"] }, "a repeated statistic"],
+      ["headline", { ...measure, headline: "median" }, "text, not a list"],
+      ["factoryHealth", { ...measure, factoryHealth: "yes" }, "a mark that is not a boolean"],
+    ] as const) {
+      await assert.rejects(
+        library.writeKnowledge("measure" as never, wrong as never),
+        (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, [field], why) === undefined,
+        why,
+      );
+    }
+    assert.deepEqual(await library.history(), before, "nothing was written");
+
+    const plain = await library.writeKnowledge("measure" as never, measure as never) as { id: string };
+    assert.deepEqual((await library.editNote(plain.id, { headline: ["latest", "iqr"] } as never))?.fields, { ...measure, headline: ["latest", "iqr"] }, "a headline is added at the same version");
+    assert.deepEqual((await library.editNote(plain.id, { factoryHealth: true } as never))?.fields, { ...measure, headline: ["latest", "iqr"], factoryHealth: true }, "the mark is added at the same version");
+    assert.deepEqual((await library.editNote(plain.id, { headline: ["p10", "p90"], factoryHealth: false } as never))?.fields, { ...measure, headline: ["p10", "p90"], factoryHealth: false }, "both change at the same version");
+  });
+});

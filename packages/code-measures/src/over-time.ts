@@ -140,8 +140,8 @@ function measureOf({ id, fields }: MeasureDefinition, series: readonly MeasureSe
   });
 }
 
-const number = (value: number): string => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
-const plural = (count: number, word: string): string => `${number(count)} ${word}${count === 1 ? "" : "s"}`;
+export const number = (value: number): string => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+export const plural = (count: number, word: string): string => `${number(count)} ${word}${count === 1 ? "" : "s"}`;
 
 function besideText(beside: Beside | undefined): string {
   if (beside === undefined) return "";
@@ -157,7 +157,7 @@ function measureLines(one: StoryMeasure): string[] {
   return [`${head}: latest ${number(one.latest)} ${one.unit} of ${plural(one.readings.length, "reading")}${limits}; ${one.reads}${beside}`, `    ${series.join(", ")}`];
 }
 
-function laneLine(lane: LaneCost | undefined): string {
+export function laneLine(lane: LaneCost | undefined): string {
   if (lane === undefined) return "  lane cost: no lane in the window";
   const spread = (name: string, { median, range }: LaneCost["tokens"], say: (value: number) => string): string =>
     median === undefined ? `${name} not attributed` : `${name} median ${say(median)}, range ${say(range![0])} to ${say(range![1])}`;

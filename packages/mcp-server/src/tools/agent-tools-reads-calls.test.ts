@@ -184,6 +184,7 @@ function stoppedCalls(folder: string): [string, Record<string, unknown>][] {
     ["present_question", { question: "question_000000000000" }],
     ["retire_question", { question: "question_000000000000", reason: "asked in error" }],
     ["read_context", {}],
+    ["read_measure", {}],
     ["close_out", { safe: true, why: "all merged" }],
     ["name_session", { title: "Building signup" }],
     ["point_at", { capability: "capability_000000000000", why: "A picture to judge" }],

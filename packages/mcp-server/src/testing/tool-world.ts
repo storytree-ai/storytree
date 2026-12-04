@@ -63,6 +63,7 @@ export const TOOLS = [
   "present_question",
   "raise_question",
   "read_context",
+  "read_measure",
   "record_friction",
   "record_resteer",
   "reinforce",

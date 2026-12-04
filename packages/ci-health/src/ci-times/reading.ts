@@ -17,6 +17,7 @@ export interface CiTimesReading {
   readonly queue: { readonly reds: number; readonly runs: number };
   readonly now: { readonly inCi: number; readonly inQueue: number };
   readonly cycles?: { readonly runs: number; readonly failed: number };
+  readonly reviews?: { readonly mean: number; readonly pulls: number; readonly most: number };
   readonly usage?: readonly PlanUsageReading[];
 }
 

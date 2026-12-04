@@ -147,10 +147,10 @@ function githubDoors({ repo }) {
 
 function sessionDoors({ config, platform, repo, dir, script, detached }) {
   return {
-    startFix: async ({ pr, n, brief, project }) => {
+    startFix: async ({ pr, increment, n, brief, project }) => {
       const base = join(dir, `fix-${pr}-${n}`);
       await writeFile(`${base}-brief.md`, brief);
-      const pid = detached(runnerStart(join(script, "..", "runner.mjs"), ["run", `${base}-brief.md`, `${base}.log`, `${base}.err`,
+      const pid = detached(runnerStart(join(script, "..", "runner.mjs"), ["run", "--fix", `${pr}:${increment}:fix-${pr}-${n}`, `${base}-brief.md`, `${base}.log`, `${base}.err`,
         ...config.addDirs]), `${base}.runner.log`, project?.folder ?? repo);
       return { pid, log: `${base}.log` };
     },

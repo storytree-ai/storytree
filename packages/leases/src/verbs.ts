@@ -1,0 +1,67 @@
+import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
+import type { Storytree } from "@storytree/library";
+
+import type { QueueEntry } from "./index.js";
+
+const NO_TOOL = { absent: "the lease queue is read and reordered at the box's terminal by the session manager" };
+
+function server(context: VerbContext): Storytree {
+  if (context.server === undefined) throw new VerbRefusal("the leases are kept on the library server, which this door has not opened");
+  return context.server as Storytree;
+}
+
+function lasted(since: Date, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - since.getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours > 0 ? `${hours}h${String(minutes % 60).padStart(2, "0")}m` : `${minutes}m`;
+}
+
+function lineOf(entry: QueueEntry, now: number): string {
+  const state = entry.heldAt === undefined ? `waited ${lasted(entry.since, now)}` : `held ${lasted(entry.heldAt, now)}`;
+  const parts = [entry.reason, entry.machine, `process ${entry.pid}`, ...(entry.session === undefined ? [] : [entry.session]), state];
+  const moved = entry.movedBy === undefined ? "" : `; moved by ${entry.movedBy}: ${entry.movedReason}`;
+  return `  ticket ${entry.ticket}: ${parts.join(", ")}${moved}`;
+}
+
+function queueSaid(queue: readonly QueueEntry[], now: number): string {
+  if (queue.length === 0) return "No lease is held or waited for.";
+  const keys = [...new Set(queue.map((entry) => entry.key))];
+  return keys.flatMap((key) => [`${key}:`, ...queue.filter((entry) => entry.key === key).map((entry) => lineOf(entry, now))]).join("\n");
+}
+
+const list = verb({
+  consumers: ["user"],
+  command: { family: "leases", name: "leases", summary: "the lease queue: each key's holders, then the waiters in the order they are served, with who moved a ticket and why", usage: "leases [key]" },
+  tool: NO_TOOL,
+  inputs: { key: { kind: "text", optional: true, word: 0, describe: "list only this key's tickets" } },
+  async act({ key }, context) {
+    const { leasesPool, queueOf } = await import("./index.js");
+    const queue = await queueOf(await leasesPool(server(context)), key);
+    return { text: queueSaid(queue, Date.now()), data: { queue }, next: [{ command: "leases move <ticket> --reason <why>", why: "put a waiting ticket first" }] };
+  },
+});
+
+const move = verb({
+  consumers: ["user"],
+  command: { family: "leases", name: "move", summary: "put a waiting ticket at the front of its key's queue, so it takes the next freed place; a holder is never moved", usage: "leases move <ticket> --reason <why>" },
+  tool: NO_TOOL,
+  inputs: {
+    ticket: { kind: "text", word: 0, describe: "the waiting ticket's number, from `leases`" },
+    reason: { kind: "text", describe: "why it goes first" },
+  },
+  writes: true,
+  async act({ ticket, reason }, context) {
+    const { leasesPool, moveToFront, MoveRefused } = await import("./index.js");
+    try {
+      const queue = await moveToFront({ db: await leasesPool(server(context)), ticket, by: context.session, reason });
+      return { text: [`Moved ticket ${ticket} to the front of its queue.`, queueSaid(queue, Date.now())].join("\n"), data: { queue } };
+    } catch (error) {
+      if (error instanceof MoveRefused) throw new VerbRefusal(error.message);
+      throw error;
+    }
+  },
+});
+
+export const LEASES_FAMILIES: readonly VerbFamily[] = [
+  { name: "leases", summary: "the lease queue behind every one-at-a-time guard: see who holds and who waits, and put a waiting ticket first", order: 24.3, bare: list, verbs: [move] },
+];

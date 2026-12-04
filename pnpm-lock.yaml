@@ -443,6 +443,9 @@ importers:
       '@storytree/keys':
         specifier: workspace:*
         version: link:../keys
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../leases
       '@storytree/library':
         specifier: workspace:*
         version: link:../library

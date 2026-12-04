@@ -16,6 +16,7 @@ export interface CiTimesReading {
   readonly legs: { readonly checks?: number; readonly queue?: number; readonly pulls: readonly CiEstimate[] };
   readonly queue: { readonly reds: number; readonly runs: number };
   readonly now: { readonly inCi: number; readonly inQueue: number };
+  readonly cycles?: { readonly runs: number; readonly failed: number };
   readonly usage?: readonly PlanUsageReading[];
 }
 
@@ -81,6 +82,14 @@ export async function ciTimesReading(db: CiTimesDb, project: string, now = new D
   const going = (event: string) => new Set(runs.filter((run) => run.event === event && run.status !== "completed" && run.created_at.getTime() >= reading.read_at.getTime() - STALE_MS)
     .map((run) => run.pull ?? run.head_sha)).size;
 
+  const { rows: [cycle] } = await db.query<{ pulls: number; runs: number; failed: number }>(
+    `SELECT count(DISTINCT p.pull)::int AS pulls, count(a.attempt)::int AS runs,
+        count(a.attempt) FILTER (WHERE a.conclusion IN ('failure', 'timed_out', 'startup_failure'))::int AS failed
+      FROM ci_pulls p
+      LEFT JOIN ci_runs r ON r.project = p.project AND r.pull = p.pull AND r.event IN ('pull_request', 'merge_group') AND r.created_at < p.merged_at
+      LEFT JOIN ci_run_attempts a ON a.project = r.project AND a.run_id = r.run_id
+      WHERE p.project = $1 AND p.merged_at >= $2 AND p.merged_at < $3`, [project, new Date(weekAgo), now]);
+
   return {
     repository: reading.repository,
     readAt: reading.read_at.toISOString(),
@@ -89,6 +98,7 @@ export async function ciTimesReading(db: CiTimesDb, project: string, now = new D
     legs: { ...defined("checks", legMedian("pull_request")), ...defined("queue", legMedian("merge_group")), pulls: await ciEstimates(db, project, now) },
     queue: { reds, runs: verdicts },
     now: { inCi: going("pull_request"), inQueue: going("merge_group") },
+    ...(cycle === undefined || cycle.pulls === 0 ? {} : { cycles: { runs: cycle.runs / cycle.pulls, failed: cycle.failed / cycle.pulls } }),
   };
 }
 

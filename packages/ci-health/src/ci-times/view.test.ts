@@ -34,7 +34,7 @@ function host(): CiTimesHost {
   return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } } };
 }
 
-test("6.6 The map's bottom-left strip shows only the median time to merge and its sparkline, with only their hover, and no strip with nothing recorded", async (t) => {
+test("6.6 The map's bottom-left strip shows only the median time to merge and its sparkline, with only their hover, when the reading has no cycles, and no strip with nothing recorded", async (t) => {
   const expected = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
   const shown = host();
   const block = mountCiTimes(shown, { read: async () => READING, now: () => NOW });
@@ -62,6 +62,38 @@ test("6.6 The map's bottom-left strip shows only the median time to merge and it
   await tick();
   assert.equal(empty.hidden, true, "nothing recorded shows no strip");
   assert.equal(empty.innerHTML, "");
+});
+
+const CYCLES = { runs: 2.26, failed: 0.66 };
+const CYCLES_LINE = "2.3 runs to merge, 0.7 failed";
+
+test("6.6 · with the CI cycle count of 6.19 the strip shows it after time to merge as its own item, '<runs> runs to merge, <failed> failed', each mean to one decimal and shown when zero", () => {
+  const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES }, NOW)), [MERGE, CYCLES_LINE]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: { runs: 3, failed: 0 } }, NOW)), [MERGE, "3.0 runs to merge, 0.0 failed"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: { runs: 0, failed: 0 } }, NOW)), [MERGE, "0.0 runs to merge, 0.0 failed"]);
+  assert.deepEqual(lines(renderCiTimes(READING, NOW)), [MERGE], "no cycles, no item");
+});
+
+test("6.6 · the cycle count sits between time to merge and the plan usage items", () => {
+  const usage = [
+    { engine: "kimi" as const, percent: 7, resetsAt: "2026-11-15T12:00:00.000Z", source: "Kimi usage page", machine: "mint", seenAt: "2026-11-10T09:00:00.000Z" },
+    { engine: "claude" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" },
+  ];
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW)), ["To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂", CYCLES_LINE, "Claude 42% · resets Thu", "Kimi 7% · resets Sun"]);
+});
+
+test("6.6 · the hover says, after the to-merge line, that the cycle count is the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many failed", async () => {
+  const shown = host();
+  const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES }), now: () => NOW });
+  await tick();
+  block.stop();
+  const hover = shown.title.split("\n");
+  assert.equal(hover.length, 3);
+  assert.equal(hover[0], "acme/shop, the last 7 days against the 7 before.");
+  assert.match(hover[1]!, /^To merge: /);
+  for (const part of [/mean/, /pull request/, /7 days/, /every CI run/, /checks/, /merge.queue/, /re-run/, /failed/]) assert.match(hover[2]!, part);
+  assert.doesNotMatch(hover[2]!, /median/);
 });
 
 test("6.6 The strip says a long time to merge in hours, without last week's figure or the recording's age", () => {

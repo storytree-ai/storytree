@@ -16,6 +16,7 @@ const reading = {
   toMerge: { median: 42, was: 34.6, merged: 157, days: [36, 33, 35, 34, 38, 36, 37, 41, 44, 39, 51, 42, 48, 42] },
   run: { median: 16.2, bound: 'win32', runs: 237 },
   queue: { reds: 43, runs: 152 },
+  cycles: { runs: 2.3, failed: 0.6 },
   now: { inCi: 2, inQueue: 1 },
   usage: [
     { engine: 'claude', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
@@ -35,12 +36,13 @@ const strip = page => page.evaluate(() => {
 });
 const inCorner = found => {
   assert.equal(found.hidden, false);
-  assert.deepEqual(found.lines.length, 3, 'time to merge, Claude, Kimi');
-  assert.match(found.lines[1], /^Claude 42% · resets \w{3}$/);
-  assert.match(found.lines[2], /^Kimi 7% · resets \w{3}$/);
+  assert.deepEqual(found.lines.length, 4, 'time to merge, cycles, Claude, Kimi');
+  assert.equal(found.lines[1], '2.3 runs to merge, 0.6 failed');
+  assert.match(found.lines[2], /^Claude 42% · resets \w{3}$/);
+  assert.match(found.lines[3], /^Kimi 7% · resets \w{3}$/);
   assert.equal(found.rows, 1, 'one line');
-  assert.deepEqual(found.clipped, [false, false, false], 'every figure whole');
-  assert.equal(found.hover.split('\n').length, 4, 'hover: repository, meaning, one line per reading');
+  assert.deepEqual(found.clipped, [false, false, false, false], 'every figure whole');
+  assert.equal(found.hover.split('\n').length, 5, 'hover: repository, meaning, runs-to-merge meaning, one line per reading');
   assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 

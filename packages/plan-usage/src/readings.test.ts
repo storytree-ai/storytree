@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { connect, type Storytree } from "@storytree/library";
 
 import { liveReadings, planUsageStore, recordClaudeStatusLine, type PlanUsageReading } from "./index.js";
+import * as planUsage from "./index.js";
 
 const NOW = new Date("2026-12-04T12:00:00.000Z");
 const RESET = "2026-12-08T09:00:00.000Z";
@@ -37,6 +38,7 @@ test("1.1 · a status line's weekly window is recorded for Claude with its perce
   assert.equal(await recordClaudeStatusLine(db, statusLine(42.5), { machine: "laptop", now: NOW }), true);
   const expected: PlanUsageReading = {
     engine: "claude",
+    window: "week",
     percent: 42.5,
     resetsAt: RESET,
     source: "Claude Code status line",
@@ -104,6 +106,7 @@ test("1.1 · a later reading from the same machine replaces its earlier one", as
   await recordClaudeStatusLine(db, statusLine(25, RESET_SECONDS + 3600, "new"), { machine: "laptop", now: at(5) });
   assert.deepEqual(await liveReadings(db, at(6)), [{
     engine: "claude",
+    window: "week",
     percent: 25,
     resetsAt: new Date((RESET_SECONDS + 3600) * 1000).toISOString(),
     source: "Claude Code status line",
@@ -141,4 +144,97 @@ test("1.2 · an engine whose newest reading is past its reset gives nothing, nev
   await recordClaudeStatusLine(db, statusLine(70, RESET_SECONDS, "older"), { machine: "mint", now: NOW });
   await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS - 4 * 86_400, "newer"), { machine: "laptop", now: at(30) });
   assert.deepEqual(await liveReadings(db, at(60)), []);
+});
+
+const FIVE_HOURS = new Date(NOW.getTime() + 3 * 3_600_000);
+const MONTH = new Date("2027-01-02T00:00:00.000Z");
+
+const kimiPayload = (month: number, five: number, resets: { month?: Date; five?: Date } = {}) => ({
+  code: 0,
+  msg: "success",
+  data: {
+    kind: "ok",
+    quota: {
+      usages: {
+        limit5h: { usedRatio: five, resetAt: (resets.five ?? FIVE_HOURS).toISOString() },
+        monthTotal: { usedRatio: month, resetAt: (resets.month ?? MONTH).toISOString() },
+        monthCode: { usedRatio: 0.99, resetAt: MONTH.toISOString() },
+      },
+      extraUsage: null,
+    },
+  },
+});
+
+const recordKimi = (db: unknown, payload: unknown, machine: string, now: Date): Promise<unknown> =>
+  (planUsage as unknown as { recordKimiUsage(db: unknown, payload: unknown, options: { machine: string; now: Date }): Promise<unknown> }).recordKimiUsage(db, payload, { machine, now });
+
+const inOrder = (readings: PlanUsageReading[]) => [...readings].sort((a, b) => `${a.engine}/${a.window}`.localeCompare(`${b.engine}/${b.window}`));
+const brief = (readings: PlanUsageReading[]) => inOrder(readings).map(({ engine, window, percent, machine }) => ({ engine, window, percent, machine }));
+
+test("1.2 · Kimi's month and five-hour readings are both live at once, each naming its window, beside Claude's week", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(40), { machine: "laptop", now: NOW });
+  await recordKimi(db, kimiPayload(0.25, 0.1), "mint", at(1));
+  assert.deepEqual(brief(await liveReadings(db, at(2))), [
+    { engine: "claude", window: "week", percent: 40, machine: "laptop" },
+    { engine: "kimi", window: "five-hours", percent: 10, machine: "mint" },
+    { engine: "kimi", window: "month", percent: 25, machine: "mint" },
+  ]);
+});
+
+test("1.2 · each window's live reading is its own newest seen across machines, so a later reading of one window leaves the other window's", async (t) => {
+  const db = await database(t);
+  await recordKimi(db, kimiPayload(0.25, 0.1), "mint", at(1));
+  await recordKimi(db, kimiPayload(0.3, 0.2), "laptop", at(10));
+  await recordKimi(db, kimiPayload(0.28, 0.9), "mint", at(5));
+  await recordKimi(db, { ...kimiPayload(0.5, 0.5), data: { kind: "error" } }, "desktop", at(20));
+  assert.deepEqual(brief(await liveReadings(db, at(30))), [
+    { engine: "kimi", window: "five-hours", percent: 20, machine: "laptop" },
+    { engine: "kimi", window: "month", percent: 30, machine: "laptop" },
+  ]);
+  await recordKimi(db, kimiPayload(0.35, 0.05, { five: new Date(NOW.getTime() - 60_000) }), "desktop", at(40));
+  assert.deepEqual(brief(await liveReadings(db, at(41))), [{ engine: "kimi", window: "month", percent: 35, machine: "desktop" }]);
+});
+
+test("1.2 · a window whose newest reading is past its reset gives nothing, never an older one still ahead, while the engine's other window stays live", async (t) => {
+  const db = await database(t);
+  await recordKimi(db, kimiPayload(0.25, 0.7), "mint", at(1));
+  await recordKimi(db, kimiPayload(0.26, 0.1, { five: at(20) }), "laptop", at(10));
+  assert.deepEqual(brief(await liveReadings(db, at(10))), [
+    { engine: "kimi", window: "five-hours", percent: 10, machine: "laptop" },
+    { engine: "kimi", window: "month", percent: 26, machine: "laptop" },
+  ]);
+  assert.deepEqual(brief(await liveReadings(db, at(20))), [{ engine: "kimi", window: "month", percent: 26, machine: "laptop" }]);
+  assert.deepEqual(await liveReadings(db, new Date(MONTH.getTime())), []);
+});
+
+test("1.2 · a store first created with the earlier one-row-per-engine-and-machine table still records and reads every window once opened by the new code", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const tag = randomBytes(4).toString("hex");
+  const earlier = await connect({ url });
+  const legacy = await earlier.ownDatabase(`storytree-plan-usage-${tag}`, {
+    tables: [
+      `CREATE TABLE IF NOT EXISTS plan_usage (
+        engine      text NOT NULL,
+        machine     text NOT NULL,
+        percent     double precision NOT NULL,
+        resets_at   timestamptz NOT NULL,
+        source      text NOT NULL,
+        session     text,
+        seen_at     timestamptz NOT NULL,
+        PRIMARY KEY (engine, machine)
+      )`,
+    ],
+  });
+  await legacy.query("INSERT INTO plan_usage (engine, machine, percent, resets_at, source, session, seen_at) VALUES ('claude', 'laptop', 55, $1, 'Claude Code status line', 'old', $2)", [RESET, NOW]);
+  await earlier.close();
+  const later = await connect({ url });
+  t.after(() => later.close());
+  const db = await planUsageStore({ ownDatabase: (name, options) => later.ownDatabase(`${name}-${tag}`, options) });
+  assert.equal(await recordClaudeStatusLine(db, statusLine(60, RESET_SECONDS, "new"), { machine: "laptop", now: at(5) }), true);
+  await recordKimi(db, kimiPayload(0.25, 0.1), "mint", at(6));
+  const live = inOrder(await liveReadings(db, at(7)));
+  assert.deepEqual(live.filter((reading) => reading.engine === "claude").map(({ window, percent, session }) => ({ window, percent, session })), [{ window: "week", percent: 60, session: "new" }]);
+  assert.deepEqual(live.filter((reading) => reading.engine === "kimi").map(({ window, percent }) => ({ window, percent })), [{ window: "five-hours", percent: 10 }, { window: "month", percent: 25 }]);
 });

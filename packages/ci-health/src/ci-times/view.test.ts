@@ -75,12 +75,15 @@ test("6.6 · with the CI cycle count of 6.19 the strip shows it after time to me
   assert.deepEqual(lines(renderCiTimes(READING, NOW)), [MERGE], "no cycles, no item");
 });
 
-test("6.6 · the cycle count sits between time to merge and the plan usage items", () => {
+test("6.6 · the cycle count sits between time to merge and the plan usage gauges", () => {
   const usage = [
-    { engine: "kimi" as const, percent: 7, resetsAt: "2026-11-15T12:00:00.000Z", source: "Kimi usage page", machine: "mint", seenAt: "2026-11-10T09:00:00.000Z" },
-    { engine: "claude" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" },
+    { engine: "kimi" as const, window: "month" as const, percent: 7, resetsAt: "2026-12-02T12:00:00.000Z", source: "Kimi Code CLI usage route", machine: "mint", seenAt: "2026-11-10T09:00:00.000Z" },
+    { engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" },
   ];
-  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW)), ["To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂", CYCLES_LINE, "Claude 42% · resets Thu", "Kimi 7% · resets Sun"]);
+  const html = renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW);
+  const at = (part: string) => html.indexOf(part);
+  assert.ok(at("To merge") >= 0 && at("To merge") < at(CYCLES_LINE), "time to merge comes first");
+  assert.ok(at(CYCLES_LINE) < at('role="meter"'), "the cycle count comes before the first gauge");
 });
 
 test("6.6 · the hover says, after the to-merge line, that the cycle count is the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many failed", async () => {

@@ -37,6 +37,7 @@ test("6.12 · the page's CI times answer carries the live plan readings as of it
   const answers = ciTimesAnswers({ server: () => isolated, library: () => ({ projectFolder: async () => undefined }) }, { now: () => now, record: async () => {} });
   assert.deepEqual((await answers.ciTimes(project))?.usage, [{
     engine: "claude",
+    window: "week",
     percent: 42,
     resetsAt: "2026-11-12T12:00:00.000Z",
     source: "Claude Code status line",

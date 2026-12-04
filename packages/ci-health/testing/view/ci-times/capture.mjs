@@ -19,8 +19,9 @@ const reading = {
   cycles: { runs: 2.3, failed: 0.6 },
   now: { inCi: 2, inQueue: 1 },
   usage: [
-    { engine: 'claude', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
-    { engine: 'kimi', percent: 7, resetsAt: new Date(Date.now() + 6 * 86_400_000).toISOString(), source: 'Kimi usage page', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+    { engine: 'claude', window: 'week', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
+    { engine: 'kimi', window: 'month', percent: 7, resetsAt: new Date(Date.now() + 20 * 86_400_000).toISOString(), source: 'Kimi Code CLI usage route', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+    { engine: 'kimi', window: 'five-hours', percent: 61, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), source: 'Kimi Code CLI usage route', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
   ],
 };
 
@@ -38,11 +39,12 @@ const inCorner = found => {
   assert.equal(found.hidden, false);
   assert.deepEqual(found.lines.length, 4, 'time to merge, cycles, Claude, Kimi');
   assert.equal(found.lines[1], '2.3 runs to merge, 0.6 failed');
-  assert.match(found.lines[2], /^Claude 42% · resets \w{3}$/);
-  assert.match(found.lines[3], /^Kimi 7% · resets \w{3}$/);
+  assert.match(found.lines[2], /^Claude\b/);
+  assert.match(found.lines[3], /^Kimi\b/);
+  assert.doesNotMatch(found.lines.slice(2).join(' '), /resets|week|month|hour/i);
   assert.equal(found.rows, 1, 'one line');
   assert.deepEqual(found.clipped, [false, false, false, false], 'every figure whole');
-  assert.equal(found.hover.split('\n').length, 5, 'hover: repository, meaning, runs-to-merge meaning, one line per reading');
+  assert.equal(found.hover.split('\n').length, 6, 'hover: repository, meaning, runs-to-merge meaning, one line per live window');
   assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 

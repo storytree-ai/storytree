@@ -19,6 +19,7 @@ const BASE: CiTimesReading = {
 };
 const CLAUDE: PlanUsageReading = {
   engine: "claude",
+  window: "week",
   percent: 42,
   resetsAt: "2026-11-12T12:00:00.000Z",
   source: "Claude Code status line",
@@ -26,48 +27,104 @@ const CLAUDE: PlanUsageReading = {
   session: "s1",
   seenAt: "2026-11-10T11:50:00.000Z",
 };
-const KIMI: PlanUsageReading = {
+const KIMI_MONTH: PlanUsageReading = {
   engine: "kimi",
+  window: "month",
   percent: 7,
-  resetsAt: "2026-11-15T12:00:00.000Z",
-  source: "Kimi usage page",
+  resetsAt: "2026-12-02T12:00:00.000Z",
+  source: "Kimi Code CLI usage route",
+  machine: "mint",
+  seenAt: "2026-11-10T09:00:00.000Z",
+};
+const KIMI_FIVE: PlanUsageReading = {
+  engine: "kimi",
+  window: "five-hours",
+  percent: 61,
+  resetsAt: "2026-11-10T12:47:00.000Z",
+  source: "Kimi Code CLI usage route",
   machine: "mint",
   seenAt: "2026-11-10T09:00:00.000Z",
 };
 
 const lines = (html: string) => html.split("</span><span class=\"ci-times-item\"").map((line) => line.split(/<[^<>]*>/).join("").replace(/^[^>]*>/, ""));
+const text = (html: string) => html.split(/<[^<>]*>/).join("");
+const attribute = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+const gauges = (html: string) =>
+  (html.match(/<[^<>]*\brole="meter"[^<>]*>/g) ?? []).map((tag) => ({ name: attribute(tag, "aria-label"), value: attribute(tag, "aria-valuenow"), min: attribute(tag, "aria-valuemin"), max: attribute(tag, "aria-valuemax") }));
 
 function host(): CiTimesHost {
   class Sheet { text = ""; replaceSync(text: string) { this.text = text; } }
   return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } } };
 }
 
-const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
-
-test("6.12 · beside time to merge the strip shows each engine's live reading as its percent and reset weekday, Claude before Kimi", () => {
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, usage: [KIMI, CLAUDE] }, NOW)), [MERGE, "Claude 42% · resets Thu", "Kimi 7% · resets Sun"]);
-});
-
-test("6.12 · an engine with no live reading shows nothing, and with none the strip is time to merge alone", () => {
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, usage: [KIMI] }, NOW)), [MERGE, "Kimi 7% · resets Sun"]);
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, usage: [CLAUDE] }, NOW)), [MERGE, "Claude 42% · resets Thu"]);
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, usage: [] }, NOW)), [MERGE]);
-  assert.deepEqual(lines(renderCiTimes(BASE, NOW)), [MERGE]);
-});
-
-test("6.12 · the strip's hover says for each shown reading its source, machine and how long ago it was seen, after the time to merge lines", async () => {
+async function hoverOf(usage: PlanUsageReading[] | undefined): Promise<string[]> {
   const shown = host();
-  const block = mountCiTimes(shown, { read: async () => ({ ...BASE, usage: [CLAUDE, KIMI] }), now: () => NOW });
+  const block = mountCiTimes(shown, { read: async () => ({ ...BASE, ...(usage === undefined ? {} : { usage }) }), now: () => NOW });
   await tick();
   block.stop();
-  const hover = shown.title.split("\n");
-  assert.equal(hover.length, 4);
-  for (const [line, parts] of [[hover[2]!, ["Claude Code status line", "laptop", "10 min ago"]], [hover[3]!, ["Kimi usage page", "mint", "3 h ago"]]] as const) {
+  return shown.title.split("\n");
+}
+
+const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const WORDS = /resets|week|month|hour|\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|\b20\d\d\b/i;
+
+test("6.12 · beside time to merge the strip shows one gauge per engine with a live reading, named by its engine, Claude before Kimi, filled to Claude's week percent and Kimi's month percent, with no window name or reset day on it", () => {
+  const html = renderCiTimes({ ...BASE, usage: [KIMI_FIVE, KIMI_MONTH, CLAUDE] }, NOW);
+  assert.deepEqual(gauges(html), [
+    { name: "Claude", value: "42", min: "0", max: "100" },
+    { name: "Kimi", value: "7", min: "0", max: "100" },
+  ]);
+  const strip = text(html);
+  assert.ok(strip.startsWith(MERGE), strip);
+  const rest = strip.slice(MERGE.length);
+  assert.ok(rest.indexOf("Claude") >= 0 && rest.indexOf("Claude") < rest.indexOf("Kimi"), `the strip names Claude before Kimi: ${JSON.stringify(rest)}`);
+  assert.doesNotMatch(rest, WORDS);
+  assert.doesNotMatch(rest, /61/, "Kimi's five hours is not on the strip");
+});
+
+test("6.12 · an engine with no live reading shows nothing on the strip, gauge or name, and with none the strip is time to merge alone", () => {
+  const kimi = renderCiTimes({ ...BASE, usage: [KIMI_FIVE, KIMI_MONTH] }, NOW);
+  assert.deepEqual(gauges(kimi), [{ name: "Kimi", value: "7", min: "0", max: "100" }]);
+  assert.doesNotMatch(text(kimi), /Claude/);
+  const claude = renderCiTimes({ ...BASE, usage: [CLAUDE] }, NOW);
+  assert.deepEqual(gauges(claude), [{ name: "Claude", value: "42", min: "0", max: "100" }]);
+  assert.doesNotMatch(text(claude), /Kimi/);
+  for (const none of [renderCiTimes({ ...BASE, usage: [] }, NOW), renderCiTimes(BASE, NOW)]) {
+    assert.deepEqual(gauges(none), []);
+    assert.deepEqual(lines(none), [MERGE]);
+  }
+});
+
+test("6.12 · the strip's hover gives, after the time to merge lines, one line per live window of each engine shown, Claude then Kimi: its window, percent used, when it resets, source, machine and how long ago it was seen, Kimi's five hours only here", async () => {
+  const hover = await hoverOf([KIMI_FIVE, CLAUDE, KIMI_MONTH]);
+  assert.equal(hover.length, 5);
+  const [claude, month, five] = hover.slice(2) as [string, string, string];
+  for (const [line, parts] of [
+    [claude, ["Claude", "week", "Thu", "Claude Code status line", "laptop", "10 min ago"]],
+    [month, ["Kimi", "month", "Kimi Code CLI usage route", "mint", "3 h ago"]],
+    [five, ["Kimi", "five hours", "Tue", "Kimi Code CLI usage route", "mint", "3 h ago"]],
+  ] as const) {
     for (const part of parts) assert.ok(line.includes(part), `${JSON.stringify(line)} names ${part}`);
   }
-  const none = host();
-  const empty = mountCiTimes(none, { read: async () => ({ ...BASE, usage: [] }), now: () => NOW });
-  await tick();
-  empty.stop();
-  assert.equal(none.title.split("\n").length, 2, "with no live reading the hover is the time to merge lines alone");
+  assert.match(claude, /(^|[^\d.])42%/);
+  assert.match(month, /(^|[^\d.])7%/);
+  assert.match(five, /(^|[^\d.])61%/);
+  assert.match(month, /\bDec(ember)? 2\b|\b2 Dec|2026-12-02/, "the month resets on a date");
+  assert.doesNotMatch(month, /\d:\d\d/, "a date, not a time");
+  assert.match(claude, /\d{1,2}:\d\d/, "the week resets on a day and time");
+  assert.match(five, /\d{1,2}:\d\d/, "five hours resets on a day and time");
+  assert.doesNotMatch(claude, /month|five hours/);
+  assert.doesNotMatch(month, /week|five hours/);
+  assert.doesNotMatch(five, /week|month/);
+});
+
+test("6.12 · an engine with no live reading has no hover line, and with none the hover is the time to merge lines alone", async () => {
+  const claudeOnly = await hoverOf([CLAUDE]);
+  assert.equal(claudeOnly.length, 3);
+  assert.ok(claudeOnly[2]!.includes("Claude") && !claudeOnly.join("\n").includes("Kimi"));
+  const kimiOnly = await hoverOf([KIMI_MONTH, KIMI_FIVE]);
+  assert.equal(kimiOnly.length, 4);
+  assert.ok(!kimiOnly.join("\n").includes("Claude"));
+  assert.equal((await hoverOf([])).length, 2);
+  assert.equal((await hoverOf(undefined)).length, 2);
 });

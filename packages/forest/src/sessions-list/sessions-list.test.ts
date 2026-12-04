@@ -140,16 +140,16 @@ test("7.13 · every row names the machine its session runs on, whether the liste
 });
 
 test("7.13 · a row names its machine by the short name the machines store gives its hostname, an unnamed `vm` as `cloud`, and any other unnamed hostname as itself", () => {
-  const lines = log({ ...parent, kind: "session-started", machine: "mickh-A520I-AC" }, { ...off, kind: "session-started", machine: "vm" },
+  const lines = log({ ...parent, kind: "session-started", machine: "box-a520" }, { ...off, kind: "session-started", machine: "vm" },
     { session: "far", harness: "codex", source: "hook", kind: "session-started", machine: "build-box-9" },
     { session: "named-vm", harness: "codex", source: "hook", kind: "session-started", machine: "vm-7" });
-  const names = new Map([["mickh-A520I-AC", "mint"], ["vm-7", "lab"]]);
+  const names = new Map([["box-a520", "mint"], ["vm-7", "lab"]]);
   const machines = (rows: ReturnType<typeof sessionRows>) => rows.map(row => [row.id, row.machine]);
   assert.deepEqual(machines(sessionRows(tree, lines, [], now, new Map(), undefined, undefined, names)),
     [["parent", "mint"], ["off", "cloud"], ["far", "build-box-9"], ["named-vm", "lab"]]);
   assert.deepEqual(machines(sessionRows(tree, lines, [], now)),
-    [["parent", "mickh-A520I-AC"], ["off", "cloud"], ["far", "build-box-9"], ["named-vm", "vm-7"]], "with no names given the hostname stands, still cloud for vm");
-  const everyOnOne = log({ ...parent, kind: "session-started", machine: "mickh-A520I-AC" }, { ...off, kind: "session-started", machine: "mickh-A520I-AC" });
+    [["parent", "box-a520"], ["off", "cloud"], ["far", "build-box-9"], ["named-vm", "vm-7"]], "with no names given the hostname stands, still cloud for vm");
+  const everyOnOne = log({ ...parent, kind: "session-started", machine: "box-a520" }, { ...off, kind: "session-started", machine: "box-a520" });
   assert.deepEqual(sessionRows(tree, everyOnOne, [], now, new Map(), undefined, undefined, names).map(row => row.machine), ["mint", "mint"], "an all-mint list says mint on every row");
 });
 

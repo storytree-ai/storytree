@@ -212,8 +212,8 @@ test("7.13 · the page's poll hears the machines store's hostname-to-short-name 
   const logged = t.mock.method(console, "error", () => {});
   const heard: unknown[] = [];
   const hear = { idleAfterMs: () => {}, leaveAfterMs: () => {}, readings: () => {}, machineNames: (names: Record<string, string>) => heard.push(names) };
-  await readContext({ machineNames: async () => ({ "mickh-A520I-AC": "mint" }) }, "p", ["a"], hear);
-  assert.deepEqual(heard, [{ "mickh-A520I-AC": "mint" }]);
+  await readContext({ machineNames: async () => ({ "box-a520": "mint" }) }, "p", ["a"], hear);
+  assert.deepEqual(heard, [{ "box-a520": "mint" }]);
   heard.length = 0;
   await readContext({}, "p", ["a"], hear);
   assert.deepEqual(heard, [], "a read that is not offered is not asked");
@@ -230,7 +230,7 @@ test("7.13 · a mounted list whose reads offer only the machine names labels eac
   const had = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   Object.assign(globalThis, globals);
   const at = "2026-09-28T12:00:00Z";
-  const lines = [{ project: "demo", seq: 1, at, session: "lane", harness: "claude-code", source: "hook", kind: "prompt-submitted", machine: "mickh-A520I-AC" }] as const;
+  const lines = [{ project: "demo", seq: 1, at, session: "lane", harness: "claude-code", source: "hook", kind: "prompt-submitted", machine: "box-a520" }] as const;
   let listener: Parameters<PageReading["subscribe"]>[0] | undefined;
   const reading: PageReading = { subscribe(next) { listener = next; return () => {}; }, held: () => heldReading({ changes: [], lines: [...lines] }), stop() {} };
   const host = window.document.createElement("div");
@@ -247,8 +247,8 @@ test("7.13 · a mounted list whose reads offer only the machine names labels eac
   });
   await listener!.onNews({ changes: [], lines: [...lines] });
   const machine = () => host.querySelector(".session-machine")?.textContent;
-  assert.equal(await waitUntil(machine, 5000, "the row names its machine by hostname before the names answer"), "mickh-A520I-AC");
-  answer({ "mickh-A520I-AC": "mint" });
+  assert.equal(await waitUntil(machine, 5000, "the row names its machine by hostname before the names answer"), "box-a520");
+  answer({ "box-a520": "mint" });
   assert.equal(await waitUntil(() => machine() === "mint" ? machine() : undefined, 5000, "the row names its machine by its short name once the names answer"), "mint");
 });
 

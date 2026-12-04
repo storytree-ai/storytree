@@ -212,7 +212,7 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
 });
 
-test("3.49 · `arc increment new --pool never` parks the increment with pool never stored in the same write, and any other --pool value is refused as misuse with nothing parked", async (t) => {
+test("3.49 · `arc increment new --pool never` parks the increment with pool never stored in the same write, and any other --pool value is refused as misuse with nothing parked, and `arc increment edit --pool` and `arc increment add --pool` are refused as misuse with nothing written", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
@@ -239,4 +239,16 @@ test("3.49 · `arc increment new --pool never` parks the increment with pool nev
   assert.equal(((await library.get(scratch))?.fields as { pool?: string }).pool, "never");
   const ordinary = await verbOf(increment, "new").act({ arc: plan.id, title: "Ordinary", objective: "Do", body: "The steps." }, context, WORDS);
   assert.equal("pool" in ((await library.get(/^Parked increment (\S+) on /.exec(ordinary.text)![1]!))?.fields as object), false, "an increment parked without --pool carries none");
+
+  const ordinaryId = /^Parked increment (\S+) on /.exec(ordinary.text)![1]!;
+  const poolOf = async (id: string) => ((await library.get(id))?.fields as { pool?: string }).pool;
+  const misuse = (error: unknown) => error instanceof VerbRefusal && error.misuse && /never changed after/.test(error.message);
+  await assert.rejects(verbOf(increment, "edit").act({ increment: ordinaryId, pool: "never", title: "Renamed" }, context, WORDS), misuse);
+  assert.deepEqual([await poolOf(ordinaryId), ((await library.get(ordinaryId))?.fields as { title: string }).title], [undefined, "Ordinary"], "a refused edit writes nothing");
+  await assert.rejects(verbOf(increment, "edit").act({ increment: scratch, pool: "never" }, context, WORDS), misuse);
+
+  const logged = async () => (await library.arcView(plan.id))!.increments.length;
+  const before = await logged();
+  await assert.rejects(verbOf(increment, "add").act({ arc: plan.id, title: "Landed", objective: "Done", body: "The steps.", pool: "never", disposition: "landed" }, context, WORDS), misuse);
+  assert.equal(await logged(), before, "a refused add records nothing");
 });

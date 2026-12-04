@@ -41,7 +41,7 @@ async function slowStore(delayMs: number): Promise<Server> {
   return slow;
 }
 
-test("3.19 a Claude Code session's end is recorded though Claude Code stops its end hook after 1.5 s and the store takes longer than that to answer: the hook, run as setup registers it, hands its line to one that outlives it (a copy cut off at its own deadline leaves its line waiting, 3.14, and the run is tried again, seen on CI, 2026-12-03)", { timeout: 150_000 }, async () => {
+test("3.19 a Claude Code session's end is recorded though Claude Code stops its end hook after 1.5 s and the store takes longer than that to answer: the hook, run as setup registers it, hands its line to one that outlives it", { timeout: 150_000 }, async () => {
   const slow = await slowStore(800);
   try {
     await withTempDir(async (dir) => {
@@ -73,16 +73,16 @@ test("3.19 a Claude Code session's end is recorded though Claude Code stops its 
           }));
           clearTimeout(cut);
         }
-        const how = `attempt ${attempt}: the hook's runs ended: ${ended.join(", ")}; its failures: ${failures()}`;
+        const how = () => `attempt ${attempt}: the hook's runs ended: ${ended.join(", ")}; its failures: ${failures()}`;
 
-        await waitUntil(async () => (await kinds()).includes("session-ended") || ((await copies()) ?? 0) > 0, 30_000, `the handed-on copy's session-ended line or its end (${how})`);
+        await waitUntil(async () => (await kinds()).includes("session-ended") || ((await copies()) ?? 0) > 0, 30_000, `the handed-on copy's session-ended line or its end (attempt ${attempt}: the hook's runs ended: ${ended.join(", ")})`);
         const landed = await kinds();
         if (landed.includes("session-ended")) {
-          assert.deepEqual(landed, ["session-ended"], how);
+          assert.deepEqual(landed, ["session-ended"], how());
           return;
         }
-        assert.ok(waiting(), `the copy ended without its line landing and left nothing waiting on this machine (${how})`);
-        tried.push(how);
+        assert.ok(waiting(), `the copy ended without its line landing and left nothing waiting on this machine (${how()})`);
+        tried.push(how());
       }
       assert.fail(`no handed-on copy wrote its line in 3 attempts, each left it waiting on this machine (${tried.join(" | ")})`);
     });

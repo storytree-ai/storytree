@@ -120,17 +120,6 @@ export const sourcesOf = (files: readonly SourceText[]): SourceText[] => files.f
 
 export const linesOf = (file: SourceText): number => parsed(file).codeLines.size;
 
-function tokenSpace(file: SourceText, left: Token, right: Token): boolean {
-  const before = file.text.slice(left.start, left.end);
-  const after = file.text.slice(right.start, right.end);
-  const end = before[before.length - 1] ?? "";
-  const start = after[0] ?? "";
-  if (/[\w$]/.test(end) && /[\w$]/.test(start)) return true;
-  if (labelOf(left) === "num" && start === ".") return true;
-  if (labelOf(left) === "regexp" || labelOf(right) === "regexp") return true;
-  return /[+\-*/%&|^<>=!?:]/.test(end) && /[+\-*/%&|^<>=!?:]/.test(start);
-}
-
 export function codeLinesOf(file: SourceText): string[] {
   const { program, tokens } = parsed(file);
   if (program === undefined) return file.text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
@@ -140,7 +129,7 @@ export function codeLinesOf(file: SourceText): string[] {
   for (const token of tokens) {
     const gap = file.text.slice(at, token.start);
     const breaks = gap.replace(/[^\r\n]/g, "");
-    parts.push(breaks === "" && previous !== undefined && tokenSpace(file, previous, token) ? " " : breaks, file.text.slice(token.start, token.end));
+    parts.push(breaks === "" && previous !== undefined ? " " : breaks, file.text.slice(token.start, token.end));
     at = token.end;
     previous = token;
   }

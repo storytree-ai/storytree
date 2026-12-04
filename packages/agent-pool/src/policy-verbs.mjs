@@ -5,7 +5,7 @@ import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { compilePolicy, POLICY_FIELDS, policyRecord, seedPolicy, setPolicy } from "./policy.mjs";
 import { poolConfig } from "./pool-config.mjs";
 
-const NO_TOOL = { absent: "the MCP door is increment_93584dccf0d3, waiting on the Tool server's claim" };
+const SEED_AND_COMPILE_ABSENT = "the command line only: it makes the record once from a machine's file, or writes the record into that file, and both are done by hand on the machine whose file it is";
 const machineInput = { kind: "text", optional: true, describe: "the machine whose policy it is; the machine file's own name unless given" };
 const saidInput = { kind: "text", describe: "his words for why: kept in the record's history" };
 
@@ -29,7 +29,11 @@ const recordOf = async (library, machine) => {
 const show = verb({
   consumers: ["agent", "user"],
   command: { family: "pool", name: "show", summary: "the pool policy kept for a machine, with who last changed it and his words for why", usage: "pool show [--machine <machine>]" },
-  tool: NO_TOOL,
+  tool: {
+    name: "show_pool_policy",
+    description:
+      "Read the agent pool's policy kept for a machine in the library, the settings the dispatcher follows (for example how many cloud lanes it may start), with who last changed each and the words they gave for why. Call it before changing the policy, or to read a change back. The machine is this computer's unless named. Only in storytree's own project.",
+  },
   inputs: { machine: machineInput },
   async act({ machine: given }, context) {
     inOwnLibrary(context);
@@ -45,7 +49,11 @@ const show = verb({
 const set = verb({
   consumers: ["agent", "user"],
   command: { family: "pool", name: "set", summary: "change the pool policy kept for a machine: each --<field> <value> names a policy field or a path into one (cloud.cap, engines.switchAt), with his words for why", usage: "pool set --<field> <value> … --said <why> [--machine <machine>]" },
-  tool: NO_TOOL,
+  tool: {
+    name: "set_pool_policy",
+    description:
+      "Change the agent pool's policy kept for a machine: pass each policy field to change, or a path into one (cloud.cap), as the fields input, with `said`, the words the owner gave for the change, which are kept in the record's history beside who made it (this session). Call it only when the owner has asked for the change: it changes what the dispatcher does on its next pass. A field outside the policy is refused and nothing is changed. Read the result back with show_pool_policy. Only in storytree's own project.",
+  },
   writes: true,
   inputs: {
     "<fields>": { kind: "fields", describe: `the policy fields to change: ${POLICY_FIELDS.join(", ")}, or a path into one` },
@@ -65,7 +73,7 @@ const set = verb({
 const seed = verb({
   consumers: ["agent", "user"],
   command: { family: "pool", name: "seed", summary: "make a machine's pool policy record once, from the policy fields of its machine file", usage: "pool seed --said <why> [--machine <machine>]" },
-  tool: NO_TOOL,
+  tool: { absent: SEED_AND_COMPILE_ABSENT },
   writes: true,
   inputs: { said: saidInput, machine: machineInput },
   async act({ said, machine: given }, context) {
@@ -80,7 +88,7 @@ const seed = verb({
 const compile = verb({
   consumers: ["agent", "user"],
   command: { family: "pool", name: "compile", summary: "write a machine's pool policy record into its machine file now, leaving every other key of the file as it is", usage: "pool compile [--machine <machine>]" },
-  tool: NO_TOOL,
+  tool: { absent: SEED_AND_COMPILE_ABSENT },
   inputs: { machine: machineInput },
   async act({ machine: given }, context) {
     inOwnLibrary(context);

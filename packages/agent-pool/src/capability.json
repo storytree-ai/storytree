@@ -6,6 +6,7 @@
     "feed.mjs": "2 · The pool keeps its lanes fed",
     "health.mjs": "8 · Reports the pool's health, concerns first",
     "reclone.mjs": "9 · A machine moves onto a fresh clone of the repository, keeping its old checkout",
+    "recovery.mjs": "1 · A lane runs on the engine its allowance allows",
     "release-watch.mjs": "4 · A watcher lands a handed-over pull request",
     "runner.mjs": "1 · A lane runs on the engine its allowance allows",
     "watch-briefs.mjs": "4 · A watcher lands a handed-over pull request",

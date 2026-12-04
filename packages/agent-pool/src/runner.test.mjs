@@ -271,6 +271,33 @@ test("1.11 · a lane that exits 0 having left no report or push is resumed once,
   assert.ok(!told.some((args) => args[0] === "arc"), "and leaves no residue");
 });
 
+test("1.11 · a resume the engine's signal stops leaves residue on the increment and releases the lane's own claims, recording no failure", { skip: process.platform === "win32" && "platform:posix: the engine stops itself with SIGTERM" }, async (t) => {
+  const options = await lane(t);
+  const session = "1aeed14e-4eef-44a7-a5a0-55f748d0a4b6";
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}})); if (process.argv.includes('--resume')) process.kill(process.pid, 'SIGTERM');`);
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+  const told = [];
+  const recorded = [];
+  options.failed = async (failure) => (recorded.push(failure), [failure]);
+  options.increment = "increment_abc";
+  options.heads = async () => ({});
+  options.git = async () => "";
+  options.storytree = async (args) => {
+    told.push(args);
+    if (args[0] === "noticeboard") return `1 claim now:\n  - increment increment_abc  Claude Code ${session} (idle, on claude/increment-abc-x), since 2026-10-06T00:00:00Z: build\n`;
+    return args[0] === "library" ? "The breakdown." : "";
+  };
+
+  assert.equal(await runLane(options), 1);
+  assert.deepEqual(told.filter((args) => args[1] === "release").map((args) => args.slice(0, 5)), [["workspace", "release", "increment_abc", "--holder", session]]);
+  const edits = told.filter((args) => args[0] === "arc" && args[2] === "edit");
+  assert.equal(edits.length, 1);
+  assert.deepEqual(edits[0].slice(0, 5), ["arc", "increment", "edit", "increment_abc", "--body"]);
+  assert.match(edits[0][5], /^The breakdown\.\n\nResidue \(lane runner, 2026-10-06\): .*left no report and pushed no branch.*twice/s);
+  assert.match(edits[0][5], new RegExp(`Released its session ${session}'s claims \\(increment_abc\\)`));
+  assert.equal(recorded.length, 0);
+});
+
 test("1.16 · A Claude lane is told a file beside its log to write its session id in; the runner resumes the session that file names, and searches the log only when the file is absent", async (t) => {
   const options = await lane(t);
   const runs = join(options.home, "runs");

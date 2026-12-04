@@ -211,3 +211,32 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   const cleared = await fieldsOf(work);
   assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
 });
+
+test("3.49 · `arc increment new --pool never` parks the increment with pool never stored in the same write, and any other --pool value is refused as misuse with nothing parked", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const library = await storytree.openProject(project);
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const plan = await library.createArc({ title: "Drills", intent: "Plant", endState: "Caught" });
+  const parkedIds = async () => (await library.workSurvey(new Date(), {})).increments.map((one) => one.id);
+
+  await assert.rejects(verbOf(increment, "new").act({ arc: plan.id, title: "Scratch", objective: "Plant", body: "The steps.", pool: "sometimes" }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.misuse);
+  assert.deepEqual(await parkedIds(), [], "nothing parked");
+
+  const parked = await verbOf(increment, "new").act({ arc: plan.id, title: "Scratch", objective: "Plant", body: "The steps.", pool: "never" }, context, WORDS);
+  const scratch = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  assert.equal(((await library.get(scratch))?.fields as { pool?: string }).pool, "never");
+  const ordinary = await verbOf(increment, "new").act({ arc: plan.id, title: "Ordinary", objective: "Do", body: "The steps." }, context, WORDS);
+  assert.equal("pool" in ((await library.get(/^Parked increment (\S+) on /.exec(ordinary.text)![1]!))?.fields as object), false, "an increment parked without --pool carries none");
+});

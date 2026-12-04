@@ -278,7 +278,7 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
       assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed }, { state: "started", pending: [], failed: [] });
       const argv = await box.argv();
-      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=question-${run}`, `--setenv=PATH=${box.path}`, `--setenv=HOME=${box.home}`, `--working-directory=${process.cwd()}`, "bash", "-c"]);
+      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=question-${run}`, `--setenv=PATH=${box.path}:${box.home}/.local/bin`, `--setenv=HOME=${box.home}`, `--working-directory=${process.cwd()}`, "bash", "-c"]);
       assert.equal(argv.length, 9);
       assert.ok(argv[8]!.includes(path.join(box.home, "storytree-lanes", "run-lane.sh")), "the script runs the box's lane runner");
       assert.ok(argv[8]!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");

@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
-import { setTimeout as pause } from "node:timers/promises";
 
 import { connect, type Storytree } from "@storytree/library";
-import { waitUntil } from "@storytree/test-waits";
+import { quietFor, waitUntil } from "@storytree/test-waits";
 import pg from "pg";
 
 import * as leases from "./index.js";
@@ -182,6 +181,21 @@ test("1.2 · with no liveness reader given, a ticket on this machine whose proce
   assert.equal(granted, false, "a running process's ticket is never dropped");
 });
 
+test("1.2 · with no liveness reader given, a ticket whose process exists but may not be signalled keeps its place", { skip: process.platform === "win32" ? "platform: Windows has no process that exists yet refuses a signal" : process.getuid?.() === 0 ? "privilege: root may signal any process, so no pid refuses it" : false }, async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true });
+  const g = gate();
+  let granted = false;
+  void seam.takeLease({ db, key, capacity: 1, holder: holder(process.pid), sleep: g.sleep }).then(() => {
+    granted = true;
+  });
+  await looks(g, 1);
+  g.open();
+  await looks(g, 2);
+  assert.equal(granted, false, "a process that refuses the liveness signal is alive, so its ticket keeps its place");
+});
+
 test("1.3 · takers racing for the last places never exceed the capacity, and the rest wait until a place is freed", async (t) => {
   const db = await seam.leasesPool(await server(t));
   for (let round = 0; round < 4; round += 1) {
@@ -272,8 +286,14 @@ test("1.5 · a capacity reader is read on every look: raising it grants a waitin
 
 test("1.4 · a look cut off midway on a pool that stays usable refuses with an error naming the outage, never granting, and leaves no ticket behind", async (t) => {
   const holding = await seam.leasesPool(await server(t));
-  const waiting = new pg.Pool({ ...holding.options });
+  const waiting = new pg.Pool({ ...holding.options, max: 1 });
   waiting.on("error", () => undefined);
+  let clientEnded = false;
+  waiting.on("connect", (client) => {
+    client.once("end", () => {
+      clientEnded = true;
+    });
+  });
   t.after(() => waiting.end());
   const key = newKey();
   await seam.takeLease({ db: holding, key, capacity: 1, holder: holder(1), alive: () => true });
@@ -294,7 +314,7 @@ test("1.4 · a look cut off midway on a pool that stays usable refuses with an e
         if (looksSeen === 2) {
           await holding.query(`SELECT pg_terminate_backend(pid) FROM (${inLook}) AS looking`);
           await waitUntil(async () => (await holding.query(inLook)).rowCount === 0, 10_000, "the look's backend gone");
-          await pause(300);
+          await waitUntil(() => clientEnded, 10_000, "the look's client seeing its connection end");
         }
         return 0;
       },
@@ -308,6 +328,8 @@ test("1.4 · a look cut off midway on a pool that stays usable refuses with an e
   await assert.rejects(second, (error: unknown) => error instanceof seam.LeaseOutage && /library cannot be reached/.test(error.message));
   assert.equal(granted, false);
   assert.deepEqual(await pidsOf(holding, key), [1], "the refused ticket was deleted; only the holder's remains");
+  const again = await seam.takeLease({ db: waiting, key: newKey(), capacity: 1, holder: holder(3), alive: () => true });
+  await again.release();
 });
 
 test("1.4 · a look that fails midway refuses with the reason and leaves no ticket and no open transaction holding the key", async (t) => {
@@ -337,6 +359,6 @@ test("1.4 · many looks through one pooled client leave no listener behind on it
   for (let take = 0; take < 15; take += 1) {
     await (await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true })).release();
   }
-  await pause(50);
+  await quietFor(() => warnings.length > 0, 200, "a warning");
   assert.deepEqual(warnings, []);
 });

@@ -1,4 +1,3 @@
-// Capability 1 · Story nodes
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";

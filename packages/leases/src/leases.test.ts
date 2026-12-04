@@ -221,7 +221,7 @@ test("1.2 · with no liveness reader given, a ticket on this machine whose proce
   assert.equal(granted, false, "a running process's ticket is never dropped");
 });
 
-test("1.2 · with no liveness reader given, a ticket whose process exists but may not be signalled keeps its place", { skip: process.platform === "win32" ? "platform: Windows has no process that exists yet refuses a signal" : process.getuid?.() === 0 ? "privilege: root may signal any process, so no pid refuses it" : false }, async (t) => {
+test("1.2 · with no liveness reader given, a ticket whose process exists but may not be signalled keeps its place", { skip: process.platform === "win32" ? "platform:win32: Windows has no process that exists yet refuses a signal" : process.getuid?.() === 0 ? "privilege: root may signal any process, so no pid refuses it" : false }, async (t) => {
   const db = await seam.leasesPool(await server(t));
   const key = newKey();
   await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true });

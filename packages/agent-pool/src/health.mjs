@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { storytreeHome } from "@storytree/project-and-caller";
 
 import { agentRunnerEntry } from "./interface.mjs";
+import { POLICY_MARKER } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { countEngines } from "./queue.mjs";
 import { readPull, repoOf } from "./watch.mjs";
@@ -92,6 +93,9 @@ export async function poolHealth(b) {
   else if (stopFile) state = "stopped on purpose (pool-stop is there)";
   else concerns.push(`dispatcher not running, and no pool-stop says that is on purpose${kept ? "; its service is on, so `storytree services` says why (between runs, or held after exit 75)" : ""}`);
   details.push(`dispatcher: ${state ?? "not running"}`);
+
+  const unreachable = await mtime(join(L, POLICY_MARKER));
+  if (unreachable !== undefined) concerns.push(`pool is stopped: the library cannot be reached, since ${new Date(unreachable).toISOString()} (${ago(now - unreachable)} ago): ${(await readFile(join(L, POLICY_MARKER), "utf8").catch(() => "")).trim()}`);
 
   const [engines, cap] = [await b.count(), await b.maxLanes()];
   if (engines > cap) concerns.push(`${engines} engines running, over the cap of ${cap}`);

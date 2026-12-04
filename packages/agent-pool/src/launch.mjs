@@ -1,7 +1,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, hold
 import { claimHistory, cloudCounts, cloudOverflow, cloudSecrets, readPlugins, whyRefused } from "./cloud.mjs";
 import { refusals, runLane as runEngineLane, SIGNALED } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
+import { policyRecord, policyStep, poolPolicyKinds } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { handedOff } from "./watch.mjs";
 
@@ -212,7 +213,7 @@ async function finishPool({ pool, stopFile, dated }) {
 
 export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes = async () => [], exists = async (path) => existsSync(path),
   plans = { load: async () => new Map(), save: async () => {} }, codeVersion = async () => undefined, refresh = async () => {}, pace = async () => undefined,
-  sleep = (ms, options) => wait(ms, undefined, options), intervalMs = 15 * 60_000, idleMs = 2 * 60_000, pollMs = 60_000, now = Date.now, say = console.log, machineOnly = false, cloud }) {
+  sleep = (ms, options) => wait(ms, undefined, options), intervalMs = 15 * 60_000, idleMs = 2 * 60_000, pollMs = 60_000, now = Date.now, say = console.log, machineOnly = false, cloud, policy = async () => {} }) {
   const dated = (message) => say(`${stamp(now)} ${message}`);
   const pool = { attempts: new Map(), running: new Map(), starting: new Set(), refused: new Map(), planned: await plans.load() };
   armChange(pool);
@@ -223,9 +224,17 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
   const cloudLive = async (found) => (cloud ? cloud.live(found).catch((error) => { dated(`cloud lanes unread (${firstLine(error)})`); return []; }) : []);
   const pause = (ms) => pauseFor({ pool, sleep, ms });
   const idle = idler({ pool, plans, machineOnly, now, dated, start, pause, freshen, pollMs, idleMs });
+  let unreachable = false;
   for (;;) {
     if (!pool.ending) await codeChanged();
     if (pool.ending || await exists(stopFile)) return finishPool({ pool, stopFile, dated });
+    try { await policy(); unreachable = false; }
+    catch (error) {
+      if (!unreachable) dated(`pool stopped: the library cannot be reached (${firstLine(error)}); dispatching nothing until it answers (ADR-1455 D2)`);
+      unreachable = true;
+      await pause(pollMs);
+      continue;
+    }
     const cap = await maxLanes();
     let free = cap - await count() - pool.starting.size;
     if (free > 0 && await paced()) free = 0;
@@ -305,7 +314,7 @@ function boxDefaults({ home = homedir(), env = process.env } = {}) {
   const laneRepo = mainCheckout(repo);
   return {
     lanesDir, repo, laneRepo, addDirs, sessionsDir, stopAt, machineOnly: config.machineOnly, cloudConfig: config.cloud, secretsFile: join(home, ".storytree", "secrets.json"), briefPaths: { checkout: laneRepo, lanes: lanesDir }, briefsDir: config.briefsDir,
-    configFile: config.file, projects: () => poolConfig({ home, env }).projects,
+    configFile: config.file, machine: config.machine ?? hostname(), projects: () => poolConfig({ home, env }).projects,
     maxLanes: () => readCap({ lanesDir, sessions: fresh().sessions }),
     count: async () => countEngines(await processes()),
     lanes: async () => runningLanes(await processes()),
@@ -412,6 +421,7 @@ async function pool(b) {
   const code = await runPool({
     survey, maxLanes: b.maxLanes, count: b.count, lanes: b.lanes, machineOnly: b.machineOnly, stopFile: join(L, "pool-stop"),
     cloud, plans: planFile(join(L, "pool-planned.json")), sleep: b.sleep, now: b.now, say,
+    policy: b.policy ?? policyStep({ read: async () => { (await import("@storytree/library")).useStoryKinds(poolPolicyKinds); return withLibrary("storytree", (library) => policyRecord(library, b.machine)); }, file: b.configFile, lanesDir: L }),
     pace: async () => (b.machineOnly ? await startHold({ power: b.power, refusals: () => b.refusals() }) : undefined) ?? (b.pace ?? readBoxPace)(),
     codeVersion: b.codeVersion ?? (() => codeVersion({ repo: b.repo, config: b.configFile, live: LIVE_CONFIG })),
     refresh: () => b.lock(b.prepare),

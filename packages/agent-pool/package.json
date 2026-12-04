@@ -9,15 +9,18 @@
     "@storytree/library": "workspace:*",
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
-    "@storytree/session-management": "workspace:*"
+    "@storytree/session-management": "workspace:*",
+    "zod": "^4.6.5"
   },
   "exports": {
     "./feed": "./src/feed.mjs",
     "./health": "./src/health.mjs",
     "./interface": "./src/interface.mjs",
+    "./kinds": "./src/policy.mjs",
     "./launch": "./src/launch.mjs",
     "./runner": "./src/runner.mjs",
     "./services": "./src/services.mjs",
+    "./verbs": "./src/policy-verbs.mjs",
     "./watch": "./src/watch.mjs"
   },
   "devDependencies": {
@@ -45,6 +48,18 @@
       "./launch",
       "./runner",
       "./watch"
+    ],
+    "storyKinds": [
+      {
+        "from": "./kinds",
+        "export": "poolPolicyKinds"
+      }
+    ],
+    "verbs": [
+      {
+        "from": "./verbs",
+        "export": "POOL_FAMILIES"
+      }
     ]
   }
 }

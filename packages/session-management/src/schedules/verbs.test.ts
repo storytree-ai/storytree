@@ -221,24 +221,6 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
   });
 });
 
-test("18.5 · `schedule prep-wake` hands the questions it names to the prep launcher: with the box held, nothing starts, the ids wait in the prep folder's pending list, and the printed line names the reason", async () => {
-  await withRunner(async (context, library) => {
-    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
-    const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-"));
-    try {
-      const ids = ["question_000000000001", "question_000000000002"];
-      const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir }, context, WORDS);
-
-      assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
-      assert.deepEqual(await readdir(dir), ["pending.json"], "no run was started");
-      assert.deepEqual(JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")), ids);
-      assert.deepEqual(await library.unheardFyis(), [], "a held wake tells nothing");
-    } finally {
-      await removeTemp(dir);
-    }
-  });
-});
-
 const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;
 const PREP_PROCESS = "process_04f988e3237f";
 
@@ -264,6 +246,22 @@ async function withFakeSystemdRun(script: string, body: (box: { dir: string; arg
 }
 
 const RECORD_ARGV = 'printf \'%s\\n\' "$@" > "$HOME/argv"';
+
+test("18.5 · `schedule prep-wake` given a held reason still starts the run for the questions it names: systemd-run runs, the state is started, nothing waits in pending, and the printed line names the reason", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const ids = ["question_000000000001", "question_000000000002"];
+      const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [] });
+      assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
+      assert.ok((await box.argv()).length > 0, "systemd-run ran");
+      const run = woke.data?.run as string;
+      assert.ok((await readFile(path.join(box.dir, `${run}.brief.md`), "utf8")).includes(ids[1]!), "the brief names the questions");
+    });
+  });
+});
 
 test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {

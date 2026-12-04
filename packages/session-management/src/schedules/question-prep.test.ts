@@ -647,19 +647,20 @@ test("18.5 · an unsurfaced failure reads as Concerns, a surfaced unresolved one
   });
 });
 
-test("18.5 · with a reason given that the box is held, a wake starts nothing and keeps the ids pending, saying why; a later wake without it starts them", async () => {
+test("18.5 · with a reason given that a voice run holds the box, a wake with nothing running still starts one run for every pending id and its said line names the reason; while that run is active a held wake only adds its ids to pending", async () => {
   await withBox(async (box) => {
     const held = await box.wake([Q[0], Q[1]], { held: "voice run 7 holds the box" });
-    assert.equal(held.state, "held");
+    assert.equal(held.state, "started");
     assert.ok(held.said.includes("voice run 7 holds the box"), held.said);
-    assert.deepEqual(held.pending, [Q[0], Q[1]]);
-    assert.equal(box.launched.length, 0);
-    assert.deepEqual(await box.pending(), [Q[0], Q[1]]);
-
-    const freed = await box.wake([Q[2]], { at: 30 });
-    assert.equal(freed.state, "started");
-    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0], Q[1], Q[2]]]);
+    assert.deepEqual(held.pending, []);
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0], Q[1]]]);
     assert.deepEqual(await box.pending(), []);
+
+    const during = await box.wake([Q[2]], { at: 30, held: "voice run 8 holds the box" });
+    assert.equal(during.state, "running");
+    assert.deepEqual(during.pending, [Q[2]]);
+    assert.equal(box.launched.length, 1, "a held wake never starts a second run beside the active one");
+    assert.deepEqual(await box.pending(), [Q[2]]);
   });
 });
 

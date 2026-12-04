@@ -1,6 +1,6 @@
 # Written capability-tree rules give independent agents the same tree, after two tightenings
 
-Research record for increment_932b95017605 on arc_2e5c2f6b7bc3 (ADR-1464 D2), designed in [00-design.md](00-design.md)
+Research record (research_83254ea9597c in the library) for increment_932b95017605 on arc_2e5c2f6b7bc3 (ADR-1464 D2), designed in [00-design.md](00-design.md)
 (committed before any run) by "Designing a research study". 2026-12-04.
 
 **In short.** Three independent agents given only the written rules agreed on the library's tree 0.91 of the time with
@@ -96,9 +96,7 @@ inside it; Name the calling session; Sign in users (identity whole, its command 
   odd path, and the allow rule denied it); the bench moved to a plain path (`~/capbench/<run>`), the folder's path was
   put in the task text, and those six were rerun; four of their failed logs are kept and counted in the cost; the confirm and floor runs' failed logs were overwritten by their reruns (about 12,000 tokens uncounted).
   (2) The v3 round. (3) Commit 1371b118's design was amended once before any run, to keep the scripts as `.txt`.
-- **Not written to the library from here.** The cloud container's library role refuses new notes, research records
-  and questions (row-level security on `record_event`), so the rules note, this record and the question are in this
-  folder and on the increment's body for a box session to file.
+- **The rules note is not in the library yet.** The cloud container's library role refuses a new process note (row-level security on `record_event`); this record (research_83254ea9597c) and the question (question_245f9e77ccb5) went in. The note's text is [rules-v3.md](rules-v3.md), for a session on the box to file as the process note "Cutting a story into a capability tree", linked to ADR-1464 and this record.
 
 ## Cost
 

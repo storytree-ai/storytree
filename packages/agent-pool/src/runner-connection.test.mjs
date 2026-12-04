@@ -217,11 +217,11 @@ test("1.23 · when its engine exits, the runner stops what the engine left runni
 const FEEDER = `const fs = require("node:fs"), { spawn } = require("node:child_process");
 const [stubborn, mark, out] = process.argv.slice(1);
 const alive = (pid) => { try { const stat = fs.readFileSync("/proc/" + pid + "/stat", "utf8"); return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z"; } catch { return false; } };
-let died = 0, ticks = 0;
+let died = 0;
 setInterval(() => {
   if (!died && !alive(stubborn)) { died = Date.now(); fs.writeFileSync(out, String(died)); }
   if (died && Date.now() - died > 4000) process.exit();
-  if (ticks++ % 5 === 0) spawn("sleep", ["2"], { env: { ...process.env, STORYTREE_LANE_RUN: mark }, detached: true, stdio: "ignore" }).unref();
+  spawn("sleep", ["2"], { env: { ...process.env, STORYTREE_LANE_RUN: mark }, detached: true, stdio: "ignore" }).unref();
 }, 20);
 setTimeout(() => process.exit(), 20000);`;
 

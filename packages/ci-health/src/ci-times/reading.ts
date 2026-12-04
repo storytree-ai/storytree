@@ -1,3 +1,5 @@
+import type { PlanUsageReading } from "@storytree/plan-usage";
+
 import { ciEstimates, type CiEstimate } from "./estimate.js";
 import type { CiTimesDb } from "./store.js";
 
@@ -14,6 +16,7 @@ export interface CiTimesReading {
   readonly legs: { readonly checks?: number; readonly queue?: number; readonly pulls: readonly CiEstimate[] };
   readonly queue: { readonly reds: number; readonly runs: number };
   readonly now: { readonly inCi: number; readonly inQueue: number };
+  readonly usage?: readonly PlanUsageReading[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

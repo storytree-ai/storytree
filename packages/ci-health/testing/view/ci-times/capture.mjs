@@ -17,17 +17,31 @@ const reading = {
   run: { median: 16.2, bound: 'win32', runs: 237 },
   queue: { reds: 43, runs: 152 },
   now: { inCi: 2, inQueue: 1 },
+  usage: [
+    { engine: 'claude', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
+    { engine: 'kimi', percent: 7, resetsAt: new Date(Date.now() + 6 * 86_400_000).toISOString(), source: 'Kimi usage page', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+  ],
 };
 
 const strip = page => page.evaluate(() => {
   const element = document.querySelector('.ci-times');
   const { left, top, right, bottom } = element.getBoundingClientRect();
-  return { hidden: element.hidden, box: { left, top, right, bottom }, window: { width: innerWidth, height: innerHeight }, lines: [...element.querySelectorAll('.ci-times-item')].map(line => line.textContent) };
+  const items = [...element.querySelectorAll('.ci-times-item')];
+  const rows = [...new Set(items.map(line => Math.round(line.getBoundingClientRect().top)))];
+  return {
+    hidden: element.hidden, box: { left, top, right, bottom, height: bottom - top }, window: { width: innerWidth, height: innerHeight },
+    lines: items.map(line => line.textContent), rows: rows.length, clipped: items.map(line => line.scrollWidth > line.clientWidth), hover: element.title,
+  };
 });
 const inCorner = found => {
   assert.equal(found.hidden, false);
-  assert.deepEqual(found.lines.length, 1, 'one figure');
-  assert.ok(found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
+  assert.deepEqual(found.lines.length, 3, 'time to merge, Claude, Kimi');
+  assert.match(found.lines[1], /^Claude 42% · resets \w{3}$/);
+  assert.match(found.lines[2], /^Kimi 7% · resets \w{3}$/);
+  assert.equal(found.rows, 1, 'one line');
+  assert.deepEqual(found.clipped, [false, false, false], 'every figure whole');
+  assert.equal(found.hover.split('\n').length, 4, 'hover: repository, meaning, one line per reading');
+  assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 
 await runCapture({

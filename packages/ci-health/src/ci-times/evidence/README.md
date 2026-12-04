@@ -1,4 +1,4 @@
-# The map's bottom-left strip: median time to merge (contracts 6.6, 2.55)
+# The map's bottom-left strip: median time to merge and weekly plan usage (contracts 6.6, 6.12, 2.55)
 
 ADR-1444 trims the map's bottom-left corner to the factory's median time to merge and its sparkline: one small dim
 figure, read when wanted and never asking for attention. Last week's median, CI run time and slowest system, queue reds,
@@ -12,6 +12,13 @@ The strip shows **To merge:** this week's median from ready for review to merged
 two weeks and last week's bars dimmed. Its hover gives only the repository and comparison window, then what the median
 and bars mean and how many pull requests the median covers. With nothing recorded there is no strip.
 
+Beside it the strip shows each engine's live weekly plan reading (contract 6.12, plan usage 1.2), Claude before Kimi, as
+`Claude 42% · resets Mon`; an engine with no live reading shows nothing. The hover gains a line per reading naming its
+source, machine and how long ago it was seen. The capture's CI times answer carries a Claude reading (42%, resets in
+3 days, seen 5 minutes ago on `mint`) and a Kimi one (7%, resets in 6 days, seen 3 hours ago on `mint`); it asserts the
+strip is still one row, every figure whole (none clipped), and inside the clear band (top at or below the window's
+height minus 45, bottom within the window). The close-up and both maps are taken in one run.
+
 Why one line: the first drive's four-line block (review 1's reading, failed) covered the southmost island and its name
 with the rail open. The map opens with a 45 px band clear below its south edge (forest's sheet-navigation, CLEAR_BOTTOM);
 the single figure sits in that band, so at rest it covers nothing.
@@ -22,8 +29,11 @@ Pictures, 1440 x 960:
 - `map-with-ci-times-rail-collapsed.png`: the rail collapsed; the strip follows the map's left edge.
 - `ci-times-close.png`: the strip alone.
 
-Taken with `node --import tsx packages/ci-health/testing/view/ci-times/capture.mjs --retake`, which measures the strip's
-box (inside the clear band) and its one figure into the JSON beside each picture. Captures are evidence, uploaded to the
+Taken with `node --import tsx packages/ci-health/testing/view/ci-times/capture.mjs` (scratch folder; `--retake` writes into
+this folder), which measures the strip's box (inside the clear band), its row count and each figure into the JSON beside
+each picture. Captures are evidence, uploaded to the
 evidence bucket with their pull request and never committed (ADR-1234).
 
 In the evidence bucket for #1412, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1412/map-with-ci-times.png`, `1412/ci-times-close.png`, `1412/map-with-ci-times-rail-collapsed.png`.
+
+In the evidence bucket for #1426, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1426/map-with-ci-times.png`, `1426/ci-times-close.png`, `1426/map-with-ci-times-rail-collapsed.png`.

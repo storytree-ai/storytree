@@ -1,5 +1,7 @@
 import type { Library, Storytree } from "@storytree/library";
 
+import { liveReadings, planUsageStore } from "@storytree/plan-usage";
+
 import { readCiOnRefresh, type CiLook } from "../read-ci/on-refresh.js";
 import type { GitHub } from "../read-ci/read-ci.js";
 import { CI_TIMES_CHANNELS, type CiTimesBridge } from "./bridge.js";
@@ -40,7 +42,9 @@ export function ciTimesAnswers(frame: CiTimesPageFrame, { record = (db, project,
           .finally(() => recording.delete(project));
         recording.set(project, started.then(() => undefined));
       }
-      return reading;
+      if (reading === undefined) return reading;
+      const usage = await planUsageStore(server).then((usageDb) => liveReadings(usageDb, now())).catch(() => []);
+      return usage.length === 0 ? reading : { ...reading, usage };
     },
   };
 }

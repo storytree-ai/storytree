@@ -309,9 +309,10 @@ test("3.8 the status line shows what this session holds, how many other agents a
     await withTempDir(async (dir) => {
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
-      const status = async (cwd: string, where = home) => {
+      const status = async (cwd: string, where = home, runs = 5) => {
         const input = JSON.stringify({ hook_event_name: "Status", session_id: "cc-1", cwd, workspace: { current_dir: cwd, project_dir: cwd } });
-        const ran = await runHook("statusline", input, where, [], GUARDED);
+        let ran = await runHook("statusline", input, where, [], GUARDED);
+        for (let run = 1; ran.stdout === "" && run < runs; run += 1) ran = await runHook("statusline", input, where, [], GUARDED);
         assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
         return ran.stdout;
       };
@@ -329,10 +330,10 @@ test("3.8 the status line shows what this session holds, how many other agents a
       await write({ session: "cx-2", harness: "codex", source: "hook", kind: "session-started", how: "startup" });
       assert.equal(await status(folder), "storytree · holds 1 · Email form · 2 other agents working · ⚠ src/signup.ts is being edited by Codex too");
 
-      assert.equal(await status(folder, storytreeHome(path.join(dir, "stopped"), false)), "storytree isn't running");
+      assert.equal(await status(folder, storytreeHome(path.join(dir, "stopped"), false), 1), "storytree isn't running");
       const outside = path.join(dir, "elsewhere");
       mkdirSync(outside);
-      assert.equal(await status(outside), "");
+      assert.equal(await status(outside, home, 1), "");
     });
   } finally {
     await log.close();

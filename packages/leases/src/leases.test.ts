@@ -451,6 +451,35 @@ test("1.6 · a waiting ticket moved to the front is granted the next freed place
   await a2.release();
 });
 
+test("1.6 · a ticket moved to the front again after another was moved ahead of it is first among the waiters and gets the next freed place, whatever the holder's own place", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const a = await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true });
+  const c = waiter(db, key, holder(2));
+  await looks(c.g, 1);
+  const d = waiter(db, key, holder(3));
+  await looks(d.g, 1);
+  const ticketC = await ticketOf(db, key, 2);
+  const ticketD = await ticketOf(db, key, 3);
+
+  await moves.moveToFront({ db, ticket: ticketD, by: "manager", reason: "first" });
+  await moves.moveToFront({ db, ticket: ticketC, by: "manager", reason: "second" });
+  assert.deepEqual(await ticketsOf(db, key), [a.ticket, ticketC, ticketD], "the ticket moved last is first");
+  await moves.moveToFront({ db, ticket: ticketD, by: "manager", reason: "third" });
+  assert.deepEqual(await ticketsOf(db, key), [a.ticket, ticketD, ticketC], "the ticket moved last is first, though it was moved before");
+
+  await a.release();
+  c.g.open();
+  await looks(c.g, 2);
+  assert.equal(c.granted(), false, "the other waiter looked at the freed place and was not granted");
+  d.g.open();
+  const leaseD = await d.lease;
+  assert.equal(leaseD.ticket, ticketD, "the ticket moved last got the freed place");
+  await leaseD.release();
+  c.g.open();
+  await (await c.lease).release();
+});
+
 test("1.7 · each move is recorded with the ticket, who moved it and why, kept after the ticket is gone, and the listing shows the moved ticket first among the waiters with who moved it and why", async (t) => {
   const db = await seam.leasesPool(await server(t));
   const key = newKey();

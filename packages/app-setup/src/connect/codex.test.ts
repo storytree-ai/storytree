@@ -49,5 +49,7 @@ test("2.6 a whoami that does not answer within the wait reads as could not tell,
     fakeTool(bin, "whoami", { "/groups /fo csv": { out: '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""', code: 0 } }, 3);
     assert.equal(await runsElevated({ path: bin, waitMs: 500 }), "could not tell");
     assert.equal(await runsElevated({ path: bin, waitMs: 20_000 }), true);
+    fakeTool(bin, "whoami", { "/groups /fo csv": { out: '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""', code: 0 } }, 1);
+    assert.equal(await runsElevated({ path: bin }), true, "the default wait lets a whoami that answers after a second finish");
   });
 });

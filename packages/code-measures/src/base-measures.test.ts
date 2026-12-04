@@ -443,7 +443,7 @@ test("1.6 · a cross-file move and split and comment-only changes count no churn
       { after: splitA },
       { after: splitB },
       {
-        before: file("packages/p/src/comments.ts", ["// remove me", "export const same = 1; // trailing", "/* block", "comment */", "export const value = pick(/* old */key);"]),
+        before: file("packages/p/src/comments.ts", ["// remove me", "export const/* note */same = 1; // trailing", "/* block", "comment */", "export const value = pick(/* old */key);"]),
         after: comments,
       },
       {

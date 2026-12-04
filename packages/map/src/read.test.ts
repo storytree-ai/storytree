@@ -265,7 +265,7 @@ test("3.7 mapCommand selects a file of an imported folder by its full path, thou
     const library = { projectTree: async () => plan };
     const file = path.join(shop, "packages/cart/src/index.ts");
     const answer = JSON.parse(await mapCommand(library, trunk, { select: `file:${file}`, up: 0, mode: "show" }, true, [{ folder: shop, repository }]));
-    assert.deepEqual(answer.selected, [`file:${file}`]);
+    assert.deepEqual(answer.selected, [`file:${file.replaceAll("\\", "/")}`]);
   } finally {
     await removeTemp(trunk);
     await removeTemp(shop);

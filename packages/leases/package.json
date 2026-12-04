@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Leases (story_4cbb318511a4, ADR-1450): the shared lease core every one-at-a-time guard holds through, its tickets in the shared library server's own database, first-come, first-served.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./verbs": "./src/verbs.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
@@ -20,5 +21,13 @@
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2"
+  },
+  "storytree": {
+    "verbs": [
+      {
+        "from": "./verbs",
+        "export": "LEASES_FAMILIES"
+      }
+    ]
   }
 }

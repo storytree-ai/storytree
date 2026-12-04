@@ -1,0 +1,92 @@
+{
+ "nodes": [
+  {
+   "id": "front",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2: package entry file is an own file of the front door"
+  },
+  {
+   "id": "views",
+   "parent": "front",
+   "title": "Show the settings views",
+   "files": [
+    "view/decision-rights.ts",
+    "view/index.ts",
+    "view/render.ts",
+    "view/styles.ts"
+   ],
+   "rules": "R2: the view folder is a surface; R5: kept whole"
+  },
+  {
+   "id": "caller",
+   "parent": null,
+   "title": "Tell which session is calling",
+   "files": [
+    "caller/caller.ts",
+    "caller/harnesses.ts",
+    "caller/index.ts"
+   ],
+   "rules": "R1, R5: one folder with its own entry is one leaf"
+  },
+  {
+   "id": "identity",
+   "parent": null,
+   "title": "Sign in users",
+   "files": [
+    "identity/client.ts",
+    "identity/command.ts",
+    "identity/desktop.ts",
+    "identity/http.ts",
+    "identity/index.ts",
+    "identity/service.ts",
+    "identity/session-store.ts",
+    "identity/store.ts",
+    "identity/verbs.ts",
+    "identity/workos-token.ts"
+   ],
+   "rules": "R1, R5: one folder is one leaf; verbs.ts and command.ts stay with their job's folder (R2 single-file clause)"
+  },
+  {
+   "id": "settings",
+   "parent": null,
+   "title": "Keep computer settings",
+   "files": [
+    "settings/bridge.ts",
+    "settings/decision-rights.ts",
+    "settings/delegations.ts",
+    "settings/panel.ts",
+    "settings/parts.ts",
+    "settings/services.ts",
+    "settings/settings.ts",
+    "settings/stored-checks.ts",
+    "settings/system.ts"
+   ],
+   "rules": "R1, R5: the settings folder is one leaf that also holds routing; R6a: it is the larger of the two looping siblings"
+  },
+  {
+   "id": "routing",
+   "parent": "settings",
+   "title": "Find the project for a folder",
+   "files": [
+    "routing/index.ts",
+    "routing/local-handoff.ts",
+    "routing/project-choice.ts",
+    "routing/routing.ts",
+    "routing/trunks.ts",
+    "routing/windows-security.ts"
+   ],
+   "rules": "R5: one folder is one leaf; R6a: nested inside settings to break the import loop"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "routing and settings import each other (routing.ts imports readLibrary, and settings files import storytreeHome). Neither import creates, edits or releases the other part's records, so there is no reaction to move. Under R6a both parts qualify to nest inside the other, because each is used only by the other once the interface is set aside. Routing is smaller, about 750 lines against about 1070, so it goes inside settings.",
+  "routing/project-choice.ts is imported only by the package entry, but it stays in the routing folder under R5. A single file inside a job's folder stays with that folder.",
+  "settings/panel.ts and settings/bridge.ts serve the views, but they stay in the settings folder under R2 and R5. The views are a separate surface node.",
+  "identity/verbs.ts and identity/command.ts look like command handlers, but they sit inside the identity job's folder, so they stay with it under R2. I did not make an identity command surface under the front door."
+ ]
+}

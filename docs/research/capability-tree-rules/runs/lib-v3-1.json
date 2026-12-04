@@ -1,0 +1,313 @@
+{
+ "nodes": [
+  {
+   "id": "front",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [
+    "index.ts"
+   ],
+   "rules": "R2 entry file is own file of front door"
+  },
+  {
+   "id": "api",
+   "parent": "front",
+   "title": "Expose the API",
+   "files": [
+    "api/index.ts",
+    "api/library.ts",
+    "api/printable.ts"
+   ],
+   "rules": "R2 surface; R5 api folder"
+  },
+  {
+   "id": "commands",
+   "parent": "front",
+   "title": "Run the commands",
+   "files": [
+    "commands/index.ts",
+    "commands/inputs.ts",
+    "commands/media.ts",
+    "commands/verbs.ts",
+    "commands/data/commands.ts"
+   ],
+   "rules": "R2 surface; R5 commands folder"
+  },
+  {
+   "id": "records",
+   "parent": null,
+   "title": "Keep records",
+   "files": [
+    "records/index.ts"
+   ],
+   "rules": "R1 job; R3 used by many parts, so at the root; R5 entry as own file"
+  },
+  {
+   "id": "rules",
+   "parent": "records",
+   "title": "Check records against their schemas",
+   "files": [
+    "records/rules/activity-line.ts",
+    "records/rules/code-distance.ts",
+    "records/rules/creation-order.ts",
+    "records/rules/errors.ts",
+    "records/rules/fields.ts",
+    "records/rules/index.ts",
+    "records/rules/plugin-kinds.ts",
+    "records/rules/records.ts",
+    "records/rules/references.ts",
+    "records/rules/schedule.ts",
+    "records/rules/schema.ts",
+    "records/rules/story-kinds.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "store",
+   "parent": "records",
+   "title": "Store and revert records",
+   "files": [
+    "records/store/behaviour-suite-helpers.ts",
+    "records/store/behaviour-suite-history.ts",
+    "records/store/behaviour-suite-reverts.ts",
+    "records/store/behaviour-suite-writes.ts",
+    "records/store/behaviour-suite.ts",
+    "records/store/index.ts",
+    "records/store/memory.ts",
+    "records/store/pg.ts",
+    "records/store/records.ts",
+    "records/store/seed-connection.ts",
+    "records/store/types.ts",
+    "records/store/waits.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "dataq",
+   "parent": "records",
+   "title": "Answer questions about the data",
+   "files": [
+    "api/data-questions.ts"
+   ],
+   "rules": "R2/R2b job taken out of the interface; imports only records, so inside records"
+  },
+  {
+   "id": "verb",
+   "parent": null,
+   "title": "Define the verb shape",
+   "files": [
+    "verbs/verb.ts"
+   ],
+   "rules": "R3 shared by knowledge, project, work and commands, so at the root; R5 single-file top-level folder"
+  },
+  {
+   "id": "knowledge",
+   "parent": null,
+   "title": "Keep knowledge",
+   "files": [
+    "knowledge/index.ts",
+    "knowledge/schema.ts"
+   ],
+   "rules": "R1 job; R4a entry reaches subfolders; R5 loose files are the parent's own"
+  },
+  {
+   "id": "notes",
+   "parent": "knowledge",
+   "title": "Keep and rank notes",
+   "files": [
+    "knowledge/notes/elsewhere.ts",
+    "knowledge/notes/front-covers.ts",
+    "knowledge/notes/kinds.ts",
+    "knowledge/notes/knowledge.ts",
+    "knowledge/notes/memory-upgrade.ts",
+    "knowledge/notes/notes.ts",
+    "knowledge/notes/ranked.ts",
+    "knowledge/notes/similarity.ts",
+    "knowledge/notes/stale-edit.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "decisions",
+   "parent": "knowledge",
+   "title": "Keep decisions",
+   "files": [
+    "knowledge/decisions/adr.ts",
+    "knowledge/decisions/corrections.ts",
+    "knowledge/decisions/decision-log.ts",
+    "knowledge/decisions/index.ts",
+    "knowledge/decisions/schema.ts",
+    "knowledge/decisions/supersede.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "search",
+   "parent": "knowledge",
+   "title": "Find notes by meaning",
+   "files": [
+    "knowledge/search/embedding-model.ts",
+    "knowledge/search/embedding.ts",
+    "knowledge/search/embeddings.ts",
+    "knowledge/search/whole-words.ts"
+   ],
+   "rules": "R5 folder leaf; users are notes and the knowledge entry, so stays under knowledge (R3)"
+  },
+  {
+   "id": "librarian",
+   "parent": null,
+   "title": "Tend the knowledge",
+   "files": [
+    "knowledge/librarian/catalogue.ts",
+    "knowledge/librarian/graduation.ts",
+    "knowledge/librarian/index.ts",
+    "knowledge/librarian/links.ts",
+    "knowledge/librarian/notes.ts"
+   ],
+   "rules": "R4c curates, links and graduates notes it does not own, so at the top, not under Keep knowledge"
+  },
+  {
+   "id": "rounds",
+   "parent": "librarian",
+   "title": "Run curation rounds",
+   "files": [
+    "knowledge/librarian/rounds/host.ts",
+    "knowledge/librarian/rounds/index.ts",
+    "knowledge/librarian/rounds/rounds.ts",
+    "knowledge/librarian/rounds/tools.ts"
+   ],
+   "rules": "R5 folder leaf; R4c parts only the librarian uses go inside it"
+  },
+  {
+   "id": "planhealth",
+   "parent": null,
+   "title": "Keep the plan and its verdicts",
+   "files": [],
+   "rules": "R4b health records verdicts on whether the plan's promises hold, so one parent with the plan"
+  },
+  {
+   "id": "plan",
+   "parent": "planhealth",
+   "title": "Keep the plan",
+   "files": [
+    "plan/index.ts",
+    "plan/plan-guidance.ts",
+    "plan/plan-links.ts",
+    "plan/plan-numbers.ts",
+    "plan/plan-tree.ts",
+    "plan/plugin-plan.ts",
+    "plan/pr-cutover.ts",
+    "plan/schema.ts",
+    "plan/story-survey.ts",
+    "plan/work-model.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "health",
+   "parent": "planhealth",
+   "title": "Keep health verdicts",
+   "files": [
+    "health/health-reading.ts",
+    "health/health-record.ts",
+    "health/index.ts",
+    "health/schema.ts"
+   ],
+   "rules": "R4b; R5 folder leaf"
+  },
+  {
+   "id": "work",
+   "parent": null,
+   "title": "Keep work in flight",
+   "files": [
+    "work/index.ts",
+    "work/routing.ts",
+    "work/schema.ts"
+   ],
+   "rules": "R1 job; R4a entry reaches subfolders; R5 loose files are the parent's own"
+  },
+  {
+   "id": "inflight",
+   "parent": "work",
+   "title": "Run increments and arcs",
+   "files": [
+    "work/in-flight/closing-steps.ts",
+    "work/in-flight/pending-changes.ts",
+    "work/in-flight/plan-hold.ts",
+    "work/in-flight/wait-writes.ts",
+    "work/in-flight/waits.ts",
+    "work/in-flight/work-in-flight-types.ts",
+    "work/in-flight/work-in-flight.ts",
+    "work/in-flight/work-snapshot.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "questions",
+   "parent": "work",
+   "title": "Keep owner questions",
+   "files": [
+    "work/questions/fyi.ts",
+    "work/questions/owner-questions.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "project",
+   "parent": null,
+   "title": "Open a project",
+   "files": [
+    "project/index.ts"
+   ],
+   "rules": "R4a entry reaches subfolders; R3c wiring is not use; used only by the interface so at the top"
+  },
+  {
+   "id": "open",
+   "parent": "project",
+   "title": "Open and restore a project",
+   "files": [
+    "project/open/factory.ts",
+    "project/open/names.ts",
+    "project/open/record-cache.ts",
+    "project/open/record-schemas.ts",
+    "project/open/schema-merged.ts",
+    "project/open/schema.ts",
+    "project/open/snapshot.ts",
+    "project/open/storytree.ts",
+    "project/open/switches.ts",
+    "project/open/upgrades.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "shared",
+   "parent": "project",
+   "title": "Reach the project server",
+   "files": [
+    "project/shared/address.ts",
+    "project/shared/connection-error.ts",
+    "project/shared/outside-writer.ts",
+    "project/shared/reads.ts",
+    "project/shared/server.ts",
+    "project/shared/websocket.ts",
+    "project/shared/where.ts"
+   ],
+   "rules": "R5 folder leaf; where.ts stays here even though a surface uses it"
+  }
+ ],
+ "moves": [
+  {
+   "file": "health/health-record.ts",
+   "what": "the code that reads work routing (beingDone, NO_HOLDS) and the work holds to say what is being done for a capability",
+   "to": "work"
+  }
+ ],
+ "judgments": [
+  "Health is grouped with the plan (R4b), but health imports work and work imports plan, which makes a loop between the group and work. I kept the grouping and listed the routing code as a move into work (R6). The move is a read, not a write, so it is a judgment call. The type imports from work/index.ts remain.",
+  "api/data-questions.ts computes counts and searches by title, so I treated it as a job (R2b) and placed it inside records, the one entry it imports.",
+  "The librarian sits at the top as 'Tend the knowledge' (R4c) rather than under Keep knowledge, though it co-changes with knowledge.",
+  "The search folder stays under Keep knowledge: both notes and the knowledge entry use it, and their lowest shared parent is Keep knowledge.",
+  "verbs/verb.ts is a single-file top-level folder, so it is its own capability (R5 exception). It is shared by knowledge, project and work, so it stands at the root.",
+  "I did not open commands/index.ts. It exports many names, and I assumed they are forwarding code, so I listed no move for it."
+ ]
+}

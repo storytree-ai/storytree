@@ -5,7 +5,7 @@ S=$(cd "$(dirname "$0")/.." && pwd); B=$S/bench/$1; ARM=$2; NAME=$3
 R=$HOME/capbench/$NAME; rm -rf "$R"; mkdir -p "$R"; cp -r "$B"/. "$R"/
 TASK="You are cutting one story's code into a capability tree. Everything you need is in this folder ($R): digest.md (every source file with its lines, exported names, the files it imports, the files that import it, and other packages it uses), co-change.md (pairs of files that changed together in the git history), files.json (the list of source files to place) and src/ (the source itself). Read only files in this folder."
 case $ARM in
-  rules-v1|rules-v2) TASK="$TASK
+  rules-v1|rules-v2|rules-v3) TASK="$TASK
 
 Cut the story into a capability tree by the rules below, applying them yourself.
 

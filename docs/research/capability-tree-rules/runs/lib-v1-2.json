@@ -1,0 +1,299 @@
+{
+ "nodes": [
+  {
+   "id": "door",
+   "parent": null,
+   "title": "Offer the front door",
+   "files": [],
+   "rules": "R2 interface group"
+  },
+  {
+   "id": "door-api",
+   "parent": "door",
+   "title": "Expose the API",
+   "files": [
+    "index.ts",
+    "api/index.ts",
+    "api/library.ts",
+    "api/printable.ts"
+   ],
+   "rules": "R2 entry and API facade"
+  },
+  {
+   "id": "door-cmd",
+   "parent": "door",
+   "title": "Run the commands",
+   "files": [
+    "commands/index.ts",
+    "commands/inputs.ts",
+    "commands/media.ts",
+    "commands/verbs.ts",
+    "commands/data/commands.ts"
+   ],
+   "rules": "R2 command handlers"
+  },
+  {
+   "id": "records",
+   "parent": null,
+   "title": "Keep records",
+   "files": [
+    "records/index.ts",
+    "api/data-questions.ts"
+   ],
+   "rules": "R3 shared by nearly all parts; R4a folder with subfolders; R2b data-questions job imports only the records entry"
+  },
+  {
+   "id": "rules",
+   "parent": "records",
+   "title": "Check record rules and schemas",
+   "files": [
+    "records/rules/activity-line.ts",
+    "records/rules/code-distance.ts",
+    "records/rules/creation-order.ts",
+    "records/rules/errors.ts",
+    "records/rules/fields.ts",
+    "records/rules/index.ts",
+    "records/rules/plugin-kinds.ts",
+    "records/rules/records.ts",
+    "records/rules/references.ts",
+    "records/rules/schedule.ts",
+    "records/rules/schema.ts",
+    "records/rules/story-kinds.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "store",
+   "parent": "records",
+   "title": "Store and revert records",
+   "files": [
+    "records/store/behaviour-suite-helpers.ts",
+    "records/store/behaviour-suite-history.ts",
+    "records/store/behaviour-suite-reverts.ts",
+    "records/store/behaviour-suite-writes.ts",
+    "records/store/behaviour-suite.ts",
+    "records/store/index.ts",
+    "records/store/memory.ts",
+    "records/store/pg.ts",
+    "records/store/records.ts",
+    "records/store/seed-connection.ts",
+    "records/store/types.ts",
+    "records/store/waits.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "verbs",
+   "parent": null,
+   "title": "Define the verb shape",
+   "files": [
+    "verbs/verb.ts"
+   ],
+   "rules": "R3 used by commands, knowledge, work and project, so at the root; R8 shared shape; R5 sole file of a top-level folder"
+  },
+  {
+   "id": "project",
+   "parent": null,
+   "title": "Keep projects",
+   "files": [
+    "project/index.ts"
+   ],
+   "rules": "R4a folder entry reaches its subfolders"
+  },
+  {
+   "id": "project-open",
+   "parent": "project",
+   "title": "Open a project",
+   "files": [
+    "project/open/factory.ts",
+    "project/open/names.ts",
+    "project/open/record-cache.ts",
+    "project/open/record-schemas.ts",
+    "project/open/schema-merged.ts",
+    "project/open/schema.ts",
+    "project/open/snapshot.ts",
+    "project/open/storytree.ts",
+    "project/open/switches.ts",
+    "project/open/upgrades.ts"
+   ],
+   "rules": "R5 folder leaf; the wiring file's imports don't count (R3c)"
+  },
+  {
+   "id": "project-shared",
+   "parent": "project",
+   "title": "Reach the project server",
+   "files": [
+    "project/shared/address.ts",
+    "project/shared/connection-error.ts",
+    "project/shared/outside-writer.ts",
+    "project/shared/reads.ts",
+    "project/shared/server.ts",
+    "project/shared/websocket.ts",
+    "project/shared/where.ts"
+   ],
+   "rules": "R5 folder leaf; where.ts is a loose file that stays in its folder"
+  },
+  {
+   "id": "knowledge",
+   "parent": null,
+   "title": "Keep knowledge",
+   "files": [
+    "knowledge/index.ts",
+    "knowledge/schema.ts"
+   ],
+   "rules": "R4a folder entry reaches its subfolders; loose schema file stays in the folder"
+  },
+  {
+   "id": "decisions",
+   "parent": "knowledge",
+   "title": "Keep decisions",
+   "files": [
+    "knowledge/decisions/adr.ts",
+    "knowledge/decisions/corrections.ts",
+    "knowledge/decisions/decision-log.ts",
+    "knowledge/decisions/index.ts",
+    "knowledge/decisions/schema.ts",
+    "knowledge/decisions/supersede.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "notes",
+   "parent": "knowledge",
+   "title": "Keep notes",
+   "files": [
+    "knowledge/notes/elsewhere.ts",
+    "knowledge/notes/front-covers.ts",
+    "knowledge/notes/kinds.ts",
+    "knowledge/notes/knowledge.ts",
+    "knowledge/notes/memory-upgrade.ts",
+    "knowledge/notes/notes.ts",
+    "knowledge/notes/ranked.ts",
+    "knowledge/notes/similarity.ts",
+    "knowledge/notes/stale-edit.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "search",
+   "parent": "knowledge",
+   "title": "Search notes by meaning",
+   "files": [
+    "knowledge/search/embedding-model.ts",
+    "knowledge/search/embedding.ts",
+    "knowledge/search/embeddings.ts",
+    "knowledge/search/whole-words.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "librarian",
+   "parent": null,
+   "title": "Tend the catalogue",
+   "files": [
+    "knowledge/librarian/catalogue.ts",
+    "knowledge/librarian/graduation.ts",
+    "knowledge/librarian/index.ts",
+    "knowledge/librarian/links.ts",
+    "knowledge/librarian/notes.ts"
+   ],
+   "rules": "R4c tends notes and decisions it doesn't own, so it stands at the top"
+  },
+  {
+   "id": "rounds",
+   "parent": "librarian",
+   "title": "Run librarian rounds",
+   "files": [
+    "knowledge/librarian/rounds/host.ts",
+    "knowledge/librarian/rounds/index.ts",
+    "knowledge/librarian/rounds/rounds.ts",
+    "knowledge/librarian/rounds/tools.ts"
+   ],
+   "rules": "R5 folder leaf; R4c used only by the librarian"
+  },
+  {
+   "id": "spec",
+   "parent": null,
+   "title": "Keep the specification",
+   "files": [],
+   "rules": "R4b plan and the verdicts on its promises form one job"
+  },
+  {
+   "id": "plan",
+   "parent": "spec",
+   "title": "Keep the plan",
+   "files": [
+    "plan/index.ts",
+    "plan/plan-guidance.ts",
+    "plan/plan-links.ts",
+    "plan/plan-numbers.ts",
+    "plan/plan-tree.ts",
+    "plan/plugin-plan.ts",
+    "plan/pr-cutover.ts",
+    "plan/schema.ts",
+    "plan/story-survey.ts",
+    "plan/work-model.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "health",
+   "parent": "spec",
+   "title": "Keep health verdicts",
+   "files": [
+    "health/health-reading.ts",
+    "health/health-record.ts",
+    "health/index.ts",
+    "health/schema.ts"
+   ],
+   "rules": "R4b, R5 folder leaf"
+  },
+  {
+   "id": "work",
+   "parent": null,
+   "title": "Keep work under way",
+   "files": [
+    "work/index.ts",
+    "work/routing.ts",
+    "work/schema.ts"
+   ],
+   "rules": "R4a folder entry reaches its subfolders; loose files stay in the folder"
+  },
+  {
+   "id": "inflight",
+   "parent": "work",
+   "title": "Keep work in flight",
+   "files": [
+    "work/in-flight/closing-steps.ts",
+    "work/in-flight/pending-changes.ts",
+    "work/in-flight/plan-hold.ts",
+    "work/in-flight/wait-writes.ts",
+    "work/in-flight/waits.ts",
+    "work/in-flight/work-in-flight-types.ts",
+    "work/in-flight/work-in-flight.ts",
+    "work/in-flight/work-snapshot.ts"
+   ],
+   "rules": "R5 folder leaf"
+  },
+  {
+   "id": "questions",
+   "parent": "work",
+   "title": "Keep owner questions",
+   "files": [
+    "work/questions/fyi.ts",
+    "work/questions/owner-questions.ts"
+   ],
+   "rules": "R5 folder leaf"
+  }
+ ],
+ "moves": [],
+ "judgments": [
+  "api/data-questions.ts computes answers (counts, recent changes, title hits) behind the facade. It imports only the records entry, so I placed it as its own file of Keep records (R2b) rather than in the interface.",
+  "I did not check commands/index.ts or api/library.ts for work done behind the call. If they hold some, that code would move to the part it belongs to, so I list no moves.",
+  "Decisions and search stay as siblings of notes under Keep knowledge, not nested in notes. Decisions is a job of its own, not a serving part. Search is used by both the knowledge entry and notes, so the lowest parent they share is knowledge.",
+  "Plan and health are grouped under Keep the specification (R4b) rather than left as separate top-level parts. Health imports plan and work, and neither imports health, so there is no loop.",
+  "The librarian is a top-level part, not a child of knowledge (R4c). It tends notes and decisions it doesn't own.",
+  "Project, work and knowledge keep their subfolders as children (R4a), although R3 alone would let some stand at the top. The composition-root files in project/open count as wiring (R3c), so project is not a user of health, plan or work.",
+  "The verbs file is used by commands, knowledge, work and project, so it sits at the root as a shared shape rather than inside any one of them."
+ ]
+}

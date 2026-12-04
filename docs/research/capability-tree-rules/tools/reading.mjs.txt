@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+let tot = { nc: 0, cr: 0 };
+for (const f of process.argv.slice(2)) {
+  const L = fs.readFileSync(f, 'utf8').trim().split('\n').map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const name = f.split('/').pop().replace('.jsonl', ''); const dir = `/root/capbench/${name}`;
+  const calls = []; for (const l of L) if (l.type === 'assistant') for (const c of l.message.content) if (c.type === 'tool_use') calls.push(c);
+  const paths = calls.map(c => c.input.file_path || c.input.path || '').filter(Boolean);
+  const outside = paths.filter(p => !p.startsWith(dir));
+  const reads = calls.filter(c => c.name === 'Read').map(c => c.input.file_path.replace(dir + '/', ''));
+  const src = reads.filter(p => p.startsWith('src/')).length;
+  const r = L.filter(l => l.type === 'result').pop(); const u = r?.usage || {};
+  const nc = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); tot.nc += nc; tot.cr += u.cache_read_input_tokens || 0;
+  console.log(`${name}\tcalls ${calls.length}\treads ${reads.filter(p => !p.startsWith('src/')).join(',')}\tsrc files read ${src}\tgreps ${calls.filter(c => c.name === 'Grep').length}\toutside ${outside.length}\ttokens ${nc}\tcacheRead ${u.cache_read_input_tokens}`);
+}
+console.log('total non-cache-read', tot.nc, 'cache read', tot.cr);

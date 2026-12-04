@@ -137,7 +137,7 @@ export async function readHolders(folder, proc = "/proc") {
 }
 
 export const LANE_RUN = "STORYTREE_LANE_RUN";
-const REAP = { settleMs: 60_000, graceMs: 10_000, everyMs: 1_000 };
+const REAP = { settleMs: 60_000, graceMs: 10_000, killWaitMs: 5_000, everyMs: 1_000 };
 
 async function leftBehind({ group, mark }) {
   const found = [];
@@ -156,7 +156,7 @@ async function leftBehind({ group, mark }) {
 
 async function reapLeftovers({ group, mark, dated, reap = REAP }) {
   if (process.platform !== "linux") return;
-  const { settleMs, graceMs, everyMs } = { ...REAP, ...reap };
+  const { settleMs, graceMs, killWaitMs, everyMs } = { ...REAP, ...reap };
   const pause = () => new Promise((done) => setTimeout(done, everyMs));
   const until = async (ms) => {
     const end = performance.now() + ms;
@@ -170,7 +170,7 @@ async function reapLeftovers({ group, mark, dated, reap = REAP }) {
   signal(survivors.map((one) => one.pid), "SIGTERM");
   const stubborn = await until(graceMs);
   signal(stubborn.map((one) => one.pid), "SIGKILL");
-  if (stubborn.length) await until(graceMs);
+  if (stubborn.length) await until(killWaitMs);
   const killed = new Set(stubborn.map((one) => one.pid));
   for (const { pid, command } of new Map([...survivors, ...stubborn].map((one) => [one.pid, one])).values()) {
     dated(`left running by the engine, stopped${killed.has(pid) ? " by SIGKILL" : ""}: pid ${pid} (${command})`);

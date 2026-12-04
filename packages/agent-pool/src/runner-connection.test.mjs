@@ -221,7 +221,7 @@ let died = 0, ticks = 0;
 setInterval(() => {
   if (!died && !alive(stubborn)) { died = Date.now(); fs.writeFileSync(out, String(died)); }
   if (died && Date.now() - died > 4000) process.exit();
-  if (ticks++ % 5 === 0) spawn("sleep", ["0.3"], { env: { ...process.env, STORYTREE_LANE_RUN: mark }, detached: true, stdio: "ignore" }).unref();
+  if (ticks++ % 5 === 0) spawn("sleep", ["2"], { env: { ...process.env, STORYTREE_LANE_RUN: mark }, detached: true, stdio: "ignore" }).unref();
 }, 20);
 setTimeout(() => process.exit(), 20000);`;
 

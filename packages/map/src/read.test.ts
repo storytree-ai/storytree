@@ -246,3 +246,28 @@ test("3.4 file:<absolute path> outside the checkout the map reads is refused, na
     await removeTemp(elsewhere);
   }
 });
+
+test("3.7 mapCommand selects a file of an imported folder by its full path, though the path is outside the checkout the map reads", async () => {
+  const trunk = realpathSync(await mkdtemp(path.join(tmpdir(), "map-import-trunk-")));
+  const shop = realpathSync(await mkdtemp(path.join(tmpdir(), "map-import-shop-")));
+  try {
+    await mkdir(path.join(shop, "packages/cart/src"), { recursive: true });
+    await writeFile(path.join(shop, "package.json"), JSON.stringify({ name: "shop" }));
+    await writeFile(path.join(shop, "packages/cart/package.json"), JSON.stringify({ name: "@shop/cart" }));
+    await writeFile(path.join(shop, "packages/cart/src/index.ts"), "export const cart = 1;\n");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: shop, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    const repository = "https://example.test/shop.git";
+    const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+    const plan = { arcs: [], stories: [{ id: "story-cart", title: "@shop/cart", health, capabilities: [], mapped: { from: repository, package: "packages/cart", folders: ["packages/cart"] } }] } as unknown as AnnotatedTree;
+    const library = { projectTree: async () => plan };
+    const file = path.join(shop, "packages/cart/src/index.ts");
+    const answer = JSON.parse(await mapCommand(library, trunk, { select: `file:${file}`, up: 0, mode: "show" }, true, [{ folder: shop, repository }]));
+    assert.deepEqual(answer.selected, [`file:${file}`]);
+  } finally {
+    await removeTemp(trunk);
+    await removeTemp(shop);
+  }
+});

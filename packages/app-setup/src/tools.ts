@@ -5,7 +5,7 @@ import type { Library, Storytree } from "@storytree/library";
 import { MAPPED_CODE_GUIDANCE } from "@storytree/map";
 import { z } from "zod";
 
-import { ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "./pipeline/pipeline.js";
+import { corepackCommands, ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "./pipeline/pipeline.js";
 import { moveOntoFactory } from "./project/factory-move.js";
 import { ImportRefusedError, importLines, importProject } from "./project/importing.js";
 import { STARTER_CHECKS, STARTER_ROLES, takeStarterPack } from "./project/starter-pack.js";
@@ -150,10 +150,11 @@ function defineWirePipeline(define: Define, readProtection: ProtectionReader, jo
       const imports = await importFetches({ storytree, project: library.name, folder });
       const fetches = imports.flatMap((imported) => ("commands" in imported ? imported.commands : []));
       const python = pythonSetupOf([folder, ...imports.flatMap((imported) => ("commands" in imported ? [imported.folder] : []))]);
+      const corepack = corepackCommands(folder);
       const said = [...importsSaid(imports), ...(pytestWithoutSummary(test) ? [`Its test command runs pytest without -rA, so CI health cannot credit its numbered tests: it reads only pytest's -rA short summary, so call wire_pipeline again with -rA added to the pytest command.`] : [])];
       const checks = jobs.map((job) => job.name);
       if (repository === undefined) {
-        const commands = [...pythonCommands(python), ...fetches, ...(install === undefined ? [] : [install]), test, ...jobs.flatMap((job) => job.commands(ref, "<this checkout>"))];
+        const commands = [...corepack, ...pythonCommands(python), ...fetches, ...(install === undefined ? [] : [install]), test, ...jobs.flatMap((job) => job.commands(ref, "<this checkout>"))];
         const needs = [...(python === "none" ? [] : ["Python 3 and uv for the tests"]), ...(checks.length === 0 ? [] : [`Node 24 for ${checks.join(" and ")}, with a temporary folder in RUNNER_TEMP`])];
         return {
           text: [
@@ -167,7 +168,7 @@ function defineWirePipeline(define: Define, readProtection: ProtectionReader, jo
       }
       const file = path.join(folder, WORKFLOW_FILE);
       mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, workflowFor({ install, test, systems, ref, fetches, jobs, python }));
+      writeFileSync(file, workflowFor({ install, test, systems, ref, fetches, jobs, python, corepack }));
       const wrote = [
         `Wrote storytree's workflow to ${WORKFLOW_FILE}: on every pull request and push to main it runs \`${test}\` on ${systems.join(", ")}${checks.length === 0 ? "" : `, and ${checks.join(" and ")} from storytree's source at ${ref}`}. Commit it on a branch and open a pull request: its first run is the proof.`,
         ...said,

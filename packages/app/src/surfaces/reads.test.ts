@@ -482,7 +482,7 @@ test("3.11 the page's survey reads the folders this machine imports for the proj
   }
 });
 
-test("7.13 · the page can ask the app for the machines store's hostname-to-short-name names, so the sessions list names each session's machine by its short name", async () => {
+test("forest 7.13 · the page can ask the app for the machines store's hostname-to-short-name names, so the sessions list names each session's machine by its short name", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "app-machines-"));
   const [host, bare] = [`host-${randomBytes(4).toString("hex")}`, `host-${randomBytes(4).toString("hex")}`];
   const name = `m-${randomBytes(4).toString("hex")}`;

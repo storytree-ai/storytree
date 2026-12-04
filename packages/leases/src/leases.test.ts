@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 
 import { connect, type Storytree } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
@@ -271,7 +272,9 @@ test("1.5 · a capacity reader is read on every look: raising it grants a waitin
 
 test("1.4 · a look cut off midway on a pool that stays usable refuses with an error naming the outage, never granting, and leaves no ticket behind", async (t) => {
   const holding = await seam.leasesPool(await server(t));
-  const waiting = await seam.leasesPool(await server(t));
+  const waiting = new pg.Pool({ ...holding.options });
+  waiting.on("error", () => undefined);
+  t.after(() => waiting.end());
   const key = newKey();
   await seam.takeLease({ db: holding, key, capacity: 1, holder: holder(1), alive: () => true });
   const inLook = "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()";
@@ -291,6 +294,7 @@ test("1.4 · a look cut off midway on a pool that stays usable refuses with an e
         if (looksSeen === 2) {
           await holding.query(`SELECT pg_terminate_backend(pid) FROM (${inLook}) AS looking`);
           await waitUntil(async () => (await holding.query(inLook)).rowCount === 0, 10_000, "the look's backend gone");
+          await pause(300);
         }
         return 0;
       },
@@ -312,9 +316,27 @@ test("1.4 · a look that fails midway refuses with the reason and leaves no tick
   const key = newKey();
   await assert.rejects(
     seam.takeLease({ db, key, capacity: () => { throw new Error("capacity reader failed"); }, holder: holder(1), alive: () => true }),
-    /capacity reader failed/,
+    (error: unknown) => !(error instanceof seam.LeaseOutage) && (error as Error).message === "capacity reader failed",
   );
   assert.deepEqual(await pidsOf(observer, key), [], "the refused take left no ticket behind");
   const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()");
   assert.equal(open.rowCount, 0, "no connection is left in a transaction holding the key's lock");
+});
+
+test("1.4 · many looks through one pooled client leave no listener behind on it", async (t) => {
+  const base = await seam.leasesPool(await server(t));
+  const db = new pg.Pool({ ...base.options, max: 1 });
+  t.after(() => db.end());
+  const warnings: string[] = [];
+  const onWarning = (warning: Error): void => {
+    warnings.push(warning.name);
+  };
+  process.on("warning", onWarning);
+  t.after(() => process.off("warning", onWarning));
+  const key = newKey();
+  for (let take = 0; take < 15; take += 1) {
+    await (await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true })).release();
+  }
+  await pause(50);
+  assert.deepEqual(warnings, []);
 });

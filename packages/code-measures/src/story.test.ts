@@ -122,6 +122,34 @@ function section(text: string, title: string, titles: readonly string[]): string
 const day = (n: number) => `2026-11-${String(n).padStart(2, "0")}T12:00:00.000Z`;
 const WINDOW = { from: "2026-11-01", to: "2026-11-14" };
 
+interface Summarised {
+  readonly measure: string;
+  readonly held: number;
+  readonly stats: { latest?: { value: number; runs: number }; median?: number };
+  readonly trend?: { reads: string };
+  readonly readings?: unknown;
+}
+
+async function assertSummaries(story: Verb<VerbInputs, VerbContext>, context: VerbContext, { alpha, beta, lines, timing, betaOwn }: Record<"alpha" | "beta" | "lines" | "timing" | "betaOwn", string>): Promise<void> {
+  const summarised = JSON.parse((await story.act({ json: true, ...WINDOW }, context, WORDS)).text) as { stories: { id: string; measures: Summarised[] }[] };
+  assert.doesNotMatch(JSON.stringify(summarised), /"commit"|"readings":\[/, "the default holds no reading series");
+  const summary = (id: string, measure: string) => summarised.stories.find((one) => one.id === id)!.measures.find((one) => one.measure === measure)!;
+  assert.deepEqual([summary(alpha, lines).held, summary(alpha, lines).stats.latest?.value, summary(alpha, lines).stats.median, summary(alpha, lines).trend?.reads], [6, 12_400, 12_130, "shifted up"], "a base measure summarised: its readings in the window, none from before it");
+  assert.deepEqual([summary(alpha, timing).held, summary(alpha, timing).stats.latest?.runs, summary(alpha, timing).trend?.reads], [3, 5, "too few readings"]);
+  assert.deepEqual([summary(beta, betaOwn).held, summary(beta, betaOwn).stats, summary(beta, betaOwn).trend], [0, {}, undefined], "a measure with no readings has no statistic and no trend");
+  assert.equal(summary(beta, lines).trend?.reads, "not shown");
+  const summaryText = (await story.act({ json: false, ...WINDOW }, context, WORDS)).text;
+  const titles = ["Alpha tools", "Beta kit", "Gamma bare"];
+  const alphaSummary = section(summaryText, "Alpha tools", titles);
+  assert.match(alphaSummary, /latest 12,400 on 2026-11-07/);
+  assert.match(alphaSummary, /latest 802\.25 on 2026-11-04 \(5 runs\)/);
+  assert.match(alphaSummary, /6 readings held/);
+  assert.match(alphaSummary, /shifted up/);
+  assert.doesNotMatch(summaryText, /12,040|12,110|2026-11-03/, "no series in the default text");
+  assert.match(section(summaryText, "Beta kit", titles), /not shown/);
+  assert.match(section(summaryText, "Gamma bare", titles), /no readings/);
+}
+
 test("4.3 · storytree code-measures story [<story>] [--from] [--to] [--raw] [--json] prints every story in the plan, or the one named, with each base and dedicated measure summarised as storytree measure summarises it (its headline, its trend and readings held, no series), or that it has none, and with --raw each measure's latest, series and limits: report only, exit 0", async (t) => {
   const story = storyVerb();
   const { library, db, context, alpha, beta, gamma } = await world(t);
@@ -187,29 +215,7 @@ test("4.3 · storytree code-measures story [<story>] [--from] [--to] [--raw] [--
   assert.match(betaText, /Beta reach[^\n]*no readings/);
   assert.match(section(text, "Gamma bare", titles), /Source lines[^\n]*no readings/);
 
-  interface Summarised {
-    readonly measure: string;
-    readonly held: number;
-    readonly stats: { latest?: { value: number; runs: number }; median?: number };
-    readonly trend?: { reads: string };
-    readonly readings?: unknown;
-  }
-  const summarised = JSON.parse((await story.act({ json: true, ...WINDOW }, context, WORDS)).text) as { stories: { id: string; measures: Summarised[] }[] };
-  assert.doesNotMatch(JSON.stringify(summarised), /"commit"|"readings":\[/, "the default holds no reading series");
-  const summary = (id: string, measure: string) => summarised.stories.find((one) => one.id === id)!.measures.find((one) => one.measure === measure)!;
-  assert.deepEqual([summary(alpha, lines).held, summary(alpha, lines).stats.latest?.value, summary(alpha, lines).stats.median, summary(alpha, lines).trend?.reads], [6, 12_400, 12_130, "shifted up"], "a base measure summarised: its readings in the window, none from before it");
-  assert.deepEqual([summary(alpha, timing).held, summary(alpha, timing).stats.latest?.runs, summary(alpha, timing).trend?.reads], [3, 5, "too few readings"]);
-  assert.deepEqual([summary(beta, betaOwn).held, summary(beta, betaOwn).stats, summary(beta, betaOwn).trend], [0, {}, undefined], "a measure with no readings has no statistic and no trend");
-  assert.equal(summary(beta, lines).trend?.reads, "not shown");
-  const summaryText = (await story.act({ json: false, ...WINDOW }, context, WORDS)).text;
-  const alphaSummary = section(summaryText, "Alpha tools", titles);
-  assert.match(alphaSummary, /latest 12,400 on 2026-11-07/);
-  assert.match(alphaSummary, /latest 802\.25 on 2026-11-04 \(5 runs\)/);
-  assert.match(alphaSummary, /6 readings held/);
-  assert.match(alphaSummary, /shifted up/);
-  assert.doesNotMatch(summaryText, /12,040|12,110|2026-11-03/, "no series in the default text");
-  assert.match(section(summaryText, "Beta kit", titles), /not shown/);
-  assert.match(section(summaryText, "Gamma bare", titles), /no readings/);
+  await assertSummaries(story, context, { alpha, beta, lines, timing, betaOwn });
 
   for (const named of ["Beta kit", beta]) {
     const one = JSON.parse((await story.act({ json: true, raw: true, story: named, ...WINDOW }, context, WORDS)).text) as StoryReport;

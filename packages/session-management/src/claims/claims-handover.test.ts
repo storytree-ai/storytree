@@ -136,6 +136,28 @@ test("5.56 a hand-over also holds the session's claims on the handed increment, 
   });
 });
 
+test("5.56 a hand-over also holds the session's claims on the handed increment, and under it, taken on another branch (a cloud lane's worktree branch, its pull request pushed under a branch naming no increment), so that pull request's merge applies the increment's pending plan changes; a claim on other work on another branch stays its own (regression: friction_c302cff5401c)", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const { park } = await arcOf(library);
+    const lane = await park("email form", [emailForm]);
+    const worktree = as("A", { branch: "claude/increment-d1c0285bed2d-af953a" });
+    assert.ok((await claim(worktree, lane, "driving the email form")).ok);
+    assert.ok((await claim(worktree, emailForm, "building the email form")).ok);
+    assert.ok((await claim(worktree, passwordReset, "fixing the reset link")).ok, "other work, under no increment");
+    await library.pendChange(lane, { record: emailForm, fields: { title: "Address form" } });
+
+    assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/compassionate-babbage-r9i7pv", lane), [lane, emailForm]);
+    assert.deepEqual((await readClaims(log, project)).map(({ increment, capability, session, branch }) => [increment ?? capability, session, branch]), [
+      [passwordReset, "A", "claude/increment-d1c0285bed2d-af953a"],
+      [lane, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
+      [emailForm, "pull-request-12", "claude/compassionate-babbage-r9i7pv"],
+    ], "the handed increment and its capability are held on the pull request's branch; the other work stays the session's");
+
+    assert.deepEqual(await letGo(as("C"), 12, "PR #12 merged", { merged: true }), [emailForm, lane]);
+    assert.equal(((await library.get(emailForm))?.fields as { title?: string } | undefined)?.title, "Address form", "the merge applied the increment's pending change");
+  });
+});
+
 test("5.46 letting go of a pull request ends every claim held for it, capabilities first, each a release naming its holder and why, so its unclosed increment is a proposal again; another pull request's held claims stand (ADR-1037 D1, D3)", async () => {
   await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
     const { arc, park } = await arcOf(library);

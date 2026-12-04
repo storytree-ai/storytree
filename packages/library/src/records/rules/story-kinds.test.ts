@@ -1,4 +1,4 @@
-// Capability 3 · Record rules
+// Capability 3 · Check records
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

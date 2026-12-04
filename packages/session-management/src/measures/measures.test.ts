@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { escapeKinds } from "@storytree/ci-harvest/kinds";
-import { connect, useStoryKinds, type Library } from "@storytree/library";
+import { connect, type Library } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
@@ -14,8 +13,6 @@ import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { laneRows, type LaneRow } from "./lanes.js";
 import { groupMeasures, measuresText, spreadOf } from "./summary.js";
 import { MEASURES_FAMILIES } from "./verbs.js";
-
-useStoryKinds(escapeKinds);
 
 function claudeLine(requestId: string, model: string, usage: { input: number; read?: number; created?: number; hour?: number; output: number }, sidechain = false, timestamp?: string): string {
   return JSON.stringify({

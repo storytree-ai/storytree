@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { ACTIVITY_DATABASE, openActivityLog, pruneTranscripts, RETAIN_MS, shipTranscript, type ActivityLog } from "@storytree/session-management";
+import { removeTemp } from "@storytree/test-waits";
 import { nameThisMachine } from "@storytree/session-management/machines";
 import { forgetTrunk, machineOf, recordImport, registerTrunk } from "@storytree/project-and-caller";
 import { countingStore, longHistory } from "@storytree/project-and-caller/testing/egress";
@@ -496,7 +497,7 @@ test("7.13 · the page can ask the app for the machines store's hostname-to-shor
   } finally {
     await reads.close();
     await storytree.close();
-    rmSync(home, { recursive: true, force: true });
+    await removeTemp(home);
   }
 });
 

@@ -1,6 +1,7 @@
 // Capability 1 · A first-come, first-served queue for a counted lease
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Storytree } from "@storytree/library";
@@ -69,6 +70,8 @@ function gate() {
 const MACHINE = "mint";
 const newKey = (): string => `k-${randomBytes(6).toString("hex")}`;
 const holder = (pid: number, machine = MACHINE): Holder => ({ reason: "test", machine, pid });
+const pidsOf = async (db: pg.Pool, key: string): Promise<number[]> =>
+  (await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key])).rows.map(({ pid }) => pid);
 const looks = (g: ReturnType<typeof gate>, n: number) => waitUntil(() => g.calls() >= n, 10_000, `${n} look(s) that slept`);
 
 test("1.1 · the oldest live ticket gets the next freed place, a later ticket is not granted while an older one waits, and each waiter says it waits once", async (t) => {
@@ -123,7 +126,9 @@ test("1.2 · a ticket whose holder's process on this machine is dead is dropped:
   await looks(gateB, 1);
   dead.add(1001);
   gateB.open();
-  await (await b).release();
+  const leaseB = await b;
+  assert.deepEqual(await pidsOf(db, holderKey), [1002], "the dead holder's ticket is gone from the table");
+  await leaseB.release();
 
   const waiterKey = newKey();
   const owner = await seam.takeLease({ db, key: waiterKey, capacity: 1, holder: holder(2001), alive });
@@ -136,7 +141,9 @@ test("1.2 · a ticket whose holder's process on this machine is dead is dropped:
   dead.add(2002);
   await owner.release();
   gateLater.open();
-  await (await later).release();
+  const leaseLater = await later;
+  assert.deepEqual(await pidsOf(db, waiterKey), [2003], "the dead waiter's ticket is gone from the table");
+  await leaseLater.release();
 
   const notForeign = (pid: number): boolean => pid !== 3001;
   const foreignKey = newKey();
@@ -150,6 +157,28 @@ test("1.2 · a ticket whose holder's process on this machine is dead is dropped:
   gateForeign.open();
   await looks(gateForeign, 2);
   assert.equal(grantedForeign, false, "a ticket of another machine is never judged by this machine's liveness, so it keeps its place");
+});
+
+test("1.2 · with no liveness reader given, a ticket on this machine whose process has exited is dropped and one whose process is running keeps its place", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const exited = spawnSync(process.execPath, ["-e", ""]).pid!;
+
+  const deadKey = newKey();
+  await seam.takeLease({ db, key: deadKey, capacity: 1, holder: holder(exited), alive: () => true });
+  await seam.takeLease({ db, key: deadKey, capacity: 1, holder: holder(process.pid) });
+  assert.deepEqual(await pidsOf(db, deadKey), [process.pid], "the exited process's ticket was dropped, so the next taker was granted at once");
+
+  const runningKey = newKey();
+  await seam.takeLease({ db, key: runningKey, capacity: 1, holder: holder(process.pid), alive: () => true });
+  const g = gate();
+  let granted = false;
+  void seam.takeLease({ db, key: runningKey, capacity: 1, holder: holder(process.pid), sleep: g.sleep }).then(() => {
+    granted = true;
+  });
+  await looks(g, 1);
+  g.open();
+  await looks(g, 2);
+  assert.equal(granted, false, "a running process's ticket is never dropped");
 });
 
 test("1.3 · takers racing for the last places never exceed the capacity, and the rest wait until a place is freed", async (t) => {
@@ -238,4 +267,54 @@ test("1.5 · a capacity reader is read on every look: raising it grants a waitin
   g.open();
   await second;
   assert.equal(granted, true);
+});
+
+test("1.4 · a look cut off midway on a pool that stays usable refuses with an error naming the outage, never granting, and leaves no ticket behind", async (t) => {
+  const holding = await seam.leasesPool(await server(t));
+  const waiting = await seam.leasesPool(await server(t));
+  const key = newKey();
+  await seam.takeLease({ db: holding, key, capacity: 1, holder: holder(1), alive: () => true });
+  const inLook = "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()";
+  let looksSeen = 0;
+  const g = gate();
+  let granted = false;
+  const second = seam
+    .takeLease({
+      db: waiting,
+      key,
+      capacity: 1,
+      holder: holder(2),
+      alive: () => true,
+      sleep: g.sleep,
+      outside: async () => {
+        looksSeen += 1;
+        if (looksSeen === 2) {
+          await holding.query(`SELECT pg_terminate_backend(pid) FROM (${inLook}) AS looking`);
+          await waitUntil(async () => (await holding.query(inLook)).rowCount === 0, 10_000, "the look's backend gone");
+        }
+        return 0;
+      },
+    })
+    .then((lease) => {
+      granted = true;
+      return lease;
+    });
+  await looks(g, 1);
+  g.open();
+  await assert.rejects(second, (error: unknown) => error instanceof seam.LeaseOutage && /library cannot be reached/.test(error.message));
+  assert.equal(granted, false);
+  assert.deepEqual(await pidsOf(holding, key), [1], "the refused ticket was deleted; only the holder's remains");
+});
+
+test("1.4 · a look that fails midway refuses with the reason and leaves no ticket and no open transaction holding the key", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const observer = await seam.leasesPool(await server(t));
+  const key = newKey();
+  await assert.rejects(
+    seam.takeLease({ db, key, capacity: () => { throw new Error("capacity reader failed"); }, holder: holder(1), alive: () => true }),
+    /capacity reader failed/,
+  );
+  assert.deepEqual(await pidsOf(observer, key), [], "the refused take left no ticket behind");
+  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()");
+  assert.equal(open.rowCount, 0, "no connection is left in a transaction holding the key's lock");
 });

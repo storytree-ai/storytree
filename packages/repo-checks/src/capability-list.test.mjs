@@ -11,6 +11,7 @@ import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import pg from "pg";
 
+import * as capabilityList from "./capability-list.mjs";
 import { branchTree, branchVerdict, capabilitiesOf, capabilityListFor, importRewritesOnly, incrementOfBranch, staleProblems, unlistedCapabilities } from "./capability-list.mjs";
 import { runGate } from "@storytree/base-dev-loop";
 import { gateSteps } from "./gate-steps.mjs";
@@ -118,11 +119,50 @@ test("4.1 a branch naming no increment leaves the check NOT RUN with its reason;
   assert.match(named.table, /FAIL\s+check:capability-list/);
 });
 
+function pullRequestEvent(t, body) {
+  const dir = mkdtempSync(path.join(tmpdir(), "capability-list-event-"));
+  t.after(() => removeTemp(dir));
+  const file = path.join(dir, "event.json");
+  writeFileSync(file, JSON.stringify({ pull_request: { body } }));
+  return file;
+}
+
+const cloudBranch = "claude/compassionate-babbage-r9i7pv";
+
+test("4.1 in CI a pull request whose head branch names no increment is the first increment its body names; the branch's own increment wins, and a body naming none leaves it undefined", (t) => {
+  const body = "Fixes the handover.\n\nIncrement increment_d1c0285bed2d (and not increment_0123456789ab).";
+  const env = { GITHUB_EVENT_PATH: pullRequestEvent(t, body) };
+  assert.equal(capabilityList.incrementOf(cloudBranch, env), "increment_d1c0285bed2d");
+  assert.equal(capabilityList.incrementOf("claude/increment-ca8ba53211b7-f8f424", env), "increment_ca8ba53211b7", "the branch's increment wins over the body's");
+  assert.equal(capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: pullRequestEvent(t, "increment_d1c0285bed2 is too short, and so is nothing at all") }), undefined);
+  assert.equal(capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: pullRequestEvent(t, null) }), undefined, "a pull request with no body");
+  assert.equal(capabilityList.incrementOf(cloudBranch, {}), undefined, "no event payload");
+  assert.equal(capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: path.join(tmpdir(), "capability-list-no-such-event.json") }), undefined, "an unreadable event payload");
+});
+
+test("4.1 the check runs on a cloud lane's pull request whose body names its increment, saying so, and is NOT RUN when the body names none", (t) => {
+  const named = capabilityListFor("/nowhere", { GITHUB_HEAD_REF: cloudBranch, GITHUB_EVENT_PATH: pullRequestEvent(t, "Closes increment_d1c0285bed2d.") });
+  assert.equal(named.run, true);
+  assert.match(named.reason, /increment_d1c0285bed2d/);
+  assert.match(named.reason, /body/);
+  assert.deepEqual(capabilityListFor("/nowhere", { GITHUB_HEAD_REF: cloudBranch, GITHUB_EVENT_PATH: pullRequestEvent(t, "No increment here.") }), { run: false, reason: `branch ${cloudBranch} names no increment` });
+  assert.deepEqual(capabilityListFor("/nowhere", { GITHUB_HEAD_REF: cloudBranch }), { run: false, reason: `branch ${cloudBranch} names no increment` });
+});
+
+test("4.1 a branch's checks lay over the pending changes of the increment its pull request's body names when the branch names none", async (t) => {
+  const asked = [];
+  const library = { projectTree: async (options) => (asked.push(options), tree) };
+  const env = { GITHUB_EVENT_PATH: pullRequestEvent(t, "Increment increment_d1c0285bed2d.") };
+  assert.equal(await branchTree(library, cloudBranch, env), tree);
+  await branchTree(library, "claude/increment-ca8ba53211b7-f8f424", env);
+  assert.deepEqual(asked, [{ pendingOf: "increment_d1c0285bed2d" }, { pendingOf: "increment_ca8ba53211b7" }]);
+});
+
 test("4.2 a branch's checks read the plan with its increment's pending changes laid over, and each pending change written against an older record is a problem naming both entries", async () => {
   const asked = [];
   const library = { projectTree: async (options) => (asked.push(options), tree) };
-  assert.equal(await branchTree(library, "claude/increment-ca8ba53211b7-f8f424"), tree);
-  await branchTree(library, "claude/dazzling-jones-f96c61");
+  assert.equal(await branchTree(library, "claude/increment-ca8ba53211b7-f8f424", {}), tree);
+  await branchTree(library, "claude/dazzling-jones-f96c61", {});
   assert.deepEqual(asked, [{ pendingOf: "increment_ca8ba53211b7" }, { pendingOf: undefined }], "the branch's increment, or none");
 
   assert.deepEqual(staleProblems("increment_ca8ba53211b7", []), []);

@@ -12,6 +12,8 @@ export function laneSettings({ home = homedir(), env = process.env, config = poo
     lanesDir: config.lanesDir,
     sessionsDir: join(home, ".codex", "sessions"),
     stopAt: config.switchAt,
+    override: config.override,
+    poolFile: config.file,
     models: config.models,
     identity: config.identity,
     sessions: config.sessions,
@@ -105,15 +107,14 @@ export function assessAllowance(reading, now) {
 
 export const iso = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 16) + "Z";
 export async function engineControls(lanesDir, now) {
-  const override = (await readOptional(join(lanesDir, "engine-override"))).trim();
   const marker = Number((await readOptional(join(lanesDir, "codex-exhausted-until"))).trim());
-  return { override, until: Number.isInteger(marker) && marker > now ? marker : null };
+  return { until: Number.isInteger(marker) && marker > now ? marker : null };
 }
 
-export async function pickEngine({ lanesDir, reading, now, stopAt = 100 }) {
-  const { override, until } = await engineControls(lanesDir, now);
-  const forced = override.toLowerCase();
-  if (["codex", "claude"].includes(forced)) return { engine: forced, basis: "override", reason: `forced by ${join(lanesDir, "engine-override")}` };
+export async function pickEngine({ lanesDir, reading, now, stopAt = 100, override, poolFile }) {
+  const { until } = await engineControls(lanesDir, now);
+  const forced = String(override ?? "").trim().toLowerCase();
+  if (["codex", "claude"].includes(forced)) return { engine: forced, basis: "override", reason: `forced by engines.override in ${poolFile ?? "the pool file"}` };
   if (until !== null) return { engine: "claude", basis: "marker", reason: `Codex stopped on its usage limit; Codex is tried again from ${iso(until)}` };
   if (!reading) return { engine: "codex", basis: "none", reason: "no Codex allowance reading yet" };
   const { used, resets, reached } = assessAllowance(reading, now);
@@ -121,9 +122,9 @@ export async function pickEngine({ lanesDir, reading, now, stopAt = 100 }) {
   return { engine: reached || used >= stopAt ? "claude" : "codex", basis: "reading", reason: `Codex weekly allowance ${used}% used, resets ${iso(resets)}` };
 }
 
-export async function pickFresh({ lanesDir, sessionsDir, stopAt = 100, now, refresh, staleAfter = 3600 }) {
+export async function pickFresh({ lanesDir, sessionsDir, stopAt = 100, override, poolFile, now, refresh, staleAfter = 3600 }) {
   const reading = await readLatestAllowance(sessionsDir);
-  const picked = await pickEngine({ lanesDir, reading, now, stopAt });
+  const picked = await pickEngine({ lanesDir, reading, now, stopAt, override, poolFile });
   const age = now - Date.parse(reading?.at) / 1000;
   if (picked.basis !== "reading" || picked.engine !== "claude" || !(age > staleAfter) || reading.rate_limit_reached_type || !refresh) return { ...picked, reading };
   const hours = `${Math.round(age / 360) / 10}h`;
@@ -131,7 +132,7 @@ export async function pickFresh({ lanesDir, sessionsDir, stopAt = 100, now, refr
   catch (error) { return { ...picked, reason: `${picked.reason} (a fresh reading for one ${hours} old failed: ${error.message})`, reading }; }
   const fresh = await readLatestAllowance(sessionsDir);
   if (!fresh || fresh.at === reading.at) return { ...picked, reason: `${picked.reason} (no fresh reading came back for one ${hours} old)`, reading };
-  const again = await pickEngine({ lanesDir, reading: fresh, now, stopAt });
+  const again = await pickEngine({ lanesDir, reading: fresh, now, stopAt, override, poolFile });
   return { ...again, reason: `${again.reason} (refreshed a reading ${hours} old)`, reading: fresh };
 }
 

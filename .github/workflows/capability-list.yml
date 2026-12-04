@@ -3,8 +3,9 @@ name: Capability list
 # On every pull request into main, and in the merge queue, run the capability-list check (ADR-0949 D3):
 # a branch that changes a capability its increment does not list fails it, naming each one
 # (`node --import tsx packages/repo-checks/src/capability-list.mjs`). The check reads the pull request's
-# branch from GITHUB_HEAD_REF and says "not checked" for one that names no increment, which a merge
-# queue's branch never does.
+# branch from GITHUB_HEAD_REF, and for one that names no increment reads the pull request's body
+# (the event payload at GITHUB_EVENT_PATH) for the first increment_<12 hex> it names; it says "not
+# checked" only when neither names one, which a merge queue's branch never does.
 #
 # It reads the plan from the library on the Mint box through a read-only role (ADR-0952): the job
 # joins the tailnet as an ephemeral tag:ci node keylessly, with GitHub's OIDC token and the

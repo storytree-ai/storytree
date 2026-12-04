@@ -10,13 +10,25 @@ export function incrementOfBranch(branch) {
   return named === null ? undefined : `increment_${named[1].toLowerCase()}`;
 }
 
+export function incrementOf(branch, env = process.env) {
+  const named = incrementOfBranch(branch);
+  if (named !== undefined) return named;
+  try {
+    const { pull_request: pullRequest } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+    const body = /\bincrement_[0-9a-f]{12}(?![0-9a-f])/i.exec(pullRequest?.body ?? "");
+    return body === null ? undefined : body[0].toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
 export function currentBranch(root, env = process.env) {
   if (env.GITHUB_HEAD_REF) return env.GITHUB_HEAD_REF;
   return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-export function branchTree(library, branch) {
-  return library.projectTree({ pendingOf: incrementOfBranch(branch) });
+export function branchTree(library, branch, env = process.env) {
+  return library.projectTree({ pendingOf: incrementOf(branch, env) });
 }
 
 export function staleProblems(increment, stale) {
@@ -27,9 +39,9 @@ export function staleProblems(increment, stale) {
 export function capabilityListFor(root, env = process.env) {
   try {
     const branch = currentBranch(root, env);
-    const increment = incrementOfBranch(branch);
+    const increment = incrementOf(branch, env);
     if (increment === undefined) return { run: false, reason: `branch ${branch} names no increment` };
-    return { run: true, reason: `${branch} is ${increment}'s` };
+    return { run: true, reason: incrementOfBranch(branch) === undefined ? `${branch}'s pull request body names ${increment}` : `${branch} is ${increment}'s` };
   } catch {
     return { run: false, reason: "Git cannot say which branch this is" };
   }
@@ -51,11 +63,11 @@ export function unlistedCapabilities(owners, listed, tree) {
   return [...unlisted].map(([capability, files]) => ({ capability, title: titles.get(capability) ?? capability, files }));
 }
 
-export async function branchVerdict(library, root, branch, changed, options = {}) {
-  const increment = incrementOfBranch(branch);
+export async function branchVerdict(library, root, branch, changed, options = {}, env = process.env) {
+  const increment = incrementOf(branch, env);
   const record = await library.get(increment);
   if (record === null || record.type !== "increment") return { missing: true };
-  const tree = await branchTree(library, branch);
+  const tree = await branchTree(library, branch, env);
   const owners = await capabilitiesOf(root, changed, tree, options);
   const stale = staleProblems(increment, (await library.stalePending(increment)) ?? []);
   return { unlisted: unlistedCapabilities(owners, record.fields.capabilities ?? [], tree), checked: owners.size, stale };
@@ -119,7 +131,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   if (!decision.run) console.log(`not checked: ${decision.reason}`);
   else {
     const branch = currentBranch(root);
-    const increment = incrementOfBranch(branch);
+    const increment = incrementOf(branch);
     const { changedFiles } = await import("@storytree/base-dev-loop/test-scope");
     const touched = changedFiles(root);
     const rewrites = importRewritesOnly(root, touched);

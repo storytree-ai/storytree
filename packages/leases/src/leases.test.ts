@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Storytree } from "@storytree/library";
+import { VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 import { quietFor, waitUntil } from "@storytree/test-waits";
 import pg from "pg";
 
@@ -43,6 +44,45 @@ interface LeasesSeam {
 }
 
 const seam = leases as unknown as LeasesSeam;
+
+interface QueueEntry {
+  ticket: string;
+  key: string;
+  reason: string;
+  machine: string;
+  pid: number;
+  session?: string;
+  since: Date;
+  heldAt?: Date;
+  movedBy?: string;
+  movedReason?: string;
+}
+
+interface Move {
+  ticket: string;
+  key: string;
+  by: string;
+  reason: string;
+  at: Date;
+}
+
+interface MovesSeam {
+  MoveRefused: new (...args: never[]) => Error;
+  moveToFront(options: { db: pg.Pool; ticket: string | number; by: string; reason: string }): Promise<QueueEntry[]>;
+  queueOf(db: pg.Pool, key?: string): Promise<QueueEntry[]>;
+  movesOf(db: pg.Pool, key: string): Promise<Move[]>;
+}
+
+const moves = leases as unknown as MovesSeam;
+
+const verbsModule: string = "./verbs.js";
+async function leasesVerbs(): Promise<{ list: Verb<VerbInputs, VerbPlace>; move: Verb<VerbInputs, VerbPlace> }> {
+  const loaded = (await import(verbsModule)) as { LEASES_FAMILIES: readonly VerbFamily<VerbPlace>[] };
+  const family = loaded.LEASES_FAMILIES[0]!;
+  const move = family.verbs.find((one) => "name" in one.command && one.command.name === "move")!;
+  return { list: family.bare!, move };
+}
+const words: DoorWords = { door: "command", say: (step) => step.command ?? step.tool! };
 
 async function server(t: TestContext): Promise<Storytree> {
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -361,4 +401,240 @@ test("1.4 · many looks through one pooled client leave no listener behind on it
   }
   await quietFor(() => warnings.length > 0, 200, "a warning");
   assert.deepEqual(warnings, []);
+});
+
+function waiter(db: pg.Pool, key: string, who: Holder, capacity = 1) {
+  const g = gate();
+  let granted = false;
+  const lease = seam.takeLease({ db, key, capacity, holder: who, alive: () => true, sleep: g.sleep }).then((taken) => {
+    granted = true;
+    return taken;
+  });
+  return { g, lease, granted: (): boolean => granted };
+}
+const ticketOf = async (db: pg.Pool, key: string, pid: number): Promise<string> =>
+  String((await db.query<{ ticket: number }>("SELECT ticket FROM lease_tickets WHERE key = $1 AND pid = $2", [key, pid])).rows[0]!.ticket);
+const heldPids = async (db: pg.Pool, key: string): Promise<number[]> =>
+  (await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1 AND held_at IS NOT NULL ORDER BY ticket", [key])).rows.map(({ pid }) => pid);
+const ticketsOf = async (db: pg.Pool, key: string): Promise<string[]> => (await moves.queueOf(db, key)).map((entry) => entry.ticket);
+
+test("1.6 · a waiting ticket moved to the front is granted the next freed place ahead of the tickets that waited before it, and no holder loses its place", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const a1 = await seam.takeLease({ db, key, capacity: 2, holder: holder(1), alive: () => true });
+  const a2 = await seam.takeLease({ db, key, capacity: 2, holder: holder(2), alive: () => true });
+  const b = waiter(db, key, holder(3), 2);
+  await looks(b.g, 1);
+  const c = waiter(db, key, holder(4), 2);
+  await looks(c.g, 1);
+  const ticketB = await ticketOf(db, key, 3);
+  const ticketC = await ticketOf(db, key, 4);
+
+  const after = await moves.moveToFront({ db, ticket: ticketC, by: "manager", reason: "its review blocks the others" });
+  assert.deepEqual(after.map((entry) => entry.ticket), [a1.ticket, a2.ticket, ticketC, ticketB], "the move returns the queue: holders, then the moved ticket, then the older waiter");
+  assert.deepEqual(await heldPids(db, key), [1, 2], "the move took no place from a holder");
+
+  await a1.release();
+  b.g.open();
+  await looks(b.g, 2);
+  assert.equal(b.granted(), false, "the older waiter looked at the freed place and was not granted, the moved ticket being ahead of it");
+  c.g.open();
+  const leaseC = await c.lease;
+  assert.equal(leaseC.ticket, ticketC, "the moved ticket got the freed place");
+
+  b.g.open();
+  await looks(b.g, 3);
+  assert.equal(b.granted(), false, "the older waiter still waits while the places are in use");
+  await leaseC.release();
+  b.g.open();
+  await (await b.lease).release();
+  await a2.release();
+});
+
+test("1.7 · each move is recorded with the ticket, who moved it and why, kept after the ticket is gone, and the listing shows the moved ticket first among the waiters with who moved it and why", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const a = await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true });
+  const b = waiter(db, key, holder(2));
+  await looks(b.g, 1);
+  const c = waiter(db, key, holder(3));
+  await looks(c.g, 1);
+  const ticketB = await ticketOf(db, key, 2);
+  const ticketC = await ticketOf(db, key, 3);
+  assert.deepEqual(await moves.movesOf(db, key), [], "no move before any is made");
+
+  await moves.moveToFront({ db, ticket: ticketC, by: "manager-1", reason: "unblocks the review" });
+  const first = await moves.queueOf(db, key);
+  assert.deepEqual(first.map((entry) => entry.ticket), [a.ticket, ticketC, ticketB], "the moved ticket is first among the waiters");
+  assert.deepEqual(first.map((entry) => [entry.movedBy, entry.movedReason]), [[undefined, undefined], ["manager-1", "unblocks the review"], [undefined, undefined]], "only the moved ticket says who moved it and why");
+  const recorded = await moves.movesOf(db, key);
+  assert.deepEqual(recorded.map(({ ticket, key: moved, by, reason }) => ({ ticket, key: moved, by, reason })), [{ ticket: ticketC, key, by: "manager-1", reason: "unblocks the review" }]);
+  assert.ok(recorded[0]!.at instanceof Date, "the move says when it was made");
+
+  await moves.moveToFront({ db, ticket: ticketB, by: "manager-2", reason: "changed my mind" });
+  const second = await moves.queueOf(db, key);
+  assert.deepEqual(second.map((entry) => entry.ticket), [a.ticket, ticketB, ticketC], "the later move puts its ticket first");
+  assert.deepEqual([second[1]!.movedBy, second[1]!.movedReason], ["manager-2", "changed my mind"]);
+
+  await a.release();
+  b.g.open();
+  const leaseB = await b.lease;
+  await leaseB.release();
+  c.g.open();
+  await (await c.lease).release();
+  assert.deepEqual(await moves.queueOf(db, key), [], "every ticket is gone");
+  assert.deepEqual((await moves.movesOf(db, key)).map(({ ticket, by, reason }) => ({ ticket, by, reason })), [
+    { ticket: ticketC, by: "manager-1", reason: "unblocks the review" },
+    { ticket: ticketB, by: "manager-2", reason: "changed my mind" },
+  ], "both moves are kept, oldest first, after their tickets are gone");
+});
+
+test("1.8 · a move of a holding ticket, of a ticket no longer in the queue, or without a reason is refused saying which, and records and changes nothing", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const a = await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true });
+  const b = waiter(db, key, holder(2));
+  await looks(b.g, 1);
+  const ticketB = await ticketOf(db, key, 2);
+  const goneKey = newKey();
+  const gone = await seam.takeLease({ db, key: goneKey, capacity: 1, holder: holder(3), alive: () => true });
+  await gone.release();
+  const before = await ticketsOf(db, key);
+  const refused = (message: RegExp, elsewhere: RegExp[]) => (error: unknown): boolean =>
+    error instanceof moves.MoveRefused && message.test(error.message) && elsewhere.every((other) => !other.test(error.message));
+
+  await assert.rejects(moves.moveToFront({ db, ticket: a.ticket, by: "manager", reason: "jump the queue" }), refused(/already holds a place/, [/no longer in the queue/]));
+  await assert.rejects(moves.moveToFront({ db, ticket: gone.ticket, by: "manager", reason: "jump the queue" }), refused(/no longer in the queue/, [/already holds a place/]));
+  await assert.rejects(moves.moveToFront({ db, ticket: ticketB, by: "manager", reason: "" }), refused(/reason/, [/already holds a place/, /no longer in the queue/]));
+  await assert.rejects(moves.moveToFront({ db, ticket: ticketB, by: "manager", reason: "   " }), refused(/reason/, [/already holds a place/, /no longer in the queue/]));
+
+  assert.deepEqual(await moves.movesOf(db, key), [], "a refused move records nothing");
+  assert.deepEqual(await moves.movesOf(db, goneKey), [], "a refused move of a gone ticket records nothing");
+  assert.deepEqual(await ticketsOf(db, key), before, "the queue is as it was");
+  assert.deepEqual(await heldPids(db, key), [1], "the holder still holds");
+  await a.release();
+  b.g.open();
+  await (await b.lease).release();
+});
+
+test("1.9 · the queue lists each key's live tickets holders first, then waiters in the order they are served, with reason, machine, process, session and since, and lists every key grouped when none is named", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const other = newKey();
+  const who = (pid: number, machine: string, session?: string): Holder => ({ reason: `why-${pid}`, machine, pid, ...(session === undefined ? {} : { session }) });
+  const h1 = await seam.takeLease({ db, key, capacity: 2, holder: who(11, "mint", "session-11"), alive: () => true });
+  const h2 = await seam.takeLease({ db, key, capacity: 2, holder: who(12, "box-2"), alive: () => true });
+  const w1 = waiter(db, key, who(13, "mint", "session-13"), 2);
+  await looks(w1.g, 1);
+  const w2 = waiter(db, key, who(14, "box-2", "session-14"), 2);
+  await looks(w2.g, 1);
+  const o1 = await seam.takeLease({ db, key: other, capacity: 1, holder: who(21, "mint"), alive: () => true });
+  const o2 = waiter(db, other, who(22, "mint"));
+  await looks(o2.g, 1);
+
+  const listed = await moves.queueOf(db, key);
+  assert.deepEqual(listed.map((entry) => entry.ticket), [h1.ticket, h2.ticket, await ticketOf(db, key, 13), await ticketOf(db, key, 14)], "holders first, then the waiters oldest first");
+  assert.deepEqual(
+    listed.map(({ key: listedKey, reason, machine, pid, session }) => ({ key: listedKey, reason, machine, pid, session })),
+    [
+      { key, reason: "why-11", machine: "mint", pid: 11, session: "session-11" },
+      { key, reason: "why-12", machine: "box-2", pid: 12, session: undefined },
+      { key, reason: "why-13", machine: "mint", pid: 13, session: "session-13" },
+      { key, reason: "why-14", machine: "box-2", pid: 14, session: "session-14" },
+    ],
+  );
+  assert.deepEqual(listed.map((entry) => entry.since instanceof Date), [true, true, true, true], "each ticket says since when");
+  assert.deepEqual(listed.map((entry) => entry.heldAt instanceof Date), [true, true, false, false], "a holder says since when it held; a waiter does not");
+
+  const everything = await moves.queueOf(db);
+  const runs = everything.map((entry) => entry.key).filter((one) => one === key || one === other).filter((one, index, all) => index === 0 || all[index - 1] !== one);
+  assert.equal(runs.length, 2, "each key's tickets are together, one run per key");
+  assert.deepEqual([...runs].sort(), [key, other].sort());
+  assert.deepEqual(everything.filter((entry) => entry.key === key).map((entry) => entry.ticket), listed.map((entry) => entry.ticket), "within a key, the same order");
+  assert.deepEqual((await moves.queueOf(db, other)).map((entry) => entry.key), [other, other], "naming a key lists only that key");
+
+  await h1.release();
+  await h2.release();
+  w1.g.open();
+  w2.g.open();
+  await (await w1.lease).release();
+  await (await w2.lease).release();
+  await o1.release();
+  o2.g.open();
+  await (await o2.lease).release();
+});
+
+test("1.9 · a waiter moved ahead and granted while an older ticket still waits is listed as a holder before it", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const a = await seam.takeLease({ db, key, capacity: 1, holder: holder(1), alive: () => true });
+  const b = waiter(db, key, holder(2));
+  await looks(b.g, 1);
+  const c = waiter(db, key, holder(3));
+  await looks(c.g, 1);
+  const ticketB = await ticketOf(db, key, 2);
+  await moves.moveToFront({ db, ticket: await ticketOf(db, key, 3), by: "manager", reason: "first" });
+  await a.release();
+  c.g.open();
+  const leaseC = await c.lease;
+
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => entry.ticket), [leaseC.ticket, ticketB], "the newer ticket holds, so it is listed before the older one that waits");
+  await leaseC.release();
+  b.g.open();
+  await (await b.lease).release();
+});
+
+function verbContext(storytree: Storytree, session: string): never {
+  return { folder: process.cwd(), project: "storytree", session, library: undefined, server: storytree } as never;
+}
+
+test("1.9 · `storytree leases <key>` says each ticket on its own line, holders first, then waiters with the moved one first, with reason, machine, process, session and how long it held or waited, and who moved it and why", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const { list, move } = await leasesVerbs();
+  const key = newKey();
+  const who = (pid: number, reason: string, session: string): Holder => ({ reason, machine: MACHINE, pid, session });
+  const held = await seam.takeLease({ db, key, capacity: 1, holder: who(31, "holds-the-slot", "session-31"), alive: () => true });
+  const w1 = waiter(db, key, who(32, "waits-first", "session-32"));
+  await looks(w1.g, 1);
+  const w2 = waiter(db, key, who(33, "waits-second", "session-33"));
+  await looks(w2.g, 1);
+  await db.query("UPDATE lease_tickets SET since = now() - interval '90 minutes', held_at = CASE WHEN held_at IS NULL THEN NULL ELSE now() - interval '90 minutes' END WHERE key = $1 AND pid IN (31, 32)", [key]);
+  await move.act({ ticket: await ticketOf(db, key, 33), reason: "the review is blocked" }, verbContext(storytree, "manager-session"), words);
+
+  const lines = (await list.act({ key }, verbContext(storytree, "manager-session"), words)).text.split("\n");
+  const at = (reason: string): number => lines.findIndex((line) => line.includes(reason));
+  const [holds, second, first] = [at("holds-the-slot"), at("waits-second"), at("waits-first")];
+  assert.ok(holds >= 0 && second > holds && first > second, `holder, then the moved waiter, then the older waiter, in this order: ${lines.join(" | ")}`);
+  assert.match(lines[holds]!, /mint/);
+  assert.match(lines[holds]!, /process 31\b/);
+  assert.match(lines[holds]!, /session-31/);
+  assert.match(lines[holds]!, /held 1h30m/);
+  assert.match(lines[first]!, /session-32/);
+  assert.match(lines[first]!, /process 32\b/);
+  assert.match(lines[first]!, /waited 1h30m/);
+  assert.match(lines[second]!, /session-33/);
+  assert.match(lines[second]!, /moved by manager-session/);
+  assert.match(lines[second]!, /the review is blocked/);
+  assert.doesNotMatch(lines[first]!, /moved by/);
+
+  await held.release();
+  w2.g.open();
+  await (await w2.lease).release();
+  w1.g.open();
+  await (await w1.lease).release();
+});
+
+test("1.8 · `storytree leases move` of a ticket that already holds a place is refused with the reason, as a verb refusal", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const { move } = await leasesVerbs();
+  const key = newKey();
+  const held = await seam.takeLease({ db, key, capacity: 1, holder: holder(41), alive: () => true });
+  await assert.rejects(
+    move.act({ ticket: held.ticket, reason: "jump the queue" }, verbContext(storytree, "manager-session"), words),
+    (error: unknown) => error instanceof VerbRefusal && /already holds a place/.test(error.message),
+  );
+  assert.deepEqual(await moves.movesOf(db, key), []);
+  await held.release();
 });

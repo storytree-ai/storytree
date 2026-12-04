@@ -51,13 +51,13 @@ test("20.6 · `storytree measures` and its --json show only the lane measures, w
       const run = async (input: Record<string, unknown>) => (await family.bare!.act(input as never, context as never, {} as never)).text;
       const window = { from: "2026-11-01", to: new Date().toISOString().slice(0, 10) };
 
-      await t.test("plain text keeps the lane measures and omits the catch section and learning loop", async () => {
+      await t.test("20.6 · plain text keeps the lane measures and omits the catch section and learning loop", async () => {
         const text = await run({ ...window, json: false });
         assert.match(text, /Per story[^]*Sign up \[[^\]]+\]: 1 lane/, "the lane measures are still printed");
         assert.doesNotMatch(text, /catch rate|learning loop/i, text);
       });
 
-      await t.test("--json keeps the lane report and has no catch property or learning-loop wording", async () => {
+      await t.test("20.6 · --json keeps the lane report and has no catch property or learning-loop wording", async () => {
         const report = JSON.parse(await run({ ...window, json: true })) as { window: unknown; rows: { increment: string }[] };
         assert.deepEqual(Object.keys(report).sort(), ["backOffs", "capabilities", "rows", "stories", "window"]);
         assert.deepEqual(report.window, window);

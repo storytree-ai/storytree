@@ -364,6 +364,10 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
   for (const file of ["packages/forest/src/view/forest-view.ts", "apps/desktop/src/renderer/renderer.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
+  assert.ok(scope("packages/ci-health/src/index.ts").includes("packages/app-setup"), "the MCP server's CI harvest composition makes app-setup a dependent");
+  assert.ok(!scope("packages/ci-health/src/index.ts").includes("packages/teaching-cards"), "packages/teaching-cards");
+  for (const dir of runners) assert.ok(!scope("packages/agent-pool/src/watch.mjs").includes(dir), dir);
+  for (const dir of runners) assert.ok(!scope("packages/ci-harvest/src/harvest.ts").includes(dir), dir);
   for (const dir of ["packages/app-setup", "packages/teaching-cards"]) assert.ok(!scope("apps/desktop/src/bridge.ts").includes(dir), dir);
   for (const dir of runners) assert.ok(!scope("packages/cli/src/index.ts").includes(dir), dir);
   for (const dir of runners) assert.ok(!scope("packages/service-host/src/index.ts").includes(dir), dir);

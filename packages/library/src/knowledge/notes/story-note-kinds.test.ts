@@ -35,6 +35,20 @@ const tally: StoryRecordKind = {
   },
 };
 
+test("6.51 · with no handed kind declaring a drill's pattern, a missing pattern is refused as no record of a kind that lists drill pattern", async () => {
+  await withLibrary(async (library) => {
+    await assert.rejects(
+      library.writeKnowledge("drill", drillNaming("sighting_000000000000") as never),
+      (error: unknown) => {
+        assert.ok(error instanceof MissingReferenceError);
+        assert.equal(error.expected, "record of a kind that lists drill pattern");
+        assert.equal(error.message, 'field "pattern" names "sighting_000000000000": there is no record of a kind that lists drill pattern with that id (it is missing or retired)');
+        return true;
+      },
+    );
+  });
+});
+
 test("6.51 · a story kind handed with a note declaration is written by writeKnowledge, write_note and library new, edited by editNote under its checkEdit, found by search_notes and opened by its name, with a reference naming no live record of its types refused naming that field and a write_note with no links placed on its story's shelf; not handed, it is refused as an unknown kind", async (t) => {
   const noPlace = { limit: undefined, title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined };
   const toolOf = (name: string): Verb<VerbInputs, NoteToolContext> => NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === name)!;
@@ -153,6 +167,22 @@ test("6.51 · a handed kind's namedBy makes a core note kind's field name a live
       );
     }
     assert.deepEqual(await library.history(), settled, "nothing was written");
+  });
+});
+
+test("6.51 · a namedBy reference to the wrong kind is refused with the declaring note's name and its reason for that field", async (t) => {
+  t.after(useStoryKinds([sighting]));
+  await withLibrary(async (library) => {
+    const rule = await library.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+    await assert.rejects(
+      library.writeKnowledge("drill", drillNaming(rule.id) as never),
+      (error: unknown) => {
+        assert.ok(error instanceof MissingReferenceError);
+        assert.equal(error.expected, "Sighting");
+        assert.equal(error.message, `field "pattern" names "${rule.id}": that is a principle record, not a Sighting (a drill replants a sighting)`);
+        return true;
+      },
+    );
   });
 });
 

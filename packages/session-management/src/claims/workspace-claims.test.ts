@@ -146,3 +146,58 @@ test("5.83 · a linked contract's capability is merged with the capabilities the
     assert.deepEqual(await mine("A"), []);
   });
 });
+
+test("5.85 · claiming an increment with an empty capabilities list fills it, ascending and once each, with the capabilities of the contracts its body names by contract id or by N.M number, merged with a capability id the body names, then claims them with it; a number that is only part of another contract's number is not matched", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second, third, fourth, decoy] = (await Promise.all([capability("Form"), capability("Mail"), capability("Audit"), capability("Queue"), capability("Other")])).sort();
+    const contract = async (of: string, title: string) => (await library.addContract({ title, capability: of })).id;
+    const byId = await contract(second!, "18.6 · Sends the welcome");
+    await contract(first!, "18.7 · Undoes the leak");
+    await contract(decoy!, "118.7 · Is another contract");
+    await contract(decoy!, "18.70 · Is yet another contract");
+    await contract(fourth!, "18.8 · Retries a bounce");
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await library.addIncrement({
+      arc, title: "named contracts", objective: "named contracts",
+      body: `Pin contract 18.7's leak-undo behavior, and ${byId}, and 18.8 · again; ${third} is touched too, and ${second} again.`,
+    });
+    const listOf = async () => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const mine = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    const made = await makeWorkspace(as("A"), id, "building the contract-named one");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(await listOf(), [first, second, third, fourth]);
+    assert.deepEqual(await mine(), [first, fourth, id, second, third].sort());
+  });
+});
+
+test("5.85 · a number or contract id that resolves to no contract fills nothing and is no error, and a list that is not empty is never changed by the contracts its body names", async () => {
+  await withWorld(async ({ log, library, project, site, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
+    const contract = async (of: string, title: string) => (await library.addContract({ title, capability: of })).id;
+    const named = await contract(first!, "18.7 · Undoes the leak");
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string, body: string, capabilities?: string[]) => {
+      const { id } = await library.addIncrement({ arc, title, objective: title, body });
+      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      return id;
+    };
+    const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const mine = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    const unknown = await increment("unknown", "Pin contract 99.9 and contract_000000000000, which are no contracts.");
+    const bare = await makeWorkspace(as("A"), unknown, "building the unknown one");
+    assert.ok(bare.ok && bare.status === "ready", JSON.stringify(bare));
+    assert.deepEqual(await listOf(unknown), []);
+    assert.deepEqual(await mine(), [unknown]);
+
+    const listed = await increment("listed", `Pin contract 18.7 and ${named}.`, [second!]);
+    const kept = await makeWorkspace(as("A", site), listed, "building the listed one");
+    assert.ok(kept.ok && kept.status === "ready", JSON.stringify(kept));
+    assert.deepEqual(await listOf(listed), [second]);
+  });
+});

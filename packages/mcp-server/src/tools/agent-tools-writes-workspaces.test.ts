@@ -209,6 +209,31 @@ test("13.6 search_notes answers with the library's ranked search grouped in the 
   });
 });
 
+test("13.6 search_notes with `projects` puts the grouped answer under each named project's prefix, every hit in the data carrying its project", async () => {
+  await withProject(async ({ folder, project, library }) => {
+    const { dovecote, story, email, confirmation } = await courierLibrary(library);
+
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const answer = await agent.call("search_notes", { query: "courier pigeon", limit: 4, projects: [project] });
+
+      assert.equal(answer.isError, false, answer.text);
+      const [prefix, heading, ...lines] = answer.text.split("\n");
+      assert.equal(prefix, `project ${project}:`);
+      assert.match(heading!, WORDS_HEADING());
+      assert.deepEqual(lines, [
+        "on no story or capability (1 shown, 2 hits, +0 more)",
+        `"Dovecote" (${dovecote.id}): A courier pigeon house  hits 2`,
+        `${story.fields.title} ${story.id}, on the story itself (story: 3 shown, 6 hits, +2 more; on the story itself: 1 shown, 2 hits, +0 more)`,
+        `"${story.fields.title}" (${story.id}): Sends a courier pigeon  hits 2`,
+        `${story.fields.title} ${story.id} > ${email.fields.title} ${email.id} (story: 3 shown, 6 hits, +2 more; capability: 2 shown, 4 hits, +1 more)`,
+        `"${email.fields.title}" (${email.id}): Courier by pigeon  hits 2`,
+        `"${confirmation.fields.title}" (${confirmation.id}): Sent once  hits 2`,
+      ]);
+      assert.deepEqual((answer.data.notes as { project: string }[]).map((note) => note.project), [project, project, project, project]);
+    });
+  });
+});
+
 test("13.6 search_notes takes `under`, a story or capability id, keeping only that branch's records with the limit and counts applied inside it, and refuses an id that is neither", async () => {
   await withProject(async ({ folder, library }) => {
     const { dovecote, story, email, confirmation, reset } = await courierLibrary(library);

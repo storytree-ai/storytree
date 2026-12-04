@@ -758,6 +758,28 @@ test("1.34 · a runner started with --fix <pr>:<increment>:<key> records one fix
   }
 });
 
+test("1.34 · a fix session's runner records fix-started when its engine ends before the first poll of its log, and a runner whose engine never names a session records none and leaves no poll timer running", async (t) => {
+  const options = await lane(t);
+  const session = "5e55105e-0000-4000-8000-0000000000f2";
+  const recorded = [];
+  options.sessionEveryMs = 60_000;
+  options.exited = async (line) => { recorded.push(line); };
+  const fix = ["--fix", "5:increment_abc:fix-5-1"];
+  await writeFile(join(options.lanesDir, "engine-override"), "claude");
+
+  options.commands.claude = command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(session)}}));`);
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded.map(({ kind, session: id, fix: key }) => [kind, id, key]), [["fix-started", session, "fix-5-1"], ["turn-ended", session, undefined]], "recorded when the run ended, though no poll came");
+
+  recorded.length = 0;
+  options.commands.claude = command(receipt);
+  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+  const before = timers();
+  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  assert.deepEqual(recorded, [], "no session id in its log: nothing recorded");
+  assert.equal(timers(), before, "the poll's timer ended with the engine run");
+});
+
 test("1.18 · A lane with no lane token of its own does not start: no engine runs and it stays queued; an engine that starts is told to load no claude.ai tool servers", async (t) => {
   const options = await lane(t);
   const told = `console.log(JSON.stringify({token:process.env.CLAUDE_CODE_OAUTH_TOKEN,connectors:process.env.ENABLE_CLAUDEAI_MCP_SERVERS??null}));`;

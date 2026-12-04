@@ -30,7 +30,7 @@ export interface Verification {
   fixes: Fix[];
 }
 
-export function verifyHooks(lines: readonly Line[], session: string, harness: string | undefined, machine: { readonly elevated?: boolean; readonly codexHooks?: "running" | "waiting" } = {}): Verification {
+export function verifyHooks(lines: readonly Line[], session: string, harness: string | undefined, machine: { readonly elevated?: boolean | "could not tell"; readonly codexHooks?: "running" | "waiting" } = {}): Verification {
   const fired = new Set(lines.filter((line) => line.session === session && line.source === "hook").map((line) => line.kind));
   if (fired.size > 0 && watchedHarness(harness)?.startEvent === false) fired.add("session-started");
   const missing = HOOK_TESTS.filter((test) => !fired.has(KIND_OF[test]));

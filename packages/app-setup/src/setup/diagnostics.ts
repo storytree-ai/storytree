@@ -144,12 +144,21 @@ function codexHooksLines(codexHooks: SetupReport["codexHooks"]): SetupLine[] {
 }
 
 function elevatedLines(machine: MachineState): SetupLine[] {
-  if (machine.elevated !== true || machine.codex === "missing") return [];
+  if (machine.elevated === undefined || machine.elevated === false || machine.codex === "missing") return [];
+  const fix = "Close this terminal, open a normal one (not \"Run as administrator\"), and start Codex from there.";
+  if (machine.elevated === "could not tell") {
+    return [{
+      check: "elevated",
+      state: "needs-attention",
+      message: "storytree could not tell whether this terminal runs as administrator (elevated), and Codex cannot run commands when started from one: its Windows sandbox times out on every command, so storytree never sees them.",
+      fix,
+    }];
+  }
   return [{
     check: "elevated",
     state: "needs-attention",
     message: "This runs in an administrator (elevated) terminal, and Codex cannot run commands from one: its Windows sandbox times out on every command, so storytree never sees them.",
-    fix: "Close this terminal, open a normal one (not \"Run as administrator\"), and start Codex from there.",
+    fix,
   }];
 }
 

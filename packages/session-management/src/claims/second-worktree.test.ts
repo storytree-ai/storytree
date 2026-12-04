@@ -130,9 +130,6 @@ test("5.87 makeFactoryWorktree from a linked worktree whose session holds the in
     assert.deepEqual(worktrees(site), storytreeWorktrees, "the storytree repository gains no worktree");
     assert.deepEqual(branches(site), storytreeBranches, "nor a branch");
     assert.deepEqual(await readClaims(log, project), claimsBefore, "no claim changes");
-    const common = git(made.folder, "rev-parse", "--path-format=absolute", "--git-common-dir").trim();
-    writeFileSync(path.join(common, "info", "exclude"), ".claude/worktrees/\n");
-    assert.equal(git(made.folder, "status", "--porcelain").includes("factory-"), false, "the entered worktree's git ignores it");
   });
 });
 

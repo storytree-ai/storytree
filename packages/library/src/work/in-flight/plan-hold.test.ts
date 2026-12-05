@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { tmpdir } from "node:os";
 
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
-import { mounted, VerbRefusal, type DoorWords } from "../../commands/verbs.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
+import { mounted, VerbRefusal, type DoorWords } from "../../door/commands/verbs.js";
 import { connect } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import * as planHold from "./plan-hold.js";

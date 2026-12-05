@@ -1,5 +1,5 @@
 import { ANSWER_ROWS, type Library, type TitleHit } from "../../api/index.js";
-import { verb, VerbRefusal, type VerbContext } from "../../verbs/verb.js";
+import { verb, VerbRefusal, type VerbContext } from "../../../verbs/verb.js";
 
 type LibraryContext = VerbContext<Library>;
 

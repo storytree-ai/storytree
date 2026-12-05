@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Library } from "../index.js";
-import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../verbs/verb.js";
+import type { Library } from "../../index.js";
+import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 
 type MediaContext = VerbContext<Library>;
 

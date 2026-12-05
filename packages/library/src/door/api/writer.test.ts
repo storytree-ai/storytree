@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
-import { HealthRecord, WorkModel } from "../map/index.js";
-import { Knowledge } from "../knowledge/index.js";
-import { connect as connectProject, LIBRARY_SCHEMA } from "../project/index.js";
-import { MemoryTransactions, SchemaRecords } from "../records/index.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../testing/pg.js";
-import { WorkInFlight } from "../work/index.js";
+import { HealthRecord, WorkModel } from "../../map/index.js";
+import { Knowledge } from "../../knowledge/index.js";
+import { connect as connectProject, LIBRARY_SCHEMA } from "../../project/index.js";
+import { MemoryTransactions, SchemaRecords } from "../../records/index.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { WorkInFlight } from "../../work/index.js";
 
 for (const backend of ["memory", "postgres", "public postgres"] as const) {
   test(`2.10 / 7.6 [${backend}] every write keeps its optional writer in history`, async () => {

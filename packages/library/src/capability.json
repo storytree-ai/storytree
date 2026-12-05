@@ -1,13 +1,13 @@
 {
   "capability": "3 · Check records",
   "exceptions": {
-    "index.ts": "7 · Front door",
+    "index.ts": "38 · Offer the front door",
     "knowledge/index.ts": "33 · Keep the memory graph",
     "knowledge/kinds.ts": "33 · Keep the memory graph",
     "knowledge/schema.ts": "33 · Keep the memory graph",
     "project/index.ts": "34 · Projects",
     "records/index.ts": "36 · Keep records",
-    "verbs/verb.ts": "16 · Commands protocol",
+    "verbs/verb.ts": "16 · Define the command shape",
     "work/index.ts": "32 · Work",
     "work/routing.ts": "32 · Work",
     "work/schema.ts": "32 · Work"

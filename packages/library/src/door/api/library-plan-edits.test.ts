@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { MissingReferenceError, RetireRefusedError } from "@storytree/library";
 
-import { withStorytree } from "../testing/library-api.js";
-import { uniqueProjectName } from "../testing/pg.js";
+import { withStorytree } from "../../testing/library-api.js";
+import { uniqueProjectName } from "../../testing/pg.js";
 
 test("7.10 projectTree marks a capability not proven that a parked arc's open work names with that arc, and drops the mark once the arc is unparked (ADR-0992)", async () => {
   const name = uniqueProjectName();

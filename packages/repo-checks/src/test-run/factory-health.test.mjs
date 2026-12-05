@@ -54,42 +54,7 @@ const alive = (pid) => {
 
 const pidIn = (file) => (existsSync(file) ? Number(readFileSync(file, "utf8").trim()) : undefined);
 
-test("7.21 · the factory-health tick holds the heavy-run lock for at most its limit: a recording still running then is ended with every process it started and no other, the lock's holder lets go, the tick fails saying the recording passed its limit, and the commit is not kept as recorded", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-limit-")));
-  const pids = [];
-  let tick;
-  t.after(() => {
-    if (tick?.pid !== undefined) {
-      try {
-        process.kill(-tick.pid, "SIGKILL");
-      } catch {}
-    }
-    for (const pid of pids) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {}
-    }
-    for (const file of ["holder.pid", "pnpm.pid", "child.pid"]) {
-      const pid = pidIn(path.join(root, file));
-      if (pid) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {}
-      }
-    }
-    removeTemp(root);
-  });
-
-  const runner = path.join(root, "runner");
-  const tickScript = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
-  mkdirSync(path.dirname(tickScript), { recursive: true });
-  copyFileSync(script, tickScript);
-
-  const factory = path.join(root, "factory");
-  const holder = path.join(factory, "plugins", "micks-dev-loop", "src", "heavy-lock.mjs");
-  mkdirSync(path.dirname(holder), { recursive: true });
-  execFileSync("git", ["init", "-q"], { cwd: factory });
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"], { cwd: factory });
+const writeHolder = (holder) => {
   writeFileSync(holder, [
     'import { spawn } from "node:child_process";',
     'import { writeFileSync } from "node:fs";',
@@ -103,6 +68,41 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
     '});',
     '',
   ].join("\n"));
+};
+
+const kill = (pid) => {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {}
+};
+
+const endEverything = (root, tick, pids) => {
+  if (tick()?.pid !== undefined) kill(-tick().pid);
+  for (const pid of pids) kill(pid);
+  for (const file of ["holder.pid", "pnpm.pid", "child.pid"]) {
+    const pid = pidIn(path.join(root, file));
+    if (pid) kill(pid);
+  }
+  removeTemp(root);
+};
+
+test("7.21 · the factory-health tick holds the heavy-run lock for at most its limit: a recording still running then is ended with every process it started and no other, the lock's holder lets go, the tick fails saying the recording passed its limit, and the commit is not kept as recorded", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-limit-")));
+  const pids = [];
+  let tick;
+  t.after(() => endEverything(root, () => tick, pids));
+
+  const runner = path.join(root, "runner");
+  const tickScript = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
+  mkdirSync(path.dirname(tickScript), { recursive: true });
+  copyFileSync(script, tickScript);
+
+  const factory = path.join(root, "factory");
+  const holder = path.join(factory, "plugins", "micks-dev-loop", "src", "heavy-lock.mjs");
+  mkdirSync(path.dirname(holder), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"], { cwd: factory });
+  writeHolder(holder);
 
   const bin = path.join(root, "bin");
   mkdirSync(bin);

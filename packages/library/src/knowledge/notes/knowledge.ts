@@ -1,7 +1,7 @@
 import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, handedNoteKinds, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
-import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "./kinds.js";
+import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
 import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionNumberPlan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
 import { MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";

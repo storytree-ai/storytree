@@ -13,7 +13,7 @@
     "./store": "./src/ci-times/store.ts",
     "./view": "./src/ci-times/view.ts",
     "./measures": "./src/ci-times/measures.ts",
-    "./kimi-usage": "./src/kimi-usage.ts"
+    "./kimi-usage": "./src/ci-times/kimi-usage.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

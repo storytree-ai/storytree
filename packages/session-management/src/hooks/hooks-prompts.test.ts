@@ -251,7 +251,10 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         writeTokens(guidance);
         assert.equal(await ask("default"), undefined);
         writeTokens(guidance + 1);
-        const context = await ask("default", "claude-code", "Continue with the claim");
+        const context = await waitUntil(async () => {
+          const asked = await ask("default", "claude-code", "Continue with the claim");
+          return /hand off/i.test(asked ?? "") ? asked : undefined;
+        }, 300_000, "advice past guidance alongside definitions");
         advice(context, guidance + 1, guidance);
         assert.match(context!, /Claim .*Holding a capability/);
         assert.equal(await ask("default", "claude-code", "Continue with the claim"), undefined, "remembered across separate hook processes");
@@ -266,7 +269,10 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         writeTokens(123_456);
         assert.equal(await ask("changed"), undefined);
         setSetting("context-guidance", "123455", home);
-        advice(await ask("changed"), 123_456, 123_455);
+        advice(await waitUntil(async () => {
+          const asked = await ask("changed");
+          return /hand off/i.test(asked ?? "") ? asked : undefined;
+        }, 300_000, "advice for the changed setting"), 123_456, 123_455);
         assert.equal(await ask("changed"), undefined);
       });
       await t.test("Codex past guidance still gets definitions without advice", async () => {
@@ -289,7 +295,10 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         assert.equal(await ask("missing"), undefined);
         rmSync(path.join(home, "settings.json"));
         setSetting("context-guidance", "123455", home);
-        advice(await ask("missing"), 900_000, 123_455);
+        advice(await waitUntil(async () => {
+          const asked = await ask("missing");
+          return /hand off/i.test(asked ?? "") ? asked : undefined;
+        }, 300_000, "advice once readings and settings are readable again"), 900_000, 123_455);
       });
     });
   } finally {

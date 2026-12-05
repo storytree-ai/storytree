@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 const script = fileURLToPath(new URL("../../box/factory-health.sh", import.meta.url));
 
@@ -41,4 +41,111 @@ test("7.18 · the factory-health tick tells the verdict turns from the box's app
   assert.deepEqual(none.tells, []);
   assert.match(none.out, /no storytree checkout at .*missing/);
   assert.match(none.out, /no factory clone/);
+});
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const pidIn = (file) => (existsSync(file) ? Number(readFileSync(file, "utf8").trim()) : undefined);
+
+test("7.21 · the factory-health tick holds the heavy-run lock for at most its limit: a recording still running then is ended with every process it started and no other, the lock's holder lets go, the tick fails saying the recording passed its limit, and the commit is not kept as recorded", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-limit-")));
+  const pids = [];
+  let tick;
+  t.after(() => {
+    if (tick?.pid !== undefined) {
+      try {
+        process.kill(-tick.pid, "SIGKILL");
+      } catch {}
+    }
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    for (const file of ["holder.pid", "pnpm.pid", "child.pid"]) {
+      const pid = pidIn(path.join(root, file));
+      if (pid) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
+    }
+    removeTemp(root);
+  });
+
+  const runner = path.join(root, "runner");
+  const tickScript = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
+  mkdirSync(path.dirname(tickScript), { recursive: true });
+  copyFileSync(script, tickScript);
+
+  const factory = path.join(root, "factory");
+  const holder = path.join(factory, "plugins", "micks-dev-loop", "src", "heavy-lock.mjs");
+  mkdirSync(path.dirname(holder), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"], { cwd: factory });
+  writeFileSync(holder, [
+    'import { spawn } from "node:child_process";',
+    'import { writeFileSync } from "node:fs";',
+    'const dir = process.env.HOLDER_DIR;',
+    'const at = process.argv.indexOf("--");',
+    'writeFileSync(`${dir}/holder.pid`, String(process.pid));',
+    'const child = spawn(process.argv[at + 1], process.argv.slice(at + 2), { stdio: "inherit" });',
+    'child.on("exit", (code) => {',
+    '  writeFileSync(`${dir}/released`, String(code));',
+    '  process.exit(code ?? 1);',
+    '});',
+    '',
+  ].join("\n"));
+
+  const bin = path.join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "pnpm"), [
+    "#!/usr/bin/env bash",
+    'case "$*" in',
+    '  *check:factory-health*)',
+    `    sleep 300 & echo $! > "${root}/child.pid"`,
+    `    echo $$ > "${root}/pnpm.pid"`,
+    "    wait",
+    "    ;;",
+    "esac",
+    "",
+  ].join("\n"));
+  chmodSync(path.join(bin, "pnpm"), 0o755);
+
+  const tellFrom = path.join(root, "storytree");
+  mkdirSync(tellFrom);
+  const last = path.join(root, "last");
+  const unrelated = spawn("sleep", ["300"], { stdio: "ignore" });
+  pids.push(unrelated.pid);
+
+  let output = "";
+  let exit;
+  tick = spawn("bash", [tickScript], {
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOLDER_DIR: root, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_FACTORY_HEALTH_LIMIT: "2s", STORYTREE_TELL_FROM: tellFrom },
+  });
+  tick.stdout.on("data", (chunk) => (output += chunk));
+  tick.stderr.on("data", (chunk) => (output += chunk));
+  tick.on("exit", (code, signal) => (exit = { code, signal }));
+
+  await waitUntil(() => exit, 30000, "the tick to end within its recording limit, not hang on the recording");
+  assert.notEqual(exit.code, 0, output);
+  assert.match(output, /limit/i);
+
+  const hung = pidIn(path.join(root, "pnpm.pid"));
+  const hungChild = pidIn(path.join(root, "child.pid"));
+  assert.ok(hung && hungChild, `the recording started both processes: ${output}`);
+  await waitUntil(() => !alive(hung), 10000, "the hung recording to be gone");
+  await waitUntil(() => !alive(hungChild), 10000, "the hung recording's child to be gone");
+  assert.equal(alive(unrelated.pid), true);
+  assert.ok(existsSync(path.join(root, "released")), "the lock's holder exited on its own, letting the lock go");
+  assert.equal(existsSync(last), false);
 });

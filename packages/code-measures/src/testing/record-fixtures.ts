@@ -17,7 +17,7 @@ export interface ReadingsDb {
 
 export interface ReadingsSeam {
   measureReadingsPool(server: Pick<Storytree, "ownDatabase">): Promise<ReadingsDb>;
-  measureSeries(db: ReadingsDb, of: { project: string; story: string; measure: string; version: number }): Promise<{ story: string; measure: string; version: number; value: number; unit: string; commit: string; committed: string; machine: string; runs: number }[]>;
+  measureSeries(db: ReadingsDb, of: { project: string; story: string; measure: string; version: number }): Promise<{ story: string; measure: string; version: number; value: number; unit: string; commit: string; committed: string; machine: string; runs: number; detail?: string }[]>;
 }
 
 export const seam = codeMeasures as unknown as ReadingsSeam;

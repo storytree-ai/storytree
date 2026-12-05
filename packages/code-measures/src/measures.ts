@@ -38,15 +38,17 @@ export interface BaseMeasureReader {
   readonly measure: string;
   readonly version: number;
   read?(story: StoryMeasures): number | null;
+  detail?(story: StoryMeasures): string | undefined;
   sample?(at: SampleAt): Promise<Sampled | undefined>;
   tree?(card: Scorecard): number | null;
   readonly beside?: string;
 }
 
-const reader = (measure: string, read: (story: StoryMeasures) => number | null | undefined): BaseMeasureReader => ({
+const reader = (measure: string, read: (story: StoryMeasures) => number | null | undefined, detail?: BaseMeasureReader["detail"]): BaseMeasureReader => ({
   measure,
   version: 1,
   read: (story) => read(story) ?? null,
+  ...(detail === undefined ? {} : { detail }),
 });
 
 const treeReader = (measure: string, tree: (readings: Scorecard["readings"]) => number | null): BaseMeasureReader => ({
@@ -65,7 +67,11 @@ function loosenessPer1000(story: StoryMeasures): number | null {
 export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   reader("measure_6fca8f2f796f", (story) => story.size?.sourceLines),
   reader("measure_e8099a210c90", (story) => story.complexity?.p90),
-  reader("measure_9294441d4118", (story) => story.complexity?.max),
+  reader("measure_9294441d4118", (story) => story.complexity?.max, (story) => {
+    const complexity = story.complexity;
+    if (complexity?.max === null || complexity?.max === undefined || complexity.maxFunction === null) return undefined;
+    return `${complexity.maxFunction.name} in ${complexity.maxFunction.path}`;
+  }),
   reader("measure_63ffdee262b1", (story) => story.complexity?.per1000),
   reader("measure_e4e1f069475f", (story) => story.complexity?.lengthP90),
   reader("measure_47fd18d20974", (story) => story.duplication?.share),
@@ -73,7 +79,10 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   reader("measure_46164b2d5fec", (story) => story.coupling?.dependencies.length),
   reader("measure_0055d2326d24", (story) => story.coupling?.dependents.length),
   reader("measure_cf2dac1e33d1", (story) => story.surface),
-  reader("measure_34498f5ac5b2", loosenessPer1000),
+  reader("measure_34498f5ac5b2", loosenessPer1000, (story) => {
+    const loose = story.looseness;
+    return loose === undefined ? undefined : `${loose.any + loose.asCasts + loose.suppressions + loose.eslintDisables} raw`;
+  }),
   { ...reader("measure_99b7b76e0140", (story) => story.churn?.relative), version: 2 },
   treeReader("measure_95b08bc74a9e", ({ cycles }) => cycles.length),
   treeReader("measure_6988ced57cee", ({ inversions }) => inversions.length),

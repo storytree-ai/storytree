@@ -236,6 +236,26 @@ test("1.2 · The harvest sends each flaky failing test of a CI run to its one in
   assert.match(harvestText(counts), /flakes routed: 6 flaky tests to 4 investigations/);
 });
 
+test("1.2 · A forward-slash file failure joins the open investigation whose title names it with backslashes", async () => {
+  const file = "packages/cli/src/front-door.test.ts";
+  const run = failed(62, { event: "push", branch: "main" });
+  const investigation = { id: "arc_14ec44924dc5", fields: { title: 'The flaky test "packages\\cli\\src\\front-door.test.ts" passes reliably' } };
+  const { library, flakes } = libraryOf([
+    { id: "increment_2d1df8740e5c", fields: { arc: investigation.id, status: "active", title: "Find why it flakes" } },
+  ], [], [investigation]);
+  const facts: HarvestSource["facts"] = async () => ({
+    jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 2, log: logOf("packages/cli", [file]) }], reach: new Set(), passedSameHead: false,
+  });
+
+  await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(flakes.map(({ test, seen, evidence }) => ({ test, seen, evidence })), [{
+    test: file,
+    seen: "run 62",
+    evidence: "run 62 at aaaaaaaaaa62 (push): the harvest read it as a flake, since it is under investigation as a flaky test (arc_14ec44924dc5).",
+  }], "the failure joins the existing investigation instead of parking a second one for the same file");
+});
+
 test("1.2 · The harvest sorts a failing test as the watcher it is handed reads the run, whatever the run's own log says", async () => {
   const run = failed(61, { event: "push", branch: "main" });
   const reading = (outside: boolean) => {

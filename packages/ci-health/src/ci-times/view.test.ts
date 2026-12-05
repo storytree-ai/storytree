@@ -81,7 +81,7 @@ test("6.6 · the cycle count sits between time to merge and the plan usage gauge
     { engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" },
   ];
   const html = renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW);
-  assert.deepEqual(lines(html), ["To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂", CYCLES_LINE, "Claude", "Kimi"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW)), ["To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂", CYCLES_LINE, "Claude", "Kimi"]);
   assert.ok(html.indexOf(CYCLES_LINE) < html.indexOf('role="meter"'), "the cycle count comes before the first gauge");
 });
 

@@ -55,6 +55,9 @@ export interface LaneRow {
   readonly dollars?: number;
   readonly rounds?: number;
   readonly fixSessions: number;
+  readonly reviewSessions?: number;
+  readonly fixSessionsPerRed?: number | undefined;
+  readonly fixSessionsPerPullRequest?: number | undefined;
   readonly queueReds: number;
   readonly stories: readonly Touched[];
   readonly capabilities: readonly Touched[];
@@ -152,6 +155,7 @@ interface Shared {
   readonly placedOf: ReadonlyMap<string, PlacedFile>;
   readonly backOffs: ReadonlyMap<string, readonly BackOff[]>;
   readonly fixes: ReadonlyMap<string, number>;
+  readonly reds: readonly Red[];
   readonly queued: readonly Line[];
 }
 
@@ -204,10 +208,12 @@ function includeBackOffClaims(drove: Map<string, Map<string, number>>, refused: 
 }
 
 function fixCount(increment: string, reds: readonly Red[], named: readonly Named[], started: readonly FixStarted[], backed: readonly Refusal[]): number {
-  const mine = reds.filter((line) => line.increment === increment);
+  const all = reds.filter((line) => line.increment === increment);
+  const mine = all.filter((line) => line.review !== true);
+  const distinct = mine.filter((line, index) => line.fix === undefined || mine.findLastIndex((other) => other.fix === line.fix) === index);
   let backedFixes = 0;
-  for (const [index, red] of mine.entries()) {
-    const next = mine[index + 1]?.seq ?? Number.POSITIVE_INFINITY;
+  for (const red of distinct) {
+    const next = all.find((line) => line.seq > red.seq)?.seq ?? Number.POSITIVE_INFINITY;
     const backedOff = (session: string, after: number) => backed.some((refusal) =>
       refusal.session === session && (refusal.increment ?? refusal.under) === increment && refusal.seq > after && refusal.seq < next);
     if (red.fix !== undefined) {
@@ -217,7 +223,7 @@ function fixCount(increment: string, reds: readonly Red[], named: readonly Named
     const marker = new RegExp(`^Fix PR #${red.pr}, session \\d+$`);
     if (named.some((one) => marker.test(one.title) && one.seq > red.seq && one.seq < next && backedOff(one.session, one.seq))) backedFixes += 1;
   }
-  return mine.length - backedFixes;
+  return distinct.length - backedFixes;
 }
 
 function backOffOf(line: Refusal, spends: ReadonlyMap<string, Map<string, Spend> | undefined>, capabilityOf: CapabilityOf, increments: ReadonlyMap<string, string>): BackOff {
@@ -368,6 +374,10 @@ function rowOf(increment: Closed, shared: Shared): LaneRow {
   if (round === undefined) unattributed.rounds = "no part keeping a QA ledger is mounted here";
   const listed = listedTouched(increment.fields.capabilities ?? [], shared.capabilityOf);
   const filed = filesTouched(pr, shared, unattributed);
+  const reds = shared.reds.filter((line) => line.increment === increment.id);
+  const redCount = new Set(reds.map((line) => line.head === undefined ? `legacy:${line.seq}` : JSON.stringify([line.pr, line.head]))).size;
+  const redPulls = new Set(reds.map((line) => line.pr)).size;
+  const fixSessions = shared.fixes.get(increment.id) ?? 0;
   return {
     increment: increment.id,
     title: increment.fields.title,
@@ -378,7 +388,10 @@ function rowOf(increment: Closed, shared: Shared): LaneRow {
     ...(tokens === undefined ? {} : { tokens }),
     ...(dollars === undefined ? {} : { dollars }),
     ...(round === undefined ? {} : { rounds: round }),
-    fixSessions: shared.fixes.get(increment.id) ?? 0,
+    fixSessions,
+    reviewSessions: reds.filter((line) => line.review === true).length,
+    ...(redCount === 0 ? {} : { fixSessionsPerRed: fixSessions / redCount }),
+    ...(redPulls === 0 ? {} : { fixSessionsPerPullRequest: fixSessions / redPulls }),
     queueReds: shared.queued.filter((line) => line.kind === "queue-red" && line.increment === increment.id).length,
     stories: touched(listed.stories, filed.stories),
     capabilities: touched(listed.capabilities, filed.capabilities),
@@ -428,6 +441,6 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
   const rounds = sources.reviewRounds === undefined ? undefined : await sources.reviewRounds(ids);
   const filesOf = await filesByPr(closed, sources);
   const placedOf = await placedFiles(filesOf, sources);
-  const shared: Shared = { sessionsOf, spends, drove, rounds, capabilityOf, sources, filesOf, placedOf, backOffs, fixes, queued };
+  const shared: Shared = { sessionsOf, spends, drove, rounds, capabilityOf, sources, filesOf, placedOf, backOffs, fixes, reds, queued };
   return closed.map((increment) => rowOf(increment, shared)).sort((a, b) => a.closed.localeCompare(b.closed) || a.increment.localeCompare(b.increment));
 }

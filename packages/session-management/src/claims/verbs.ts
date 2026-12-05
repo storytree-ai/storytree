@@ -328,7 +328,7 @@ const redPr = verb({
     family: "workspace",
     name: "red",
     summary: "the watcher's: record a handed-over pull request found red as it starts its fix session, a pr-red activity line (ADR-1064 D4)",
-    usage: "workspace red <pr> --increment <id> [--conflict] [--check <name> ...] [--fix <key>]",
+    usage: "workspace red <pr> --increment <id> [--conflict] [--check <name> ...] [--fix <key>] [--review] [--head <sha>]",
   },
   tool: { absent: "the Mint box's watcher runs it when it starts a fix session for a red pull request" },
   inputs: {
@@ -337,10 +337,12 @@ const redPr = verb({
     conflict: { kind: "switch", describe: "the pull request conflicts with main" },
     check: { kind: "text", many: true, optional: true, describe: "a failed check's name" },
     fix: { kind: "text", optional: true, describe: "the key the watcher gave the fix session it dispatched for this red" },
+    review: { kind: "switch", describe: "the session starting on this red is a review" },
+    head: { kind: "text", optional: true, describe: "the pull request's head this red handled" },
   },
-  async act({ pr: typed, increment, conflict, check, fix }, context: SessionVerbContext) {
+  async act({ pr: typed, increment, conflict, check, fix, review, head }, context: SessionVerbContext) {
     const { recordRed } = await import("./claims.js");
-    await recordRed(context, prNumber(typed), increment, conflict, [...check], fix);
+    await recordRed(context, prNumber(typed), increment, conflict, [...check], fix, review === true, head);
     return { text: `Recorded PR #${typed} red${conflict ? ", conflicting with main" : ""}${check.length === 0 ? "" : `: ${check.join(", ")} failed`}.` };
   },
 });

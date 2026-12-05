@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { type FieldsOf, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
+import { type FieldsOf, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { facesOf, storyEdges } from "./plan-tree.js";
 

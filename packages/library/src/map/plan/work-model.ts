@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, loopThrough, nextFree, separated, within } from "./plan-numbers.js";

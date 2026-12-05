@@ -157,11 +157,12 @@ function registerWorkspaceTools(define: Define, merges: MergeWatch): void {
       reason: z.string().min(1).describe("What you are about to do, of any length: until you name your session, its row in the sessions list reads this, cut at a word to 40 characters"),
       despite_open_pulls: z.boolean().optional().describe("Make it even though open pull requests were already made for this work; only once you have read them and know why"),
       despite_local_branches: z.boolean().optional().describe("Make it even though local branches made for this work have commits main does not; only once you have read them and know why"),
+      new_worktree: z.boolean().optional().describe("From a linked worktree: make a second worktree for this work, keeping the claims held here; the first worktree takes no edits until it is entered again"),
     }),
-    async ({ capability, increment, reason, despite_open_pulls, despite_local_branches }, call) => {
+    async ({ capability, increment, reason, despite_open_pulls, despite_local_branches, new_worktree }, call) => {
       const id = capability ?? increment;
       if (id === undefined || (capability !== undefined && increment !== undefined)) return { text: ONE_PART, refused: true, data: { made: false } };
-      const made = await makeWorkspace(claimContext(call), id, reason, merges, { despiteOpenPulls: despite_open_pulls === true, despiteLocalBranches: despite_local_branches === true });
+      const made = await makeWorkspace(claimContext(call), id, reason, merges, { despiteOpenPulls: despite_open_pulls === true, despiteLocalBranches: despite_local_branches === true, newWorktree: new_worktree === true });
       if (!made.ok) return { text: await workspaceRefusalText(call.library, id, made), refused: true, data: { made: false } };
       if (made.status === "prepared") {
         const { ref, name, base, status } = made;

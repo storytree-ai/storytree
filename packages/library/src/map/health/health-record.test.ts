@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { connect } from "../project/index.js";
-import { MissingReferenceError, NewerSchemaError, type RecordType } from "../records/index.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { connect } from "../../project/index.js";
+import { MissingReferenceError, NewerSchemaError, type RecordType } from "../../records/index.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { capabilityStatus, type HealthEntry } from "./index.js";
 import {
   assertTimestamp,

@@ -1,4 +1,4 @@
-import type { AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain } from "../health/index.js";
+import type { AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain } from "../map/index.js";
 import { connect as connectServer, InheritedRecords, SCHEMA_VERSIONS, type ConnectOptions, type OpenOptions, type OwnDatabaseOptions, type Project, type ProjectSnapshot, type Reached, type Storytree as Server } from "../project/index.js";
 import type { Pool } from "pg";
 import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, type FieldEdit, type FieldsOf, isPluginKind, linkingIn, naming, type RecordType, type SchemaRecord, UnknownTypeError, type WriteOptions } from "../records/index.js";

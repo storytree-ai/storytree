@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { day, ids, nonEmpty, scale } from "../records/rules/fields.js";
+import { day, ids, nonEmpty, scale } from "../../records/rules/fields.js";
 
 const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a repository is written owner/name");
 

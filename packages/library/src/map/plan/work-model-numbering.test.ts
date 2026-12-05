@@ -1,7 +1,7 @@
 // Capability 4 · The plan
 import assert from "node:assert/strict";
 
-import { SchemaError, type SchemaRecord } from "../records/index.js";
+import { SchemaError, type SchemaRecord } from "../../records/index.js";
 import { ANCHOR_ID, anchorGaps } from "./index.js";
 import { at, BACKENDS, contractOn, laterThan, schemaError, untyped } from "./testing/work-model.js";
 

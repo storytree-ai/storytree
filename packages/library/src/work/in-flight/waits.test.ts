@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, MissingReferenceError, SchemaRecords, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
-import { WorkModel } from "../../plan/index.js";
+import { WorkModel } from "../../map/index.js";
 import { WaitLoopError, WorkInFlight } from "../index.js";
 
 interface Library {

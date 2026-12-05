@@ -1,7 +1,7 @@
 // Capability 4 · The plan
 import assert from "node:assert/strict";
 
-import { SchemaError, type SchemaRecord } from "../records/index.js";
+import { SchemaError, type SchemaRecord } from "../../records/index.js";
 import type { PluginPlan } from "./index.js";
 import { BACKENDS, contractOn, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, schemaError, untyped } from "./testing/work-model.js";
 

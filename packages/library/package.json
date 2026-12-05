@@ -9,7 +9,7 @@
     "./commands": "./src/commands/index.ts",
     "./whole-words": "./src/knowledge/search/whole-words.ts",
     "./librarian": "./src/librarian/index.ts",
-    "./pr-cutover": "./src/plan/pr-cutover.ts",
+    "./pr-cutover": "./src/map/plan/pr-cutover.ts",
     "./connection-error": "./src/project/shared/connection-error.ts",
     "./reads": "./src/project/shared/reads.ts",
     "./printable": "./src/api/printable.ts",

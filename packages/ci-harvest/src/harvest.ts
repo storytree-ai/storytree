@@ -17,7 +17,7 @@ function answeredBy(increments: readonly { id: string; fields: { title: string; 
   const ran = new RegExp(`(?<!\\d)${run}(?!\\d)`);
   return increments.find(({ fields }) => (fields.title.includes(test) || named?.test(fields.title) === true) && ran.test(`${fields.title}\n${fields.body ?? ""}`))?.id;
 }
-const BY = "storytree harvest ci";
+const BY = "storytree redblue ci";
 
 export interface FailedRun {
   readonly id: number;

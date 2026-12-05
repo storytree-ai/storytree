@@ -36,6 +36,7 @@ test("3.76 · the status line in a project records the Claude weekly reading its
       const { seenAt, ...rest } = reading!;
       assert.deepEqual(rest, {
         engine: "claude",
+        window: "week",
         percent: 63,
         resetsAt: new Date(resets * 1000).toISOString(),
         source: "Claude Code status line",

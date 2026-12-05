@@ -1,12 +1,12 @@
-export { connect } from "./api/index.js";
-export type { AttachedMedia, Change, Changes, ChangesFilter, FyiNote, Library, MediaEntry, MediaFile, NewMedia, PluginRecords, Storytree } from "./api/index.js";
+export { connect } from "./door/api/index.js";
+export type { AttachedMedia, Change, Changes, ChangesFilter, FyiNote, Library, MediaEntry, MediaFile, NewMedia, PluginRecords, Storytree } from "./door/api/index.js";
 export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reached, OwnDatabaseOptions, ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord } from "./project/index.js";
 
 export { CONNECT_TIMEOUT_MS, ConnectionError, connectionString, explainConnectTimeout, ProjectGoneError, ProjectNameError, RestoreRefusedError, SEED_CONNECTION } from "./project/index.js";
 export { knowledgeGuidance, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "./knowledge/index.js";
 export { DependencyLoopError, MissingReferenceError } from "./records/index.js";
 export { NumberTakenError } from "./records/index.js";
-export type { Counts, KindCount, RecentChange, TitleHit } from "./api/index.js";
+export type { Counts, KindCount, RecentChange, TitleHit } from "./door/api/index.js";
 export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, pullSaid } from "./map/index.js";
 export { LifecycleError, RetireRefusedError, WaitLoopError } from "./work/index.js";
 export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parseSchedule, SchemaError, UnknownTypeError } from "./records/index.js";

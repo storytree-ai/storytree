@@ -1,5 +1,6 @@
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
 
+import { CATCH_REPORT } from "./catch.js";
 import type { WatcherReading } from "./harvest.js";
 
 type HarvestPlace = VerbContext & { watcher?(): Promise<WatcherReading> };
@@ -28,5 +29,5 @@ const ci = verb({
 });
 
 export const HARVEST_FAMILIES: readonly VerbFamily[] = [
-  { name: "harvest", summary: "harvesting failed CI runs: flakes to their investigations, real failures and escapes to escape patterns", order: 18.5, verbs: [ci] },
+  { name: "harvest", summary: "harvesting failed CI runs: flakes to their investigations, real failures and escapes to escape patterns", order: 18.5, verbs: [ci, CATCH_REPORT] },
 ];

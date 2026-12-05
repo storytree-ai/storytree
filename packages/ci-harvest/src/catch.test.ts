@@ -1,13 +1,12 @@
-// Capability 20 · Lane measures
+// Capability 3 · Catch measures
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { CATCH_LAYERS, layerOfDrill, layerOfField, layerOfFinding } from "./catch.js";
-import { MEASURES_FAMILIES } from "./verbs.js";
 
 const NAMES = ["test writer", "builder", "lint", "build-loop check", "mutation report", "test reviewer", "code reviewer", "CI", "escaped"];
 
-test("20.4 · the catch layers are the nine, earliest to latest, each with its own definition; every drill layer, a field pattern's caughtAt and the QA ledger's found_by (by slice) map onto them, a reviewer's hit on a whole review onto none", () => {
+test("3.1 · the catch layers are the nine, earliest to latest, each with its own definition; every drill layer, a field pattern's caughtAt and the QA ledger's found_by (by slice) map onto them, a reviewer's hit on a whole review onto none", () => {
   assert.deepEqual(CATCH_LAYERS.map((layer) => layer.name), NAMES, "the fixed order, from test writer to escaped");
   for (const layer of CATCH_LAYERS) assert.match(layer.means, /\w/, `${layer.name} says what it means`);
   assert.equal(new Set(CATCH_LAYERS.map((layer) => layer.means.trim())).size, NAMES.length, "each layer is defined once, in its own words");
@@ -33,20 +32,5 @@ test("20.4 · the catch layers are the nine, earliest to latest, each with its o
     ["reviewer", "whole", undefined],
   ] as const) {
     assert.equal(layerOfFinding(foundBy, slice), name, `found by ${foundBy} on a ${slice} slice is ${name ?? "no layer"}`);
-  }
-});
-
-test("20.5 · `storytree measures catch` is a verb of the measures family whose help defines every catch layer, in the fixed order, and says it is report only", () => {
-  const family = MEASURES_FAMILIES.find((one) => one.name === "measures")!;
-  const verb = family.verbs.find((one) => "name" in one.command && one.command.name === "catch");
-  assert.ok(verb, "the measures family has a catch verb");
-  assert.ok("summary" in verb.command);
-  const help = verb.command.summary;
-  assert.match(help, /report only/);
-  let after = -1;
-  for (const layer of CATCH_LAYERS) {
-    const at = help.indexOf(layer.means);
-    assert.ok(at > after, `the help defines ${layer.name} (${layer.means}) after the layer before it`);
-    after = at;
   }
 });

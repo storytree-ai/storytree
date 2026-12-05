@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, handedNoteKinds, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "./kinds.js";
@@ -121,7 +121,13 @@ function refuseFrozenEdit(note: Note, change: object): void {
 
 const NOTE: Expected = artifactsOnly(noteTypes);
 const ENFORCEABLE: Expected = { name: "principle or guardrail", types: ["principle", "guardrail"], why: "a check enforces the principle or guardrail note that carries its rule's reason" };
-const REPLANTABLE: Expected = { name: "escape pattern", types: ["escape"], why: "a drill replants a harvested escape pattern" };
+const NAMABLE_FIELDS: Readonly<Record<string, readonly string[]>> = { drill: ["pattern"] };
+
+function namedBy(kind: string, field: string): Expected {
+  const namers = handedNoteKinds().filter(({ note }) => note.namedBy?.some((one) => one.kind === kind && one.field === field) === true);
+  const whys = namers.flatMap(({ note }) => note.namedBy!.filter((one) => one.kind === kind && one.field === field).map(({ why }) => why));
+  return { name: namers.map(({ note }) => note.name).join(" or ") || `record of a kind that lists ${kind} ${field}`, types: namers.map(({ kind: named }) => named) as RecordType[], why: whys.join("; ") };
+}
 
 export class Knowledge {
   readonly #records: SchemaRecords;
@@ -409,7 +415,7 @@ export class Knowledge {
     for (const step of listOf(at["stepRefs"])) await checkReferences(this.#records, "stepRefs", fieldOf(step, "refs"), NOTE);
     for (const edge of listOf(at["branchEdges"])) await checkReference(this.#records, "branchEdges", fieldOf(edge, "to"), NOTE);
     await checkReferences(this.#records, "enforces", at["enforces"], ENFORCEABLE);
-    await checkReference(this.#records, "pattern", at["pattern"], REPLANTABLE);
+    for (const field of NAMABLE_FIELDS[kind] ?? []) await checkReference(this.#records, field, at[field], namedBy(kind, field));
     for (const { field, types, why } of handedNoteKind(kind)?.note.references ?? []) {
       await checkReference(this.#records, field, at[field], { name: types.join(" or "), types: types as RecordType[], why });
     }

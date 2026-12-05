@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -337,5 +336,29 @@ test("11.1 show_plan reads every live arc's increments in one ask of the board's
     const plan = await acts.get("show_plan")!({} as never, call);
     for (const title of ["Launch", "Relaunch", "Sunset"]) assert.ok(plan.text.includes(`"${title} release"`), plan.text);
     assert.deepEqual(asked, { arcView: 0, arcViews: 0, boardArcs: 1 });
+  });
+});
+
+test("app-setup 11.13 in a project whose package.json's packageManager names pnpm, wire_pipeline's test job enables pnpm through corepack before its install and tests, and a project not on GitHub is told the same command", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const install = "pnpm install --frozen-lockfile";
+    await withAgent(folder, claudeCode("claude-1", { protection: async () => "allowed" }), async (agent) => {
+      writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name: "shop", packageManager: "npm@10.9.0" }));
+      const plain = await agent.call("wire_pipeline", { install: "npm ci", test: "npm test" });
+      assert.equal(plain.isError, false, plain.text);
+      assert.deepEqual(testJobRuns(readFileSync(path.join(folder, ".github/workflows/storytree.yml"), "utf8")), ["npm ci", "npm test"]);
+
+      writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name: "shop", packageManager: "pnpm@9.15.0" }));
+      const wired = await agent.call("wire_pipeline", { install, test: "pnpm test" });
+      assert.equal(wired.isError, false, wired.text);
+      assert.deepEqual(testJobRuns(readFileSync(path.join(folder, ".github/workflows/storytree.yml"), "utf8")), ["corepack enable", install, "pnpm test"]);
+
+      git(folder, "remote", "set-url", "origin", "https://gitlab.com/someone/shop.git");
+      const elsewhere = await agent.call("wire_pipeline", { install, test: "pnpm test" });
+      assert.equal(elsewhere.isError, false, elsewhere.text);
+      assert.match(elsewhere.text, /corepack enable\n(?: {2}.*\n)*? {2}pnpm install --frozen-lockfile\n/, elsewhere.text);
+    });
   });
 });

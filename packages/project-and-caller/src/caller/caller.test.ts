@@ -1,4 +1,3 @@
-// Capability 3 · The caller
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Line } from "@storytree/library";

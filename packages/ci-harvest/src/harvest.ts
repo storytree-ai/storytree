@@ -3,6 +3,8 @@ import type { FieldsOf, Library, SchemaRecord, WriteOptions } from "@storytree/l
 import type { GitHub } from "@storytree/ci-health";
 import { investigateFlakyTest, placeOf } from "@storytree/ci-health/investigate";
 
+import { escapesOf } from "./kind.js";
+
 export type ScopeRule = (files: readonly string[]) => { readonly full: boolean; readonly dirs: readonly string[] };
 
 export const CODE_WORKFLOWS: ReadonlySet<string> = new Set(["CI"]);
@@ -263,7 +265,7 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   const windowMs = days * 86_400_000;
   const runs = await source.failedRuns(new Date(now.getTime() - windowMs));
   const done = await ledger.harvested(runs.map(({ id }) => id));
-  const patterns = await library.list("escape");
+  const patterns = await escapesOf(library);
   let tree: Awaited<ReturnType<Library["projectTree"]>> | undefined;
   const treeOf = async () => (tree ??= await library.projectTree());
   const counts: Tally = { runs: runs.length, already: 0, infra: 0, ownHealth: 0, noTest: 0, waiting: 0, unsettled: 0, flakes: 0, real: 0, escaped: 0, unread: 0 };

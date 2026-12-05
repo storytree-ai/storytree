@@ -1,0 +1,148 @@
+import { access, mkdtemp, readFile, writeFile, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { removeTemp } from "@storytree/test-waits";
+
+import { wakeQuestionPrep, type PrepRun, type PrepWake } from "../question-prep.js";
+
+export const PROCESS = "process_04f988e3237f";
+export const T0 = new Date("2026-12-04T09:30:00.000Z");
+export const SECOND = 1_000;
+export const Q = ["question_000000000001", "question_000000000002", "question_000000000003", "question_000000000004", "question_000000000005", "question_000000000006"] as const;
+
+export interface Told {
+  readonly title: string;
+  readonly what: string;
+  readonly about: string;
+  readonly by: string;
+  readonly attempt?: string;
+}
+
+export type AttemptFiles = PrepRun["files"] & { readonly session: string; readonly report: string; readonly pid: string };
+
+export interface AttemptJournal {
+  readonly questions: readonly string[];
+  readonly startedAt: string;
+  readonly unit: string;
+  readonly files: AttemptFiles;
+  readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
+  readonly outcome?: {
+    readonly state: "failed" | "succeeded";
+    readonly at: string;
+    readonly code?: number;
+    readonly reason: string;
+    readonly sessionId?: string;
+    readonly diagnostic?: string;
+    readonly questions: readonly string[];
+    readonly files: AttemptFiles;
+  };
+  readonly recordedAt?: string;
+  readonly surfacedQuestions?: readonly string[];
+  readonly surfacedAt?: string;
+  readonly resolvedAt?: string;
+}
+
+export interface AttemptSummary {
+  readonly run: string;
+  readonly sessionId?: string;
+  readonly diagnostic?: string;
+  readonly questions: readonly string[];
+  readonly files: AttemptFiles;
+}
+
+export interface ScheduledOutcome {
+  readonly process: string;
+  readonly outcome: "ok" | "failed";
+  readonly attempt: string;
+  readonly note: string;
+}
+
+export type Wake = PrepWake & { readonly concerns?: readonly AttemptSummary[]; readonly standing?: readonly AttemptSummary[] };
+
+export interface Box {
+  readonly dir: string;
+  readonly launched: PrepRun[];
+  readonly told: Told[];
+  readonly recorded: ScheduledOutcome[];
+  readonly live: Set<number>;
+  readonly units: Map<string, "active" | "terminal">;
+  wake(raised: readonly string[], options?: {
+    at?: number;
+    held?: string;
+    launch?: (run: PrepRun) => void | Promise<void>;
+    tell?: (fyi: Told) => Promise<unknown>;
+    record?: (outcome: ScheduledOutcome) => void | Promise<unknown>;
+    unitState?: (unit: string) => "active" | "terminal" | undefined;
+    graceMs?: number;
+  }): Promise<Wake>;
+  pending(): Promise<string[]>;
+  journal(run: PrepRun): Promise<AttemptJournal>;
+  unitStarts(run: PrepRun, pid: number): Promise<void>;
+  unitEnds(run: PrepRun, code: number | undefined, options?: { report?: boolean }): Promise<void>;
+  exists(file: string): Promise<boolean>;
+}
+
+export const reportOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.md`);
+export const sessionOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.session`);
+export const pidOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.pid`);
+export const unitOf = (run: PrepRun): string => (run as PrepRun & { readonly unit: string }).unit;
+
+export async function withBox(body: (box: Box) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(path.join(tmpdir(), "question-prep-"));
+  const launched: PrepRun[] = [];
+  const told: Told[] = [];
+  const recorded: ScheduledOutcome[] = [];
+  const live = new Set<number>();
+  const units = new Map<string, "active" | "terminal">();
+  const exists = (file: string) => access(file).then(() => true, () => false);
+  const journal = async (run: PrepRun) => JSON.parse(await readFile(path.join(dir, `${run.name}.questions.json`), "utf8")) as AttemptJournal;
+  const box: Box = {
+    dir,
+    launched,
+    told,
+    recorded,
+    live,
+    units,
+    wake: (raised, { at = 0, held, launch, tell, record, unitState, graceMs } = {}) =>
+      wakeQuestionPrep({
+        dir,
+        raised,
+        process: PROCESS,
+        now: new Date(T0.getTime() + at * SECOND),
+        alive: (pid) => live.has(pid),
+        launch: launch ?? ((run) => void launched.push(run)),
+        tell: tell ?? (async (fyi) => void told.push(fyi)),
+        record: record ?? ((outcome) => void recorded.push(outcome)),
+        unitState: unitState ?? ((unit) => units.get(unit)),
+        ...(held === undefined ? {} : { held }),
+        ...(graceMs === undefined ? {} : { graceMs }),
+      }),
+    pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
+    journal,
+    async unitStarts(run, pid) {
+      await writeFile(path.join(dir, "prep.pid"), `${pid}\n`);
+      await writeFile(pidOf(run), `${pid}\n`);
+      live.add(pid);
+      units.set(unitOf(run), "active");
+    },
+    async unitEnds(run, code, { report = code === 0 } = {}) {
+      if (code !== undefined) await writeFile(run.files.exit, `${code}\n`);
+      await writeFile(run.files.ended, code === undefined ? "" : `${code}\n`);
+      if (report) {
+        await writeFile(reportOf(run), `# ${run.name}\n`);
+        const at = new Date(Date.parse((await journal(run)).startedAt) + SECOND);
+        await utimes(reportOf(run), at, at);
+      }
+      const pid = await readFile(pidOf(run), "utf8").catch(() => "");
+      live.delete(Number(pid.trim()));
+      units.set(unitOf(run), "terminal");
+    },
+    exists,
+  };
+  try {
+    await body(box);
+  } finally {
+    await removeTemp(dir);
+  }
+}

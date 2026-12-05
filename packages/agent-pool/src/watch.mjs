@@ -119,7 +119,7 @@ function watcherDoors(d) {
   };
 }
 
-function githubDoors({ repo }) {
+function githubDoors({ repo, exec }) {
   return {
     stateOf: async (pr, record) => (await run("gh", ["pr", "view", String(pr), "-R", repoOf(record), "--json", "state", "--jq", ".state"], { cwd: repo })).stdout.trim(),
     look: (pr, record) => lookOnGitHub(pr, { repo, since: record.fixes.at(-1)?.at ?? record.handedAt, home: repoOf(record),
@@ -129,7 +129,17 @@ function githubDoors({ repo }) {
       if (!existsSync(repo)) throw new Error(`the shared checkout ${repo} is not on this machine; off the box, hand over with \`watch.mjs handover\``);
       return JSON.parse((await run("gh", ["pr", "view", String(pr), "-R", on, ...VIEW], { cwd: repo })).stdout);
     },
-    ownViewOf: async (pr, on) => JSON.parse((await run("gh", ["pr", "view", String(pr), ...(on ? ["-R", on] : []), ...VIEW])).stdout),
+    ownViewOf: async (pr, on = HOME) => {
+      const pull = JSON.parse((await exec("gh", ["api", `repos/${on}/pulls/${pr}`])).stdout);
+      const source = pull.head?.repo;
+      return {
+        headRefName: pull.head?.ref,
+        isCrossRepository: source?.full_name !== pull.base?.repo?.full_name,
+        headRepository: { name: source?.name },
+        headRepositoryOwner: { login: source?.owner?.login },
+        state: pull.merged_at ? "MERGED" : String(pull.state).toUpperCase(),
+      };
+    },
     enqueue: (id, head) => run("gh", ["api", "graphql", "-f", `id=${id}`, "-f", `sha=${head}`, "-f",
       "query=mutation($id: ID!, $sha: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $sha}) { mergeQueueEntry { position } } }"], { cwd: repo }),
     refresh: async (pr, head, on = HOME) => {

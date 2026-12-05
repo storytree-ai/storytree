@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { packagesOf, type StoryNamed } from "@storytree/map/package-of";
 import { VerbRefusal } from "@storytree/library/verbs";
 
-import { churnOf, type ChurnReading } from "./churn.js";
+import { churnOf, type ChurnCommit, type ChurnReading, type ChurnRevision } from "./churn.js";
 import { complexityOf, type ComplexityReading } from "./complexity.js";
 import { couplingOf, publicSurfaceOf, type CouplingReading, type WorkspacePackage } from "./coupling.js";
 import { duplicationOf, type DuplicationReading } from "./duplication.js";
@@ -116,6 +116,57 @@ async function workspaceAt(folder: string, commit: string): Promise<WorkspacePac
   });
 }
 
+interface RawSide {
+  readonly oid: string;
+  readonly path: string;
+}
+
+interface RawRevision {
+  readonly before: RawSide | undefined;
+  readonly after: RawSide | undefined;
+}
+
+function rawHistory(text: string): RawRevision[][] {
+  const commits: RawRevision[][] = [];
+  for (const line of text.split("\n")) {
+    if (/^[0-9a-f]{40}$/.test(line)) {
+      commits.push([]);
+      continue;
+    }
+    if (!line.startsWith(":") || commits.length === 0) continue;
+    const tab = line.indexOf("\t");
+    if (tab < 0) continue;
+    const fields = line.slice(1, tab).split(" ");
+    if (fields.length < 5) continue;
+    const paths = line.slice(tab + 1).split("\t");
+    const status = fields[4]!;
+    const twoPaths = /^[RC]/.test(status);
+    const beforePath = paths[0];
+    const afterPath = twoPaths ? paths[1] : paths[0];
+    if (beforePath === undefined || afterPath === undefined) continue;
+    const beforeOid = fields[2]!;
+    const afterOid = fields[3]!;
+    const before = !status.startsWith("C") && !/^0+$/.test(beforeOid) && CODE_FILE.test(beforePath) ? { oid: beforeOid, path: beforePath } : undefined;
+    const after = !/^0+$/.test(afterOid) && CODE_FILE.test(afterPath) ? { oid: afterOid, path: afterPath } : undefined;
+    commits[commits.length - 1]!.push({ before, after });
+  }
+  return commits;
+}
+
+async function historyAt(folder: string, sha: string, from: Date): Promise<ChurnCommit[]> {
+  const raw = await git(folder, ["log", "--raw", "--no-abbrev", "--format=%H", "-M", "-C", `--since=${from.toISOString().replace(/\.\d{3}Z$/, "Z")}`, sha, "--", "packages"]);
+  const commits = rawHistory(raw);
+  const oids = [...new Set(commits.flatMap((changes) => changes.flatMap((change) => [change.before?.oid, change.after?.oid].filter((oid): oid is string => oid !== undefined))))];
+  const texts = oids.length === 0 ? new Map<string, string>() : await blobs(folder, oids);
+  const revision = (side: RawSide): SourceText => ({ path: side.path, text: texts.get(side.oid) ?? "" });
+  return commits.map((changes): ChurnCommit => ({
+    changes: changes.map((change): ChurnRevision => ({
+      ...(change.before === undefined ? {} : { before: revision(change.before) }),
+      ...(change.after === undefined ? {} : { after: revision(change.after) }),
+    })),
+  }));
+}
+
 export async function readStoryMeasures({ folder, commit, since, stories, story }: {
   readonly folder: string;
   readonly commit?: string;
@@ -130,9 +181,9 @@ export async function readStoryMeasures({ folder, commit, since, stories, story 
   const committed = (await git(folder, ["show", "-s", "--format=%cI", sha])).trim();
   const to = new Date(committed);
   const from = new Date(to.getTime() - days * 86_400_000);
-  const [workspace, numstat] = await Promise.all([
+  const [workspace, history] = await Promise.all([
     workspaceAt(folder, sha),
-    git(folder, ["log", "--numstat", "-M", "--format=", `--since=${from.toISOString().replace(/\.\d{3}Z$/, "Z")}`, sha, "--", "packages"]),
+    historyAt(folder, sha, from),
   ]);
   const byFolder = new Map(workspace.map((pkg) => [pkg.folder, pkg]));
   const measured = chosen.map((one): StoryMeasures => {
@@ -150,7 +201,7 @@ export async function readStoryMeasures({ folder, commit, since, stories, story 
       coupling: couplingOf(present.map((pkg) => pkg.folder), workspace),
       surface: present.reduce((total, pkg) => total + publicSurfaceOf(pkg), 0),
       looseness: loosenessOf(files),
-      churn: churnOf(numstat, files),
+      churn: churnOf(history, files),
       tests: testsOf(files),
     };
   });

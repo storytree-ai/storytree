@@ -175,10 +175,10 @@ function windowOf(from: string | undefined, to: string | undefined): CatchWindow
 
 export const CATCH_REPORT = verb({
   command: {
-    family: "harvest",
+    family: "redblue",
     name: "catch",
     summary: `where faults were first caught, by layer (report only): the field reading, escape patterns harvested in the window caught by CI or escaped, and the drill reading, each layer's first catches and not-run counts over the red team's drills dated in it, overall, per pattern and per story, a reviewer's catches by the planter's model counted same-model. The layers, earliest to latest: ${CATCH_LAYERS.map((layer) => `${layer.name}, ${layer.means}`).join("; ")}`,
-    usage: "harvest catch [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]",
+    usage: "redblue catch [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]",
   },
   tool: { absent: "a report read at the command line, beside the CI harvest" },
   inputs: {

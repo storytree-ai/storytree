@@ -2,10 +2,12 @@
   "capability": "4 · Running the tests",
   "exceptions": {
     "gate.mjs": "1 · The gate runner",
+    "import-graph.mjs": "2 · Test scoping",
     "land-enqueue.mjs": "5 · The merge queue's CI scripts",
     "provision-worktree.mjs": "3 · Worktree setup",
     "queue-verdict.mjs": "5 · The merge queue's CI scripts",
     "repeat-new-tests.mjs": "6 · Repeating a change's new tests",
+    "source-text.mjs": "2 · Test scoping",
     "test-scope.mjs": "2 · Test scoping",
     "whole-run-measures.mjs": "7 · Whole-run times measured",
     "whole-runs.mjs": "7 · Whole-run times measured"

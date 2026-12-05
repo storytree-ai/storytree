@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";

@@ -12,9 +12,9 @@ export function workspace(t, { rootDeps = {}, packages }) {
   const root = mkdtempSync(path.join(tmpdir(), "test-scope-"));
   t.after(() => removeTemp(root));
   write(root, "package.json", JSON.stringify({ name: "root", private: true, devDependencies: rootDeps }));
-  for (const [dir, { name, deps = [], files = {} }] of Object.entries(packages)) {
+  for (const [dir, { name, deps = [], files = {}, manifest = {} }] of Object.entries(packages)) {
     const dependencies = Object.fromEntries(deps.map((dep) => [dep, "workspace:*"]));
-    write(root, `${dir}/package.json`, JSON.stringify({ name, dependencies }));
+    write(root, `${dir}/package.json`, JSON.stringify({ name, dependencies, ...manifest }));
     for (const [file, text] of Object.entries(files)) write(root, `${dir}/${file}`, text);
   }
   return root;

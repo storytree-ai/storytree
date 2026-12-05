@@ -1,13 +1,14 @@
-// Capability 5 · Health record
+// Capability 32 · Work
 import assert from "node:assert/strict";
 
-import { HealthRecord } from "./index.js";
-import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "./testing/health-record.js";
+import { HealthRecord } from "../../health/index.js";
+import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../health/testing/health-record.js";
+import { VerdictTelling } from "./verdict-telling.js";
 
 for (const backend of BACKENDS) {
   const contract = contractOn(backend);
 
-  contract("5.23", "a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause and what is being done; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own; a verdict that stays as it was records none", async ({ work, flight, records }) => {
+  contract("32.5", "a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause and what is being done; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own; a verdict that stays as it was records none", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const { capability, contract, sibling } = await smallPlan(work);
     const told = async (act: () => Promise<unknown>) => {
@@ -72,7 +73,7 @@ for (const backend of BACKENDS) {
     assert.equal((await stillRed()).length, 3);
 
     const counts = new Map((await records.list("fyi")).map(({ id, fields }) => [id, fields.what]));
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     assert.deepEqual(new Map((await records.list("fyi")).map(({ id, fields }) => [id, fields.what])), counts, "telling untold adds no FYI and changes none of the folded one's count");
 
     const [green, ...again] = await told(() => health.recordVerified(contract.id, "passing", { by: "run 8" }));
@@ -84,7 +85,7 @@ for (const backend of BACKENDS) {
     assert.equal(((await records.get(fix.id))?.fields as { waitsFor?: unknown }).waitsFor, undefined, "the release 10.44 does is unchanged");
   });
 
-  contract("5.24", "a verified verdict's turn since a given time that told nothing, its writer's role refusing the FYI (3.20), is told at the verdict's own time: red, green again, and a fix it was waiting on released as still red; a turn told when it was written, a verdict that stayed as it was and a second telling tell nothing more", async ({ work, flight, records }) => {
+  contract("32.6", "a verified verdict's turn since a given time that told nothing, its writer's role refusing the FYI (3.20), is told at the verdict's own time: red, green again, and a fix it was waiting on released as still red; a turn told when it was written, a verdict that stayed as it was and a second telling tell nothing more", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);
     const onCi = (id: string, state: "passing" | "failing", by: string) =>
@@ -112,7 +113,7 @@ for (const backend of BACKENDS) {
     const fix = await flight.addIncrement({ arc: arc.id, title: "Fix the email check", objective: "Do it", body: "The steps.", capabilities: [capability.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
     const before = new Set((await fyis()).map((fyi) => `${fyi.about} ${fyi.at} ${fyi.title}`));
 
-    const turns = await health.tellUntold(from);
+    const turns = await flight.tellUntold(from);
     assert.deepEqual(turns.map(({ contract: id, at }) => [id, at]), [[contract.id, redAt], [sibling.id, greenAt]], "the red and the green again CI could not tell; not the turn told locally, nor a retired contract's");
     const told = (await fyis()).filter((fyi) => !before.has(`${fyi.about} ${fyi.at} ${fyi.title}`));
     assert.equal(told.length, 2);
@@ -123,7 +124,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(((await records.get(fix.id))?.fields as { waitsFor?: unknown[] }).waitsFor, [{ releaser: "event", note: "the next run", checkBack: tomorrow }], "a fix made to wait after the red is not released by it");
 
     await onCi(contract.id, "failing", "CI run 5");
-    const [uncured, ...more] = await health.tellUntold(from);
+    const [uncured, ...more] = await flight.tellUntold(from);
     assert.deepEqual(more, [], "only the red the fix waited on is new");
     assert.deepEqual(uncured!.released, [fix.id], "the fix it waited on is released");
     assert.equal(((await records.get(fix.id))?.fields as { waitsFor?: unknown[] }).waitsFor, undefined);
@@ -131,15 +132,15 @@ for (const backend of BACKENDS) {
 
     const recheck = await flight.addIncrement({ arc: arc.id, title: "Re-check the plus address", objective: "Do it", body: "The steps.", links: [sibling.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
     const unreleased = await fyis();
-    await new HealthRecord(records, work).recordVerified(sibling.id, "failing", { by: "a run with no work in flight" });
+    await new HealthRecord(records, work, new VerdictTelling(records)).recordVerified(sibling.id, "failing", { by: "a run with no work in flight" });
     assert.equal((await fyis()).length, unreleased.length + 1, "a writer with no work in flight tells the red but releases nothing");
-    const [releasing, ...others] = await health.tellUntold(from);
+    const [releasing, ...others] = await flight.tellUntold(from);
     assert.deepEqual(others, []);
     assert.deepEqual(releasing!.released, [recheck.id], "the red already told releases the work it could not");
     assert.equal((await fyis()).length, unreleased.length + 1, "and is not told twice");
 
     const count = (await fyis()).length;
-    assert.deepEqual(await health.tellUntold(from), [], "told once, never again");
+    assert.deepEqual(await flight.tellUntold(from), [], "told once, never again");
     assert.equal((await fyis()).length, count);
 
     await later();
@@ -150,13 +151,13 @@ for (const backend of BACKENDS) {
     const foldedFyis = async () => (await fyis()).map(({ title, what, at }) => `${title} ${at} ${what}`);
     const folded = await foldedFyis();
     assert.ok(folded.some((line) => line.includes("folded after the cut")), "the later still-red folded into the FYI told before the cut");
-    assert.deepEqual(await health.tellUntold(after), [], "a fold since the cut tells nothing new");
+    assert.deepEqual(await flight.tellUntold(after), [], "a fold since the cut tells nothing new");
     assert.deepEqual(await foldedFyis(), folded, "and changes no FYI");
-    assert.deepEqual(await health.tellUntold(after), [], "told again, nothing");
+    assert.deepEqual(await flight.tellUntold(after), [], "told again, nothing");
     assert.deepEqual(await foldedFyis(), folded);
   });
 
-  contract("5.33", "a failing verified verdict naming a flaky test parks one investigation increment for that test, on that test's own arc, or attaches the flake as evidence to the investigation already open for it; telling again adds nothing, and a failing verdict naming no flaky test parks none", async ({ work, flight, records }) => {
+  contract("32.9", "a failing verified verdict naming a flaky test parks one investigation increment for that test, on that test's own arc, or attaches the flake as evidence to the investigation already open for it; telling again adds nothing, and a failing verdict naming no flaky test parks none", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);
     const onCi = (id: string, state: "passing" | "failing", note: string, flaky?: string[]) =>
@@ -174,7 +175,7 @@ for (const backend of BACKENDS) {
     await onCi(sibling.id, "failing", `0/1 tests passed; first failure: timed out, at commit ${first}`, [flaky]);
     assert.equal((await health.health(contract.id)).verified.state, "failing", "a flake still records red");
     assert.deepEqual(await open(), [], "CI's role parks nothing itself");
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     const [investigation, ...extra] = await open();
     assert.deepEqual(extra, [], "the first flake of a test parks one investigation, however many contracts its test fails");
     const { fields } = investigation!;
@@ -187,8 +188,8 @@ for (const backend of BACKENDS) {
     await onCi(contract.id, "passing", `1/1 tests passed, at commit ${first}`);
     await later();
     await onCi(contract.id, "failing", `0/1 tests passed; first failure: timed out again, at commit ${second}`, [flaky]);
-    await health.tellUntold(from);
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
+    await flight.tellUntold(from);
     const [same, ...more] = await open();
     assert.deepEqual(more, [], "a second flake of the same test parks no second investigation");
     assert.equal(same!.id, investigation!.id);
@@ -199,31 +200,31 @@ for (const backend of BACKENDS) {
     await onCi(sibling.id, "passing", `1/1 tests passed, at commit ${second}`);
     await later();
     await onCi(sibling.id, "failing", `0/1 tests passed; first failure: a real break, at commit ${second}`);
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     assert.deepEqual((await open()).map(({ id }) => id), [investigation!.id], "a red no passing run of its commit passed parks no investigation");
 
     await flight.closeIncrement(investigation!.id, { disposition: "withdrawn", note: "the test was fixed" });
     await onCi(contract.id, "passing", `1/1 tests passed, at commit ${second}`);
     await later();
     await onCi(contract.id, "failing", `0/1 tests passed; first failure: timed out, at commit ${"c".repeat(40)}`, [flaky]);
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     const [next, ...others] = await open();
     assert.deepEqual(others, []);
     assert.notEqual(next!.id, investigation!.id, "once its investigation is closed, a new flake parks a new one");
     assert.equal(next!.fields.arc, fields.arc, "on the same test's arc");
 
     const elsewhere = { test: flaky, story: story.id, seen: "PR #9 at abc1234", evidence: "PR #9 at abc1234: retried as random", found: "The watcher retried PR #9 for it", by: "the watcher" };
-    assert.equal(await health.investigateFlake(elsewhere), next!.id);
-    assert.equal(await health.investigateFlake(elsewhere), next!.id);
+    assert.equal(await flight.investigateFlake(elsewhere), next!.id);
+    assert.equal(await flight.investigateFlake(elsewhere), next!.id);
     const [held] = await open();
     assert.equal(held!.fields.body.split("\n").filter((line) => line.includes("PR #9 at abc1234")).length, 1, "its evidence is added once");
-    const fresh = await health.investigateFlake({ ...elsewhere, test: "a test own health never saw flake", contract: contract.id });
+    const fresh = await flight.investigateFlake({ ...elsewhere, test: "a test own health never saw flake", contract: contract.id });
     const parked = (await open()).find(({ id }) => id === fresh)!;
     assert.ok(parked.fields.body.includes("the watcher") && parked.fields.links?.includes(contract.id), "a test first found elsewhere parks its investigation, saying who parked it");
     assert.notEqual(parked.fields.arc, fields.arc, "on that test's own arc");
   });
 
-  contract("5.34", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {
+  contract("32.10", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);
     const onCi = (id: string, state: "passing" | "failing", note: string, flaky?: string[]) =>
@@ -240,7 +241,7 @@ for (const backend of BACKENDS) {
     const increments = async () => (await records.list("increment")).map(({ id, updatedAt, fields }) => ({ id, updatedAt, fields })).sort((a, b) => a.id.localeCompare(b.id));
 
     await onCi(contract.id, "failing", `0/1 tests passed; first failure: timed out, at commit ${first}`, [flaky]);
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     const [investigation] = await open();
     await onCi(contract.id, "passing", `1/1 tests passed, at commit ${first}`);
     await later();
@@ -249,7 +250,7 @@ for (const backend of BACKENDS) {
     await flight.closeIncrement(investigation!.id, { disposition: "landed", pr: "1055" });
     const closed = await increments();
 
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     assert.deepEqual(await open(), [], "a flake whose verdict predates the landed close parks no investigation, told again or told late");
     assert.deepEqual(await increments(), closed, "and adds its evidence to no increment");
 
@@ -257,7 +258,7 @@ for (const backend of BACKENDS) {
     await onCi(contract.id, "passing", `1/1 tests passed, at commit ${second}`);
     await later();
     await onCi(contract.id, "failing", `0/1 tests passed; first failure: timed out, at commit ${third}`, [flaky]);
-    await health.tellUntold(from);
+    await flight.tellUntold(from);
     const [next, ...others] = await open();
     assert.deepEqual(others, [], "one investigation for the flake after the close");
     assert.notEqual(next!.id, investigation!.id);

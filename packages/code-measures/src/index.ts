@@ -1,4 +1,4 @@
-export { churnOf, TOP_FILES, type ChurnFile, type ChurnReading } from "./churn.js";
+export { churnOf, TOP_FILES, type ChurnCommit, type ChurnFile, type ChurnReading, type ChurnRevision } from "./churn.js";
 export { complexityOf, functionsOf, p90, type ComplexityReading, type FunctionReading } from "./complexity.js";
 export { couplingOf, publicSurfaceOf, specifiersOf, type CouplingReading, type WorkspacePackage } from "./coupling.js";
 export { CLONE_TOKENS, duplicationOf, type DuplicationReading } from "./duplication.js";

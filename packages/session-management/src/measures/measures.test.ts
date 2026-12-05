@@ -461,6 +461,60 @@ test("20.10 · a keyed red is joined to the session whose fix-started line carri
   });
 });
 
+test("20.11 · lane rows exclude reviews from deduplicated, non-backed-off fix sessions and expose review sessions and fix sessions per distinct red and pull request", async () => {
+  await withWorld(async ({ log, library, project, inc }) => {
+    const hook = { source: "hook", folder: "/work", harness: "claude-code" } as const;
+    const append = (session: string, line: Record<string, unknown>, at: string) => log.append(project, { ...hook, session, ...line } as NewLine, { at });
+    const red = (pr: number, increment: string, at: string, extra: Record<string, unknown> = {}) =>
+      append(`pull-request-${pr}`, { kind: "pr-red", pr, increment, conflict: false, checks: ["test"], ...extra }, at);
+
+    await red(5, inc.built, "2026-11-10T01:00:00.000Z", { head: "h1", fix: "5-k1" });
+    await red(5, inc.built, "2026-11-10T01:10:00.000Z", { head: "h1", fix: "5-k1" });
+    await append("K", { kind: "fix-started", pr: 5, increment: inc.built, fix: "5-k1" }, "2026-11-10T01:20:00.000Z");
+    await append("K", { kind: "claim-refused", increment: inc.built, holder: "holder-k", reason: "yield" }, "2026-11-10T01:21:00.000Z");
+    await append("K", { kind: "session-ended", reason: "backed off" }, "2026-11-10T01:22:00.000Z");
+    await red(5, inc.built, "2026-11-10T02:00:00.000Z", { head: "h1", fix: "5-k2" });
+    await append("F", { kind: "fix-started", pr: 5, increment: inc.built, fix: "5-k2" }, "2026-11-10T02:01:00.000Z");
+    await red(5, inc.built, "2026-11-10T03:00:00.000Z", { head: "h2", fix: "5-k3" });
+    await append("G", { kind: "fix-started", pr: 5, increment: inc.built, fix: "5-k3" }, "2026-11-10T03:01:00.000Z");
+    await red(5, inc.built, "2026-11-10T04:00:00.000Z", { head: "h2", review: true });
+    await red(5, inc.built, "2026-11-10T05:00:00.000Z", { head: "h3", review: true });
+    await red(5, inc.built, "2026-11-10T06:00:00.000Z", { fix: "5-k4" });
+    await append("H", { kind: "fix-started", pr: 5, increment: inc.built, fix: "5-k4" }, "2026-11-10T06:01:00.000Z");
+    await red(5, inc.built, "2026-11-10T07:00:00.000Z");
+    await append("L", { kind: "session-named", title: "Fix PR #5, session 7" }, "2026-11-10T07:01:00.000Z");
+
+    await red(8, inc.sharedA, "2026-11-12T04:00:00.000Z", { head: "h8", fix: "8-k1" });
+    await append("S", { kind: "fix-started", pr: 8, increment: inc.sharedA, fix: "8-k1" }, "2026-11-12T04:01:00.000Z");
+    await red(9, inc.sharedA, "2026-11-12T05:00:00.000Z", { head: "h9", review: true });
+
+    const rows = await laneRows({ log, library, project }, { from: "2026-11-01", to: "2026-11-30" });
+    const by = new Map(rows.map((one) => [one.increment, one]));
+    const measures = (id: string) => {
+      const one = by.get(id)!;
+      return [one.fixSessions, one.reviewSessions, one.fixSessionsPerRed, one.fixSessionsPerPullRequest];
+    };
+    assert.deepEqual(measures(inc.built), [4, 2, 0.8, 4], "the duplicated backed-off key counts once and discounts once; same-head fixes share one red, each headless line is its own red, and review lines count as reds but not fixes");
+    assert.deepEqual(measures(inc.sharedA), [1, 1, 0.5, 0.5], "a review on a second pull request adds a red and a pull request, but no fix");
+    assert.deepEqual(measures(inc.abandoned), [0, 0, undefined, undefined], "with no red, both ratios are unattributed rather than zero or infinity");
+  });
+});
+
+test("20.11 · the text report prints per-lane median, middle half and range for review sessions, fix sessions per red and fix sessions per pull request beside fix sessions", () => {
+  const text = measuresText([
+    row("increment_a", { fixSessions: 4, reviewSessions: 2, fixSessionsPerRed: 0.8, fixSessionsPerPullRequest: 4 }),
+    row("increment_b", { fixSessions: 1, reviewSessions: 1, fixSessionsPerRed: 0.5, fixSessionsPerPullRequest: 0.5 }),
+    row("increment_c", { fixSessions: 0, reviewSessions: 0, fixSessionsPerRed: undefined, fixSessionsPerPullRequest: undefined }),
+  ], { from: "2026-11-04", to: "2026-11-10" });
+  const expected = [
+    "    fix sessions: median 1, middle half 0.5–2.5, range 0–4 (3 of 3 lanes)",
+    "    review sessions: median 1, middle half 0.5–1.5, range 0–2 (3 of 3 lanes)",
+    "    fix sessions per red: median 0.7, middle half 0.6–0.7, range 0.5–0.8 (2 of 3 lanes)",
+    "    fix sessions per pull request: median 2.3, middle half 1.1–3.4, range 0.5–4 (2 of 3 lanes)",
+  ].join("\n");
+  assert.ok(text.includes(expected), text);
+});
+
 test("20.9 · measuresText groups back-offs by contested capability or increment with counts, distinct holders, yielding increments and sessions, and each back-off's spend or unattribution", () => {
   const capability = { kind: "capability", id: "capability_c", title: "Email form" } as const;
   const capabilityBackOffs: BackOff[] = [

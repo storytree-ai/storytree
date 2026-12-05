@@ -27,13 +27,10 @@ const TREE = [
   "measure_95b08bc74a9e",
   "measure_6988ced57cee",
   "measure_048f67f6e8f6",
-  "measure_a216d14fe632",
-  "measure_3445136672c9",
   "measure_024ca17b9ba2",
-  "measure_b28c95d60a90",
 ] as const;
 
-const RETIRED = ["measure_3d6922f6a75e", "measure_382535f300e6", "measure_5e762739ddc6", "measure_ad17c2553bc3", "measure_2fb29d59aca8", "measure_70e1595e839b"] as const;
+const RETIRED = ["measure_3d6922f6a75e", "measure_382535f300e6", "measure_5e762739ddc6", "measure_ad17c2553bc3", "measure_2fb29d59aca8", "measure_70e1595e839b", "measure_a216d14fe632", "measure_3445136672c9", "measure_b28c95d60a90"] as const;
 
 const TEST_COUNT = "measure_1081d3e0c297";
 const MUTATION_SCORE = "measure_7ceaf1a4061a";
@@ -90,10 +87,10 @@ const MEASURED: StoryMeasures = {
   churn: { added: 500, deleted: 220, relative: 0.6, top: [] },
 };
 
-test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at each record's own version for the twenty-one base measure records: relative churn version 2 and every other reader version 1, the twelve read from structure, the seven read from the plan tree, Test count and Mutation score, and no other, none for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share or Mean meet depth; its dynamically loaded complexity-max and looseness readers carry their callable details", async () => {
+test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at each record's own version for the eighteen base measure records: relative churn version 2 and every other reader version 1, the twelve read from structure, the four read from the plan tree, Test count and Mutation score, and no other, none for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share, Mean meet depth, Technical top-level names, Unplaced files or Entry line share; its dynamically loaded complexity-max and looseness readers carry their callable details", async () => {
   const declared = (await measureReadersOf(REPOSITORY)).filter(({ package: pkg }) => pkg === "packages/code-measures");
-  assert.equal(declared.length, 21, "twenty-one readers");
-  assert.deepEqual(declared.filter(({ measure }) => (RETIRED as readonly string[]).includes(measure)).map(({ measure }) => measure), [], "no reader for the six retired measures");
+  assert.equal(declared.length, 18, "eighteen readers");
+  assert.deepEqual(declared.filter(({ measure }) => (RETIRED as readonly string[]).includes(measure)).map(({ measure }) => measure), [], "no reader for the nine retired measures");
   assert.deepEqual(
     declared.map(({ story, measure, version }) => ({ story, measure, version })).sort((a, b) => a.measure.localeCompare(b.measure)),
     [...Object.values(BASE), ...TREE, TEST_COUNT, MUTATION_SCORE].map((measure) => ({ story: CODE_MEASURES, measure, version: measure === BASE.churn ? 2 : 1 })).sort((a, b) => a.measure.localeCompare(b.measure)),

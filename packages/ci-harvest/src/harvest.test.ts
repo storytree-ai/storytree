@@ -250,7 +250,7 @@ test("1.2 · A forward-slash file failure joins the open investigation whose tit
   await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
 
   assert.deepEqual(flakes.map(({ test, seen, evidence }) => ({ test, seen, evidence })), [{
-    test: file,
+    test: "packages\\cli\\src\\front-door.test.ts",
     seen: "run 62",
     evidence: "run 62 at aaaaaaaaaa62 (push): the harvest read it as a flake, since it is under investigation as a flaky test (arc_14ec44924dc5).",
   }], "the failure joins the existing investigation instead of parking a second one for the same file");

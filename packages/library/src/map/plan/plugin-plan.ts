@@ -106,6 +106,7 @@ async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, op
     heldContracts: options.held === undefined ? undefined : new Set(options.held.contracts),
     held: options.held?.versions === undefined || own === undefined ? undefined : heldValues(options.held.versions),
   };
+  await refuseTakenNumbers(run, plan, capabilities);
   const storyId = await syncStory(run, story, storyFields);
   for (const capability of plan.capabilities) await syncCapability(run, storyId, capability, capabilities.get(capabilityNumber(capability.title)!));
   await retireDropped(run, capabilities, planned);
@@ -156,6 +157,26 @@ async function checkPlan(records: SchemaRecords, plan: PluginPlan): Promise<Set<
     await checkReferences(records, "dependsOn", capability.dependsOn, "capability");
   }
   return planned;
+}
+
+async function refuseTakenNumbers(run: PlanImport, plan: PluginPlan, capabilities: ReadonlyMap<number, SchemaRecord<"capability">>): Promise<void> {
+  if (run.held === undefined) return;
+  for (const capability of plan.capabilities) {
+    const found = capabilities.get(capabilityNumber(capability.title)!);
+    if (found === undefined) continue;
+    const live = new Map((await contractsOf(run.records, found.id)).map((contract) => [contractNumber(contract.fields.title), contract]));
+    for (const { title } of capability.contracts) {
+      const number = contractNumber(title)!;
+      const taken = live.get(number);
+      if (taken === undefined) continue;
+      const history = await run.records.history({ id: taken.id });
+      const held = run.held.get(`contract ${number}:title`) ?? [];
+      const titles = [taken.fields.title, ...history.map((entry) => (entry.record.fields as { title?: unknown }).title)];
+      if (held.length === run.options.held!.versions!.length || titles.some((own) => held.some((value) => isDeepStrictEqual(value, own)))) continue;
+      const writer = history.find((entry) => entry.action === "created")?.actor ?? "an unknown writer";
+      refuse("plugin", `contract ${number} is ${taken.id} (${taken.fields.title}), written by ${writer}: another branch took the number, so renumber the plan's contract "${title}"`);
+    }
+  }
 }
 
 async function update(run: PlanImport, record: SchemaRecord, fields: Record<string, unknown>, owned: readonly string[], key: string): Promise<void> {

@@ -1,4 +1,3 @@
-// Capability 18 · Built commands.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";

@@ -6,7 +6,7 @@ import type { WatcherReading } from "./harvest.js";
 type HarvestPlace = VerbContext & { watcher?(): Promise<WatcherReading> };
 
 const ci = verb({
-  command: { family: "harvest", name: "ci", summary: "sort every failed CI run of the last days once: infra counted, each flaky test to its one investigation, each real failure and escape to an escape pattern for you to judge" },
+  command: { family: "redblue", name: "ci", summary: "sort every failed CI run of the last days once: infra counted, each flaky test to its one investigation, each real failure and escape to an escape pattern for you to judge" },
   tool: { absent: "a step for the Mint box's daily scheduled process, whose agent then judges the escape patterns it recorded" },
   inputs: { days: { kind: "count", optional: true, describe: "how many days back to list failed runs; 7 when not given" } },
   writes: true,
@@ -29,5 +29,5 @@ const ci = verb({
 });
 
 export const HARVEST_FAMILIES: readonly VerbFamily[] = [
-  { name: "harvest", summary: "harvesting failed CI runs: flakes to their investigations, real failures and escapes to escape patterns", order: 18.5, verbs: [ci, CATCH_REPORT] },
+  { name: "redblue", summary: "harvesting failed CI runs: flakes to their investigations, real failures and escapes to escape patterns", order: 18.5, verbs: [ci, CATCH_REPORT] },
 ];

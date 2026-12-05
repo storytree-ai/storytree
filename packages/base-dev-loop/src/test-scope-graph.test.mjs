@@ -1,0 +1,502 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { removeTemp } from "@storytree/test-waits";
+
+import * as graphScope from "./test-scope.mjs";
+import { parseTestArgs, planRun, readWorkspace, scopeFor, scopeLine, unitGlobs } from "./test-scope.mjs";
+import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
+
+const HARNESS = "packages/repo-checks/src/test.mjs";
+const UP = "../../" + "../";
+
+function api(name) {
+  assert.equal(typeof graphScope[name], "function", `test-scope.mjs must export ${name}`);
+  return graphScope[name];
+}
+
+function decider(root, harness) {
+  const ws = readWorkspace(root);
+  const graph = api("readImportGraph")(root, ws, harness === undefined ? {} : { harness });
+  return (...files) => api("classifyGraph")(files, ws, graph);
+}
+
+function shape({ mode, dirs, select }) {
+  return { mode, dirs, select };
+}
+
+test("2.9 · a change runs the test files whose transitive relative imports reach it, and the changed test files, each within its package; type-only imports reach nothing; the scope line says the import graph decided", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/a": {
+        name: "@x/a",
+        files: {
+          "src/leaf.mjs": "export const leaf = 1;\n",
+          "src/mid.mjs": 'export * from "./leaf.mjs";\n',
+          "src/sibling.ts": "export const sibling = 1;\n",
+          "src/deep.ts": 'import "./sibling.js";\n',
+          "src/other.mjs": "",
+          "src/one.test.mjs": 'import "./mid.mjs";\n',
+          "src/two.test.mjs": 'import "./other.mjs";\n',
+          "src/via-js.test.ts": 'import "./deep.js";\n',
+          "src/typed.test.ts": 'import type { Leaf } from "./leaf.mjs";\nexport type { Leaf } from "./leaf.mjs";\n',
+        },
+      },
+      "packages/b": { name: "@x/b", deps: ["@x/a"], files: { "src/b.test.mjs": 'import "../../a/src/mid.mjs";\n', "src/c.test.mjs": "" } },
+    },
+  });
+  const decide = decider(root);
+  const leaf = decide("packages/a/src/leaf.mjs");
+  assert.deepEqual(shape(leaf), {
+    mode: "graph",
+    dirs: ["packages/a", "packages/b"],
+    select: { "packages/a": ["packages/a/src/one.test.mjs"], "packages/b": ["packages/b/src/b.test.mjs"] },
+  });
+  assert.match(scopeLine(leaf), /^scope: graph — /);
+  assert.match(scopeLine(leaf), /import graph/);
+  assert.deepEqual(shape(decide("packages/a/src/sibling.ts")), {
+    mode: "graph",
+    dirs: ["packages/a"],
+    select: { "packages/a": ["packages/a/src/via-js.test.ts"] },
+  });
+  assert.deepEqual(shape(decide("packages/a/src/two.test.mjs")), {
+    mode: "graph",
+    dirs: ["packages/a"],
+    select: { "packages/a": ["packages/a/src/two.test.mjs"] },
+  });
+  assert.deepEqual(shape(decide("packages/a/src/leaf.mjs", "packages/a/src/two.test.mjs")).select["packages/a"], ["packages/a/src/one.test.mjs", "packages/a/src/two.test.mjs"]);
+});
+
+test("2.9 · a package specifier is followed through the target's exports (a string, import or default) and main, a #subpath through the package's own imports, and a literal import() or require(); a test that does not reach the changed file stays out, even in a package that depends on the changed one", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/lib": {
+        name: "@x/lib",
+        manifest: { exports: { ".": "./src/index.mjs", "./sub": { import: "./src/sub.mjs" }, "./dflt": { default: "./src/dflt.mjs" }, "./str": "./src/str.mjs" } },
+        files: { "src/index.mjs": "", "src/sub.mjs": "", "src/dflt.mjs": "", "src/str.mjs": "", "src/lib.test.mjs": 'import "./index.mjs";\n' },
+      },
+      "packages/old": { name: "@x/old", manifest: { main: "./src/main.mjs" }, files: { "src/main.mjs": "", "src/own.test.mjs": "" } },
+      "packages/app": {
+        name: "@x/app",
+        deps: ["@x/lib", "@x/old"],
+        manifest: { imports: { "#parts/*": "./src/parts/*.mjs" } },
+        files: {
+          "src/parts/widget.mjs": "",
+          "src/lazy.mjs": "",
+          "src/cjs.cjs": "",
+          "src/idx.test.mjs": 'import "@x/lib";\n',
+          "src/sub.test.mjs": 'import "@x/lib/sub";\n',
+          "src/dflt.test.mjs": 'import "@x/lib/dflt";\n',
+          "src/str.test.mjs": 'import "@x/lib/str";\n',
+          "src/old.test.mjs": 'import "@x/old";\n',
+          "src/parts.test.mjs": 'import "#parts/widget";\n',
+          "src/lazy.test.mjs": 'await import("./lazy.mjs");\n',
+          "src/req.test.mjs": 'const x = require("./cjs.cjs");\n',
+          "src/none.test.mjs": "",
+        },
+      },
+    },
+  });
+  const decide = decider(root);
+  const app = (file) => `packages/app/src/${file}`;
+  const cases = [
+    ["packages/lib/src/sub.mjs", { "packages/app": [app("sub.test.mjs")] }],
+    ["packages/lib/src/dflt.mjs", { "packages/app": [app("dflt.test.mjs")] }],
+    ["packages/lib/src/str.mjs", { "packages/app": [app("str.test.mjs")] }],
+    ["packages/lib/src/index.mjs", { "packages/app": [app("idx.test.mjs")], "packages/lib": ["packages/lib/src/lib.test.mjs"] }],
+    ["packages/old/src/main.mjs", { "packages/app": [app("old.test.mjs")] }],
+    ["packages/app/src/parts/widget.mjs", { "packages/app": [app("parts.test.mjs")] }],
+    ["packages/app/src/lazy.mjs", { "packages/app": [app("lazy.test.mjs")] }],
+    ["packages/app/src/cjs.cjs", { "packages/app": [app("req.test.mjs")] }],
+  ];
+  for (const [file, select] of cases) {
+    assert.deepEqual(shape(decide(file)), { mode: "graph", dirs: Object.keys(select).sort(), select }, file);
+  }
+});
+
+test("2.9 · a wildcard in a package's imports or exports maps the text the star matched into the target, with the pattern's own text after the star kept out of it", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/lib": {
+        name: "@x/lib",
+        manifest: { exports: { "./feat/*.js": "./src/feat/*.mjs" } },
+        files: { "src/feat/alpha.mjs": "", "src/feat/other.mjs": "" },
+      },
+      "packages/app": {
+        name: "@x/app",
+        deps: ["@x/lib"],
+        manifest: { imports: { "#parts/*.js": "./src/parts/*.mjs" } },
+        files: {
+          "src/parts/x.mjs": "",
+          "src/imp.test.mjs": 'import "#parts/x.js";\n',
+          "src/exp.test.mjs": 'import "@x/lib/feat/alpha.js";\n',
+        },
+      },
+    },
+  });
+  const decide = decider(root);
+  const app = (file) => `packages/app/src/${file}`;
+  const cases = [
+    ["packages/app/src/parts/x.mjs", { "packages/app": [app("imp.test.mjs")] }],
+    ["packages/lib/src/feat/alpha.mjs", { "packages/app": [app("exp.test.mjs")] }],
+  ];
+  for (const [file, select] of cases) {
+    assert.deepEqual(shape(decide(file)), { mode: "graph", dirs: Object.keys(select).sort(), select }, file);
+  }
+});
+
+test("2.9 · a wildcard target holding the star twice fills every star with the matched text, in a package's imports and in its exports", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/lib": {
+        name: "@x/lib",
+        manifest: { exports: { "./feat/*.js": "./src/*/feat/*.mjs" } },
+        files: { "src/alpha/feat/alpha.mjs": "" },
+      },
+      "packages/app": {
+        name: "@x/app",
+        deps: ["@x/lib"],
+        manifest: { imports: { "#parts/*.js": "./src/*/parts/*.mjs" } },
+        files: {
+          "src/x/parts/x.mjs": "",
+          "src/imp.test.mjs": 'import "#parts/x.js";\n',
+          "src/exp.test.mjs": 'import "@x/lib/feat/alpha.js";\n',
+        },
+      },
+    },
+  });
+  const decide = decider(root);
+  const app = (file) => `packages/app/src/${file}`;
+  const cases = [
+    ["packages/app/src/x/parts/x.mjs", { "packages/app": [app("imp.test.mjs")] }],
+    ["packages/lib/src/alpha/feat/alpha.mjs", { "packages/app": [app("exp.test.mjs")] }],
+  ];
+  for (const [file, select] of cases) {
+    assert.deepEqual(shape(decide(file)), { mode: "graph", dirs: Object.keys(select).sort(), select }, file);
+  }
+});
+
+test("2.10 · a test whose closure holds a file with a non-literal import() or require() depends on that file's whole package, and the scope line names the file", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/dyn": {
+        name: "@x/dyn",
+        manifest: { exports: { ".": "./src/loader.mjs" } },
+        files: { "src/loader.mjs": "export const load = (name) => import(name);\n", "src/plugins/p1.mjs": "", "src/p1.test.mjs": 'import "./plugins/p1.mjs";\n' },
+      },
+      "packages/req": {
+        name: "@x/req",
+        manifest: { exports: { ".": "./src/loader.cjs" } },
+        files: { "src/loader.cjs": "module.exports = (name) => require(name);\n", "src/extra.cjs": "", "src/r.test.mjs": 'import "./extra.cjs";\n' },
+      },
+      "packages/app": { name: "@x/app", deps: ["@x/dyn", "@x/req"], files: { "src/app.test.mjs": 'import "@x/dyn";\nimport "@x/req";\n' } },
+      "packages/other": { name: "@x/other", files: { "src/o.test.mjs": "" } },
+    },
+  });
+  const decide = decider(root);
+  const viaDyn = decide("packages/dyn/src/plugins/p1.mjs");
+  assert.deepEqual(shape(viaDyn), {
+    mode: "graph",
+    dirs: ["packages/app", "packages/dyn"],
+    select: { "packages/app": ["packages/app/src/app.test.mjs"], "packages/dyn": ["packages/dyn/src/p1.test.mjs"] },
+  });
+  assert.ok(scopeLine(viaDyn).includes("packages/dyn/src/loader.mjs"), scopeLine(viaDyn));
+  const viaReq = decide("packages/req/src/extra.cjs");
+  assert.deepEqual(shape(viaReq), {
+    mode: "graph",
+    dirs: ["packages/app", "packages/req"],
+    select: { "packages/app": ["packages/app/src/app.test.mjs"], "packages/req": ["packages/req/src/r.test.mjs"] },
+  });
+  assert.ok(scopeLine(viaReq).includes("packages/req/src/loader.cjs"), scopeLine(viaReq));
+});
+
+test("2.10 · a changed file in a package that no test's graph holds (a .json, a .sql, or source no test imports) runs its whole package, and the scope line names it; a held file beside it does not narrow that", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/data": {
+        name: "@x/data",
+        files: {
+          "src/a.mjs": "",
+          "src/a.test.mjs": 'import "./a.mjs";\n',
+          "src/b.test.mjs": "",
+          "src/schema.sql": "select 1;\n",
+          "src/config.json": "{}",
+          "src/orphan.mjs": "",
+        },
+      },
+      "packages/quiet": { name: "@x/quiet", files: { "src/q.test.mjs": "" } },
+    },
+  });
+  const decide = decider(root);
+  for (const file of ["packages/data/src/schema.sql", "packages/data/src/config.json", "packages/data/src/orphan.mjs"]) {
+    const decision = decide(file);
+    assert.deepEqual(shape(decision), { mode: "graph", dirs: ["packages/data"], select: {} }, file);
+    assert.ok(scopeLine(decision).includes(file), scopeLine(decision));
+  }
+  assert.deepEqual(shape(decide("packages/data/src/a.mjs")), { mode: "graph", dirs: ["packages/data"], select: { "packages/data": ["packages/data/src/a.test.mjs"] } });
+  assert.deepEqual(shape(decide("packages/data/src/a.mjs", "packages/data/src/schema.sql")), { mode: "graph", dirs: ["packages/data"], select: {} });
+});
+
+test("2.10 · a literal relative path one package's code names into another package's file is an edge: a test whose closure holds the naming file runs on a change to the named file or to what it imports", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/world": { name: "@x/world", files: { "src/coast.mjs": 'import "./shore.mjs";\n', "src/shore.mjs": "", "src/w.test.mjs": "" } },
+      "packages/forest": {
+        name: "@x/forest",
+        files: { "src/look.mjs": 'export const entry = "../../world/src/coast.mjs";\n', "src/look.test.mjs": 'import "./look.mjs";\n', "src/other.test.mjs": "" },
+      },
+    },
+  });
+  const decide = decider(root);
+  const expected = { mode: "graph", dirs: ["packages/forest"], select: { "packages/forest": ["packages/forest/src/look.test.mjs"] } };
+  assert.deepEqual(shape(decide("packages/world/src/coast.mjs")), expected);
+  assert.deepEqual(shape(decide("packages/world/src/shore.mjs")), expected);
+});
+
+test("2.11 · a change to a file the renderer bundles also runs every page-running package whole; a file it does not bundle runs only what imports it", (t) => {
+  const kit = "../../../../apps/desktop/src/capture/index.ts";
+  const root = workspace(t, {
+    packages: {
+      "packages/world": { name: "@x/world", manifest: { exports: { ".": "./src/planet.ts" } }, files: { "src/planet.ts": "" } },
+      "packages/forest": {
+        name: "@x/forest",
+        deps: ["@x/world"],
+        manifest: { exports: { ".": "./src/forest.ts" } },
+        files: { "src/forest.ts": 'import "@x/world";\n', "src/forest.test.ts": 'import "./forest.ts";\n', "src/unrelated.test.ts": "" },
+      },
+      "packages/site": { name: "@x/site", files: { "src/site.ts": "", "src/site.test.ts": 'import "./site.ts";\n' } },
+      "apps/desktop": {
+        name: "@x/desktop",
+        deps: ["@x/forest"],
+        files: {
+          "src/renderer/renderer.ts": 'import "@x/forest";\n',
+          "src/capture/index.ts": 'export { runCapture, withCapture } from "./runner.js";\nexport { launch } from "./launch.js";\nexport { buildCapture } from "./build.js";\n',
+          "src/capture/runner.ts": 'import { launch } from "./launch.js";\nexport async function runCapture() {}\nexport async function withCapture() {}\n',
+          "src/capture/launch.ts": "export async function launch() {}\n",
+          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/renderer/renderer.ts");\nexport async function buildCapture() {}\n',
+        },
+      },
+      "packages/core": {
+        name: "@x/core",
+        files: {
+          "testing/look/capture.mjs": `import { buildCapture, runCapture } from '${kit}';\n`,
+          "src/smoke.test.ts": 'const folder = path.join(pkg, "testing/look");\nawait run(path.join(folder, "capture.mjs"), "--smoke");\n',
+        },
+      },
+      "packages/reopen": {
+        name: "@x/reopen",
+        files: {
+          "testing/sheet/reopen.mjs": `import { withCapture as capture } from '${kit}';\n`,
+          "src/reopen.test.ts": "await run('packages/reopen/testing/sheet/reopen.mjs', '--smoke');\n",
+        },
+      },
+      "packages/core-user": { name: "@x/core-user", deps: ["@x/core"], files: { "src/u.test.ts": "" } },
+      "packages/builder": {
+        name: "@x/builder",
+        files: {
+          "testing/look/build.mjs": `import { buildCapture } from '${kit}';\n`,
+          "src/build.test.ts": 'await run(path.join(pkg, "testing/look/build.mjs"));\n',
+        },
+      },
+    },
+  });
+  const decide = decider(root);
+  const bundled = { "packages/forest": ["packages/forest/src/forest.test.ts"] };
+  for (const file of ["packages/forest/src/forest.ts", "packages/world/src/planet.ts"]) {
+    const decision = decide(file);
+    assert.deepEqual(shape(decision), { mode: "graph", dirs: ["packages/core", "packages/forest", "packages/reopen"], select: bundled }, file);
+    assert.match(scopeLine(decision), /page/, file);
+  }
+  assert.deepEqual(shape(decide("packages/site/src/site.ts")), { mode: "graph", dirs: ["packages/site"], select: { "packages/site": ["packages/site/src/site.test.ts"] } });
+});
+
+test("2.11 · a change in the test harness's import closure, the lockfile, any package.json, or a file outside the workspace packages runs everything and says why; the root-dependency rule does not apply", (t) => {
+  const root = workspace(t, {
+    rootDeps: { "@x/lib": "workspace:*" },
+    packages: {
+      "packages/h": {
+        name: "@x/h",
+        files: { "src/test.mjs": 'import "@x/lib";\nimport "./runner.mjs";\n', "src/runner.mjs": 'import "../../deep/src/deep.mjs";\n', "src/h.test.mjs": "" },
+      },
+      "packages/lib": {
+        name: "@x/lib",
+        manifest: { exports: { ".": "./src/index.mjs" } },
+        files: { "src/index.mjs": "", "src/sub.mjs": "", "src/lib.test.mjs": 'import "./sub.mjs";\n' },
+      },
+      "packages/deep": { name: "@x/deep", files: { "src/deep.mjs": "", "src/deep.test.mjs": "" } },
+    },
+  });
+  const decide = decider(root, "packages/h/src/test.mjs");
+  const wide = {
+    "packages/h/src/test.mjs": /harness/,
+    "packages/h/src/runner.mjs": /harness/,
+    "packages/lib/src/index.mjs": /harness/,
+    "packages/deep/src/deep.mjs": /harness/,
+    "pnpm-lock.yaml": /lockfile/,
+    "packages/lib/package.json": /package\.json/,
+    "package.json": /package\.json/,
+    "README.md": /README\.md/,
+    "packages/gone/src/old.mjs": /packages\/gone\/src\/old\.mjs/,
+  };
+  for (const [file, reason] of Object.entries(wide)) {
+    const decision = decide("packages/lib/src/sub.mjs", file);
+    assert.equal(decision.mode, "full", file);
+    assert.match(decision.reason, reason, file);
+  }
+  assert.deepEqual(shape(decide("packages/lib/src/sub.mjs")), { mode: "graph", dirs: ["packages/lib"], select: { "packages/lib": ["packages/lib/src/lib.test.mjs"] } });
+});
+
+test("2.11 · a change under docs/ runs the packages whose code reads that path and nothing when none does, as 2.7 says", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/pages": { name: "@x/pages", files: { "src/page.test.ts": `const page = new URL("${UP}docs/hooks.md", import.meta.url);\n` } },
+      "packages/other": { name: "@x/other", files: { "src/o.test.ts": "" } },
+    },
+  });
+  write(root, "docs/hooks.md", "# hooks\n");
+  const decide = decider(root);
+  assert.deepEqual(shape(decide("docs/hooks.md")).dirs, ["packages/pages"]);
+  const none = decide("docs/design.md");
+  assert.equal(none.mode, "graph");
+  assert.deepEqual(none.dirs, []);
+  assert.match(scopeLine(none), /^scope: graph — nothing — /);
+});
+
+test("2.11 · the real workspace: a session-management test-file-only change selects just that file; a change to the renderer runs the page-running packages; a change to unit-run.mjs runs everything", () => {
+  const ws = readWorkspace(repoRoot);
+  const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
+  const decide = (file) => api("classifyGraph")([file], ws, graph);
+
+  const testFile = "packages/session-management/src/log-fold.test.ts";
+  assert.deepEqual(shape(decide(testFile)), { mode: "graph", dirs: ["packages/session-management"], select: { "packages/session-management": [testFile] } });
+
+  const pages = ws.filter((p) => p.runsPage).map((p) => p.dir);
+  assert.ok(pages.length > 0);
+  const renderer = decide("apps/desktop/src/renderer/renderer.ts");
+  assert.equal(renderer.mode, "graph", renderer.reason);
+  for (const dir of pages) {
+    assert.ok(renderer.dirs.includes(dir), dir);
+    assert.equal(renderer.select[dir], undefined, `${dir} runs whole`);
+  }
+
+  const loop = decide("packages/base-dev-loop/src/unit-run.mjs");
+  assert.equal(loop.mode, "full");
+  assert.match(loop.reason, /harness/);
+});
+
+test("2.12 · the graph scope is chosen by --graph or STORYTREE_TEST_SCOPE=graph and nothing else", () => {
+  assert.equal(parseTestArgs(["--graph"]).flags.graph, true);
+  assert.equal(parseTestArgs(["--graph"]).refusal, undefined);
+  assert.ok(!parseTestArgs([]).flags.graph);
+  const optIn = api("graphOptIn");
+  assert.equal(optIn({ flags: { graph: true }, env: {} }), true);
+  assert.equal(optIn({ flags: {}, env: { STORYTREE_TEST_SCOPE: "graph" } }), true);
+  assert.equal(optIn({ flags: {}, env: {} }), false);
+  assert.equal(optIn({ flags: {}, env: { STORYTREE_TEST_SCOPE: "full" } }), false);
+});
+
+test("2.12 · scopeFor decides as today unless asked for the graph, which reads the same git changes", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/site": { name: "@x/site", files: { "src/site.mjs": "", "src/a.test.mjs": 'import "./site.mjs";\n', "src/b.test.mjs": "" } },
+    },
+  });
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "base");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  write(root, "packages/site/src/b.test.mjs", "edited\n");
+  const ws = readWorkspace(root);
+
+  const today = scopeFor(root, ws);
+  assert.equal(today.mode, "affected");
+  assert.deepEqual(today.dirs, ["packages/site"]);
+  assert.equal(today.select, undefined);
+  assert.deepEqual(shape(scopeFor(root, ws, { graph: true })), { mode: "graph", dirs: ["packages/site"], select: { "packages/site": ["packages/site/src/b.test.mjs"] } });
+});
+
+test("2.12 · a graph decision runs its dirs and carries its selection, and --full, --only and --rerun-failed behave as without it", (t) => {
+  const root = fixture(t);
+  const ws = readWorkspace(root);
+  const select = { "packages/forest": ["packages/forest/src/d.test.ts"] };
+  const decision = { mode: "graph", dirs: ["packages/forest", "packages/library"], select, reason: "import graph" };
+
+  const plan = planRun({ root, workspace: ws, decision });
+  assert.deepEqual(plan.units, ["packages/forest", "packages/library"]);
+  assert.equal(plan.decision.mode, "graph");
+  assert.deepEqual(plan.decision.select, select);
+
+  const full = planRun({ root, workspace: ws, decision, flags: { full: true } });
+  assert.equal(full.decision.mode, "full");
+  assert.equal(full.decision.select, undefined);
+  assert.equal(full.units.length, 6);
+
+  const only = planRun({ root, workspace: ws, decision, flags: { only: ["cli"] } });
+  assert.equal(only.decision.mode, "only");
+  assert.equal(only.decision.select, undefined);
+  assert.deepEqual(only.units, ["packages/cli"]);
+
+  const record = { units: { "packages/cli": "fail", "packages/library": "pass" } };
+  const rerun = planRun({ root, workspace: ws, decision, flags: { rerunFailed: true }, record });
+  assert.equal(rerun.decision.mode, "rerun-failed");
+  assert.equal(rerun.decision.select, undefined);
+  assert.deepEqual(rerun.units, ["packages/cli"]);
+
+  assert.deepEqual(unitGlobs("packages/forest", { root, select }), ["packages/forest/src/d.test.ts"]);
+  assert.deepEqual(unitGlobs("packages/library", { root, select }), ["packages/library/src/**/*.test.ts", "packages/library/src/**/*.test.mjs"]);
+});
+
+function branchOfTwoTests(t) {
+  const marker = (name, imports) => `import { writeFileSync } from "node:fs";\n${imports}writeFileSync(new URL("../../../ran-${name}", import.meta.url), "");\n`;
+  const root = workspace(t, {
+    packages: {
+      "packages/site": {
+        name: "@x/site",
+        files: { "src/site.mjs": "export const site = 1;\n", "src/a.test.mjs": marker("a", 'import "./site.mjs";\n'), "src/b.test.mjs": marker("b", "") },
+      },
+    },
+  });
+  write(root, ".gitignore", ".pgtest/\nran-*\n");
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "base");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(root, "checkout", "-q", "-b", "work");
+  write(root, "packages/site/src/site.mjs", "export const site = 2;\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "change the site");
+  return root;
+}
+
+test("2.12 · pnpm test runs the whole affected package as today, and with --graph or the env opt-in prints the graph scope line and runs only the files that reach the change", (t) => {
+  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const run = (argv, extraEnv = {}) => {
+    const root = branchOfTwoTests(t);
+    const home = mkdtempSync(path.join(tmpdir(), "test-graph-run-"));
+    t.after(() => removeTemp(home));
+    const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused", ...extraEnv };
+    for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "NODE_TEST_CONTEXT"]) delete env[name];
+    const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(root)} });`;
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, 0, output);
+    return { output, ran: ["a", "b"].filter((name) => existsSync(path.join(root, `ran-${name}`))) };
+  };
+
+  const today = run([]);
+  assert.match(today.output, /^scope: affected /m, today.output);
+  assert.deepEqual(today.ran, ["a", "b"]);
+
+  const flagged = run(["--graph"]);
+  assert.match(flagged.output, /^scope: graph — .*import graph/m, flagged.output);
+  assert.deepEqual(flagged.ran, ["a"]);
+
+  const env = run([], { STORYTREE_TEST_SCOPE: "graph" });
+  assert.match(env.output, /^scope: graph — .*import graph/m, env.output);
+  assert.deepEqual(env.ran, ["a"]);
+});

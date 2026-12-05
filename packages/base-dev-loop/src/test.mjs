@@ -9,7 +9,7 @@ import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
-import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
+import { graphOptIn, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
@@ -20,6 +20,8 @@ let root;
 let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
 let alone;
 let alwaysRun;
+let harness;
+let selection;
 
 let shard;
 let flags;
@@ -40,10 +42,11 @@ let clock;
 
 const holdNothing = async () => () => {};
 
-export function testCommand({ argv: given = process.argv.slice(2), hold: takeHold = holdNothing, root: tested = fileURLToPath(new URL("../../..", import.meta.url)), alone: runAlone = [], alwaysRun: carried = [], now: clockNow = Date.now } = {}) {
+export function testCommand({ argv: given = process.argv.slice(2), hold: takeHold = holdNothing, root: tested = fileURLToPath(new URL("../../..", import.meta.url)), alone: runAlone = [], alwaysRun: carried = [], now: clockNow = Date.now, harness: entry = harnessEntry(tested) } = {}) {
   hold = takeHold;
   now = clockNow;
   root = tested;
+  harness = entry;
   work = path.join(root, ".pgtest");
   dataDir = path.join(work, "data");
   serverLog = path.join(work, "pg.log");
@@ -102,6 +105,12 @@ export function testCommand({ argv: given = process.argv.slice(2), hold: takeHol
   );
 }
 
+function harnessEntry(tested) {
+  if (!process.argv[1]) return undefined;
+  const relative = path.relative(tested, path.resolve(process.argv[1]));
+  return relative.startsWith("..") || path.isAbsolute(relative) ? undefined : relative.split(path.sep).join("/");
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) testCommand();
 
 async function main() {
@@ -129,7 +138,7 @@ async function main() {
     const workspace = readWorkspace(root);
     let plan;
     try {
-      plan = planRun({ root, workspace, decision: scopeFor(root, workspace), flags, record: readRecord(), alone, alwaysRun });
+      plan = planRun({ root, workspace, decision: scopeFor(root, workspace, { graph: graphOptIn({ flags, env: process.env }), harness }), flags, record: readRecord(), alone, alwaysRun });
     } catch (error) {
       console.error(`test harness: ${error.message}`);
       return 1;
@@ -138,6 +147,7 @@ async function main() {
     console.log(`units: ${plan.units.join(", ") || "none"}`);
     units = plan.units;
     decided = plan.decision.mode;
+    selection = plan.decision.select;
     if (shard !== undefined) {
       const passTimes = recentPassTimes();
       plannedShards = shardUnits(units, shard.count, { history: (unit) => passTimes.get(unit) });
@@ -262,7 +272,7 @@ async function runTests(env, units) {
     running.add(unit);
     phase = `running ${[...running].join(", ")}`;
     console.log(jobs > 1 ? `started ${unit}` : `\n=== ${unit} ===`);
-    const files = unitGlobs(unit, { root, alone });
+    const files = unitGlobs(unit, { root, alone, select: selection });
     const run = await withMacRetry(() => runNodeTest(env, files, unit), { timeLeft: () => !interrupted && (deadline === undefined || Date.now() < deadline) });
     running.delete(unit);
     if (jobs > 1) process.stdout.write(`\n=== ${unit} ===\n${run.output}`);
@@ -288,7 +298,7 @@ async function runTests(env, units) {
   return passed ? 0 : 1;
 }
 
-const WHOLE_SCOPES = { full: "full", affected: "scoped" };
+const WHOLE_SCOPES = { full: "full", affected: "scoped", graph: "scoped" };
 
 function keepWholeRun(units, passed) {
   const scope = WHOLE_SCOPES[decided];

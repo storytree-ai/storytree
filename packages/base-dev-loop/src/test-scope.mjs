@@ -12,6 +12,8 @@ const LITERAL = /["'`]([^"'`$\r\n]*)["'`]/g;
 const PATH_TOKEN = /[\w.*-]+(?:\/[\w.*-]+)*\/?/g;
 const UNREADABLE_IMPORT = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*[,)])[^)\s]|`\.{1,2}\/[^`]*\$\{/;
 const SPECIFIER = /["'`](@?[\w.-]+(?:\/[\w.-]+)*)["'`]/g;
+const HASH_SPECIFIER = /["'`](#[\w.-]+(?:\/[\w.-]+)*)["'`]/g;
+const CONDITIONS = ["import", "default", "require"];
 const TYPE_ONLY = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s+from\s*(["'])[^"'\r\n]*\1/g;
 
 export function readWorkspace(root) {
@@ -354,7 +356,7 @@ function reachesOf(pkg, packages, reaching, { reach }) {
 }
 
 export function classify(files, workspace) {
-  const changed = files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")).filter(Boolean);
+  const changed = normalized(files);
   if (changed.length === 0) return full("no change against origin/main, so nothing narrows the run");
   const touched = new Set();
   const docs = changed.filter((file) => file.startsWith(DOCS));
@@ -377,10 +379,8 @@ export function classify(files, workspace) {
   const selected = new Set(touched);
   const readers = new Set();
   for (const pkg of workspace) {
-    const { files = [], folders = [] } = pkg.through ?? {};
-    const reads = (file) => files.includes(file) || folders.some((folder) => file.startsWith(folder));
-    if (changed.some(reads)) selected.add(pkg.dir);
-    if (docs.some(reads) && !touched.has(pkg.dir)) readers.add(pkg.dir);
+    if (changed.some((file) => reads(pkg, file))) selected.add(pkg.dir);
+    if (docs.some((file) => reads(pkg, file)) && !touched.has(pkg.dir)) readers.add(pkg.dir);
   }
   for (let grew = true; grew; ) {
     grew = false;
@@ -411,6 +411,189 @@ function full(reason) {
   return { mode: "full", reason };
 }
 
+function normalized(files) {
+  return files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")).filter(Boolean);
+}
+
+function reads(pkg, file) {
+  const { files = [], folders = [] } = pkg.through ?? {};
+  return files.includes(file) || folders.some((folder) => file.startsWith(folder));
+}
+
+export function readImportGraph(root, workspace, { harness } = {}) {
+  const sources = new Map();
+  const manifests = new Map();
+  for (const pkg of workspace) {
+    manifests.set(pkg.dir, readManifest(path.join(root, pkg.dir, "package.json")) ?? {});
+    const files = globSync("**/*", { cwd: path.join(root, pkg.dir), exclude: (name) => ["node_modules", "dist"].includes(path.basename(String(name))) });
+    for (const file of files) if (SOURCE.test(file)) sources.set(`${pkg.dir}/${file.split(path.sep).join("/")}`, pkg.dir);
+  }
+  const bare = (file) => file.replace(SOURCE, "");
+  const byBare = new Map();
+  for (const file of sources.keys()) if (!byBare.has(bare(file))) byBare.set(bare(file), file);
+  const listed = [...sources.keys()];
+
+  const resolveFile = (target) => {
+    if (target.startsWith("..")) return [];
+    if (sources.has(target)) return [target];
+    const sibling = byBare.get(bare(target));
+    if (sibling) return [sibling];
+    try {
+      const stat = statSync(path.join(root, target));
+      if (stat.isFile()) return [target];
+      if (stat.isDirectory() && workspace.some((pkg) => target.startsWith(`${pkg.dir}/`))) return [`${target.replace(/\/$/, "")}/`];
+    } catch {}
+    return [];
+  };
+  const pick = (value) => {
+    if (typeof value === "string") return value;
+    if (Array.isArray(value)) return value.map(pick).find(Boolean);
+    if (value && typeof value === "object") return CONDITIONS.map((condition) => pick(value[condition])).find(Boolean);
+    return undefined;
+  };
+  const mapped = (map, key) => {
+    if (map[key] !== undefined) return pick(map[key]);
+    for (const [pattern, value] of Object.entries(map)) {
+      const star = pattern.indexOf("*");
+      if (star < 0 || !key.startsWith(pattern.slice(0, star)) || !key.endsWith(pattern.slice(star + 1))) continue;
+      return pick(value)?.replace("*", key.slice(star, key.length - (pattern.length - star - 1)));
+    }
+    return undefined;
+  };
+  const exportMap = ({ exports, main }) => {
+    if (exports === undefined) return main === undefined ? {} : { ".": main };
+    if (typeof exports === "string" || Array.isArray(exports) || !Object.keys(exports).some((key) => key.startsWith("."))) return { ".": exports };
+    return exports;
+  };
+  const inPackage = (dir, found) => (found === undefined ? [] : resolveFile(path.posix.normalize(path.posix.join(dir, found))));
+  const entryOf = (pkg, specifier) => {
+    const subpath = specifier === pkg.name ? "." : `./${specifier.slice(pkg.name.length + 1)}`;
+    const found = mapped(exportMap(manifests.get(pkg.dir)), subpath);
+    const nodes = inPackage(pkg.dir, found ?? (subpath === "." ? undefined : subpath));
+    return nodes.length > 0 ? nodes : [`${pkg.dir}/`];
+  };
+
+  const edges = new Map();
+  const readEdges = (file) => {
+    let text;
+    try {
+      text = readFileSync(path.join(root, file), "utf8");
+    } catch {
+      return { nodes: [] };
+    }
+    const runs = withoutComments(text).replace(TYPE_ONLY, "");
+    const dir = sources.get(file);
+    const from = path.posix.dirname(file);
+    const nodes = [...runs.matchAll(RELATIVE_PATH)]
+      .filter(([, relative]) => /[^./]/.test(relative))
+      .flatMap(([, relative]) => resolveFile(path.posix.normalize(path.posix.join(from, relative))));
+    nodes.push(...rootReads(root, runs));
+    for (const [, specifier] of runs.matchAll(SPECIFIER)) {
+      const named = workspace.find((pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`));
+      if (named) nodes.push(...entryOf(named, specifier));
+    }
+    for (const [, specifier] of runs.matchAll(HASH_SPECIFIER)) {
+      const found = mapped(manifests.get(dir).imports ?? {}, specifier);
+      nodes.push(...(found === undefined ? [`${dir}/`] : inPackage(dir, found)));
+    }
+    return { nodes, widens: UNREADABLE_IMPORT.test(runs) ? dir : undefined };
+  };
+  const edgesOf = (file) => {
+    if (!edges.has(file)) edges.set(file, readEdges(file));
+    return edges.get(file);
+  };
+
+  const closureOf = (entry, { widen = true } = {}) => {
+    const nodes = new Map();
+    const stack = [];
+    const expanded = new Set();
+    const visit = (node, via, expand = false) => {
+      if (!nodes.has(node)) {
+        nodes.set(node, via);
+        if (sources.has(node)) stack.push([node, via]);
+      } else if (via === "") nodes.set(node, "");
+      if (!expand || expanded.has(node)) return;
+      expanded.add(node);
+      for (const file of listed) if (file.startsWith(node) && !TEST_FILE.test(file)) visit(file, via);
+    };
+    visit(entry, "");
+    while (stack.length > 0) {
+      const [file, via] = stack.pop();
+      const { nodes: next, widens } = edgesOf(file);
+      for (const node of next) visit(node, via);
+      if (widen && widens !== undefined) visit(`${widens}/`, file, true);
+    }
+    return nodes;
+  };
+
+  const tests = listed
+    .filter((file) => file.startsWith(`${sources.get(file)}/src/`) && /\.test\.(?:ts|mjs)$/.test(file))
+    .map((file) => ({ file, dir: sources.get(file), nodes: closureOf(file) }));
+  return { tests, harness: harness === undefined ? undefined : closureOf(harness, { widen: false }) };
+}
+
+function heldVia(nodes, file) {
+  if (nodes.has(file) || TEST_FILE.test(file)) return nodes.get(file);
+  for (let at = file.lastIndexOf("/"); at > 0; at = file.lastIndexOf("/", at - 1)) {
+    const folder = file.slice(0, at + 1);
+    if (nodes.has(folder)) return nodes.get(folder);
+  }
+  return undefined;
+}
+
+export function classifyGraph(files, workspace, graph) {
+  const changed = normalized(files);
+  if (changed.length === 0) return full("no change against origin/main, so nothing narrows the run");
+  const docs = changed.filter((file) => file.startsWith(DOCS));
+  const select = new Map();
+  const whole = new Set();
+  const unheld = [];
+  const widened = new Set();
+  let renders = false;
+  for (const file of changed) {
+    if (file.startsWith(DOCS)) continue;
+    if (file === "pnpm-lock.yaml") return full(`${file} changed: the lockfile can change what every package runs`);
+    if (path.posix.basename(file) === "package.json") {
+      return full(`${file} changed: package manifests are the dependency graph this scope is read from`);
+    }
+    if (graph.harness !== undefined && heldVia(graph.harness, file) !== undefined) {
+      return full(`${file} changed in the import closure of the test harness`);
+    }
+    const owner = workspace.find((p) => file.startsWith(`${p.dir}/`));
+    if (owner === undefined) {
+      const inWorkspace = WORKSPACE_ROOTS.some((base) => file.startsWith(`${base}/`));
+      return full(inWorkspace ? `${file} changed and is in no workspace package` : `${file} changed outside the workspace packages`);
+    }
+    if (workspace.renderer?.includes(owner.dir) && !TEST_FILE.test(file)) renders = true;
+    const holders = graph.tests.filter((test) => heldVia(test.nodes, file) !== undefined);
+    if (holders.length === 0) {
+      whole.add(owner.dir);
+      unheld.push(file);
+    }
+    for (const test of holders) {
+      if (!select.has(test.dir)) select.set(test.dir, new Set());
+      select.get(test.dir).add(test.file);
+      const via = heldVia(test.nodes, file);
+      if (via) widened.add(via);
+    }
+  }
+  const readers = workspace.filter((pkg) => docs.some((file) => reads(pkg, file))).map((pkg) => pkg.dir);
+  for (const dir of readers) whole.add(dir);
+  const runners = renders ? workspace.filter((pkg) => pkg.runsPage && !whole.has(pkg.dir)).map((pkg) => pkg.dir) : [];
+  for (const dir of runners) whole.add(dir);
+  const chosen = {};
+  for (const [dir, tests] of select) if (!whole.has(dir)) chosen[dir] = [...tests].sort();
+  const dirs = [...new Set([...Object.keys(chosen), ...whole])].sort();
+  const count = Object.values(chosen).flat().length;
+  const parts = [];
+  if (count) parts.push(`${count} test files reach the changed files`);
+  if (unheld.length) parts.push(`${unheld.join(", ")} held by no test's imports, so ${[...new Set(unheld.map((file) => workspace.find((p) => file.startsWith(`${p.dir}/`)).dir))].sort().join(", ")} run whole`);
+  if (widened.size) parts.push(`${[...widened].sort().join(", ")} imports by a name the graph cannot read, so tests reaching it depend on its whole package`);
+  if (docs.length) parts.push(`${docs.length} under docs/, ${readers.length ? `read by ${readers.sort().join(", ")}` : "which no test reads"}`);
+  if (runners.length) parts.push(`running the page the renderer bundles: ${runners.sort().join(", ")}`);
+  return { mode: "graph", dirs, select: chosen, reason: `import graph: ${parts.join("; ") || "no test reaches the change"}` };
+}
+
 export function changedFiles(root, base = "origin/main") {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const mergeBase = git("merge-base", base, "HEAD").trim();
@@ -420,7 +603,11 @@ export function changedFiles(root, base = "origin/main") {
   return [...new Set([...tracked, ...untracked])];
 }
 
-export function scopeFor(root, workspace = readWorkspace(root)) {
+export function graphOptIn({ flags, env }) {
+  return flags.graph === true || env.STORYTREE_TEST_SCOPE === "graph";
+}
+
+export function scopeFor(root, workspace = readWorkspace(root), { graph = false, harness } = {}) {
   let files;
   try {
     files = changedFiles(root);
@@ -428,7 +615,7 @@ export function scopeFor(root, workspace = readWorkspace(root)) {
     const detail = String(error.stderr ?? error.message).trim().split("\n")[0];
     return full(`the changes against origin/main could not be read (${detail})`);
   }
-  return classify(files, workspace);
+  return graph ? classifyGraph(files, workspace, readImportGraph(root, workspace, { harness })) : classify(files, workspace);
 }
 
 export function scopeLine(decision) {
@@ -441,6 +628,7 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
   pnpm test                        run what the branch's changes can reach (the first line, scope:, says what)
   pnpm run test --scope            print the decision and the units, and run nothing
   pnpm run test --full             run everything, whatever changed
+  pnpm run test --graph            run only the test files whose imports reach the change (or STORYTREE_TEST_SCOPE=graph)
   pnpm run test --only=cli,forest  run the named packages (dir, dir name or package name) or infra folders (dir)
   pnpm run test --rerun-failed     run what the last run in this checkout failed or never reached
   pnpm run test --jobs=<n>         test n units at once (else STORYTREE_TEST_JOBS, else 2, a core left free, or 1 on Windows arm64); 1 runs them one by one
@@ -454,7 +642,7 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
 node --test's own options (--test-name-pattern=..., --test-only, ...) go to every unit; give them in --name=value form.`;
 
 export function parseTestArgs(argv) {
-  const flags = { full: false, scope: false, rerunFailed: false, againstMain: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
+  const flags = { full: false, graph: false, scope: false, rerunFailed: false, againstMain: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
   const testArgs = [];
   let help = false;
   let refusal;
@@ -462,6 +650,7 @@ export function parseTestArgs(argv) {
     if (arg === "--") continue;
     else if (arg === "--help" || arg === "-h") help = true;
     else if (arg === "--full") flags.full = true;
+    else if (arg === "--graph") flags.graph = true;
     else if (arg === "--scope") flags.scope = true;
     else if (arg === "--rerun-failed") flags.rerunFailed = true;
     else if (arg === "--against-main") flags.againstMain = true;
@@ -471,7 +660,7 @@ export function parseTestArgs(argv) {
     else if (arg.startsWith("--reason=")) flags.reason = arg.slice("--reason=".length);
     else if (arg.startsWith("--jobs=")) flags.jobs = arg.slice("--jobs=".length);
     else if (!arg.startsWith("-") || /^--(experimental-)?test-/.test(arg)) testArgs.push(arg);
-    else refusal ??= `unknown flag ${arg}; the known ones are --full, --scope, --only=<packages>, --rerun-failed, --against-main, --jobs=<n>, --set-limit=, --clear-limit=, --reason=, --help, and node --test's --test-* options`;
+    else refusal ??= `unknown flag ${arg}; the known ones are --full, --graph, --scope, --only=<packages>, --rerun-failed, --against-main, --jobs=<n>, --set-limit=, --clear-limit=, --reason=, --help, and node --test's --test-* options`;
   }
   return { flags, testArgs, help, refusal };
 }
@@ -497,8 +686,12 @@ export function namedFolders({ root, workspace, testArgs }) {
   return { only, testArgs: rest, refusal };
 }
 
-function withAlone(root, units, alone) {
-  const own = alone.filter((file) => !units.includes(file) && units.some((unit) => file.startsWith(`${unit}/`)) && existsSync(path.join(root, file)));
+function withAlone(root, units, alone, select = {}) {
+  const chosen = (file) => {
+    const held = select[units.find((unit) => file.startsWith(`${unit}/`))];
+    return held === undefined || held.includes(file);
+  };
+  const own = alone.filter((file) => !units.includes(file) && units.some((unit) => file.startsWith(`${unit}/`)) && chosen(file) && existsSync(path.join(root, file)));
   return [...units, ...own];
 }
 
@@ -529,12 +722,15 @@ export function planRun({ root, workspace, decision, flags = {}, record, alone =
   }
   if (decision.mode === "full") return { decision, units: withAlone(root, all, alone) };
   const always = alwaysRun.filter((file) => existsSync(path.join(root, file)));
-  return { decision, units: withAlone(root, [...decision.dirs.filter((dir) => all.includes(dir)), ...always], alone) };
+  const select = decision.select ?? {};
+  const dirs = decision.dirs.filter((dir) => all.includes(dir) && (select[dir] === undefined || select[dir].some((file) => !alone.includes(file))));
+  return { decision, units: withAlone(root, [...dirs, ...always], alone, select) };
 }
 
-export function unitGlobs(unit, { root, alone = [] } = {}) {
+export function unitGlobs(unit, { root, alone = [], select = {} } = {}) {
   if (/\.test\.m?[jt]s$/.test(unit)) return [unit];
   if (unit.startsWith(`${INFRA}/`)) return [`${unit}/**/*.test.ts`, `${unit}/**/*.test.mjs`];
+  if (select[unit] !== undefined) return select[unit].filter((file) => !alone.includes(file));
   const globs = [`${unit}/src/**/*.test.ts`, `${unit}/src/**/*.test.mjs`];
   if (root === undefined || !alone.some((file) => file.startsWith(`${unit}/`))) return globs;
   return globSync(globs, { cwd: root, exclude: (name) => path.basename(String(name)) === "node_modules" })

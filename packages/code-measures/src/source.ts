@@ -50,6 +50,8 @@ export function kindOf(file: SourceText): FileKind {
 export interface Token {
   readonly type: string | { readonly label: string };
   readonly value?: unknown;
+  readonly start: number;
+  readonly end: number;
   readonly loc: { readonly start: { readonly line: number }; readonly end: { readonly line: number } };
 }
 
@@ -62,7 +64,7 @@ export interface Node {
 export interface Parsed {
   readonly program: Node | undefined;
   readonly tokens: readonly Token[];
-  readonly comments: readonly { readonly value: string; readonly loc: Token["loc"] }[];
+  readonly comments: readonly { readonly value: string; readonly loc: Token["loc"]; readonly start: number; readonly end: number }[];
   readonly codeLines: ReadonlySet<number>;
   readonly commentLines: ReadonlySet<number>;
 }
@@ -117,6 +119,23 @@ export function parsed(file: SourceText): Parsed {
 export const sourcesOf = (files: readonly SourceText[]): SourceText[] => files.filter((file) => kindOf(file) === "source");
 
 export const linesOf = (file: SourceText): number => parsed(file).codeLines.size;
+
+export function codeLinesOf(file: SourceText): string[] {
+  const { program, tokens } = parsed(file);
+  if (program === undefined) return file.text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const parts: string[] = [];
+  let at = 0;
+  let previous: Token | undefined;
+  for (const token of tokens) {
+    const gap = file.text.slice(at, token.start);
+    const breaks = gap.replace(/[^\r\n]/g, "");
+    parts.push(breaks === "" && previous !== undefined ? " " : breaks, file.text.slice(token.start, token.end));
+    at = token.end;
+    previous = token;
+  }
+  parts.push(file.text.slice(at).replace(/[^\r\n]/g, ""));
+  return parts.join("").split("\n").map((line) => line.trim()).filter((line) => line !== "");
+}
 
 export function sizeOf(files: readonly SourceText[]): Size {
   let count = 0;

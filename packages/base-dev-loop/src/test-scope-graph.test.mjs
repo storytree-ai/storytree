@@ -150,6 +150,37 @@ test("2.9 · a wildcard in a package's imports or exports maps the text the star
   }
 });
 
+test("2.9 · a wildcard target holding the star twice fills every star with the matched text, in a package's imports and in its exports", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/lib": {
+        name: "@x/lib",
+        manifest: { exports: { "./feat/*.js": "./src/*/feat/*.mjs" } },
+        files: { "src/alpha/feat/alpha.mjs": "" },
+      },
+      "packages/app": {
+        name: "@x/app",
+        deps: ["@x/lib"],
+        manifest: { imports: { "#parts/*.js": "./src/*/parts/*.mjs" } },
+        files: {
+          "src/x/parts/x.mjs": "",
+          "src/imp.test.mjs": 'import "#parts/x.js";\n',
+          "src/exp.test.mjs": 'import "@x/lib/feat/alpha.js";\n',
+        },
+      },
+    },
+  });
+  const decide = decider(root);
+  const app = (file) => `packages/app/src/${file}`;
+  const cases = [
+    ["packages/app/src/x/parts/x.mjs", { "packages/app": [app("imp.test.mjs")] }],
+    ["packages/lib/src/alpha/feat/alpha.mjs", { "packages/app": [app("exp.test.mjs")] }],
+  ];
+  for (const [file, select] of cases) {
+    assert.deepEqual(shape(decide(file)), { mode: "graph", dirs: Object.keys(select).sort(), select }, file);
+  }
+});
+
 test("2.10 · a test whose closure holds a file with a non-literal import() or require() depends on that file's whole package, and the scope line names the file", (t) => {
   const root = workspace(t, {
     packages: {

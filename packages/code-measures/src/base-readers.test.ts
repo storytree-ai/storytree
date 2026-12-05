@@ -89,13 +89,13 @@ const MEASURED: StoryMeasures = {
   churn: { added: 500, deleted: 220, relative: 0.6, top: [] },
 };
 
-test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at version 1 for each of the twenty-one base measure records, the twelve read from structure, the seven read from the plan tree, Test count and Mutation score, and no other, none for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share or Mean meet depth", async () => {
+test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at each record's own version for the twenty-one base measure records: relative churn version 2 and every other reader version 1, the twelve read from structure, the seven read from the plan tree, Test count and Mutation score, and no other, none for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share or Mean meet depth", async () => {
   const declared = (await measureReadersOf(REPOSITORY)).filter(({ package: pkg }) => pkg === "packages/code-measures");
   assert.equal(declared.length, 21, "twenty-one readers");
   assert.deepEqual(declared.filter(({ measure }) => (RETIRED as readonly string[]).includes(measure)).map(({ measure }) => measure), [], "no reader for the six retired measures");
   assert.deepEqual(
     declared.map(({ story, measure, version }) => ({ story, measure, version })).sort((a, b) => a.measure.localeCompare(b.measure)),
-    [...Object.values(BASE), ...TREE, TEST_COUNT, MUTATION_SCORE].map((measure) => ({ story: CODE_MEASURES, measure, version: 1 })).sort((a, b) => a.measure.localeCompare(b.measure)),
+    [...Object.values(BASE), ...TREE, TEST_COUNT, MUTATION_SCORE].map((measure) => ({ story: CODE_MEASURES, measure, version: measure === BASE.churn ? 2 : 1 })).sort((a, b) => a.measure.localeCompare(b.measure)),
   );
 });
 

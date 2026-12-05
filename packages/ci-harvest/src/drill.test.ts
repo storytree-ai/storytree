@@ -1,31 +1,14 @@
-// Capability 6 · Notes
+// Capability 4 · Red-team drill record
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { z } from "zod";
+import { MissingReferenceError, pluginSchema, SchemaError, useStoryKinds, type Library } from "@storytree/library";
+import { withLibrary } from "@storytree/library/testing/pg";
 
-import { useStoryKinds, type StoryRecordKind } from "../../index.js";
-import { MissingReferenceError, SchemaError } from "../../records/index.js";
-import { BACKENDS, type Library } from "./testing/knowledge-library.js";
+import { drillKinds, drillsOf } from "./drill.js";
+import { escapeKinds } from "./kind.js";
 
-const postgres = BACKENDS.find((one) => one.label === "postgres")!;
-
-const sighting: StoryRecordKind = {
-  kind: "sighting",
-  version: 1,
-  schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
-  note: {
-    name: "Sighting",
-    namedBy: [{ kind: "drill", field: "pattern", why: "a drill replants a sighting" }],
-  },
-};
-
-const jotting: StoryRecordKind = {
-  kind: "jotting",
-  version: 1,
-  schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
-  note: { name: "Jotting" },
-};
+useStoryKinds([...escapeKinds, ...drillKinds]);
 
 const DRILL_LAYERS = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"] as const;
 type DrillResult = "caught" | "missed" | "not-run";
@@ -37,14 +20,13 @@ function drillLayers(results: readonly DrillResult[]): { layer: string; result: 
 
 const nr = "not-run", m = "missed", c = "caught";
 
-type Knowledge = Library["knowledge"];
-
-async function writeLiveSighting(knowledge: Knowledge) {
-  return knowledge.writeKnowledge("sighting" as never, {
-    title: "A path joined with / that breaks on Windows",
-    description: "3.112 failed on Windows at a head and passed once the join was fixed",
-  } as never) as Promise<{ id: string; fields: Record<string, unknown> }>;
-}
+const escapePattern = {
+  title: "A path joined with / that breaks on Windows",
+  description: "3.112 failed on Windows at a head and passed once the join was fixed",
+  instance: { run: 19234567890, pr: 941, head: "8d402aeb1234", test: "3.112 · the pins read" },
+  caughtAt: "ci" as const,
+  reasoning: "It failed at 8d402aeb and passed only after the pull request changed packages/forest, the unit it is in",
+};
 
 function drillBase(pattern: string) {
   return {
@@ -118,78 +100,77 @@ function refusedDrills(base: DrillBase) {
   ] as const;
 }
 
-async function refuseDrillsNamingNoLiveSighting(library: Pick<Library, "knowledge" | "transactions">, sighting: Awaited<ReturnType<typeof writeLiveSighting>>, base: DrillBase): Promise<void> {
-  const { knowledge, transactions } = library;
-  const rule = await knowledge.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
-  const jotted = await knowledge.writeKnowledge("jotting" as never, { title: "A path joined with / jotted down", description: "A live record of a handed kind that declares no drill names it" } as never) as { id: string };
-  const retired = await knowledge.writeKnowledge("sighting" as never, { ...sighting.fields, title: "A retired sighting" } as never) as { id: string };
-  await transactions.retire({ id: retired.id, reason: "judged a duplicate" });
-  const settled = await transactions.history();
-  for (const [id, why] of [
-    ["sighting_000000000000", "a drill naming no stored record is refused"],
-    [rule.id, "a drill naming a principle, not a sighting, is refused"],
-    [retired.id, "a drill naming a retired sighting is refused"],
-    [jotted.id, "a drill naming a live record of a handed kind that declares no drill names it is refused"],
-  ] as const) {
-    await assert.rejects(
-      knowledge.writeKnowledge("drill", { ...drillCaughtByMutation(base), pattern: id } as never),
-      (error: unknown) => error instanceof MissingReferenceError && error.field === "pattern" && error.id === id,
-      why,
-    );
-  }
-  assert.deepEqual(await transactions.history(), settled, "nothing was written");
-}
+const writeEscape = (library: Library, title = escapePattern.title) =>
+  library.writeKnowledge("escape" as never, { ...escapePattern, title } as never) as Promise<{ id: string }>;
 
-for (const backend of BACKENDS) {
-  test(`6.23 [${backend.label}] with no handed story kind declaring that a drill's pattern names it, a drill is refused whatever its pattern names, a stored record of any kind included`, async () => {
-    const { knowledge, transactions, cleanup } = await backend.open();
-    try {
-      const rule = await knowledge.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
-      const base = drillBase(rule.id);
-      const settled = await transactions.history();
-      for (const [id, why] of [
-        ["escape_000000000000", "a drill naming no stored record is refused"],
-        [rule.id, "a drill naming a stored principle is refused"],
-      ] as const) {
-        await assert.rejects(
-          knowledge.writeKnowledge("drill", { ...drillCaughtByMutation(base), pattern: id } as never),
-          (error: unknown) => error instanceof MissingReferenceError && error.field === "pattern" && error.id === id,
-          why,
-        );
-      }
-      assert.deepEqual(await transactions.history(), settled, "nothing was written");
-    } finally {
-      await cleanup();
-    }
-  });
-}
+test("4.1 · CI harvest hands the drill kind, titled Red-team drill, version 1, its pattern naming an escape pattern; the library's own schema carries no drill", () => {
+  const core = pluginSchema([]);
+  assert.equal(Object.hasOwn(core.versions, "drill"), false, "no drill version in the library's own schema");
+  assert.equal(Object.hasOwn(core.schemas, "drill"), false, "no drill schema in the library's own schema");
+  assert.deepEqual(drillKinds.map(({ kind, version, note }) => [kind, version, note?.name]), [["drill", 1, "Red-team drill"]]);
+  assert.deepEqual(drillKinds[0]?.note?.references, [{ field: "pattern", types: ["escape"], why: "a drill replants a harvested escape pattern" }]);
+});
 
-test("6.23 · a red-team drill is saved with the live record it replants, of a handed story kind declaring that a drill's pattern names it, its plant, mode, each layer's result in the fixed order, the first catching layer, the fixer from the fixed table, a same-model flag on a reviewer catch, its session and date; a drill naming no such live record, one naming a live record of a handed kind that declares nothing, a disagreeing first layer or fixer, a Windows leg that ran, or a defect drill whose test writer or builder ran is refused", async () => {
-  useStoryKinds([sighting, jotting]);
-  const { knowledge, transactions, cleanup } = await postgres.open();
-  try {
-    const seen = await writeLiveSighting(knowledge);
+test("4.1 · a red-team drill is saved with the live escape pattern it replants, its plant, mode, each layer's result in the fixed order, the first catching layer, the fixer from the fixed table, a same-model flag on a reviewer catch, its session and date; a disagreeing first layer or fixer, a Windows leg that ran, or a defect drill whose test writer or builder ran is refused naming the field, with nothing written", async () => {
+  await withLibrary(async (library) => {
+    const seen = await writeEscape(library);
     const base = drillBase(seen.id);
 
     for (const [why, drill] of acceptedDrills()) {
       const fields = { ...base, ...drill };
-      const saved = await knowledge.writeKnowledge("drill", fields as never);
+      const saved = await library.writeKnowledge("drill" as never, fields as never) as { id: string; type: string };
       assert.equal(saved.type, "drill", why);
-      assert.deepEqual((await transactions.get(saved.id))?.fields, fields, `${why}: it reads back as given`);
+      assert.deepEqual((await library.get(saved.id))?.fields, fields, `${why}: it reads back as given`);
     }
 
-    const before = await transactions.history();
+    const before = await library.history();
     for (const [field, wrong, why] of refusedDrills(base)) {
       await assert.rejects(
-        knowledge.writeKnowledge("drill", wrong as never),
+        library.writeKnowledge("drill" as never, wrong as never),
         (error: unknown) => error instanceof SchemaError && assert.deepEqual(error.fields, [field], why) === undefined,
         why,
       );
     }
-    assert.deepEqual(await transactions.history(), before, "nothing was written");
+    assert.deepEqual(await library.history(), before, "nothing was written");
+  });
+});
 
-    await refuseDrillsNamingNoLiveSighting({ knowledge, transactions }, seen, base);
-  } finally {
-    await cleanup();
-  }
+test("4.1 · a drill naming no stored record, a retired escape pattern or a record of another kind is refused naming pattern, with nothing written", async () => {
+  await withLibrary(async (library) => {
+    const seen = await writeEscape(library);
+    const base = drillBase(seen.id);
+    const rule = await library.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+    const retired = await writeEscape(library, "A retired pattern");
+    await library.retire(retired.id, "judged a duplicate");
+    const settled = await library.history();
+    for (const [id, why] of [
+      ["escape_000000000000", "a drill naming no stored record is refused"],
+      [retired.id, "a drill naming a retired escape pattern is refused"],
+      [rule.id, "a drill naming a principle, not an escape pattern, is refused"],
+    ] as const) {
+      await assert.rejects(
+        library.writeKnowledge("drill" as never, { ...drillCaughtByMutation(base), pattern: id } as never),
+        (error: unknown) => error instanceof MissingReferenceError && error.field === "pattern" && error.id === id,
+        why,
+      );
+    }
+    assert.deepEqual(await library.history(), settled, "nothing was written");
+  });
+});
+
+test("4.1 · drillsOf lists every live drill a library holds, as stored, a retired one and any other kind left out", async () => {
+  await withLibrary(async (library) => {
+    assert.deepEqual(await drillsOf(library), [], "no drill yet");
+
+    const seen = await writeEscape(library);
+    const base = drillBase(seen.id);
+    const first = await library.writeKnowledge("drill" as never, drillCaughtByMutation(base) as never) as { id: string };
+    const second = await library.writeKnowledge("drill" as never, { ...base, title: "Drill: a second replant", mode: "task", layers: drillLayers([c, m, m, c, m, m, m, m, nr]), caughtBy: "test-writer", fixer: "builder" } as never) as { id: string };
+    const retired = await library.writeKnowledge("drill" as never, { ...drillCaughtByMutation(base), title: "Drill: a retired replant" } as never) as { id: string };
+    await library.retire(retired.id, "judged a duplicate");
+
+    const drills = await drillsOf(library);
+    assert.deepEqual(drills.map(({ id }) => id).sort(), [first.id, second.id].sort(), "every live drill, of no other kind: not the escape pattern, not the retired drill");
+    assert.deepEqual(drills.find(({ id }) => id === first.id)?.fields, drillCaughtByMutation(base), "a listed drill carries its fields as stored");
+  });
 });

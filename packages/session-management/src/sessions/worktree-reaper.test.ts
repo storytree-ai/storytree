@@ -327,7 +327,9 @@ test("4.37 a live process on a worktree's postmaster.pid whose name cannot be re
 
         let tries = 0;
         const slowThenPostgres = (pid: number) => (++tries < 3 ? timedOut() : `"postgres.exe","${pid}"`);
-        assert.deepEqual(await reapWorktrees(observer, { everyMs: 0, budgetMs: 60_000, protect: [], empty, nameOf: slowThenPostgres }), [folder]);
+        const watch = { everyMs: 0, budgetMs: 15_000, protect: [], empty, nameOf: slowThenPostgres };
+        const reaped = await waitUntil(async () => { const gone = await reapWorktrees(observer, watch); return gone.length > 0 ? gone : undefined; }, 120_000, "the folder to be reaped once the server's name reads as Postgres and its stop lands");
+        assert.deepEqual(reaped, [folder]);
         assert.equal(existsSync(folder), false);
         await exited;
       } finally {

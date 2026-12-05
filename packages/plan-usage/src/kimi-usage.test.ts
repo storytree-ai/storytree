@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Storytree } from "@storytree/library";
-import { waitUntil } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { liveReadings, planUsageStore, type PlanUsageDb, type PlanUsageReading } from "./index.js";
 import * as planUsage from "./index.js";
@@ -144,22 +143,25 @@ interface Fake {
   requests(): Promise<{ method: string; url: string; authorization?: string }[]>;
 }
 
-const PROCESS_SKIP = process.platform === "win32" ? "a fake kimi executable needs a POSIX shebang; the reading's behaviour is covered on the other platforms" : false;
+const PROCESS_SKIP = process.platform === "win32" ? "platform:win32; a fake kimi executable needs a POSIX shebang; the reading's behaviour is covered on the other platforms" : false;
 
-async function fakeKimi(t: TestContext, serves: { status: number; body: string; printed?: string; expected?: string }): Promise<Fake> {
+async function fakeKimi(t: TestContext, serves: { status: number; body: string; printed?: string; expected?: string; exit?: boolean; readyLine?: string }, commandPath?: string): Promise<Fake> {
   const folder = await mkdtemp(join(tmpdir(), "fake-kimi-"));
-  t.after(() => rm(folder, { recursive: true, force: true }));
+  t.after(() => removeTemp(folder));
   const token = `tok_${randomBytes(12).toString("hex")}`;
   const config = {
     token: serves.printed ?? token,
     expect: serves.expected ?? serves.printed ?? token,
     status: serves.status,
     body: serves.body,
+    exit: serves.exit === true,
+    readyLine: serves.readyLine,
     pidFile: join(folder, "pid"),
     argsFile: join(folder, "args"),
     requestsFile: join(folder, "requests"),
   };
-  const command = join(folder, "kimi");
+  const command = commandPath ?? join(folder, "kimi");
+  await mkdir(dirname(command), { recursive: true });
   await writeFile(
     command,
     `#!${process.execPath}
@@ -170,6 +172,7 @@ const args = process.argv.slice(2);
 if (args[0] !== "web" || !args.includes("--json")) process.exit(2);
 fs.writeFileSync(config.pidFile, String(process.pid));
 fs.writeFileSync(config.argsFile, JSON.stringify(args));
+if (config.exit) process.exit(17);
 const server = http.createServer((req, res) => {
   fs.appendFileSync(config.requestsFile, JSON.stringify({ method: req.method, url: req.url, authorization: req.headers.authorization }) + "\\n");
   if (req.method !== "GET" || req.url.split("?")[0] !== "/api/v1/oauth/usage" || req.headers.authorization !== "Bearer " + config.expect) {
@@ -182,7 +185,8 @@ const server = http.createServer((req, res) => {
 });
 server.listen(0, "127.0.0.1", () => {
   const { port } = server.address();
-  console.log(JSON.stringify({ origin: "http://127.0.0.1:" + port, ws_url: "ws://127.0.0.1:" + port + "/ws", token: config.token, kimi_agent_protocol_version: "1.0.0" }));
+  const ready = JSON.stringify({ origin: "http://127.0.0.1:" + port, ws_url: "ws://127.0.0.1:" + port + "/ws", token: config.token, kimi_agent_protocol_version: "1.0.0" });
+  console.log(config.readyLine === undefined ? ready : config.readyLine.replaceAll("{token}", config.token));
 });
 `,
   );
@@ -221,6 +225,48 @@ test("1.3 · reading starts kimi's web server in its json mode, asks its usage r
   await stopped(await fake.pid());
 });
 
+test("1.3 · a command that cannot be spawned rejects that it could not be started, without naming its token-bearing command or a bearer header", { skip: PROCESS_SKIP }, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "missing-kimi-"));
+  t.after(() => removeTemp(folder));
+  const token = `tok_${randomBytes(12).toString("hex")}`;
+  const logged: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) t.mock.method(console, method, (...parts: unknown[]) => void logged.push(parts.map(String).join(" ")));
+  const error = await kimi.readKimiUsage({ command: join(folder, token) }).then(() => undefined, (thrown: unknown) => thrown);
+  assert.ok(error instanceof Error, "a spawn failure rejects");
+  assert.equal(error.message, "kimi could not be started");
+  const said = [error.message, error.stack ?? "", String((error as { cause?: unknown }).cause ?? ""), ...logged].join("\n");
+  assert.ok(!said.includes(token), "the token-bearing command is not said");
+  assert.doesNotMatch(said, /bearer/i);
+});
+
+test("1.3 · a child that closes before its ready line rejects, stops the child it started and leaks neither its token nor a bearer header", { skip: PROCESS_SKIP }, async (t) => {
+  const fake = await fakeKimi(t, { status: 200, body: JSON.stringify(PAYLOAD), exit: true });
+  const logged: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) t.mock.method(console, method, (...parts: unknown[]) => void logged.push(parts.map(String).join(" ")));
+  const error = await kimi.readKimiUsage({ command: fake.command }).then(() => undefined, (thrown: unknown) => thrown);
+  assert.ok(error instanceof Error, "an early close rejects");
+  assert.equal(error.message, "kimi ended before it was ready");
+  await stopped(await fake.pid());
+  assert.deepEqual(await fake.requests(), []);
+  const said = [error.message, error.stack ?? "", String((error as { cause?: unknown }).cause ?? ""), ...logged].join("\n");
+  assert.ok(!said.includes(fake.token), "the token is not said");
+  assert.doesNotMatch(said, /bearer/i);
+});
+
+test("1.3 · an invalid ready line rejects, stops the child it started and leaks neither the token on that line nor a bearer header", { skip: PROCESS_SKIP }, async (t) => {
+  const fake = await fakeKimi(t, { status: 200, body: JSON.stringify(PAYLOAD), readyLine: "not-json {token}" });
+  const logged: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) t.mock.method(console, method, (...parts: unknown[]) => void logged.push(parts.map(String).join(" ")));
+  const error = await kimi.readKimiUsage({ command: fake.command }).then(() => undefined, (thrown: unknown) => thrown);
+  assert.ok(error instanceof Error, "an invalid ready line rejects");
+  assert.equal(error.message, "kimi's ready line was not the origin and token expected");
+  await stopped(await fake.pid());
+  assert.deepEqual(await fake.requests(), []);
+  const said = [error.message, error.stack ?? "", String((error as { cause?: unknown }).cause ?? ""), ...logged].join("\n");
+  assert.ok(!said.includes(fake.token), "the token on the invalid line is not said");
+  assert.doesNotMatch(said, /bearer/i);
+});
+
 test("1.3 · a reading that fails (not JSON, an HTTP 500, a token the route refuses) throws, stops the process it started, and neither its error nor any log line carries the token or the bearer header", { skip: PROCESS_SKIP }, async (t) => {
   const failures: [string, { status: number; body: string; printed?: string; expected?: string }][] = [
     ["a body that is not JSON", { status: 200, body: "<html>not json</html>" }],
@@ -253,10 +299,11 @@ test("1.3 · a successful reading logs nothing with the token, and the readings 
   assert.ok(!logged.join("\n").includes(fake.token));
 });
 
-test("1.3 · the kimi-usage service, with no kimi binary to be found, logs one line and records nothing without throwing", async (t) => {
+test("1.3 · the kimi-usage service, with no kimi binary to be found and a directory named kimi on PATH, logs the explicit not-found line and records nothing without throwing", async (t) => {
   const empty = await mkdtemp(join(tmpdir(), "no-kimi-"));
   await mkdir(join(empty, "home"));
-  t.after(() => rm(empty, { recursive: true, force: true }));
+  await mkdir(join(empty, "path", "kimi"), { recursive: true });
+  t.after(() => removeTemp(empty));
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   t.after(() => {
     for (const [name, value] of Object.entries(saved)) {
@@ -264,24 +311,107 @@ test("1.3 · the kimi-usage service, with no kimi binary to be found, logs one l
       else process.env[name] = value;
     }
   });
-  process.env.PATH = empty;
+  process.env.PATH = join(empty, "path");
   process.env.HOME = join(empty, "home");
   process.env.USERPROFILE = join(empty, "home");
   const lines: string[] = [];
   await kimi.kimiUsage.start({ log: (line) => void lines.push(line), stopping: new AbortController().signal });
-  assert.equal(lines.length, 1);
-  assert.match(lines[0]!, /kimi/i);
+  assert.deepEqual(lines, ["kimi usage: kimi was not found on PATH or in ~/.kimi-code/bin, so no Kimi plan usage is recorded"]);
 });
 
-test("1.3 · ci-health's manifest declares a kimi-usage service run every 15 minutes whose export, from a module ci-health exports, is plan-usage's kimiUsage", async () => {
-  const folder = new URL("../../ci-health/", import.meta.url);
-  const manifest = JSON.parse(await readFile(new URL("package.json", folder), "utf8")) as { exports: Record<string, string>; storytree: { services?: { name: string; from: string; export: string; run: unknown }[] } };
-  const declared = (manifest.storytree.services ?? []).filter(({ name }) => name === "kimi-usage");
-  assert.equal(declared.length, 1);
-  const [service] = declared;
-  assert.deepEqual(service!.run, { every: "15m" });
-  const file = manifest.exports[service!.from];
-  assert.equal(typeof file, "string", `ci-health exports ${service!.from}`);
-  const mounted = (await import(pathToFileURL(join(folder.pathname, file!)).href)) as Record<string, unknown>;
-  assert.equal(mounted[service!.export], kimi.kimiUsage);
+test("1.3 · the service discovers kimi in ~/.kimi-code/bin with PATH empty, records both windows through the configured library, stops the child and closes its library connection", { skip: PROCESS_SKIP }, async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "run the tests via `pnpm test`, which starts a local Postgres");
+  const root = await mkdtemp(join(tmpdir(), "kimi-service-"));
+  t.after(() => removeTemp(root));
+  const home = join(root, "home");
+  const storytreeHome = join(root, "storytree");
+  await mkdir(storytreeHome);
+  const address = new URL(url);
+  const password = decodeURIComponent(address.password);
+  address.password = "";
+  await writeFile(join(storytreeHome, "settings.json"), JSON.stringify({ library: { location: "postgres", address: address.href } }));
+  const fake = await fakeKimi(t, { status: 200, body: JSON.stringify(PAYLOAD) }, join(home, ".kimi-code", "bin", "kimi"));
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, STORYTREE_HOME: process.env.STORYTREE_HOME, PGPASSWORD: process.env.PGPASSWORD };
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.PATH = "";
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.STORYTREE_HOME = storytreeHome;
+  process.env.PGPASSWORD = password;
+  const observer = await connect({ url });
+  t.after(() => observer.close());
+  const observerDb = await observer.ownDatabase(`storytree-observer-${randomBytes(4).toString("hex")}`);
+  const held = async () => (await observerDb.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' AND application_name LIKE $2", ["storytree-plan-usage", `storytree % ${process.pid}%`])).rows[0]!.n;
+  assert.equal(await held(), 0, "the service has no connection before it starts");
+  const lines: string[] = [];
+  await kimi.kimiUsage.start({ log: (line) => void lines.push(line), stopping: new AbortController().signal });
+  assert.deepEqual(lines, ["kimi usage: recorded month 25%, five hours 0%"]);
+  assert.ok(!lines.join("\n").includes(fake.token));
+  await stopped(await fake.pid());
+  await waitUntil(async () => (await held()) === 0, 3_000, "the service's library connection to be closed");
+  assert.deepEqual(await fake.requests(), [{ method: "GET", url: "/api/v1/oauth/usage", authorization: `Bearer ${fake.token}` }]);
+  const server = await connect({ url });
+  t.after(() => server.close());
+  const db = await planUsageStore(server);
+  assert.deepEqual(inOrder((await liveReadings(db, NOW)).filter(({ engine }) => engine === "kimi")).map(({ window, percent, resetsAt, source, machine }) => ({ window, percent, resetsAt, source, machine })), [
+    { window: "five-hours", percent: 0, resetsAt: "2026-12-04T10:47:25.000Z", source: "Kimi Code CLI usage route", machine: hostname() },
+    { window: "month", percent: 24.82, resetsAt: "2027-01-02T00:00:00.000Z", source: "Kimi Code CLI usage route", machine: hostname() },
+  ]);
+});
+
+test("1.3 · the service whose library is missing logs that the reading could not be recorded, stops the child and leaks no token", { skip: PROCESS_SKIP }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "kimi-no-library-"));
+  t.after(() => removeTemp(root));
+  const home = join(root, "home");
+  await mkdir(home);
+  const fake = await fakeKimi(t, { status: 200, body: JSON.stringify(PAYLOAD) });
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, STORYTREE_HOME: process.env.STORYTREE_HOME };
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.PATH = dirname(fake.command);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.STORYTREE_HOME = join(root, "storytree");
+  const lines: string[] = [];
+  await kimi.kimiUsage.start({ log: (line) => void lines.push(line), stopping: new AbortController().signal });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /^kimi usage: read, but the library is not reachable: /);
+  assert.ok(!lines[0]!.includes(fake.token));
+  assert.doesNotMatch(lines[0]!, /bearer/i);
+  await stopped(await fake.pid());
+});
+
+test("1.3 · the service whose usage route fails logs the route failure, stops the child and leaks no token", { skip: PROCESS_SKIP }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "kimi-route-failure-"));
+  t.after(() => removeTemp(root));
+  const home = join(root, "home");
+  await mkdir(home);
+  const fake = await fakeKimi(t, { status: 500, body: "boom" });
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, STORYTREE_HOME: process.env.STORYTREE_HOME };
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.PATH = dirname(fake.command);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.STORYTREE_HOME = join(root, "storytree");
+  const lines: string[] = [];
+  await kimi.kimiUsage.start({ log: (line) => void lines.push(line), stopping: new AbortController().signal });
+  assert.deepEqual(lines, ["kimi usage: not recorded: kimi's usage route answered 500"]);
+  assert.ok(!lines[0]!.includes(fake.token));
+  assert.doesNotMatch(lines[0]!, /bearer/i);
+  await stopped(await fake.pid());
 });

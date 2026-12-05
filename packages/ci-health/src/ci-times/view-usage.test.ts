@@ -50,7 +50,11 @@ const lines = (html: string) => html.split("</span><span class=\"ci-times-item\"
 const text = (html: string) => html.split(/<[^<>]*>/).join("");
 const attribute = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const gauges = (html: string) =>
-  (html.match(/<[^<>]*\brole="meter"[^<>]*>/g) ?? []).map((tag) => ({ name: attribute(tag, "aria-label"), value: attribute(tag, "aria-valuenow"), min: attribute(tag, "aria-valuemin"), max: attribute(tag, "aria-valuemax") }));
+  (html.match(/<span\b[^<>]*\brole="meter"[^<>]*>[\s\S]*?<\/span>/g) ?? []).map((gauge) => {
+    const tag = gauge.slice(0, gauge.indexOf(">") + 1);
+    const fill = gauge.match(/<rect\b[^<>]*\bclass="ci-times-fill"[^<>]*>/)?.[0] ?? "";
+    return { name: attribute(tag, "aria-label"), value: attribute(tag, "aria-valuenow"), min: attribute(tag, "aria-valuemin"), max: attribute(tag, "aria-valuemax"), fill: attribute(fill, "width") };
+  });
 
 function host(): CiTimesHost {
   class Sheet { text = ""; replaceSync(text: string) { this.text = text; } }
@@ -71,8 +75,8 @@ const WORDS = /resets|week|month|hour|\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|\b20\d\d
 test("6.12 · beside time to merge the strip shows one gauge per engine with a live reading, named by its engine, Claude before Kimi, filled to Claude's week percent and Kimi's month percent, with no window name or reset day on it", () => {
   const html = renderCiTimes({ ...BASE, usage: [KIMI_FIVE, KIMI_MONTH, CLAUDE] }, NOW);
   assert.deepEqual(gauges(html), [
-    { name: "Claude", value: "42", min: "0", max: "100" },
-    { name: "Kimi", value: "7", min: "0", max: "100" },
+    { name: "Claude", value: "42", min: "0", max: "100", fill: "42" },
+    { name: "Kimi", value: "7", min: "0", max: "100", fill: "7" },
   ]);
   const strip = text(html);
   assert.ok(strip.startsWith(MERGE), strip);
@@ -84,10 +88,10 @@ test("6.12 · beside time to merge the strip shows one gauge per engine with a l
 
 test("6.12 · an engine with no live reading shows nothing on the strip, gauge or name, and with none the strip is time to merge alone", () => {
   const kimi = renderCiTimes({ ...BASE, usage: [KIMI_FIVE, KIMI_MONTH] }, NOW);
-  assert.deepEqual(gauges(kimi), [{ name: "Kimi", value: "7", min: "0", max: "100" }]);
+  assert.deepEqual(gauges(kimi), [{ name: "Kimi", value: "7", min: "0", max: "100", fill: "7" }]);
   assert.doesNotMatch(text(kimi), /Claude/);
   const claude = renderCiTimes({ ...BASE, usage: [CLAUDE] }, NOW);
-  assert.deepEqual(gauges(claude), [{ name: "Claude", value: "42", min: "0", max: "100" }]);
+  assert.deepEqual(gauges(claude), [{ name: "Claude", value: "42", min: "0", max: "100", fill: "42" }]);
   assert.doesNotMatch(text(claude), /Kimi/);
   for (const none of [renderCiTimes({ ...BASE, usage: [] }, NOW), renderCiTimes(BASE, NOW)]) {
     assert.deepEqual(gauges(none), []);

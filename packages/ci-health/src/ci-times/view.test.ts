@@ -81,9 +81,8 @@ test("6.6 · the cycle count sits between time to merge and the plan usage gauge
     { engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" },
   ];
   const html = renderCiTimes({ ...READING, cycles: CYCLES, usage }, NOW);
-  const at = (part: string) => html.indexOf(part);
-  assert.ok(at("To merge") >= 0 && at("To merge") < at(CYCLES_LINE), "time to merge comes first");
-  assert.ok(at(CYCLES_LINE) < at('role="meter"'), "the cycle count comes before the first gauge");
+  assert.deepEqual(lines(html), ["To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂", CYCLES_LINE, "Claude", "Kimi"]);
+  assert.ok(html.indexOf(CYCLES_LINE) < html.indexOf('role="meter"'), "the cycle count comes before the first gauge");
 });
 
 test("6.6 · the hover says, after the to-merge line, that the cycle count is the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many failed", async () => {

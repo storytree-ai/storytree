@@ -291,7 +291,7 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 const ended = () => readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
 process.on("exit", () => {
   for (let waited = 0; waited < 20_000 && !ended(); waited += 20) pause(20);
-  pause(4_000);
+  pause(6_000);
 });
 test("passes", () => {});`,
     "quick.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
@@ -299,12 +299,12 @@ test("passes", () => {});`,
   let runner;
   let readings = 0;
   const windowsProcesses = async () => [{ pid: runner.pid, ppid: process.pid, cpuMs: 10_000 * ++readings, commandLine: "node --test" }];
-  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 1_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 4_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
   assert.equal(result.code, 0);
   assert.deepEqual(result.exitHung, []);
   assert.deepEqual(result.spared?.map(({ file }) => file), [path.join(root, "nested", "exit-slow.test.mjs")]);
   const { seconds } = result.spared[0];
-  assert.ok(seconds >= 3.5 && seconds * 1_000 <= result.ms, `${seconds} s from its last test's end to its exit, which blocked 4 s, within the unit's ${result.ms} ms`);
+  assert.ok(seconds >= 5.5 && seconds * 1_000 <= result.ms, `${seconds} s from its last test's end to its exit, which blocked 6 s, within the unit's ${result.ms} ms`);
   assert.equal(seconds, Number(seconds.toFixed(1)), "seconds to one decimal");
   const reason = unitReason(result, root);
   const clause = reason.split(";").find((part) => part.includes("nested/exit-slow.test.mjs"));

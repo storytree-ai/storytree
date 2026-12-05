@@ -1,4 +1,3 @@
-// Capability 1 · Lifecycle
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

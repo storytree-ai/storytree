@@ -1,4 +1,4 @@
-# registers it for him. It first refuses, dry run included, a checkout with no install or from which the library or GitHub
+# It first refuses, dry run included, a checkout with no install or from which the library or GitHub
 # does not answer (a second clone of the project is refused by storytree: make a git worktree of the joined checkout instead).
 # It writes the laptop's pool configuration (machine-only, one lane, Claude), or points an existing one at this checkout,
 # forces the Claude engine through engines.override in that configuration, and registers a Task Scheduler entry that runs laptop-pool.ps1 at his logon,

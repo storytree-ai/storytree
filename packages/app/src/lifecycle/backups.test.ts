@@ -1,4 +1,3 @@
-// Capability 10 · Daily snapshots
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

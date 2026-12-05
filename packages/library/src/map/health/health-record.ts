@@ -1,4 +1,4 @@
-import { couldBeId, type FieldsOf, liveRecord, MissingReferenceError, recordNamed, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
+import { couldBeId, type FieldsOf, liveRecord, MissingReferenceError, recordNamed, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { type Anchor, type ArcNode, type CapabilityNode, type ContractNode, type EdgeNode, type ProjectTree, type StoryNode, type WorkModel } from "../plan/index.js";
 import { capabilityStatus, capabilityWhy, counted, entryOf, failingInside, healthId, nestedIn, ownHealth, PENDING, rolledUp, unclaimedOf, verdictOf, waitingOn, waitingOnMerge, waitingOnNamed, waitingOnPlugin } from "./health-reading.js";
 

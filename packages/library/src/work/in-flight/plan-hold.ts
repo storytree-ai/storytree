@@ -1,7 +1,7 @@
 import type { SchemaRecord, SchemaRecords, WriteOptions } from "../../records/index.js";
 import type { PendingChange, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";
-import type { WorkModel } from "../../plan/index.js";
+import type { WorkModel } from "../../map/index.js";
 
 export type PlanEditors = Pick<SchemaRecords, "get" | "history">
   & Pick<WorkModel, "editStory" | "editCapability" | "editContract" | "editEdge">

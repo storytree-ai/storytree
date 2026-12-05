@@ -1,5 +1,5 @@
 import { FRESHNESS } from "../plan/index.js";
-import type { FieldsOf, SchemaRecord } from "../records/index.js";
+import type { FieldsOf, SchemaRecord } from "../../records/index.js";
 import type { AnnotatedCapability, CapabilityStatus, CapabilityWhy, ChangedOnMain, HealthColumn, HealthColumnName, HealthEntry, HealthReason, HealthState, HealthWorkItem, NamedOnMain, NodeHealth, PendingRun, PluginOnMain, SkipKind } from "./health-record.js";
 
 const PENDING_FOR = 90 * 60 * 1000;

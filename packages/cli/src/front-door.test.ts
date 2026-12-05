@@ -601,13 +601,13 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
 });
 
-test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Session management, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
+test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape and drill, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Session management, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
   assert.deepEqual(
     [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
-    [["pool-policy", "escape", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "code-measures", "map", "session-management", "session-management", "surface-feedback"]],
+    [["pool-policy", "escape", "drill", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "ci-harvest", "code-measures", "map", "session-management", "session-management", "surface-feedback"]],
   );
   const frictionClosing = frictionParts.find((part) => "remedies" in part)!;
   const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);

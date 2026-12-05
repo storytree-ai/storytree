@@ -272,8 +272,7 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
       await t.test("Codex past guidance still gets definitions without advice", async () => {
         writeTokens(900_000, "codex");
         await start("codex", "codex");
-        let context = await ask("codex", "codex", "Continue with the claim");
-        for (let run = 1; context === undefined && run < 5; run += 1) context = await ask("codex", "codex", "Continue with the claim");
+        const context = await waitUntil(() => ask("codex", "codex", "Continue with the claim"), 300_000, "Codex definitions without guidance advice");
         assert.match(context ?? "", /Claim .*Holding a capability/);
         assert.doesNotMatch(context!, /hand off|fresh session/i);
       });

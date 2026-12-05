@@ -23,7 +23,7 @@ export function stoppedOn75(status) {
 }
 
 export function laneEnv(env, { home = homedir(), nodeBin = dirname(process.execPath), uid = process.getuid?.(), exists = existsSync } = {}) {
-  const path = [nodeBin, join(home, ".local", "bin"), ...(env.PATH || "/usr/local/bin:/usr/bin:/bin").split(delimiter)];
+  const path = [nodeBin, join(home, ".local", "bin"), ...(env.PATH ? env.PATH.split(delimiter) : ["/usr/local/bin", "/usr/bin", "/bin"])];
   const out = { ...env, HOME: env.HOME || home, PATH: [...new Set(path.filter(Boolean))].join(delimiter) };
   const runtime = `/run/user/${uid}`;
   if (!out.XDG_RUNTIME_DIR && uid !== undefined && exists(runtime)) out.XDG_RUNTIME_DIR = runtime;

@@ -40,10 +40,10 @@ test("6.21 · the strip shows the friction reading as its own item 'Friction <fi
 
 test("6.21 · the friction item sits after the CI and review cycle counts and before the plan usage items", () => {
   const html = renderCiTimes({ ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: FRICTION, usage: USAGE }, NOW);
-  assert.deepEqual(lines(html), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Friction 3 this week", "Claude"]);
+  assert.deepEqual(lines(renderCiTimes({ ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: FRICTION, usage: USAGE }, NOW)), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Friction 3 this week", "Claude"]);
   assert.match(html, /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
   const withoutCycles = renderCiTimes({ ...BASE, friction: FRICTION, usage: USAGE }, NOW);
-  assert.deepEqual(lines(withoutCycles), [MERGE, "Friction 3 this week", "Claude"]);
+  assert.deepEqual(lines(renderCiTimes({ ...BASE, friction: FRICTION, usage: USAGE }, NOW)), [MERGE, "Friction 3 this week", "Claude"]);
   assert.match(withoutCycles, /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
 });
 

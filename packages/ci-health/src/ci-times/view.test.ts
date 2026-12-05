@@ -104,7 +104,7 @@ test("6.6 · with the review cycle count of 6.20 the strip shows it after the CI
   const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
   const usage = [{ engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
   const html = renderCiTimes({ ...READING, cycles: CYCLES, reviews: REVIEWS, usage }, NOW);
-  assert.deepEqual(lines(html), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Claude"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, reviews: REVIEWS, usage }, NOW)), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Claude"]);
   assert.match(html, /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
   assert.deepEqual(lines(renderCiTimes({ ...READING, reviews: { mean: 3, pulls: 1, most: 3 } }, NOW)), [MERGE, "3.0 reviews to merge"]);
   assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES }, NOW)), [MERGE, CYCLES_LINE], "no reviews, no item");

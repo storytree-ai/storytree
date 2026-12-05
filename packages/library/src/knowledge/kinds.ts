@@ -1,5 +1,5 @@
-import { handedNoteKind, handedNoteKinds } from "../../records/index.js";
-import type { KnowledgeKind } from "../schema.js";
+import { handedNoteKind, handedNoteKinds } from "../records/index.js";
+import type { KnowledgeKind } from "./schema.js";
 
 export const ARTIFACT_KINDS: { readonly [K in KnowledgeKind]: { readonly name: string } } = {
   principle: { name: "Principle" },

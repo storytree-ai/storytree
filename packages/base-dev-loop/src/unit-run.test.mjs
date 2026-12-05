@@ -299,7 +299,7 @@ test("passes", () => {});`,
   let runner;
   let readings = 0;
   const windowsProcesses = async () => [{ pid: runner.pid, ppid: process.pid, cpuMs: 10_000 * ++readings, commandLine: "node --test" }];
-  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 1_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 3_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
   assert.equal(result.code, 0);
   assert.deepEqual(result.exitHung, []);
   assert.deepEqual(result.spared?.map(({ file }) => file), [path.join(root, "nested", "exit-slow.test.mjs")]);

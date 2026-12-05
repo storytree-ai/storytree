@@ -8,6 +8,8 @@ import { heldOnOpen, type NewQuestion, type Prep, type QuestionDeviation, type Q
 import * as waits from "./waits.js";
 import * as waitWrites from "./wait-writes.js";
 import { WorkModel, type ProjectTree } from "../../plan/index.js";
+import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdict-telling.js";
+import type { OpenIncrement, HealthEntry } from "../../health/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
 import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, listedSaid, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type RiskLine, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
@@ -27,11 +29,29 @@ export class WorkInFlight {
   readonly #work: WorkModel;
   #lastWrite: Promise<unknown> = Promise.resolve();
   readonly #knowledge: Knowledge;
+  readonly #telling: VerdictTelling;
 
   constructor(records: SchemaRecords, work: WorkModel = new WorkModel(records)) {
     this.#records = records;
     this.#work = work;
     this.#knowledge = new Knowledge(records);
+    this.#telling = new VerdictTelling(records, this);
+  }
+
+  afterVerdict(contractId: string, earlier: "passing" | "failing" | undefined, entry: HealthEntry, write: WriteOptions, options?: { failedLast?: string }): Promise<ToldTurn | undefined> {
+    return this.#telling.afterVerdict(contractId, earlier, entry, write, options);
+  }
+
+  openWork(owners: ReadonlyMap<string, string>): Promise<Map<string, OpenIncrement[]>> {
+    return this.#telling.openWork(owners);
+  }
+
+  tellUntold(from: string, options?: WriteOptions): Promise<ToldTurn[]> {
+    return this.#telling.tellUntold(from, options);
+  }
+
+  investigateFlake(flake: FlakeSeen, write?: WriteOptions): Promise<string | undefined> {
+    return this.#telling.investigateFlake(flake, write);
   }
 
   addIncrement(increment: NewIncrement, options?: WriteOptions): Promise<SchemaRecord<"increment">> {

@@ -11,3 +11,5 @@ export { WaitLoopError } from "./in-flight/wait-writes.js";
 export type { Hold, Holds, NoteWait, WaitFor } from "./in-flight/waits.js";
 export { fyiMethods } from "./questions/fyi-inbox.js";
 export type { FyiInbox, FyiNote, FyiStore } from "./questions/fyi-inbox.js";
+export { VerdictTelling } from "./telling/verdict-telling.js";
+export type { FlakeSeen, ToldTurn } from "./telling/verdict-telling.js";

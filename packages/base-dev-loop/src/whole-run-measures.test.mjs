@@ -59,6 +59,12 @@ test("7.3 · the reader keeps the test full runs that passed, started below the 
   assert.deepEqual(others, [undefined], "passing, quiet, in-window scoped and gate rows leave nothing to read");
 });
 
+test("7.3 · with an even number of kept test full runs the reader answers the mean of the middle two as its median, with the count and spread", async (t) => {
+  const rows = [900, 100, 500, 200].map((ms, i) => row("test", "full", ms, { hoursAgo: i + 1 }));
+  const [reader] = wholeRunMeasureReaders({ home: home(t, rows), now: () => NOW });
+  assert.deepEqual(await reader.sample(asked), { value: 350, runs: 4, spread: 800 }, "100, 200, 500 and 900 ms: the middle two are 200 and 500");
+});
+
 test("7.3 · a reader of a home with no whole-runs.jsonl answers undefined", async (t) => {
   const readers = wholeRunMeasureReaders({ home: home(t), now: () => NOW });
   assert.equal(readers.length, 1);

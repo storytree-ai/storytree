@@ -178,14 +178,16 @@ async function sortRuns(runs: readonly FailedRun[], done: ReadonlySet<number>, s
   return sortedRuns;
 }
 
-async function flakyTests(library: HarvestLibrary, increments: Increments, sortedRuns: readonly SortedRun[]): Promise<Map<string, string>> {
+type Flake = { readonly test: string; readonly why: string };
+
+async function flakyTests(library: HarvestLibrary, increments: Increments, sortedRuns: readonly SortedRun[]): Promise<Map<string, Flake>> {
   const investigating = new Set(increments.filter(({ fields }) => fields.status !== "closed").map(({ fields }) => fields.arc));
-  const flaky = new Map<string, string>();
+  const flaky = new Map<string, Flake>();
   for (const arc of await library.list("arc")) {
     const test = INVESTIGATION.exec(arc.fields.title)?.[1];
-    if (test !== undefined && investigating.has(arc.id)) flaky.set(testKey(test), `it is under investigation as a flaky test (${arc.id})`);
+    if (test !== undefined && investigating.has(arc.id)) flaky.set(testKey(test), { test, why: `it is under investigation as a flaky test (${arc.id})` });
   }
-  for (const { run, tests } of sortedRuns) for (const one of tests) if (one.verdict === "flake" && !flaky.has(testKey(one.test))) flaky.set(testKey(one.test), `it flaked in run ${run.id} too`);
+  for (const { run, tests } of sortedRuns) for (const one of tests) if (one.verdict === "flake" && !flaky.has(testKey(one.test))) flaky.set(testKey(one.test), { test: one.test, why: `it flaked in run ${run.id} too` });
   return flaky;
 }
 
@@ -222,11 +224,16 @@ async function routeReal(routing: Routing, { run, pr }: SortedRun, where: string
   counts.real++;
 }
 
-async function routeRuns(routing: Routing, sortedRuns: readonly SortedRun[], flaky: ReadonlyMap<string, string>, marks: Marks, now: Date, windowMs: number): Promise<void> {
+async function routeRuns(routing: Routing, sortedRuns: readonly SortedRun[], flaky: ReadonlyMap<string, Flake>, marks: Marks, now: Date, windowMs: number): Promise<void> {
   const { counts } = routing;
   for (const sortedRun of sortedRuns) {
     const { run, pr, tests: read } = sortedRun;
-    const tests = read.map((one): SortedTest => (run.workflow !== PROPERTY_NIGHTLY && (one.verdict !== "flake" || flaky.get(testKey(one.test))?.startsWith("it is under investigation") === true) && flaky.has(testKey(one.test)) ? { ...one, verdict: "flake", why: flaky.get(testKey(one.test))! } : one));
+    const tests = read.map((one): SortedTest => {
+      const earlier = flaky.get(testKey(one.test));
+      if (run.workflow === PROPERTY_NIGHTLY || earlier === undefined) return one;
+      if (one.verdict === "flake" && !earlier.why.startsWith("it is under investigation")) return { ...one, test: earlier.test };
+      return { ...one, test: earlier.test, verdict: "flake", why: earlier.why };
+    });
     const old = now.getTime() - Date.parse(run.createdAt) >= windowMs - 86_400_000;
     if (tests.some(({ verdict }) => verdict === "undecided") && !old) { counts.waiting++; continue; }
     const where = `run ${run.id}${pr === undefined ? "" : ` (PR #${pr})`} at ${run.head.slice(0, 12)}`;

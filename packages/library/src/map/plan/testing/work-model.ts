@@ -3,9 +3,9 @@ import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
-import { connect, LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../../project/index.js";
-import { DependencyLoopError, MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type RecordEnvelope, type RecordType, type Transactions } from "../../records/index.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { connect, LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../../../project/index.js";
+import { DependencyLoopError, MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type RecordEnvelope, type RecordType, type Transactions } from "../../../records/index.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../../testing/pg.js";
 import { WorkModel } from "../index.js";
 
 export interface Library {

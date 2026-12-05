@@ -1,9 +1,9 @@
 import type { z } from "zod";
 
 import { handedStoryKinds, handStoryKinds, withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind } from "../../records/index.js";
-import { PLAN_RECORD_SCHEMAS, PLAN_SCHEMA_VERSIONS } from "../../plan/schema.js";
+import { PLAN_RECORD_SCHEMAS, PLAN_SCHEMA_VERSIONS } from "../../map/plan/schema.js";
 import { WORK_RECORD_SCHEMAS, WORK_SCHEMA_VERSIONS } from "../../work/schema.js";
-import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../health/schema.js";
+import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../map/health/schema.js";
 import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS, type KnowledgeKind } from "../../knowledge/schema.js";
 import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS } from "../../knowledge/decisions/schema.js";
 import { handClosingSteps, handedClosingSteps, type ClosingStep } from "../../work/in-flight/closing-steps.js";

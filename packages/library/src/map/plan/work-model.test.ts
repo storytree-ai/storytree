@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
-import type { RecordType, SchemaRecord } from "../records/index.js";
+import type { RecordType, SchemaRecord } from "../../records/index.js";
 import { assertCreated, at, BACKENDS, contractOn, createInOrder, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, NO_STORY, schemaError, UNSTORABLE, untyped, type Library } from "./testing/work-model.js";
 
 for (const backend of BACKENDS) {

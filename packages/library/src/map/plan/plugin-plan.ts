@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-import { checkReferences, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../records/index.js";
+import { checkReferences, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, faceOf, relink, split } from "./plan-links.js";
 import { capabilityNumber, contractNumber, sameMembers, separated } from "./plan-numbers.js";

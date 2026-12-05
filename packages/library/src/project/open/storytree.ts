@@ -4,11 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool, PoolClient } from "pg";
 
-import { HealthRecord } from "../../health/index.js";
+import { HealthRecord } from "../../map/index.js";
 import { Knowledge, modelsFolder, PgVectors, pendingMemories, upgradeMemories, vectorServerIdentity, type EmbedderSource, type VectorDomain } from "../../knowledge/index.js";
 import { PgTransactions, type PluginRecordKind, SchemaRecords, takeWriteLock, type Transactions } from "../../records/index.js";
 import { pluginSchema, storySchema } from "./record-schemas.js";
-import { WorkModel } from "../../plan/index.js";
+import { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../../work/index.js";
 import { addressServer, type ConnectOptions } from "../shared/address.js";
 import { CachedTransactions } from "./record-cache.js";

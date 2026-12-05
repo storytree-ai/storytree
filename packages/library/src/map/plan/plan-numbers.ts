@@ -1,4 +1,4 @@
-import type { SchemaRecord } from "../records/index.js";
+import type { SchemaRecord } from "../../records/index.js";
 
 export function capabilityNumber(title: unknown): number | undefined {
   const number = typeof title === "string" ? /^(\d+) · /.exec(title)?.[1] : undefined;

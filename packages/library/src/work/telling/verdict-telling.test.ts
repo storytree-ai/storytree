@@ -1,8 +1,8 @@
 // Capability 32 · Work
 import assert from "node:assert/strict";
 
-import { HealthRecord } from "../../health/index.js";
-import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../health/testing/health-record.js";
+import { HealthRecord } from "../../map/index.js";
+import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
 import { VerdictTelling } from "./verdict-telling.js";
 
 for (const backend of BACKENDS) {

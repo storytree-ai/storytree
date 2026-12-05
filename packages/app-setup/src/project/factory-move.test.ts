@@ -1,4 +1,3 @@
-// Capability 6 · Make a folder a project.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

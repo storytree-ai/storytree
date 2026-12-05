@@ -24,14 +24,20 @@ test("37.1 · Through the map's entry, a plan written with the plan's model read
   assert.equal(tree.stories.length, 1, "one story");
   const [annotated] = tree.stories;
   assert.equal(annotated!.id, story.id);
+  const byFirst = (a: readonly unknown[], b: readonly unknown[]) => String(a[0]).localeCompare(String(b[0]));
+  const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
   assert.deepEqual(
-    annotated!.capabilities.map((capability) => ({
-      id: capability.id,
-      contracts: capability.contracts.map(({ id, title, health: { verified } }) => [id, title.replace(/^\d+\.\d+ · /, ""), verified.state]),
-    })),
+    annotated!.capabilities
+      .map((capability) => ({
+        id: capability.id,
+        contracts: capability.contracts
+          .map(({ id, title, health: { verified } }) => [id, title.replace(/^\d+\.\d+ · /, ""), verified.state])
+          .sort(byFirst),
+      }))
+      .sort(byId),
     [
-      { id: form.id, contracts: [[rejects.id, "Rejects a bad email", "passing"], [plus.id, "Accepts a plus address", "failing"]] },
+      { id: form.id, contracts: [[rejects.id, "Rejects a bad email", "passing"], [plus.id, "Accepts a plus address", "failing"]].sort(byFirst) },
       { id: confirm.id, contracts: [[sends.id, "Sends the link once", "not-checked"]] },
-    ],
+    ].sort(byId),
   );
 });

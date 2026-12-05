@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { roundDue, worklist } from "@storytree/library/librarian";

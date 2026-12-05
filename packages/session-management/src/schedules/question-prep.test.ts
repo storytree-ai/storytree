@@ -694,19 +694,36 @@ test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<h
 });
 
 test("18.5 · the prep unit's command is systemd-run for its own user unit, named for the run, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
-  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
+  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/home/owner/.local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
   assert.deepEqual(argv.slice(0, 9), [
     "systemd-run",
     "--user",
     "--collect",
     "--unit=question-prep-2026-12-04-09-1",
-    "--setenv=PATH=/usr/local/bin:/usr/bin",
+    "--setenv=PATH=/usr/local/bin:/home/owner/.local/bin:/usr/bin",
     "--setenv=HOME=/home/owner",
     "--working-directory=/home/owner/code/storytree03",
     "bash",
     "-c",
   ]);
   assert.equal(argv.length, 10);
+});
+
+test("18.5 · a caller PATH lacking the home's .local/bin gains it, keeping every caller entry, so a prep started by a service still finds the claude engine; a PATH already holding it gains no second copy", () => {
+  const env = { home: "/home/owner", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" };
+  const entriesOf = (path: string): string[] => {
+    const setenv = prepUnitCommand(RUN, { ...env, path }).find((arg) => arg.startsWith("--setenv=PATH="));
+    assert.notEqual(setenv, undefined, "the unit command sets PATH");
+    return (setenv as string).slice("--setenv=PATH=".length).split(":");
+  };
+  const service = ["/home/owner/.nvm/versions/node/v24.19.0/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+
+  const lacking = entriesOf(service.join(":"));
+  assert.equal(lacking.filter((entry) => entry === "/home/owner/.local/bin").length, 1);
+  assert.deepEqual(lacking.filter((entry) => entry !== "/home/owner/.local/bin"), service);
+
+  const holding = entriesOf(["/usr/bin", "/home/owner/.local/bin", "/bin"].join(":"));
+  assert.deepEqual([...holding].sort(), ["/bin", "/home/owner/.local/bin", "/usr/bin"]);
 });
 
 test("18.5 · the prep unit's script writes its own global and attempt pids, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves both pids for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {

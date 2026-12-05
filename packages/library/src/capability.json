@@ -1,7 +1,7 @@
 {
   "capability": "3 · Check records",
   "exceptions": {
-    "index.ts": "7 · Front door",
+    "index.ts": "38 · Offer the front door",
     "knowledge/index.ts": "33 · Keep the memory graph",
     "knowledge/kinds.ts": "33 · Keep the memory graph",
     "knowledge/schema.ts": "33 · Keep the memory graph",

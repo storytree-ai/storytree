@@ -115,11 +115,13 @@ function context(world: World, folder: string) {
   return { log: {} as never, library: world.library, project: world.project, session: "me", folder, server: {} as never, placeFiles: async () => [] };
 }
 
-test("3.2 · `storytree harvest catch` is a verb of the harvest family whose help defines every catch layer, in the fixed order, and says it is report only", async () => {
-  const family = HARVEST_FAMILIES.find((one) => one.name === "harvest")!;
+test("3.2 · `storytree redblue catch` is a verb of the redblue family (no harvest family remains) whose usage is typed redblue and whose help defines every catch layer, in the fixed order, and says it is report only", async () => {
+  const family = HARVEST_FAMILIES.find((one) => one.name === "redblue")!;
   const verb = family.verbs.find((one) => "name" in one.command && one.command.name === "catch");
-  assert.ok(verb, "the harvest family has a catch verb");
+  assert.ok(verb, "the redblue family has a catch verb");
   assert.ok("summary" in verb.command);
+  assert.equal(HARVEST_FAMILIES.some((one) => one.name === "harvest"), false, "no harvest family remains");
+  assert.match(String((verb.command as { usage?: string }).usage), /^redblue catch /);
   const help = verb.command.summary;
   assert.match(help, /report only/);
   const { CATCH_LAYERS } = await import("./catch.js");
@@ -131,12 +133,12 @@ test("3.2 · `storytree harvest catch` is a verb of the harvest family whose hel
   }
 });
 
-test("3.2 · `storytree harvest catch` prints, over its window, the field reading (caught by CI, escaped) overall and per story, and the drill reading's first catches and not-run counts for every layer overall, per pattern and per story, reviewer catches counted same-model; --json gives the reading", async () => {
+test("3.2 · `storytree redblue catch` prints, over its window, the field reading (caught by CI, escaped) overall and per story, and the drill reading's first catches and not-run counts for every layer overall, per pattern and per story, reviewer catches counted same-model; --json gives the reading", async () => {
   await withWorld(async (world) => {
     const { signUp, mail, p1, p2 } = world;
-    const family = HARVEST_FAMILIES.find((one) => one.name === "harvest")!;
+    const family = HARVEST_FAMILIES.find((one) => one.name === "redblue")!;
     const verb = family.verbs.find((one) => "name" in one.command && one.command.name === "catch");
-    assert.ok(verb, "the harvest family has a catch verb");
+    assert.ok(verb, "the redblue family has a catch verb");
     const folder = mkdtempSync(path.join(tmpdir(), "catch-"));
     try {
       const run = async (input: Record<string, unknown>) => (await verb.act(input as never, context(world, folder) as never, {} as never)).text;

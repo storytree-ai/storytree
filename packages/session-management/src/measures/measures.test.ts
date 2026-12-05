@@ -510,7 +510,7 @@ test("20.11 · the text report prints per-lane median, middle half and range for
     "    fix sessions: median 1, middle half 0.5–2.5, range 0–4 (3 of 3 lanes)",
     "    review sessions: median 1, middle half 0.5–1.5, range 0–2 (3 of 3 lanes)",
     "    fix sessions per red: median 0.7, middle half 0.6–0.7, range 0.5–0.8 (2 of 3 lanes)",
-    "    fix sessions per pull request: median 2.3, middle half 1.1–3.4, range 0.5–4 (2 of 3 lanes)",
+    "    fix sessions per pull request: median 2.3, middle half 1.4–3.1, range 0.5–4 (2 of 3 lanes)",
   ].join("\n");
   assert.ok(text.includes(expected), text);
 });

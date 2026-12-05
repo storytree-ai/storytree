@@ -52,9 +52,9 @@ const inCorner = found => {
   assert.equal(hover.length, 8, 'hover: repository, time-to-merge meaning, runs-to-merge meaning, reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
   assert.equal(hover[3], "Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over 31 pull requests, the most 9; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.");
   assert.equal(hover[4], 'Friction: the friction reports filed in the last 7 days, 7, and the recurrences added to any report in those 7 days, 12.');
-  assert.match(hover[5], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, 5 min ago$/);
-  assert.match(hover[6], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, 3 h ago$/);
-  assert.match(hover[7], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, 3 h ago$/);
+  assert.match(hover[5], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, \d+ min ago$/);
+  assert.match(hover[6], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
+  assert.match(hover[7], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
   assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 

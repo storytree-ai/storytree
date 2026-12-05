@@ -79,3 +79,5 @@ entry and the settings view. The study named this one as disputable.
   identity split.
 - The library's built tree: main's plan at 914aac76 (`storytree code-measures tree story_754e87e7d531`: 23
   capabilities, 8 at the top, cycle gate passing), drawn with main's numbers and titles.
+
+In the evidence bucket for #1538, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1538/context-tree-rules-v3.png`.

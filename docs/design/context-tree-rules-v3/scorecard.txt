@@ -1,0 +1,55 @@
+Readings
+  grouping    co-change inside groups 45.8% (mean 30.2%, 95th percentile 54.2% over 500 random groupings of the same sizes)
+  pairs       none at support 5 or more
+  nodes       level among siblings, instability, common reuse:
+    Offer the front door: level 2, instability 1, common reuse none
+    Show the settings view: level 1, instability 1, common reuse none
+    Keep settings: level 1, instability 0, common reuse 100%
+    Find the project: level 1, instability 0.33, common reuse 50%
+    Name the calling session: level 1, instability none, common reuse none
+    Sign in users: level 1, instability none, common reuse none
+  cycle gate  pass: no import cycle among siblings at any level
+  depths
+    depth 1: 4 nodes, 1 sibling import edge
+    depth 2: 2 nodes, 0 sibling import edges
+  boundaries  import edges between nodes, with the types crossing each:
+    Find the project → Keep settings: no types
+    Offer the front door → Find the project: HiddenProject, ImportedFolder, LocateOptions, Machine, ProjectLookup, Route, StorytreeAddress, Trunk
+    Offer the front door → Keep settings: ChosenFactory, DecisionRights, ExperimentArm, FactorySwitched, FactorySwitcher, LibraryLocation, LibraryReading, PartsSwitched, SettingGroup, SettingReading, SettingsReading, SetupApproval, StandInSwitchedBack, StandInsNamed, SurfaceChoices, SystemSwitches
+    Keep settings → Find the project: no types
+    Show the settings view → Keep settings: PanelReadings, SettingGroup, SettingsBridge, SettingsResult
+  meet depth  imports by the depth their two ends' nodes meet at, deeper better: depth 0: 13 imports, depth 1: 30 imports, depth 2: 10 imports
+  entries     1 of 13 imports between siblings (7.7%) land on the imported sibling's entry; the rest, by file:
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/routing/project-choice.ts (into Keep settings)
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/settings/parts.ts (into Keep settings)
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/settings/system.ts (into Keep settings)
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/settings/services.ts (into Keep settings)
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/settings/settings.ts (into Keep settings)
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/settings/decision-rights.ts (into Keep settings)
+    packages/project-and-caller/src/index.ts → packages/project-and-caller/src/settings/delegations.ts (into Keep settings)
+    packages/project-and-caller/src/view/decision-rights.ts → packages/project-and-caller/src/settings/decision-rights.ts (into Keep settings)
+    packages/project-and-caller/src/view/index.ts → packages/project-and-caller/src/settings/bridge.ts (into Keep settings)
+    packages/project-and-caller/src/view/index.ts → packages/project-and-caller/src/settings/settings.ts (into Keep settings)
+    packages/project-and-caller/src/view/render.ts → packages/project-and-caller/src/settings/bridge.ts (into Keep settings)
+    packages/project-and-caller/src/view/render.ts → packages/project-and-caller/src/settings/settings.ts (into Keep settings)
+  entry size  each imported sibling's entry, its exported names against those of every file behind it:
+    Keep settings: entry packages/project-and-caller/src/routing/index.ts, 36 exported names against 131 behind it
+  reuse       share of each dependency's exported names its consumer imports:
+    Find the project → Keep settings: 1 of 81 (1.2%)
+    Offer the front door → Find the project: 42 of 50 (84%)
+    Offer the front door → Keep settings: 49 of 81 (60.5%)
+    Keep settings → Find the project: 1 of 50 (2%)
+    Show the settings view → Keep settings: 6 of 81 (7.4%)
+  technical   no top-level node named for a technical layer
+  inverted    none: no edge in a sibling cycle runs from the more widely imported sibling
+  deep modules  each node's entry, its exported names and code lines against the code lines behind it: 6 of 6 nodes with an entry, 156 exported names in 156 lines against 2361 lines behind them
+    Offer the front door: entry packages/project-and-caller/src/index.ts, 91 exported names, 12 lines against 292 lines behind it
+    Show the settings view: entry packages/project-and-caller/src/view/index.ts, 5 exported names, 133 lines against 159 lines behind it
+    Keep settings: entry packages/project-and-caller/src/routing/index.ts, 36 exported names, 4 lines against 1453 lines behind it
+    Find the project: entry packages/project-and-caller/src/routing/index.ts, 36 exported names, 4 lines against 620 lines behind it
+    Name the calling session: entry packages/project-and-caller/src/caller/index.ts, 17 exported names, 2 lines against 68 lines behind it
+    Sign in users: entry packages/project-and-caller/src/identity/index.ts, 7 exported names, 5 lines against 681 lines behind it
+  unplaced    none
+
+Guidance (leads for a story author to weigh, not readings)
+  none

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MissingReferenceError } from "../records/index.js";
+import { MissingReferenceError } from "../../records/index.js";
 import { capabilityWhy, wordAndWhy, type HealthColumn } from "./index.js";
 import { BACKENDS, contractOn, later, NO_CONTRACT, OBSERVED, smallPlan } from "./testing/health-record.js";
 

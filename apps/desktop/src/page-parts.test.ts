@@ -1,4 +1,3 @@
-// Capability 8 · Page bridge
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

@@ -1,4 +1,3 @@
-// Capability 4 · Keeping the factory current
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";

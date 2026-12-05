@@ -1,4 +1,4 @@
-import { byCreation, type FieldsOf, type SchemaRecord } from "../records/index.js";
+import { byCreation, type FieldsOf, type SchemaRecord } from "../../records/index.js";
 
 export type ContractProof = NonNullable<FieldsOf<"contract">["proof"]>;
 export type Anchor = FieldsOf<"anchor">;

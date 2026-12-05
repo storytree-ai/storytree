@@ -28,7 +28,7 @@ const make = verb({
     family: "workspace",
     name: "workspace",
     summary: "make a claimed Claude Code workspace or prepare a Codex app workspace",
-    usage: "workspace <increment|capability> --reason <text> [--despite-open-pulls] [--despite-local-branches]",
+    usage: "workspace <increment|capability> --reason <text> [--despite-open-pulls] [--despite-local-branches] [--new-worktree]",
   },
   tool: ownTool("make_workspace"),
   inputs: {
@@ -36,23 +36,46 @@ const make = verb({
     reason,
     "despite-open-pulls": { kind: "switch", describe: "make it beside the work's open pull request" },
     "despite-local-branches": { kind: "switch", describe: "make it beside local branches of the work that main does not have" },
+    "new-worktree": { kind: "switch", describe: "from a linked worktree: make a second worktree for the work, keeping the claims held here" },
   },
-  async act({ work: id, reason: why, "despite-open-pulls": despiteOpenPulls, "despite-local-branches": despiteLocalBranches }, context: SessionVerbContext) {
+  async act({ work: id, reason: why, "despite-open-pulls": despiteOpenPulls, "despite-local-branches": despiteLocalBranches, "new-worktree": newWorktree }, context: SessionVerbContext) {
     agentOnly(context);
-    const { makeWorkspace } = await import("./workspace.js");
-    const made = await makeWorkspace(context, id, why, {}, { despiteOpenPulls, despiteLocalBranches });
+    const { linkedWorktree, makeWorkspace } = await import("./workspace.js");
+    const fromLinked = newWorktree && linkedWorktree(context.folder) !== undefined;
+    const made = await makeWorkspace(context, id, why, {}, { despiteOpenPulls, despiteLocalBranches, newWorktree });
     if (!made.ok) throw new VerbRefusal(workspaceRefusalText(id, made));
     if (made.status === "prepared") {
       const { ref, name } = made;
       return { text: `Work is available; nothing is claimed yet. Call the Codex desktop app's create_worktree with ${JSON.stringify({ ref, name })}, from freshly fetched ${made.base}. Then run storytree workspace attach ${id} --folder <returned-directory> --ref ${ref} --name ${name} --reason <text>. Use the returned directory explicitly; creation does not change your cwd or permissions. If the app returns a directory with a registration error, attach it; do not create another. If create_worktree is unavailable (a headless lane), make it yourself: git worktree add --detach <folder> ${ref}, then run the same attach with that folder.` };
     }
     if (made.existing) return { text: `${context.session} holds ${id} in this workspace, ${made.folder}, on branch ${made.branch}: no worktree was made.` };
-    const enter = `Call EnterWorktree with path ${JSON.stringify(made.folder)} to work in it.`;
+    const second = fromLinked ? " The first worktree takes no edits until it is entered again." : "";
+    const enter = `Call EnterWorktree with path ${JSON.stringify(made.folder)} to work in it.${second}`;
     const { noSetupText, setupText } = await import("./worktree-setup.js");
     const setUp = made.setup === undefined ? noSetupText(made.folder) : setupText(made.setup);
     return {
       text: `Made workspace ${made.folder}\nBranch: ${made.branch}, from freshly fetched ${made.base}.\n${context.session} holds ${id}: ${why}\n${enter}\n${setUp}`,
     };
+  },
+});
+
+const factoryWorktree = verb({
+  consumers: ["agent"],
+  command: {
+    family: "workspace",
+    name: "factory",
+    summary: "make a worktree of the factory clone inside the worktree this session works in, for the increment it holds, with a storytree link to the main checkout",
+    usage: "workspace factory <increment> --reason <text>",
+  },
+  tool: { absent: "the factory worktree is made from the command line, inside the worktree the session works in" },
+  inputs: { work, reason },
+  async act({ work: id }, context: SessionVerbContext) {
+    agentOnly(context);
+    const { factoryFolder } = await import("@storytree/project-and-caller");
+    const { makeFactoryWorktree } = await import("./workspace.js");
+    const made = await makeFactoryWorktree(context, id, { factory: factoryFolder().folder });
+    if (!made.ok) throw new VerbRefusal(made.why);
+    return { text: `Made factory worktree ${made.folder}\nBranch: ${made.branch}, from freshly fetched ${made.base} of the factory.\nstorytree there links to this repository's main checkout. Work in it by absolute paths; EnterWorktree does not reach it.` };
   },
 });
 
@@ -403,7 +426,7 @@ export const WORKSPACE_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [{
   name: "workspace",
   summary: "prepare or attach a workspace, claim or release work for this agent session, list stale claims, allow an increment's changes to imported code, or approve a project's checked-in worktree setup",
   order: 23,
-  verbs: [attach, claimOnly, owners, releaseClaim, stale, allow, approveSetup, holdForPr, letGoOfPr, redPr, fixStarted, rerunCi, queueRed],
+  verbs: [attach, factoryWorktree, claimOnly, owners, releaseClaim, stale, allow, approveSetup, holdForPr, letGoOfPr, redPr, fixStarted, rerunCi, queueRed],
   bare: make,
 }];
 

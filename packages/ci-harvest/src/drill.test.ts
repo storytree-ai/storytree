@@ -158,6 +158,31 @@ test("4.1 · a drill naming no stored record, a retired escape pattern or a reco
   });
 });
 
+test("4.1 · a drill's pattern naming a record of another kind is refused saying what it named and what it must name, with the kind's reason for the field; one naming nothing is refused saying there is no escape with that id", async () => {
+  await withLibrary(async (library) => {
+    const seen = await writeEscape(library);
+    const base = drillBase(seen.id);
+    const rule = await library.writeKnowledge("principle", { title: "Paths are joined, never built", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+    await assert.rejects(
+      library.writeKnowledge("drill" as never, { ...drillCaughtByMutation(base), pattern: rule.id } as never),
+      (error: unknown) => {
+        assert.ok(error instanceof MissingReferenceError);
+        assert.equal(error.expected, "escape");
+        assert.equal(error.message, `field "pattern" names "${rule.id}": that is a principle record, not an escape (a drill replants a harvested escape pattern)`);
+        return true;
+      },
+    );
+    await assert.rejects(
+      library.writeKnowledge("drill" as never, { ...drillCaughtByMutation(base), pattern: "escape_000000000000" } as never),
+      (error: unknown) => {
+        assert.ok(error instanceof MissingReferenceError);
+        assert.equal(error.message, 'field "pattern" names "escape_000000000000": there is no escape with that id (it is missing or retired)');
+        return true;
+      },
+    );
+  });
+});
+
 test("4.1 · drillsOf lists every live drill a library holds, as stored, a retired one and any other kind left out", async () => {
   await withLibrary(async (library) => {
     assert.deepEqual(await drillsOf(library), [], "no drill yet");

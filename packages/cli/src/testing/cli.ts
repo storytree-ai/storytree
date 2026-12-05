@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { setUpProject } from "@storytree/app-setup/project";
 import { connect, useStoryKinds, type Library } from "@storytree/library";
@@ -24,36 +25,42 @@ export function testServerDataDir(): string {
   return required("STORYTREE_TEST_PG_DATA", "run the tests via `pnpm test`, which starts the test Postgres through @storytree/local-postgres");
 }
 
-export function placeTestServer(dataDir: string): void {
+export async function placeTestServer(dataDir: string): Promise<void> {
   writeFileSync(`${dataDir}.owner.json`, readFileSync(`${testServerDataDir()}.owner.json`));
-  placeHandoff(dataDir);
+  await placeHandoff(dataDir);
 }
 
-export function placeHandoff(dataDir: string): void {
+export async function placeHandoff(dataDir: string): Promise<void> {
   const handoff = path.join(`${testServerDataDir()}.auth`, "connection.json");
   if (!existsSync(handoff)) return;
   const directory = `${dataDir}.auth`;
   const file = path.join(directory, "connection.json");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  privatePath(directory, true);
+  await privatePath(directory, true);
   writeFileSync(file, readFileSync(handoff), { mode: 0o600 });
-  privatePath(file, false);
+  await privatePath(file, false);
 }
 
 let currentSid: string | undefined;
 
-function privatePath(file: string, directory: boolean): void {
+const execFileAsync = promisify(execFile);
+
+async function privatePath(file: string, directory: boolean): Promise<void> {
   if (process.platform !== "win32") return chmodSync(file, directory ? 0o700 : 0o600);
-  const run = (command: string, args: string[]) => {
-    const ran = spawnSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", command), args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000, windowsHide: true });
-    if (ran.error !== undefined || ran.status !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${ran.error?.message ?? ran.stderr}`);
-    return ran.stdout;
+  const run = async (command: string, args: string[]) => {
+    try {
+      const ran = await execFileAsync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", command), args, { encoding: "utf8", timeout: 10_000, windowsHide: true });
+      return ran.stdout;
+    } catch (error) {
+      const failed = error as { message?: string; stderr?: string };
+      throw new Error(`${command} ${args.join(" ")} failed: ${failed.stderr || failed.message}`);
+    }
   };
-  const sid = currentSid ??= run("whoami.exe", ["/user", "/fo", "csv", "/nh"]).match(/,"(S-1-\d+(?:-\d+)+)"\s*$/)?.[1];
+  const sid = currentSid ??= (await run("whoami.exe", ["/user", "/fo", "csv", "/nh"])).match(/,"(S-1-\d+(?:-\d+)+)"\s*$/)?.[1];
   if (sid === undefined) throw new Error("whoami did not return the current user's SID");
-  run("icacls.exe", [file, "/setowner", `*${sid}`]);
-  run("icacls.exe", [file, "/reset"]);
-  run("icacls.exe", [file, "/inheritance:r", "/grant:r", `*${sid}:F`]);
+  await run("icacls.exe", [file, "/setowner", `*${sid}`]);
+  await run("icacls.exe", [file, "/reset"]);
+  await run("icacls.exe", [file, "/inheritance:r", "/grant:r", `*${sid}:F`]);
 }
 
 export function uniqueProjectName(): string {
@@ -148,7 +155,7 @@ export async function inWorld(command: BuiltCommand, body: (world: World) => Pro
     const home = path.join(dir, "home");
     const stoppedHome = path.join(dir, "stopped-home");
     for (const made of [folder, elsewhere, home, stoppedHome]) mkdirSync(made, { recursive: true });
-    placeTestServer(path.join(home, "pgdata"));
+    await placeTestServer(path.join(home, "pgdata"));
     const opened: Promise<Library> = storytreeServer.openProject(project);
     await opened;
     await setUpProject({ folder, project, storytree: storytreeServer, storytreeHome: home, join: true });

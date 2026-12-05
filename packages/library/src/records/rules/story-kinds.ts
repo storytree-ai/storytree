@@ -15,6 +15,7 @@ export interface StoryNoteKind {
   readonly name: string;
   readonly shelf?: string;
   readonly references?: readonly { readonly field: string; readonly types: readonly string[]; readonly why: string }[];
+  readonly namedBy?: readonly { readonly kind: string; readonly field: string; readonly why: string }[];
   readonly captured?: { readonly command: string; readonly tool: string };
   readonly history?: true;
   readonly unlinked?: string;

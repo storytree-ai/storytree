@@ -744,6 +744,30 @@ test("18.5 · a journal written before per-attempt units, whose unit is exactly 
   });
 });
 
+test("18.5 · a journal whose unit is not this attempt's own (another name's unit, a non-hex suffix) or whose files are not this attempt's is not adopted though its unit reads active: past its grace with no pid it is failed with no end mark and nothing runs on its word", async () => {
+  const cases: readonly [string, (run: PrepRun) => { unit?: string; files?: unknown }][] = [
+    ["a suffix that is not eight lowercase hex", (run) => ({ unit: `question-${run.name}-zzzzzzzz` })],
+    ["a suffix of nine hex characters", (run) => ({ unit: `question-${run.name}-0123abcd4` })],
+    ["a unit named for another attempt", () => ({ unit: "question-prep-2026-12-04-08-1-0123abcd" })],
+    ["files that are another attempt's", (run) => ({ files: { ...run.files, brief: path.join(path.dirname(run.files.brief), "prep-other.brief.md") } })],
+  ];
+  for (const [what, tamper] of cases) {
+    await withBox(async (box) => {
+      await box.wake([Q[0]]);
+      const run = box.launched[0]!;
+      const changed = { ...(await box.journal(run)), ...tamper(run) };
+      await writeFile(path.join(box.dir, `${run.name}.questions.json`), JSON.stringify(changed));
+
+      const woke = await box.wake([], { at: 3_600, unitState: (unit) => unit === changed.unit ? "active" : undefined });
+
+      assert.equal(woke.state, "idle", `${what}: the unit is not adopted as running`);
+      assert.equal((await box.journal(run)).outcome?.state, "failed", what);
+      assert.match((await box.journal(run)).outcome?.reason ?? "", /no end mark/, what);
+      assert.deepEqual(box.told.map(({ about }) => about), [Q[0]], what);
+    });
+  }
+});
+
 const UNIT_RUN = { ...RUN, unit: "question-prep-2026-12-04-09-1-0badf00d" } as PrepRun;
 
 test("18.5 · the prep unit's command is systemd-run for its own user unit, named by the run's unit, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {

@@ -259,8 +259,9 @@ test("18.5 · `schedule prep-wake` given a held reason still starts the run for 
       const run = woke.data?.run as string;
       assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
       const argv = await box.argv();
-      assert.deepEqual(argv.slice(0, 2), ["--user", "--collect"]);
-      assert.match(argv[2]!, new RegExp(`^--unit=question-${run}-[0-9a-f]{8}$`));
+      const unit = (JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
+      assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=${unit}`]);
       assert.ok(argv.at(-1)!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
       const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
       for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
@@ -280,10 +281,9 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
       assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed }, { state: "started", pending: [], failed: [] });
       const argv = await box.argv();
-      const unit = argv[2]!.slice("--unit=".length);
-      assert.match(unit, new RegExp(`^question-${run}-[0-9a-f]{8}$`));
-      assert.equal((JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit, unit, "the journal records the unit systemd-run was given");
-      assert.deepEqual([...argv.slice(0, 2), ...argv.slice(3, 8)], ["--user", "--collect", `--setenv=PATH=${box.path}:${box.home}/.local/bin`, `--setenv=HOME=${box.home}`, `--working-directory=${folder}`, "bash", "-c"], "a folder in no git repository stays the unit's working directory");
+      const unit = (JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
+      assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=${unit}`, `--setenv=PATH=${box.path}:${box.home}/.local/bin`, `--setenv=HOME=${box.home}`, `--working-directory=${folder}`, "bash", "-c"], "the unit is the one the journal records, and a folder in no git repository stays its working directory");
       assert.equal(argv.length, 9);
       assert.ok(argv[8]!.includes(path.join(box.home, "storytree-lanes", "run-lane.sh")), "the script runs the box's lane runner");
       assert.ok(argv[8]!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");

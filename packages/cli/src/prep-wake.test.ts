@@ -66,9 +66,9 @@ test("18.5 · the voice listener, which has no agent session in its environment,
       const run = /started (prep-[\d-]+) for/.exec(woke.text)![1]!;
       assert.deepEqual((await readdir(dir)).includes("pending.json") ? JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) : [], [], "nothing is left pending");
       const asked = await argv();
-      assert.deepEqual(asked.slice(0, 2), ["--user", "--collect"]);
-      assert.match(asked[2]!, new RegExp(`^--unit=question-${run}-[0-9a-f]{8}$`));
-      assert.equal((JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit, asked[2]!.slice("--unit=".length), "the journal records the unit systemd-run was given");
+      const unit = (JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
+      assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+      assert.deepEqual(asked.slice(0, 3), ["--user", "--collect", `--unit=${unit}`]);
       assert.ok(asked.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
       const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
       for (const id of ids) assert.ok(brief.includes(id), `the brief names ${id}`);

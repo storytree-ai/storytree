@@ -1,5 +1,6 @@
 // Capability 1 · Base structure measures
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 
 import { churnOf, complexityOf, couplingOf, duplicationOf, functionsOf, kindOf, loosenessOf, publicSurfaceOf, sizeOf, type ChurnCommit, type SourceText } from "./index.js";
@@ -480,5 +481,30 @@ test("1.6 · identical deleted and re-added lines are matched by multiplicity, s
     deleted: 0,
     relative: 1 / 3,
     top: [{ path: "packages/p/src/right.ts", churn: 1, complexity: 0, score: 0 }],
+  });
+});
+
+test("1.6 · churn over retained historical revisions stays inside a bounded heap and keeps its exact figures", () => {
+  const revisions = 40;
+  const lines = 2000;
+  const child = spawnSync(process.execPath, [
+    "--max-old-space-size=64",
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "--eval",
+    `import { churnOf } from ${JSON.stringify(new URL("./churn.ts", import.meta.url).href)};
+     const revisions = ${revisions};
+     const lines = ${lines};
+     const source = (revision) => ({ path: "packages/p/src/a.ts", text: \`\${Array.from({ length: lines - 1 }, (_, index) => \`export const kept\${index} = \${index};\`).join("\\n")}\\nexport const edited = \${revision};\\n\` });
+     const history = Array.from({ length: revisions }, (_, index) => ({ changes: [{ before: source(revisions - index - 1), after: source(revisions - index) }] }));
+     console.log(JSON.stringify(churnOf(history, [history[0].changes[0].after])));`,
+  ], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    added: revisions,
+    deleted: revisions,
+    relative: (2 * revisions) / lines,
+    top: [{ path: "packages/p/src/a.ts", churn: 2 * revisions, complexity: 0, score: 0 }],
   });
 });

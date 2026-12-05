@@ -26,8 +26,8 @@ import type { FeedbackRoute } from "@storytree/library";
 // @ts-expect-error a pin note is Code map's
 import type { PinNote } from "@storytree/library";
 
-import { assertIncreasing, at, healthRecord, surface, untyped, withoutSeq, withStorytree, type ErrorClass } from "../testing/library-api.js";
-import { testServerUrl, uniqueProjectName, withTestClient } from "../testing/pg.js";
+import { assertIncreasing, at, healthRecord, surface, untyped, withoutSeq, withStorytree, type ErrorClass } from "../../testing/library-api.js";
+import { testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
 const LIBRARY_API = [
   "name",
@@ -381,7 +381,7 @@ async function workTheNextDay(name: string, { arc, contract }: SignUp, theDay: A
   }
 }
 
-test("7.3 the package's public entry exports exactly the API and nothing else, and its internals cannot be imported through the package", async () => {
+test("38.1, 7.3 the package's public entry exports exactly the API and nothing else, and its internals cannot be imported through the package", async () => {
   const api: Record<string, unknown> = { ...(await import("@storytree/library")) };
   assert.deepEqual(Object.keys(api).sort(), RUNTIME_EXPORTS);
   assert.equal(api.connect, connect, "the entry's connect is the connect imported above");

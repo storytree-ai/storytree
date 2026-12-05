@@ -6,7 +6,7 @@ import { waitUntil } from "@storytree/test-waits";
 
 import { connect } from "@storytree/library";
 
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../testing/pg.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 
 test("7.7 a connection's own database is made the first time, is never a project, and closes with the connection", async () => {
   const unique = uniqueProjectName();

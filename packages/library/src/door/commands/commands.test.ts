@@ -7,9 +7,9 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { connect, useStoryKinds } from "../index.js";
-import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
-import { slip, slipFields } from "../testing/slip-kind.js";
+import { connect, useStoryKinds } from "../../index.js";
+import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { slip, slipFields } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
 import { LIBRARY_FAMILIES, type HeldClaim, type LibraryVerbContext } from "./index.js";
 

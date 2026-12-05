@@ -17,7 +17,7 @@ function mapped(map, key) {
   for (const [pattern, value] of Object.entries(map)) {
     const star = pattern.indexOf("*");
     if (star < 0 || !key.startsWith(pattern.slice(0, star)) || !key.endsWith(pattern.slice(star + 1))) continue;
-    return pick(value)?.replace("*", key.slice(star, key.length - (pattern.length - star - 1)));
+    return pick(value)?.replaceAll("*", key.slice(star, key.length - (pattern.length - star - 1)));
   }
   return undefined;
 }

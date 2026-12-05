@@ -1,7 +1,7 @@
 // Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -259,7 +259,9 @@ test("18.5 · `schedule prep-wake` given a held reason still starts the run for 
       const run = woke.data?.run as string;
       assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
       const argv = await box.argv();
-      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=question-${run}`]);
+      const unit = (JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
+      assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=${unit}`]);
       assert.ok(argv.at(-1)!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
       const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
       for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
@@ -272,13 +274,16 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const ids = ["question_000000000001", "question_000000000002"];
-      const woke = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
+      const folder = await mkdtemp(path.join(box.home, "not-a-repository-"));
+      const woke = await prepWake.act({ questions: ids, dir: box.dir }, { ...context, folder }, WORDS);
 
       const run = woke.data?.run as string;
       assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed }, { state: "started", pending: [], failed: [] });
       const argv = await box.argv();
-      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=question-${run}`, `--setenv=PATH=${box.path}:${box.home}/.local/bin`, `--setenv=HOME=${box.home}`, `--working-directory=${process.cwd()}`, "bash", "-c"]);
+      const unit = (JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
+      assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=${unit}`, `--setenv=PATH=${box.path}:${box.home}/.local/bin`, `--setenv=HOME=${box.home}`, `--working-directory=${folder}`, "bash", "-c"], "the unit is the one the journal records, and a folder in no git repository stays its working directory");
       assert.equal(argv.length, 9);
       assert.ok(argv[8]!.includes(path.join(box.home, "storytree-lanes", "run-lane.sh")), "the script runs the box's lane runner");
       assert.ok(argv[8]!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
@@ -286,6 +291,51 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
       for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
     });
   });
+});
+
+function git(cwd: string, ...args: string[]): string {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  const done = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, env, encoding: "utf8" });
+  assert.equal(done.status, 0, `git ${args.join(" ")}: ${done.stderr}`);
+  return done.stdout.trim();
+}
+
+async function workingDirectoryFor(folderOf: (checkouts: { main: string; linked: string }) => string): Promise<{ asked: string; main: string; linked: string }> {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "prep-wake-repo-")));
+  try {
+    const main = path.join(root, "main");
+    const linked = path.join(root, "linked");
+    await mkdir(main);
+    git(main, "init", "-q");
+    git(main, "commit", "-q", "--allow-empty", "-m", "first");
+    git(main, "worktree", "add", "-q", "-b", "lane", linked);
+    await mkdir(path.join(linked, "deep", "er"), { recursive: true });
+    await mkdir(path.join(main, "pkg"));
+    let asked = "";
+    await withRunner(async (context) => {
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        await prepWake.act({ questions: ["question_000000000001"], dir: box.dir }, { ...context, folder: folderOf({ main, linked }) }, WORDS);
+        asked = (await box.argv()).find((arg) => arg.startsWith("--working-directory="))!.slice("--working-directory=".length);
+      });
+    });
+    return { asked, main, linked };
+  } finally {
+    await removeTemp(root);
+  }
+}
+
+test("18.5 · `schedule prep-wake` from a caller in a linked git worktree, at its root or in a folder below it, gives the unit the repository's main checkout as its working directory, never the worktree", { skip: NOT_WINDOWS }, async () => {
+  const atRoot = await workingDirectoryFor(({ linked }) => linked);
+  assert.equal(atRoot.asked, atRoot.main);
+  const below = await workingDirectoryFor(({ linked }) => path.join(linked, "deep", "er"));
+  assert.equal(below.asked, below.main);
+});
+
+test("18.5 · `schedule prep-wake` from a caller in the main checkout, at its root or in a folder below it, gives the unit the main checkout as its working directory", { skip: NOT_WINDOWS }, async () => {
+  const atRoot = await workingDirectoryFor(({ main }) => main);
+  assert.equal(atRoot.asked, atRoot.main);
+  const below = await workingDirectoryFor(({ main }) => path.join(main, "pkg"));
+  assert.equal(below.asked, below.main);
 });
 
 test("18.5 · `schedule prep-wake` whose systemd-run fails durably records and tells the attempt once, leaves none prepped, and keeps the failure Standing through reconciliation and a retry's start-only ok", { skip: NOT_WINDOWS }, async () => {

@@ -93,7 +93,7 @@ interface Box {
 const reportOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.md`);
 const sessionOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.session`);
 const pidOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.pid`);
-const unitOf = (run: PrepRun): string => `question-${run.name}`;
+const unitOf = (run: PrepRun): string => (run as PrepRun & { readonly unit: string }).unit;
 
 async function withBox(body: (box: Box) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-"));
@@ -694,13 +694,89 @@ test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<h
   });
 });
 
-test("18.5 · the prep unit's command is systemd-run for its own user unit, named for the run, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
-  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/home/owner/.local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
+test("18.5 · each attempt's unit is question-<name>-<8 lowercase hex> and is the unit its journal records, so two attempts with the same name in two prep folders (same hour, both n=1) get different units while names stay prep-<date>-<hour>-<n>", async () => {
+  await withBox(async (first) => {
+    await withBox(async (second) => {
+      await first.wake([Q[0]]);
+      await second.wake([Q[0]]);
+      const a = first.launched[0]!;
+      const b = second.launched[0]!;
+
+      assert.deepEqual([a.name, b.name], ["prep-2026-12-04-09-1", "prep-2026-12-04-09-1"]);
+      assert.match(unitOf(a), /^question-prep-2026-12-04-09-1-[0-9a-f]{8}$/);
+      assert.match(unitOf(b), /^question-prep-2026-12-04-09-1-[0-9a-f]{8}$/);
+      assert.notEqual(unitOf(a), unitOf(b), "the same name in another folder is another unit");
+      assert.equal((await first.journal(a)).unit, unitOf(a));
+      assert.equal((await second.journal(b)).unit, unitOf(b));
+
+      await first.unitStarts(a, 4242);
+      await first.unitEnds(a, 0);
+      await first.wake([Q[1]], { at: 60 });
+      const next = first.launched[1]!;
+      assert.equal(next.name, "prep-2026-12-04-09-2");
+      assert.match(unitOf(next), /^question-prep-2026-12-04-09-2-[0-9a-f]{8}$/);
+      assert.equal((await first.journal(next)).unit, unitOf(next));
+    });
+  });
+});
+
+test("18.5 · a journal written before per-attempt units, whose unit is exactly question-<name>, still reconciles as its exact unit: active keeps the attempt running without a relaunch, terminal with exit 0 and its report succeeds it", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+    const run = box.launched[0]!;
+    const legacy = `question-${run.name}`;
+    const journalFile = path.join(box.dir, `${run.name}.questions.json`);
+    await writeFile(journalFile, JSON.stringify({ ...(await box.journal(run)), unit: legacy }));
+    await box.unitStarts(run, 4242);
+    box.live.delete(4242);
+
+    const adopted = await box.wake([Q[1]], { at: 3_600, unitState: (unit) => unit === legacy ? "active" : undefined });
+    assert.equal(adopted.state, "running");
+    assert.equal(box.launched.length, 1, "no duplicate launch");
+    assert.equal((await box.journal(run)).outcome, undefined);
+
+    await box.unitEnds(run, 0);
+    const settled = await box.wake([], { at: 3_601, unitState: (unit) => unit === legacy ? "terminal" : undefined });
+    assert.equal((await box.journal(run)).outcome?.state, "succeeded");
+    assert.equal(box.told.length, 0);
+    assert.equal(settled.state, "started", "the follow-on for the pending question starts");
+    assert.deepEqual(box.launched[1]?.questions, [Q[1]]);
+  });
+});
+
+test("18.5 · a journal whose unit is not this attempt's own (another name's unit, a non-hex suffix) or whose files are not this attempt's is not adopted though its unit reads active: past its grace with no pid it is failed with no end mark and nothing runs on its word", async () => {
+  const cases: readonly [string, (run: PrepRun) => { unit?: string; files?: unknown }][] = [
+    ["a suffix that is not eight lowercase hex", (run) => ({ unit: `question-${run.name}-zzzzzzzz` })],
+    ["a suffix of nine hex characters", (run) => ({ unit: `question-${run.name}-0123abcd4` })],
+    ["a unit named for another attempt", () => ({ unit: "question-prep-2026-12-04-08-1-0123abcd" })],
+    ["files that are another attempt's", (run) => ({ files: { ...run.files, brief: path.join(path.dirname(run.files.brief), "prep-other.brief.md") } })],
+  ];
+  for (const [what, tamper] of cases) {
+    await withBox(async (box) => {
+      await box.wake([Q[0]]);
+      const run = box.launched[0]!;
+      const changed = { ...(await box.journal(run)), ...tamper(run) };
+      await writeFile(path.join(box.dir, `${run.name}.questions.json`), JSON.stringify(changed));
+
+      const woke = await box.wake([], { at: 3_600, unitState: (unit) => unit === changed.unit ? "active" : undefined });
+
+      assert.equal(woke.state, "idle", `${what}: the unit is not adopted as running`);
+      assert.equal((await box.journal(run)).outcome?.state, "failed", what);
+      assert.match((await box.journal(run)).outcome?.reason ?? "", /no end mark/, what);
+      assert.deepEqual(box.told.map(({ about }) => about), [Q[0]], what);
+    });
+  }
+});
+
+const UNIT_RUN = { ...RUN, unit: "question-prep-2026-12-04-09-1-0badf00d" } as PrepRun;
+
+test("18.5 · the prep unit's command is systemd-run for its own user unit, named by the run's unit, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
+  const argv = prepUnitCommand(UNIT_RUN, { home: "/home/owner", path: "/usr/local/bin:/home/owner/.local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
   assert.deepEqual(argv.slice(0, 9), [
     "systemd-run",
     "--user",
     "--collect",
-    "--unit=question-prep-2026-12-04-09-1",
+    "--unit=question-prep-2026-12-04-09-1-0badf00d",
     "--setenv=PATH=/usr/local/bin:/home/owner/.local/bin:/usr/bin",
     "--setenv=HOME=/home/owner",
     "--working-directory=/home/owner/code/storytree03",

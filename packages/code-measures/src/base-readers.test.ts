@@ -14,15 +14,12 @@ const BASE = {
   complexityMax: "measure_9294441d4118",
   complexityPer1000: "measure_63ffdee262b1",
   lengthP90: "measure_e4e1f069475f",
-  lengthMax: "measure_5e762739ddc6",
-  longestFile: "measure_ad17c2553bc3",
   duplicationShare: "measure_47fd18d20974",
   dependencies: "measure_46164b2d5fec",
   dependents: "measure_0055d2326d24",
   surface: "measure_cf2dac1e33d1",
   looseness: "measure_34498f5ac5b2",
   churn: "measure_99b7b76e0140",
-  commentShare: "measure_2fb29d59aca8",
   erosionShare: "measure_306a55834a6b",
 } as const;
 
@@ -30,14 +27,13 @@ const TREE = [
   "measure_95b08bc74a9e",
   "measure_6988ced57cee",
   "measure_048f67f6e8f6",
-  "measure_70e1595e839b",
   "measure_a216d14fe632",
   "measure_3445136672c9",
   "measure_024ca17b9ba2",
   "measure_b28c95d60a90",
 ] as const;
 
-const RETIRED = ["measure_3d6922f6a75e", "measure_382535f300e6"] as const;
+const RETIRED = ["measure_3d6922f6a75e", "measure_382535f300e6", "measure_5e762739ddc6", "measure_ad17c2553bc3", "measure_2fb29d59aca8", "measure_70e1595e839b"] as const;
 
 const TEST_COUNT = "measure_1081d3e0c297";
 const MUTATION_SCORE = "measure_7ceaf1a4061a";
@@ -93,17 +89,17 @@ const MEASURED: StoryMeasures = {
   churn: { added: 500, deleted: 220, relative: 0.6, top: [] },
 };
 
-test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at version 1 for each of the twenty-five base measure records, the fifteen read from structure, the eight read from the plan tree, Test count and Mutation score, and no other, none for Split candidates or Tree TurboMQ", async () => {
+test("2.3, 2.6 · code measures' package declares under storytree.measures one reader at version 1 for each of the twenty-one base measure records, the twelve read from structure, the seven read from the plan tree, Test count and Mutation score, and no other, none for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share or Mean meet depth", async () => {
   const declared = (await measureReadersOf(REPOSITORY)).filter(({ package: pkg }) => pkg === "packages/code-measures");
-  assert.equal(declared.length, 25, "twenty-five readers");
-  assert.deepEqual(declared.filter(({ measure }) => (RETIRED as readonly string[]).includes(measure)).map(({ measure }) => measure), [], "no reader for the two retired tree measures");
+  assert.equal(declared.length, 21, "twenty-one readers");
+  assert.deepEqual(declared.filter(({ measure }) => (RETIRED as readonly string[]).includes(measure)).map(({ measure }) => measure), [], "no reader for the six retired measures");
   assert.deepEqual(
     declared.map(({ story, measure, version }) => ({ story, measure, version })).sort((a, b) => a.measure.localeCompare(b.measure)),
     [...Object.values(BASE), ...TREE, TEST_COUNT, MUTATION_SCORE].map((measure) => ({ story: CODE_MEASURES, measure, version: 1 })).sort((a, b) => a.measure.localeCompare(b.measure)),
   );
 });
 
-test("2.3 · each base reader reads its one value from a story's measures: none for a story not measured, and none for a p90, max or longest file the story has none of", async () => {
+test("2.3 · each base reader reads its one value from a story's measures: none for a story not measured, and none for a p90 or max the story has none of", async () => {
   const structural = new Set<string>(Object.values(BASE));
   const readers = (await baseReaders()).filter(({ measure }) => structural.has(measure));
   const read = (story: StoryMeasures) => Object.fromEntries(readers.map((reader) => [reader.measure, reader.read!(story)]));
@@ -114,15 +110,12 @@ test("2.3 · each base reader reads its one value from a story's measures: none 
     [BASE.complexityMax]: 23,
     [BASE.complexityPer1000]: 31.5,
     [BASE.lengthP90]: 18,
-    [BASE.lengthMax]: 64,
-    [BASE.longestFile]: 412,
     [BASE.duplicationShare]: 0.0375,
     [BASE.dependencies]: 3,
     [BASE.dependents]: 5,
     [BASE.surface]: 27,
     [BASE.looseness]: 4.5,
     [BASE.churn]: 0.6,
-    [BASE.commentShare]: 0.125,
     [BASE.erosionShare]: 0.0625,
   });
 
@@ -132,9 +125,9 @@ test("2.3 · each base reader reads its one value from a story's measures: none 
   const noFunctions: StoryMeasures = { ...MEASURED, complexity: { functions: 0, p90: null, max: null, per1000: 0, lengthP90: null, lengthMax: null, longestFile: null } };
   const none = read(noFunctions);
   assert.deepEqual(
-    [none[BASE.complexityP90], none[BASE.complexityMax], none[BASE.lengthP90], none[BASE.lengthMax], none[BASE.longestFile], none[BASE.complexityPer1000]],
-    [null, null, null, null, null, 0],
-    "no function and no longest file: their tails and the longest file read none, the per-1,000 total reads its 0",
+    [none[BASE.complexityP90], none[BASE.complexityMax], none[BASE.lengthP90], none[BASE.complexityPer1000]],
+    [null, null, null, 0],
+    "no function: their tails read none, the per-1,000 total reads its 0",
   );
 });
 

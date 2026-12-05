@@ -1,4 +1,3 @@
-// Capability 9 · Agents' pins
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

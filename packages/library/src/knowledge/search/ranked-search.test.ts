@@ -423,6 +423,33 @@ for (const backend of [memory, postgres]) {
     }
   });
 
+  test(`14.20 [${backend.label}] a search embeds the 40 texts its cache lacks in batches of at most 16, each text once, so a library of many notes completes`, async () => {
+    const batches: string[][] = [];
+    const embedder: Embedder = {
+      model: "fake-batches",
+      async embed(texts) {
+        batches.push([...texts]);
+        return texts.map((_, at) => Float32Array.from({ length: 4 }, (__, axis) => (axis === at % 4 ? 1 : 0)));
+      },
+    };
+    const opened = await backend.open(async () => embedder);
+    try {
+      const terms = Array.from({ length: 40 }, (_, at) => `Term ${at}`);
+      for (const term of terms) await opened.knowledge.defineTerm({ term, meaning: `Meaning number ${term.split(" ")[1]} of the library.` });
+
+      const ranked = await opened.knowledge.rank("meaning", { limit: 40 });
+
+      assert.equal(ranked.hits.length, 40);
+      const sizes = batches.map((batch) => batch.length);
+      assert.ok(Math.max(...sizes) <= 16, `no embed call holds more than 16 texts, saw sizes ${sizes.join(",")}`);
+      const missing = batches.filter((batch) => batch.length > 1 || batch[0] !== "meaning").flat();
+      assert.equal(missing.length, 40, "every cache-missing text is embedded once");
+      assert.equal(new Set(missing).size, 40);
+    } finally {
+      await opened.cleanup();
+    }
+  });
+
   test(`14.19 [${backend.label}] with no embedding model, rankAll's word matches include an arc by its intent or end state and an increment by its objective and body, a closed increment after an open one`, async () => {
     const opened = await backend.open(async () => {
       throw new Error("the embedding model is switched off");

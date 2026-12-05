@@ -17,6 +17,8 @@ const reading = {
   run: { median: 16.2, bound: 'win32', runs: 237 },
   queue: { reds: 43, runs: 152 },
   cycles: { runs: 2.3, failed: 0.6 },
+  reviews: { mean: 3.4, pulls: 31, most: 9 },
+  friction: { filed: 7, recurrences: 12 },
   now: { inCi: 2, inQueue: 1 },
   usage: [
     { engine: 'claude', window: 'week', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
@@ -37,14 +39,22 @@ const strip = page => page.evaluate(() => {
 });
 const inCorner = found => {
   assert.equal(found.hidden, false);
-  assert.deepEqual(found.lines.length, 4, 'time to merge, cycles, Claude, Kimi');
+  assert.deepEqual(found.lines.length, 6, 'time to merge, cycles, reviews, friction, Claude, Kimi');
   assert.equal(found.lines[1], '2.3 runs to merge, 0.6 failed');
-  assert.match(found.lines[2], /^Claude\b/);
-  assert.match(found.lines[3], /^Kimi\b/);
-  assert.doesNotMatch(found.lines.slice(2).join(' '), /resets|week|month|hour/i);
+  assert.equal(found.lines[2], '3.4 reviews to merge');
+  assert.equal(found.lines[3], 'Friction 7 this week');
+  assert.match(found.lines[4], /^Claude\b/);
+  assert.match(found.lines[5], /^Kimi\b/);
+  assert.doesNotMatch(found.lines.slice(4).join(' '), /resets|week|month|hour/i);
   assert.equal(found.rows, 1, 'one line');
-  assert.deepEqual(found.clipped, [false, false, false, false], 'every figure whole');
-  assert.equal(found.hover.split('\n').length, 6, 'hover: repository, meaning, runs-to-merge meaning, one line per live window');
+  assert.deepEqual(found.clipped, [false, false, false, false, false, false], 'every figure whole');
+  const hover = found.hover.split('\n');
+  assert.equal(hover.length, 8, 'hover: repository, time-to-merge meaning, runs-to-merge meaning, reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
+  assert.equal(hover[3], "Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over 31 pull requests, the most 9; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.");
+  assert.equal(hover[4], 'Friction: the friction reports filed in the last 7 days, 7, and the recurrences added to any report in those 7 days, 12.');
+  assert.match(hover[5], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, 5 min ago$/);
+  assert.match(hover[6], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, 3 h ago$/);
+  assert.match(hover[7], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, 3 h ago$/);
   assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 

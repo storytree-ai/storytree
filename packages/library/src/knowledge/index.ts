@@ -12,6 +12,8 @@ export { pendingMemories, upgradeMemories } from "./notes/memory-upgrade.js";
 export { attachedTo, everyHolding, holdingLines, labelOf, NOTE_TOOLS, partsBeside, recordLines } from "./notes/notes.js";
 export type { Found, HeldClaim, NoteRead, NoteToolContext, PhraseHit, Presenter } from "./notes/notes.js";
 export { narrowedSaid, rankedSearch } from "./notes/ranked.js";
+export { treeLines, treeSearch } from "./notes/tree.js";
+export type { TreeHit } from "./notes/tree.js";
 export { refuseStaleEdit } from "./notes/stale-edit.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "./notes/elsewhere.js";
 export { ADR_FAMILY, annotate, correct, editDecision, justificationSaid, recordDecision, supersede, supersededLines } from "./decisions/index.js";

@@ -57,11 +57,6 @@ const treeReader = (measure: string, tree: (readings: Scorecard["readings"]) => 
 
 const ratio = (part: number, whole: number): number | null => (whole === 0 ? null : part / whole);
 
-function meanMeetDepth({ meetDepths }: Scorecard["readings"]): number | null {
-  const imports = meetDepths.reduce((sum, { imports: count }) => sum + count, 0);
-  return ratio(meetDepths.reduce((sum, { depth, imports: count }) => sum + depth * count, 0), imports);
-}
-
 function loosenessPer1000(story: StoryMeasures): number | null {
   const per1000 = story.looseness?.per1000;
   return per1000 === undefined ? null : per1000.any + per1000.asCasts + per1000.suppressions + per1000.eslintDisables;
@@ -73,8 +68,6 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   reader("measure_9294441d4118", (story) => story.complexity?.max),
   reader("measure_63ffdee262b1", (story) => story.complexity?.per1000),
   reader("measure_e4e1f069475f", (story) => story.complexity?.lengthP90),
-  reader("measure_5e762739ddc6", (story) => story.complexity?.lengthMax),
-  reader("measure_ad17c2553bc3", (story) => story.complexity?.longestFile?.lines),
   reader("measure_47fd18d20974", (story) => story.duplication?.share),
   reader("measure_306a55834a6b", (story) => story.erosion?.share),
   reader("measure_46164b2d5fec", (story) => story.coupling?.dependencies.length),
@@ -82,11 +75,9 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   reader("measure_cf2dac1e33d1", (story) => story.surface),
   reader("measure_34498f5ac5b2", loosenessPer1000),
   reader("measure_99b7b76e0140", (story) => story.churn?.relative),
-  reader("measure_2fb29d59aca8", (story) => story.size?.commentShare),
   treeReader("measure_95b08bc74a9e", ({ cycles }) => cycles.length),
   treeReader("measure_6988ced57cee", ({ inversions }) => inversions.length),
   treeReader("measure_048f67f6e8f6", ({ entries }) => entries.share),
-  treeReader("measure_70e1595e839b", meanMeetDepth),
   treeReader("measure_a216d14fe632", ({ technicalNames }) => technicalNames.length),
   treeReader("measure_3445136672c9", ({ unplaced }) => unplaced.length),
   treeReader("measure_024ca17b9ba2", ({ grouping }) => grouping.inside.value),

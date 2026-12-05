@@ -21,6 +21,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@storytree/ci-harvest": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",
     "tsx": "^4.23.15",
@@ -43,6 +44,13 @@
       {
         "from": "./measures",
         "export": "BASE_MEASURE_READERS"
+      }
+    ],
+    "guidance": [
+      {
+        "from": "./verbs",
+        "export": "measureGuidance",
+        "order": 74
       }
     ]
   }

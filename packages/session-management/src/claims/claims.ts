@@ -6,7 +6,7 @@ import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOp
 
 import { thisMachine, type ActivityLog } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
-import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, isMainBranch, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
+import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { endClaim } from "./endings.js";
 
@@ -210,8 +210,8 @@ export async function holdForPull(context: ClaimContext, session: string, pr: nu
     const own = [...(await heldNow(log, context)).values()].filter((claim) => claim.session === session);
     const handed = new Set([...(increment === undefined ? [] : [increment]), ...own.filter((claim) => claim.branch === branch).flatMap((claim) => claim.increment ?? [])]);
     for (const claim of own) {
-      const branchless = (claim.branch === undefined || isMainBranch(claim.branch)) && [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
-      if (claim.branch !== branch && !branchless) continue;
+      const onHanded = [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
+      if (claim.branch !== branch && !onHanded) continue;
       await log.append({ session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "claimed", ...partOf(claim),
         reason: claim.reason, takenOverFrom: session, branch, ...(claim.under === undefined ? {} : { under: claim.under }) });
       moved.push(claim.increment ?? claim.capability!);

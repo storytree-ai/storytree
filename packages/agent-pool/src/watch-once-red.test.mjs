@@ -66,8 +66,8 @@ test("4.25 · each red the watcher handles writes one pr-red line as its fix ses
   await watchOnce(b.options);
   const reds = b.calls.map((args, i) => [args, where[i]]).filter(([[family, verb]]) => family === "workspace" && verb === "red");
   assert.deepEqual(reds, [
-    [["workspace", "red", "41", "--increment", "increment_one", "--check", "verify on Windows"], arm],
-    [["workspace", "red", "42", "--increment", "increment_two", "--conflict"], undefined],
+    [["workspace", "red", "41", "--increment", "increment_one", "--check", "verify on Windows", "--fix", "fix-41-1"], arm],
+    [["workspace", "red", "42", "--increment", "increment_two", "--conflict", "--fix", "fix-42-1"], undefined],
   ], "one line per fix session started, none while it runs");
   assert.equal(b.fixes.length, 2);
 
@@ -82,6 +82,33 @@ test("4.25 · each red the watcher handles writes one pr-red line as its fix ses
   assert.deepEqual(await projectOf({ cwd: join(top, "arm", "deep"), repo: join(top, "repo"), home: "/h" }), { folder: join(top, "arm"), home: "/h" }, "a .storytree/project.json marker names the arm");
   assert.deepEqual(await projectOf({ cwd: join(top, "both", "deep"), repo: join(top, "repo"), home: "/h" }), { folder: join(top, "both"), home: "/h" }, "the new marker wins over a root .storytree.json beside it");
   assert.equal(await projectOf({ cwd: join(top, "repo", "deep"), repo: join(top, "repo"), home: "/h" }), undefined, "the watcher's own project needs no routing");
+});
+
+test("4.66 · the watcher keys each red it starts a fix session for, fix-<pr>-<n>, and hands that key to the fix session's runner; a review session's red and runner carry none", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
+  await recordVerdict({ dir: b.dir, pr: 41, kind: "fix", summary: "the cache test reads a stale key" });
+  await watchOnce(b.options);
+  const reds = b.calls.filter(([family, verb]) => family === "workspace" && verb === "red");
+  const keyOf = (args) => (args.includes("--fix") ? args[args.indexOf("--fix") + 1] : undefined);
+  assert.deepEqual(reds.map(keyOf), ["fix-41-1", "fix-41-2", undefined, "fix-41-4"], "fix, fix, review, fix: n counts every session, the review's none");
+  assert.deepEqual(b.fixes.map((fix) => `fix-${fix.pr}-${fix.n}`), ["fix-41-1", "fix-41-2", "fix-41-4"], "the key is the file base startFix gets");
+  assert.equal(b.reviews.length, 1);
+
+  const dir = await mkdtemp(join(tmpdir(), "lane-watch-fixkey-"));
+  t.after(() => removeTemp(dir));
+  await mkdir(join(dir, "watch"));
+  const started = [];
+  const box2 = boxDefaults({ home: dir, env: { LANES_DIR: dir }, spawn: (command, args) => { started.push(args); return { pid: 4242, unref() {} }; } });
+  await box2.startFix({ pr: 7, increment: "increment_one", n: 2, brief: "fix it" });
+  await box2.startReview({ pr: 7, increment: "increment_one", n: 3, brief: "review it" });
+  const runner = join(dirname(fileURLToPath(import.meta.url)), "runner.mjs");
+  const [fixArgs, reviewArgs] = started.map((args) => args.slice(args.indexOf(runner) + 1).slice(0, 4));
+  assert.deepEqual(fixArgs, ["run", "--fix", "7:increment_one:fix-7-2", join(dir, "watch", "fix-7-2-brief.md")], "the runner is handed the pull request, the increment and the key, before the brief file");
+  assert.equal(reviewArgs[1], join(dir, "watch", "review-7-3-brief.md"), "a review session's runner is handed no fix key");
+  assert.ok(!reviewArgs.includes("--fix"));
 });
 
 test("4.28 · every start of the watcher writes the one log its status names, the lanes folder's watch.runner.log", async (t) => {

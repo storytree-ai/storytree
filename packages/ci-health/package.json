@@ -23,6 +23,7 @@
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
+    "@storytree/session-management": "workspace:*",
     "@storytree/plan-usage": "workspace:*"
   },
   "devDependencies": {

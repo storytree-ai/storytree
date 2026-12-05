@@ -172,6 +172,9 @@ importers:
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../session-management
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
     devDependencies:
       '@storytree/property-checks':
         specifier: workspace:*
@@ -354,6 +357,9 @@ importers:
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
     devDependencies:
       '@storytree/test-waits':
         specifier: workspace:*
@@ -385,6 +391,9 @@ importers:
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../session-management
     devDependencies:
       '@storytree/plugin-loader':
         specifier: workspace:*
@@ -443,6 +452,9 @@ importers:
       '@storytree/keys':
         specifier: workspace:*
         version: link:../keys
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../leases
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -514,6 +526,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/ci-harvest':
+        specifier: workspace:*
+        version: link:../ci-harvest
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -898,12 +913,18 @@ importers:
       '@modelcontextprotocol/server':
         specifier: ^2.1.0
         version: 2.1.0
+      '@storytree/agent-pool':
+        specifier: workspace:*
+        version: link:../agent-pool
       '@storytree/app-setup':
         specifier: workspace:*
         version: link:../app-setup
       '@storytree/arc-surface':
         specifier: workspace:*
         version: link:../arc-surface
+      '@storytree/ci-harvest':
+        specifier: workspace:*
+        version: link:../ci-harvest
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:../code-measures

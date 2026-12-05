@@ -22,7 +22,9 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.1.0",
+    "@storytree/agent-pool": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
+    "@storytree/ci-harvest": "workspace:*",
     "@storytree/code-measures": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/library": "workspace:*",

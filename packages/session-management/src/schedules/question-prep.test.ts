@@ -647,19 +647,20 @@ test("18.5 · an unsurfaced failure reads as Concerns, a surfaced unresolved one
   });
 });
 
-test("18.5 · with a reason given that the box is held, a wake starts nothing and keeps the ids pending, saying why; a later wake without it starts them", async () => {
+test("18.5 · with a reason given that a voice run holds the box, a wake with nothing running still starts one run for every pending id and its said line names the reason; while that run is active a held wake only adds its ids to pending", async () => {
   await withBox(async (box) => {
     const held = await box.wake([Q[0], Q[1]], { held: "voice run 7 holds the box" });
-    assert.equal(held.state, "held");
+    assert.equal(held.state, "started");
     assert.ok(held.said.includes("voice run 7 holds the box"), held.said);
-    assert.deepEqual(held.pending, [Q[0], Q[1]]);
-    assert.equal(box.launched.length, 0);
-    assert.deepEqual(await box.pending(), [Q[0], Q[1]]);
-
-    const freed = await box.wake([Q[2]], { at: 30 });
-    assert.equal(freed.state, "started");
-    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0], Q[1], Q[2]]]);
+    assert.deepEqual(held.pending, []);
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0], Q[1]]]);
     assert.deepEqual(await box.pending(), []);
+
+    const during = await box.wake([Q[2]], { at: 30, held: "voice run 8 holds the box" });
+    assert.equal(during.state, "running");
+    assert.deepEqual(during.pending, [Q[2]]);
+    assert.equal(box.launched.length, 1, "a held wake never starts a second run beside the active one");
+    assert.deepEqual(await box.pending(), [Q[2]]);
   });
 });
 
@@ -693,19 +694,36 @@ test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<h
 });
 
 test("18.5 · the prep unit's command is systemd-run for its own user unit, named for the run, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
-  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
+  const argv = prepUnitCommand(RUN, { home: "/home/owner", path: "/usr/local/bin:/home/owner/.local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
   assert.deepEqual(argv.slice(0, 9), [
     "systemd-run",
     "--user",
     "--collect",
     "--unit=question-prep-2026-12-04-09-1",
-    "--setenv=PATH=/usr/local/bin:/usr/bin",
+    "--setenv=PATH=/usr/local/bin:/home/owner/.local/bin:/usr/bin",
     "--setenv=HOME=/home/owner",
     "--working-directory=/home/owner/code/storytree03",
     "bash",
     "-c",
   ]);
   assert.equal(argv.length, 10);
+});
+
+test("18.5 · a caller PATH lacking the home's .local/bin gains it, keeping every caller entry, so a prep started by a service still finds the claude engine; a PATH already holding it gains no second copy", () => {
+  const env = { home: "/home/owner", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" };
+  const entriesOf = (path: string): string[] => {
+    const setenv = prepUnitCommand(RUN, { ...env, path }).find((arg) => arg.startsWith("--setenv=PATH="));
+    assert.notEqual(setenv, undefined, "the unit command sets PATH");
+    return (setenv as string).slice("--setenv=PATH=".length).split(":");
+  };
+  const service = ["/home/owner/.nvm/versions/node/v24.19.0/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+
+  const lacking = entriesOf(service.join(":"));
+  assert.equal(lacking.filter((entry) => entry === "/home/owner/.local/bin").length, 1);
+  assert.deepEqual(lacking.filter((entry) => entry !== "/home/owner/.local/bin"), service);
+
+  const holding = entriesOf(["/usr/bin", "/home/owner/.local/bin", "/bin"].join(":"));
+  assert.deepEqual([...holding].sort(), ["/bin", "/home/owner/.local/bin", "/usr/bin"]);
 });
 
 test("18.5 · the prep unit's script writes its own global and attempt pids, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves both pids for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {

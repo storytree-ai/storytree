@@ -70,7 +70,7 @@ export function mountTools(define: Define, verbs: readonly Verb<VerbInputs, Tool
       const branch = currentBranch(folder);
       try {
         return answerOf(await declared.act(toolInput(declared, args), {
-          log, library, project, ...lineOf(caller), folder, writer,
+          log, library, project, ...lineOf(caller), folder, writer, server: call.storytree,
           sessions: arcSessions(log),
           ...(branch === undefined ? {} : { branch }),
           ...(home === undefined ? {} : { home }),

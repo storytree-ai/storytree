@@ -9,6 +9,7 @@
     "readings.ts": "3 · Measure readings recorded",
     "record.ts": "3 · Measure readings recorded",
     "scorecard.ts": "5 · Capability tree scorecard",
+    "summary.ts": "4 · Measures over time per story",
     "tree-refactor.ts": "5 · Capability tree scorecard",
     "tree-structure.ts": "5 · Capability tree scorecard",
     "tree.ts": "5 · Capability tree scorecard"

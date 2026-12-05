@@ -99,6 +99,27 @@ test("6.6 · the hover says, after the to-merge line, that the cycle count is th
   assert.doesNotMatch(hover[2]!, /median/);
 });
 
+const REVIEWS = { mean: 2.5, pulls: 4, most: 5 };
+
+test("6.6 · with the review cycle count of 6.20 the strip shows it after the CI cycle count as its own item, '<mean> reviews to merge' to one decimal, and before the plan usage items", () => {
+  const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  const usage = [{ engine: "claude" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES, reviews: REVIEWS, usage }, NOW)), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Claude 42% · resets Thu"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, reviews: { mean: 3, pulls: 1, most: 3 } }, NOW)), [MERGE, "3.0 reviews to merge"]);
+  assert.deepEqual(lines(renderCiTimes({ ...READING, cycles: CYCLES }, NOW)), [MERGE, CYCLES_LINE], "no reviews, no item");
+});
+
+test("6.6 · the hover says, after the runs-to-merge line, that the review count is reviews taken (code and test slices) per pull request merged in the last 7 days with a reviewed increment, the pull requests covered, the most one took, and that answering turns are not counted", async () => {
+  const shown = host();
+  const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES, reviews: REVIEWS }), now: () => NOW });
+  await tick();
+  block.stop();
+  const hover = shown.title.split("\n");
+  assert.equal(hover.length, 4);
+  assert.match(hover[2]!, /^Runs to merge: /);
+  for (const part of [/reviews taken/, /code and test/, /pull request/, /7 days/, /\b4 pull requests/, /\b5\b/, /answering turns/, /not counted/]) assert.match(hover[3]!, part);
+});
+
 test("6.6 The strip says a long time to merge in hours, without last week's figure or the recording's age", () => {
   const slow: CiTimesReading = { ...READING, toMerge: { ...READING.toMerge, median: 95, was: 150 }, readAt: "2026-11-10T09:00:00.000Z" };
   const expected = "To merge 1 h 35 ▅▆·▅▆▆█▃▂▁▂▂▂▂";

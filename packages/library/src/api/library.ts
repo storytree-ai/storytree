@@ -1,11 +1,10 @@
 import type { AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain } from "../health/index.js";
 import { connect as connectServer, InheritedRecords, SCHEMA_VERSIONS, type ConnectOptions, type OpenOptions, type OwnDatabaseOptions, type Project, type ProjectSnapshot, type Reached, type Storytree as Server } from "../project/index.js";
 import type { Pool } from "pg";
-import { DataQuestions } from "./data-questions.js";
-import { couldBeId, type FieldEdit, type FieldsOf, handedNoteKind, handedNoteKinds, type HistoryEntry, isPluginKind, type RecordEnvelope, type RecordType, type SchemaRecord, UnknownTypeError, type WriteOptions } from "../records/index.js";
+import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, type FieldEdit, type FieldsOf, isPluginKind, linkingIn, naming, type RecordType, type SchemaRecord, UnknownTypeError, type WriteOptions } from "../records/index.js";
 import { createHash } from "node:crypto";
 
-import type { SurveyOptions, WorkSurvey } from "../work/index.js";
+import { fyiMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../work/index.js";
 
 export interface Storytree {
   openProject(name: string, options?: OpenOptions): Promise<Library>;
@@ -132,28 +131,6 @@ export interface DormantKind {
   readonly count: number;
 }
 
-export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt"> & { readonly at?: string | undefined };
-
-export interface Change {
-  seq: number;
-  recordId: string;
-  type: string;
-  action: HistoryEntry["action"];
-  record: RecordEnvelope;
-}
-
-export interface ChangesFilter {
-  readonly types?: readonly string[];
-  readonly actions?: readonly HistoryEntry["action"][];
-  readonly fields?: readonly string[];
-  readonly healthColumns?: readonly string[];
-}
-
-export interface Changes {
-  changes: Change[];
-  cursor: number;
-}
-
 export async function connect(options: ConnectOptions): Promise<Storytree> {
   return new ServerHandle(await connectServer(options));
 }
@@ -228,12 +205,8 @@ function libraryOf(project: Project): Library {
     list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]> {
       return project.records.list(kind);
     },
-    naming: (id) => project.records.list([...(Object.keys(SCHEMA_VERSIONS) as RecordType[]), ...handedNoteKinds().map(({ kind }) => kind as RecordType)].filter((kind) => kind !== "health"), { names: id }),
-    linkingIn: async (id) => (await library.naming(id)).filter((record) => {
-      const fields = record.fields as Record<string, unknown>;
-      const links = fields["links"];
-      return (Array.isArray(links) && links.includes(id)) || (handedNoteKind(record.type)?.note.linkedBy ?? []).some((field) => fields[field] === id);
-    }),
+    naming: (id) => naming(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
+    linkingIn: (id) => linkingIn(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
     inherited: async () => (project.records instanceof InheritedRecords ? project.records.inherited() : []),
     factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= { ...libraryOf(project.factory), close: async () => undefined })),
     reach: async (name) => other(await project.reach(name)),
@@ -256,8 +229,8 @@ function libraryOf(project: Project): Library {
       if (!couldBeId(id)) return;
       await project.flight.retire(id, reason, options);
     },
-    changesSince: (cursor, filter) => changesSince(project, cursor, filter),
-    ...fyiMethods(project),
+    changesSince: (cursor, filter) => changesSince(project.records, cursor, filter),
+    ...fyiMethods(project.records),
     ...mediaMethods(project),
     close: () => project.close(),
   };
@@ -308,59 +281,6 @@ function pluginRecordMethods(project: Project): Pick<Library, "createPluginRecor
     async dormantKinds() {
       const { rows } = await project.pool.query<{ type: string; count: string }>("SELECT type, count(*) AS count FROM record GROUP BY type ORDER BY type");
       return rows.filter(({ type }) => project.records.isDormant(type)).map(({ type, count }) => ({ kind: type, count: Number(count) }));
-    },
-  };
-}
-
-async function changesSince(project: Project, cursor: number, { types, actions, fields, healthColumns }: ChangesFilter = {}): Promise<Changes> {
-  if (!Number.isSafeInteger(cursor) || cursor < 0) {
-    throw new RangeError(
-      `changesSince takes a cursor: 0 to read from the start, or a cursor an earlier call handed back ` +
-        `(a whole number, 0 or more), not ${typeof cursor === "string" ? JSON.stringify(cursor) : String(cursor)}`,
-    );
-  }
-  const upTo = healthColumns === undefined ? undefined : (await project.records.history({ since: cursor, newest: 1, fields: [] })).at(-1)?.seq ?? cursor;
-  const entries = await project.records.history({
-    since: cursor,
-    ...(types === undefined ? {} : { types }),
-    ...(actions === undefined ? {} : { actions }),
-    ...(fields === undefined ? {} : { fields }),
-    ...(healthColumns === undefined ? {} : { healthColumns, upTo: upTo! }),
-  });
-  return {
-    changes: entries.map(({ seq, recordId, type, action, record }) => ({ seq, recordId, type, action, record })),
-    cursor: upTo ?? entries.at(-1)?.seq ?? cursor,
-  };
-}
-
-function fyiMethods(project: Project): Pick<Library, "recordFyi" | "unheardFyis" | "markFyisHeard"> {
-  return {
-    async recordFyi({ at, ...fyi }, options = {}) {
-      const fields = { ...fyi, at: at ?? new Date().toISOString() };
-      const about = couldBeId(fyi.about) ? await project.records.get(fyi.about) : null;
-      if (about?.type === "research" || about?.type === "experiment") {
-        const unheard = (await project.records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);
-        const replaced = unheard === undefined ? null : await project.records.edit(unheard.id, fields, options);
-        if (replaced !== null) return replaced as SchemaRecord<"fyi">;
-      }
-      return project.records.create("fyi", fields, options);
-    },
-    async unheardFyis() {
-      const unheard = (await project.records.list("fyi")).filter(({ fields }) => fields.heardAt === undefined);
-      return unheard.sort((one, other) => one.fields.at.localeCompare(other.fields.at));
-    },
-    async markFyisHeard(ids, options = {}) {
-      const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await project.records.get(id) : null)));
-      const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
-      if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was marked heard`);
-      const heardAt = new Date().toISOString();
-      const marked: string[] = [];
-      for (const record of found) {
-        if ((record!.fields as FieldsOf<"fyi">).heardAt !== undefined || marked.includes(record!.id)) continue;
-        await project.records.edit(record!.id, { heardAt }, options);
-        marked.push(record!.id);
-      }
-      return marked;
     },
   };
 }

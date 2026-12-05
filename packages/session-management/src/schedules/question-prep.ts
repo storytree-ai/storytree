@@ -40,7 +40,7 @@ export interface PrepSummary {
 }
 
 export interface PrepWake {
-  readonly state: "started" | "running" | "held" | "idle" | "failed";
+  readonly state: "started" | "running" | "idle" | "failed";
   readonly run?: string;
   readonly pending: readonly string[];
   readonly failed: readonly string[];
@@ -386,12 +386,8 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     failed,
     concerns: settled.concerns,
     standing: settled.standing,
-    said: `${said}${settled.said}`,
+    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
   });
-  if (input.held !== undefined) {
-    await writePending(dir, pending);
-    return result("held", `question prep waits: ${input.held}; ${pending.length} question${pending.length === 1 ? "" : "s"} pending.`);
-  }
   if (settled.running) {
     await writePending(dir, pending);
     return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);
@@ -446,12 +442,15 @@ export function prepUnitCommand(run: PrepRun, env: { readonly home: string; read
     "exit $status",
   ].join("; ");
   const forUnit = script.replaceAll("$", () => "$$").replaceAll("%", () => "%%");
+  const localBin = path.posix.join(env.home, ".local", "bin");
+  const entries = env.path.split(":").filter((entry) => entry !== "");
+  const unitPath = (entries.includes(localBin) ? entries : [...entries, localBin]).join(":");
   return [
     "systemd-run",
     "--user",
     "--collect",
     `--unit=question-${run.name}`,
-    `--setenv=PATH=${env.path}`,
+    `--setenv=PATH=${unitPath}`,
     `--setenv=HOME=${env.home}`,
     `--working-directory=${env.repoDir}`,
     "bash",

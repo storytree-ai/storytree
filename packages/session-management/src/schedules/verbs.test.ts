@@ -221,24 +221,6 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
   });
 });
 
-test("18.5 · `schedule prep-wake` hands the questions it names to the prep launcher: with the box held, nothing starts, the ids wait in the prep folder's pending list, and the printed line names the reason", async () => {
-  await withRunner(async (context, library) => {
-    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
-    const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-"));
-    try {
-      const ids = ["question_000000000001", "question_000000000002"];
-      const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir }, context, WORDS);
-
-      assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
-      assert.deepEqual(await readdir(dir), ["pending.json"], "no run was started");
-      assert.deepEqual(JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")), ids);
-      assert.deepEqual(await library.unheardFyis(), [], "a held wake tells nothing");
-    } finally {
-      await removeTemp(dir);
-    }
-  });
-});
-
 const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;
 const PREP_PROCESS = "process_04f988e3237f";
 
@@ -265,6 +247,27 @@ async function withFakeSystemdRun(script: string, body: (box: { dir: string; arg
 
 const RECORD_ARGV = 'printf \'%s\\n\' "$@" > "$HOME/argv"';
 
+test("18.5 · `schedule prep-wake` given a held reason still starts the run for the questions it names: systemd-run runs, the state is started, nothing waits in pending, and the printed line names the reason", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const ids = ["question_000000000001", "question_000000000002"];
+      const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [] });
+      assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
+      const run = woke.data?.run as string;
+      assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
+      const argv = await box.argv();
+      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=question-${run}`]);
+      assert.ok(argv.at(-1)!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
+      const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+      for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
+      assert.deepEqual(await library.unheardFyis(), [], "a held wake that starts cleanly tells nothing");
+    });
+  });
+});
+
 test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
@@ -275,7 +278,7 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
       assert.match(run, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed }, { state: "started", pending: [], failed: [] });
       const argv = await box.argv();
-      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=question-${run}`, `--setenv=PATH=${box.path}`, `--setenv=HOME=${box.home}`, `--working-directory=${process.cwd()}`, "bash", "-c"]);
+      assert.deepEqual(argv.slice(0, 8), ["--user", "--collect", `--unit=question-${run}`, `--setenv=PATH=${box.path}:${box.home}/.local/bin`, `--setenv=HOME=${box.home}`, `--working-directory=${process.cwd()}`, "bash", "-c"]);
       assert.equal(argv.length, 9);
       assert.ok(argv[8]!.includes(path.join(box.home, "storytree-lanes", "run-lane.sh")), "the script runs the box's lane runner");
       assert.ok(argv[8]!.includes(path.join(box.dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
@@ -363,57 +366,59 @@ test("18.5 · `schedule prep-wake` with a live pid in prep.pid starts nothing an
 
 test("18.5 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", async () => {
   await withRunner(async (context, library, log) => {
-    const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
-    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
-    const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-terminal-"));
-    const run = "prep-2026-12-04-09-1";
-    const question = "question_000000000001";
-    const at = (extension: string) => path.join(dir, `${run}.${extension}`);
-    const files = { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") };
-    const journalFile = at("questions.json");
-    try {
-      await mkdir(dir, { recursive: true });
-      await writeFile(files.brief, "prep brief\n");
-      await writeFile(files.log, "runner returned\n");
-      await writeFile(files.err, "claude-code: unrecognized_model\n");
-      await writeFile(files.session, "session-real-sinks\n");
-      await writeFile(files.exit, "0\n");
-      await writeFile(files.ended, "0\n");
-      await writeFile(journalFile, JSON.stringify({ questions: [question], startedAt: new Date(Date.now() - 60_000).toISOString(), unit: `question-${run}`, files, launch: { state: "succeeded", at: new Date(Date.now() - 60_000).toISOString() } }));
+    await withFakeSystemdRun("exit 0", async () => {
+      const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+      await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
+      const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-terminal-"));
+      const run = "prep-2026-12-04-09-1";
+      const question = "question_000000000001";
+      const at = (extension: string) => path.join(dir, `${run}.${extension}`);
+      const files = { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") };
+      const journalFile = at("questions.json");
+      try {
+        await mkdir(dir, { recursive: true });
+        await writeFile(files.brief, "prep brief\n");
+        await writeFile(files.log, "runner returned\n");
+        await writeFile(files.err, "claude-code: unrecognized_model\n");
+        await writeFile(files.session, "session-real-sinks\n");
+        await writeFile(files.exit, "0\n");
+        await writeFile(files.ended, "0\n");
+        await writeFile(journalFile, JSON.stringify({ questions: [question], startedAt: new Date(Date.now() - 60_000).toISOString(), unit: `question-${run}`, files, launch: { state: "succeeded", at: new Date(Date.now() - 60_000).toISOString() } }));
 
-      const first = await prepWake.act({ dir }, context, WORDS);
-      const failed = JSON.parse(await readFile(journalFile, "utf8")) as { outcome?: { state?: string; code?: number; sessionId?: string; diagnostic?: string; at?: string }; recordedAt?: string; surfacedQuestions?: string[]; surfacedAt?: string; resolvedAt?: string; handled?: string };
-      assert.deepEqual([failed.outcome?.state, failed.outcome?.code, failed.outcome?.sessionId, failed.outcome?.diagnostic], ["failed", 0, "session-real-sinks", "claude-code: unrecognized_model"]);
-      assert.equal(failed.recordedAt, failed.outcome?.at);
-      assert.deepEqual(failed.surfacedQuestions, [question]);
-      assert.deepEqual(first.data?.concerns, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
-      const fyis = await library.unheardFyis();
-      assert.deepEqual(fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })), [{ title: "Question prep failed", about: question, by: "question prep launcher" }]);
-      assert.match(fyis[0]!.fields.what, new RegExp(`${run}[\\s\\S]*session-real-sinks[\\s\\S]*unrecognized_model|${run}[\\s\\S]*unrecognized_model[\\s\\S]*session-real-sinks`));
-      const failedLines = async () => (await log.lines(context.project, { kinds: ["process-ran"] })).filter((line) => line.kind === "process-ran" && line.process === PREP_PROCESS && line.outcome === "failed");
-      const [failedLine] = await failedLines();
-      assert.equal((await failedLines()).length, 1);
-      assert.match(failedLine?.kind === "process-ran" ? failedLine.note ?? "" : "", new RegExp(`${run}.*unrecognized_model|${run}.*exit 0`));
+        const first = await prepWake.act({ dir }, context, WORDS);
+        const failed = JSON.parse(await readFile(journalFile, "utf8")) as { outcome?: { state?: string; code?: number; sessionId?: string; diagnostic?: string; at?: string }; recordedAt?: string; surfacedQuestions?: string[]; surfacedAt?: string; resolvedAt?: string; handled?: string };
+        assert.deepEqual([failed.outcome?.state, failed.outcome?.code, failed.outcome?.sessionId, failed.outcome?.diagnostic], ["failed", 0, "session-real-sinks", "claude-code: unrecognized_model"]);
+        assert.equal(failed.recordedAt, failed.outcome?.at);
+        assert.deepEqual(failed.surfacedQuestions, [question]);
+        assert.deepEqual(first.data?.concerns, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
+        const fyis = await library.unheardFyis();
+        assert.deepEqual(fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })), [{ title: "Question prep failed", about: question, by: "question prep launcher" }]);
+        assert.match(fyis[0]!.fields.what, new RegExp(`${run}[\\s\\S]*session-real-sinks[\\s\\S]*unrecognized_model|${run}[\\s\\S]*unrecognized_model[\\s\\S]*session-real-sinks`));
+        const failedLines = async () => (await log.lines(context.project, { kinds: ["process-ran"] })).filter((line) => line.kind === "process-ran" && line.process === PREP_PROCESS && line.outcome === "failed");
+        const [failedLine] = await failedLines();
+        assert.equal((await failedLines()).length, 1);
+        assert.match(failedLine?.kind === "process-ran" ? failedLine.note ?? "" : "", new RegExp(`${run}.*unrecognized_model|${run}.*exit 0`));
 
-      const interrupted = JSON.parse(await readFile(journalFile, "utf8")) as Record<string, unknown>;
-      delete interrupted.recordedAt;
-      delete interrupted.surfacedQuestions;
-      delete interrupted.surfacedAt;
-      await writeFile(journalFile, JSON.stringify(interrupted));
-      await rm(at("handled"), { force: true });
-      await prepWake.act({ dir }, context, WORDS);
-      assert.equal((await library.unheardFyis()).length, 1, "the externally written FYI is not duplicated when its local marker is absent");
-      assert.equal((await failedLines()).length, 1, "the externally written activity outcome is not duplicated when its local marker is absent");
+        const interrupted = JSON.parse(await readFile(journalFile, "utf8")) as Record<string, unknown>;
+        delete interrupted.recordedAt;
+        delete interrupted.surfacedQuestions;
+        delete interrupted.surfacedAt;
+        await writeFile(journalFile, JSON.stringify(interrupted));
+        await rm(at("handled"), { force: true });
+        await prepWake.act({ dir }, context, WORDS);
+        assert.equal((await library.unheardFyis()).length, 1, "the externally written FYI is not duplicated when its local marker is absent");
+        assert.equal((await failedLines()).length, 1, "the externally written activity outcome is not duplicated when its local marker is absent");
 
-      await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
-      const standing = await prepWake.act({ dir }, context, WORDS);
-      assert.deepEqual(standing.data?.concerns, []);
-      assert.deepEqual(standing.data?.standing, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
-      assert.match(standing.text, new RegExp(`Standing[\\s\\S]*${run}`));
-      assert.equal((await library.unheardFyis()).length, 1);
-      assert.equal((await failedLines()).length, 1);
-    } finally {
-      await removeTemp(dir);
-    }
+        await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
+        const standing = await prepWake.act({ dir }, context, WORDS);
+        assert.deepEqual(standing.data?.concerns, []);
+        assert.deepEqual(standing.data?.standing, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
+        assert.match(standing.text, new RegExp(`Standing[\\s\\S]*${run}`));
+        assert.equal((await library.unheardFyis()).length, 1);
+        assert.equal((await failedLines()).length, 1);
+      } finally {
+        await removeTemp(dir);
+      }
+    });
   });
 });

@@ -9,7 +9,7 @@ import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInp
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
 export { mediaGuidance } from "./media.js";
-import { ADR_FAMILY, attachedTo, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, rankedSearch, recordLines, refuseStaleEdit, stateOf, supersededLines, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext } from "../knowledge/index.js";
+import { ADR_FAMILY, attachedTo, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../knowledge/index.js";
 import { handedNoteKind, LaterWriterError, StaleRevertError } from "../records/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
@@ -19,18 +19,19 @@ const search = verb({
   command: {
     family: "library",
     name: "search",
-    summary: "the artifacts, stories, capabilities, contracts, arcs and increments closest in meaning to the words, best first, closed arcs and increments after the open ones (10 unless --limit); current state only: superseded decisions and records of a kind that keeps history come back with --history, or such a kind with --kind; --project searches its factory's library or a project it builds (all for every one), each under its project",
-    usage: "library search <words…> [--limit <n>] [--history] [--kind <kind>] [--project <project|all>]",
+    summary: "the artifacts, stories, capabilities, contracts, arcs and increments closest in meaning to the words, best first, closed arcs and increments after the open ones (10 unless --limit), grouped story > capability > records: each story, capability and the unplaced branch says how many records it shows, how many times the query's words occur in them (hits N, and on each record) and +M more, the other ranked records in it that hold two of the words (--under <story or capability id> keeps only that one's records, the limit and counts applying inside it); current state only: superseded decisions and records of a kind that keeps history come back with --history, or such a kind with --kind; --project searches its factory's library or a project it builds (all for every one), each under its project",
+    usage: "library search <words…> [--limit <n>] [--under <story|capability>] [--history] [--kind <kind>] [--project <project|all>]",
   },
   tool: NOT_A_TOOL,
   inputs: {
     words: { kind: "text", word: 0, many: true, optional: true, blank: true, describe: "the words to search for" },
     limit: { kind: "text", optional: true, describe: "how many to show" },
+    under: { kind: "text", optional: true, describe: "only the records on this story or capability" },
     history: { kind: "switch", describe: "rank superseded decisions and records of a kind that keeps history too" },
     kind: { kind: "text", many: true, optional: true, describe: "only this kind" },
     project: PROJECTS_INPUT,
   },
-  async act({ words, limit, history, kind, project }, context: LibraryVerbContext, door) {
+  async act({ words, limit, under, history, kind, project }, context: LibraryVerbContext, door) {
     const query = words.join(" ").trim();
     if (query === "") throw new VerbRefusal("this needs the words to search for", { misuse: true });
     const count = countOf(limit);
@@ -41,14 +42,17 @@ const search = verb({
         sections.push(unopenedSaid(reached.project, reached.unopened));
         continue;
       }
-      const ranked = await rankedSearch(reached.opened, query, { ...(count === undefined ? {} : { limit: count }), history, kinds: kind });
-      const heading = ranked.by === "meaning" ? `closest in meaning to "${query}":` : `ranked by words: ${ranked.why}; the records holding every word of "${query}":`;
+      const tree = await treeSearch(reached.opened, query, { ...(count === undefined ? {} : { limit: count }), ...(under === undefined ? {} : { under }), history, kinds: kind });
+      const scope = under === undefined ? "" : ` under ${under}`;
+      const heading = tree.by === "meaning" ? `closest in meaning to "${query}"${scope}:` : `ranked by words: ${tree.why}; the records holding every word of "${query}"${scope}:`;
       const dormant = await dormantSaid({ ...context, library: reached.opened }, door);
-      const kindOf = (note: (typeof ranked.hits)[number]["note"]): string => {
+      const kindOf = (note: TreeHit["note"]): string => {
         const state = stateOf(note);
         return state === undefined ? note.type : `${note.type}: ${state}`;
       };
-      const lines = ranked.hits.length === 0 ? ["  none"] : ranked.hits.map(({ note, score, narrowedBy }) => `  ${score === undefined ? "" : `${score.toFixed(2)}  `}${note.id}  [${kindOf(note)}]  ${labelOf(note.fields)}${narrowedSaid(narrowedBy)}`);
+      const drawn = context.session.startsWith("person:");
+      const body = treeLines(tree, drawn ? "drawn" : "free", ({ note, score, narrowedBy }) => `${score === undefined ? "" : `${score.toFixed(2)}  `}${note.id}  [${kindOf(note)}]  ${labelOf(note.fields)}${narrowedSaid(narrowedBy)}`);
+      const lines = tree.shown.length === 0 ? [drawn ? "  none" : "none"] : body;
       sections.push([...(named === undefined ? [] : [`project ${reached.project}:`]), heading, ...lines, ...dormant].join("\n"));
     }
     return { text: sections.join("\n\n"), next: [{ command: `library read <id>${named === undefined ? "" : " --project <project>"}`, why: "read one whole" }] };
@@ -312,7 +316,9 @@ const edit = verb({
     if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
-    const values = placedOnly(record.type, fieldsOf(named));
+    const asGiven = fieldsOf(named);
+    const values = placedOnly(record.type, asGiven);
+    const increment = typeof asGiven.increment === "string" ? asGiven.increment : undefined;
     if (record.type === "question" && record.fields.lifecycle === "settled" && (remove.length > 0 || Object.keys(values).some((field) => field !== "links" && field !== "unbuilt"))) {
       throw new VerbRefusal(`question ${id} is settled, so its wording cannot change: its answer stands (it may only gain --links, and record --unbuilt)`);
     }
@@ -328,7 +334,7 @@ const edit = verb({
     const story = typeof fields.story === "string" ? fields.story : String((record.fields as { story?: string }).story);
     const levels = nesting && fields.parent !== undefined ? { levels: (await context.levelsBehind?.(story, fields.parent as string)) ?? [] } : {};
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, nests: nesting }, { ...writer, ...levels });
+      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, nests: nesting, increment }, { ...writer, ...levels });
       const edited =
         record.type === "question"
           ? await library.editQuestion(id, fields as never, writer)

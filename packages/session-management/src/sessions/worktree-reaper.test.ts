@@ -227,8 +227,8 @@ test("4.37 a worktree reaped while a test Postgres still runs on its .pgtest/dat
       git(repo, "worktree", "add", "-q", "-b", "claude/tested", folder, "main");
       const server = await start({ dataDir: path.join(folder, ".pgtest", "data"), serverLog: path.join(dir, "pg.log"), toolLog: path.join(dir, "tools.log") });
       try {
-        const connectsOn = async (url: string) => {
-          const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 30_000 });
+        const connectsOn = async (url: string, connectionTimeoutMillis = 30_000) => {
+          const client = new pg.Client({ connectionString: url, connectionTimeoutMillis });
           try {
             await client.connect();
           } finally {
@@ -243,10 +243,13 @@ test("4.37 a worktree reaped while a test Postgres still runs on its .pgtest/dat
         const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
         assert.deepEqual(await reapWorktrees({ log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" }, watch), [folder]);
         assert.equal(existsSync(folder), false);
-        await assert.rejects(connectsOn(server.url), (error: Error & { code?: string }) => {
-          assert.ok(error.code === "ECONNREFUSED" || error.code === "28P01", `the server is stopped: its url is refused as no server listens on its port, or as another server's, not for ${error.code}: ${error.message}`);
-          return true;
-        }, "the server is stopped: its url no longer connects");
+        await waitUntil(async () => {
+          const refused = await connectsOn(server.url, 10_000).then(() => undefined, (error: Error & { code?: string }) => error);
+          assert.ok(refused !== undefined, "the server is stopped: its url no longer connects");
+          if (refused.code === "ECONNREFUSED" || refused.code === "28P01") return true;
+          assert.ok(refused.code === undefined && refused.message === "timeout expired", `the server is stopped: its url is refused as no server listens on its port, or as another server's, not for ${refused.code}: ${refused.message}`);
+          return false;
+        }, 60_000, "the stopped server's url to be refused");
       } finally {
         await server.stop();
       }

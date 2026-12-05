@@ -96,7 +96,6 @@ export type {
   SkipKind,
   VerifiedVerdict,
 } from "./health/index.js";
-export { VerdictTelling } from "./work/index.js";
 export type { FlakeSeen, ToldTurn } from "./work/index.js";
 export { heldBack, NOT_VERIFIED, wordAndWhy } from "./health/index.js";
 export type { DecisionNumberPlan, DecisionStatus, DecisionView, NewDecision } from "./knowledge/index.js";

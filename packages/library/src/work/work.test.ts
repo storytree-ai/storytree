@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { withCountedProject } from "../testing/pg.js";
-import { WorkModel } from "../plan/index.js";
+import { WorkModel } from "../map/index.js";
 import { SchemaError } from "../records/index.js";
 import { WorkInFlight } from "./index.js";
 

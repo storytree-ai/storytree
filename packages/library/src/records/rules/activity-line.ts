@@ -68,7 +68,7 @@ export const NEW_LINE = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("landed"), capability: z.string().min(1) }).strict(),
   z.object({ ...common, kind: z.literal("closed"), increment: z.string().min(1), disposition: z.enum(["landed", "failed", "withdrawn"]) }).strict(),
   z.object({ ...common, kind: z.literal("merged"), ...part, holder: z.string().min(1), branch: z.string().min(1), pr: z.number().int().positive() }).strict().refine(onePart, ONE_PART),
-  z.object({ ...common, kind: z.literal("pr-red"), pr: z.number().int().positive(), increment: z.string().min(1), conflict: z.boolean(), checks: z.array(z.string().min(1)), fix: z.string().min(1).optional() }).strict(),
+  z.object({ ...common, kind: z.literal("pr-red"), pr: z.number().int().positive(), increment: z.string().min(1), conflict: z.boolean(), checks: z.array(z.string().min(1)), fix: z.string().min(1).optional(), review: z.literal(true).optional(), head: z.string().min(1).optional() }).strict(),
   z.object({ ...common, kind: z.literal("fix-started"), pr: z.number().int().positive(), increment: z.string().min(1), fix: z.string().min(1) }).strict(),
   z.object({ ...common, kind: z.literal("queue-red"), pr: z.number().int().positive(), increment: z.string().min(1), removedAt: z.string().datetime({ offset: true }),
     commit: z.string().min(1), checks: z.array(z.string().min(1)), tests: z.array(z.string().min(1)), outcome: z.enum(["real", "flake", "ahead", "unknown"]) }).strict(),

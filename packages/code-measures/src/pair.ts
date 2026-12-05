@@ -12,6 +12,7 @@ export interface MeasureReader {
   readonly measure: string;
   readonly version: number;
   readonly read?: (story: StoryMeasures) => unknown;
+  readonly detail?: (story: StoryMeasures) => string | undefined;
   readonly sample?: (at: SampleAt) => Promise<unknown>;
   readonly tree?: (card: Scorecard) => unknown;
   readonly beside?: string;
@@ -65,12 +66,13 @@ export async function measureReadersOf(folder: string): Promise<MeasureReader[]>
       const module = (await import(pathToFileURL(path.join(home, target)).href)) as Record<string, unknown>;
       const listed = module[entry.export];
       if (!Array.isArray(listed)) throw new Error(`packages/${dir}'s ${target} exports no array of measure readers as ${entry.export}`);
-      for (const reader of listed as ({ measure?: unknown; version?: unknown; read?: unknown; sample?: unknown; tree?: unknown } & Record<string, unknown>)[]) {
+      for (const reader of listed as ({ measure?: unknown; version?: unknown; read?: unknown; detail?: unknown; sample?: unknown; tree?: unknown } & Record<string, unknown>)[]) {
         const read = typeof reader.read === "function" ? { read: reader.read.bind(reader) as (story: StoryMeasures) => unknown } : {};
+        const detail = typeof reader.detail === "function" ? { detail: reader.detail.bind(reader) as (story: StoryMeasures) => string | undefined } : {};
         const sample = typeof reader.sample === "function" ? { sample: reader.sample.bind(reader) as (at: SampleAt) => Promise<unknown> } : {};
         const tree = typeof reader.tree === "function" ? { tree: reader.tree.bind(reader) as (card: Scorecard) => unknown } : {};
         const named = Object.fromEntries(["beside", "recordedBy", "action", "quantity"].filter((key) => typeof reader[key] === "string").map((key) => [key, reader[key] as string]));
-        readers.push({ package: `packages/${dir}`, story, measure: String(reader.measure), version: Number(reader.version), ...read, ...sample, ...tree, ...named });
+        readers.push({ package: `packages/${dir}`, story, measure: String(reader.measure), version: Number(reader.version), ...read, ...detail, ...sample, ...tree, ...named });
       }
     }
   }

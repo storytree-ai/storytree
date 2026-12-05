@@ -12,6 +12,7 @@ export interface ComplexityReading {
   readonly functions: number;
   readonly p90: number | null;
   readonly max: number | null;
+  readonly maxFunction: { readonly name: string; readonly path: string } | null;
   readonly per1000: number;
   readonly lengthP90: number | null;
   readonly lengthMax: number | null;
@@ -173,7 +174,7 @@ const maxOf = (values: readonly number[]): number | null => (values.length === 0
 
 export function complexityOf(files: readonly SourceText[]): ComplexityReading {
   const sources = sourcesOf(files);
-  const functions = sources.flatMap(functionsOf);
+  const functions = sources.flatMap((file) => functionsOf(file).map((reading) => ({ ...reading, path: file.path })));
   const scores = functions.map((fn) => fn.complexity);
   const lengths = functions.map((fn) => fn.length);
   let lines = 0;
@@ -184,5 +185,8 @@ export function complexityOf(files: readonly SourceText[]): ComplexityReading {
     if (longestFile === null || own > longestFile.lines) longestFile = { path: file.path, lines: own };
   }
   const sum = scores.reduce((total, score) => total + score, 0);
-  return { functions: functions.length, p90: p90(scores), max: maxOf(scores), per1000: lines === 0 ? 0 : (sum * 1000) / lines, lengthP90: p90(lengths), lengthMax: maxOf(lengths), longestFile };
+  const max = maxOf(scores);
+  const hardest = functions.find((fn) => fn.complexity === max);
+  const maxFunction = hardest === undefined ? null : { name: hardest.name, path: hardest.path };
+  return { functions: functions.length, p90: p90(scores), max, maxFunction, per1000: lines === 0 ? 0 : (sum * 1000) / lines, lengthP90: p90(lengths), lengthMax: maxOf(lengths), longestFile };
 }

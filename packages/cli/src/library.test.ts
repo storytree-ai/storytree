@@ -135,7 +135,7 @@ test("6.37 · `library read --field` captured from the real command line and wri
       writeFileSync(path.join(world.folder, "meaning.txt"), read.stdout);
       const written = await world.run(["library", "edit", note.id, "--meaning", "@meaning.txt", "--project", world.project]);
       assert.equal(written.code, 0, written.stderr);
-      assert.equal((await library.get(note.id))?.fields.meaning, meaning);
+      assert.equal(((await library.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, meaning);
       const again = await world.run(["library", "read", note.id, "--field", "meaning"]);
       assert.equal(again.code, 0, again.stderr);
       assert.equal(again.stdout, meaning);

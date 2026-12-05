@@ -20,6 +20,7 @@ interface MeasureReadingRow {
   readonly runs: number;
   readonly spread: number | null;
   readonly readAt: string;
+  readonly detail?: string;
 }
 
 interface ReadingsDb {
@@ -47,7 +48,7 @@ const STORY = "story_a1a1a1a1a1a1";
 const MEASURE = "measure_100000000001";
 const [C1, C2, C3] = ["c1".repeat(20), "c2".repeat(20), "c3".repeat(20)];
 
-test("3.1 · writing a reading again at the same project, story, measure, version, commit and machine replaces it, and a story's series for a measure and version is that version's readings only, oldest commit first", async (t) => {
+test("3.1 · writing a reading again at the same project, story, measure, version, commit and machine replaces it, including its optional detail, and a story's series for a measure and version is that version's readings only, oldest commit first, with detail when present and no added field when absent", async (t) => {
   assert.equal(seam.MEASURE_READINGS_DATABASE, "storytree-measure-readings", "the readings are kept in a database of their own");
   const db = await seam.measureReadingsPool(await server(t));
   const project = `t-${randomBytes(4).toString("hex")}`;
@@ -55,8 +56,8 @@ test("3.1 · writing a reading again at the same project, story, measure, versio
     project, story: STORY, measure: MEASURE, version: 1, unit: "lines", machine: "mint", runs: 1, spread: null, readAt: "2026-11-18T06:00:00.000Z", ...fields,
   });
 
-  const atC1 = reading({ commit: C1, committed: "2026-11-01T12:00:00.000Z", value: 1200 });
-  const atC2 = reading({ commit: C2, committed: "2026-11-03T12:00:00.000Z", value: 1260.5, runs: 5, spread: 0.25, readAt: "2026-11-18T07:00:00.000Z" });
+  const atC1 = reading({ commit: C1, committed: "2026-11-01T12:00:00.000Z", value: 1200, detail: "old detail" });
+  const atC2 = reading({ commit: C2, committed: "2026-11-03T12:00:00.000Z", value: 1260.5, runs: 5, spread: 0.25, readAt: "2026-11-18T07:00:00.000Z", detail: "6 raw" });
   const atC3 = reading({ commit: C3, committed: "2026-11-02T12:00:00.000Z", value: 1230 });
   await seam.writeReadings(db, [atC2, atC1]);
   await seam.writeReadings(db, [
@@ -66,7 +67,7 @@ test("3.1 · writing a reading again at the same project, story, measure, versio
     reading({ commit: C2, committed: "2026-11-03T12:00:00.000Z", value: 97, measure: "measure_100000000002" }),
     reading({ commit: C2, committed: "2026-11-03T12:00:00.000Z", value: 96, project: `${project}-other` }),
   ]);
-  const again = { ...atC1, value: 1210, readAt: "2026-11-19T06:00:00.000Z" };
+  const again = { ...atC1, value: 1210, readAt: "2026-11-19T06:00:00.000Z", detail: "f10 in packages/p/src/many.ts" };
   await seam.writeReadings(db, [again]);
 
   const of = { project, story: STORY, measure: MEASURE, version: 1 };

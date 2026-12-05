@@ -10,7 +10,6 @@ import { WHOLE_RUN_MEASURE_READERS, wholeRunMeasureReaders } from "./whole-run-m
 
 const NOW = Date.parse("2026-11-19T12:00:00.000Z");
 const HOUR = 3_600_000;
-const PAIRS = ["gate full", "gate scoped", "test full", "test scoped"];
 const asked = { folder: "/checkout", commit: "2222222222222222222222222222222222222222", tree: { arcs: [], stories: [] } };
 
 function home(t, rows) {
@@ -24,28 +23,23 @@ function row(kind, scope, ms, { units = 1, result = "pass", load = 0.5, cpus = 8
   return { kind, at: new Date(NOW - hoursAgo * HOUR).toISOString(), ms, scope, units, result, machine: "box", load, cpus, jobs: 2, platform: "linux", arch: "x64" };
 }
 
-const byPair = (readers) => Object.fromEntries(readers.map((reader) => [`${reader.kind} ${reader.scope}`, reader]));
-
-test("7.3 · wholeRunMeasureReaders gives four readers, one per kind and scope, each its own measure at a positive whole version; the manifest names WHOLE_RUN_MEASURE_READERS under storytree.measures, the same four measures at the same versions", () => {
+test("7.3 · wholeRunMeasureReaders gives one reader, of the test kind and full scope, reading measure_2c6ccbbfd78f at a positive whole version; the manifest names WHOLE_RUN_MEASURE_READERS under storytree.measures, the same one measure at the same version", () => {
   const readers = wholeRunMeasureReaders({ home: "/nowhere", now: () => NOW });
-  assert.equal(readers.length, 4);
-  assert.deepEqual(readers.map(({ kind, scope }) => `${kind} ${scope}`).sort(), PAIRS);
-  assert.equal(new Set(readers.map(({ measure }) => measure)).size, 4, "each reader reads its own measure");
-  for (const { measure, version, sample } of readers) {
-    assert.equal(typeof measure, "string");
-    assert.ok(Number.isInteger(version) && version > 0, `version ${version} is a positive whole number`);
-    assert.equal(typeof sample, "function");
-  }
+  assert.equal(readers.length, 1);
+  const [{ kind, scope, measure, version, sample }] = readers;
+  assert.deepEqual({ kind, scope, measure }, { kind: "test", scope: "full", measure: "measure_2c6ccbbfd78f" });
+  assert.ok(Number.isInteger(version) && version > 0, `version ${version} is a positive whole number`);
+  assert.equal(typeof sample, "function");
 
   const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.deepEqual(manifest.storytree?.measures, [{ from: "./measures", export: "WHOLE_RUN_MEASURE_READERS" }]);
   assert.equal(manifest.exports["./measures"], "./src/whole-run-measures.mjs");
   const named = (list) => list.map(({ kind, scope, measure, version }) => `${kind} ${scope} ${measure} ${version}`).sort();
-  assert.deepEqual(named(WHOLE_RUN_MEASURE_READERS), named(readers), "the declared four read the same measures at the same versions as wholeRunMeasureReaders makes");
+  assert.deepEqual(named(WHOLE_RUN_MEASURE_READERS), named(readers), "the declared one reads the same measure at the same version as wholeRunMeasureReaders makes");
   for (const { sample } of WHOLE_RUN_MEASURE_READERS) assert.equal(typeof sample, "function");
 });
 
-test("7.3 · each reader keeps its kind and scope's passing runs started below the CPU count that ended in the 24 hours before now, and answers their median (ms for full, ms per unit for scoped), count and spread; none kept is undefined", async (t) => {
+test("7.3 · the reader keeps the test full runs that passed, started below the CPU count and ended in the 24 hours before now, and answers their median ms, count and spread; none kept is undefined, and gate and scoped runs are never read", async (t) => {
   const rows = [
     row("test", "full", 400, { hoursAgo: 1 }),
     row("test", "full", 100, { hoursAgo: 12 }),
@@ -55,26 +49,24 @@ test("7.3 · each reader keeps its kind and scope's passing runs started below t
     row("test", "full", 30, { load: 9.5 }),
     row("test", "full", 40, { hoursAgo: 24.1 }),
     row("test", "scoped", 1000, { units: 4 }),
-    row("test", "scoped", 900, { units: 3, hoursAgo: 2 }),
-    row("test", "scoped", 600, { units: 3, hoursAgo: 20 }),
-    row("test", "scoped", 1100, { units: 2, hoursAgo: 5 }),
-    row("test", "scoped", 50, { units: 1, result: "fail" }),
-    row("test", "scoped", 60, { units: 1, hoursAgo: 30 }),
     row("gate", "full", 5000, { hoursAgo: 3 }),
-    row("gate", "full", 70, { load: 16, cpus: 16 }),
-    row("gate", "scoped", 8000, { units: 2, result: "fail" }),
-    row("gate", "scoped", 9000, { units: 2, load: 12 }),
-    row("gate", "scoped", 7000, { units: 2, hoursAgo: 48 }),
+    row("gate", "scoped", 9000, { units: 2 }),
   ];
-  const readers = byPair(wholeRunMeasureReaders({ home: home(t, rows), now: () => NOW }));
+  const answers = await Promise.all(wholeRunMeasureReaders({ home: home(t, rows), now: () => NOW }).map((reader) => reader.sample(asked)));
+  assert.deepEqual(answers, [{ value: 250, runs: 3, spread: 300 }], "400, 100 and 250 ms; a failed run, runs started at or above the CPU count, one ended over a day ago, and the passing quiet in-window scoped and gate rows are left out");
 
-  assert.deepEqual(await readers["test full"].sample(asked), { value: 250, runs: 3, spread: 300 }, "400, 100 and 250 ms; a failed run, runs started at or above the CPU count and one ended over a day ago are left out");
-  assert.deepEqual(await readers["test scoped"].sample(asked), { value: 275, runs: 4, spread: 350 }, "250, 300, 200 and 550 ms per unit: the mean of the middle two");
-  assert.deepEqual(await readers["gate full"].sample(asked), { value: 5000, runs: 1, spread: 0 }, "the one quiet passing gate run, and no test run");
-  assert.equal(await readers["gate scoped"].sample(asked), undefined, "a failed, a busy and a stale run leave nothing to read");
+  const others = await Promise.all(wholeRunMeasureReaders({ home: home(t, rows.filter((r) => r.kind !== "test" || r.scope !== "full")), now: () => NOW }).map((reader) => reader.sample(asked)));
+  assert.deepEqual(others, [undefined], "passing, quiet, in-window scoped and gate rows leave nothing to read");
+});
+
+test("7.3 · with an even number of kept test full runs the reader answers the mean of the middle two as its median, with the count and spread", async (t) => {
+  const rows = [900, 100, 500, 200].map((ms, i) => row("test", "full", ms, { hoursAgo: i + 1 }));
+  const [reader] = wholeRunMeasureReaders({ home: home(t, rows), now: () => NOW });
+  assert.deepEqual(await reader.sample(asked), { value: 350, runs: 4, spread: 800 }, "100, 200, 500 and 900 ms: the middle two are 200 and 500");
 });
 
 test("7.3 · a reader of a home with no whole-runs.jsonl answers undefined", async (t) => {
   const readers = wholeRunMeasureReaders({ home: home(t), now: () => NOW });
+  assert.equal(readers.length, 1);
   for (const reader of readers) assert.equal(await reader.sample(asked), undefined, `${reader.kind} ${reader.scope}`);
 });

@@ -82,10 +82,7 @@ export const escapeKinds: readonly StoryRecordKind[] = [
     kind: "escape",
     version: 1,
     schema,
-    note: {
-      name: "Escape pattern",
-      namedBy: [{ kind: "drill", field: "pattern", why: "a drill replants a harvested escape pattern" }],
-    },
+    note: { name: "Escape pattern" },
   },
 ];
 

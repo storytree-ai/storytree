@@ -336,6 +336,28 @@ for (const backend of BACKENDS) {
     for (const id of theirs.added) assert.notEqual(await records.get(id), null, `${id} stays live`);
   });
 
+  contract("4.63", "importPluginPlan given the versions its source held refuses, with nothing written, a plan contract whose number a live contract of the same capability holds under titles that source never held there, naming that contract, its title and who wrote it; a live contract the source held there under any of its titles is matched as before", async ({ work, transactions }) => {
+    const plan = (...contracts: string[]): PluginPlan => ({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }, ...contracts.map((title) => ({ title }))] }] });
+    const cut = plan();
+    await work.importPluginPlan("voice", cut);
+    const theirTitle = "1.2 · A wrong method is answered 405";
+    const a = plan(theirTitle);
+    const theirs = await work.importPluginPlan("voice", a, { actor: "session:lane-a", held: { capabilities: [1], contracts: ["1.1", "1.2"], versions: [cut, a] } });
+    const lane = theirs.added.find((id) => id.startsWith("contract_"))!;
+
+    const mine = plan("1.2 · A slow request is cut off");
+    const before = await transactions.history();
+    await assert.rejects(
+      work.importPluginPlan("voice", mine, { held: { capabilities: [1], contracts: ["1.1", "1.2"], versions: [cut, mine] } }),
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : "";
+        for (const part of [lane, theirTitle, "session:lane-a"]) assert.ok(message.includes(part), `the refusal names ${part}: ${message}`);
+        return true;
+      },
+    );
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+  });
+
   contract("4.47", "a plugin plan's contract may carry its proof: importPluginPlan writes it, changes it and, when the plan holds none, removes it; a proof another lane landed stands against a stale source; any other proof is refused with nothing written", async ({ work, records, transactions }) => {
     const byTest = { by: "test-criterion", reason: "The status code is a returned value a test reads." } as const;
     const onScreen = { by: "agentic-user-acceptance-testing", reason: "Whether a speaker can tell it is listening is judged on screen." } as const;

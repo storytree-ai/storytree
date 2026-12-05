@@ -151,6 +151,14 @@ const ran = verb({
   },
 });
 
+function mainCheckout(folder: string | undefined): string {
+  const fallback = folder ?? process.cwd();
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: fallback, encoding: "utf8" });
+  if (common.error !== undefined || common.status !== 0) return fallback;
+  const gitDir = common.stdout.trim();
+  return path.basename(gitDir) === ".git" ? path.dirname(gitDir) : fallback;
+}
+
 const prepWake = verb({
   consumers: ["agent"],
   command: {
@@ -194,7 +202,7 @@ const prepWake = verb({
         }
       },
       launch(run) {
-        const [command, ...args] = prepUnitCommand(run, { home, path: process.env.PATH ?? "", repoDir: context.folder ?? process.cwd(), runLane: path.join(lanes, "run-lane.sh") });
+        const [command, ...args] = prepUnitCommand(run, { home, path: process.env.PATH ?? "", repoDir: mainCheckout(context.folder), runLane: path.join(lanes, "run-lane.sh") });
         const started = spawnSync(command!, args, { encoding: "utf8" });
         if (started.error !== undefined) throw started.error;
         if (started.status !== 0) throw new Error(started.stderr.trim() || `${command} exited ${started.status}`);

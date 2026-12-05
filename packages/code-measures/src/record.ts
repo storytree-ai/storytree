@@ -255,9 +255,11 @@ async function recordBase({ folder, project, machine, stories, records, readers,
     for (const story of reading.stories) {
       const value = reader.read(story);
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
+      const detail = reader.detail?.(story);
       rows.push({
         project, story: story.id, measure: id, version: Number(fields["version"]), value, unit: String(fields["unit"]),
         commit, committed: reading.committed, machine, runs: Number(fields["runs"]), spread: null, readAt,
+        ...(detail === undefined ? {} : { detail }),
       });
     }
   }

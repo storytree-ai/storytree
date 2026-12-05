@@ -272,6 +272,26 @@ test("5.84 a fix session the watcher dispatched records the red's fix key as a f
   });
 });
 
+test("5.88 · workspace red accepts --review and --head beside --fix, writes review only on a review line and head when given, and keeps an older unmarked line a valid fix line", async () => {
+  await withWorld(async ({ log, project, as }) => {
+    const red = WORKSPACE_FAMILIES[0]!.verbs.find((verb) => (verb.command as { name?: string }).name === "red")!;
+    const words = { door: "command" as const, say: (step: { command?: string; tool?: string }) => step.command ?? step.tool! };
+    await red.act({ pr: "12", increment: "increment_signup", conflict: false, check: ["verify"], fix: "12-abc", head: "aaa111" }, as("C") as never, words);
+    await red.act({ pr: "12", increment: "increment_signup", conflict: false, check: [], review: true, head: "bbb222" }, as("C") as never, words);
+    await red.act({ pr: "12", increment: "increment_signup", conflict: false, check: [] }, as("C") as never, words);
+
+    const reds = (await log.lines(project, { kinds: ["pr-red"] })) as unknown as Record<string, unknown>[];
+    assert.deepEqual(reds.map((line) => [line.fix, line.review, line.head]), [
+      ["12-abc", undefined, "aaa111"],
+      [undefined, true, "bbb222"],
+      [undefined, undefined, undefined],
+    ]);
+    assert.equal("review" in reds[0]!, false, "a fix line carries no review field");
+    assert.equal("review" in reds[2]!, false, "an older unmarked line remains a fix line");
+    assert.equal("head" in reds[2]!, false, "an older line carries no head field");
+  });
+});
+
 test("5.54 a CI rerun the watcher starts (of main, a release or a pull request) is a ci-rerun line naming the repository, the run and the attempt it starts, on the watcher, and makes no session read live", async () => {
   await withWorld(async ({ log, project, as }) => {
     await recordRerun(as("C"), { repo: "storytree-ai/storytree", run: 38904945648, attempt: 2, what: "main" });

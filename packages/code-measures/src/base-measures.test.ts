@@ -134,7 +134,7 @@ test("1.2 · each function, declaration, arrow, method, accessor and constructor
   assert.deepEqual(found.slice(0, 6).map(({ name }) => name), ["sumOfPrimes", "getWords", "mixed", "pick", "keys", "factorial"]);
 });
 
-test("1.2 · a story reads its functions' complexity p90, max and total per 1,000 source lines, their length p90 and max, and its longest source file by non-blank, non-comment lines; test files are not read", () => {
+test("1.2 · a story reads its functions' complexity p90, max with that function's name and file, and total per 1,000 source lines, their length p90 and max, and its longest source file by non-blank, non-comment lines; no functions means no maximum function, and test files are not read", () => {
   const scores = [0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 12];
   const ifs = (count: number) => Array.from({ length: count }, (_, n) => `  if (x > ${n}) x--;`);
   const many = file(
@@ -153,6 +153,8 @@ test("1.2 · a story reads its functions' complexity p90, max and total per 1,00
   const read = complexityOf([many, commented, testFile]);
   assert.equal(read.p90, 6);
   assert.equal(read.max, 12);
+  assert.deepEqual(read.maxFunction, { name: "f10", path: "packages/p/src/many.ts" });
+  assert.equal(complexityOf([commented, testFile]).maxFunction, null);
   near(read.per1000, 39_000 / 73, "complexity per 1,000 source lines");
   assert.equal(read.lengthP90, 9);
   assert.equal(read.lengthMax, 15);
@@ -228,14 +230,14 @@ test("1.9 · a story's erosion share is the CC × √SLOC mass of its functions 
   near(read.share, over / all, "erosion share");
 });
 
-test("1.9 · the printed report reads a story's erosion share on the line after its duplication share", async () => {
+test("1.2, 1.9 · the printed report reads a story's erosion share on the line after its duplication share, and names the function holding its cognitive complexity maximum beside the max", async () => {
   const { measuresText } = await import("./index.js");
   const story = {
     id: "story_a1a1a1a1a1a1",
     title: "Alpha tools",
     packages: ["alpha-tools"],
     size: { files: 9, sourceLines: 1200, testLines: 800, commentLines: 150, commentShare: 0.125 },
-    complexity: { functions: 40, p90: 7, max: 23, per1000: 31.5, lengthP90: 18, lengthMax: 64, longestFile: { path: "packages/alpha-tools/src/big.ts", lines: 412 } },
+    complexity: { functions: 40, p90: 7, max: 23, maxFunction: { name: "hardest", path: "packages/alpha-tools/src/big.ts" }, per1000: 31.5, lengthP90: 18, lengthMax: 64, longestFile: { path: "packages/alpha-tools/src/big.ts", lines: 412 } },
     duplication: { tokens: 16000, cloned: 600, share: 0.0375 },
     erosion: { mass: 800, eroded: 100, share: 0.125 },
     coupling: { dependencies: [], dependents: [], instability: null },
@@ -248,6 +250,7 @@ test("1.9 · the printed report reads a story's erosion share on the line after 
   const duplication = lines.findIndex((line) => /^\s+duplication\b/.test(line));
   assert.ok(duplication > 0, "the duplication line is printed");
   assert.match(lines[duplication + 1] ?? "", /^\s+erosion\b.*\b12\.5%/, "erosion share 12.5% on the next line");
+  assert.match(lines.find((line) => /^\s+complexity\b/.test(line)) ?? "", /\bmax 23 \(hardest in packages\/alpha-tools\/src\/big\.ts\)/, "the max names its function and file");
 });
 
 const RUN_60 = "a = 1; b = 2; c = 3; d = 4; e = 5; f = 6; g = 7; h = 8; i = 9; j = 10; k = 11; l = 12; m = 13; n = 14; o = 15;";

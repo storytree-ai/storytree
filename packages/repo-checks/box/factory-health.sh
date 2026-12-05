@@ -11,6 +11,8 @@
 #   - A new one is recorded with --unrecorded, under the machine's heavy-run lock (the factory's own micks-dev-loop
 #     plugin's, which plain node starts), so a plugin the library already holds
 #     at that commit (a hand run, an earlier tick that recorded part of it) is not run again.
+#   - The recording runs under `timeout` inside the lock's holder, so its limit (STORYTREE_FACTORY_HEALTH_LIMIT, sixty minutes)
+#     starts once the lock is taken: a hung recording is ended with what it started, the lock is let go, and the next tick tries again.
 #   - The commit is kept only when the recording succeeds: a run that left no report is tried again on the next tick.
 # First, every tick, it tells the owner by FYI each verdict turn CI's role could not (CI may write only health, 3.20):
 # `storytree health tell`, as the library's owner, on the answer to question_67e971f31102 (option A). A telling that
@@ -21,6 +23,7 @@ command -v node >/dev/null || PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | s
 RUNNER=$(cd "$(dirname "$0")/../../.." && pwd)
 FACTORY=${STORYTREE_FACTORY:-$HOME/.storytree/your-factory}
 LAST=${STORYTREE_FACTORY_HEALTH_LAST:-$HOME/storytree-lanes/factory-health/factory-health.last}
+LIMIT=${STORYTREE_FACTORY_HEALTH_LIMIT:-60m}
 
 cd "$RUNNER"
 pnpm install --frozen-lockfile --prefer-offline >/dev/null
@@ -43,7 +46,13 @@ if [ -f "$LAST" ] && [ "$(cat "$LAST")" = "$commit" ]; then
 fi
 
 echo "factory-health: the factory is at $commit, not yet recorded; recording it from storytree $(git -C "$RUNNER" rev-parse --short HEAD)"
-node "$FACTORY/plugins/micks-dev-loop/src/heavy-lock.mjs" -- pnpm -s check:factory-health "$FACTORY" --unrecorded
+status=0
+node "$FACTORY/plugins/micks-dev-loop/src/heavy-lock.mjs" -- timeout --kill-after=1m "$LIMIT" pnpm -s check:factory-health "$FACTORY" --unrecorded || status=$?
+if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+  echo "factory-health: the recording passed its limit of $LIMIT and was ended; the lock is free and the next tick tries again"
+  exit 1
+fi
+[ "$status" = 0 ] || exit "$status"
 mkdir -p "$(dirname "$LAST")"
 echo "$commit" > "$LAST"
 echo "factory-health: $commit is recorded"

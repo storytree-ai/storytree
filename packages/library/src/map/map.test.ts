@@ -6,7 +6,7 @@ import { MemoryTransactions, SchemaRecords } from "../records/index.js";
 import { WorkInFlight } from "../work/index.js";
 import { HealthRecord, WorkModel } from "./index.js";
 
-test("37.1 through the map's entry, a plan written with the plan's model reads back as one tree of its capabilities and contracts with the health recorded for each, and a contract no run judged reads not-checked", async () => {
+test("37.1 · Through the map's entry, a plan written with the plan's model reads back as one tree of its capabilities and contracts, each with the health recorded for it, and a contract no run judged reads not verified (not-checked)", async () => {
   const records = new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA);
   const work = new WorkModel(records);
   const health = new HealthRecord(records, work, new WorkInFlight(records));

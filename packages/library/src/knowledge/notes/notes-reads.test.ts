@@ -165,7 +165,7 @@ test("6.46 · library search and read, and the search_notes and open tools, read
   assert.match(named.text, /project elsewhere: not read: it could not be opened from this computer: permission denied for table record/);
 });
 
-test("6.47 · Every kind ARTIFACT_KINDS registers or a story hands is ranked by library search --kind; one whose note declares it captured is refused by library new and write_note naming its capture command and tool, and any other reaches its writer, refused only for its missing fields; the core registers neither friction nor a re-steer", async (t) => {
+test("33.3 · Every kind ARTIFACT_KINDS registers or a story hands is ranked by library search --kind; one whose note declares it captured is refused by library new and write_note naming its capture command and tool, and any other reaches its writer, refused only for its missing fields; the core registers neither friction nor a re-steer", async (t) => {
   t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

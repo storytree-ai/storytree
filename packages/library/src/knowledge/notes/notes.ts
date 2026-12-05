@@ -1,6 +1,6 @@
 import { handedNoteKind, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
-import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "./kinds.js";
+import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "../kinds.js";
 import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
 import { justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
 import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type VerbInputs } from "../../verbs/verb.js";

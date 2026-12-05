@@ -16,6 +16,7 @@ export interface ReapWatch {
   readonly budgetMs?: number;
   readonly idleMs?: number;
   readonly nameOf?: (pid: number, timeoutMs: number) => string;
+  readonly kill?: (pid: number) => void;
   readonly inUse?: () => readonly string[] | undefined;
 }
 
@@ -23,6 +24,7 @@ const EVERY_MS = 60_000;
 const BUDGET_MS = 3_000;
 const IDLE_MS = 24 * 60 * 60_000;
 const RELEASE_MS = 2_000;
+const RETRY_STOP_MS = 500;
 const TRASH = "storytree-reaped";
 
 interface Worktree {
@@ -72,7 +74,7 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
       git(tree.folder, "merge-base", "--is-ancestor", "HEAD", main);
       if (torn === "due") startTeardown(tree.folder);
       if (torn === "due" || torn === "running") continue;
-      const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName);
+      const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName, watch.kill ?? killProcess);
       if (server === "running") continue;
       mkdirSync(trash, { recursive: true });
       await renameReleased(tree.folder, trash, server === "stopped" ? Date.now() + RELEASE_MS : 0);
@@ -141,7 +143,7 @@ async function renameReleased(folder: string, trash: string, until: number): Pro
   }
 }
 
-async function stopTestServer(folder: string, deadline: number, nameOf: (pid: number, timeoutMs: number) => string): Promise<"none" | "stopped" | "running"> {
+async function stopTestServer(folder: string, deadline: number, nameOf: (pid: number, timeoutMs: number) => string, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
   let pid: number;
   try {
     pid = Number(readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
@@ -155,16 +157,24 @@ async function stopTestServer(folder: string, deadline: number, nameOf: (pid: nu
     postgres = isPostgres(pid, deadline, nameOf);
   }
   if (!postgres) return "none";
-  try {
-    if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000, windowsHide: true });
-    else process.kill(pid, "SIGQUIT");
-  } catch {
-  }
+  let tried = 0;
   while (isAlive(pid)) {
     if (Date.now() > deadline) return "running";
+    if (Date.now() - tried >= RETRY_STOP_MS) {
+      try {
+        kill(pid);
+      } catch {
+      }
+      tried = Date.now();
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return "stopped";
+}
+
+function killProcess(pid: number): void {
+  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000, windowsHide: true });
+  else process.kill(pid, "SIGQUIT");
 }
 
 function isPostgres(pid: number, deadline: number, nameOf: (pid: number, timeoutMs: number) => string): boolean | "unknown" {

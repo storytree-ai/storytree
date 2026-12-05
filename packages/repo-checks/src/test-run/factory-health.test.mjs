@@ -86,7 +86,7 @@ const endEverything = (root, tick, pids) => {
   removeTemp(root);
 };
 
-test("7.21 · the factory-health tick holds the heavy-run lock for at most its limit: a recording still running then is ended with every process it started and no other, the lock's holder lets go, the tick fails saying the recording passed its limit, and the commit is not kept as recorded", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+test("7.21 · the factory-health tick holds the heavy-run lock for at most its limit: a recording still running then is ended with every process it started and no other, the lock's holder lets go, the tick fails saying the recording passed its limit, and the commit is not kept as recorded", { skip: process.platform !== "linux" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-limit-")));
   const pids = [];
   let tick;

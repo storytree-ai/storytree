@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { z } from "zod";
 
-import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, MissingReferenceError, useStoryKinds, type StoryRecordKind } from "../../index.js";
 import { testServerUrl, uniqueProjectName, withLibrary, withTestClient } from "../../testing/pg.js";
 import { SLIP_NAMED_STATE, slip, slipFields } from "../../testing/slip-kind.js";

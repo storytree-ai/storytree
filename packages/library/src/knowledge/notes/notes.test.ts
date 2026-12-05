@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";

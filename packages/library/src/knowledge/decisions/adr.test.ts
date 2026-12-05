@@ -13,7 +13,7 @@ import { connect, useStoryKinds, type Library } from "../../index.js";
 import { connect as connectProject } from "../../project/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { ADR_FAMILY } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };

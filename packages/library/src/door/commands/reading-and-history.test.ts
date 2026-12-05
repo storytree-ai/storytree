@@ -5,9 +5,9 @@ import { test, type TestContext } from "node:test";
 
 import { z } from "zod";
 
-import { connect, useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "../index.js";
-import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
-import { fileSlip, slip } from "../testing/slip-kind.js";
+import { connect, useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "../../index.js";
+import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "./index.js";
 

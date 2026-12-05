@@ -26,8 +26,8 @@ import type { FeedbackRoute } from "@storytree/library";
 // @ts-expect-error a pin note is Code map's
 import type { PinNote } from "@storytree/library";
 
-import { assertIncreasing, at, healthRecord, surface, untyped, withoutSeq, withStorytree, type ErrorClass } from "../testing/library-api.js";
-import { testServerUrl, uniqueProjectName, withTestClient } from "../testing/pg.js";
+import { assertIncreasing, at, healthRecord, surface, untyped, withoutSeq, withStorytree, type ErrorClass } from "../../testing/library-api.js";
+import { testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
 const LIBRARY_API = [
   "name",

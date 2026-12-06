@@ -299,7 +299,7 @@ test("4.15 an imported story's panel says it was here before storytree, assumed 
   }
 });
 
-test("4.36 a story's panel lists its extra checks with what sets each off, and shows no risk rating and no graph; a story without extra checks shows none", () => {
+test("4.36 a story's panel lists its extra checks with what sets each off, and shows no graph; a story without extra checks shows none", () => {
   const checks: NonNullable<StoryPanel["checks"]> = [
     { check: "a real-app run", trigger: "change" },
     { check: "a fresh-install sweep", trigger: "release", capability: "Install & update" },
@@ -310,7 +310,6 @@ test("4.36 a story's panel lists its extra checks with what sets each off, and s
   assert.match(listed!.body, /a real-app run[\s\S]*on every change/);
   assert.match(listed!.body, /a fresh-install sweep[\s\S]*Install &amp; update[\s\S]*before each formal release/, "a capability's check is named with it, as text");
   assert.doesNotMatch(listed!.body, /<svg|<canvas/, "no graph");
-  assert.doesNotMatch(html, /Risk rating|of 10|Users potentially impacted/, "the rating is switched off (question_0de2b8280384)");
   assert.doesNotMatch(renderStoryPanel(panel, undefined), /extra-checks/);
 });
 

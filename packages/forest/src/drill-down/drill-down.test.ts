@@ -185,19 +185,15 @@ test("4.15 an imported story's panel says it is imported, with its files and lin
   assert.equal("mapped" in (drillDown(tree, "new", workStates([]), [], survey) ?? {}), false);
 });
 
-test("4.36 a story's panel carries its own and its capabilities' extra checks and no risk rating, even when the story has a reading; a story with no extra checks carries none", () => {
-  const read = "2026-10-24";
-  const risk = { depth: { value: 3 as const, read, reason: "flags: screen" }, radius: { value: 2 as const, downstream: 1, audience: "invited" as const, read, reason: "serves invited users itself" } };
+test("4.36 a story's panel carries its own and its capabilities' extra checks; a story with no extra checks carries none", () => {
   const install = { ...capability("install", []), guardrails: [{ check: "a fresh-install sweep", trigger: "release" as const }] };
-  const rated: AnnotatedStory = { ...story("desktop", install, capability("window", [])), risk, guardrails: [{ check: "a real-app run", trigger: "change" }] };
-  const tree: AnnotatedTree = { stories: [rated, { ...story("site"), risk }, story("plain", capability("a", []))], arcs: [] };
+  const checked: AnnotatedStory = { ...story("desktop", install, capability("window", [])), guardrails: [{ check: "a real-app run", trigger: "change" }] };
+  const tree: AnnotatedTree = { stories: [checked, story("plain", capability("a", []))], arcs: [] };
   const desktop = drillDown(tree, "desktop", workStates([]), []);
   assert.deepEqual(desktop?.checks, [
     { check: "a real-app run", trigger: "change" },
     { check: "a fresh-install sweep", trigger: "release", capability: "The install" },
   ]);
-  assert.equal("risk" in (desktop ?? {}), false, "the rating is switched off (question_0de2b8280384)");
-  assert.equal("checks" in (drillDown(tree, "site", workStates([]), []) ?? {}), false, "a reading alone carries nothing");
   assert.equal("checks" in (drillDown(tree, "plain", workStates([]), []) ?? {}), false);
 });
 

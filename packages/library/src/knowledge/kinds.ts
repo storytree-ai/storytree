@@ -11,7 +11,6 @@ export const ARTIFACT_KINDS: { readonly [K in KnowledgeKind]: { readonly name: s
   check: { name: "Quality control check" },
   research: { name: "Research" },
   experiment: { name: "Experiment" },
-  drill: { name: "Red-team drill" },
 };
 
 export const WRITTEN_KINDS: readonly KnowledgeKind[] = Object.keys(ARTIFACT_KINDS) as KnowledgeKind[];

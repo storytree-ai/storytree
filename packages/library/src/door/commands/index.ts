@@ -2,18 +2,18 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PendingChange, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../index.js";
-import { PR_CUTOVER_ID } from "../map/index.js";
-import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, PLAN_TYPES, refuseHeldPlanWrite, type PlanEdit } from "../work/index.js";
-import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../verbs/verb.js";
+import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PendingChange, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
+import { PR_CUTOVER_ID } from "../../map/index.js";
+import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, PLAN_TYPES, refuseHeldPlanWrite, type PlanEdit } from "../../work/index.js";
+import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
 export { mediaGuidance } from "./media.js";
-import { ADR_FAMILY, attachedTo, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../knowledge/index.js";
-import { handedNoteKind, LaterWriterError, StaleRevertError } from "../records/index.js";
+import { ADR_FAMILY, attachedTo, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
+import { handedNoteKind, LaterWriterError, StaleRevertError } from "../../records/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
-export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "../knowledge/index.js";
+export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "../../knowledge/index.js";
 
 const search = verb({
   command: {
@@ -552,13 +552,13 @@ const undo = verb({
   },
 });
 
-export { everyHolding, holdingLines, type Found, type HeldClaim, type NoteRead, type PhraseHit, type Presenter } from "../knowledge/index.js";
+export { everyHolding, holdingLines, type Found, type HeldClaim, type NoteRead, type PhraseHit, type Presenter } from "../../knowledge/index.js";
 
 export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownDatabase">>;
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
-export { justificationSaid, supersededLines } from "../knowledge/index.js";
-export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldPlanWrite } from "../work/index.js";
+export { justificationSaid, supersededLines } from "../../knowledge/index.js";
+export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldPlanWrite } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

@@ -9,10 +9,11 @@ import { useStoryKinds, type Library } from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
+import { drillKinds } from "./drill.js";
 import { escapeKinds } from "./kind.js";
 import { HARVEST_FAMILIES } from "./verbs.js";
 
-useStoryKinds(escapeKinds);
+useStoryKinds([...escapeKinds, ...drillKinds]);
 
 const NAMES = ["test writer", "builder", "lint", "build-loop check", "mutation report", "test reviewer", "code reviewer", "CI", "escaped"] as const;
 type Name = (typeof NAMES)[number];

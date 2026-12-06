@@ -1,6 +1,7 @@
 import type { FieldsOf, Library } from "@storytree/library";
 import { verb, VerbRefusal, type VerbContext } from "@storytree/library/verbs";
 
+import { drillsOf } from "./drill.js";
 import { escapesOf } from "./kind.js";
 
 export const CATCH_LAYERS = [
@@ -104,7 +105,7 @@ function drillReading(drills: readonly Drill[]): DrillReading {
 
 export async function catchReading(library: Library, window: CatchWindow): Promise<CatchReading> {
   const inWindow = (day: string): boolean => day >= window.from && day <= window.to;
-  const [escapes, allDrills, tree] = await Promise.all([escapesOf(library), library.list("drill"), library.projectTree()]);
+  const [escapes, allDrills, tree] = await Promise.all([escapesOf(library), drillsOf(library), library.projectTree()]);
   const harvested = escapes.filter((one) => inWindow(one.createdAt.slice(0, 10))).map((one) => one.fields);
   const drills = allDrills.map((one) => one.fields).filter((drill) => inWindow(drill.date));
   const storyTitle = new Map(tree.stories.map((story) => [story.id, story.title] as const));

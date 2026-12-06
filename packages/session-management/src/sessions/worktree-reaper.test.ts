@@ -339,6 +339,54 @@ test("4.37 a live process on a worktree's postmaster.pid whose name cannot be re
   }
 });
 
+test("4.37 a stop that does not take, as taskkill timing out on a loaded machine, is tried again within the same pass, so the server is stopped and the folder removed in that one pass", async () => {
+  const log = await openActivityLog(testServerUrl());
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const repo = path.join(dir, "site");
+      git(dir, "init", "-q", "-b", "main", repo);
+      writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
+      git(repo, "add", ".gitignore");
+      git(repo, "commit", "-q", "-m", "first");
+      const folder = path.join(repo, ".claude", "worktrees", "stubborn-stop");
+      git(repo, "worktree", "add", "-q", "-b", "claude/stubborn-stop", folder, "main");
+      const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+      const exited = new Promise((resolve) => server.once("exit", resolve));
+      try {
+        mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
+        writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${server.pid}\n`);
+        const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+        await log.append(project, { ...here, session: "s-stubborn", folder, branch: "claude/stubborn-stop", kind: "file-edited", files: ["x.ts"] });
+        await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/stubborn-stop", open: false, how: "not-ahead" });
+        await log.append(project, { ...here, session: "s-stubborn", folder, branch: "claude/stubborn-stop", kind: "closed-out", safe: true, why: "merged", running: 0 });
+        const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
+        let kills = 0;
+        const kill = (pid: number) => {
+          kills += 1;
+          if (kills > 1) process.kill(pid, "SIGKILL");
+        };
+        const watch = {
+          everyMs: 0,
+          budgetMs: 60_000,
+          protect: [],
+          empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
+          nameOf: (pid: number) => `"postgres.exe","${pid}"`,
+          kill,
+        };
+        assert.deepEqual(await reapWorktrees(observer, watch), [folder]);
+        assert.equal(existsSync(folder), false);
+        await exited;
+        assert.ok(kills >= 2, `the stop was tried again within the pass (kill called ${kills} times)`);
+      } finally {
+        server.kill("SIGKILL");
+      }
+    });
+  } finally {
+    await log.close();
+  }
+});
+
 test("4.36 a folder under .claude/worktrees that git no longer lists goes once idle if git has all its content, its links removed and never followed; one holding content git lacks, one a live process works in, or one a session wrote in lately stays", async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();

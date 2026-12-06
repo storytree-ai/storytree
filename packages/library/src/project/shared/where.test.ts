@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Library } from "../../api/index.js";
+import type { Library } from "../../door/api/index.js";
 import { VerbRefusal } from "../../verbs/verb.js";
 import { whereOf, writtenLibrary } from "./where.js";
 

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import type { Library } from "../../index.js";
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import type { DoorWords } from "../../verbs/verb.js";
 
 import { withLibrary } from "../../testing/pg.js";

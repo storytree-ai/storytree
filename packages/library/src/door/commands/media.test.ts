@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { connect } from "../index.js";
-import { testServerUrl, uniqueProjectName } from "../testing/pg.js";
-import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../verbs/verb.js";
+import { connect } from "../../index.js";
+import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };

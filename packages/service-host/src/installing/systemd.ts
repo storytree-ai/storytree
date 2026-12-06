@@ -16,7 +16,7 @@ export function hostUnit(checkout: string): string {
     "",
     "[Service]",
     `WorkingDirectory=${checkout}`,
-    `ExecStart=/bin/bash -c 'command -v node >/dev/null || PATH="$$(ls -d "$$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$$PATH"; exec ${RUN}'`,
+    `ExecStart=/bin/bash -c 'export PATH; command -v node >/dev/null || PATH="$$(ls -d "$$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$$PATH"; PATH="$$PATH:$$HOME/.local/bin"; exec ${RUN}'`,
     "Restart=always",
     "RestartSec=10",
     "KillMode=mixed",

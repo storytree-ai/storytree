@@ -133,6 +133,18 @@ export class VerdictTelling {
     const contract = contractId === undefined ? null : await liveRecord(this.#records, contractId, ["contract"]);
     const evidence = `- ${flake.evidence}`;
     const arcId = `arc_${createHash("sha256").update(`${key}\n${test}`).digest("hex").slice(0, 12)}`;
+    if (flake.at !== undefined && (await this.#landedAfter(arcId, flake.at))) return undefined;
+    const increments = await this.#records.select("increment", ["arc", "title"], { not: { status: "closed" } });
+    const name = test.split(/[\\/]/).pop()!;
+    const named = (title: string) => [test, name].some((one) => new RegExp(`(?<![\\w.-])${one.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(title));
+    const open = increments.filter(({ fields }) => fields.arc === arcId).sort(byCreation);
+    const [joinable] = open.length > 0 ? open : increments.filter(({ fields }) => named(fields.title)).sort(byCreation);
+    const [current] = joinable === undefined ? [] : await this.#records.list("increment", { ids: [joinable.id] });
+    if (current !== undefined) {
+      const { body } = current.fields as FieldsOf<"increment">;
+      if (!body.includes(flake.seen)) await this.#flight.editIncrement(current.id, { body: `${body}\n${evidence}` }, write);
+      return current.id;
+    }
     if ((await liveRecord(this.#records, arcId, ["arc"])) === null) {
       try {
         await this.#flight.createArc({
@@ -145,14 +157,6 @@ export class VerdictTelling {
         if (error instanceof RangeError) return undefined;
         throw error;
       }
-    }
-    if (flake.at !== undefined && (await this.#landedAfter(arcId, flake.at))) return undefined;
-    const open = (await this.#records.select("increment", ["arc"], { not: { status: "closed" } })).filter(({ fields }) => fields.arc === arcId).sort(byCreation);
-    const [current] = open.length === 0 ? [] : await this.#records.list("increment", { ids: [open[0]!.id] });
-    if (current !== undefined) {
-      const { body } = current.fields as FieldsOf<"increment">;
-      if (!body.includes(flake.seen)) await this.#flight.editIncrement(current.id, { body: `${body}\n${evidence}` }, write);
-      return current.id;
     }
     const parked = await this.#flight.addIncrement({
       arc: arcId,

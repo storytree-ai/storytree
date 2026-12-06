@@ -7,8 +7,8 @@ import { z } from "zod";
 
 import { useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "@storytree/library";
 
-import { withStorytree } from "../testing/library-api.js";
-import { uniqueProjectName, withTestClient } from "../testing/pg.js";
+import { withStorytree } from "../../testing/library-api.js";
+import { uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
 test("7.22 pluginRecords lists a switched-off plugin's records by kind, with how many and their ids, and removePluginRecords removes exactly what it was handed and nothing else, refusing a listing that no longer matches with nothing removed", async () => {
   const name = uniqueProjectName();

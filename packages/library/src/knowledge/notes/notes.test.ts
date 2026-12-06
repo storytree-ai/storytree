@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
@@ -32,8 +32,8 @@ test("6.36 · The library declares search_notes, find_text, open, write_note and
   useStoryKinds([{
     kind: "sighting",
     version: 1,
-    schema: z.object({ title: z.string().min(1), description: z.string().min(1) }).strict(),
-    note: { name: "Sighting", namedBy: [{ kind: "drill", field: "pattern", why: "a drill replants a sighting" }] },
+    schema: z.object({ title: z.string().min(1), description: z.string().min(1), links: z.array(z.string()).optional() }).strict(),
+    note: { name: "Sighting" },
   }]);
   const library = await storytree.openProject(project);
 
@@ -70,13 +70,13 @@ test("6.36 · The library declares search_notes, find_text, open, write_note and
 
   await assert.rejects(toolOf("write_note").act({ kind: "memory", fields: {}, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS), VerbRefusal);
 
-  const sighting = await library.writeKnowledge("sighting" as never, { title: "A retry counted as a pass", description: "Found by the CI harvest" } as never) as { id: string };
-  const layers = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"].map((layer) => ({ layer, result: ["test-writer", "builder", "ci-windows"].includes(layer) ? "not-run" : "missed", evidence: `${layer} ran on the scratch branch and said nothing` }));
-  const drill = { title: "Drill: a retry tallied twice", description: "The window pattern replanted in the retry tally", pattern: sighting.id, plant: { story: story.id, capability: form.id, file: "packages/form/src/tally.ts", shape: "a retry's end counted as inside its window" }, mode: "defect", layers, caughtBy: "none", fixer: "escaped", session: "red-team-lane", date: "2026-11-18" };
-  await toolOf("write_note").act({ kind: "drill", fields: drill, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS);
-  const drills = await toolOf("search_notes").act({ query: "retry tallied", limit: undefined, history: false, kinds: ["drill"], projects: undefined }, context, WORDS);
-  assert.match(drills.text, /Drill: a retry tallied twice/, "a red-team drill is written through the door, and a search narrows to drills");
-  assert.doesNotMatch(drills.text, /A retry counted as a pass/, "and finds no sighting there");
+  const noPlace = { title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined };
+  const written = await toolOf("write_note").act({ kind: "sighting", fields: { title: "A retry counted as a pass", description: "Found by the CI harvest" }, links: [], ...noPlace }, context, WORDS);
+  assert.equal((await library.get((written.data as { id: string }).id))?.type, "sighting", written.text);
+  await library.writeKnowledge("principle", { title: "A retry counted as a pass is a lie", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+  const sightings = await toolOf("search_notes").act({ query: "retry counted as a pass", limit: undefined, history: false, kinds: ["sighting"], projects: undefined }, context, WORDS);
+  assert.match(sightings.text, /A retry counted as a pass\b/, "a sighting is written through the door, and a search narrows to sightings");
+  assert.doesNotMatch(sightings.text, /is a lie/, "and finds no principle there");
 });
 
 test("6.37 · One field round-trips byte for byte: library read --field and the open tool's field give a record's stored value exactly, and library edit @file writes it back unchanged", async (t) => {

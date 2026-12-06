@@ -218,3 +218,53 @@ test("17.23 · routing a report with a theme records the route and reason on eve
     assert.equal(left?.type === "friction" ? left.fields.state : undefined, "open", "the report routed is left open for the drain");
   });
 });
+
+test("17.38 · routing a theme whose report already links a lookalike records the route on both without adding the reverse link that would close a loop; a theme link that would close a loop through other artifacts is still refused and nothing is written", async () => {
+  await withLibrary(async (library) => {
+    const lookalike = await friction(library, "Push refused again", "codex/third");
+    const lead = await library.writeKnowledge("friction", {
+      title: "Push refused",
+      description: "Push refused.",
+      statement: "Push refused.",
+      evidence: "`git push` printed: refused.",
+      impact: "Work stops.",
+      links: [lookalike.id],
+    });
+    const reason = "The deploy key lacks the workflow scope.";
+
+    const routed = await route(library, lead.id, "tool", reason, { dischargedBy: "#1515", theme: [lookalike.id] });
+    assert.deepEqual([routed.fields.route, routed.fields.routeReason, routed.fields.state], ["tool", reason, "resolved"]);
+    assert.deepEqual(routed.fields.links, [lookalike.id], "the lead still links the lookalike");
+    const member = await library.get(lookalike.id);
+    assert.ok(member?.type === "friction");
+    assert.deepEqual([member.fields.route, member.fields.routeReason, member.fields.state], ["tool", reason, "resolved"]);
+    assert.equal(member.fields.links, undefined, "the lookalike gains no link back to the lead");
+  });
+
+  await withLibrary(async (library) => {
+    const member = await friction(library, "Push refused again", "codex/third");
+    const third = await library.writeKnowledge("friction", {
+      title: "Push refused on Fridays",
+      description: "Push refused on Fridays.",
+      statement: "Push refused on Fridays.",
+      evidence: "`git push` printed: refused.",
+      impact: "Work stops.",
+      links: [member.id],
+    });
+    const lead = await library.writeKnowledge("friction", {
+      title: "Push refused",
+      description: "Push refused.",
+      statement: "Push refused.",
+      evidence: "`git push` printed: refused.",
+      impact: "Work stops.",
+      links: [third.id],
+    });
+    const history = await library.history();
+
+    await assert.rejects(
+      route(library, lead.id, "tool", "The deploy key lacks the workflow scope.", { dischargedBy: "#1515", theme: [member.id] }),
+      /link loop between artifacts/,
+    );
+    assert.deepEqual(await library.history(), history, "a refused theme writes nothing");
+  });
+});

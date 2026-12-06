@@ -1,4 +1,3 @@
-// Capability 32 · Work
 import assert from "node:assert/strict";
 
 import { HealthRecord } from "../../map/index.js";

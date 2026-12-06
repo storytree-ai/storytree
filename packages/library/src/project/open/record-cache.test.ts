@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp } from "node:fs/promises";

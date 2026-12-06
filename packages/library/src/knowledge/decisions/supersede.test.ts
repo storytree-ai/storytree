@@ -1,4 +1,3 @@
-// Capability 31 · Decisions
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

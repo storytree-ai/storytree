@@ -1,4 +1,3 @@
-// Capability 32 · Work
 import assert from "node:assert/strict";
 
 import { BACKENDS, contractOn, later, smallPlan } from "../../map/health/testing/health-record.js";

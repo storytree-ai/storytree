@@ -1,4 +1,3 @@
-// Capability 35 · The librarian
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

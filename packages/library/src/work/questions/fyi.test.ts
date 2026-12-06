@@ -1,4 +1,3 @@
-// Capability 12 · Owner's inbox
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";

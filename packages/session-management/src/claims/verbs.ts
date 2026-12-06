@@ -40,21 +40,21 @@ const make = verb({
   },
   async act({ work: id, reason: why, "despite-open-pulls": despiteOpenPulls, "despite-local-branches": despiteLocalBranches, "new-worktree": newWorktree }, context: SessionVerbContext) {
     agentOnly(context);
-    const { linkedWorktree, makeWorkspace } = await import("./workspace.js");
+    const { ambiguousContractText, linkedWorktree, makeWorkspace } = await import("./workspace.js");
     const fromLinked = newWorktree && linkedWorktree(context.folder) !== undefined;
     const made = await makeWorkspace(context, id, why, {}, { despiteOpenPulls, despiteLocalBranches, newWorktree });
     if (!made.ok) throw new VerbRefusal(workspaceRefusalText(id, made));
     if (made.status === "prepared") {
       const { ref, name } = made;
-      return { text: `Work is available; nothing is claimed yet. Call the Codex desktop app's create_worktree with ${JSON.stringify({ ref, name })}, from freshly fetched ${made.base}. Then run storytree workspace attach ${id} --folder <returned-directory> --ref ${ref} --name ${name} --reason <text>. Use the returned directory explicitly; creation does not change your cwd or permissions. If the app returns a directory with a registration error, attach it; do not create another. If create_worktree is unavailable (a headless lane), make it yourself: git worktree add --detach <folder> ${ref}, then run the same attach with that folder.` };
+      return { text: `Work is available; nothing is claimed yet. Call the Codex desktop app's create_worktree with ${JSON.stringify({ ref, name })}, from freshly fetched ${made.base}. Then run storytree workspace attach ${id} --folder <returned-directory> --ref ${ref} --name ${name} --reason <text>. Use the returned directory explicitly; creation does not change your cwd or permissions. If the app returns a directory with a registration error, attach it; do not create another. If create_worktree is unavailable (a headless lane), make it yourself: git worktree add --detach <folder> ${ref}, then run the same attach with that folder.${ambiguousContractText(made)}` };
     }
-    if (made.existing) return { text: `${context.session} holds ${id} in this workspace, ${made.folder}, on branch ${made.branch}: no worktree was made.` };
+    if (made.existing) return { text: `${context.session} holds ${id} in this workspace, ${made.folder}, on branch ${made.branch}: no worktree was made.${ambiguousContractText(made)}` };
     const second = fromLinked ? " The first worktree takes no edits until it is entered again." : "";
     const enter = `Call EnterWorktree with path ${JSON.stringify(made.folder)} to work in it.${second}`;
     const { noSetupText, setupText } = await import("./worktree-setup.js");
     const setUp = made.setup === undefined ? noSetupText(made.folder) : setupText(made.setup);
     return {
-      text: `Made workspace ${made.folder}\nBranch: ${made.branch}, from freshly fetched ${made.base}.\n${context.session} holds ${id}: ${why}\n${enter}\n${setUp}`,
+      text: `Made workspace ${made.folder}\nBranch: ${made.branch}, from freshly fetched ${made.base}.\n${context.session} holds ${id}: ${why}\n${enter}\n${setUp}${ambiguousContractText(made)}`,
     };
   },
 });
@@ -103,12 +103,12 @@ const attach = verb({
     };
     const codex = context.harness === "codex";
     const attachment = codex ? { folder: needed("folder", folder), ref: needed("ref", ref), name: needed("name", name) } : { folder: folder ?? context.folder };
-    const { attachWorkspace } = await import("./workspace.js");
+    const { ambiguousContractText, attachWorkspace } = await import("./workspace.js");
     const attached = await attachWorkspace(context, id, why, attachment);
     if (!attached.ok) throw new VerbRefusal(`${workspaceRefusalText(id, attached)} The app's worktree is kept.`);
     const { noSetupText, setupText } = await import("./worktree-setup.js");
     const setUp = attached.setup === undefined ? noSetupText(attached.folder) : setupText(attached.setup);
-    return { text: `Attached workspace ${attached.folder}\nBranch: ${attached.branch}, at ${attached.base}.\n${context.session} holds ${id}: ${why}\nUse that directory explicitly for commands. ${setUp}` };
+    return { text: `Attached workspace ${attached.folder}\nBranch: ${attached.branch}, at ${attached.base}.\n${context.session} holds ${id}: ${why}\nUse that directory explicitly for commands. ${setUp}${ambiguousContractText(attached)}` };
   },
 });
 

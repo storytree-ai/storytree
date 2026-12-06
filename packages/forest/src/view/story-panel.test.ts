@@ -310,6 +310,7 @@ test("4.36 a story's panel lists its extra checks with what sets each off, and s
   assert.match(listed!.body, /a real-app run[\s\S]*on every change/);
   assert.match(listed!.body, /a fresh-install sweep[\s\S]*Install &amp; update[\s\S]*before each formal release/, "a capability's check is named with it, as text");
   assert.doesNotMatch(listed!.body, /<svg|<canvas/, "no graph");
+  assert.doesNotMatch(html, /Risk rating|of 10|Users potentially impacted/, "the rating is switched off (question_0de2b8280384)");
   assert.doesNotMatch(renderStoryPanel(panel, undefined), /extra-checks/);
 });
 

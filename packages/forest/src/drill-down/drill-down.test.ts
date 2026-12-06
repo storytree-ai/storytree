@@ -194,6 +194,7 @@ test("4.36 a story's panel carries its own and its capabilities' extra checks; a
     { check: "a real-app run", trigger: "change" },
     { check: "a fresh-install sweep", trigger: "release", capability: "The install" },
   ]);
+  assert.equal("risk" in (desktop ?? {}), false, "the rating is switched off (question_0de2b8280384)");
   assert.equal("checks" in (drillDown(tree, "plain", workStates([]), []) ?? {}), false);
 });
 

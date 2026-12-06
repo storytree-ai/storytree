@@ -113,6 +113,47 @@ test("app-setup 11.5 when GitHub refuses protection on the repository's plan (a 
   });
 });
 
+test("app-setup 11.14 where the repository can have branch protection, wire_pipeline also proposes gh repo edit --enable-auto-merge for the user to approve and agents merging with gh pr merge --auto, and only reads the setting", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    const calls = path.join(folder, "gh-calls.txt");
+    const unprotected = { message: "Branch not protected", status: "404" };
+    writeFileSync(gh, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\nconsole.log(${JSON.stringify(JSON.stringify(unprotected))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test" });
+      assert.equal(wired.isError, false, wired.text);
+      const lines = wired.text.split("\n");
+      const at = lines.findIndex((line) => line.includes("--enable-auto-merge"));
+      assert.notEqual(at, -1, wired.text);
+      assert.match(lines[at]!, /gh repo edit/);
+      assert.match(lines[at]!, /someone\/shop/);
+      assert.match(lines[at - 1]!, /auto-merge[^\n]*only if the user approves\. Never run it yourself/);
+      assert.match(wired.text, /gh pr merge --auto/);
+      assert.equal((wired.data.protection as { approved: boolean }).approved, false);
+      assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["api repos/someone/shop/branches/main/protection"], "it only read the setting");
+    });
+  });
+});
+
+test("app-setup 11.14 where GitHub refuses protection on the repository's plan, wire_pipeline proposes no auto-merge setting", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    const refused = { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", status: "403" };
+    writeFileSync(gh, `console.log(${JSON.stringify(JSON.stringify(refused))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test" });
+      assert.equal(wired.isError, false, wired.text);
+      assert.match(wired.text, /cannot have branch protection/);
+      assert.doesNotMatch(wired.text, /--enable-auto-merge/);
+      assert.doesNotMatch(wired.text, /gh pr merge --auto/);
+    });
+  });
+});
+
 test("app-setup 11.9 wire_pipeline writes, lists and proposes as status checks the pipeline jobs the parts the server mounts contribute, at this storytree's release, and none of a part not named (ADR-1170 D2)", async () => {
   await withProject(async ({ folder, project }) => {
     git(folder, "init", "-q");

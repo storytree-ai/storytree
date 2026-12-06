@@ -92,11 +92,11 @@ export class VerdictTelling {
       const ran = `the run ${released.join(", ")} waited for`;
       const after = released.length === 0 ? "" : ` It was still failing on ${ran}, so that work is ready again.`;
       const folded = earlier !== "failing" || released.length === 0 ? undefined : (await this.#records.list("fyi")).find(({ fields }) => fields.about === contractId && fields.title === title && fields.heardAt === undefined && fields.what.includes(`on ${ran}`));
-      const carried = folded === undefined ? 1 : Number(/It carries (\d+) still-red verdicts/.exec(folded.fields.what)?.[1] ?? 1) + 1;
+      const carried = folded === undefined ? 1 : (folded.fields.carries ?? 1) + 1;
       const count = carried === 1 ? "" : ` It carries ${carried} still-red verdicts.`;
       const what = `${verdict}${after}${count} ${doing}`;
       if (folded === undefined) await this.#records.create("fyi", { ...fyi, title, what }, write);
-      else await this.#records.edit(folded.id, { at: entry.at, what }, write);
+      else await this.#records.edit(folded.id, { at: entry.at, what, carries: carried }, write);
     }
     return { contract: contractId, title, at: entry.at, released, ...(investigated.length === 0 ? {} : { investigated }) };
   }

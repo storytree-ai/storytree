@@ -229,7 +229,7 @@ for (const backend of BACKENDS) {
     const file = "packages/forms/src/email.test.ts";
     const seen = (at: string) => ({ test: file, story: story.id, seen: at, evidence: `${at}: timed out`, found: "The watcher retried it", by: "the watcher" });
     const arcs = async () => (await records.list("arc")).length;
-    const bodyOf = async (id: string) => (await records.get(id))!.fields as { body: string };
+    const bodyOf = async (id: string) => (await records.get(id))!.fields as { body: string; arc: string };
     const otherArc = await flight.createArc({ title: "Fix the email form", intent: "An intent", endState: "An end state" });
     const named = await flight.addIncrement({ arc: otherArc.id, title: "Stop email.test.ts timing out", objective: "Do it", body: "The steps." });
     const arcsBefore = await arcs();
@@ -244,7 +244,7 @@ for (const backend of BACKENDS) {
     await later();
     const own = await flight.investigateFlake(seen("PR #2 at bbb2222"));
     assert.notEqual(own, named.id);
-    assert.notEqual((await records.get(own!))!.fields.arc, otherArc.id, "with no open increment to join, the test's own arc parks one");
+    assert.notEqual((await bodyOf(own!)).arc, otherArc.id, "with no open increment to join, the test's own arc parks one");
     await later();
     const other = await flight.addIncrement({ arc: otherArc.id, title: "Stop email.test.ts timing out, again", objective: "Do it", body: "The steps." });
 

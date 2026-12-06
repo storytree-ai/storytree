@@ -4,7 +4,7 @@ import { Overlay } from "@storytree/forest-world/planet";
 import type { ForestMode } from "./planet-navigation.js";
 import type { Hover } from "./sheet-pointer.js";
 
-export type ScreenMarker = { story: string; turn: GlobeTurn; left: number; top: number; pointer?: string; colour?: string };
+export type ScreenMarker = { story: string; turn: GlobeTurn; left: number; top: number };
 export type Compass = { reading: number; follow?: ((reading: number) => void) | undefined };
 
 type OverlayProps = {
@@ -24,12 +24,7 @@ export function NavigationOverlay({ hover, mode, markers, titles, away, aside, c
     {hover !== undefined && <span role="tooltip" className={`knowledge-tooltip${hover.detail === undefined ? "" : " with-detail"}`} style={{ position: "absolute", left: hover.x, top: hover.y }}>
       {hover.detail === undefined ? hover.title : <><strong>{hover.title}</strong><span className="knowledge-tooltip-detail">{hover.detail}</span></>}
     </span>}
-    {mode === "forest" && markers.map(marker => marker.pointer !== undefined ? <button key={`pointer:${marker.pointer}`} type="button" className="planet-edge-marker planet-edge-pointer"
-      data-pointer={marker.pointer}
-      style={{ left: marker.left, top: marker.top, borderColor: marker.colour, color: marker.colour }}
-      title={`${titles.get(marker.story)} · a session points your eye here`}
-      aria-label={`Show where a session points: ${titles.get(marker.story)}`}
-      onClick={() => onShow(marker)}>◎</button> : <button key={marker.story} type="button" className="planet-edge-marker"
+    {mode === "forest" && markers.map(marker => <button key={marker.story} type="button" className="planet-edge-marker"
       data-failing-story={marker.story}
       style={{ left: marker.left, top: marker.top }}
       title={`${titles.get(marker.story)} · unhealthy (storytree verified)`}

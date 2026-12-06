@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Quaternion, type Group } from "three";
-import { claimTints, replayWisps, selectionLanes, shownPointers, type FacingIsland, type ForestScene, type Island, type SessionWisp } from "@storytree/forest";
+import { claimTints, replayWisps, selectionLanes, type FacingIsland, type ForestScene, type Island, type SessionWisp } from "@storytree/forest";
 import type { Descriptor3D } from "@storytree/forest-world";
 import { PlanetWorldCanvas, sheetEyeZoom, UnderTheGlass, usePlanetGrowth, type IslandDock, type LanesNotice, type PlanetGrowth } from "@storytree/forest-world/planet";
 import type { CodePlaces } from "@storytree/knowledge-core";
@@ -90,14 +90,13 @@ export function PlanetView({ core, scene, places, wisps: live, selected, selecte
   const circled = useKept(useMemo(() => rolledToTops(ringedCapabilities(circledList, circledContracts, scene.contracts ?? []), tops), [circledList, circledContracts, scene.contracts, tops]),
     (ringed) => ringed === undefined ? "none" : JSON.stringify([...ringed].sort()));
   const rung = useKept(useMemo(() => rungLinks(scene.edges ?? [], circledContracts), [scene.edges, circledContracts]), (links) => links === undefined ? "none" : JSON.stringify([...links]));
-  const pointed = useMemo(() => shownPointers(wisps, circled), [wisps, circled]);
   const pins = useKept(scene.pins ?? NO_PINS, JSON.stringify);
   const overlays = useCallback((island: Island, descriptors: readonly Descriptor3D[], coast: readonly (readonly { x: number; z: number }[])[], docks: readonly IslandDock[] | undefined) => {
     const laidBy = docks;
     const local = { ...island, x: 0, z: 0 };
     const emphasis = shownSurfaces.sessionTints && highlighted?.length ? (highlighted.includes(island.story) ? "held" : "dimmed") : undefined;
     return <>
-      {island.land !== undefined && layout.spots.has(island.story) && <Territories story={island.story} land={island.land} coast={coast} links={links} docks={laidBy} claimed={claimed} pointed={pointed} radius={layout.radius}
+      {island.land !== undefined && layout.spots.has(island.story) && <Territories story={island.story} land={island.land} coast={coast} links={links} docks={laidBy} claimed={claimed} radius={layout.radius}
         lighting={lighting} surfaces={shownSurfaces} gate={gate?.story === island.story ? gate.pick : undefined}
         picked={island.story === selected ? pickedOnTops(selectedCapability, tops) : undefined} selection={island.story === selected ? selectedCapability : undefined} circled={circled} rung={rung} detail={detail} opened={opened} parts={partsOf.get(island.story)} />}
       <SessionIslandEmphasis emphasis={emphasis} />
@@ -107,7 +106,7 @@ export function PlanetView({ core, scene, places, wisps: live, selected, selecte
       <SelectionRing island={island.story === selected ? local : undefined} descriptors={descriptors} onGlobe />
       <DocksSeen story={island.story} docks={docks} onDocks={onDocks} />
     </>;
-  }, [wisps, claimed, pointed, selected, highlighted, circled, rung, layout.spots, layout.radius, lighting, shownSurfaces, links, gate, selectedCapability, tops, detail, onDocks, opened, partsOf, pins]);
+  }, [wisps, claimed, selected, highlighted, circled, rung, layout.spots, layout.radius, lighting, shownSurfaces, links, gate, selectedCapability, tops, detail, onDocks, opened, partsOf, pins]);
   const storeChildren = useCallback((address: string, at: readonly [number, number, number]) => shownSurfaces.nameplates && <StorePins address={address} at={at} pins={pins} detail={detail} />,
     [pins, detail, shownSurfaces.nameplates]);
   const titles = useMemo(() => new Map(scene.islands.map(i => [i.story, i.title])), [scene]);

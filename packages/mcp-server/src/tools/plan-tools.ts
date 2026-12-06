@@ -16,6 +16,7 @@ import { incrementFields } from "./work-tools.js";
 
 export { planAnswer, PLAN_BUDGET, type PlanReading } from "./plan-view.js";
 
+const NAMED_STRAYS = 3;
 const title = z.string().min(1).describe("What it is called: a short name");
 const description = z.string().min(1).optional().describe("A sentence or two on what it is for");
 const audience = z
@@ -206,13 +207,17 @@ function planContractTool(define: Define): void {
       const one = untested.length === 1;
       const open = untested.length === 0 ? "" : ` ${untested.length} other ${one ? "contract" : "contracts"} of this capability ${one ? "has" : "have"} no test yet. If this one repeats ${one ? "it" : "any of them"}, retire it and build that one (list ${one ? "it" : "them"} with \`focus\`, select "cap:${owner}", down 1, kind contract).`;
       const elsewhere = await testsElsewhere(call, owner, untested);
-      const strays = Object.entries(elsewhere).map(([title, tests]) => ` ${quoted(title)}: ${tests.map(elsewhereSaid).join("; ")}.`).join("");
+      const stray = Object.values(elsewhere).reduce((sum, tests) => sum + tests.length, 0);
+      const crowded = stray > NAMED_STRAYS;
+      const strays = crowded
+        ? ` ${stray} tests numbered for ${Object.keys(elsewhere).length} of these contracts sit in other stories' packages, which do not credit them; list each with \`focus\`.`
+        : Object.entries(elsewhere).map(([title, tests]) => ` ${quoted(title)}: ${tests.map(elsewhereSaid).join("; ")}.`).join("");
       const long = contract.fields.title.length > LONG_CONTRACT;
       const advice = long ? ` Its title runs past ${LONG_CONTRACT} characters, which often means more than one contract: ${CONTRACT_DEFINITION} Split it with edit_plan and plan_contract if so.` : "";
       const build = proved === undefined
         ? " Write its test, see it fail, and report it red."
         : ` ${proved.length === 1 ? proved[0] : `${proved.slice(0, -1).join(", ")} and ${proved.at(-1)}`} already ${proved.length === 1 ? "exists" : "exist"}, so write no test for it: ${proved.length === 1 ? "its result credits" : "their results credit"} it at the project's next test run, \`storytree health local\` in your shell.`;
-      return { text: `Planned contract ${quoted(contract.fields.title)} (${contract.id}).${joined}${named}${open}${strays}${advice}${build}`, data: { id: contract.id, orphans, untested, long, ...(strays === "" ? {} : { elsewhere }) } };
+      return { text: `Planned contract ${quoted(contract.fields.title)} (${contract.id}).${joined}${named}${open}${strays}${advice}${build}`, data: { id: contract.id, orphans, untested, long, ...(strays === "" || crowded ? {} : { elsewhere }) } };
     },
     { writes: true },
   );

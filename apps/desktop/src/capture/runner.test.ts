@@ -17,6 +17,8 @@ import type { CaptureView } from "./runner.js";
 import { browserProcess, captureSeed, closeBrowser, fakeBridge, outputFolder, pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } from "./index.js";
 import { liveAnswers } from "./live.js";
 
+setTimeout(() => process.exit(), 600_000).unref();
+
 async function launchChrome(): Promise<Browser> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -97,8 +99,10 @@ test("2.56 · a capture opens its seed's map with the layouts the seed kept alre
     const mark = on => { document.querySelector("[data-layout]")?.remove(); const m = document.createElement("div"); m.dataset.layout = on ? "settled" : "laying-out"; document.body.append(m); };
     mark(false);
     let frame = 0;
+    let now = 0;
+    performance.now = () => now;
     const marks = { 3: true, 5: false, 20: true };
-    requestAnimationFrame = callback => setTimeout(() => { frame++; if (frame in marks) mark(marks[frame]); callback(performance.now()); }, 0);
+    requestAnimationFrame = callback => setTimeout(() => { frame++; now++; if (frame in marks) mark(marks[frame]); callback(now); }, 0);
     window.lastMarkAt = () => frame >= 20 ? frame : undefined;
   </script></body>` }));
   const layouts = { "storytree.territories.story_a": "kept-a", "storytree.roads.story_a": "roads-a" };

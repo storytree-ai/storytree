@@ -129,7 +129,7 @@ test("app-setup 11.14 where the repository can have branch protection, wire_pipe
       assert.notEqual(at, -1, wired.text);
       assert.match(lines[at]!, /gh repo edit/);
       assert.match(lines[at]!, /someone\/shop/);
-      assert.match(lines.slice(Math.max(0, at - 1), at + 1).join("\n"), /user to approve|user approves|approve/);
+      assert.match(lines[at - 1]!, /auto-merge[^\n]*only if the user approves\. Never run it yourself/);
       assert.match(wired.text, /gh pr merge --auto/);
       assert.equal((wired.data.protection as { approved: boolean }).approved, false);
       assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["api repos/someone/shop/branches/main/protection"], "it only read the setting");

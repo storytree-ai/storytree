@@ -169,7 +169,7 @@ foreach ($line in $lines) {
   for (const key of Object.keys(env)) if (key.toUpperCase() === "PSMODULEPATH") delete env[key];
   execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
     ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-    { input: entries.map(entry => `${entry.kind}\t${entry.file}`).join("\n"), env, windowsHide: true, timeout: 30_000, stdio: ["pipe", "pipe", "pipe"] });
+    { input: entries.map(entry => `${entry.kind}\t${entry.file}`).join("\n"), env, windowsHide: true, timeout: 180_000, stdio: ["pipe", "pipe", "pipe"] });
 }
 
 async function waitForExit(pid: number, dir: string): Promise<void> {

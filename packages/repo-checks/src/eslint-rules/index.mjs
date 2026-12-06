@@ -4,6 +4,7 @@ import ghNumberNamesRepo from "./gh-number-names-repo.mjs";
 import gitEndOfOptions from "./git-end-of-options.mjs";
 import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
 import noComments from "./no-comments.mjs";
+import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
@@ -25,6 +26,7 @@ export default {
   rules: {
     "no-comments": noComments,
     "no-tag-strip": noTagStrip,
+    "no-first-only-sanitize": noFirstOnlySanitize,
     "no-partial-escape": noPartialEscape,
     "no-partial-regexp-escape": noPartialRegexpEscape,
     "no-one-character-escape": noOneCharacterEscape,

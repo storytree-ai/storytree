@@ -290,7 +290,7 @@ test("1.2 · A flaky test whose file name an open increment on another arc names
   assert.match(joined.fields.body, /^Seen in run 5\.\n- run 71 at aaaaaaaaaa71 \(push\): the harvest read it as a flake, since its head aaaaaaaaaa71 passed on a rerun, unchanged\.$/, "the run's evidence is added to the open increment's body");
   const parked = [...counts.investigations].filter((id) => id !== open.id);
   assert.equal(counts.flakes, 2);
-  assert.equal(counts.investigations.size, 2, "the open increment and the one new investigation");
+  assert.equal(counts.investigations.length, 2, "the open increment and the one new investigation");
   assert.equal(parked.length, 1);
   const second = (await library.list("increment")).find(({ id }) => id === parked[0])!;
   assert.equal(second.fields.title, `Find why "${fixed}" flakes, and fix the test`);

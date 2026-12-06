@@ -1,4 +1,3 @@
-// Capability 2 · Measures paired with their readers
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

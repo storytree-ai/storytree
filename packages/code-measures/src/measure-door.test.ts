@@ -1,4 +1,3 @@
-// Capability 4 · Measures over time per story
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

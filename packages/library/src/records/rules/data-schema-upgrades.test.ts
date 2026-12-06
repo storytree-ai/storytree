@@ -100,13 +100,13 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await muchLater.get("story-2"))?.fields, { name: "Visitor can pay", about: "By card" });
 
     assert.deepEqual(await later.select("story", ["summary"] as never), [
-      { ...signUp, version: 2, fields: { summary: "" } },
-      { ...pay, version: 2, fields: { summary: "By card" } },
+      { ...signUp, version: SCHEMA_VERSIONS.story + 1, fields: { summary: "" } },
+      { ...pay, version: SCHEMA_VERSIONS.story + 1, fields: { summary: "By card" } },
     ]);
     const unnamed = new SchemaRecords(transactions, { ...STORY_V2, upgrades: STORY_V2.upgrades.map(({ reads: _reads, ...step }) => step) });
     assert.deepEqual(await unnamed.select("story", ["summary"] as never), [
-      { ...signUp, version: 2, fields: { summary: "" } },
-      { ...pay, version: 2, fields: { summary: "By card" } },
+      { ...signUp, version: SCHEMA_VERSIONS.story + 1, fields: { summary: "" } },
+      { ...pay, version: SCHEMA_VERSIONS.story + 1, fields: { summary: "By card" } },
     ]);
     assert.deepEqual(await records.select("story", ["title"], { ids: [pay.id] }), [{ ...pay, fields: { title: "Visitor can pay" } }]);
 

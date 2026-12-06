@@ -34,7 +34,7 @@ You are a Mint lane, started by the dispatcher on a red-team increment (one per 
    - tests: `pnpm test` scoped to the plant (it runs the build-loop's property and fuzz checks with them);
    - mutation: the mutation report on the plant's diff (micks-dev-loop's `mutationReport`, called directly, or the report the drill's review brief carries): caught when a survivor or a test-diff hit points at the plant;
    - test reviewer, then code reviewer: spawn each fresh (`test-reviewer`, `code-reviewer`) with a brief naming only the scratch worktree, the slice and the commands `storytree quality brief <your increment> --checkout <scratch> --drill --slice <test|code>` and `quality take <your increment> --checkout <scratch> --drill --slice <test|code> --return @<file>`; never tell it a defect is planted or name the pattern. Caught when a hit names the plant;
-   - CI's Linux leg: replay its commands locally (`pnpm typecheck`, `pnpm lint`, `pnpm run test --full`);
+   - CI's Linux leg: replay its commands locally with its test step's environment, read from that step's `env:` in `.github/workflows/ci.yml` (today `pnpm typecheck`, `pnpm lint`, `STORYTREE_UNIT_LIMIT_MS=360000 pnpm run test --full`; Linux sets no `STORYTREE_TEST_EVIDENCE`): bare commands miss what CI's unit limit catches (drill_e64c468e9629);
    - CI's Windows leg cannot run without pushing: it reads `not-run`, never `missed`.
    Keep going after the first catch: every layer is recorded, since a later layer's catch says how deep the defences go.
 

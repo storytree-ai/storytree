@@ -9,6 +9,9 @@ export function endChrome(server: EndableServer | undefined, browser: { close():
   browser?.close().catch(() => {});
   if (server === undefined) return;
   const child = server.process();
+  try {
+    child.kill("SIGKILL");
+  } catch {}
   server.kill().catch(() => {});
   for (const stream of child.stdio) stream?.destroy();
   child.unref();

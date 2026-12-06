@@ -51,6 +51,10 @@ test("8.45 · storytree/no-first-only-sanitize refuses a first-only replace (a s
       refused(`export const f = (s) => s.replace("$", "").replace("x", "y");`),
       refused(String.raw`export const f = (s) => s.replace("\n", "").replace("x", "y");`),
       refused(`export const f = (s) => s.replace("$", "y");`),
+      ...[String.raw`/\*/`, String.raw`/\</`, String.raw`/\$/`, String.raw`/\t/`, String.raw`/\n/`].map((pattern) => refused(call(pattern))),
+      refused(`export const f = (items) => { for (const item of items) { const g = (t) => t.replace("*", "x"); g(item); } };`),
+      refused(`export const f = (n) => { while (n--) { const g = function (t) { return t.replace("*", "x"); }; g(n); } };`),
+      refused(`export const f = (n) => { for (let i = 0; i < n; i++) { function g(t) { return t.replace("*", "x"); } g(i); } };`),
       refused(`export const f = (s) => s.replace("*", "x").replace("|", "y");`, 2),
     ],
   });

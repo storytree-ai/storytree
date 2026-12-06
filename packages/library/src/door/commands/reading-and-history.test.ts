@@ -425,3 +425,28 @@ test("17.41 · library changes --actor lists each record one writer wrote, healt
   assert.match(await run("changes", { limit: undefined, actor: "session:nobody" }), /session:nobody wrote nothing/);
   await assert.rejects(run("changes", { limit: "2", actor: "session:bob" }), VerbRefusal, "a writer's records are all shown, so --limit does not go with --actor");
 });
+
+test("17.42 · library read <increment> --field waitsFor of an increment with no waits prints an empty list rather than refusing, as it prints the list of one that has waits; a field the increment's kind does not have, and a record that does not exist, are still refused", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const context: LibraryVerbContext = { library, project, session: "person:owner", folder: tmpdir(), writer: { actor: "person:owner" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const read = family.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
+  const readField = async (id: string, field: string) => (await read.act({ ids: [id], project: undefined, linked: false, field, out: undefined } as never, context, WORDS)).text;
+  const arc = await library.createArc({ title: "Reads", intent: "Read a field", endState: "It reads" });
+  const free = await library.addIncrement({ arc: arc.id, title: "Waits for nothing", objective: "Read it", body: "Red then green" });
+  const waiting = await library.addIncrement({ arc: arc.id, title: "Waits for a run", objective: "Read it", body: "Red then green", waitsFor: [{ releaser: "event", note: "the next run", checkBack: "2099-01-01" }] });
+
+  assert.equal(await readField(free.id, "waitsFor"), "[]");
+  assert.deepEqual(JSON.parse(await readField(waiting.id, "waitsFor")), [{ releaser: "event", note: "the next run", checkBack: "2099-01-01" }]);
+  await assert.rejects(readField(free.id, "nonsense"), (error: unknown) => error instanceof VerbRefusal && error.message.includes(`${free.id} has no field "nonsense"`));
+  await assert.rejects(readField("increment_000000000000", "waitsFor"), (error: unknown) => error instanceof VerbRefusal && error.message.includes('no record "increment_000000000000"'));
+});

@@ -325,7 +325,13 @@ test("4.34 · on Windows a file whose exit was waited on past the grace because 
     "nested/exit-slow.test.mjs": `import { readFileSync } from "node:fs";
 import { test } from "node:test";
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const ended = () => readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
+const ended = () => {
+  try {
+    return readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
+  } catch {
+    return false;
+  }
+};
 process.on("exit", () => {
   for (let waited = 0; waited < 20_000 && !ended(); waited += 20) pause(20);
   pause(4_000);

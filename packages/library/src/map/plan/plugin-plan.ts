@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
+import { frontCovers } from "../../knowledge/notes/front-covers.js";
 import { checkReferences, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, faceOf, relink, split } from "./plan-links.js";
@@ -109,7 +110,7 @@ async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, op
   await refuseTakenNumbers(run, plan, capabilities);
   const storyId = await syncStory(run, story, storyFields);
   for (const capability of plan.capabilities) await syncCapability(run, storyId, capability, capabilities.get(capabilityNumber(capability.title)!));
-  await retireDropped(run, capabilities, planned);
+  await retireDropped(run, storyId, capabilities, planned);
   return { ...run.done, story: storyId };
 }
 
@@ -252,12 +253,16 @@ async function syncContracts(run: PlanImport, capabilityId: string, capability: 
   }
 }
 
-async function retireDropped(run: PlanImport, capabilities: ReadonlyMap<number, SchemaRecord<"capability">>, planned: ReadonlySet<number>): Promise<void> {
+async function retireDropped(run: PlanImport, storyId: string, capabilities: ReadonlyMap<number, SchemaRecord<"capability">>, planned: ReadonlySet<number>): Promise<void> {
   for (const [number, gone] of capabilities) {
     if (planned.has(number)) continue;
     if ((run.heldCapabilities !== undefined && !run.heldCapabilities.has(number)) || !heldRecord(run, gone, `capability ${number}`)) {
       run.done.left.push(gone.id, ...(await contractsOf(run.records, gone.id)).map((contract) => contract.id));
       continue;
+    }
+    for (const cover of await frontCovers(run.records, gone.id)) {
+      await run.records.edit(cover.id, { frontCoverOf: storyId }, run.options);
+      run.done.edited.push(cover.id);
     }
     for (const contract of await contractsOf(run.records, gone.id)) {
       await run.records.retire(contract.id, `${run.plugin}'s plan no longer holds its capability`, run.options);

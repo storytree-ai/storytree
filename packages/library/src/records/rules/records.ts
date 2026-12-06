@@ -17,6 +17,7 @@ export type FieldEdit = {
 
 export interface CreateOptions extends WriteOptions {
   readonly id?: string;
+  readonly history?: boolean;
   readonly sequence?: string;
   readonly sequenceFloor?: number;
   readonly sequenceNeverHeld?: boolean;
@@ -60,6 +61,7 @@ export class SchemaRecords {
       validate: this.#check,
       ...writeOptionsOf(options),
       ...(await outsideReadFor(options, type)),
+      ...(options.history === undefined ? {} : { history: options.history }),
       ...(options.sequence === undefined ? {} : { sequence: options.sequence }),
       ...(options.sequenceFloor === undefined ? {} : { sequenceFloor: options.sequenceFloor }),
       ...(options.sequenceNeverHeld === undefined ? {} : { sequenceNeverHeld: options.sequenceNeverHeld }),
@@ -72,7 +74,7 @@ export class SchemaRecords {
     const inputs = [];
     for (const { type, fields, options = {} } of records) {
       if (!this.#isRecordType(type)) throw new UnknownTypeError(type, this.#known());
-      inputs.push({ id: options.id ?? newId(type), type, fields, version: this.#version(type), validate: this.#check, ...writeOptionsOf(options), ...(await outsideReadFor(options, type)) });
+      inputs.push({ id: options.id ?? newId(type), type, fields, version: this.#version(type), validate: this.#check, ...writeOptionsOf(options), ...(await outsideReadFor(options, type)), ...(options.history === undefined ? {} : { history: options.history }) });
     }
     return (await this.#transactions.saveAll(inputs, signal)) as SchemaRecord<T>[];
   }

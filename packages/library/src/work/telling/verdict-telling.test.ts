@@ -57,13 +57,26 @@ for (const backend of BACKENDS) {
     assert.ok(what.endsWith(`Being done: routed to ${fix.id} (Fix the email check, ready), ${linked.id} (Re-check the email rule, ready), ${owned.id} (Approve the email wording, held).`), what);
     assert.ok((await records.history({ id: first!.id })).length > 1, "the earlier version stays in history");
 
+    const reworded = what.replace(/It carries 2 still-red verdicts\./, "Two verdicts are folded here.");
+    assert.notEqual(reworded, what, "the count sentence was there to reword");
+    assert.ok(!/It carries/.test(reworded) && reworded.includes(`on the run ${fix.id} waited for`), "the reworded text holds no count sentence, only what finds it");
+    await records.edit(first!.id, { what: reworded });
+    await later();
+    await rewait();
+    assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 7b2", note: "third still accepts bad@" })), [], "a third still-red releasing the same work records no new FYI");
+    const thrice = await stillRed();
+    assert.deepEqual(thrice.map(({ id }) => id), [first!.id], "it folds into the same unheard one, whatever its text now says");
+    const { what: third } = thrice[0]!.fields;
+    assert.ok(/\b3\b/.test(without(third)) && !/\b2\b/.test(without(third)) && /still[- ]red/i.test(third), `and says it carries three still-red verdicts, the count kept as data not read back from its sentence: ${third}`);
+    assert.ok(third.includes("third still accepts bad@"), "and the latest verdict's note");
+
     await records.edit(first!.id, { heardAt: new Date().toISOString() });
     await later();
     await rewait();
     const [afterHeard, ...rest] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7c", note: "heard, then still accepts bad@" }));
     assert.deepEqual(rest, [], "one FYI once the earlier one is heard");
     assert.ok(afterHeard!.title.startsWith("Still red after a fix") && afterHeard!.what.includes("heard, then still accepts bad@"), "a new FYI, not a fold into the heard one");
-    assert.equal(((await records.get(first!.id))?.fields as { what?: string }).what, what, "the heard FYI is left as it was");
+    assert.equal(((await records.get(first!.id))?.fields as { what?: string }).what, third, "the heard FYI is left as it was");
 
     const other = await flight.addIncrement({ arc: arc.id, title: "Tighten the email check", objective: "Do it", body: "The steps.", links: [contract.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
     const [elsewhere, ...rather] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7d", note: "different work released" }));

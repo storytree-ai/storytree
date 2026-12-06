@@ -336,7 +336,7 @@ export class HealthRecord {
     return entryOf(record.fields, record.updatedAt);
   }
 
-  #entry(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed"): { type: "health"; fields: FieldsOf<"health">; options: { id: string; actor?: string } } {
+  #entry(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed"): { type: "health"; fields: FieldsOf<"health">; options: { id: string; actor?: string; history?: boolean } } {
     const { by, note, skip, was, source, tests, flaky } = options;
     const actor = options.actor ?? by;
     return {
@@ -353,7 +353,7 @@ export class HealthRecord {
         ...(tests === undefined ? {} : { tests: [...tests] }),
         ...(flaky === undefined || flaky.length === 0 ? {} : { flaky: [...flaky] }),
       },
-      options: { id: healthId(nodeId, kept), ...(actor === undefined ? {} : { actor }) },
+      options: { id: healthId(nodeId, kept), ...(actor === undefined ? {} : { actor }), ...(kept === "ci" ? { history: false } : {}) },
     };
   }
 

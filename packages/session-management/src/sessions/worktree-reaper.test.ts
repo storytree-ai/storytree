@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -229,6 +230,7 @@ test("4.37 a worktree reaped while a test Postgres still runs on its .pgtest/dat
       try {
         const connectsOn = async (url: string) => {
           const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 30_000 });
+          client.on("error", () => undefined);
           try {
             await client.connect();
           } finally {
@@ -383,6 +385,56 @@ test("4.37 a stop that does not take, as taskkill timing out on a loaded machine
       }
     });
   } finally {
+    await log.close();
+  }
+});
+
+test("4.37 a postmaster that dies while a remnant of its server still holds its port, as a Windows child inheriting the listening socket, keeps the folder until the port refuses connections, then removes it", async () => {
+  const log = await openActivityLog(testServerUrl());
+  const project = uniqueProjectName();
+  const remnant = createServer();
+  try {
+    await new Promise<void>((resolve) => remnant.listen(0, "127.0.0.1", resolve));
+    const port = (remnant.address() as AddressInfo).port;
+    await withTempDir(async (dir) => {
+      const repo = path.join(dir, "site");
+      git(dir, "init", "-q", "-b", "main", repo);
+      writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
+      git(repo, "add", ".gitignore");
+      git(repo, "commit", "-q", "-m", "first");
+      const folder = path.join(repo, ".claude", "worktrees", "remnant");
+      git(repo, "worktree", "add", "-q", "-b", "claude/remnant", folder, "main");
+      const postmaster = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+      const exited = new Promise((resolve) => postmaster.once("exit", resolve));
+      try {
+        const dataDir = path.join(folder, ".pgtest", "data");
+        mkdirSync(dataDir, { recursive: true });
+        writeFileSync(path.join(dataDir, "postmaster.pid"), [postmaster.pid, dataDir, Math.floor(Date.now() / 1000), port, dir, "127.0.0.1", "  1234 5678", "ready", ""].join("\n"));
+        const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+        await log.append(project, { ...here, session: "s-remnant", folder, branch: "claude/remnant", kind: "file-edited", files: ["x.ts"] });
+        await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/remnant", open: false, how: "not-ahead" });
+        await log.append(project, { ...here, session: "s-remnant", folder, branch: "claude/remnant", kind: "closed-out", safe: true, why: "merged", running: 0 });
+        const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
+        const watch = {
+          everyMs: 0,
+          budgetMs: 3_000,
+          protect: [],
+          empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
+          nameOf: (pid: number) => `"postgres.exe","${pid}"`,
+          kill: (pid: number) => process.kill(pid, "SIGKILL"),
+        };
+        assert.deepEqual(await reapWorktrees(observer, watch), [], "the port still answers, so the pass leaves the folder for a later one");
+        await exited;
+        assert.equal(existsSync(folder), true, "the folder stays while a remnant holds the server's port");
+        await new Promise<void>((resolve) => remnant.close(() => resolve()));
+        assert.deepEqual(await reapWorktrees(observer, watch), [folder]);
+        assert.equal(existsSync(folder), false);
+      } finally {
+        postmaster.kill("SIGKILL");
+      }
+    });
+  } finally {
+    remnant.close();
     await log.close();
   }
 });

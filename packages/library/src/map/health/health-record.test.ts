@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { connect } from "../../project/index.js";
 import { MissingReferenceError, NewerSchemaError, type RecordType } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
-import { capabilityStatus, type HealthEntry } from "./index.js";
+import { capabilityStatus, healthId, type HealthEntry } from "./index.js";
 import {
   assertTimestamp,
   at,
@@ -232,7 +232,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await health.health(S.id), { reported: { state: "passing" }, verified: { state: "passing" } });
   });
 
-  contract("5.5", "every health entry is kept in history with who wrote it and when, and an entry for a node that does not exist is refused", async ({ health, work, flight, records, transactions }) => {
+  contract("5.5", "every reported or verified health entry is kept in history with who wrote it and when, and an entry for a node that does not exist is refused", async ({ health, work, flight, records, transactions }) => {
     const { story, capability, contract, sibling } = await smallPlan(work);
 
     const start = Date.now();
@@ -434,6 +434,34 @@ for (const backend of BACKENDS) {
     await assert.rejects(health.recordVerifiedAll([{ contractId: contract.id, state: "passing" }, { contractId: capability.id, state: "passing" }]), MissingReferenceError);
     await assert.rejects(health.recordVerifiedAll([{ contractId: contract.id, state: "passing" }, { contractId: contract.id, state: "failing" }]), RangeError);
     assert.deepEqual(await transactions.history(), before, "a refusal writes nothing");
+  });
+
+  contract("5.38", "single and batched CI writes keep the second ci verdict current, only the created ci history row, and both verified entries", async ({ health, work, transactions }) => {
+    const { contract, sibling } = await smallPlan(work);
+    const ci = { by: "the project's CI", source: "ci" as const };
+
+    const first = await health.recordVerified(contract.id, "failing", { ...ci, note: "single first" });
+    const second = await health.recordVerified(contract.id, "passing", { ...ci, note: "single second" });
+    const batchFirst = at(await health.recordVerifiedAll([{ contractId: sibling.id, state: "not-checked", options: { ...ci, note: "batch first" } }]), 0);
+    assert.ok(batchFirst, "the first batched verdict was written");
+    const batchSecond = at(await health.recordVerifiedAll([{ contractId: sibling.id, state: "passing", options: { ...ci, note: "batch second" } }]), 0);
+    assert.ok(batchSecond, "the second batched verdict was written");
+
+    for (const { nodeId, first: firstWrite, second: secondWrite } of [
+      { nodeId: contract.id, first, second },
+      { nodeId: sibling.id, first: batchFirst, second: batchSecond },
+    ]) {
+      const ciRecord = await transactions.get(healthId(nodeId, "ci"));
+      assert.ok(ciRecord, "the ci record exists");
+      assert.deepEqual(ciRecord.fields, healthFields(nodeId, secondWrite), "the current ci record holds the second verdict");
+      assert.deepEqual((await health.health(nodeId)).ci, { ...columnOf(secondWrite), at: ciRecord.updatedAt }, "health reads that current verdict");
+      assert.deepEqual(
+        (await transactions.history({ id: ciRecord.id })).map((entry) => ({ action: entry.action, fields: entry.record.fields })),
+        [{ action: "created", fields: healthFields(nodeId, firstWrite) }],
+        "ci history holds only its creation",
+      );
+      assert.deepEqual(await health.healthHistory(nodeId), [firstWrite, secondWrite], "verified history still holds both writes");
+    }
   });
 }
 

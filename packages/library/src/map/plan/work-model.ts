@@ -1,10 +1,10 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
-import { capabilityNumber, contractNumber, loopThrough, nextFree, separated, within } from "./plan-numbers.js";
+import { capabilityNumber, contractNumber, nextFree, separated, within } from "./plan-numbers.js";
 import { type Anchor, ANCHOR_ID, type AnchorEdit, type ProjectTree, treeOf } from "./plan-tree.js";
 import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
 import { historyOf, PR_CUTOVER_ID, type PrCutover } from "./pr-cutover.js";
@@ -435,7 +435,7 @@ export class WorkModel {
   async #refuseLoop(id: string, dependsOn: readonly unknown[], known?: Map<string, string[]>): Promise<void> {
     const graph = new Map<string, readonly unknown[]>(known ?? (await faces(this.#records)));
     graph.set(id, dependsOn);
-    const loop = loopThrough(id, graph);
+    const loop = loopThrough(id, (at) => graph.get(at) ?? []);
     if (loop !== undefined) throw new DependencyLoopError(loop);
   }
 

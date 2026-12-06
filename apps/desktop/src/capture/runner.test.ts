@@ -17,6 +17,8 @@ import type { CaptureView } from "./runner.js";
 import { browserProcess, captureSeed, closeBrowser, fakeBridge, outputFolder, pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } from "./index.js";
 import { liveAnswers } from "./live.js";
 
+setTimeout(() => process.exit(), 600_000).unref();
+
 async function launchChrome(): Promise<Browser> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -97,8 +99,10 @@ test("2.56 · a capture opens its seed's map with the layouts the seed kept alre
     const mark = on => { document.querySelector("[data-layout]")?.remove(); const m = document.createElement("div"); m.dataset.layout = on ? "settled" : "laying-out"; document.body.append(m); };
     mark(false);
     let frame = 0;
+    let now = 0;
+    performance.now = () => now;
     const marks = { 3: true, 5: false, 20: true };
-    requestAnimationFrame = callback => setTimeout(() => { frame++; if (frame in marks) mark(marks[frame]); callback(performance.now()); }, 0);
+    requestAnimationFrame = callback => setTimeout(() => { frame++; now++; if (frame in marks) mark(marks[frame]); callback(now); }, 0);
     window.lastMarkAt = () => frame >= 20 ? frame : undefined;
   </script></body>` }));
   const layouts = { "storytree.territories.story_a": "kept-a", "storytree.roads.story_a": "roads-a" };
@@ -110,6 +114,21 @@ test("2.56 · a capture opens its seed's map with the layouts the seed kept alre
     "the seed's layouts are on the page before its scripts run, and one the page kept since is not put back over");
   await settledMap(page, { frames: 12, timeoutMs: 30_000 });
   assert.equal(await page.evaluate("lastMarkAt()"), 31, "a settled mark that goes again within the frames held is not taken as settled: the wait ends 12 frames after the last mark came");
+  await page.evaluate(`(() => {
+    document.querySelector("[data-layout]")?.remove();
+    const m = document.createElement("div");
+    m.dataset.layout = "laying-out";
+    m.dataset.layoutIslands = JSON.stringify([{ story: "story_b", state: "searching" }, { story: "story_c", state: "queued" }]);
+    m.textContent = "laying out 2 of 6 islands";
+    document.body.append(m);
+    window.storytreeGlobe = { islands: () => [{ story: "story_b", title: "Beta story" }, { story: "story_c", title: "Gamma story" }] };
+  })()`);
+  await assert.rejects(settledMap(page, { timeoutMs: 20 }), (error: Error) => {
+    assert.match(error.message, /Beta story \(story_b\).*searching/, "the active island's title, id and state");
+    assert.match(error.message, /Gamma story \(story_c\).*queued/, "the queued island's title, id and state");
+    assert.match(error.message, /laying out 2 of 6 islands/, "the aggregate progress remains beside them");
+    return true;
+  });
   await page.evaluate(() => document.querySelector("[data-layout]")!.remove());
   await assert.rejects(settledMap(page, { timeoutMs: 20 }), /the map did not say it had settled within 20 ms/);
   for (const name of ["code-rows", "forest"] as const) {

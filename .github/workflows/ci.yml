@@ -194,10 +194,6 @@ jobs:
         with:
           node-version-file: .node-version
           cache: ${{ matrix.system != 'Windows' && 'pnpm' || '' }}
-      # setup-node saves its cache on any ref whose key misses, and Windows never runs on main, so each
-      # pull request and queue ref saved its own 305 MB store that no other ref could read, and the
-      # repository's caches passed 10 GB and evicted main's (increment_98e7614a1953). Windows only
-      # restores here; `windows-store` saves it from main.
       - id: store
         if: matrix.system == 'Windows'
         shell: bash
@@ -513,7 +509,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .node-version
-      # Restores main's Windows pnpm store and never saves one (increment_98e7614a1953).
       - id: store
         shell: bash
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
@@ -526,9 +521,6 @@ jobs:
       - run: pnpm desktop:dist
       - run: node apps/desktop/check-install.mjs
 
-  # The one place a Windows pnpm store is saved: main's, read by every pull request and queue run
-  # (increment_98e7614a1953). A Linux job asks the cache API whether main has a store for this
-  # lockfile, so a Windows runner starts only when it has none to save.
   windows-store-lookup:
     name: does main have this lockfile's Windows pnpm store?
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -553,8 +545,6 @@ jobs:
           found=$(gh api "repos/${{ github.repository }}/actions/caches?ref=refs/heads/main&key=$KEY" --jq '[.actions_caches[] | select(.key == "'"$KEY"'")] | length')
           if [ "$found" = 0 ]; then echo "missing=true" >> "$GITHUB_OUTPUT"; fi
 
-  # Installs on Windows and saves the store under the exact key `platforms` restores. Not a need of
-  # `verify`: a failed save never fails it (increment_98e7614a1953).
   windows-store:
     name: save main's Windows pnpm store
     needs: windows-store-lookup

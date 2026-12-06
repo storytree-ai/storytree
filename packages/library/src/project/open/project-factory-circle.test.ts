@@ -183,6 +183,36 @@ test("1.38 an edit through a product of a system record it reads from its factor
   });
 });
 
+test("1.38 retiring a system record a product reads from its factory is all or nothing: a retire interrupted partway leaves the product's own copy standing and winning (ADR-1040)", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string, statement: string) => ({ title, description: `${title}.`, statement, why: "It helps.", howToApply: "Do it." });
+    const shadowed = await made.knowledge.writeKnowledge("principle", principle("Name things plainly", "The factory's wording."));
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    const own = await before.knowledge.writeKnowledge("principle", principle("Name things plainly", "The product's own wording."));
+    await before.close();
+
+    const built = await storytree.openProject(product);
+    let writes = 0;
+    const interrupted = async (): Promise<string[]> => {
+      writes += 1;
+      if (writes === 2) throw new Error("interrupted between the writes");
+      return [];
+    };
+    await assert.rejects(built.records.retire(shadowed.id, "not part of this product", { outsideRead: interrupted }), /interrupted between the writes/);
+
+    const read = await built.records.get(shadowed.id);
+    assert.equal(read?.id, own.id, "the product's own copy still answers to the factory record's id");
+    assert.equal((read?.fields as { statement?: string } | undefined)?.statement, "The product's own wording.");
+    assert.deepEqual((await built.records.list("principle")).map((each) => [each.id, (each.fields as { statement?: string }).statement]), [[own.id, "The product's own wording."]], "the product's own copy is still listed");
+    assert.deepEqual((await built.records.history({ id: own.id })).map((entry) => entry.action), ["created"], "its copy was not retired");
+    assert.deepEqual(await built.records.history({ id: shadowed.id }), [], "no record was written under the factory's id");
+  });
+});
+
 test("1.39 a product's inherited records are the factory's system records it reads and holds no record of its own for: its copies, shadows, retirements and the factory's memory left out (ADR-1040)", async () => {
   const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
   await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {

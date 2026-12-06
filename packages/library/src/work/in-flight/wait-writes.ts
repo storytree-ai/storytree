@@ -1,4 +1,4 @@
-import { byCreation, checkReference, type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, type FieldsOf, liveRecord, loopThrough, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { routesTo } from "../routing.js";
 import type { Wait, WaitFor } from "./waits.js";
 
@@ -170,21 +170,4 @@ function refuseLoop(work: WaitGraph, waiter: string, waits: readonly Wait[]): vo
     const loop = loopThrough(start, next);
     if (loop !== undefined) throw new WaitLoopError(loop);
   }
-}
-
-function loopThrough(start: string, next: (id: string) => readonly string[]): string[] | undefined {
-  const path = [{ id: start, next: next(start).values() }];
-  const reached = new Set([start]);
-  for (let step = path.at(-1); step !== undefined; step = path.at(-1)) {
-    const edge = step.next.next();
-    if (edge.done === true) {
-      path.pop();
-      continue;
-    }
-    if (edge.value === start) return [...path.map(({ id }) => id), start];
-    if (reached.has(edge.value)) continue;
-    reached.add(edge.value);
-    path.push({ id: edge.value, next: next(edge.value).values() });
-  }
-  return undefined;
 }

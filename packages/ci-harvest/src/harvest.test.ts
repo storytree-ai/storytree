@@ -582,7 +582,7 @@ test("1.7 · The harvest reads a green CI run's successful job logs once, routes
   assert.deepEqual(written, [], "nor classified as a failure or an escape");
 
   const second = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
-  assert.equal(flakes.length, 1, JSON.stringify(flakes), "all sightings in the run go together through investigateFlake, not one investigation per sighting");
+  assert.equal(flakes.length, 1, `all sightings in the run go together through investigateFlake, not one investigation per sighting: ${JSON.stringify(flakes)}`);
   assert.deepEqual({ test: flakes[0]!.test, seen: flakes[0]!.seen, by: flakes[0]!.by }, { test: testFile, seen: "run 81", by: "storytree redblue ci" });
   const evidence = String(flakes[0]!.evidence);
   assert.ok(evidence.includes("run 81"), evidence);

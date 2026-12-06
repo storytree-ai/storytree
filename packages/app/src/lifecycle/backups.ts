@@ -146,13 +146,20 @@ function writeSnapshot(partial: string, snapshot: ProjectSnapshot, stringify: (v
 }
 
 async function* linesOf(file: string): AsyncGenerator<string> {
-  let rest = "";
-  for await (const chunk of createReadStream(file, "utf8")) {
-    const parts = (rest + chunk).split("\n");
-    rest = parts.pop()!;
-    for (const part of parts) yield part.endsWith("\r") ? part.slice(0, -1) : part;
+  const trim = (line: string): string => (line.endsWith("\r") ? line.slice(0, -1) : line);
+  let pieces: string[] = [];
+  for await (const chunk of createReadStream(file, "utf8") as AsyncIterable<string>) {
+    let start = 0;
+    for (let end = chunk.indexOf("\n"); end !== -1; end = chunk.indexOf("\n", start)) {
+      pieces.push(chunk.slice(start, end));
+      yield trim(pieces.join(""));
+      pieces = [];
+      start = end + 1;
+    }
+    if (start < chunk.length) pieces.push(chunk.slice(start));
   }
-  if (rest !== "") yield rest.endsWith("\r") ? rest.slice(0, -1) : rest;
+  const last = pieces.join("");
+  if (last !== "") yield trim(last);
 }
 
 export async function readBackup(file: string): Promise<ProjectSnapshot> {

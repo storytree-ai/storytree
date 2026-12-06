@@ -544,6 +544,35 @@ test("11.17 `workspace claim` and `workspace attach` from (or `attach --folder` 
   });
 });
 
+test("11.17 `workspace attach --folder` naming an absolute worktree on the handing session's branch takes over a hold recorded on another branch (a cloud lane's harness branch), and a session on another branch is still refused by it (ADR-1037 D2)", async () => {
+  await inWorld(command, async (world) => {
+    const increment = await withRepository(world);
+    const branch = "claude/email-form-a1b2c3";
+    const fixing = path.join(path.dirname(world.folder), "fix worktree");
+    const other = path.join(path.dirname(world.folder), "other worktree");
+    git(world.folder, "worktree", "add", "-b", branch, fixing, "main");
+    git(world.folder, "worktree", "add", "-b", "claude/other-work", other, "main");
+    const run = (args: string[], cwd: string, session: string) => storytree(command.script, args, { cwd, home: world.home, env: { CLAUDE_CODE_SESSION_ID: session } });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      assert.equal((await run(["workspace", "claim", increment, "--reason", "build form"], fixing, "claude-lane")).code, 0);
+      const held = await world.run(["workspace", "hold", "12", "--holder", "claude-lane", "--branch", "claude/compassionate-babbage-lxl81l", "--increment", increment]);
+      assert.equal(held.code, 0, held.stderr);
+      assert.deepEqual((await readClaims(log, world.project)).map(({ session }) => session), ["pull-request-12"]);
+
+      const refused = await run(["workspace", "attach", increment, "--folder", other, "--reason", "I need it"], world.folder, "claude-other");
+      assert.equal(refused.code, 1, refused.stdout);
+      assert.deepEqual((await readClaims(log, world.project)).map(({ session }) => session), ["pull-request-12"], "refused elsewhere");
+
+      const named = await run(["workspace", "attach", increment, "--folder", fixing, "--reason", "fix PR #12"], world.folder, "claude-fix");
+      assert.equal(named.code, 0, named.stderr || named.stdout);
+      assert.deepEqual((await readClaims(log, world.project)).map(({ session, branch: on }) => [session, on]), [["claude-fix", branch]]);
+    } finally {
+      await log.close();
+    }
+  });
+});
+
 test("11.18 `workspace claim` takes several capabilities, as words or a comma list, all or nothing: a refusal names the holder and leaves the calling session holding none of them (ADR-1079 D2)", async () => {
   await inWorld(command, async (world) => {
     await withRepository(world);

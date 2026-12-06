@@ -65,6 +65,30 @@ test("5.45 a session on a handed-over pull request's branch, its fix session, ta
   });
 });
 
+test("5.45 a hold recorded on a branch other than the one its handing session held the claims on (a cloud lane's harness branch, before the hold's branch was the pull request's head) is still taken over, increment and capability, by a session on the handing session's branch; a session on another branch or the main checkout is refused by it (ADR-1037 D2)", async () => {
+  await withWorld(async ({ log, library, project, emailForm, as }) => {
+    const { park } = await arcOf(library);
+    const work = await park("email form", [emailForm]);
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok, true);
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), emailForm, "building the email form")).ok, true);
+    assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/harness-branch", work), [work, emailForm]);
+
+    const elsewhere = await claim(as("B", { branch: "feature/other" }), work, "I need the email form");
+    assert.ok(!elsewhere.ok && elsewhere.refused === "held" && elsewhere.holder.session === "pull-request-12", "a session on another branch is refused");
+    const fromMain = await claim(as("M"), emailForm, "I need the email form");
+    assert.ok(!fromMain.ok && fromMain.refused === "held" && fromMain.holder.session === "pull-request-12", "the main checkout is refused");
+    assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["pull-request-12", "pull-request-12"]);
+
+    const fixer = as("D", { branch: "feature/signup" });
+    assert.equal(await claimRefusal(fixer, work), undefined, "its workspace is not refused");
+    const increment = await claim(fixer, work, "fix PR #12");
+    assert.ok(increment.ok && increment.takenOverFrom?.session === "pull-request-12", increment.ok ? "taken over" : `refused by ${increment.refused === "held" ? increment.holder.session : increment.refused}`);
+    const capability = await claim(fixer, emailForm, "fix PR #12");
+    assert.ok(capability.ok && capability.takenOverFrom?.session === "pull-request-12", capability.ok ? "taken over" : `refused by ${capability.refused === "held" ? capability.holder.session : capability.refused}`);
+    assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["D", "D"]);
+  });
+});
+
 test("5.68 an increment that waits on a capability's claim is not held by the claims its own pull request holds for it: its fix session claims it, and a session on another branch is still refused (ADR-1228 D1, ADR-1037 D2)", async () => {
   await withWorld(async ({ library, emailForm, as }) => {
     const { park } = await arcOf(library);

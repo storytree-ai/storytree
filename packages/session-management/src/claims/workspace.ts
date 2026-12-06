@@ -35,7 +35,16 @@ export interface LocalBranchForWork {
   readonly folder?: string;
 }
 
-export interface ClaimedWorkspace {
+export interface AmbiguousContractNumber {
+  readonly number: string;
+  readonly contracts: readonly string[];
+}
+
+interface WorkspaceSuccess {
+  readonly ambiguous?: readonly AmbiguousContractNumber[];
+}
+
+export interface ClaimedWorkspace extends WorkspaceSuccess {
   ok: true;
   status: "ready";
   claim: Claim;
@@ -49,8 +58,12 @@ export interface ClaimedWorkspace {
 
 export type WorkspaceAnswer =
   | ClaimedWorkspace
-  | { ok: true; status: "prepared"; ref: string; name: string; base: string }
+  | ({ ok: true; status: "prepared"; ref: string; name: string; base: string } & WorkspaceSuccess)
   | WorkspaceRefusal;
+
+export function ambiguousContractText(answer: WorkspaceSuccess): string {
+  return (answer.ambiguous ?? []).map(({ number, contracts }) => `\nContract number ${number} is ambiguous: it matches ${contracts.join(", ")}. No capability was inferred for that number; cite one contract_ id explicitly.`).join("");
+}
 
 export interface WorkspaceOptions {
   readonly despiteOpenPulls?: boolean;
@@ -67,7 +80,8 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
   const refused = await workspaceRefusal(context, id, reason, watch);
   if (refused !== undefined) return refused;
   const listed = await listedCapabilities(context, id, reason);
-  if (!Array.isArray(listed)) return listed;
+  if (!("capabilities" in listed)) return listed;
+  const ambiguity = listed.ambiguous.length === 0 ? {} : { ambiguous: listed.ambiguous };
   const linked = options.newWorktree === true ? undefined : linkedWorktree(context.folder);
   const capability = linked !== undefined && (await context.library.get(id))?.type === "capability";
   if (linked !== undefined && !capability) {
@@ -83,7 +97,7 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
     const claimed = await claim({ ...context, ...here }, id, reason);
     if (!claimed.ok) return claimed;
     const base = run(here.folder, ["rev-parse", "HEAD"]).trim();
-    return { ok: true, status: "ready", claim: claimed.claim, ...here, base, existing: true, ...(claimed.takenOverFrom === undefined ? {} : { takenOverFrom: claimed.takenOverFrom }) };
+    return { ok: true, status: "ready", claim: claimed.claim, ...here, base, existing: true, ...ambiguity, ...(claimed.takenOverFrom === undefined ? {} : { takenOverFrom: claimed.takenOverFrom }) };
   }
   const inFlight = options.despiteOpenPulls === true ? undefined : await openPullsRefusal(context, id, watch);
   if (inFlight !== undefined) return inFlight;
@@ -96,7 +110,7 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
   const unlanded = options.despiteLocalBranches === true ? undefined : localBranchesRefusal(repository, id, base);
   if (unlanded !== undefined) return unlanded;
   if (context.harness === "codex") {
-    return { ok: true, status: "prepared", ref: run(repository, ["rev-parse", `refs/remotes/${base}`]).trim(), name: nameFor(id).replace(/-+/g, "-"), base };
+    return { ok: true, status: "prepared", ref: run(repository, ["rev-parse", `refs/remotes/${base}`]).trim(), name: nameFor(id).replace(/-+/g, "-"), base, ...ambiguity };
   }
 
   const where = placeFor(repository, id);
@@ -107,7 +121,7 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
     if (before?.session === context.session && before.branch !== undefined) await claim({ ...context, branch: before.branch }, id, before.reason, { moveBranch: true });
     else await release(context, id);
   };
-  const capabilities = await claimAll({ ...context, folder: where.folder, branch: where.branch }, listed, reason);
+  const capabilities = await claimAll({ ...context, folder: where.folder, branch: where.branch }, listed.capabilities, reason);
   if (!capabilities.ok) {
     await giveBack();
     return listedRefusal(capabilities);
@@ -123,7 +137,7 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
   }
   const setup = setUpWorktree(repository, where.folder, options.setupLimits);
   return {
-    ok: true, status: "ready", claim: claimed.claim, ...where, base,
+    ok: true, status: "ready", claim: claimed.claim, ...where, base, ...ambiguity,
     ...(claimed.takenOverFrom === undefined ? {} : { takenOverFrom: claimed.takenOverFrom }),
     ...(setup === undefined ? {} : { setup }),
   };
@@ -162,7 +176,8 @@ export async function attachWorkspace(context: WorkspaceContext, id: string, rea
   const refused = await workspaceRefusal(checking, id, reason, watch);
   if (refused !== undefined) return refused;
   const listed = await listedCapabilities(checking, id, reason);
-  if (!Array.isArray(listed)) return listed;
+  if (!("capabilities" in listed)) return listed;
+  const ambiguity = listed.ambiguous.length === 0 ? {} : { ambiguous: listed.ambiguous };
   const codex = context.harness === "codex";
 
   let folder: string;
@@ -191,7 +206,7 @@ export async function attachWorkspace(context: WorkspaceContext, id: string, rea
   const claimed = await claim({ ...context, folder, branch }, id, reason, moving ? { moveBranch: true } : { keepBranch: true });
   if (!claimed.ok) return claimed;
   if (claimed.alreadyHeld) return { ok: false, refused: "yours", claim: claimed.claim };
-  const capabilities = await claimAll({ ...context, folder, branch }, listed, reason);
+  const capabilities = await claimAll({ ...context, folder, branch }, listed.capabilities, reason);
   if (!capabilities.ok) {
     if (moving && before.branch !== undefined) await claim({ ...context, branch: before.branch }, id, before.reason, { moveBranch: true });
     else await release(context, id);
@@ -214,7 +229,7 @@ export async function attachWorkspace(context: WorkspaceContext, id: string, rea
   const repository = codex && !wasSetUp(folder) ? repositoryOf(context.folder) : undefined;
   const setup = typeof repository === "string" ? setUpWorktree(repository, folder) : undefined;
   return {
-    ok: true, status: "ready", claim: claimed.claim, folder, branch, base,
+    ok: true, status: "ready", claim: claimed.claim, folder, branch, base, ...ambiguity,
     ...(claimed.takenOverFrom === undefined ? {} : { takenOverFrom: claimed.takenOverFrom }),
     ...(setup === undefined ? {} : { setup }),
   };
@@ -238,38 +253,47 @@ async function workspaceRefusal(context: WorkspaceContext, id: string, reason: s
   return claimRefusal(context, id, reason);
 }
 
-async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<string[] | ListedHeld> {
+async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[] } | ListedHeld> {
   const work = await context.library.get(id);
-  if (work?.type !== "increment") return [];
+  if (work?.type !== "increment") return { capabilities: [], ambiguous: [] };
   const fields = work.fields as { capabilities?: string[]; body?: string; links?: string[] };
   const listed = [...new Set(fields.capabilities ?? [])].sort();
-  if (listed.length === 0) listed.push(...(await fillCapabilities(context, id, fields.body ?? "", fields.links ?? [])));
+  const filled = listed.length === 0 ? await fillCapabilities(context, id, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
   const free: string[] = [];
-  for (const capability of listed) {
+  for (const capability of filled.capabilities) {
     const refused = await claimRefusal(context, capability, reason, id);
     if (refused?.refused === "held") return { ...refused, listed: capability };
     if (refused === undefined) free.push(capability);
   }
-  return free;
+  return { capabilities: free, ambiguous: filled.ambiguous };
 }
 
-async function fillCapabilities(context: WorkspaceContext, id: string, body: string, links: string[]): Promise<string[]> {
+async function fillCapabilities(context: WorkspaceContext, id: string, body: string, links: string[]): Promise<{ capabilities: string[]; ambiguous: AmbiguousContractNumber[] }> {
   const named = new Set(body.match(/capability_[0-9a-f]+/g) ?? []);
   for (const link of new Set([...links, ...(body.match(/contract_[0-9a-f]+/g) ?? [])])) {
     const linked = await context.library.get(link);
     if (linked?.type === "contract") named.add((linked.fields as { capability?: string }).capability ?? "");
   }
   const numbers = new Set(body.match(/(?<![\d.])\d+\.\d+(?!\d|\.\d)/g) ?? []);
+  const ambiguous: AmbiguousContractNumber[] = [];
   if (numbers.size > 0) {
+    const matches = new Map<string, { id: string; capability: string }[]>();
     for (const contract of await context.library.list("contract")) {
       const number = /^(\d+\.\d+)(?![\d.])/.exec(String(contract.fields.title ?? ""))?.[1];
-      if (number !== undefined && numbers.has(number)) named.add((contract.fields as { capability?: string }).capability ?? "");
+      if (number === undefined || !numbers.has(number)) continue;
+      const capability = (contract.fields as { capability?: string }).capability ?? "";
+      matches.set(number, [...(matches.get(number) ?? []), { id: contract.id, capability }]);
     }
+    for (const [number, contracts] of matches) {
+      if (contracts.length === 1) named.add(contracts[0]!.capability);
+      else ambiguous.push({ number, contracts: contracts.map(({ id }) => id).sort() });
+    }
+    ambiguous.sort((a, b) => a.number.localeCompare(b.number));
   }
   const live: string[] = [];
   for (const capability of [...named].sort()) if ((await context.library.get(capability))?.type === "capability") live.push(capability);
   if (live.length > 0) await context.library.editIncrement(id, { capabilities: live }, { ...context.writer, actor: `session:${context.session}` });
-  return live;
+  return { capabilities: live, ambiguous };
 }
 
 function listedRefusal(answer: Extract<ClaimAllAnswer, { ok: false }>): WorkspaceRefusal {

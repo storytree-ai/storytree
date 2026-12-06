@@ -533,3 +533,72 @@ test("1.6 · The harvest reads a failed run's facts when one failed job's log Gi
   const reset = new Error(`gh api ${API}/actions/jobs/4104/logs: connection reset`);
   await assert.rejects(reading(4104, reset), (error) => error === reset, "a job id holding 410 or 404 is no HTTP status");
 });
+
+test("1.7 · The harvest reads a green CI run's successful job logs once, routes every rescued oxlint git setup stall as one investigation's evidence without recording a failure or escape, and retries an unread log", async () => {
+  const run = failed(81, { event: "merge_group", branch: "gh-readonly-queue/main/pr-407-cafe", conclusion: "success" });
+  const testFile = String.raw`packages\repo-checks\src\oxlint.test.mjs`;
+  const sightings = [
+    "oxlint.test.mjs git setup retried: git fetch --prune origin timed out after 60000 ms",
+    "oxlint.test.mjs git setup retried: git checkout -q work timed out after 1250 ms",
+    "oxlint.test.mjs git setup retried: git update-ref refs/remotes/origin/main HEAD timed out after 250 ms",
+  ];
+  const apiRun = { id: run.id, run_attempt: run.attempt, name: run.workflow, event: run.event, head_sha: run.head, head_branch: run.branch, conclusion: run.conclusion, created_at: run.createdAt, pull_requests: [] };
+  const linuxLog = `${API}/actions/jobs/810/logs`;
+  const windowsLog = `${API}/actions/jobs/811/logs`;
+  const base = gitHub({
+    [`${API}/actions/runs?status=failure&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [] },
+    [`${API}/actions/runs?status=timed_out&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [] },
+    [`${API}/actions/runs?status=success&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [apiRun] },
+    [`${API}/actions/runs/81/attempts/1/jobs?per_page=100`]: { jobs: [
+      { id: 810, name: "verify on Linux", conclusion: "success", steps: [{}] },
+      { id: 811, name: "verify on Windows", conclusion: "success", steps: [{}] },
+      { id: 812, name: "not run", conclusion: "skipped", steps: [] },
+    ] },
+    [linuxLog]: [`# ${sightings[0]}`, `2026-11-17T08:02:00Z ${sightings[1]}`].join("\n"),
+    [windowsLog]: `2026-11-17T08:03:00Z # ${sightings[2]}`,
+    [`${API}/actions/runs?head_sha=${run.head}&status=success&per_page=100&page=1`]: { workflow_runs: [apiRun] },
+  });
+  let unread = true;
+  const logReads: string[] = [];
+  const github: GitHub & { asked: string[] } = {
+    asked: base.asked,
+    json: base.json,
+    text: async (route) => {
+      logReads.push(route);
+      if (route === windowsLog && unread) {
+        unread = false;
+        throw new Error("connection reset");
+      }
+      return base.text(route);
+    },
+  };
+  const source = gitHubSource(github, REPO, watcherOf(), scope);
+  const ledger = memoryLedger();
+  const { library, flakes, written } = libraryOf();
+
+  const first = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.deepEqual({ unread: first.unread, flakes: first.flakes }, { unread: 1, flakes: 0 }, "a green run whose log GitHub could not read is left unread, with no investigation evidence yet");
+  assert.deepEqual([...ledger.rows], [], "the unread green run is not harvested");
+  assert.deepEqual(written, [], "nor classified as a failure or an escape");
+
+  const second = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.equal(flakes.length, 1, `all sightings in the run go together through investigateFlake, not one investigation per sighting: ${JSON.stringify(flakes)}`);
+  assert.deepEqual({ test: flakes[0]!.test, seen: flakes[0]!.seen, by: flakes[0]!.by, found: flakes[0]!.found }, {
+    test: testFile, seen: "run 81", by: "storytree redblue ci",
+    found: "The daily harvest of green CI runs found a rescued git setup stall run 81 (PR #407) at aaaaaaaaaa81",
+  });
+  const evidence = String(flakes[0]!.evidence);
+  assert.ok(evidence.startsWith("run 81 (PR #407) at aaaaaaaaaa81 (merge_group): "), evidence);
+  for (const sighting of sightings) assert.ok(evidence.includes(sighting), `${sighting}\nwas missing from:\n${evidence}`);
+  assert.deepEqual({ flakes: second.flakes, investigations: second.investigations.length, real: second.real, escaped: second.escaped, infra: second.infra, noTest: second.noTest, waiting: second.waiting, unsettled: second.unsettled, unread: second.unread },
+    { flakes: 1, investigations: 1, real: 0, escaped: 0, infra: 0, noTest: 0, waiting: 0, unsettled: 0, unread: 0 });
+  assert.deepEqual(written, [], "the passing run is no real failure or escape");
+  assert.deepEqual([...ledger.rows.keys()], [81], "the successfully read green run is harvested");
+
+  const jobReads = () => base.asked.filter((route) => route === `${API}/actions/runs/81/attempts/1/jobs?per_page=100`).length;
+  assert.equal(jobReads(), 2, "the unread run's jobs were read again");
+  await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.equal(jobReads(), 2, "the harvested green run's jobs are not read again");
+  assert.deepEqual(logReads, [linuxLog, windowsLog, linuxLog, windowsLog], "both successful jobs' logs are retried after the reset, the skipped job's log is never read, and harvesting reads neither log again");
+  assert.equal(flakes.length, 1, "harvesting again adds no duplicate evidence or investigation");
+});

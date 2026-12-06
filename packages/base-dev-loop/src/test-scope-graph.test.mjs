@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import * as graphScope from "./test-scope.mjs";
-import { parseTestArgs, planRun, readWorkspace, scopeFor, scopeLine, unitGlobs } from "./test-scope.mjs";
+import { parseTestArgs, planRun, readWorkspace, scopeFor, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
 
 const HARNESS = "packages/repo-checks/src/test.mjs";
@@ -389,18 +389,29 @@ test("2.11 · the real workspace: a session-management test-file-only change sel
   assert.match(loop.reason, /harness/);
 });
 
-test("2.12 · the graph scope is chosen by --graph or STORYTREE_TEST_SCOPE=graph and nothing else", () => {
+test("2.12 · --graph and --package each set their flag and together are refused naming both; the usage names --package", () => {
   assert.equal(parseTestArgs(["--graph"]).flags.graph, true);
   assert.equal(parseTestArgs(["--graph"]).refusal, undefined);
+  assert.equal(parseTestArgs(["--package"]).flags.package, true);
+  assert.equal(parseTestArgs(["--package"]).refusal, undefined);
+  assert.ok(!parseTestArgs([]).flags.package);
   assert.ok(!parseTestArgs([]).flags.graph);
-  const optIn = api("graphOptIn");
-  assert.equal(optIn({ flags: { graph: true }, env: {} }), true);
-  assert.equal(optIn({ flags: {}, env: { STORYTREE_TEST_SCOPE: "graph" } }), true);
-  assert.equal(optIn({ flags: {}, env: {} }), false);
-  assert.equal(optIn({ flags: {}, env: { STORYTREE_TEST_SCOPE: "full" } }), false);
+  assert.match(parseTestArgs(["--graph", "--package"]).refusal ?? "", /--graph.*--package|--package.*--graph/s);
+  assert.match(parseTestArgs(["--package", "--graph"]).refusal ?? "", /--graph.*--package|--package.*--graph/s);
+  assert.match(TEST_USAGE, /--package/);
 });
 
-test("2.12 · scopeFor decides as today unless asked for the graph, which reads the same git changes", (t) => {
+test("2.12 · with no scope chosen the scope is the import graph; --package or STORYTREE_TEST_SCOPE=package chooses package scope, --graph or STORYTREE_TEST_SCOPE=graph the graph", () => {
+  const choose = api("testScope");
+  assert.equal(choose({ flags: {}, env: {} }), "graph");
+  assert.equal(choose({ flags: { graph: false, package: false }, env: {} }), "graph");
+  assert.equal(choose({ flags: { package: true }, env: {} }), "package");
+  assert.equal(choose({ flags: {}, env: { STORYTREE_TEST_SCOPE: "package" } }), "package");
+  assert.equal(choose({ flags: { graph: true }, env: {} }), "graph");
+  assert.equal(choose({ flags: {}, env: { STORYTREE_TEST_SCOPE: "graph" } }), "graph");
+});
+
+test("2.12 · scopeFor decides by package when not asked for the graph and by the import graph when asked, reading the same git changes", (t) => {
   const root = workspace(t, {
     packages: {
       "packages/site": { name: "@x/site", files: { "src/site.mjs": "", "src/a.test.mjs": 'import "./site.mjs";\n', "src/b.test.mjs": "" } },
@@ -413,11 +424,23 @@ test("2.12 · scopeFor decides as today unless asked for the graph, which reads 
   write(root, "packages/site/src/b.test.mjs", "edited\n");
   const ws = readWorkspace(root);
 
-  const today = scopeFor(root, ws);
-  assert.equal(today.mode, "affected");
-  assert.deepEqual(today.dirs, ["packages/site"]);
-  assert.equal(today.select, undefined);
+  const byPackage = scopeFor(root, ws);
+  assert.equal(byPackage.mode, "affected");
+  assert.deepEqual(byPackage.dirs, ["packages/site"]);
+  assert.equal(byPackage.select, undefined);
   assert.deepEqual(shape(scopeFor(root, ws, { graph: true })), { mode: "graph", dirs: ["packages/site"], select: { "packages/site": ["packages/site/src/b.test.mjs"] } });
+});
+
+test("2.2 · an origin/main that cannot be read runs everything in the import-graph scope too, saying so", (t) => {
+  const root = workspace(t, {
+    packages: { "packages/site": { name: "@x/site", files: { "src/site.mjs": "", "src/a.test.mjs": 'import "./site.mjs";\n' } } },
+  });
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "base");
+  const decision = scopeFor(root, readWorkspace(root), { graph: true });
+  assert.equal(decision.mode, "full");
+  assert.match(decision.reason, /origin\/main/);
 });
 
 test("2.12 · a graph decision runs its dirs and carries its selection, and --full, --only and --rerun-failed behave as without it", (t) => {
@@ -473,7 +496,7 @@ function branchOfTwoTests(t) {
   return root;
 }
 
-test("2.12 · pnpm test runs the whole affected package as today, and with --graph or the env opt-in prints the graph scope line and runs only the files that reach the change", (t) => {
+test("2.12 · pnpm test with no scope chosen prints the graph scope line and runs only the files that reach the change; --package or STORYTREE_TEST_SCOPE=package runs the whole affected package; --graph still chooses the graph", (t) => {
   const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
   const run = (argv, extraEnv = {}) => {
     const root = branchOfTwoTests(t);
@@ -481,6 +504,7 @@ test("2.12 · pnpm test runs the whole affected package as today, and with --gra
     t.after(() => removeTemp(home));
     const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused", ...extraEnv };
     for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "NODE_TEST_CONTEXT"]) delete env[name];
+    if (extraEnv.STORYTREE_TEST_SCOPE === undefined) delete env.STORYTREE_TEST_SCOPE;
     const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(root)} });`;
     const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 });
     const output = result.stdout + result.stderr;
@@ -488,15 +512,48 @@ test("2.12 · pnpm test runs the whole affected package as today, and with --gra
     return { output, ran: ["a", "b"].filter((name) => existsSync(path.join(root, `ran-${name}`))) };
   };
 
-  const today = run([]);
-  assert.match(today.output, /^scope: affected /m, today.output);
-  assert.deepEqual(today.ran, ["a", "b"]);
+  const byDefault = run([]);
+  assert.match(byDefault.output, /^scope: graph — .*import graph/m, byDefault.output);
+  assert.deepEqual(byDefault.ran, ["a"]);
 
-  const flagged = run(["--graph"]);
-  assert.match(flagged.output, /^scope: graph — .*import graph/m, flagged.output);
-  assert.deepEqual(flagged.ran, ["a"]);
+  const flagged = run(["--package"]);
+  assert.match(flagged.output, /^scope: affected /m, flagged.output);
+  assert.deepEqual(flagged.ran, ["a", "b"]);
 
-  const env = run([], { STORYTREE_TEST_SCOPE: "graph" });
-  assert.match(env.output, /^scope: graph — .*import graph/m, env.output);
-  assert.deepEqual(env.ran, ["a"]);
+  const env = run([], { STORYTREE_TEST_SCOPE: "package" });
+  assert.match(env.output, /^scope: affected /m, env.output);
+  assert.deepEqual(env.ran, ["a", "b"]);
+
+  const graph = run(["--graph"]);
+  assert.match(graph.output, /^scope: graph — .*import graph/m, graph.output);
+  assert.deepEqual(graph.ran, ["a"]);
+
+  const envGraph = run([], { STORYTREE_TEST_SCOPE: "graph" });
+  assert.match(envGraph.output, /^scope: graph — .*import graph/m, envGraph.output);
+  assert.deepEqual(envGraph.ran, ["a"]);
+});
+
+function ciTestStepScope(event) {
+  const lines = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").split("\n");
+  const start = lines.findIndex((line) => /^\s*- run: pnpm run test\b/.test(line));
+  assert.ok(start >= 0, "ci.yml has a `pnpm run test` step");
+  const indent = lines[start].match(/^\s*/)[0].length;
+  const step = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() !== "" && line.match(/^\s*/)[0].length <= indent) break;
+    step.push(line);
+  }
+  const entry = step.find((line) => /^\s*STORYTREE_TEST_SCOPE:/.test(line));
+  if (entry === undefined) return "";
+  const value = entry.replace(/^\s*STORYTREE_TEST_SCOPE:\s*/, "").trim();
+  const ternary = value.match(/^\$\{\{\s*github\.event_name\s*(==|!=)\s*'(\w+)'\s*&&\s*'(\w*)'\s*\|\|\s*'(\w*)'\s*\}\}$/);
+  if (ternary === null) return value.replace(/^['"]|['"]$/g, "");
+  const [, operator, named, then, otherwise] = ternary;
+  return (operator === "==") === (event === named) ? then : otherwise;
+}
+
+test("2.13 · CI's test step takes the graph scope (or the default) for a pull request and package scope for the merge group and the push to main", () => {
+  assert.ok(["graph", ""].includes(ciTestStepScope("pull_request")), ciTestStepScope("pull_request"));
+  assert.equal(ciTestStepScope("merge_group"), "package");
+  assert.equal(ciTestStepScope("push"), "package");
 });

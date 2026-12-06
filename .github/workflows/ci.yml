@@ -206,7 +206,7 @@ jobs:
       - run: pnpm check:evidence
       # packages/repo-checks/src/test.mjs starts a throwaway Postgres from this machine's @embedded-postgres package
       # (linux-x64, darwin-arm64 or windows-x64). Its first line is the `scope:` decision
-      # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes, ADR-0649 D4) and its last the
+      # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes) and its last the
       # PASS / FAIL table per package.
       # A fresh runner has no timing history, so every unit would get the fixed 3 minutes; on main
       # Windows agent-link passed in 171.3 s and macOS forest in 170.0 s (run 37839884329), and
@@ -273,6 +273,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(steps.test-limit.outputs.minutes) }}
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000
+          STORYTREE_TEST_SCOPE: ${{ github.event_name == 'pull_request' && 'graph' || 'package' }}
           STORYTREE_TEST_EVIDENCE: ${{ matrix.system == 'Windows' && '.pgtest/windows-evidence' || '' }}
       # Before a test a pull request adds counts, it runs five more times, on Linux and on Windows (one shard's job), through
       # the same test entry (packages/base-dev-loop/src/repeat-new-tests.mjs, arc_9631097b677e): a repeat that fails names the

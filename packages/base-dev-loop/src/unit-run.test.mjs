@@ -303,7 +303,8 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
     return [
       { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
       { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
-      { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
+      { pid: runner.pid + 4, ppid: runner.pid, cpuMs: 50, commandLine: "node helper.mjs" },
+      { pid: runner.pid + 2, ppid: runner.pid + 4, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
       { pid: runner.pid + 3, ppid: 4, cpuMs: 10_000 * calls.length, commandLine: "MsMpEng.exe" },
     ];
   };

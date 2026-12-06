@@ -7,7 +7,8 @@ import { git } from "@storytree/project-and-caller/testing/folders";
 import { claim, makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
 import { sessionTools, type ToolCall } from "../tools.js";
-import { withWorld } from "../testing/workspace-world.js";
+import { withWorld, WORDS } from "../testing/workspace-world.js";
+import { WORKSPACE_FAMILIES } from "./verbs.js";
 
 test("5.62 · claiming an increment says to close it with its pull request where the folder's origin is on GitHub, and with a note naming the local commit where it has no remote", async () => {
   await withWorld(async ({ dir, log, library, project, site, park }) => {
@@ -204,5 +205,75 @@ test("5.85 · a number or contract id that resolves to no contract fills nothing
     const kept = await makeWorkspace(as("A", site), listed, "building the listed one");
     assert.ok(kept.ok && kept.status === "ready", JSON.stringify(kept));
     assert.deepEqual(await listOf(listed), [second]);
+  });
+});
+
+test("5.85 · an N.M number carried by live contracts in two stories fills and claims neither capability, and the public make_workspace tool and workspace command report the number and both matching contract ids", async () => {
+  await withWorld(async ({ log, library, project, site, as }) => {
+    const firstStory = await library.addStory({ title: "Visitor can sign up" });
+    const secondStory = await library.addStory({ title: "Visitor can reset a password" });
+    const first = (await library.addCapability({ title: "Form", story: firstStory.id })).id;
+    const second = (await library.addCapability({ title: "Reset", story: secondStory.id })).id;
+    const firstContract = (await library.addContract({ title: "18.7 · Rejects a bad email", capability: first })).id;
+    const secondContract = (await library.addContract({ title: "18.7 · Rejects an expired token", capability: second })).id;
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string) => (await library.addIncrement({ arc, title, objective: title, body: "Pin contract 18.7." })).id;
+    const fromTool = await increment("ambiguous through the tool");
+    const fromCommand = await increment("ambiguous through the command");
+    const tools = new Map<string, (args: Record<string, unknown>, call: ToolCall) => Promise<{ text: string; refused?: boolean }>>();
+    sessionTools().registerTools?.((name, _description, _input, act) => { tools.set(name, act as never); });
+
+    const tool = await tools.get("make_workspace")!({ increment: fromTool, reason: "building the ambiguous one" }, { library, log, project, caller: { session: "A" }, folder: site, quietMs: 0, writer: {} } as unknown as ToolCall);
+    assert.notEqual(tool.refused, true, tool.text);
+    const command = await WORKSPACE_FAMILIES[0]!.bare!.act({ work: fromCommand, reason: "building the other ambiguous one", "despite-open-pulls": false }, as("A"), WORDS);
+    const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const mine = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    assert.deepEqual(await listOf(fromTool), []);
+    assert.deepEqual(await listOf(fromCommand), []);
+    assert.deepEqual(await mine(), [fromCommand, fromTool].sort());
+    for (const [door, text] of [["make_workspace tool", tool.text], ["workspace command", command.text]] as const) {
+      assert.match(text, /ambiguous/i, door);
+      assert.match(text, /18\.7/, door);
+      assert.ok(text.includes(firstContract), `${door}: ${text}`);
+      assert.ok(text.includes(secondContract), `${door}: ${text}`);
+      assert.match(text, /cite .*contract/i, door);
+    }
+  });
+});
+
+test("5.85 · beside an ambiguous N.M number, explicit capability and contract ids and a linked contract still fill and claim their capabilities, and none of the ambiguous contracts' capabilities", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const firstStory = await library.addStory({ title: "Visitor can sign up" });
+    const secondStory = await library.addStory({ title: "Visitor can reset a password" });
+    const capability = async (title: string, story: string) => (await library.addCapability({ title, story })).id;
+    const [ambiguousFirst, ambiguousSecond, explicit, byIdCapability, linkedCapability] = await Promise.all([
+      capability("Form", firstStory.id),
+      capability("Reset", secondStory.id),
+      capability("Audit", firstStory.id),
+      capability("Mail", secondStory.id),
+      capability("Queue", firstStory.id),
+    ]);
+    await library.addContract({ title: "18.7 · Rejects a bad email", capability: ambiguousFirst });
+    await library.addContract({ title: "18.7 · Rejects an expired token", capability: ambiguousSecond });
+    const byId = (await library.addContract({ title: "18.8 · Sends the welcome", capability: byIdCapability })).id;
+    const linked = (await library.addContract({ title: "18.9 · Retries a bounce", capability: linkedCapability })).id;
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await library.addIncrement({
+      arc,
+      title: "mixed with an ambiguous number",
+      objective: "mixed with an ambiguous number",
+      body: `Pin contract 18.7, ${byId}, and ${explicit}.`,
+      links: [linked],
+    });
+
+    const made = await makeWorkspace(as("A"), id, "building the mixed ambiguous one");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    const expected = [byIdCapability, explicit, linkedCapability].sort();
+    assert.deepEqual(((await library.get(id))?.fields as { capabilities?: string[] }).capabilities, expected);
+    const mine = (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+    assert.deepEqual(mine, [...expected, id].sort());
+    assert.ok(!mine.includes(ambiguousFirst));
+    assert.ok(!mine.includes(ambiguousSecond));
   });
 });

@@ -1,4 +1,3 @@
-// Capability 10 · The allocation rule
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

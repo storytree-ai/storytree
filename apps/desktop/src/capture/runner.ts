@@ -86,20 +86,9 @@ export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000 
   if (held !== true) {
     const diagnostics = await page.evaluate<{ progress: string; islands: string[] }>(`(() => {
       const mark = document.querySelector('[data-layout="laying-out"]');
-      let listed = [];
-      try {
-        const parsed = JSON.parse(mark?.dataset.layoutIslands ?? "[]");
-        if (Array.isArray(parsed)) listed = parsed;
-      } catch {}
-      let titles = new Map();
-      try {
-        titles = new Map((globalThis.storytreeGlobe?.islands?.() ?? []).flatMap(island =>
-          typeof island?.story === "string" && typeof island?.title === "string" ? [[island.story, island.title]] : []));
-      } catch {}
-      const islands = listed.flatMap(island => {
-        if (typeof island?.story !== "string" || typeof island?.state !== "string") return [];
-        return [(titles.get(island.story) ?? island.story) + " (" + island.story + "): " + island.state];
-      });
+      const titles = new Map((globalThis.storytreeGlobe?.islands?.() ?? []).map(island => [island.story, island.title]));
+      const islands = JSON.parse(mark?.dataset.layoutIslands ?? "[]").map(island =>
+        titles.get(island.story) + " (" + island.story + "): " + island.state);
       return { progress: mark?.textContent ?? "no layout mark on the page", islands };
     })()`);
     const unsettled = diagnostics.islands.length === 0 ? "" : `\n${diagnostics.islands.map((island: string) => `  ${island}`).join("\n")}`;

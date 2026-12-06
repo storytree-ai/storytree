@@ -295,3 +295,64 @@ test("5.27 · `plugin import-plan` refuses, writing nothing, when any contract i
     await dropTestDatabases([`storytree_${run}`]);
   }
 });
+
+test("5.28 · `plugin import-plan` from a git checkout refuses, writing nothing, while the plugin's plan file there is not committed as it stands (edited since its commit, or never committed), saying to commit it and land that commit on the factory's main; a committed plan imports as before", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "storytree-home-"));
+  const saved = process.env.STORYTREE_HOME;
+  process.env.STORYTREE_HOME = home;
+  t.after(async () => {
+    if (saved === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = saved;
+    await removeTemp(home);
+  });
+  const factory = path.join(home, "factory");
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=lane", "-c", "user.email=lane@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: "pipe" });
+  const writeManifest = (plugin: string) => {
+    const folder = path.join(factory, "plugins", plugin);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name: plugin, storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }));
+  };
+  const writePlan = (plugin: string, contracts: string[]) => {
+    writeManifest(plugin);
+    writeFileSync(path.join(factory, "plugins", plugin, "plan.json"), JSON.stringify({ story: { title: plugin }, capabilities: [{ title: "1 · The address", contracts: contracts.map((title) => ({ title })) }] }, null, 2));
+  };
+  mkdirSync(factory);
+  git(factory, "init", "-q", "-b", "main");
+  writePlan("voice", ["1.1 · A wrong path is answered 404"]);
+  writeManifest("echo");
+  git(factory, "add", ".");
+  git(factory, "commit", "-q", "-m", "voice's plan, echo's manifest");
+
+  const { PLUGIN_FAMILIES } = await import("./verbs.js");
+  const importVerb = PLUGIN_FAMILIES[0]!.verbs.find((each) => "name" in each.command && each.command.name === "import-plan")!;
+  const words = { door: "command" as const, say: (step: { command?: string }) => `storytree ${step.command}` };
+  const run = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const library = await storytree.openProject(run);
+    const importPlan = (plugin: string) => importVerb.act({ plugin, from: factory } as never, { folder: home, project: run, library, session: "test" } as never, words);
+    const titles = async (plugin: string) => (await library.projectTree()).stories.find(({ plugin: named }) => named === plugin)?.capabilities.flatMap(({ contracts }) => contracts.map(({ title }) => title)).sort();
+    const refusedToCommit = (error: unknown) => error instanceof VerbRefusal && /commit/.test(error.message) && /plan\.json/.test(error.message) && /factory's main/.test(error.message);
+
+    assert.match((await importPlan("voice")).text, /: 3 added, 0 edited, 0 retired, 0 kept\.$/);
+    assert.deepEqual(await titles("voice"), ["1.1 · A wrong path is answered 404"]);
+
+    writePlan("voice", ["1.1 · A wrong path is answered 404", "1.2 · A wrong method is answered 405"]);
+    await assert.rejects(importPlan("voice"), refusedToCommit, "an edited, uncommitted plan is refused");
+    assert.deepEqual(await titles("voice"), ["1.1 · A wrong path is answered 404"], "the refused import wrote nothing");
+
+    writePlan("echo", ["1.1 · A wrong path is answered 404"]);
+    await assert.rejects(importPlan("echo"), refusedToCommit, "a plan never committed is refused");
+    assert.equal(await titles("echo"), undefined, "the refused import adopted no story");
+
+    git(factory, "add", ".");
+    git(factory, "commit", "-q", "-m", "1.2 and echo's plan");
+    assert.match((await importPlan("voice")).text, /: 1 added, 0 edited, 0 retired, 3 kept\.$/);
+    assert.deepEqual(await titles("voice"), ["1.1 · A wrong path is answered 404", "1.2 · A wrong method is answered 405"]);
+    assert.match((await importPlan("echo")).text, /: 3 added, 0 edited, 0 retired, 0 kept\.$/);
+    assert.deepEqual(await titles("echo"), ["1.1 · A wrong path is answered 404"]);
+  } finally {
+    await storytree.close();
+    await dropTestDatabases([`storytree_${run}`]);
+  }
+});

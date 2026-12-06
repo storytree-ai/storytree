@@ -29,7 +29,7 @@ const FROM_FLIGHT = [
 ] as const satisfies readonly (keyof Project["flight"])[];
 const FROM_HEALTH = ["reportHealth", "recordVerified", "recordVerifiedAll", "recordObserved", "recordUnclaimed", "markVerifiedPending", "health", "healthHistory"] as const satisfies readonly (keyof Project["health"])[];
 const FROM_KNOWLEDGE = [
-  "recordDecision", "numberDecision", "decisionNumberPlan", "numberDecisionsFromFullRecord", "setDecisionNumberFloor", "numberFoundingDecisions",
+  "recordDecision", "setDecisionNumberFloor",
   "writeKnowledge", "defineTerm", "editNote", "search", "searchEach", "rank", "rankAll", "findPhrase",
   "relatedNotes", "related", "relatedEach", "definitions", "frontCovers", "decision", "decisions", "composeStatement", "moveNarrowsToClauses", "supersessionPairs", "decisionLinkBacklog", "decisionLinkChanges", "archivedLinks", "pruneLink", "restoreLink", "refile",
 ] as const satisfies readonly (keyof Project["knowledge"])[];

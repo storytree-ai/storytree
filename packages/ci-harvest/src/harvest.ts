@@ -200,7 +200,9 @@ async function routeFlake(routing: Routing, run: FailedRun, where: string, one: 
   if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
   const id = await investigateFlakyTest(library as Library, {
     test: one.test, ...(one.unit === undefined ? {} : { unit: one.unit }), seen: `run ${run.id}`, by: BY,
-    evidence: `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
+    evidence: run.conclusion === "success"
+      ? `${where} (${run.event}): ${one.why}`
+      : `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
     found: run.conclusion === "success"
       ? `The daily harvest of green CI runs found a rescued git setup stall ${where}`
       : `The daily harvest of failed CI runs found it failing ${where}`,
@@ -224,7 +226,7 @@ async function routeGreenRuns(routing: Routing, runs: readonly FailedRun[], done
     if (sightings.length > 0) {
       const where = `run ${run.id}${run.pr === undefined ? "" : ` (PR #${run.pr})`} at ${run.head.slice(0, 12)}`;
       await routeFlake(routing, run, where, {
-        test: OXLINT_TEST, verdict: "flake", why: `its successful jobs reported these rescued git setup stalls:\n${sightings.join("\n")}`,
+        test: OXLINT_TEST, verdict: "flake", why: `the passing run's successful jobs reported rescued git setup stalls:\n${sightings.join("\n")}`,
       });
     }
     marks.push({ id: run.id, sorted: "green" });
@@ -413,6 +415,7 @@ export function gitHubSource(github: GitHub, repository: string, watcher: Watche
           log: readLog ? await github.text(`${api}/actions/jobs/${job.id}/logs`).catch(goneAsEmpty) : "",
         };
       }));
+      if (run.conclusion === "success") return { jobs, reach: new Set(), passedSameHead: true };
       const passedSameHead = (await green(`head_sha=${run.head}`, run.workflow)).length > 0;
       const number = run.pr ?? (run.event === "pull_request" && run.branch !== ""
         ? ((await github.json(`${api}/pulls?head=${repository.split("/")[0]}:${encodeURIComponent(run.branch)}&state=all&per_page=1`)) as { number: number }[])[0]?.number

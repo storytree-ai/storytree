@@ -306,10 +306,10 @@ export function surveyStory(tree: readonly SourceFile[], capabilities: readonly 
   for (const test of code.filter((file) => isTestFile(file.path))) {
     const counts = new Map<number, number>();
     for (const title of calls.get(test.path) ?? []) {
-      const named = NUMBERED_TITLE.exec(title);
-      if (named === null || !ownPrefix(named[1], ownPackage)) continue;
-      const number = Number(named[2]);
-      if (byNumber.has(number)) counts.set(number, (counts.get(number) ?? 0) + 1);
+      const numbers = new Set(proofTitles([title]).flatMap(proof => ownPrefix(proof.package, ownPackage) ? [Number(proof.number.split(".")[0])] : []));
+      for (const number of numbers) {
+        if (byNumber.has(number)) counts.set(number, (counts.get(number) ?? 0) + 1);
+      }
     }
     if (counts.size === 0) continue;
     for (const [path, depth] of reaches.get(test.path)!) {

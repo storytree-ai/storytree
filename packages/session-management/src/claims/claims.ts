@@ -177,7 +177,7 @@ async function nestedWith(library: Library, capability: string): Promise<Set<str
 }
 
 function takesOver(current: Claim, context: ClaimContext): boolean {
-  return pullOf(current.session) !== undefined && context.branch !== undefined && context.branch === current.branch;
+  return pullOf(current.session) !== undefined && context.branch !== undefined && (context.branch === current.branch || context.branch === current.handedOn);
 }
 
 function held(standing: Iterable<Claim>, holder: Claim, listedOn?: string): Held {

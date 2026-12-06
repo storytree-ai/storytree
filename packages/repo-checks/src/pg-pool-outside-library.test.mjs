@@ -13,7 +13,6 @@ import { RULES } from "./lint.mjs";
 
 const FILE = "packages/leases/src/index.ts";
 const messages = (text) => pgPoolOutsideLibraryProblems(FILE, text.join("\n"));
-const problem = (file, line) => `${file}:${line} opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)`;
 
 const OFFENDING = [
   `import pg from "pg";`,
@@ -38,7 +37,11 @@ test("8.44 · pnpm lint's pg-pool-outside-library rule refuses new pg.Pool(, new
   assert.equal(names[names.indexOf("kill-wait") + 1], "pg-pool-outside-library");
   assert.equal(RULES.find(({ name }) => name === "pg-pool-outside-library").problems, pgPoolOutsideLibraryRepoProblems);
 
-  assert.deepEqual(messages(OFFENDING), [problem(FILE, 3), problem(FILE, 4), problem(FILE, 5)]);
+  assert.deepEqual(messages(OFFENDING), [
+    "packages/leases/src/index.ts:3 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+    "packages/leases/src/index.ts:4 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+    "packages/leases/src/index.ts:5 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+  ]);
   assert.deepEqual(messages(ACCEPTED), []);
 });
 
@@ -64,10 +67,10 @@ test("8.44 · pgPoolOutsideLibraryRepoProblems reads only tracked non-test .js, 
   execFileSync("git", ["add", "--", "apps/desktop/src/pool.js", "apps/desktop/src/pool.mjs", "apps/desktop/src/pool.spec.mjs", "packages/kept/docs/pool.md", "packages/kept/src/pool.test.ts", "packages/leases/src/pool.ts", "packages/leases/src/pool.tsx", "scripts/pool.mjs"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
 
   assert.deepEqual(await pgPoolOutsideLibraryRepoProblems(root), [
-    problem("apps/desktop/src/pool.js", 2),
-    problem("apps/desktop/src/pool.mjs", 1),
-    problem("packages/leases/src/pool.ts", 3),
-    problem("packages/leases/src/pool.tsx", 1),
+    "apps/desktop/src/pool.js:2 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+    "apps/desktop/src/pool.mjs:1 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+    "packages/leases/src/pool.ts:3 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
+    "packages/leases/src/pool.tsx:1 opens a pg pool outside the library's slot-waiting pool (newPool in packages/library/src/project/shared/server.ts); a pool made elsewhere has no slot wait, and its queue timeout reads as the library unreachable (escape_3d243a739589)",
   ]);
 });
 

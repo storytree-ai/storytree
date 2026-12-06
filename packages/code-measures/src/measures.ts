@@ -57,8 +57,6 @@ const treeReader = (measure: string, tree: (readings: Scorecard["readings"]) => 
   tree: (card) => tree(card.readings),
 });
 
-const ratio = (part: number, whole: number): number | null => (whole === 0 ? null : part / whole);
-
 function loosenessPer1000(story: StoryMeasures): number | null {
   const per1000 = story.looseness?.per1000;
   return per1000 === undefined ? null : per1000.any + per1000.asCasts + per1000.suppressions + per1000.eslintDisables;
@@ -87,10 +85,7 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
   treeReader("measure_95b08bc74a9e", ({ cycles }) => cycles.length),
   treeReader("measure_6988ced57cee", ({ inversions }) => inversions.length),
   treeReader("measure_048f67f6e8f6", ({ entries }) => entries.share),
-  treeReader("measure_a216d14fe632", ({ technicalNames }) => technicalNames.length),
-  treeReader("measure_3445136672c9", ({ unplaced }) => unplaced.length),
   treeReader("measure_024ca17b9ba2", ({ grouping }) => grouping.inside.value),
-  treeReader("measure_b28c95d60a90", ({ deepModules: { summary } }) => ratio(summary.entryLines, summary.entryLines + summary.behindLines)),
   reader(TEST_COUNT, (story) => story.tests?.count),
   {
     measure: MUTATION_SCORE,

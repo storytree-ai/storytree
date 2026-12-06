@@ -26,22 +26,3 @@ export function sameMembers(one: readonly string[], other: readonly string[]): b
 export function within(inner: string, outer: string): boolean {
   return outer === "." || inner === outer || inner.startsWith(`${outer}/`);
 }
-
-export function loopThrough(start: string, graph: ReadonlyMap<string, readonly unknown[]>): string[] | undefined {
-  const dependenciesOf = (id: string): Iterator<unknown> => (graph.get(id) ?? []).values();
-  const path = [{ id: start, next: dependenciesOf(start) }];
-  const reached = new Set([start]);
-  for (let step = path.at(-1); step !== undefined; step = path.at(-1)) {
-    const next = step.next.next();
-    if (next.done === true) {
-      path.pop();
-      continue;
-    }
-    const dependency = next.value;
-    if (dependency === start) return [...path.map(({ id }) => id), start];
-    if (typeof dependency !== "string" || reached.has(dependency)) continue;
-    reached.add(dependency);
-    path.push({ id: dependency, next: dependenciesOf(dependency) });
-  }
-  return undefined;
-}

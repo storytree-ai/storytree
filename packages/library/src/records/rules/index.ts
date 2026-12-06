@@ -11,6 +11,6 @@ export { isTimeZone, OWNER_TIME_ZONE, parseSchedule, PRECHECKS } from "./schedul
 export type { Precheck, ScheduleRule } from "./schedule.js";
 export { NEW_LINE } from "./activity-line.js";
 export type { Agent, Line, LineKind, LinesSince, NewLine } from "./activity-line.js";
-export { checkReference, checkReferences, couldBeId, DependencyLoopError, liveRecord, MissingReferenceError, recordNamed } from "./references.js";
+export { checkReference, checkReferences, couldBeId, DependencyLoopError, liveRecord, loopThrough, MissingReferenceError, recordNamed } from "./references.js";
 export type { Expected } from "./references.js";
 export { byCreation } from "./creation-order.js";

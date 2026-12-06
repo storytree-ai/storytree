@@ -146,7 +146,7 @@ const importPlan = verb({
   command: { family: "plugin", name: "import-plan", summary: "write a plugin's own story, capabilities and contracts into this project's plan from the plan file it carries" },
   tool: {
     name: "import_plugin_plan",
-    description: "Write a factory plugin's own story, its capabilities and contracts into this project's plan from the plan file its manifest names: the plugin's file is their one source, so they are then edited only there and imported again. It reads this computer's factory folder, or the one from names, such as a lane's own factory worktree right after its push. Capabilities and contracts are matched by number: what changed is edited, what is new added, and what the file no longer holds retired, so a kept contract keeps its id and health. From a git checkout it retires only what a committed version of the plan there held, leaving (and naming) any other live record, such as one another lane landed after the folder was cut, and edits a kept record's text only from a value such a version held, leaving (and naming) one another lane changed since. The first time, adopt names the live story it takes over, else a new story is made.",
+    description: "Write a factory plugin's own story, its capabilities and contracts into this project's plan from the plan file its manifest names: the plugin's file is their one source, so they are then edited only there and imported again. It reads this computer's factory folder, or the one from names, such as a lane's own factory worktree right after its push. Capabilities and contracts are matched by number: what changed is edited, what is new added, and what the file no longer holds retired, so a kept contract keeps its id and health. From a git checkout it retires only what a committed version of the plan there held, leaving (and naming) any other live record, such as one another lane landed after the folder was cut, and edits a kept record's text only from a value such a version held, leaving (and naming) one another lane changed since. The first time, adopt names the live story it takes over, else a new story is made. From a git checkout it refuses, writing nothing, while the plugin's plan file there is not committed as it stands.",
   },
   inputs: {
     plugin: { kind: "text", word: 0, describe: "the plugin's name: its folder in the factory's plugins folder" },
@@ -161,6 +161,7 @@ const importPlan = verb({
       const plan = pluginPlan(folder, plugin);
       if (plan === undefined) throw new Error(`${plugin}'s storytree manifest names no plan`);
       const held = pluginPlanHeld(folder, plugin);
+      if (held !== undefined && !held.committed) throw new Error(`${plugin}'s ${held.file} in ${folder} is not committed as it stands: commit it there and land that commit on the factory's main, then import again, or the library would hold plan text no plan file's history does`);
       const standing = claims === undefined ? undefined : await claims();
       const refuse = standing === undefined ? {} : { refuse: (id: string) => refuseHeldPlanWrite(library, standing, session, id) };
       const done = await library.importPluginPlan(plugin, plan, { ...writer, ...(adopt === undefined ? {} : { adopt }), ...(held === undefined ? {} : { held }), ...refuse });

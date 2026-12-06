@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import path from "node:path";
 
 import { runGit } from "../activity/git.js";
@@ -25,6 +26,7 @@ const BUDGET_MS = 3_000;
 const IDLE_MS = 24 * 60 * 60_000;
 const RELEASE_MS = 2_000;
 const RETRY_STOP_MS = 500;
+const PROBE_MS = 200;
 const TRASH = "storytree-reaped";
 
 interface Worktree {
@@ -145,8 +147,11 @@ async function renameReleased(folder: string, trash: string, until: number): Pro
 
 async function stopTestServer(folder: string, deadline: number, nameOf: (pid: number, timeoutMs: number) => string, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
   let pid: number;
+  let port: number;
   try {
-    pid = Number(readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
+    const lines = readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/);
+    pid = Number(lines[0]);
+    port = Number(lines[3]);
   } catch {
     return "none";
   }
@@ -169,7 +174,24 @@ async function stopTestServer(folder: string, deadline: number, nameOf: (pid: nu
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  while (Number.isInteger(port) && port > 0 && !(await refuses(port, Math.min(PROBE_MS, Math.max(1, deadline - Date.now()))))) {
+    if (Date.now() > deadline) return "running";
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   return "stopped";
+}
+
+function refuses(port: number, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    const done = (refused: boolean) => {
+      socket.destroy();
+      resolve(refused);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(false));
+    socket.once("error", (error: NodeJS.ErrnoException) => done(error.code === "ECONNREFUSED"));
+  });
 }
 
 function killProcess(pid: number): void {

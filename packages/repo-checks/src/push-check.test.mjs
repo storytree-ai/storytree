@@ -163,6 +163,23 @@ test("1.10 · the push check refuses a push whose commits add a one-character st
   assert.ok(!refusal.includes("full.ts"), refusal);
 });
 
+test("8.45 · the push check refuses a push whose commits add a first-only replace of a metacharacter (PR #1500's text.replace(\"*\", x)), by storytree/no-first-only-sanitize (CodeQL's incomplete sanitization), naming file, line, commit and rule; replaceAll passes", (t) => {
+  const { home, root, git } = machine(t);
+  git("checkout", "-q", "-b", "firsts");
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src", "star.test.ts"), String.raw`export const star = (text: string, x: string): string => text.replace("*", x);` + "\n");
+  writeFileSync(path.join(root, "src", "all.ts"), String.raw`export const all = (text: string, x: string): string => text.replaceAll("*", x);` + "\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "first only");
+  const head = git("rev-parse", "HEAD").trim();
+  const said = [];
+  assert.equal(checkPush({ root, remote: "origin", stdin: `refs/heads/firsts ${head} refs/heads/firsts ${ZEROS}\n`, home, sources: [], error: (line) => said.push(line) }), 1);
+  const refusal = said.join("\n");
+  assert.match(refusal, new RegExp(`src/star\\.test\\.ts:1 \\(commit ${head.slice(0, 10)}\\) storytree/no-first-only-sanitize: `));
+  assert.match(refusal, /js\/incomplete-sanitization/);
+  assert.ok(!refusal.includes("all.ts"), refusal);
+});
+
 test("1.8 · a push that names the remote by its URL is checked over the branch's own commits, as a push to origin is: a replace already on a remote-tracking ref passes, one the branch adds is refused by storytree/no-tag-strip", (t) => {
   const { dir, home, root, git } = machine(t);
   const url = path.join(dir, "remote.git");

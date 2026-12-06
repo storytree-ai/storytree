@@ -85,14 +85,14 @@ the options and a recommendation, rather than left in a chat.
 
 ### How each story works, in plain words
 
-![A story opened from the map: a panel reads out what the library story does, its risk rating, and a map of its capabilities, each marked with its health](docs/media/app-story.png)
+![A story opened from the map: a panel reads out what the library story does and a map of its capabilities, each marked with its health](docs/media/app-story.png)
 
-*One story opened: what it does, its risk, and how healthy each part is.*
+*One story opened: what it does and how healthy each part is.*
 
-Click an island to read what its story does in plain language, how risky a change to it is, and a
-map of its parts, each with its health. Health shows what your agent *reported*, labelled as the
-agent's report. Storytree does not yet check your project's tests itself: so far it checks only its
-own project's tests, and shows what it found separately.
+Click an island to read what its story does in plain language and a map of its parts, each with its
+health. Health shows what your agent *reported*, labelled as the agent's report. Storytree does not
+yet check your project's tests itself: so far it checks only its own project's tests, and shows what
+it found separately.
 
 ### What your agents are doing
 

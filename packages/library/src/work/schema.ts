@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { day, ids, nonEmpty, scale } from "../records/rules/fields.js";
+import { day, ids, nonEmpty } from "../records/rules/fields.js";
 
 export const INCREMENT_STATUSES = ["proposal", "active", "closed"] as const;
 
@@ -33,8 +33,6 @@ const pendingChange = z.union([
   z.object({ ...pendingHead, before: z.record(z.string(), z.unknown()), after: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ ...pendingHead, retire: nonEmpty }).strict(),
 ]);
-
-export const RISK_TIERS = ["low", "medium", "high"] as const;
 
 export const VERDICTS = ["match", "match-with-changes", "different", "rejected"] as const;
 
@@ -88,18 +86,6 @@ export const WORK_RECORD_SCHEMAS = {
             .strict(),
           z.literal("none"),
         ])
-        .optional(),
-      risk: z
-        .object({
-          tier: z.enum(RISK_TIERS),
-          rating: scale(3, 10),
-          depth: scale(1, 3),
-          radius: scale(1, 4),
-          flags: z.array(nonEmpty),
-          stories: ids,
-          read: day,
-        })
-        .strict()
         .optional(),
       outcome: z
         .object({
@@ -186,7 +172,7 @@ export const WORK_RECORD_SCHEMAS = {
 
 export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHEMAS, number>> = {
   arc: 2,
-  increment: 3,
+  increment: 4,
   question: 1,
   prediction: 1,
   fyi: 1,

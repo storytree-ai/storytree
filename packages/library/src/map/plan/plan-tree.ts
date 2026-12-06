@@ -29,7 +29,6 @@ export interface StoryNode {
   mapped?: { from: string; package: string; folders: string[] };
   folders?: string[];
   plugin?: string;
-  risk?: NonNullable<FieldsOf<"story">["risk"]>;
   guardrails?: Guardrail[];
   capabilities: CapabilityNode[];
   edges?: EdgeNode[];
@@ -102,7 +101,6 @@ export function treeOf({ stories, capabilities, contracts, edges, arcs, anchor }
       ...(story.fields.mapped === undefined ? {} : { mapped: { ...story.fields.mapped, folders: [...story.fields.mapped.folders] } }),
       ...(story.fields.folders === undefined ? {} : { folders: [...story.fields.folders] }),
       ...(story.fields.plugin === undefined ? {} : { plugin: story.fields.plugin }),
-      ...(story.fields.risk === undefined ? {} : { risk: structuredClone(story.fields.risk) }),
       ...guardrailsOf(story),
       capabilities: (capabilitiesOf.get(story.id) ?? []).map((capability) => ({
         ...nodeOf(capability),

@@ -12,17 +12,17 @@ import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdic
 import type { OpenIncrement, HealthEntry } from "../../map/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
-import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, listedSaid, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type RiskLine, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
+import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, listedSaid, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
 import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snapshot, type IncrementField } from "./work-snapshot.js";
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
-export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, ParkedOn, ParkOptions, RiskLine, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
+export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
 export type { AppliedPending, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
 
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 
-const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "leavesOut", "capabilities", "links", "remedies", "heldOn", "machine", "escape", "risk"]);
+const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "leavesOut", "capabilities", "links", "remedies", "heldOn", "machine", "escape"]);
 
 export class WorkInFlight {
   readonly #records: SchemaRecords;
@@ -572,7 +572,7 @@ export class WorkInFlight {
     });
   }
 
-  async #checkNames(fields: { readonly capabilities?: unknown; readonly links?: unknown; readonly remedies?: unknown; readonly heldOn?: unknown; readonly escape?: Escape | undefined; readonly risk?: RiskLine | undefined }, recordedStory?: string): Promise<void> {
+  async #checkNames(fields: { readonly capabilities?: unknown; readonly links?: unknown; readonly remedies?: unknown; readonly heldOn?: unknown; readonly escape?: Escape | undefined }, recordedStory?: string): Promise<void> {
     await checkReferences(this.#records, "capabilities", fields.capabilities, "capability");
     await checkReferences(this.#records, "links", fields.links, "record");
     await checkReferences(this.#records, "remedies", fields.remedies, handedClosingSteps().find((step) => step.remedies !== undefined)?.remedies ?? "record");
@@ -583,7 +583,6 @@ export class WorkInFlight {
       throw new SchemaError("increment", [{ field: "escape", problem: `field "escape" names pull request ${escape.causedBy} without its merge commit: give the commit too, since pull-request numbers restarted at #2 on 2026-10-26` }]);
     }
     if (escape?.story !== recordedStory) await checkReference(this.#records, "escape.story", escape?.story, "story");
-    await checkReferences(this.#records, "risk.stories", fields.risk?.stories, "story");
   }
 
   async #checkLeftOut(leavesOut: readonly string[] | undefined): Promise<void> {

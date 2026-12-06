@@ -9,7 +9,7 @@ import { useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } f
 import { withStorytree } from "../../testing/library-api.js";
 import { uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
-test("7.22 pluginRecords lists a switched-off plugin's records by kind, with how many and their ids, and removePluginRecords removes exactly what it was handed and nothing else, refusing a listing that no longer matches with nothing removed", async () => {
+test("1.48 · pluginRecords lists a switched-off plugin's records by kind, with how many and their ids, and removePluginRecords removes exactly what it was handed and nothing else, refusing a listing that no longer matches with nothing removed", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -44,7 +44,7 @@ test("7.22 pluginRecords lists a switched-off plugin's records by kind, with how
   });
 });
 
-test("7.21 createPluginRecord saves a record of a plugin's kind the project was opened with, with the writer on its history; a kind it was not opened with, a core kind and fields outside the declared shape are refused with nothing written (ADR-1178 D3)", async () => {
+test("1.47 · createPluginRecord saves a record of a plugin's kind the project was opened with, with the writer on its history; a kind it was not opened with, a core kind and fields outside the declared shape are refused with nothing written (ADR-1178 D3)", async () => {
   const name = uniqueProjectName();
   const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" } }, required: ["words"] }, writers: ["storytree_voice"] };
   await withStorytree([name], async (storytree) => {
@@ -61,7 +61,7 @@ test("7.21 createPluginRecord saves a record of a plugin's kind the project was 
   });
 });
 
-test("7.24 editPluginRecord changes the named fields of a record of a plugin's kind the project was opened with, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core kind's record, a kind it was not opened with and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async () => {
+test("1.49 · editPluginRecord changes the named fields of a record of a plugin's kind the project was opened with, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core kind's record, a kind it was not opened with and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async () => {
   const name = uniqueProjectName();
   const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" }, takenBy: { type: "string" } }, required: ["words"], additionalProperties: false }, writers: ["storytree_voice"] };
   await withStorytree([name], async (storytree) => {
@@ -88,7 +88,7 @@ test("7.24 editPluginRecord changes the named fields of a record of a plugin's k
   });
 });
 
-test("7.32 · editStoryRecord changes the named fields of a record of a story kind the process handed, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core or plugin kind's record and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async (t) => {
+test("1.51 · editStoryRecord changes the named fields of a record of a story kind the process handed, its writer on the history, and checkCurrent refuses an edit the record as it stands rules out; a core or plugin kind's record and fields outside the declared shape are refused with nothing written, and an id that is no live record is null", async (t) => {
   const errand: StoryRecordKind = { kind: "errand", version: 1, schema: z.object({ words: z.string().min(1), takenBy: z.string().min(1).optional() }).strict() };
   t.after(useStoryKinds([errand]));
   const name = uniqueProjectName();
@@ -119,7 +119,7 @@ test("7.32 · editStoryRecord changes the named fields of a record of a story ki
   });
 });
 
-test("7.26 attachMedia keeps a file beside a live record, with its type, size and SHA-256, out of the record's history; media lists them and mediaFile reads one back exactly; a record that is not live, a file past 10 MB and a name taken by other bytes are refused, unless replacing", async () => {
+test("1.50 · attachMedia keeps a file beside a live record, with its type, size and SHA-256, out of the record's history; media lists them and mediaFile reads one back exactly; a record that is not live, a file past 10 MB and a name taken by other bytes are refused, unless replacing", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);

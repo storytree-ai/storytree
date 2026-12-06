@@ -15,3 +15,7 @@ export { LIBRARY_SCHEMA, pluginSchema, RECORD_SCHEMAS, SCHEMA_VERSIONS, useStory
 export type { StoryPart } from "./open/record-schemas.js";
 export { UPGRADES } from "./open/upgrades.js";
 export type { ConnectOptions, OpenOptions, OwnDatabaseOptions, Project, Storytree } from "./open/storytree.js";
+export { mediaMethods } from "./open/media.js";
+export type { AttachedMedia, MediaEntry, MediaFile, MediaMethods, NewMedia } from "./open/media.js";
+export { pluginRecordMethods } from "./open/plugin-records.js";
+export type { DormantKind, PluginRecordMethods, PluginRecords } from "./open/plugin-records.js";

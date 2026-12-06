@@ -273,10 +273,29 @@ test("8.19 · storytree's lint carries no ESLint: packages/repo-checks depends o
   assert.deepEqual([...lock.matchAll(LOCKED)].map((found) => found[1]), []);
 });
 
-function branch(t, { base, main = {}, head = {}, uncommitted = {}, origin = true }) {
+const GIT_SETUP_TIMEOUT_MS = 60_000;
+
+function branch(t, spec) {
+  try {
+    return buildBranch(t, spec);
+  } catch (error) {
+    if (error.code !== "ETIMEDOUT") throw error;
+    t.diagnostic(`oxlint.test.mjs git setup retried: ${error.message}`);
+    return buildBranch(t, spec);
+  }
+}
+
+function buildBranch(t, { base, main = {}, head = {}, uncommitted = {}, origin = true }) {
   const root = mkdtempSync(path.join(tmpdir(), "oxlint-branch-"));
   t.after(() => removeTemp(root));
-  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  const git = (...args) => {
+    try {
+      return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root, stdio: ["ignore", "pipe", "pipe"], timeout: GIT_SETUP_TIMEOUT_MS });
+    } catch (error) {
+      if (error.code !== "ETIMEDOUT") throw error;
+      throw Object.assign(new Error(`git ${args.join(" ")} timed out after ${GIT_SETUP_TIMEOUT_MS} ms`, { cause: error }), { code: "ETIMEDOUT" });
+    }
+  };
   const write = (files) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });

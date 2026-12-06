@@ -89,6 +89,23 @@ test("10.1 a snapshot past the longest string JavaScript can build is written wh
   assert.deepEqual(await readBackup(none!), empty);
 });
 
+test("10.1 a snapshot whose records, history and media hold U+2028 or U+2029 reads back as written, the characters raw in the file", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-separators-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [lineSep, paragraphSep] = ["\u2028", "\u2029"];
+  const snapshot: ProjectSnapshot = {
+    format: "storytree-project-snapshot", version: 1, project: "separators", takenAt: "2026-12-07T00:00:00.000Z",
+    records: [{ id: "term_1", type: "term", version: 1, fields: { meaning: `before${lineSep}after${paragraphSep}end` }, createdAt: "now", updatedAt: "now" }],
+    history: [{ seq: 1, recordId: "term_1", type: "term", action: "created", record: { meaning: `history${paragraphSep}line${lineSep}` }, reason: `why${lineSep}`, at: "then" }],
+    media: [{ recordId: "term_1", name: `look${lineSep}one${paragraphSep}.png`, type: "image/png", size: 3, sha256: "abc", addedAt: "then", bytes: "AAEC" }],
+  };
+  const [file] = await backUp({ storytree: { snapshot: async () => snapshot }, projects: ["separators"], dir, now: new Date(snapshot.takenAt) });
+  assert.ok(file);
+  const raw = readFileSync(file, "utf8");
+  assert.ok(raw.includes(lineSep) && raw.includes(paragraphSep), "the file holds both separators raw, as files already written do");
+  assert.deepEqual(await readBackup(file), snapshot);
+});
+
 test("10.2 a daily snapshot carries the project's media, a line per file after its history, and restores each file exactly; a snapshot holding none is written as before", { timeout: 300_000 }, async () => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`");

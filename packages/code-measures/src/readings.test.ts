@@ -1,4 +1,3 @@
-// Capability 3 · Measure readings recorded on the box
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";

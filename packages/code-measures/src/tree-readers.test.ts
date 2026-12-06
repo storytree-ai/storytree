@@ -1,4 +1,3 @@
-// Capability 2 · Measure records paired with their readers
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";

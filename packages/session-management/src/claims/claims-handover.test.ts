@@ -75,7 +75,7 @@ test("5.45 a hold recorded on a branch other than the one its handing session he
 
     const elsewhere = await claim(as("B", { branch: "feature/other" }), work, "I need the email form");
     assert.ok(!elsewhere.ok && elsewhere.refused === "held" && elsewhere.holder.session === "pull-request-12", "a session on another branch is refused");
-    const fromMain = await claim(as("M"), emailForm, "I need the email form");
+    const fromMain = await claim(as("E"), emailForm, "I need the email form");
     assert.ok(!fromMain.ok && fromMain.refused === "held" && fromMain.holder.session === "pull-request-12", "the main checkout is refused");
     assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["pull-request-12", "pull-request-12"]);
 

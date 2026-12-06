@@ -6,16 +6,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
 import type { GitHub } from "@storytree/ci-health";
 
+import { escapeKinds } from "./kind.js";
 import { HARVEST_FAMILIES } from "./verbs.js";
 
 import { harvestLedger, harvestPool } from "./store.js";
 import { gitHubSource, harvest, harvestText, type FailedRun, type HarvestLedger, type RunJob, type HarvestSource, type WatcherReading } from "./harvest.js";
+
+useStoryKinds(escapeKinds);
 
 const NOW = new Date("2026-11-17T12:00:00Z");
 const REPO = "acme/shop";
@@ -254,6 +257,43 @@ test("1.2 · A forward-slash file failure joins the open investigation whose tit
     seen: "run 62",
     evidence: "run 62 at aaaaaaaaaa62 (push): the harvest read it as a flake, since it is under investigation as a flaky test (arc_14ec44924dc5).",
   }], "the failure joins the existing investigation instead of parking a second one for the same file");
+});
+
+test("1.2 · A flaky test whose file name an open increment on another arc names joins that increment, and one only a closed increment names parks its own investigation", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  t.after(async () => {
+    try { await storytree.dropProject(project); } finally { await storytree.close(); }
+  });
+  const library = await storytree.openProject(project);
+  const hung = "packages/forest/src/view/forest-view-painted.test.ts";
+  const fixed = "packages/forest/src/view/forest-view-framed.test.ts";
+  const handArc = await library.createArc({ title: "Forest view painting is reliable on Windows", intent: "It paints", endState: "It paints on CI" });
+  const open = await library.addIncrement({ arc: handArc.id, title: "forest-view-painted.test.ts still hangs on Windows CI after #1384: find why", objective: "Find why it hangs", body: "Seen in run 5." });
+  const doneArc = await library.createArc({ title: "Forest view framing is reliable", intent: "It frames", endState: "It frames on CI" });
+  const done = await library.addIncrement({ arc: doneArc.id, title: "forest-view-framed.test.ts hung once", objective: "Find why it hung", body: "Seen in run 6." });
+  await library.closeIncrement(done.id, { disposition: "withdrawn", note: "the test was fixed" });
+  const run = failed(71, { event: "push", branch: "main" });
+  const facts: HarvestSource["facts"] = async () => ({
+    jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 2, log: logOf("packages/forest", [hung, fixed]) }], reach: new Set(), passedSameHead: false,
+  });
+
+  const counts = await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  const flaky = (file: string) => `The flaky test "${file}" passes reliably`;
+  const arcs = (await library.list("arc")).map(({ fields }) => fields.title);
+  assert.equal(arcs.includes(flaky(hung)), false, "no arc is made for a file an open increment on another arc already names");
+  assert.equal(arcs.includes(flaky(fixed)), true, "a file only a closed increment names is a new investigation");
+  const joined = (await library.list("increment")).find(({ id }) => id === open.id)!;
+  assert.match(joined.fields.body, /^Seen in run 5\.\n- run 71 at aaaaaaaaaa71 \(push\): the harvest read it as a flake, since it failed outside what its pull request changes\.$/, "the run's evidence is added to the open increment's body");
+  const parked = [...counts.investigations].filter((id) => id !== open.id);
+  assert.equal(counts.flakes, 2);
+  assert.equal(counts.investigations.length, 2, "the open increment and the one new investigation");
+  assert.equal(parked.length, 1);
+  const second = (await library.list("increment")).find(({ id }) => id === parked[0])!;
+  assert.equal(second.fields.title, `Find why "${fixed}" flakes, and fix the test`);
 });
 
 test("1.2 · The harvest sorts a failing test as the watcher it is handed reads the run, whatever the run's own log says", async () => {

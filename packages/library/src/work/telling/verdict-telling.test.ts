@@ -224,6 +224,35 @@ for (const backend of BACKENDS) {
     assert.notEqual(parked.fields.arc, fields.arc, "on that test's own arc");
   });
 
+  contract("32.9", "a flake of a test whose file name an open increment on another arc names in its title joins that increment, once, and parks no arc; once the test has an open investigation on its own arc, that one is joined instead", async ({ work, flight, records }) => {
+    const { story } = await smallPlan(work);
+    const file = "packages/forms/src/email.test.ts";
+    const seen = (at: string) => ({ test: file, story: story.id, seen: at, evidence: `${at}: timed out`, found: "The watcher retried it", by: "the watcher" });
+    const arcs = async () => (await records.list("arc")).length;
+    const bodyOf = async (id: string) => (await records.get(id))!.fields as { body: string; arc: string };
+    const otherArc = await flight.createArc({ title: "Fix the email form", intent: "An intent", endState: "An end state" });
+    const named = await flight.addIncrement({ arc: otherArc.id, title: "Stop email.test.ts timing out", objective: "Do it", body: "The steps." });
+    const arcsBefore = await arcs();
+
+    assert.equal(await flight.investigateFlake(seen("PR #1 at aaa1111")), named.id, "the open increment naming the test's file is joined");
+    assert.equal(await flight.investigateFlake(seen("PR #1 at aaa1111")), named.id);
+    assert.equal(await arcs(), arcsBefore, "no arc is made for the test");
+    assert.equal((await bodyOf(named.id)).body.split("\n").filter((line) => line.includes("PR #1 at aaa1111")).length, 1, "its evidence is added once");
+    assert.equal((await records.list("increment")).length, 1, "and no increment is parked");
+
+    await flight.closeIncrement(named.id, { disposition: "withdrawn", note: "not it" });
+    await later();
+    const own = await flight.investigateFlake(seen("PR #2 at bbb2222"));
+    assert.notEqual(own, named.id);
+    assert.notEqual((await bodyOf(own!)).arc, otherArc.id, "with no open increment to join, the test's own arc parks one");
+    await later();
+    const other = await flight.addIncrement({ arc: otherArc.id, title: "Stop email.test.ts timing out, again", objective: "Do it", body: "The steps." });
+
+    assert.equal(await flight.investigateFlake(seen("PR #3 at ccc3333")), own, "the test's own open investigation is joined, not another arc's increment naming the file");
+    assert.ok((await bodyOf(own!)).body.includes("PR #3 at ccc3333"));
+    assert.ok(!(await bodyOf(other.id)).body.includes("PR #3 at ccc3333"), "the other arc's increment gets no evidence");
+  });
+
   contract("32.10", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);

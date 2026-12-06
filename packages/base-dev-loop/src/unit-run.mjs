@@ -113,7 +113,8 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
     listProcesses().then((table) => {
       watch.listing = false;
       if (child.exitCode !== null || child.signalCode !== null) return;
-      settle(new Map(treeRows(table, child.pid).map((row) => [row.pid, row.cpuMs])), now);
+      watch.rows = treeRows(table, child.pid);
+      settle(new Map(watch.rows.map((row) => [row.pid, row.cpuMs])), now);
     }, () => {
       watch.listing = false;
     });
@@ -131,8 +132,12 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
       watch.cpu = undefined;
       return;
     }
-    if (platform !== "win32") settle(treeCpu(child.pid, platform), now);
-    else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
+    if (platform !== "win32") {
+      const tree = treeCpu(child.pid, platform);
+      watch.rows = tree?.rows;
+      settle(tree?.reading, now);
+    } else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
+    if (blockedOnChild(watch.rows, endedNotExited(runningFile, now), root, child.pid)) watch.quietSince = now;
     if (now - watch.quietSince < exitGraceMs) return;
     watch.exitHung = endedNotExited(runningFile, now - exitGraceMs);
     if (watch.exitHung.length > 0) {
@@ -277,6 +282,14 @@ function endedNotExited(runningFile, since) {
     .map((entry) => entry.file);
 }
 
+function blockedOnChild(rows, files, root, runnerPid) {
+  return files.some((file) => {
+    const relative = path.relative(root, file).replaceAll("\\", "/");
+    const own = rows?.find((row) => row.pid !== runnerPid && row.commandLine?.replaceAll("\\", "/").includes(relative) === true);
+    return own !== undefined && rows.some((row) => row.ppid === own.pid);
+  });
+}
+
 function treeCpu(pid, platform) {
   const table = [];
   try {
@@ -290,16 +303,24 @@ function treeCpu(pid, platform) {
         } catch {}
       }
     } else if (platform === "darwin") {
-      for (const line of execFileSync("ps", ["-A", "-o", "pid=,ppid=,pcpu="], { encoding: "utf8" }).split("\n")) {
-        const [child, parent, share] = line.trim().split(/\s+/);
+      for (const line of execFileSync("ps", ["-A", "-o", "pid=,ppid=,pcpu=,command="], { encoding: "utf8" }).split("\n")) {
+        const [child, parent, share, ...command] = line.trim().split(/\s+/);
         if (!share) continue;
-        table.push({ pid: Number(child), ppid: Number(parent), used: Number(share.replace(",", ".")) / 100 });
+        table.push({ pid: Number(child), ppid: Number(parent), used: Number(share.replace(",", ".")) / 100, commandLine: command.join(" ") });
       }
     } else return undefined;
   } catch {
     return undefined;
   }
-  return new Map(treeRows(table, pid).map((row) => [row.pid, row.used]));
+  const rows = treeRows(table, pid);
+  if (platform === "linux") {
+    for (const row of rows) {
+      try {
+        row.commandLine = readFileSync(`/proc/${row.pid}/cmdline`, "utf8").replaceAll("\0", " ");
+      } catch {}
+    }
+  }
+  return { reading: new Map(rows.map((row) => [row.pid, row.used])), rows };
 }
 
 function cpuShare(before, after, platform) {

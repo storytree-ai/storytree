@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, loopThrough, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
@@ -383,16 +383,16 @@ export class Knowledge {
     const graph = new Map<string, readonly unknown[]>();
     for (const decision of await this.#records.list("decision")) graph.set(decision.id, decision.fields.supersedes ?? []);
     graph.set(id, supersedes);
-    const path = loopThrough(graph, id);
-    if (path !== null) throw new SupersessionLoopError(path);
+    const path = loopThrough(id, (at) => graph.get(at) ?? []);
+    if (path !== undefined) throw new SupersessionLoopError(path);
   }
 
   async #refuseLinkLoop(id: string, fields: object): Promise<void> {
     const graph = new Map<string, readonly unknown[]>();
     for (const note of await this.#notes()) graph.set(note.id, linksOf(note.fields));
     graph.set(id, linksOf(fields));
-    const path = loopThrough(graph, id);
-    if (path !== null) throw new LinkLoopError(path);
+    const path = loopThrough(id, (at) => graph.get(at) ?? []);
+    if (path !== undefined) throw new LinkLoopError(path);
   }
 
   async #notes(): Promise<Note[]> {
@@ -505,25 +505,6 @@ export function referenceEdgesOf(fields: object): { field: string; to: string }[
 
 function linksOf(fields: object): string[] {
   return referenceEdgesOf(fields).flatMap(({ field, to }) => (SUPERSESSION_FIELDS.includes(field) ? [] : [to]));
-}
-
-function loopThrough(graph: ReadonlyMap<string, readonly unknown[]>, id: string): string[] | null {
-  const path = [id];
-  const seen = new Set([id]);
-  const walk = (at: string): boolean => {
-    for (const next of graph.get(at) ?? []) {
-      if (typeof next !== "string") continue;
-      path.push(next);
-      if (next === id) return true;
-      if (!seen.has(next)) {
-        seen.add(next);
-        if (walk(next)) return true;
-      }
-      path.pop();
-    }
-    return false;
-  };
-  return walk(id) ? path : null;
 }
 
 function listOf(value: unknown): unknown[] {

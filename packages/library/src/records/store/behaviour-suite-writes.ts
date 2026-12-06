@@ -312,12 +312,32 @@ async function retireRemovesAndRecords(store: Transactions): Promise<void> {
   assert.deepEqual(await store.list("note"), [keep]);
 }
 
+async function saveWithoutHistory(store: Transactions): Promise<void> {
+  const created = await store.save({ id: "without-history-save", type: "note", fields: { value: "first" }, actor: "creator", history: false });
+  const replaced = await store.save({ id: "without-history-save", type: "note", fields: { value: "second" }, actor: "replacer", history: false });
+  assert.deepEqual(await store.get("without-history-save"), replaced, "save replaces the current record");
+
+  const batchCreated = (await store.saveAll([{ id: "without-history-all", type: "note", fields: { value: "first" }, actor: "batch creator", history: false }]))[0]!;
+  const batchReplaced = (await store.saveAll([{ id: "without-history-all", type: "note", fields: { value: "second" }, actor: "batch replacer", history: false }]))[0]!;
+  assert.deepEqual(await store.get("without-history-all"), batchReplaced, "saveAll replaces the current record");
+
+  assert.deepEqual(
+    changesOf(await store.history()),
+    [
+      { recordId: "without-history-save", type: "note", action: "created", record: created, actor: "creator" },
+      { recordId: "without-history-all", type: "note", action: "created", record: batchCreated, actor: "batch creator" },
+    ],
+    "each first save keeps its created entry and neither replacement appends one",
+  );
+}
+
 export const WRITES: readonly ContractEntry[] = [
-  ["2.1", "save creates a record; saving the same id again replaces it; each save appends one history entry", saveCreatesAndReplaces],
+  ["2.1", "save creates a record; saving the same id again replaces it; by default each save appends one history entry", saveCreatesAndReplaces],
   ["2.2", "edit changes only the fields it names; every other field keeps its stored value", editChangesOnlyNamedFields],
   ["2.3", "edit merges onto what is stored now, so racing edits of different fields all survive", editMergesOntoStored],
   ["2.4", "edit of a missing record returns null and creates nothing", editOfMissingReturnsNull],
   ["2.5", "get of a missing record returns null and never throws", getOfMissingReturnsNull],
   ["2.6", "list(type) returns only that type's current records, ordered by id, and [] when there are none", listReturnsCurrentByType],
   ["2.7", "retire removes the record from get and list, keeps the reason in history, and is a harmless no-op when repeated or missing", retireRemovesAndRecords],
+  ["2.30", "history:false keeps the created entry while later save and saveAll writes replace current state without appending history", saveWithoutHistory],
 ];

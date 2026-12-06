@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";

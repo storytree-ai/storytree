@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";

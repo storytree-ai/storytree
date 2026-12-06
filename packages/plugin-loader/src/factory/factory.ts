@@ -264,7 +264,7 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): (Plu
     }
   }
   if (existsSync(named.file)) read(readFileSync(named.file, "utf8"));
-  const status = git(["status", "--porcelain", "--", `:(top)${relative}`]);
+  const status = git(["status", "--porcelain", "--ignored", "--", `:(top)${relative}`]);
   const capabilities = new Set<number>();
   const contracts = new Set<string>();
   for (const version of versions) {

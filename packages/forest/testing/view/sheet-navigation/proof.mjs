@@ -159,7 +159,7 @@ function driver(page, settle, ids) {
     if (control) await page.keyboard.up('Control');
     return steady();
   };
-  const click = (selector, ...arg) => page.evaluate(({ selector, arg }) => document.querySelector(selector.replace('$', arg[0] ?? '')).click(), { selector, arg });
+  const click = (selector, ...arg) => page.evaluate(({ selector, arg }) => document.querySelector(selector.replaceAll('$', arg[0] ?? '')).click(), { selector, arg });
   return { page, settle, read, steady, until, zoomTo, press, hold, drag, click };
 }
 

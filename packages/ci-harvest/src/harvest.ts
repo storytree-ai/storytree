@@ -359,6 +359,14 @@ export function queuedPr(branch: string): number | undefined {
   return found === undefined ? undefined : Number(found);
 }
 
+function harvestedRun(one: ApiRun, fallback: string): FailedRun {
+  const pr = one.pull_requests?.[0]?.number ?? queuedPr(one.head_branch ?? "");
+  return {
+    id: one.id, attempt: one.run_attempt, workflow: one.name, event: one.event, head: one.head_sha, branch: one.head_branch ?? "",
+    conclusion: one.conclusion ?? fallback, createdAt: one.created_at, ...(pr === undefined ? {} : { pr }),
+  };
+}
+
 export function gitHubSource(github: GitHub, repository: string, watcher: WatcherReading, scope: ScopeRule): HarvestSource {
   const api = `repos/${repository}`;
   const listed = async (route: string): Promise<ApiRun[]> => {
@@ -382,25 +390,13 @@ export function gitHubSource(github: GitHub, repository: string, watcher: Watche
       const day = since.toISOString().slice(0, 10);
       const runs = [...await listed(`${api}/actions/runs?status=failure&created=>=${day}`), ...await listed(`${api}/actions/runs?status=timed_out&created=>=${day}`)];
       const seen = new Set<number>();
-      return runs.filter((one) => !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => {
-        const pr = one.pull_requests?.[0]?.number ?? queuedPr(one.head_branch ?? "");
-        return {
-          id: one.id, attempt: one.run_attempt, workflow: one.name, event: one.event, head: one.head_sha, branch: one.head_branch ?? "",
-          conclusion: one.conclusion ?? "failure", createdAt: one.created_at, ...(pr === undefined ? {} : { pr }),
-        };
-      });
+      return runs.filter((one) => !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => harvestedRun(one, "failure"));
     },
     async successfulRuns(since) {
       const day = since.toISOString().slice(0, 10);
       const runs = await listed(`${api}/actions/runs?status=success&created=>=${day}`);
       const seen = new Set<number>();
-      return runs.filter((one) => CODE_WORKFLOWS.has(one.name) && !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => {
-        const pr = one.pull_requests?.[0]?.number ?? queuedPr(one.head_branch ?? "");
-        return {
-          id: one.id, attempt: one.run_attempt, workflow: one.name, event: one.event, head: one.head_sha, branch: one.head_branch ?? "",
-          conclusion: one.conclusion ?? "success", createdAt: one.created_at, ...(pr === undefined ? {} : { pr }),
-        };
-      });
+      return runs.filter((one) => CODE_WORKFLOWS.has(one.name) && !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => harvestedRun(one, "success"));
     },
     async facts(run) {
       const { jobs: listedJobs } = (await github.json(`${api}/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`)) as {

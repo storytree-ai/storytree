@@ -245,7 +245,6 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): (Plu
   const relative = `${prefix}${path.basename(named.file)}`;
   const commits = (git(["log", "--format=%H", "HEAD", "--", `:(top)${relative}`])?.toString() ?? "").split("\n").filter((line) => line !== "");
   const versions: unknown[] = [];
-  let newest: string | undefined;
   const read = (text: string): void => {
     try {
       versions.push(JSON.parse(text));
@@ -260,14 +259,12 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): (Plu
       const [, kind, size] = batch.subarray(at, end).toString().split(" ");
       at = end + 1;
       if (kind !== "blob") continue;
-      const text = batch.subarray(at, at + Number(size)).toString("utf8");
-      newest ??= text;
-      read(text);
+      read(batch.subarray(at, at + Number(size)).toString("utf8"));
       at += Number(size) + 1;
     }
   }
-  const standing = existsSync(named.file) ? readFileSync(named.file, "utf8") : undefined;
-  if (standing !== undefined) read(standing);
+  if (existsSync(named.file)) read(readFileSync(named.file, "utf8"));
+  const status = git(["status", "--porcelain", "--", `:(top)${relative}`]);
   const capabilities = new Set<number>();
   const contracts = new Set<string>();
   for (const version of versions) {
@@ -281,7 +278,7 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): (Plu
       }
     }
   }
-  return { capabilities: [...capabilities], contracts: [...contracts], versions, committed: newest !== undefined && newest === standing, file: named.within };
+  return { capabilities: [...capabilities], contracts: [...contracts], versions, committed: status !== undefined && status.length === 0, file: named.within };
 }
 
 export function pluginLibrarian(folder: string | undefined, plugin: string): OutsideWriter | undefined {

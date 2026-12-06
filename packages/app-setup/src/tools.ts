@@ -135,7 +135,7 @@ function defineImportProject(define: Define): void {
 function defineWirePipeline(define: Define, readProtection: ProtectionReader, jobs: readonly PipelineJob[]): void {
   define(
     "wire_pipeline",
-    "When the user wants CI for this project, add its tests and storytree's checks to its CI: on GitHub this writes storytree's workflow, elsewhere it gives the commands to add. A Python project's CI gets Python and uv, and Poetry where it is locked by Poetry; run pytest with -rA, from the repository's top or a package folder, so its numbered tests are credited. It proposes branch protection for the user to approve and never turns it on.",
+    "When the user wants CI for this project, add its tests and storytree's checks to its CI: on GitHub this writes storytree's workflow, elsewhere it gives the commands to add. A Python project's CI gets Python and uv, and Poetry where it is locked by Poetry; run pytest with -rA, from the repository's top or a package folder, so its numbered tests are credited. It proposes branch protection and auto-merge for the user to approve and never turns either on.",
     z.object({
       test: z.string().min(1).describe("The command that runs the project's tests, as its CI should run it"),
       install: z.string().min(1).optional().describe("The command that installs its dependencies first, if any"),
@@ -188,6 +188,8 @@ function defineWirePipeline(define: Define, readProtection: ProtectionReader, jo
           wrote,
           "Then propose branch protection, so main takes only what CI verified. It is a repository setting: ask the user, and run this only if the user approves. Never run it yourself:",
           command,
+          "Then propose turning on auto-merge, also a repository setting: ask the user, and run this only if the user approves. Never run it yourself. Agents then merge their pull requests with `gh pr merge --auto`, which waits for the protected checks:",
+          `gh repo edit ${repository.owner}/${repository.name} --enable-auto-merge`,
         ].join("\n"),
         data: { written: true, file: WORKFLOW_FILE, ref, imports, protection: { approved: false, command } },
       };

@@ -277,7 +277,7 @@ test("1.2 · A flaky test whose file name an open increment on another arc names
   await library.closeIncrement(done.id, { disposition: "withdrawn", note: "the test was fixed" });
   const run = failed(71, { event: "push", branch: "main" });
   const facts: HarvestSource["facts"] = async () => ({
-    jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 2, log: logOf("packages/forest", [hung, fixed]) }], reach: new Set(), passedSameHead: true,
+    jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 2, log: logOf("packages/forest", [hung, fixed]) }], reach: new Set(), passedSameHead: false,
   });
 
   const counts = await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
@@ -287,7 +287,7 @@ test("1.2 · A flaky test whose file name an open increment on another arc names
   assert.equal(arcs.includes(flaky(hung)), false, "no arc is made for a file an open increment on another arc already names");
   assert.equal(arcs.includes(flaky(fixed)), true, "a file only a closed increment names is a new investigation");
   const joined = (await library.list("increment")).find(({ id }) => id === open.id)!;
-  assert.match(joined.fields.body, /^Seen in run 5\.\n- run 71 at aaaaaaaaaa71 \(push\): the harvest read it as a flake, since its head aaaaaaaaaa71 passed on a rerun, unchanged\.$/, "the run's evidence is added to the open increment's body");
+  assert.match(joined.fields.body, /^Seen in run 5\.\n- run 71 at aaaaaaaaaa71 \(push\): the harvest read it as a flake, since it failed outside what its pull request changes\.$/, "the run's evidence is added to the open increment's body");
   const parked = [...counts.investigations].filter((id) => id !== open.id);
   assert.equal(counts.flakes, 2);
   assert.equal(counts.investigations.length, 2, "the open increment and the one new investigation");

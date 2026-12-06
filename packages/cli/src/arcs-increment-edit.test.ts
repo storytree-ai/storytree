@@ -1,4 +1,3 @@
-// Capability 4 · Arcs and increments
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";

@@ -64,17 +64,8 @@ export interface Session {
   title?: string;
   name?: string;
   status?: string;
-  pointer?: Pointer;
   closeOut?: CloseOut;
   listing: Listing;
-}
-
-export interface Pointer {
-  capability: string;
-  gate?: string;
-  why: string;
-  question?: string;
-  at: string;
 }
 
 export interface BranchInFolder {
@@ -250,7 +241,6 @@ interface SessionFold {
   stopped?: true;
   closedOut?: { line: Line & { kind: "closed-out" }; reopened: boolean };
   name?: string;
-  pointer?: Pointer;
   lastTurnEnded?: { seq: number; background: number };
 }
 
@@ -416,9 +406,6 @@ export class LogFold {
     if (line.kind === "closed-out") own.closedOut = { line, reopened: false };
     else if (own.closedOut !== undefined && (line.kind === "claimed" || line.kind === "prompt-submitted" || (line.kind === "session-started" && line.how !== "compact"))) own.closedOut.reopened = true;
     if (line.kind === "session-named") own.name = line.title;
-    if (line.kind === "pointed" && line.capability !== undefined && line.why !== undefined) {
-      own.pointer = { capability: line.capability, ...(line.gate === undefined ? {} : { gate: line.gate }), why: line.why, ...(line.question === undefined ? {} : { question: line.question }), at: line.at };
-    } else if (line.kind === "pointed" || line.kind === "closed-out" || line.kind === "session-ended") delete own.pointer;
     if (line.kind === "turn-ended") own.lastTurnEnded = { seq: line.seq, background: line.background ?? 0 };
   }
 
@@ -501,7 +488,6 @@ export class LogFold {
       ...(words?.title === undefined ? {} : { title: words.title }),
       ...(own.name === undefined ? {} : { name: own.name }),
       ...(words?.status === undefined ? {} : { status: words.status }),
-      ...(own.pointer === undefined || state === "ended" || state === "gone" ? {} : { pointer: { ...own.pointer } }),
       ...(closeOut === undefined ? {} : { closeOut }),
       listing,
     } };

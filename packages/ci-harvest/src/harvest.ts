@@ -11,6 +11,8 @@ export const CODE_WORKFLOWS: ReadonlySet<string> = new Set(["CI"]);
 export const PROPERTY_NIGHTLY = "Property checks nightly";
 export const OWN_HEALTH = "Own health";
 const INVESTIGATION = /^The flaky test "(.*)" passes reliably$/;
+const RESCUED_OXLINT = /oxlint\.test\.mjs git setup retried: .+? timed out after \d+ ms/g;
+const OXLINT_TEST = String.raw`packages\repo-checks\src\oxlint.test.mjs`;
 const testKey = (test: string) => test.replaceAll("\\", "/");
 function answeredBy(increments: readonly { id: string; fields: { title: string; body?: string } }[], test: string, run: number): string | undefined {
   const number = /^(\d+)\.(\d+) · /.exec(test);
@@ -109,6 +111,7 @@ export interface HarvestLedger {
 
 export interface HarvestSource {
   failedRuns(since: Date): Promise<readonly FailedRun[]>;
+  successfulRuns?(since: Date): Promise<readonly FailedRun[]>;
   facts(run: FailedRun): Promise<RunFacts>;
 }
 
@@ -197,11 +200,37 @@ async function routeFlake(routing: Routing, run: FailedRun, where: string, one: 
   if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
   const id = await investigateFlakyTest(library as Library, {
     test: one.test, ...(one.unit === undefined ? {} : { unit: one.unit }), seen: `run ${run.id}`, by: BY,
-    evidence: `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
-    found: `The daily harvest of failed CI runs found it failing ${where}`,
+    evidence: run.conclusion === "success"
+      ? `${where} (${run.event}): ${one.why}`
+      : `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
+    found: run.conclusion === "success"
+      ? `The daily harvest of green CI runs found a rescued git setup stall ${where}`
+      : `The daily harvest of failed CI runs found it failing ${where}`,
   }, write);
   counts.flakes++;
   if (id !== undefined) investigations.add(id);
+}
+
+async function routeGreenRuns(routing: Routing, runs: readonly FailedRun[], done: ReadonlySet<number>, source: HarvestSource, marks: Marks): Promise<void> {
+  const { counts } = routing;
+  for (const run of runs) {
+    if (done.has(run.id)) continue;
+    let facts: RunFacts;
+    try {
+      facts = await source.facts(run);
+    } catch {
+      counts.unread++;
+      continue;
+    }
+    const sightings = facts.jobs.flatMap(({ log }) => [...log.matchAll(RESCUED_OXLINT)].map(([sighting]) => sighting));
+    if (sightings.length > 0) {
+      const where = `run ${run.id}${run.pr === undefined ? "" : ` (PR #${run.pr})`} at ${run.head.slice(0, 12)}`;
+      await routeFlake(routing, run, where, {
+        test: OXLINT_TEST, verdict: "flake", why: `the passing run's successful jobs reported rescued git setup stalls:\n${sightings.join("\n")}`,
+      });
+    }
+    marks.push({ id: run.id, sorted: "green" });
+  }
 }
 
 async function routeReal(routing: Routing, { run, pr }: SortedRun, where: string, one: Decided): Promise<void> {
@@ -271,8 +300,10 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   library: HarvestLibrary; source: HarvestSource; ledger: HarvestLedger; watcher: WatcherReading; now?: Date; days?: number; write?: WriteOptions;
 }): Promise<HarvestCounts> {
   const windowMs = days * 86_400_000;
-  const runs = await source.failedRuns(new Date(now.getTime() - windowMs));
-  const done = await ledger.harvested(runs.map(({ id }) => id));
+  const since = new Date(now.getTime() - windowMs);
+  const runs = await source.failedRuns(since);
+  const greenRuns = await source.successfulRuns?.(since) ?? [];
+  const done = await ledger.harvested([...runs, ...greenRuns].map(({ id }) => id));
   const patterns = await escapesOf(library);
   let tree: Awaited<ReturnType<Library["projectTree"]>> | undefined;
   const treeOf = async () => (tree ??= await library.projectTree());
@@ -284,9 +315,10 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   const flaky = await flakyTests(library, increments, sortedRuns);
   const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments };
   await routeRuns(routing, sortedRuns, flaky, marks, now, windowMs);
+  await routeGreenRuns(routing, greenRuns, done, source, marks);
   await writeEscaped(routing);
 
-  const order = new Map(runs.map(({ id }, at) => [id, at]));
+  const order = new Map([...runs, ...greenRuns].map(({ id }, at) => [id, at]));
   await ledger.mark(marks.sort((a, b) => order.get(a.id)! - order.get(b.id)!));
   const all = [...patterns, ...routing.written];
   return {
@@ -327,6 +359,14 @@ export function queuedPr(branch: string): number | undefined {
   return found === undefined ? undefined : Number(found);
 }
 
+function harvestedRun(one: ApiRun, fallback: string): FailedRun {
+  const pr = one.pull_requests?.[0]?.number ?? queuedPr(one.head_branch ?? "");
+  return {
+    id: one.id, attempt: one.run_attempt, workflow: one.name, event: one.event, head: one.head_sha, branch: one.head_branch ?? "",
+    conclusion: one.conclusion ?? fallback, createdAt: one.created_at, ...(pr === undefined ? {} : { pr }),
+  };
+}
+
 export function gitHubSource(github: GitHub, repository: string, watcher: WatcherReading, scope: ScopeRule): HarvestSource {
   const api = `repos/${repository}`;
   const listed = async (route: string): Promise<ApiRun[]> => {
@@ -350,22 +390,28 @@ export function gitHubSource(github: GitHub, repository: string, watcher: Watche
       const day = since.toISOString().slice(0, 10);
       const runs = [...await listed(`${api}/actions/runs?status=failure&created=>=${day}`), ...await listed(`${api}/actions/runs?status=timed_out&created=>=${day}`)];
       const seen = new Set<number>();
-      return runs.filter((one) => !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => {
-        const pr = one.pull_requests?.[0]?.number ?? queuedPr(one.head_branch ?? "");
-        return {
-          id: one.id, attempt: one.run_attempt, workflow: one.name, event: one.event, head: one.head_sha, branch: one.head_branch ?? "",
-          conclusion: one.conclusion ?? "failure", createdAt: one.created_at, ...(pr === undefined ? {} : { pr }),
-        };
-      });
+      return runs.filter((one) => !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => harvestedRun(one, "failure"));
+    },
+    async successfulRuns(since) {
+      const day = since.toISOString().slice(0, 10);
+      const runs = await listed(`${api}/actions/runs?status=success&created=>=${day}`);
+      const seen = new Set<number>();
+      return runs.filter((one) => CODE_WORKFLOWS.has(one.name) && !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => harvestedRun(one, "success"));
     },
     async facts(run) {
       const { jobs: listedJobs } = (await github.json(`${api}/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`)) as {
         jobs: { id: number; name: string; conclusion: string | null; steps?: unknown[] }[];
       };
-      const jobs = await Promise.all(listedJobs.map(async (job) => ({
-        name: job.name, conclusion: job.conclusion, steps: job.steps?.length ?? 0,
-        log: job.conclusion === "failure" || job.conclusion === "timed_out" ? await github.text(`${api}/actions/jobs/${job.id}/logs`).catch(goneAsEmpty) : "",
-      })));
+      const jobs = await Promise.all(listedJobs.map(async (job) => {
+        const readLog = run.conclusion === "success"
+          ? job.conclusion === "success"
+          : job.conclusion === "failure" || job.conclusion === "timed_out";
+        return {
+          name: job.name, conclusion: job.conclusion, steps: job.steps?.length ?? 0,
+          log: readLog ? await github.text(`${api}/actions/jobs/${job.id}/logs`).catch(goneAsEmpty) : "",
+        };
+      }));
+      if (run.conclusion === "success") return { jobs, reach: new Set(), passedSameHead: true };
       const passedSameHead = (await green(`head_sha=${run.head}`, run.workflow)).length > 0;
       const number = run.pr ?? (run.event === "pull_request" && run.branch !== ""
         ? ((await github.json(`${api}/pulls?head=${repository.split("/")[0]}:${encodeURIComponent(run.branch)}&state=all&per_page=1`)) as { number: number }[])[0]?.number

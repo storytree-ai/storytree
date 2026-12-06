@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3, type Material, type Object3D } from "three";
-import type { ClaimTint, PointerTint } from "@storytree/forest";
+import type { ClaimTint } from "@storytree/forest";
 import { pennantOutline, quietHsl } from "@storytree/session-management/claim-mark";
 import { facing } from "./nameplates.js";
 import { lotDashes, type DrawnLand } from "./territory-land.js";
@@ -21,16 +21,6 @@ export function flagScale(islandPx: number): { k: number } {
   const [[x0, y0], [x1, y1]] = islandPx <= 200 ? [anchors[0], anchors[1]] : [anchors[1], anchors[2]];
   const k = y0 + (y1 - y0) * (Math.log(Math.max(islandPx, 1)) - Math.log(x0)) / (Math.log(x1) - Math.log(x0));
   return { k: Math.min(1.6, Math.max(0.4, k)) };
-}
-
-export const POINTER_PULSE_S = 2.4;
-const POINTER_PX = { mark: 7, reach: 28, line: 2.5 };
-
-export function pointerPulse(now: number, reduced: boolean): { open: number; opacity: number } {
-  if (reduced) return { open: 0.5, opacity: 0.7 };
-  const p = (((now / POINTER_PULSE_S) % 1) + 1) % 1;
-  const open = easeOutCubic(p);
-  return { open, opacity: 0.9 * (1 - open) };
 }
 
 export type QuietTurn = { from: number; to: number; at: number };
@@ -120,9 +110,8 @@ type Life = { colour: string; faded: boolean; arrived?: number; left?: number; q
 
 export class ClaimMarks {
   readonly root = new Group();
-  private land: { map: ClaimLand; onSurface: (point: Point) => Vector3; normalAt: (point: Point) => Vector3; unsurveyed: boolean; coast?: readonly (readonly Point[])[] | undefined; gates?: ReadonlyMap<string, Point> | undefined } | undefined;
+  private land: { map: ClaimLand; onSurface: (point: Point) => Vector3; normalAt: (point: Point) => Vector3; unsurveyed: boolean; coast?: readonly (readonly Point[])[] | undefined } | undefined;
   private readonly lives = new Map<string, Life>();
-  private pointed: ReadonlyMap<string, PointerTint> = new Map();
   private readonly turned = new Quaternion();
   private posed: { now: number; zoom: number; reduced: boolean } | undefined;
   private readonly posedEye = new Quaternion();
@@ -131,11 +120,9 @@ export class ClaimMarks {
     this.root.name = "claim-marks";
   }
 
-  setLand(map: ClaimLand, onSurface: (point: Point) => Vector3, normalAt: (point: Point) => Vector3, unsurveyed: boolean, coast?: readonly (readonly Point[])[],
-    gates?: ReadonlyMap<string, Point>): void {
-    this.land = { map, onSurface, normalAt, unsurveyed, coast, gates };
+  setLand(map: ClaimLand, onSurface: (point: Point) => Vector3, normalAt: (point: Point) => Vector3, unsurveyed: boolean, coast?: readonly (readonly Point[])[]): void {
+    this.land = { map, onSurface, normalAt, unsurveyed, coast };
     for (const [capability, life] of this.lives) this.remove(capability, life, false);
-    for (const capability of this.pointed.keys()) this.removePointer(capability);
     if (this.posed !== undefined) this.frame(this.posed.now, { ...this.posed, eye: this.posedEye });
   }
 
@@ -155,11 +142,6 @@ export class ClaimMarks {
       life.faded = tint.faded;
     }
     for (const [capability, life] of this.lives) if (!claimed.has(capability) && life.left === undefined) life.left = now;
-  }
-
-  pointers(pointed: ReadonlyMap<string, PointerTint>): void {
-    for (const capability of this.pointed.keys()) if (!pointed.has(capability)) this.removePointer(capability);
-    this.pointed = new Map(pointed);
   }
 
   frame(now: number, { zoom, eye, reduced }: { zoom: number; eye: Quaternion; reduced: boolean }): boolean {
@@ -206,64 +188,11 @@ export class ClaimMarks {
       const lot = mark.getObjectByName(`claim-lot:${capability}`) as LineSegments | undefined;
       if (lot !== undefined) (lot.material as LineBasicMaterial).opacity = LOT.opacity * moment.lot;
     }
-    const pulse = pointerPulse(now, reduced);
-    for (const [capability, tint] of this.pointed) {
-      const { colour } = tint;
-      const mark = this.pointerOf(capability, tint);
-      if (mark === undefined) continue;
-      mark.updateWorldMatrix(true, false);
-      const plateScale = new Vector3().setFromMatrixScale(mark.matrixWorld).x || 1;
-      const px = 1 / zoom / plateScale;
-      const ring = mark.getObjectByName("pointer-ring") as Mesh, dot = mark.getObjectByName("pointer-mark") as Mesh;
-      const inner = (POINTER_PX.mark + pulse.open * POINTER_PX.reach) * px;
-      ring.geometry.dispose();
-      ring.geometry = new RingGeometry(inner, inner + POINTER_PX.line * px, 48);
-      dot.geometry.dispose();
-      dot.geometry = new RingGeometry(POINTER_PX.mark * px - POINTER_PX.line * px, POINTER_PX.mark * px, 32);
-      for (const one of [ring, dot]) (one.material as MeshBasicMaterial).color.set(colour);
-      (ring.material as MeshBasicMaterial).opacity = pulse.opacity;
-      mark.getWorldQuaternion(this.turned);
-      ring.visible = dot.visible = facing(this.turned, eye) > 0;
-      live ||= !reduced;
-    }
     return live;
   }
 
   dispose(): void {
     for (const [capability, life] of [...this.lives]) this.remove(capability, life, true);
-    for (const capability of this.pointed.keys()) this.removePointer(capability);
-  }
-
-  private pointerOf(capability: string, { colour, gate }: PointerTint): Group | undefined {
-    const existing = this.root.getObjectByName(`territory-pointer:${capability}`) as Group | undefined;
-    if (existing !== undefined || this.land === undefined) return existing;
-    const { map, onSurface, normalAt, gates } = this.land;
-    const at = gate === undefined ? map.territories.findIndex((territory) => territory.capability === capability) : -1;
-    const foot = gate !== undefined ? gates?.get(capability) : at < 0 ? undefined : footOf(map, at);
-    if (foot === undefined) return undefined;
-    const mark = new Group();
-    mark.name = `territory-pointer:${capability}`;
-    mark.userData = gate === undefined ? { pointer: true, capability, colour } : { pointer: true, gate, colour };
-    const ring = new Mesh(new RingGeometry(1, 1.1, 8), flatMaterial(colour, 0));
-    ring.name = "pointer-ring";
-    ring.raycast = () => {};
-    ring.renderOrder = FLAG_ORDER - 0.6;
-    ring.position.copy(onSurface(foot));
-    ring.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), normalAt(foot));
-    const dot = new Mesh(new RingGeometry(1, 1.1, 8), flatMaterial(colour, 0.95));
-    dot.name = "pointer-mark";
-    dot.raycast = () => {};
-    dot.renderOrder = FLAG_ORDER - 0.6;
-    dot.position.copy(ring.position);
-    dot.quaternion.copy(ring.quaternion);
-    mark.add(ring, dot);
-    this.root.add(mark);
-    return mark;
-  }
-
-  private removePointer(capability: string): void {
-    const mark = this.root.getObjectByName(`territory-pointer:${capability}`);
-    if (mark !== undefined) { mark.removeFromParent(); disposeMark(mark); }
   }
 
   private markOf(capability: string, life: Life): Group | undefined {

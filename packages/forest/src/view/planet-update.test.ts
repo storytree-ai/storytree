@@ -5,7 +5,7 @@ import { forestScene, type ForestScene, type Island, type SessionWisp } from "@s
 import type { AnnotatedTree } from "@storytree/library";
 import type { PinReading } from "@storytree/map/pins";
 import { fc, propertyCheck } from "@storytree/property-checks";
-import { claimsInside, claimsOn, gatePosts, nextScene, pointersOn, sameWisps } from "./planet-update.js";
+import { claimsInside, claimsOn, nextScene, sameWisps } from "./planet-update.js";
 import { oncePerFrame } from "./planet-navigation.js";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
@@ -35,7 +35,6 @@ test("wisps that draw the same as those on show are not drawn again", () => {
   assert.ok(sameWisps([wisp(["c"])], [wisp(["c"])]));
   assert.ok(!sameWisps([wisp(["c"])], [wisp(["c", "d"])]));
   assert.ok(!sameWisps([wisp(["c"])], [{ ...wisp(["c"]), faded: true }]));
-  assert.ok(!sameWisps([wisp(["c"])], [{ ...wisp(["c"]), pointer: { capability: "c" } }]), "a pointer that came or went is drawn");
 });
 
 test("a claim on another island leaves this island's tints as they were, so its territories are not cut again", () => {
@@ -44,14 +43,6 @@ test("a claim on another island leaves this island's tints as they were, so its 
   const before = claimsOn(new Map([["mine", tint]]), land);
   assert.equal(claimsOn(new Map([["mine", tint], ["elsewhere", tint]]), land), before);
   assert.notEqual(claimsOn(new Map([["mine", { ...tint, faded: true }]]), land), before);
-});
-
-test("5.8 · an island pulses only the pointers on its own territories, and one on another island leaves its pointers as they were", () => {
-  const land = { territories: [{ capability: "mine", lines: 10 }, { lines: 3 }, { capability: "also", lines: 4 }], files: [] };
-  const pointer = (colour: string) => ({ colour });
-  const here = pointersOn(new Map([["elsewhere", pointer("#111")], ["also", pointer("#222")], ["mine", pointer("#333")]]), land);
-  assert.deepEqual([...here], [["mine", pointer("#333")], ["also", pointer("#222")]], "its own, in its territories' order; none from another island");
-  assert.deepEqual([...pointersOn(new Map([["elsewhere", pointer("#111")]]), land)], [], "a pointer elsewhere pulses nothing here");
 });
 
 test("the pointer is picked at most once a frame, at its latest place", () => {
@@ -75,15 +66,6 @@ test("3.68 a live update that changes only a plumbing call is drawn, and one tha
   assert.notEqual(nextScene(onShow, { ...shown, plumbing: [] }, places()), undefined, "a call that went is drawn");
   assert.notEqual(nextScene(onShow, { ...shown, plumbing: [call, { ...call, kind: "cleanup" as const }] }, places()), undefined, "a call that came is drawn");
   assert.notEqual(nextScene(onShow, { ...shown, plumbing: [{ ...call, files: ["bins/other.ts"] }] }, places()), undefined, "a call from other files is drawn");
-});
-
-test("5.9 · an island pulses a gate pointer only when both its capabilities are its territories", () => {
-  const land = { territories: [{ capability: "mine", lines: 10 }, { capability: "also", lines: 4 }], files: [] };
-  const gate = (pair: [string, string]) => ({ colour: "#444", gate: pair });
-  const here = pointersOn(new Map([["also|mine", gate(["also", "mine"])], ["elsewhere|mine", gate(["elsewhere", "mine"])]]), land);
-  assert.deepEqual([...here], [["also|mine", gate(["also", "mine"])]], "its own gate; none to another island's capability");
-  const posts = gatePosts([{ at: { x: 1, z: 2 }, between: ["also", "mine"] }, { at: { x: 5, z: 5 }, between: ["also", "mine"] }]);
-  assert.deepEqual([...posts], [["also|mine", { x: 1, z: 2 }]], "it pulses at the first gate a road makes between the pair");
 });
 
 test("3.92 a live update that only puts a contract on an edge or a capability is drawn, so the selected arc's open work rings its gate before any claim", () => {

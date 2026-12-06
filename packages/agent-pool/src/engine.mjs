@@ -2,7 +2,6 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 import { poolConfig } from "./pool-config.mjs";
 
@@ -37,19 +36,31 @@ async function entries(path) {
   }
 }
 
+function parsedEvent(line) {
+  let event;
+  try { event = JSON.parse(line.endsWith("\r") ? line.slice(0, -1) : line); } catch { return null; }
+  return event && typeof event === "object" && !Array.isArray(event) ? event : null;
+}
+
 async function* events(path) {
   const input = createReadStream(path, { encoding: "utf8" });
-  const lines = createInterface({ input, crlfDelay: Infinity });
   try {
-    for await (const line of lines) {
-      let event;
-      try { event = JSON.parse(line); } catch { continue; }
-      if (event && typeof event === "object" && !Array.isArray(event)) yield event;
+    let pending = "";
+    for await (const chunk of input) {
+      pending += chunk;
+      let end = pending.indexOf("\n");
+      while (end !== -1) {
+        const event = parsedEvent(pending.slice(0, end));
+        pending = pending.slice(end + 1);
+        if (event) yield event;
+        end = pending.indexOf("\n");
+      }
     }
+    const event = parsedEvent(pending);
+    if (event) yield event;
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   } finally {
-    lines.close();
     input.destroy();
   }
 }

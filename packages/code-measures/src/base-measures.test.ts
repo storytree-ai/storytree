@@ -508,3 +508,29 @@ test("1.6 · churn over retained historical revisions stays inside a bounded hea
     top: [{ path: "packages/p/src/a.ts", churn: 2 * revisions, complexity: 0, score: 0 }],
   });
 });
+
+test("1.6 · wholly unmeasured historical commits stay unparsed inside a bounded heap beside a relevant edit with exact figures", () => {
+  const child = spawnSync(process.execPath, [
+    "--max-old-space-size=64",
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "--eval",
+    `import { churnOf } from ${JSON.stringify(new URL("./churn.ts", import.meta.url).href)};
+     const measured = { path: "packages/p/src/measured.ts", text: "export const kept = 1;\\nexport const edited = 2;\\n" };
+     const unrelated = (revision) => ({ path: "packages/other/src/unrelated.ts", text: \`\${Array.from({ length: 11999 }, (_, index) => \`export const kept\${index} = \${index};\`).join("\\n")}\\nexport const edited = \${revision};\\n\` });
+     const history = [
+       { changes: [{ before: { ...measured, text: "export const kept = 1;\\nexport const edited = 1;\\n" }, after: measured }] },
+       { changes: [{ before: unrelated(1), after: unrelated(2) }] },
+       { changes: [{ before: unrelated(2), after: unrelated(3) }] },
+     ];
+     console.log(JSON.stringify(churnOf(history, [measured])));`,
+  ], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    added: 1,
+    deleted: 1,
+    relative: 1,
+    top: [{ path: "packages/p/src/measured.ts", churn: 2, complexity: 0, score: 0 }],
+  });
+});

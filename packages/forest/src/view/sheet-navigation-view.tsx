@@ -6,7 +6,7 @@ import { PLATE_CLEARANCE, SHEET_RADIUS, sheetEyeZoom, type SheetExtent } from "@
 import { createGlobeGuide, type GlobePose, type PlacedGlobeControls } from "./globe-guide.js";
 import { createGlobeAside, framedOnResize, islandCanvasX, type AsidePose } from "./globe-aside.js";
 import { focusRotation, markersApart, markerSpot, type ForestMode, type PickedGate } from "./planet-navigation.js";
-import { compassNorth, libraryTilt, opensBare, seesUnderside, sheetHome, sheetKey, sheetKeyPan, sheetMarkers, sheetOpening, sheetPan, sheetPointerMarkers, sheetPanUnder, sheetSpin, sheetSpinTilt, sheetTilted, sheetTiltBy, sheetUnder, SHEET_OPENING_TILT, TILT_STEP } from "./sheet-navigation.js";
+import { compassNorth, libraryTilt, opensBare, seesUnderside, sheetHome, sheetKey, sheetKeyPan, sheetMarkers, sheetOpening, sheetPan, sheetPanUnder, sheetSpin, sheetSpinTilt, sheetTilted, sheetTiltBy, sheetUnder, SHEET_OPENING_TILT, TILT_STEP } from "./sheet-navigation.js";
 import { NavigationOverlay, type Compass, type ScreenMarker } from "./sheet-overlay.js";
 import { bindPointer, type GlobeGuide, type Hover, type Point, type PointerEnv } from "./sheet-pointer.js";
 import { reducedMotion } from "./island-overlays.js";
@@ -331,14 +331,13 @@ function useEdgeMarkers({ three: { camera, gl, scene, size }, guiding, turning, 
     guideFrameAt.current = now;
     const drawn = (at: Vector3) => { at.project(camera); return { left: (at.x + 1) * size.width / 2, top: (1 - at.y) * size.height / 2 }; };
     const hidden: ScreenMarker[] = !showFailures ? [] : sheetMarkers(islands, island => drawn(scene.getObjectByName(`planet:${island.story}`)?.getWorldPosition(new Vector3()) ?? new Vector3()), size, mode);
-    hidden.push(...sheetPointerMarkers(scene, islands, drawn, size, mode));
     const reading = Math.round(compassNorth(turning.heading.current, seesUnderside(turning.tilt.current)) * 1800 / Math.PI);
     if (reading !== compass.current.reading) { compass.current.reading = reading; compass.current.follow?.(reading); }
     const host = gl.domElement.closest("[data-forest-mode]") ?? gl.domElement.parentElement;
     const keepOut = hidden.length === 0 || host === null ? [] : markerKeepOut(host, gl.domElement.getBoundingClientRect());
     const next = markersApart(hidden.map(marker => {
       const spot = markerSpot(marker, size, keepOut);
-      return { story: marker.story, turn: marker.turn, left: Math.round(spot.left), top: Math.round(spot.top), ...(marker.pointer === undefined ? {} : { pointer: marker.pointer, colour: marker.colour }) };
+      return { story: marker.story, turn: marker.turn, left: Math.round(spot.left), top: Math.round(spot.top) };
     }), size, keepOut);
     const key = JSON.stringify(next);
     if (key !== lastMarkers.current) {

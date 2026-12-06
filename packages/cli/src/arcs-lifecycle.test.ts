@@ -1,4 +1,3 @@
-// Capability 4 · Arcs and increments
 import assert from "node:assert/strict";
 import { copyFileSync, linkSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";

@@ -1,4 +1,3 @@
-// Capability 4 · The plan
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

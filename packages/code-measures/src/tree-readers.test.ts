@@ -1,4 +1,3 @@
-// Capability 2 · Measure records paired with their readers
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
@@ -16,14 +15,11 @@ const TREE_MEASURES = {
   siblingLoops: "measure_95b08bc74a9e",
   invertedEdges: "measure_6988ced57cee",
   entryShare: "measure_048f67f6e8f6",
-  technicalNames: "measure_a216d14fe632",
-  unplacedFiles: "measure_3445136672c9",
   coChangeInside: "measure_024ca17b9ba2",
-  entryLineShare: "measure_b28c95d60a90",
 } as const;
 
 const TREE_IDS = new Set<string>(Object.values(TREE_MEASURES));
-const RETIRED = ["measure_3d6922f6a75e", "measure_382535f300e6", "measure_5e762739ddc6", "measure_ad17c2553bc3", "measure_2fb29d59aca8", "measure_70e1595e839b"] as const;
+const RETIRED = ["measure_3d6922f6a75e", "measure_382535f300e6", "measure_5e762739ddc6", "measure_ad17c2553bc3", "measure_2fb29d59aca8", "measure_70e1595e839b", "measure_a216d14fe632", "measure_3445136672c9", "measure_b28c95d60a90"] as const;
 
 const SOURCE = "packages/p/src";
 const at = (file: string) => `${SOURCE}/${file}`;
@@ -72,18 +68,18 @@ async function treeReaders(): Promise<CarriedTreeReader[]> {
   return readers.filter(({ package: pkg, measure }) => pkg === "packages/code-measures" && (TREE_IDS.has(measure) || (RETIRED as readonly string[]).includes(measure)));
 }
 
-test("2.6 · code measures' package declares one reader at version 1 on its story for each of the seven tree measures, each with a tree read and no plain read or sample, and measureReadersOf carries the tree read, and no package declares a reader for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share or Mean meet depth", async () => {
+test("2.6 · code measures' package declares one reader at version 1 on its story for each of the four tree measures, each with a tree read and no plain read or sample, and measureReadersOf carries the tree read, and no package declares a reader for Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share, Mean meet depth, Technical top-level names, Unplaced files or Entry line share", async () => {
   const declared = await treeReaders();
   const retired = ((await measureReadersOf(REPOSITORY)) as unknown as CarriedTreeReader[]).filter(({ measure }) => (RETIRED as readonly string[]).includes(measure));
-  assert.deepEqual(retired.map(({ package: pkg, measure }) => [pkg, measure]), [], "Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share and Mean meet depth have no reader");
-  assert.equal(TREE_IDS.size, 7);
+  assert.deepEqual(retired.map(({ package: pkg, measure }) => [pkg, measure]), [], "Split candidates, Tree TurboMQ, Function length max, Longest file, Comment share, Mean meet depth, Technical top-level names, Unplaced files and Entry line share have no reader");
+  assert.equal(TREE_IDS.size, 4);
   assert.deepEqual(
     declared.map(({ story, measure, version, read, sample, tree }) => ({ story, measure, version, read: typeof read, sample: typeof sample, tree: typeof tree })).sort((a, b) => a.measure.localeCompare(b.measure)),
     [...TREE_IDS].sort().map((measure) => ({ story: CODE_MEASURES, measure, version: 1, read: "undefined", sample: "undefined", tree: "function" })),
   );
 });
 
-test("2.6 · each tree reader, through measureReadersOf, reads its one value from a story's scorecard: loops, inverted edges, technical names and unplaced files by count, the entry share, the grouping's co-change inside share, and entry lines over entry plus behind lines; none for the entry share with no import and for the entry line share with no code line", async () => {
+test("2.6 · each tree reader, through measureReadersOf, reads its one value from a story's scorecard: loops and inverted edges by count, the entry share, and the grouping's co-change inside share; none for the entry share with no import", async () => {
   const readers = await treeReaders();
   const read = (card: Scorecard) => Object.fromEntries(readers.map((reader) => [reader.measure, reader.tree?.(card)]));
 
@@ -91,19 +87,13 @@ test("2.6 · each tree reader, through measureReadersOf, reads its one value fro
     [TREE_MEASURES.siblingLoops]: 1,
     [TREE_MEASURES.invertedEdges]: 1,
     [TREE_MEASURES.entryShare]: 1 / 3,
-    [TREE_MEASURES.technicalNames]: 2,
-    [TREE_MEASURES.unplacedFiles]: 3,
     [TREE_MEASURES.coChangeInside]: 3 / 4,
-    [TREE_MEASURES.entryLineShare]: 15 / 413,
-  }, "First and Second page loop under Pages, Second page's edge inverted by the other story's importer; one of three sibling imports lands on an entry; Shared bits and Utils are technical; three loose files; Pages holds 3 of 4 co-changes; entry lines 3 + 12 against 340 + 58 behind");
+  }, "First and Second page loop under Pages, Second page's edge inverted by the other story's importer; one of three sibling imports lands on an entry; Pages holds 3 of 4 co-changes");
 
   assert.deepEqual(read(UNWIRED), {
     [TREE_MEASURES.siblingLoops]: 0,
     [TREE_MEASURES.invertedEdges]: 0,
     [TREE_MEASURES.entryShare]: null,
-    [TREE_MEASURES.technicalNames]: 2,
-    [TREE_MEASURES.unplacedFiles]: 3,
     [TREE_MEASURES.coChangeInside]: 3 / 4,
-    [TREE_MEASURES.entryLineShare]: null,
-  }, "no import and no code line: the entry share and the entry line share read none, never zero; the counts read 0");
+  }, "no import: the entry share reads none, never zero; the counts read 0");
 });

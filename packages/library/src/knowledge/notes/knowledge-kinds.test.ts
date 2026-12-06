@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

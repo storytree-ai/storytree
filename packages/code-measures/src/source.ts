@@ -122,6 +122,7 @@ export const linesOf = (file: SourceText): number => parsed(file).codeLines.size
 
 export function codeLinesOf(file: SourceText): string[] {
   const { program, tokens } = parsed(file);
+  PARSED.delete(file);
   if (program === undefined) return file.text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
   const parts: string[] = [];
   let at = 0;

@@ -28,7 +28,7 @@ test("2.1 · the library itself defines no escape kind: its schema carries none,
   assert.equal(Object.hasOwn(core.versions, "escape"), false, "no escape version in the library's own schema");
   assert.equal(Object.hasOwn(core.schemas, "escape"), false, "no escape schema in the library's own schema");
   assert.deepEqual(escapeKinds.map(({ kind, version, note }) => [kind, version, note?.name]), [["escape", 1, "Escape pattern"]]);
-  assert.deepEqual(escapeKinds[0]?.note?.namedBy, [{ kind: "drill", field: "pattern", why: "a drill replants a harvested escape pattern" }]);
+  assert.equal(Object.hasOwn(escapeKinds[0]?.note ?? {}, "namedBy"), false, "escape's note declares no namedBy: a drill's pattern is the drill kind's own reference");
 });
 
 test("2.1 · an escape pattern is saved with its instance, where it was caught and its reasoning, judged later with its reason; a judgement without its reason, a yes without its construct and places, or an escape naming no increment is refused", async () => {

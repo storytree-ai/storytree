@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

@@ -1,9 +1,8 @@
-// Capability 6 · Notes
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
-import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, useStoryKinds } from "../../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";

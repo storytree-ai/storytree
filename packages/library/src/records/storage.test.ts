@@ -1,4 +1,3 @@
-// Capability 36 · Keep records
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

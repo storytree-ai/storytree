@@ -236,6 +236,42 @@ test("reported", () => {});`,
   assert.equal(result.code, 0);
 });
 
+test("4.1 a file blocked in a synchronous child process after its last reported test ended is busy, not killed as a hung exit", { skip: process.platform === "win32" && "platform:posix: on Windows the exit watch reads CPU through a PowerShell process listing, started only after min(3 s, grace/4) without an exit and taken at most once per that interval, and this test's 1 s grace is too short for that listing to land twice in time" }, async (t) => {
+  const root = fixture(t, {
+    "blocked.test.mjs": `import { after, test } from "node:test";
+import { spawnSync } from "node:child_process";
+after(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 4000)"]);
+});
+test("reported", () => {});`,
+  });
+  const result = await runUnit({ root, files: ["blocked.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 1_000, ...captured().options });
+  assert.deepEqual(result.exitHung, []);
+  assert.equal(result.code, 0);
+});
+
+test("4.1 on Windows a file whose process has a live child, read from the listing, is busy past the grace, not killed as a hung exit", async (t) => {
+  const root = fixture(t, {
+    "blocked.test.mjs": `import { after, test } from "node:test";
+import { spawnSync } from "node:child_process";
+after(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 5000)"]);
+});
+test("reported", () => {});`,
+  });
+  let runner;
+  const windowsProcesses = async () => [
+    { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
+    { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "blocked.test.mjs")}` },
+    { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 40, commandLine: "node -e setTimeout" },
+  ];
+  const result = await runUnit({ root, files: ["blocked.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  assert.deepEqual(result.exitHung, []);
+  assert.equal(result.code, 0);
+});
+
 const exitHang = (...names) => `import { writeFileSync } from "node:fs"; import { test } from "node:test";
 process.on("exit", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0));
 ${names.map((name) => `test(${JSON.stringify(name)}, () => writeFileSync("LAST", ${JSON.stringify(name)}));`).join("\n")}`;
@@ -267,7 +303,8 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
     return [
       { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
       { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
-      { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
+      { pid: runner.pid + 4, ppid: runner.pid, cpuMs: 50, commandLine: "node helper.mjs" },
+      { pid: runner.pid + 2, ppid: runner.pid + 4, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
       { pid: runner.pid + 3, ppid: 4, cpuMs: 10_000 * calls.length, commandLine: "MsMpEng.exe" },
     ];
   };

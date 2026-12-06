@@ -189,7 +189,3 @@ export function classifyGraph(files, workspace, graph) {
   if (runners.length) parts.push(`running the page the renderer bundles: ${runners.sort().join(", ")}`);
   return { mode: "graph", dirs, select: chosen, reason: `import graph: ${parts.join("; ") || "no test reaches the change"}` };
 }
-
-export function graphOptIn({ flags, env }) {
-  return flags.graph === true || env.STORYTREE_TEST_SCOPE === "graph";
-}

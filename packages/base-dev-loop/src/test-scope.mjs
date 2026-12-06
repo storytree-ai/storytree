@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { classifyGraph, graphOptIn, readImportGraph } from "./import-graph.mjs";
+import { classifyGraph, readImportGraph } from "./import-graph.mjs";
 import { DOCS, full, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
 
-export { classifyGraph, graphOptIn, readImportGraph };
+export { classifyGraph, readImportGraph };
 
 const INFRA = "infra";
 const PATH_TOKEN = /[\w.*-]+(?:\/[\w.*-]+)*\/?/g;
@@ -340,6 +340,12 @@ export function scopeFor(root, workspace = readWorkspace(root), { graph = false,
   return graph ? classifyGraph(files, workspace, readImportGraph(root, workspace, { harness })) : classify(files, workspace);
 }
 
+export function testScope({ flags, env }) {
+  if (flags.package === true) return "package";
+  if (flags.graph === true) return "graph";
+  return env.STORYTREE_TEST_SCOPE === "package" ? "package" : "graph";
+}
+
 export function scopeLine(decision) {
   const what = decision.mode === "full" ? "everything" : decision.dirs.join(", ") || "nothing";
   return `scope: ${decision.mode} — ${what} — ${decision.reason}`;
@@ -347,10 +353,11 @@ export function scopeLine(decision) {
 
 export const TEST_USAGE = `pnpm test: run the tests this branch's changes can reach, against a throwaway Postgres.
 
-  pnpm test                        run what the branch's changes can reach (the first line, scope:, says what)
+  pnpm test                        run only the test files whose imports reach the change (the import graph, the default; the first line, scope:, says what)
   pnpm run test --scope            print the decision and the units, and run nothing
   pnpm run test --full             run everything, whatever changed
-  pnpm run test --graph            run only the test files whose imports reach the change (or STORYTREE_TEST_SCOPE=graph)
+  pnpm run test --graph            choose the import graph, the default (or STORYTREE_TEST_SCOPE=graph)
+  pnpm run test --package          run every test of each package the change can reach (or STORYTREE_TEST_SCOPE=package)
   pnpm run test --only=cli,forest  run the named packages (dir, dir name or package name) or infra folders (dir)
   pnpm run test --rerun-failed     run what the last run in this checkout failed or never reached
   pnpm run test --jobs=<n>         test n units at once (else STORYTREE_TEST_JOBS, else 2, a core left free, or 1 on Windows arm64); 1 runs them one by one
@@ -364,7 +371,7 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
 node --test's own options (--test-name-pattern=..., --test-only, ...) go to every unit; give them in --name=value form.`;
 
 export function parseTestArgs(argv) {
-  const flags = { full: false, graph: false, scope: false, rerunFailed: false, againstMain: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
+  const flags = { full: false, graph: false, package: false, scope: false, rerunFailed: false, againstMain: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
   const testArgs = [];
   let help = false;
   let refusal;
@@ -373,6 +380,7 @@ export function parseTestArgs(argv) {
     else if (arg === "--help" || arg === "-h") help = true;
     else if (arg === "--full") flags.full = true;
     else if (arg === "--graph") flags.graph = true;
+    else if (arg === "--package") flags.package = true;
     else if (arg === "--scope") flags.scope = true;
     else if (arg === "--rerun-failed") flags.rerunFailed = true;
     else if (arg === "--against-main") flags.againstMain = true;
@@ -382,8 +390,9 @@ export function parseTestArgs(argv) {
     else if (arg.startsWith("--reason=")) flags.reason = arg.slice("--reason=".length);
     else if (arg.startsWith("--jobs=")) flags.jobs = arg.slice("--jobs=".length);
     else if (!arg.startsWith("-") || /^--(experimental-)?test-/.test(arg)) testArgs.push(arg);
-    else refusal ??= `unknown flag ${arg}; the known ones are --full, --graph, --scope, --only=<packages>, --rerun-failed, --against-main, --jobs=<n>, --set-limit=, --clear-limit=, --reason=, --help, and node --test's --test-* options`;
+    else refusal ??= `unknown flag ${arg}; the known ones are --full, --graph, --package, --scope, --only=<packages>, --rerun-failed, --against-main, --jobs=<n>, --set-limit=, --clear-limit=, --reason=, --help, and node --test's --test-* options`;
   }
+  if (flags.graph && flags.package) refusal ??= "--graph and --package choose different scopes: give one of them";
   return { flags, testArgs, help, refusal };
 }
 

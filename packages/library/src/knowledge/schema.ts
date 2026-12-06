@@ -3,21 +3,6 @@ import { z } from "zod";
 import { day, ids, nonEmpty } from "../records/rules/fields.js";
 import { isTimeZone, parseSchedule, PRECHECKS } from "../records/rules/schedule.js";
 
-export const DRILL_LAYERS = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"] as const;
-export type DrillLayer = (typeof DRILL_LAYERS)[number];
-export const DRILL_FIXERS: Readonly<Record<DrillLayer | "none", "test-writer" | "builder" | "watcher-fix-session" | "escaped">> = {
-  "test-writer": "builder",
-  builder: "builder",
-  lint: "builder",
-  tests: "builder",
-  mutation: "test-writer",
-  "test-reviewer": "test-writer",
-  "code-reviewer": "builder",
-  "ci-linux": "watcher-fix-session",
-  "ci-windows": "watcher-fix-session",
-  none: "escaped",
-};
-
 const knowledgeHead = { title: nonEmpty, description: nonEmpty, links: ids.optional() };
 
 export const KNOWLEDGE_RECORD_SCHEMAS = {
@@ -128,51 +113,6 @@ export const KNOWLEDGE_RECORD_SCHEMAS = {
         context.addIssue({ code: "custom", path: ["outcome"], message: "an experiment's outcome is added only once it is frozen" });
       }
     }),
-  drill: z
-    .object({
-      ...knowledgeHead,
-      pattern: nonEmpty,
-      plant: z.object({ story: nonEmpty, capability: nonEmpty, file: nonEmpty, shape: nonEmpty }).strict(),
-      mode: z.enum(["defect", "task"]),
-      layers: z.array(z.object({ layer: z.enum(DRILL_LAYERS), result: z.enum(["caught", "missed", "not-run"]), evidence: nonEmpty }).strict()),
-      caughtBy: z.enum([...DRILL_LAYERS, "none"]),
-      fixer: z.enum(["test-writer", "builder", "watcher-fix-session", "escaped"]),
-      sameModel: z.boolean().optional(),
-      session: nonEmpty,
-      date: day,
-    })
-    .strict()
-    .superRefine((fields, context) => {
-      const inOrder = fields.layers.length === DRILL_LAYERS.length && fields.layers.every((row, at) => row.layer === DRILL_LAYERS[at]);
-      if (!inOrder) {
-        context.addIssue({ code: "custom", path: ["layers"], message: `a drill gives each layer's result once, in the fixed order: ${DRILL_LAYERS.join(", ")}` });
-      }
-      const resultOf = (layer: DrillLayer) => fields.layers.find((row) => row.layer === layer)?.result;
-      if (inOrder && resultOf("ci-windows") !== "not-run") {
-        context.addIssue({ code: "custom", path: ["layers"], message: "CI's Windows leg is not run in a drill: its result is not-run" });
-      }
-      if (inOrder && fields.mode === "defect" && (resultOf("test-writer") !== "not-run" || resultOf("builder") !== "not-run")) {
-        context.addIssue({ code: "custom", path: ["layers"], message: "a planted defect skips the test writer and the builder: their results are not-run" });
-      }
-      if (inOrder) {
-        const first = fields.layers.find((row) => row.result === "caught")?.layer ?? "none";
-        if (fields.caughtBy !== first) {
-          context.addIssue({ code: "custom", path: ["caughtBy"], message: `the first layer that caught this drill is ${first}, not ${fields.caughtBy}` });
-        }
-      }
-      const fixer = DRILL_FIXERS[fields.caughtBy];
-      if (fields.fixer !== fixer) {
-        context.addIssue({ code: "custom", path: ["fixer"], message: `a catch by ${fields.caughtBy} goes to ${fixer}, not ${fields.fixer}` });
-      }
-      const byReviewer = fields.caughtBy === "test-reviewer" || fields.caughtBy === "code-reviewer";
-      if (byReviewer !== (fields.sameModel !== undefined)) {
-        context.addIssue({
-          code: "custom",
-          path: ["sameModel"],
-          message: byReviewer ? "a reviewer's catch says whether the reviewer was the planter's model (sameModel)" : "only a reviewer's catch carries sameModel",
-        });
-      }
-    }),
 } as const;
 
 export type KnowledgeKind =
@@ -184,8 +124,7 @@ export type KnowledgeKind =
   | "techstack"
   | "check"
   | "research"
-  | "experiment"
-  | "drill";
+  | "experiment";
 
 export const KNOWLEDGE_SCHEMA_VERSIONS: Readonly<Record<keyof typeof KNOWLEDGE_RECORD_SCHEMAS, number>> = {
   definition: 1,
@@ -198,5 +137,4 @@ export const KNOWLEDGE_SCHEMA_VERSIONS: Readonly<Record<keyof typeof KNOWLEDGE_R
   check: 1,
   research: 1,
   experiment: 1,
-  drill: 1,
 };

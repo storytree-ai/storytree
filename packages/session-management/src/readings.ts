@@ -127,6 +127,7 @@ interface ClaimOn {
   reason: string;
   since: string;
   branch?: string;
+  handedOn?: string;
   holder: "live" | "idle";
   quiet?: { since: string; because: QuietBecause };
   binds?: string;
@@ -618,8 +619,10 @@ export function logReading(log: readonly Line[] | LogReading): LogReading {
 
 function holding(holders: Map<string, Omit<Claim, "holder">>, line: Line): void {
   if (line.kind === "claimed") {
+    const handing = pullOf(line.session) !== undefined && line.takenOverFrom !== undefined ? holders.get(idOf(line)) : undefined;
+    const handedOn = handing !== undefined && handing.session === line.takenOverFrom && handing.branch !== line.branch ? handing.branch : undefined;
     holders.delete(idOf(line));
-    holders.set(idOf(line), { ...claimOf(line.session, line.harness, partOf(line), line.reason, line.at, line.branch), ...(line.under === undefined ? {} : { under: line.under }) });
+    holders.set(idOf(line), { ...claimOf(line.session, line.harness, partOf(line), line.reason, line.at, line.branch), ...(line.under === undefined ? {} : { under: line.under }), ...(handedOn === undefined ? {} : { handedOn }) });
     return;
   }
   for (const [id, holder] of holders) if (ends(line, id, holder)) holders.delete(id);

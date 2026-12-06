@@ -1,4 +1,3 @@
-// Capability 8 · Storytree's own test and gate entries.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

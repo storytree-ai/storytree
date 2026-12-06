@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, hostname, tmpdir } from "node:os";
 import path from "node:path";
@@ -65,9 +65,22 @@ function childEnv(home, extra = {}) {
   return env;
 }
 
-function runTests(root, home, args = [], extra = {}) {
-  const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), "run.mjs", ...args], { cwd: root, env: childEnv(home, extra), encoding: "utf8", timeout: 120_000 });
-  return { status: run.status, output: `${run.stdout}${run.stderr}` };
+function runTests(t, root, home, args = [], extra = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "run.mjs", ...args], { cwd: root, env: childEnv(home, extra), stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    const cut = setTimeout(() => {
+      output += "\nrun.mjs was cut after 120 s";
+      child.kill("SIGKILL");
+    }, 120_000);
+    t.after(() => child.kill("SIGKILL"));
+    child.once("close", (status) => {
+      clearTimeout(cut);
+      resolve({ status, output });
+    });
+  });
 }
 
 function rows(home) {
@@ -88,10 +101,10 @@ function assertMachine(row) {
   assert.equal(new Date(row.at).toISOString(), row.at, `at ${row.at} is an ISO time`);
 }
 
-test("7.1 · a full pnpm test run appends one row to whole-runs.jsonl in STORYTREE_HOME: kind test, scope full, its units, pass, this machine, its load, cpus, jobs, platform and arch, timed by its clock from the hold taken to its table", { timeout: 180_000 }, (t) => {
+test("7.1 · a full pnpm test run appends one row to whole-runs.jsonl in STORYTREE_HOME: kind test, scope full, its units, pass, this machine, its load, cpus, jobs, platform and arch, timed by its clock from the hold taken to its table", { timeout: 180_000 }, async (t) => {
   const home = temp(t, "wr-home-");
   const root = project(t, { a: { "src/a.test.mjs": PASSES } }, { clocked: true });
-  const run = runTests(root, home, ["--jobs=1"]);
+  const run = await runTests(t, root, home, ["--jobs=1"]);
   assert.equal(run.status, 0, run.output);
 
   const kept = rows(home);
@@ -107,12 +120,12 @@ test("7.1 · a full pnpm test run appends one row to whole-runs.jsonl in STORYTR
   assert.equal(row.at, new Date(CLOCK_START + HOLD_WAIT_MS).toISOString(), "at is the injected clock's reading at the table");
 });
 
-test("7.1 · a scoped pnpm test run whose unit fails appends a row with scope scoped, the units it ran, its jobs and result fail", { timeout: 180_000 }, (t) => {
+test("7.1 · a scoped pnpm test run whose unit fails appends a row with scope scoped, the units it ran, its jobs and result fail", { timeout: 180_000 }, async (t) => {
   const home = temp(t, "wr-home-");
   const root = branched(project(t, { a: { "src/a.test.mjs": PASSES }, b: { "src/b.test.mjs": FAILS }, c: { "src/c.test.mjs": PASSES } }));
   write(root, "packages/a/src/x.mjs", "export {};\n");
   write(root, "packages/b/src/x.mjs", "export {};\n");
-  const run = runTests(root, home, ["--jobs=2"]);
+  const run = await runTests(t, root, home, ["--jobs=2"]);
   assert.equal(run.status, 1, run.output);
   assert.match(run.output, /^units: packages\/a, packages\/b$/m);
 
@@ -127,11 +140,11 @@ test("7.1 · a scoped pnpm test run whose unit fails appends a row with scope sc
   assertMachine(row);
 });
 
-test("7.1 · runs of named files, --only, --rerun-failed, a shard, --scope alone, or a scope with no units append no row beside the decided run's one", { timeout: 300_000 }, (t) => {
+test("7.1 · runs of named files, --only, --rerun-failed, a shard, --scope alone, or a scope with no units append no row beside the decided run's one", { timeout: 300_000 }, async (t) => {
   const home = temp(t, "wr-home-");
   const root = branched(project(t, { a: { "src/a.test.mjs": PASSES }, d: { "src/d.mjs": "export {};\n" } }));
   write(root, "packages/a/src/x.mjs", "export {};\n");
-  const decided = runTests(root, home, ["--jobs=1"]);
+  const decided = await runTests(t, root, home, ["--jobs=1"]);
   assert.equal(decided.status, 0, decided.output);
   const first = rows(home);
   assert.equal(first.length, 1, `the decided run keeps its row: ${JSON.stringify(first)}`);
@@ -145,7 +158,7 @@ test("7.1 · runs of named files, --only, --rerun-failed, a shard, --scope alone
   ];
   for (const [what, args] of excluded) {
     if (what === "--rerun-failed") write(root, ".pgtest/last-run.json", JSON.stringify({ at: new Date().toISOString(), units: { "packages/a": "fail" } }));
-    const run = runTests(root, home, args);
+    const run = await runTests(t, root, home, args);
     assert.equal(run.status, 0, `${what}: ${run.output}`);
     if (what !== "--scope alone") assert.match(run.output, /passes/, `${what} ran the unit's test: ${run.output}`);
     assert.deepEqual(rows(home), first, `${what} appends no row`);
@@ -153,7 +166,7 @@ test("7.1 · runs of named files, --only, --rerun-failed, a shard, --scope alone
 
   rmSync(path.join(root, "packages/a/src/x.mjs"));
   write(root, "packages/d/src/y.mjs", "export {};\n");
-  const none = runTests(root, home, ["--jobs=1"]);
+  const none = await runTests(t, root, home, ["--jobs=1"]);
   assert.equal(none.status, 0, none.output);
   assert.match(none.output, /^units: none$/m);
   assert.deepEqual(rows(home), first, "a scope with no units appends no row");
@@ -167,7 +180,7 @@ test("7.1 · an interrupted pnpm test run appends no row beside an earlier whole
   const home = temp(t, "wr-home-");
   const marker = path.join(temp(t, "wr-marker-"), "started");
   const root = project(t, { a: { "src/a.test.mjs": HANGS_WHEN_TOLD } });
-  const whole = runTests(root, home, ["--jobs=1"]);
+  const whole = await runTests(t, root, home, ["--jobs=1"]);
   assert.equal(whole.status, 0, whole.output);
   const first = rows(home);
   assert.equal(first.length, 1, `the whole run keeps its row: ${JSON.stringify(first)}`);
@@ -184,10 +197,10 @@ test("7.1 · an interrupted pnpm test run appends no row beside an earlier whole
   assert.deepEqual(rows(home), first, "the interrupted run appends no row");
 });
 
-test("7.1 · with STORYTREE_HOME unset the row goes to ~/.storytree/0.3, and a home it cannot write is said on one line and leaves the run's result alone", { timeout: 180_000 }, (t) => {
+test("7.1 · with STORYTREE_HOME unset the row goes to ~/.storytree/0.3, and a home it cannot write is said on one line and leaves the run's result alone", { timeout: 180_000 }, async (t) => {
   const user = temp(t, "wr-user-");
   const root = project(t, { a: { "src/a.test.mjs": PASSES } });
-  const fallback = runTests(root, undefined, ["--jobs=1"], { HOME: user, USERPROFILE: user });
+  const fallback = await runTests(t, root, undefined, ["--jobs=1"], { HOME: user, USERPROFILE: user });
   assert.equal(fallback.status, 0, fallback.output);
   const kept = rows(path.join(user, ".storytree", "0.3"));
   assert.equal(kept.length, 1, `one row in the default home: ${fallback.output}`);
@@ -195,7 +208,7 @@ test("7.1 · with STORYTREE_HOME unset the row goes to ~/.storytree/0.3, and a h
 
   const blocked = path.join(temp(t, "wr-blocked-"), "home");
   writeFileSync(blocked, "a file where the home folder would be");
-  const run = runTests(root, blocked, ["--jobs=1"]);
+  const run = await runTests(t, root, blocked, ["--jobs=1"]);
   assert.equal(run.status, 0, run.output);
   const said = run.output.split(/\r?\n/).filter((line) => /whole-run/i.test(line));
   assert.equal(said.length, 1, `one line says the whole-run row could not be written:\n${run.output}`);
@@ -224,7 +237,7 @@ function gateUnder(t, home, { typecheck = 0, onLint = () => 0 } = {}) {
     if (name === "typecheck") return typecheck;
     if (name === "check:lint") return onLint();
     append(home, testRow({ scope: "scoped", units: 5 }));
-    const ran = runTests(root, home, ["--jobs=1"], { ...options?.env, ...options?.command?.env });
+    const ran = await runTests(t, root, home, ["--jobs=1"], { ...options?.env, ...options?.command?.env });
     append(home, testRow({ scope: "scoped", units: 7 }));
     assert.equal(ran.status, 0, ran.output);
     return ran.status;

@@ -535,7 +535,7 @@ test("1.6 · The harvest reads a failed run's facts when one failed job's log Gi
 });
 
 test("1.7 · The harvest reads a green CI run's successful job logs once, routes every rescued oxlint git setup stall as one investigation's evidence without recording a failure or escape, and retries an unread log", async () => {
-  const run = failed(81, { event: "push", branch: "main", conclusion: "success" });
+  const run = failed(81, { event: "merge_group", branch: "gh-readonly-queue/main/pr-407-cafe", conclusion: "success" });
   const testFile = String.raw`packages\repo-checks\src\oxlint.test.mjs`;
   const sightings = [
     "oxlint.test.mjs git setup retried: git fetch --prune origin timed out after 60000 ms",
@@ -583,9 +583,12 @@ test("1.7 · The harvest reads a green CI run's successful job logs once, routes
 
   const second = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
   assert.equal(flakes.length, 1, `all sightings in the run go together through investigateFlake, not one investigation per sighting: ${JSON.stringify(flakes)}`);
-  assert.deepEqual({ test: flakes[0]!.test, seen: flakes[0]!.seen, by: flakes[0]!.by }, { test: testFile, seen: "run 81", by: "storytree redblue ci" });
+  assert.deepEqual({ test: flakes[0]!.test, seen: flakes[0]!.seen, by: flakes[0]!.by, found: flakes[0]!.found }, {
+    test: testFile, seen: "run 81", by: "storytree redblue ci",
+    found: "The daily harvest of green CI runs found a rescued git setup stall run 81 (PR #407) at aaaaaaaaaa81",
+  });
   const evidence = String(flakes[0]!.evidence);
-  assert.ok(evidence.includes("run 81"), evidence);
+  assert.ok(evidence.startsWith("run 81 (PR #407) at aaaaaaaaaa81 (merge_group): "), evidence);
   for (const sighting of sightings) assert.ok(evidence.includes(sighting), `${sighting}\nwas missing from:\n${evidence}`);
   assert.deepEqual({ flakes: second.flakes, investigations: second.investigations.length, real: second.real, escaped: second.escaped, infra: second.infra, noTest: second.noTest, waiting: second.waiting, unsettled: second.unsettled, unread: second.unread },
     { flakes: 1, investigations: 1, real: 0, escaped: 0, infra: 0, noTest: 0, waiting: 0, unsettled: 0, unread: 0 });

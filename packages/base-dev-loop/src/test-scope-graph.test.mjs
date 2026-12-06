@@ -424,7 +424,7 @@ test("2.12 · scopeFor decides by package when not asked for the graph and by th
   write(root, "packages/site/src/b.test.mjs", "edited\n");
   const ws = readWorkspace(root);
 
-  const byPackage = scopeFor(root, ws, { graph: false });
+  const byPackage = scopeFor(root, ws);
   assert.equal(byPackage.mode, "affected");
   assert.deepEqual(byPackage.dirs, ["packages/site"]);
   assert.equal(byPackage.select, undefined);
@@ -527,6 +527,10 @@ test("2.12 · pnpm test with no scope chosen prints the graph scope line and run
   const graph = run(["--graph"]);
   assert.match(graph.output, /^scope: graph — .*import graph/m, graph.output);
   assert.deepEqual(graph.ran, ["a"]);
+
+  const envGraph = run([], { STORYTREE_TEST_SCOPE: "graph" });
+  assert.match(envGraph.output, /^scope: graph — .*import graph/m, envGraph.output);
+  assert.deepEqual(envGraph.ran, ["a"]);
 });
 
 function ciTestStepScope(event) {

@@ -158,8 +158,7 @@ async function* linesOf(file: string): AsyncGenerator<string> {
     }
     if (start < chunk.length) pieces.push(chunk.slice(start));
   }
-  const last = pieces.join("");
-  if (last !== "") yield trim(last);
+  yield trim(pieces.join(""));
 }
 
 export async function readBackup(file: string): Promise<ProjectSnapshot> {

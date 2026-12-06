@@ -265,7 +265,7 @@ const read = verb({
     if (field !== undefined) {
       if (named.length > 1 || withLinked) throw new VerbRefusal("--field reads one record's field; give one id", { misuse: true });
       const record = named[0]!;
-      const value = Object.hasOwn(record.fields, field) ? (record.fields as Fields)[field] : undefined;
+      const value = Object.hasOwn(record.fields, field) ? (record.fields as Fields)[field] : record.type === "increment" && field === "waitsFor" ? [] : undefined;
       if (value === undefined) throw new VerbRefusal(`${record.id} has no field "${field}"; its fields are ${Object.keys(record.fields).join(", ")}`);
       const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
       if (out === undefined) return { text, raw: true };

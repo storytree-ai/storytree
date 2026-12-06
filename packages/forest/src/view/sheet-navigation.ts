@@ -3,7 +3,7 @@ import { NAMEPLATE_ROOM, SEA_GAP, sheetPlaces, turnToIsland, type FacingIsland, 
 import { islandCoast, islandCoastReach } from "@storytree/forest-world/geometry";
 import { islandLayout, type LinkDock } from "../territories/link-layout.js";
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS, SHEET_TILT, sheetPoint, sheetSpot, storeLayout, type SheetExtent, type SheetPoint, type StoreLayout } from "@storytree/forest-world/planet";
-import { isDrawn, type GlobePose } from "./globe-guide.js";
+import type { GlobePose } from "./globe-guide.js";
 import { STORY_PLATE_WIDTH } from "./nameplates.js";
 import type { ForestMode } from "./planet-navigation.js";
 
@@ -238,25 +238,6 @@ export function sheetMarkers(islands: readonly FacingIsland[], drawn: (island: F
     if (left >= 0 && left <= size.width && top >= 0 && top <= size.height) return [];
     return [{ story: island.story, left, top, turn: turnToIsland(island.spot) }];
   });
-}
-
-export function sheetPointerMarkers(world: Object3D, islands: readonly FacingIsland[], drawn: (at: Vector3) => { left: number; top: number },
-  size: { width: number; height: number }, mode: ForestMode = "forest"): { pointer: string; story: string; colour: string; left: number; top: number; turn: GlobeTurn }[] {
-  if (mode === "library") return [];
-  const found: { pointer: string; story: string; colour: string; left: number; top: number; turn: GlobeTurn }[] = [];
-  world.traverse((object) => {
-    if (!object.name.startsWith("territory-pointer:")) return;
-    const mark = object.getObjectByName("pointer-mark");
-    if (mark === undefined || !isDrawn(mark)) return;
-    let story: string | undefined;
-    for (let at: Object3D | null = object; at !== null && story === undefined; at = at.parent) if (at.name.startsWith("planet:")) story = at.name.slice("planet:".length);
-    const island = islands.find((one) => one.story === story);
-    if (island === undefined) return;
-    const { left, top } = drawn(mark.getWorldPosition(new Vector3()));
-    if (left >= 0 && left <= size.width && top >= 0 && top <= size.height) return;
-    found.push({ pointer: object.name.slice("territory-pointer:".length), story: island.story, colour: String(object.userData.colour), left, top, turn: turnToIsland(island.spot) });
-  });
-  return found;
 }
 
 export function sheetTilted(rotation: Quaternion, eye: Quaternion, tilt: number, heading = 0): { quaternion: Quaternion; position: Vector3 } {

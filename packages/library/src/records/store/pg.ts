@@ -89,7 +89,9 @@ export class PgTransactions implements Transactions {
       const current = await lockCurrent(client, input.id);
       const record = savedRecord(await numberedIn(client, input), current, now());
       check(record, input.validate);
-      await appendEvent(client, current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, await this.#mark(input.outsideRead, record.type));
+      if (current === undefined || input.history !== false) {
+        await appendEvent(client, current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, await this.#mark(input.outsideRead, record.type));
+      }
       await putRecord(client, record);
       return record;
     }, input.signal);
@@ -102,15 +104,16 @@ export class PgTransactions implements Transactions {
       const { rows } = await client.query<RecordRow>(`SELECT ${RECORD_COLUMNS} FROM record WHERE id = ANY($1::text[]) FOR UPDATE`, [inputs.map(({ id }) => id)]);
       const current = new Map(rows.map((row) => [row.id, recordOf(row)]));
       const at = now();
-      const writes: { action: HistoryEntry["action"]; record: RecordEnvelope; actor: string | undefined; mark: string[] | undefined }[] = [];
+      const writes: { action: HistoryEntry["action"]; record: RecordEnvelope; actor: string | undefined; history: boolean | undefined; mark: string[] | undefined }[] = [];
       for (const input of inputs) {
         const record = savedRecord(input, current.get(input.id), at);
         check(record, input.validate);
-        writes.push({ action: current.has(input.id) ? "updated" : "created", record, actor: input.actor, mark: await this.#mark(input.outsideRead, record.type) });
+        writes.push({ action: current.has(input.id) ? "updated" : "created", record, actor: input.actor, history: input.history, mark: await this.#mark(input.outsideRead, record.type) });
       }
       for (let start = 0; start < writes.length; start += SAVE_CHUNK) {
         const chunk = writes.slice(start, start + SAVE_CHUNK);
-        await appendEvents(client, chunk, chunk.some(({ mark }) => mark !== undefined));
+        const events = chunk.filter(({ action, history }) => action === "created" || history !== false);
+        if (events.length > 0) await appendEvents(client, events, events.some(({ mark }) => mark !== undefined));
         await putRecords(client, chunk.map(({ record }) => record));
       }
       return writes.map(({ record }) => record);

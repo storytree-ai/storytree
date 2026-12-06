@@ -35,7 +35,9 @@ export class MemoryTransactions implements Transactions {
     const current = this.#state().records.get(input.id);
     const record = savedRecord(this.#numbered(input), current, now());
     check(record, input.validate);
-    this.#append(current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, outsideReadOf(input.outsideRead, record.type));
+    if (current === undefined || input.history !== false) {
+      this.#append(current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, outsideReadOf(input.outsideRead, record.type));
+    }
     this.#state().records.set(record.id, record);
     return jsonCopy(record);
   }

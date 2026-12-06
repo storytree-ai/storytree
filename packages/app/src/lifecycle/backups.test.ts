@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
-import { quietFor, waitUntil } from "@storytree/test-waits";
+import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 
 import type { ProjectSnapshot } from "@storytree/library";
 
@@ -91,7 +91,7 @@ test("10.1 a snapshot past the longest string JavaScript can build is written wh
 
 test("10.1 a snapshot whose records, history and media hold U+2028 or U+2029 reads back as written, the characters raw in the file", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-separators-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const [lineSep, paragraphSep] = ["\u2028", "\u2029"];
   const snapshot: ProjectSnapshot = {
     format: "storytree-project-snapshot", version: 1, project: "separators", takenAt: "2026-12-07T00:00:00.000Z",

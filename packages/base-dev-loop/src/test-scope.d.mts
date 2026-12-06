@@ -20,4 +20,4 @@ export declare function readWorkspace(root: string): Workspace;
 export declare function classify(files: readonly string[], workspace: Workspace): ScopeDecision;
 export declare function readImportGraph(root: string, workspace: Workspace, options?: { harness?: string }): ImportGraph;
 export declare function classifyGraph(files: readonly string[], workspace: Workspace, graph: ImportGraph): ScopeDecision;
-export declare function graphOptIn(options: { flags: { graph?: boolean }; env: Record<string, string | undefined> }): boolean;
+export declare function testScope(options: { flags: { graph?: boolean; package?: boolean }; env: Record<string, string | undefined> }): "graph" | "package";

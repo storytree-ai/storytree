@@ -277,3 +277,25 @@ test("5.85 · beside an ambiguous N.M number, explicit capability and contract i
     assert.ok(!mine.includes(ambiguousSecond));
   });
 });
+
+test("5.85 · attaching a Codex workspace whose increment body names only an ambiguous N.M number reports that number and both matching contract ids in the successful attached answer", async () => {
+  await withWorld(async ({ dir, library, site, as }) => {
+    const firstStory = await library.addStory({ title: "Visitor can sign up" });
+    const secondStory = await library.addStory({ title: "Visitor can reset a password" });
+    const first = (await library.addCapability({ title: "Form", story: firstStory.id })).id;
+    const second = (await library.addCapability({ title: "Reset", story: secondStory.id })).id;
+    const firstContract = (await library.addContract({ title: "18.7 · Rejects a bad email", capability: first })).id;
+    const secondContract = (await library.addContract({ title: "18.7 · Rejects an expired token", capability: second })).id;
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await library.addIncrement({ arc, title: "attached ambiguity", objective: "attached ambiguity", body: "Pin contract 18.7." });
+
+    const prepared = await makeWorkspace(as("B"), id, "building the attached ambiguous one");
+    assert.ok(prepared.ok && prepared.status === "prepared", JSON.stringify(prepared));
+    const folder = path.join(dir, "app-worktree");
+    git(site, "worktree", "add", "--detach", folder, prepared.ref);
+    const attached = await workspace.attachWorkspace(as("B"), id, "building the attached ambiguous one", { folder, ref: prepared.ref, name: prepared.name });
+
+    assert.ok(attached.ok, JSON.stringify(attached));
+    assert.deepEqual(attached.ambiguous, [{ number: "18.7", contracts: [firstContract, secondContract].sort() }]);
+  });
+});

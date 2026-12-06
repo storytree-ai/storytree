@@ -134,15 +134,16 @@ test("1.30 a snapshot carries the media kept beside the project's records, and a
   });
 });
 
-test("1.34 a snapshot carries the project's embedding cache as plain data keyed by model and content hash, and a search in the project it is restored into embeds only the query", async () => {
-  const [name, copy] = [uniqueProjectName(), uniqueProjectName()];
+test("1.34 a snapshot leaves the embedding cache out, a restore of one that carries it still puts it back, and a project restored from one without it answers a meaning search by embedding the records' text again", async () => {
+  const [name, copy, old] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
   const model = "test/snapshot-cache";
   const asked: string[] = [];
+  const vectorOf = (text: string) => text === "kettle question" ? Float32Array.of(1, 1 / 1024) : Float32Array.of(text.includes("Alpha") ? 3 : 0, text.length);
   const server = await connectWithSeams({ url: testServerUrl() }, {
     vectorCache: null,
     embedder: async () => ({ model, async embed(texts: readonly string[]) {
       asked.push(...texts);
-      return texts.map((text) => text === "kettle question" ? Float32Array.of(1, 1 / 1024) : Float32Array.of(text.includes("Alpha") ? 3 : 0, text.length));
+      return texts.map(vectorOf);
     } }),
   });
   try {
@@ -151,33 +152,46 @@ test("1.34 a snapshot carries the project's embedding cache as plain data keyed 
     const long = Array.from({ length: 6 }, (_, i) => `Paragraph ${i}: ${"the relay clicks and the kettle settles. ".repeat(14)}`).join("\n\n");
     const beta = await project.knowledge.defineTerm({ term: "Beta", meaning: long });
     const before = await project.knowledge.rank("kettle question");
-    const embedded = asked.filter((text) => text !== "kettle question");
+    const embedded = [...new Set(asked.filter((text) => text !== "kettle question"))];
     assert.ok(embedded.length >= 3, `the long note spans several chunks, got ${embedded.length} texts embedded`);
     assert.deepEqual(before.hits.map(({ note }) => note.id).sort(), [alpha.id, beta.id].sort());
     await project.close();
 
     const snapshot = await server.snapshot(name);
-    const contentHash = (text: string) => createHash("sha256").update(text).digest("hex");
-    assert.deepEqual(
-      (snapshot.embeddings ?? []).map(({ model: by, key }) => `${by} ${key}`).sort(),
-      embedded.map((text) => `${model} ${contentHash(text)}`).sort(),
-      "every vector the project cached, keyed by model and content hash",
-    );
+    assert.deepEqual(snapshot.embeddings ?? [], [], "the vectors the project cached are not in its snapshot");
     assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot, "still plain data, as a file holds it");
 
     await server.restore(copy, JSON.parse(JSON.stringify(snapshot)) as ProjectSnapshot);
     asked.length = 0;
     const restored = await server.openProject(copy);
     const after = await restored.knowledge.rank("kettle question");
-    assert.deepEqual(asked, ["kettle question"], "the restored project embeds only the query, no note text");
+    assert.deepEqual([...new Set(asked)].sort(), [...embedded, "kettle question"].sort(), "the project restored without vectors embeds the query and every text of its records");
     assert.equal(after.by, "meaning");
-    assert.deepEqual(after.hits.map(({ note, score }) => [note.id, score]), before.hits.map(({ note, score }) => [note.id, score]), "the same vectors came back");
+    assert.deepEqual(after.hits.map(({ note, score }) => [note.id, score]), before.hits.map(({ note, score }) => [note.id, score]), "the same ranking by meaning");
     await restored.close();
+
+    const contentHash = (text: string) => createHash("sha256").update(text).digest("hex");
+    const carrying: ProjectSnapshot = {
+      ...snapshot,
+      project: old,
+      embeddings: embedded.map((text) => {
+        const vector = vectorOf(text);
+        return { model, key: contentHash(text), vector: Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength).toString("base64") };
+      }),
+    };
+    await server.restore(old, JSON.parse(JSON.stringify(carrying)) as ProjectSnapshot);
+    asked.length = 0;
+    const kept = await server.openProject(old);
+    const again = await kept.knowledge.rank("kettle question");
+    assert.deepEqual(asked, ["kettle question"], "a snapshot that carries vectors still puts them back: the restored project embeds only the query");
+    assert.equal(again.by, "meaning");
+    assert.deepEqual(again.hits.map(({ note, score }) => [note.id, score]), before.hits.map(({ note, score }) => [note.id, score]), "the same vectors came back");
+    await kept.close();
   } finally {
     try {
       await server.close();
     } finally {
-      await dropTestDatabases([`storytree_${name}`, `storytree_${copy}`]);
+      await dropTestDatabases([`storytree_${name}`, `storytree_${copy}`, `storytree_${old}`]);
     }
   }
 });

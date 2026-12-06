@@ -157,11 +157,11 @@ for (const backend of BACKENDS) {
 
     await transactions.save({ id: "increment-touches", type: "increment", version: 2, fields: { arc: arc.id, ...WORK, status: "proposal", parked: "2026-10-01T06:26:04.938Z", touches: [story.id, capability.id] } });
     const upgraded = (await records.get("increment-touches")) as SchemaRecord<"increment"> | null;
-    assert.equal(upgraded?.version, 3);
+    assert.equal(upgraded?.version, SCHEMA_VERSIONS.increment);
     assert.deepEqual([upgraded?.fields.capabilities, upgraded?.fields.links, (upgraded?.fields as Record<string, unknown>)["touches"]], [[capability.id], [story.id], undefined]);
     await flight.editIncrement("increment-touches", { title: "Renamed" });
     const stored = await transactions.get("increment-touches");
-    assert.equal(stored?.version, 3, "an edit stores it upgraded, in place");
+    assert.equal(stored?.version, SCHEMA_VERSIONS.increment, "an edit stores it upgraded, in place");
     assert.deepEqual([stored?.fields["capabilities"], stored?.fields["links"], stored?.fields["touches"]], [[capability.id], [story.id], undefined]);
   });
 

@@ -10,7 +10,7 @@ import { claim, claimAll, closeRefusal, increments, land, release, type Claim, t
 import { currentBranch, type MergeWatch } from "./claims/merges.js";
 import { presentQuestion, stopPresenting } from "./claims/presenting.js";
 import { staleClaims } from "./claims/stale-claims.js";
-import { attachWorkspace, makeWorkspace, type WorkspaceRefusal } from "./claims/workspace.js";
+import { ambiguousContractText, attachWorkspace, makeWorkspace, type WorkspaceRefusal } from "./claims/workspace.js";
 import { setupText } from "./claims/worktree-setup.js";
 import { readContext } from "./context/context.js";
 import { guidanceSentence } from "./context/guidance.js";
@@ -167,18 +167,18 @@ function registerWorkspaceTools(define: Define, merges: MergeWatch): void {
       if (made.status === "prepared") {
         const { ref, name, base, status } = made;
         return {
-          text: `Work is available; nothing is claimed yet. Call the Codex app's create_worktree with ${JSON.stringify({ ref, name })} (the exact commit from freshly fetched ${base}), then call attach_workspace for ${id} with its returned folder, this ref and name, and your reason. Use the returned directory explicitly: the app does not change your cwd or permissions. If it returns a worktree with a registration error, attach that directory; do not create another as a retry. If create_worktree is unavailable (a headless lane), make it yourself: git worktree add --detach <folder> ${ref}, then attach that folder the same way.`,
+          text: `Work is available; nothing is claimed yet. Call the Codex app's create_worktree with ${JSON.stringify({ ref, name })} (the exact commit from freshly fetched ${base}), then call attach_workspace for ${id} with its returned folder, this ref and name, and your reason. Use the returned directory explicitly: the app does not change your cwd or permissions. If it returns a worktree with a registration error, attach that directory; do not create another as a retry. If create_worktree is unavailable (a headless lane), make it yourself: git worktree add --detach <folder> ${ref}, then attach that folder the same way.${ambiguousContractText(made)}`,
           data: { made: false, status, ref, name, base },
         };
       }
       if (made.existing) {
         return {
-          text: `You hold ${await titleOf(call.library, id)} in the workspace you are in, ${made.folder}, on branch ${made.branch}: no worktree was made.`,
+          text: `You hold ${await titleOf(call.library, id)} in the workspace you are in, ${made.folder}, on branch ${made.branch}: no worktree was made.${ambiguousContractText(made)}`,
           data: { made: false, status: made.status, folder: made.folder, branch: made.branch, base: made.base },
         };
       }
       return {
-        text: `Made a workspace at ${made.folder}, on branch ${made.branch} from ${made.base} as just fetched, and you hold ${await titleOf(call.library, id)} there. Call EnterWorktree with path ${JSON.stringify(made.folder)} to work in it${made.setup === undefined ? ", and set it up as this project does at session start (install its packages)." : `.\n${setupText(made.setup)}`}`,
+        text: `Made a workspace at ${made.folder}, on branch ${made.branch} from ${made.base} as just fetched, and you hold ${await titleOf(call.library, id)} there. Call EnterWorktree with path ${JSON.stringify(made.folder)} to work in it${made.setup === undefined ? ", and set it up as this project does at session start (install its packages)." : `.\n${setupText(made.setup)}`}${ambiguousContractText(made)}`,
         data: { made: true, status: made.status, folder: made.folder, branch: made.branch, base: made.base, ...(made.setup === undefined ? {} : { setup: made.setup }) },
       };
     },
@@ -201,7 +201,7 @@ function registerWorkspaceTools(define: Define, merges: MergeWatch): void {
       const attached = await attachWorkspace(claimContext(call), id, reason, { folder: folder ?? call.folder, ...(ref === undefined ? {} : { ref }), ...(name === undefined ? {} : { name }) });
       if (!attached.ok) return { text: `${await workspaceRefusalText(call.library, id, attached)} The worktree is kept.`, refused: true, data: { attached: false } };
       return {
-        text: `Attached ${attached.folder}, on branch ${attached.branch} at ${attached.base}; you hold ${await titleOf(call.library, id)} there. Use that directory explicitly for your commands${attached.setup === undefined ? " and set it up as this project does at session start (install its packages)." : `.\n${setupText(attached.setup)}`}`,
+        text: `Attached ${attached.folder}, on branch ${attached.branch} at ${attached.base}; you hold ${await titleOf(call.library, id)} there. Use that directory explicitly for your commands${attached.setup === undefined ? " and set it up as this project does at session start (install its packages)." : `.\n${setupText(attached.setup)}`}${ambiguousContractText(attached)}`,
         data: { attached: true, folder: attached.folder, branch: attached.branch, base: attached.base, ...(attached.setup === undefined ? {} : { setup: attached.setup }) },
       };
     },

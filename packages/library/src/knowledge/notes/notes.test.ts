@@ -18,6 +18,25 @@ import { RECENT_MS, refuseStaleEdit } from "./stale-edit.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
+async function blankNoteWriter(t: { after(fn: () => Promise<void>): void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const write = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note")! as Verb<VerbInputs, NoteToolContext>;
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => [], notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  };
+  return { library, write, context };
+}
+
 test("6.36 · The library declares search_notes, find_text, open, write_note and correct_note as tools and none as a command; each artifact they show is handed to the door as a read, found as the session last saw it, and an artifact written with no place goes onto the shelf of the capability the session claimed last, inside the cover it opened last", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
@@ -381,4 +400,87 @@ test("6.43 · The open tool reads a question with an Evidence line naming each r
   assert.doesNotMatch((await open.act({ id: plain.id }, context, WORDS)).text, /Evidence/);
   await library.retire(research.id, "overtaken");
   assert.match((await open.act({ id: question.id }, context, WORDS)).text, new RegExp(`Evidence: ${research.id} \\(no longer live\\)$`), "a link whose record was retired says so");
+});
+
+test("6.51 · write_note refuses non-empty fields on a decision or definition, naming the direct arguments and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const direct = { links: [], front_cover_of: undefined };
+
+  await assert.rejects(
+    write.act({ kind: "decision", fields: { title: "Nested" }, title: "Direct", text: "Passed directly.", term: undefined, meaning: undefined, ...direct }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "A decision takes title and text directly.",
+  );
+  await assert.rejects(
+    write.act({ kind: "definition", fields: { term: "Nested" }, term: "Direct", meaning: "Passed directly.", title: undefined, text: undefined, ...direct }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "A definition takes term and meaning directly.",
+  );
+  assert.deepEqual(await library.list("decision"), [], "no decision was written");
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.52 · write_note refuses links or frontCoverOf nested in fields, requiring direct placement arguments and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const direct = { kind: "principle", title: undefined, text: undefined, term: undefined, meaning: undefined, links: [], front_cover_of: undefined };
+
+  await assert.rejects(
+    write.act({ ...direct, fields: { title: "Nested links", links: ["decision_nested"] } }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Give links or front_cover_of directly to name the artifact's place.",
+  );
+  await assert.rejects(
+    write.act({ ...direct, fields: { title: "Nested cover", frontCoverOf: "capability_nested" } }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Give links or front_cover_of directly to name the artifact's place.",
+  );
+  assert.deepEqual(await library.list("principle"), [], "no principle was written");
+});
+
+test("6.53 · write_note refuses a decision or definition with a required direct argument missing or another kind's direct argument, naming the exact arguments and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const cases = [
+    {
+      input: { kind: "decision", title: "Missing text", text: undefined, term: undefined, meaning: undefined },
+      message: "A decision is written with title and text.",
+    },
+    {
+      input: { kind: "definition", term: "Missing meaning", meaning: undefined, title: undefined, text: undefined },
+      message: "A definition is written with term and meaning.",
+    },
+    {
+      input: { kind: "decision", title: "Extra term", text: "A decision's text.", term: "Not a decision argument", meaning: undefined },
+      message: "A decision is written with title and text, not term.",
+    },
+    {
+      input: { kind: "definition", term: "Extra title", meaning: "A definition's meaning.", title: "Not a definition argument", text: undefined },
+      message: "A definition is written with term and meaning, not title.",
+    },
+  ] as const;
+
+  for (const one of cases) {
+    await assert.rejects(
+      write.act({ ...one.input, fields: {}, links: [], front_cover_of: undefined }, context, WORDS),
+      (error: unknown) => error instanceof VerbRefusal && error.message === one.message,
+      one.message,
+    );
+  }
+  assert.deepEqual(await library.list("decision"), [], "no decision was written");
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.54 · write_note refuses front_cover_of on a definition, saying only a decision can be a front cover and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+
+  await assert.rejects(
+    write.act({ kind: "definition", fields: {}, term: "Misplaced", meaning: "Not a front cover.", title: undefined, text: undefined, links: [], front_cover_of: "capability_unneeded" }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision can be a front cover.",
+  );
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.55 · write_note refuses justifications on a definition, saying only a decision carries them and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+
+  await assert.rejects(
+    write.act({ kind: "definition", fields: {}, term: "Unjustified", meaning: "Not a decision link.", title: undefined, text: undefined, links: [], justifications: { decision_unneeded: "Not allowed here." }, front_cover_of: undefined }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision carries justifications, of the decisions it links to.",
+  );
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
 });

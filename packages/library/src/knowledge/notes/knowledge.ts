@@ -2,7 +2,7 @@ import { byCreation, checkReference, checkReferences, type Expected, type Fields
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
-import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionNumberPlan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
+import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
 import { MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";
 import { relatedEach, relatedTo, type Related, type RelatedOptions, type SimilarityDoc } from "./similarity.js";
@@ -139,22 +139,6 @@ export class Knowledge {
 
   setDecisionNumberFloor(floor: number, options: WriteOptions & { readonly apply?: boolean } = {}): Promise<number> {
     return this.#log.setDecisionNumberFloor(floor, options);
-  }
-
-  numberDecision(id: string, number: number, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    return this.#log.numberDecision(id, number, options);
-  }
-
-  decisionNumberPlan(): Promise<DecisionNumberPlan[]> {
-    return this.#log.decisionNumberPlan();
-  }
-
-  numberDecisionsFromFullRecord(options: WriteOptions & { readonly apply?: boolean } = {}): Promise<DecisionNumberPlan[]> {
-    return this.#log.numberDecisionsFromFullRecord(options);
-  }
-
-  numberFoundingDecisions(options: WriteOptions & { readonly apply?: boolean } = {}): Promise<DecisionNumberPlan[]> {
-    return this.#log.numberFoundingDecisions(options);
   }
 
   decision(id: string): Promise<DecisionView | null> {

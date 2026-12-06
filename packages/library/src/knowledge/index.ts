@@ -17,4 +17,4 @@ export type { TreeHit } from "./notes/tree.js";
 export { refuseStaleEdit } from "./notes/stale-edit.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "./notes/elsewhere.js";
 export { ADR_FAMILY, annotate, correct, editDecision, justificationSaid, recordDecision, supersede, supersededLines } from "./decisions/index.js";
-export type { Annotation, Correction, DecisionLibrary, DecisionNumberPlan, DecisionStatus, DecisionView, NewDecision, Successor } from "./decisions/index.js";
+export type { Annotation, Correction, DecisionLibrary, DecisionStatus, DecisionView, NewDecision, Successor } from "./decisions/index.js";

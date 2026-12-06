@@ -1,4 +1,3 @@
-// Capability 1 · Opening a project
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";

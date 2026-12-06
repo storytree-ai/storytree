@@ -1,4 +1,3 @@
-// Capability 31 · Decisions
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

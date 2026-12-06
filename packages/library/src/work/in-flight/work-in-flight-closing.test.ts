@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import assert from "node:assert/strict";
 
 import { MissingReferenceError, type SchemaRecords } from "../../records/index.js";

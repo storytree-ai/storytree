@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import assert from "node:assert/strict";
 
 import { SCHEMA_VERSIONS } from "../../project/index.js";

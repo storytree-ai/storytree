@@ -1,4 +1,3 @@
-// Capability 1 · Project libraries
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { connect as dial, createServer, type AddressInfo, type Socket } from "node:net";

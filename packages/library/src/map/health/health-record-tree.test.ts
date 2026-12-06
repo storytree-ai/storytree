@@ -1,4 +1,3 @@
-// Capability 5 · Health record
 import assert from "node:assert/strict";
 
 import type { ProjectTree } from "../plan/index.js";

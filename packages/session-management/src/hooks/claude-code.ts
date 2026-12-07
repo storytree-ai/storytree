@@ -19,7 +19,7 @@ export function claudeCodeLines(input: Record<string, unknown>, env: NodeJS.Proc
 
   switch (event) {
     case "SessionStart":
-      return line({ ...common, kind: "session-started", ...(isText(input.source) ? { how: input.source } : {}) });
+      return line({ ...common, kind: "session-started", ...(isText(input.source) ? { how: input.source } : {}), ...modelOf(input.model, env.STORYTREE_MODEL, env.ANTHROPIC_MODEL) });
     case "SessionEnd":
       return line({ ...common, kind: "session-ended", ...(isText(input.reason) ? { reason: input.reason } : {}) });
     case "PreToolUse":
@@ -65,6 +65,11 @@ function usageOf(usage: unknown): UsageFields | undefined {
     .slice(0, 20);
   const cost = isRecord(usage.cost) && typeof usage.cost.usd === "number" && usage.cost.usd >= 0 ? { cost: { usd: usage.cost.usd } } : {};
   return { context, rateLimits, ...cost };
+}
+
+function modelOf(...named: unknown[]): { model: string } | Record<string, never> {
+  const model = named.find(isText);
+  return model === undefined ? {} : { model };
 }
 
 function isCount(value: unknown): value is number {

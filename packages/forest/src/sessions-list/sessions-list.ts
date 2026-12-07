@@ -1,4 +1,4 @@
-import { inCi, logReading, machineLabel, QUIET_MS, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
+import { inCi, logReading, machineLabel, modelLabel, QUIET_MS, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
 import type { AnnotatedTree, ArcView, Line } from "@storytree/library";
 import { sessionColour } from "../agent-claims/agent-claims.js";
 
@@ -38,6 +38,7 @@ export interface SessionRow {
   worktrees: WorktreeRow[];
   description: string[];
   machine?: string;
+  model?: string;
   children: SessionRow[];
 }
 
@@ -101,6 +102,8 @@ export function sessionRows(tree: AnnotatedTree, log: readonly Line[] | LogReadi
   for (const row of roots) row.idle &&= !row.children.some(child => child.state === "working");
   const machines = fold.machines();
   for (const row of roots) if (machines.has(row.id)) row.machine = machineLabel(machines.get(row.id)!, names);
+  const models = fold.models();
+  for (const row of roots) if (models.has(row.id)) row.model = modelLabel(models.get(row.id)!);
   return roots;
 }
 

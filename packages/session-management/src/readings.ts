@@ -12,6 +12,16 @@ export function machineLabel(hostname: string, names?: ReadonlyMap<string, strin
   return names?.get(hostname) ?? (hostname === CLOUD_HOSTNAME ? CLOUD_MACHINE : hostname);
 }
 
+const CLAUDE_FAMILIES = ["opus", "sonnet", "haiku", "fable"];
+
+export function modelLabel(model: string): string {
+  const name = model.toLowerCase();
+  const family = CLAUDE_FAMILIES.find((one) => new RegExp(`(^|[^a-z])${one}([^a-z]|$)`).test(name));
+  if (family !== undefined) return family;
+  const generation = /^(?:kimi-)?(k\d+)(?![a-z0-9])/.exec(name);
+  return generation?.[1] ?? model;
+}
+
 export const LONGEST_COMMAND_MS = 12 * 60 * 60 * 1000;
 
 export const CLAUDE_CODE_COMMAND_MS = 10 * 60 * 1000;
@@ -49,6 +59,7 @@ export interface Session {
   label: string;
   folder?: string;
   machine?: string;
+  model?: string;
   worktrees: string[];
   startedAt: string;
   lastSeenAt: string;
@@ -262,6 +273,7 @@ export interface LogFoldSnapshot {
   holders: [string, Omit<Claim, "holder">][];
   machines: [string, string][];
   machineStarts?: [string, string][];
+  models?: [string, string][];
 }
 
 export class LogFold {
@@ -273,6 +285,7 @@ export class LogFold {
   #holders = new Map<string, Omit<Claim, "holder">>();
   #machines = new Map<string, string>();
   #machineStarts = new Map<string, string>();
+  #models = new Map<string, string>();
   #judged = new Map<string, Map<string, Judged>>();
 
   static fromBounded(lines: readonly Line[], claimLines: readonly Line[]): LogFold {
@@ -303,6 +316,7 @@ export class LogFold {
     fold.#holders = new Map(snapshot.holders);
     fold.#machines = new Map(snapshot.machines);
     fold.#machineStarts = new Map(snapshot.machineStarts ?? []);
+    fold.#models = new Map(snapshot.models ?? []);
     return fold;
   }
 
@@ -324,6 +338,7 @@ export class LogFold {
       holders: [...this.#holders],
       machines: [...this.#machines],
       machineStarts: [...this.#machineStarts],
+      models: [...this.#models],
     };
   }
 
@@ -331,6 +346,7 @@ export class LogFold {
     for (const line of [...lines].sort((a, b) => a.seq - b.seq)) {
       this.#lastSeen.set(line.session, line.at);
       if (line.machine !== undefined) this.#machines.set(line.session, line.machine);
+      if (line.kind === "session-started" && line.model !== undefined) this.#models.set(line.session, line.model);
       if (!ABOUT_OTHERS.has(line.kind) && pullOf(line.session) === undefined) this.#own(line);
       if (line.kind === "branch-state") this.#branchStates.set(line.of, line);
       else if (line.kind === "merged") this.#branchStates.set(line.branch, { open: false, at: line.at });
@@ -355,6 +371,7 @@ export class LogFold {
       const seen = this.#lastSeen.get(line.session);
       if (seen === undefined || Date.parse(seen) < Date.parse(line.at)) this.#lastSeen.set(line.session, line.at);
       if (line.machine !== undefined && !placed.has(line.session)) this.#machines.set(line.session, line.machine);
+      if (line.kind === "session-started" && line.model !== undefined) this.#models.set(line.session, line.model);
       this.#own(line);
     }
     const entries = [...this.#sessions].filter(([session]) => known.has(session));
@@ -464,6 +481,7 @@ export class LogFold {
       : settled ? "hidden" : "listed";
     const words = this.#appWords.get(session);
     const machine = this.#machines.get(session);
+    const model = this.#models.get(session);
     const seen = Date.parse(latest.at);
     const until = Math.min(...[seen + quietMs + 1, seen + LONGEST_COMMAND_MS + 1, settledSince + leaveMs + 1,
       ...(died ? [] : [...own.running.values()].map(({ until: ends }) => ends + 1))].filter((at) => at > now));
@@ -473,6 +491,7 @@ export class LogFold {
       label: labelOf(harness),
       ...(folder === undefined ? {} : { folder }),
       ...(machine === undefined ? {} : { machine }),
+      ...(model === undefined ? {} : { model }),
       worktrees: [...own.worktrees],
       startedAt: own.firstAt,
       lastSeenAt: latest.at,
@@ -526,6 +545,10 @@ export class LogFold {
 
   machines(): ReadonlyMap<string, string> {
     return this.#machines;
+  }
+
+  models(): ReadonlyMap<string, string> {
+    return this.#models;
   }
 
   #branchState(branch: string): Pick<BranchInFolder, "open" | "pr"> {

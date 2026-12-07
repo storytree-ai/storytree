@@ -346,19 +346,23 @@ test("1.16 · A Claude lane is told a file beside its log to write its session i
   assert.equal((await calls())[0].file, null, "a Codex lane is told no file");
 });
 
-test("1.12 · each engine runs the model the pool's configuration names, and its own default when it names none", async (t) => {
+test("1.12 · each engine runs the model the pool's configuration names and is told it in STORYTREE_MODEL, and runs its own default with no STORYTREE_MODEL when it names none", async (t) => {
   const options = await lane(t);
   const config = join(options.home, "agent-pool.json");
   options.env.AGENT_POOL_CONFIG = config;
-  for (const [engines, models] of [[{ codex: { model: "codex-x" }, claude: { model: "claude-y" } }, { codex: ["--model", "codex-x"], claude: ["--model", "claude-y"] }],
-    [{}, { codex: [], claude: [] }]]) {
+  options.env.STORYTREE_MODEL = "the-runners-own";
+  const told = command(`console.log(JSON.stringify({args:process.argv.slice(1),model:process.env.STORYTREE_MODEL??null}));`);
+  options.commands = { codex: told, claude: told };
+  for (const [engines, models, said] of [[{ codex: { model: "codex-x" }, claude: { model: "claude-y" } }, { codex: ["--model", "codex-x"], claude: ["--model", "claude-y"] }, { codex: "codex-x", claude: "claude-y" }],
+    [{}, { codex: [], claude: [] }, { codex: null, claude: null }]]) {
     await writeFile(config, JSON.stringify({ lanes: options.lanesDir, engines }));
     for (const engine of ["codex", "claude"]) {
       await force(options, engine);
       assert.equal(await runLane(options), 0);
-      const { args } = JSON.parse(await readFile(options.log, "utf8"));
+      const { args, model } = JSON.parse(await readFile(options.log, "utf8"));
       const at = args.indexOf("--model");
       assert.deepEqual(at < 0 ? [] : args.slice(at, at + 2), models[engine], `${engine}: ${args.join(" ")}`);
+      assert.equal(model, said[engine], `${engine}: STORYTREE_MODEL`);
     }
   }
 });

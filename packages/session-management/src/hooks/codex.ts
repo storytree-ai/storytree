@@ -4,7 +4,7 @@ import { outsideTextLine } from "./outside-text.js";
 import { toolRequestedLine } from "./requests.js";
 import { patchFiles } from "./patch-files.js";
 
-export function codexLines(input: Record<string, unknown>): HookLines | undefined {
+export function codexLines(input: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env): HookLines | undefined {
   const { session_id: session, cwd: folder, hook_event_name: event } = input;
   if (!isText(session) || !isText(folder) || !isText(event)) return undefined;
   const common = { session, harness: "codex", source: "hook", folder, ...(isText(input.transcript_path) ? { transcript: input.transcript_path } : {}) } as const;
@@ -16,7 +16,8 @@ export function codexLines(input: Record<string, unknown>): HookLines | undefine
 
   switch (event) {
     case "SessionStart":
-      return line({ ...common, kind: "session-started", ...(isText(input.source) ? { how: input.source } : {}) });
+      return line({ ...common, kind: "session-started", ...(isText(input.source) ? { how: input.source } : {}),
+        ...(isText(input.model) ? { model: input.model } : isText(env.STORYTREE_MODEL) ? { model: env.STORYTREE_MODEL } : {}) });
     case "SessionEnd":
       return line({ ...common, kind: "session-ended", ...(isText(input.reason) ? { reason: input.reason } : {}) });
     case "PreToolUse":

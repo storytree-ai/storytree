@@ -129,6 +129,15 @@ test("7.13 a row named with its machine shows it beside the label; a row without
   assert.equal(html.match(/class="session-machine"[^>]*>mint<\/span>/g)?.length, 1, html);
 });
 
+test("7.36 a row with a recorded model shows its short label in a session-model element beside its name; a row without one has none", () => {
+  const html = renderToStaticMarkup(createElement(SessionsList, { rows: [{ ...row, children: [], model: "opus" }, { ...row, id: "lone", children: [] }], onHighlight() {} }));
+  const chip = /class="(?:[^"]* )?session-model(?: [^"]*)?"[^>]*>opus<\/span>/;
+  assert.equal(html.match(new RegExp(chip, "g"))?.length, 1, html);
+  assert.equal(html.match(/session-model/g)?.length, 1, "the row with none draws none");
+  const at = html.search(chip);
+  assert.ok(html.indexOf('class="session-label"') < at && at < html.indexOf('data-session-id="lone"'), "beside the name of its own row");
+});
+
 test("7.9 the list prints no prose about a session: a row with a close-out why shows none of it, and the header count names no such need", () => {
   const html = renderToStaticMarkup(createElement(SessionsList, { rows: [{ ...row, children: [], needsYouWhy: "says safe, but fix-login is unmerged" } as SessionRow], onHighlight() {} }));
   assert.match(html, /Build &lt;signup&gt;/);

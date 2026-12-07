@@ -383,7 +383,7 @@ test("app-setup 8.24 the check tells a session the hook failures this machine tr
         assert.deepEqual(answer.data.hookFailures, []);
         assert.doesNotMatch(answer.text, /hook failure/);
       });
-      const lanePhrases = { "lane-import": "to load its lane messages", "lane-connect": "to reach the library for its lane messages", "lane-take": "to take its lane messages" } as const;
+      const lanePhrases = { "lane-import": "to load its lane messages", "lane-connect": "to reach the library for its lane messages", "lane-take": "to take its lane messages", "prompt-lookup": "to look up its prompt's definitions" } as const;
       for (const [stage, phrase] of Object.entries(lanePhrases) as [keyof typeof lanePhrases, string][]) {
         noteHookFailure(() => home.storytreeHome, { ...who, session: `claude-${stage}` }, stage, new Error(`${stage} broke`));
         await withAgent(folder, claudeCode(`claude-${stage}`, setup), async (agent) => {

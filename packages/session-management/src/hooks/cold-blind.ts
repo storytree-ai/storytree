@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -55,6 +55,14 @@ function expandHome(text: string): string {
 function inside(child: string, folder: string): boolean {
   const relative = path.relative(folder, child);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function realPath(file: string): string {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    return file;
+  }
 }
 
 function strings(value: unknown): string[] {
@@ -115,7 +123,10 @@ class History {
   }
 
   top(folder: string): string | undefined {
-    if (!this.#tops.has(folder)) this.#tops.set(folder, this.#git(folder, ["rev-parse", "--show-toplevel"])?.trim());
+    if (!this.#tops.has(folder)) {
+      const top = this.#git(folder, ["rev-parse", "--show-toplevel"])?.trim();
+      this.#tops.set(folder, top === undefined ? undefined : realPath(top));
+    }
     return this.#tops.get(folder);
   }
 
@@ -223,7 +234,8 @@ function gitWords(sub: string, args: readonly string[]): { words: string[]; path
 function reaches(spec: string, folder: string, fromRoot: boolean, history: History): boolean {
   const root = history.top(folder);
   if (root === undefined) return true;
-  const absolute = fromRoot && !/^\.\.?(\/|$)/.test(spec) ? path.resolve(root, spec) : path.resolve(folder, spec);
+  const base = realPath(fromRoot && !/^\.\.?(\/|$)/.test(spec) ? root : folder);
+  const absolute = realPath(path.resolve(base, spec));
   const rel = path.relative(root, absolute).replaceAll("\\", "/");
   if (/[*?[]/.test(spec) || spec.startsWith(":(")) return !isTest(rel);
   if (rel === "" || rel === LIBRARY_SOURCE || LIBRARY_SOURCE.startsWith(`${rel}/`)) return true;

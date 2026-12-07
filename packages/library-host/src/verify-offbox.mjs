@@ -8,7 +8,7 @@ import pg from 'pg';
 import { chainOf, checkedCounts, checkedCreation, checkedManifest, operator } from './host.mjs';
 import { gcloudBucket } from './pull-offline.mjs';
 
-const DATABASES = 5;
+const CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
 const SHRINK = 0.8, GROWTH = 2;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const HEX = /^[a-f0-9]{64}$/;
@@ -122,7 +122,8 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
     const manifestHash = await sha256(path.join(backup, 'manifest.json'));
     if (manifestHash !== tip.manifest) throw new Error(`${newest}'s manifest is not the one its digest names`);
     const manifest = checkedManifest(await readJson(path.join(backup, 'manifest.json')));
-    if (manifest.databases.length !== DATABASES) throw new Error(`${newest} backs up ${manifest.databases.length} databases, not all five`);
+    const databases = new Set(manifest.databases.map(entry => entry.name));
+    if (CORE.some(name => !databases.has(name))) throw new Error(`${newest} does not back up every core database`);
     for (const entry of manifest.databases) {
       if (files.get(entry.file)?.bytes !== entry.bytes) throw new Error(`${newest}/${entry.file}: the dump is missing or not its manifest's size`);
     }
@@ -135,7 +136,9 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
       try { previous = checkedManifest(await readJson(file)); } catch { continue; }
       for (const entry of manifest.databases) {
         const before = previous.databases.find(d => d.name === entry.name);
-        if (before && (entry.bytes < before.bytes * SHRINK || entry.bytes > before.bytes * GROWTH)) {
+        const droppedEmbeddingRows = before && entry.name === 'storytree_storytree' &&
+          Object.hasOwn(before.rows, 'public.embedding') && !Object.hasOwn(entry.rows, 'public.embedding');
+        if (before && ((entry.bytes < before.bytes * SHRINK && !droppedEmbeddingRows) || entry.bytes > before.bytes * GROWTH)) {
           throw new Error(`${newest}/${entry.file} is ${entry.bytes} bytes, against ${before.bytes} in the previous backup (${folder})`);
         }
       }

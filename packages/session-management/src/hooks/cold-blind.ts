@@ -234,7 +234,8 @@ function gitWords(sub: string, args: readonly string[]): { words: string[]; path
 function reaches(spec: string, folder: string, fromRoot: boolean, history: History): boolean {
   const root = history.top(folder);
   if (root === undefined) return true;
-  const absolute = realPath(fromRoot && !/^\.\.?(\/|$)/.test(spec) ? path.resolve(root, spec) : path.resolve(folder, spec));
+  const base = realPath(fromRoot && !/^\.\.?(\/|$)/.test(spec) ? root : folder);
+  const absolute = realPath(path.resolve(base, spec));
   const rel = path.relative(root, absolute).replaceAll("\\", "/");
   if (/[*?[]/.test(spec) || spec.startsWith(":(")) return !isTest(rel);
   if (rel === "" || rel === LIBRARY_SOURCE || LIBRARY_SOURCE.startsWith(`${rel}/`)) return true;

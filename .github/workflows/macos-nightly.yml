@@ -87,7 +87,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true
-          retention-days: 90
+          retention-days: 2
       # Own health downloads this only from a passing run of main, so a failed attempt's evidence earns no credit.
       - name: Preserve macOS test evidence
         if: always()
@@ -97,4 +97,4 @@ jobs:
           path: .pgtest/macos-evidence
           include-hidden-files: true
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
-          retention-days: 14
+          retention-days: 1

@@ -56,4 +56,4 @@ jobs:
         with:
           name: linux-acceptance
           path: ${{ runner.temp }}/linux-acceptance
-          retention-days: 14
+          retention-days: 1

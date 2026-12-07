@@ -306,7 +306,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true
-          retention-days: 90
+          retention-days: 2
       # The merge queue's passing run tested main's next commit, but an artifact it kept would be
       # that of a queue branch, which `timing-history` never reads: it leaves its history for the
       # push run's `timings` to keep for main. A failed queue run carries nothing back.
@@ -366,7 +366,7 @@ jobs:
           path: .pgtest/windows-evidence
           include-hidden-files: true
           if-no-files-found: ${{ job.status == 'success' && steps.shard.outputs.units == 'true' && 'error' || 'warn' }}
-          retention-days: 14
+          retention-days: 1
       # The job's test Postgres server log is kept with its evidence, so a server restart mid-run
       # (run 43162863957: ECONNRESET in a drop, then 57P03) can be read from a failed run. Each run
       # moves the last one's log to pg.previous.log as it starts, so when the repeat step ran after
@@ -381,7 +381,7 @@ jobs:
             .pgtest/pg.previous.log
           include-hidden-files: true
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 1
       - name: Preserve this shard's plan
         if: always() && matrix.shard
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -430,7 +430,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true
-          retention-days: 90
+          retention-days: 2
 
   # Whether the change reaches the Windows installer, decided on a Linux runner in seconds, so the
   # Windows installer job starts beside the tests only when it has something to build.

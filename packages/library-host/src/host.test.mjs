@@ -17,6 +17,18 @@ test('1.8 · every six-hourly backup carries the four core databases, and only m
   }
 });
 
+test('1.8 · the 06:00 UTC backup dumps every selected core database in order and returns every entry', async () => {
+  assert.equal(typeof host.backupSelected, 'function', 'backupSelected is exported for the backup loop');
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  const calls = [];
+  const entries = await host.backupSelected(new Date('2026-12-07T06:00:00Z'), async name => {
+    calls.push(name);
+    return { name, file: `${name}.dump` };
+  });
+  assert.deepEqual(calls, core);
+  assert.deepEqual(entries, core.map(name => ({ name, file: `${name}.dump` })));
+});
+
 test('1.1 · a backup is refused when a restore loses copied rows, adds tables, or omits tables', () => {
   const source = { 'public.record': '17', 'public.record_event': '43' };
   assert.doesNotThrow(() => checkedCounts(source, { ...source }));

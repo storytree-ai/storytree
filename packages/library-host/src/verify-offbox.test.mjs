@@ -228,8 +228,10 @@ test('2.2 · the weekly restore puts each dump into a throwaway local server and
   await client.connect();
   await client.query('CREATE TABLE record (id int)');
   await client.query('INSERT INTO record SELECT generate_series(1, 7)');
+  await client.query('CREATE TABLE embedding (id int)');
+  await client.query('INSERT INTO embedding SELECT generate_series(1, 11)');
   await client.end();
-  const dumped = spawnSync(tool('pg_dump'), ['-Fc', '--no-password', '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-f', path.join(work, 'storytree-lag.dump'), 'postgres']);
+  const dumped = spawnSync(tool('pg_dump'), ['-Fc', '--no-password', '--exclude-table-data=public.embedding', '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-f', path.join(work, 'storytree-lag.dump'), 'postgres']);
   assert.equal(dumped.status, 0, String(dumped.stderr));
   const entry = { name: 'storytree-lag', file: 'storytree-lag.dump', rows: { 'public.record': '7' } };
   const pgRestore = path.join(pgBin, 'pg_restore');

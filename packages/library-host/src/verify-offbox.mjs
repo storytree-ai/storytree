@@ -26,6 +26,14 @@ function checkedDigest(digest, folder) {
   return digest;
 }
 
+function checkedPreviousSize(newest, folder, entry, before) {
+  const droppedEmbeddingRows = before && entry.name === 'storytree_storytree' &&
+    Object.hasOwn(before.rows, 'public.embedding') && !Object.hasOwn(entry.rows, 'public.embedding');
+  if (before && ((entry.bytes < before.bytes * SHRINK && !droppedEmbeddingRows) || entry.bytes > before.bytes * GROWTH)) {
+    throw new Error(`${newest}/${entry.file} is ${entry.bytes} bytes, against ${before.bytes} in the previous backup (${folder})`);
+  }
+}
+
 export function checkedChain(digests, anchor) {
   const sorted = [...digests].sort((a, b) => a.seq - b.seq);
   if (!sorted.length) throw new Error('No backup carries a digest');
@@ -136,11 +144,7 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
       try { previous = checkedManifest(await readJson(file)); } catch { continue; }
       for (const entry of manifest.databases) {
         const before = previous.databases.find(d => d.name === entry.name);
-        const droppedEmbeddingRows = before && entry.name === 'storytree_storytree' &&
-          Object.hasOwn(before.rows, 'public.embedding') && !Object.hasOwn(entry.rows, 'public.embedding');
-        if (before && ((entry.bytes < before.bytes * SHRINK && !droppedEmbeddingRows) || entry.bytes > before.bytes * GROWTH)) {
-          throw new Error(`${newest}/${entry.file} is ${entry.bytes} bytes, against ${before.bytes} in the previous backup (${folder})`);
-        }
+        checkedPreviousSize(newest, folder, entry, before);
       }
       break;
     }

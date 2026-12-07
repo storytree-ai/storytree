@@ -89,26 +89,42 @@ function workspacePackages(root, rev) {
   return names;
 }
 
+function movedFiles(root, mergeBase) {
+  const listed = execFileSync("git", ["diff", "-M40%", "--name-status", "--diff-filter=R", "-z", mergeBase], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\0");
+  const moved = new Map();
+  for (let at = 0; at + 2 < listed.length; at += 3) moved.set(listed[at + 2], listed[at + 1]);
+  return moved;
+}
+
 export function importRewritesOnly(root, files, base = "origin/main") {
   const mergeBase = execFileSync("git", ["merge-base", base, "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const before = workspacePackages(root, mergeBase);
   const after = workspacePackages(root);
   const gone = [...before].filter((name) => !after.has(name));
   const born = [...after].filter((name) => !before.has(name));
-  if (gone.length === 0 || born.length === 0) return new Set();
   const escape = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const specifier = new RegExp(`(["'\`])(?:${[...gone, ...born].map(escape).join("|")})(?=[/"'\`])`, "g");
-  const renamed = (text) => text.replace(specifier, "$1\0renamed");
+  const specifier = gone.length === 0 || born.length === 0 ? undefined : new RegExp(`(["'\`])(?:${[...gone, ...born].map(escape).join("|")})(?=[/"'\`])`, "g");
+  const moved = movedFiles(root, mergeBase);
+  const unextended = (file) => file.replace(/\.[cm]?[jt]sx?$/, "");
+  const followed = new Map([...moved].map(([now, was]) => [unextended(was), unextended(now)]));
+  const normalised = (text, file, follow) => {
+    const named = specifier === undefined ? text : text.replace(specifier, "$1\0renamed");
+    return named.replace(/(["'`])(\.{1,2}\/[^"'`\n]*)\1/g, (_, quote, relative) => {
+      const target = unextended(path.posix.join(path.posix.dirname(file), relative));
+      return `${quote}\0${follow ? followed.get(target) ?? target : target}${quote}`;
+    });
+  };
   const rewrites = new Set();
   for (const file of files) {
+    const origin = moved.get(file) ?? file;
     let was, now;
     try {
-      was = execFileSync("git", ["show", `${mergeBase}:${file}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      was = execFileSync("git", ["show", `${mergeBase}:${origin}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
       now = readFileSync(path.join(root, file), "utf8");
     } catch {
       continue;
     }
-    if (was !== now && renamed(was) === renamed(now)) rewrites.add(file);
+    if (was !== now && normalised(was, origin, true) === normalised(now, file, false)) rewrites.add(file);
   }
   return rewrites;
 }

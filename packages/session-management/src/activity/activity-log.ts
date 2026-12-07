@@ -363,7 +363,7 @@ class PgActivityLog implements ActivityLog {
   prune(project: string, { before, apply = false }: { before: string; apply?: boolean }): Promise<Pruned> {
     assertProject(project);
     if (Number.isNaN(Date.parse(before))) throw new RangeError(`a prune's cutoff must be an ISO 8601 time, not ${JSON.stringify(before)}`);
-    return this.#write(project, async (client) => {
+    return this.#alone(async (client) => {
       const views = (await client.query<{ session: string }>(SESSIONS_IN_VIEW, inViewValues(project, before))).rows.map((row) => row.session);
       const holders = holdersOf((await client.query<ActivityRow>(STANDING_CLAIMS, [project])).rows.map(lineOf));
       return pruneHistory(client, project, before, apply, [...new Set([...views, ...holders])]);
@@ -382,6 +382,24 @@ class PgActivityLog implements ActivityLog {
     this.reads.close();
     this.#closing ??= this.#owner?.close() ?? Promise.resolve();
     return this.#closing;
+  }
+
+  async #alone<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.#pool.connect();
+    let broken = false;
+    try {
+      await client.query("BEGIN");
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {
+        broken = true;
+      });
+      throw error;
+    } finally {
+      client.release(broken);
+    }
   }
 
   async #write<T>(project: string, work: (client: PoolClient) => Promise<T>): Promise<T> {

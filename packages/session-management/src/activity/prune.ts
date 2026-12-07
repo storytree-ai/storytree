@@ -13,24 +13,30 @@ const HISTORY_KINDS = ["command-started", "command-run", "door-answered", "usage
 const BRANCHED = "project = $1 AND detail ? 'branch' AND kind <> 'merged' AND detail->>'branch' NOT IN ('main', 'master')";
 
 const PRUNE = `
-WITH keepers AS (
+WITH kept AS MATERIALIZED (
+  SELECT DISTINCT unnest($3::text[]) AS session
+), keepers AS MATERIALIZED (
   SELECT min(seq) AS seq FROM activity WHERE ${BRANCHED} GROUP BY detail->>'branch'
   UNION
   SELECT max(seq) FROM activity WHERE ${BRANCHED} GROUP BY detail->>'branch'
   UNION
   SELECT max(seq) FROM activity WHERE ${BRANCHED} AND folder IS NOT NULL GROUP BY detail->>'branch', detail->>'machine'
-), candidates AS (
-  SELECT seq, session, kind, detail->>'call' AS call FROM activity
-  WHERE project = $1 AND kind = ANY($2::text[]) AND at < $4::timestamptz AND session <> ALL($3::text[]) AND seq NOT IN (SELECT seq FROM keepers)
-), doomed AS (
-  SELECT c.seq FROM candidates c
-  WHERE NOT (c.kind = 'command-started' AND EXISTS (
-    SELECT 1 FROM activity r WHERE r.project = $1 AND r.kind = 'command-run' AND r.session = c.session AND r.detail->>'call' = c.call
-      AND r.seq NOT IN (SELECT seq FROM candidates)))
-), sized AS (
-  SELECT a.seq, a.kind, pg_column_size(a.*) AS bytes FROM activity a WHERE a.seq IN (SELECT seq FROM doomed)
+), candidates AS MATERIALIZED (
+  SELECT a.seq, a.session, a.kind, a.detail->>'call' AS call FROM activity a
+  WHERE a.project = $1 AND a.kind = ANY($2::text[]) AND a.at < $4::timestamptz AND NOT EXISTS (SELECT 1 FROM kept s WHERE s.session = a.session)
+    AND NOT EXISTS (SELECT 1 FROM keepers k WHERE k.seq = a.seq)
+), started_kept AS (
+  SELECT DISTINCT c.seq FROM candidates c
+  JOIN activity r ON r.project = $1 AND r.kind = 'command-run' AND r.session = c.session AND r.detail->>'call' = c.call
+  LEFT JOIN candidates c2 ON c2.seq = r.seq
+  WHERE c.kind = 'command-started' AND c2.seq IS NULL
+), sized AS MATERIALIZED (
+  SELECT a.seq, a.kind, pg_column_size(a.*) AS bytes FROM candidates c
+  JOIN activity a ON a.seq = c.seq
+  LEFT JOIN started_kept s ON s.seq = c.seq
+  WHERE s.seq IS NULL
 ), gone AS (
-  DELETE FROM activity WHERE $5::boolean AND seq IN (SELECT seq FROM sized) RETURNING seq
+  DELETE FROM activity d USING sized z WHERE $5::boolean AND d.seq = z.seq RETURNING d.seq
 )
 SELECT kind, count(*) AS rows, sum(bytes) AS bytes FROM sized GROUP BY kind ORDER BY kind`;
 

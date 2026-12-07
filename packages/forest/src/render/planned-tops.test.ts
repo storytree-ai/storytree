@@ -98,6 +98,6 @@ test("3.126 · contract edges of the capabilities inside a planned top part roll
 
 test("3.126 · a pin on a capability inside a planned top part is drawn on the top part, and on the capability once it opens; one on a lone capability stays on it", () => {
   const pin = (id: string, capability: string) => ({ pin: { id, type: "pin", fields: { anchor: { capability }, icon: "cache", label: id, evidence: "seen", commit: "abc", at: "2026-11-16T00:00:00.000Z" } } }) as never;
-  const pinned = forestScene(tree, [], workStates([]), survey, [pin("pin_1", "A2"), pin("pin_2", "B")]);
-  assert.deepEqual(pinned.pins!.map(({ pin }) => pin.fields.anchor), [{ capability: "top:plan:A", part: "A2" }, { capability: "B" }]);
+  const pinned = forestScene(tree, [], workStates([]), survey, [pin("pin_1", "A2"), pin("pin_2", "B"), pin("pin_3", "A1a")]);
+  assert.deepEqual(pinned.pins!.map(({ pin }) => pin.fields.anchor), [{ capability: "top:plan:A", part: "A2" }, { capability: "B" }, { capability: "top:plan:A", part: "A1" }], "a pin on a grandchild names the child share it is counted in, as the opened part draws no share for it");
 });

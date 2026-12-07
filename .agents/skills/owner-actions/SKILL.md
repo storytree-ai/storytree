@@ -25,7 +25,7 @@ Before an action reaches him, check two things. First, he can do it now: what it
 
 ### 3. One message: the table, the event line, the ask
 
-Answer first: "N things wait on you to do." Then one table in rank order (1 first, the unranked after, as `arc waits` lists them). Its columns are # · Arc (with its project when it is not storytree) · What to do, in plain words · Why (what it protects or unblocks) · Ready now, or not yet and why. Below it goes one line for the event waits, across every project: how many, and each overdue one (past its check-back day) with its note. Then ask which he has done, and stop. No question, landing or FYI goes in this message (ADR-1412). With none waiting, say so in one line, give the event line, and end.
+Answer first: "N things wait on you to do." Then one table in rank order (1 first, the unranked after, as `arc waits` lists them). Its columns are # · Arc (with its project when it is not storytree) · What to do, in plain words · Why (what it protects or unblocks) · Ready now, or not yet and why. Below it goes one line for the event waits, across every project: how many, with none named or counted as overdue. Then ask which he has done, and stop. No question, landing or FYI goes in this message (ADR-1412). With none waiting, say so in one line, give the event line, and end.
 
 When he asks what one means, explain it from its increment and arc: what to do, the exact command where there is one, and why. An owner-only step is given complete, once (`/open-questions` section 7: every requirement found first, commands for Windows PowerShell 5.1, a secret file passed by redirection).
 
@@ -36,7 +36,6 @@ A write on another project's record names that project (`--project <project>`).
 - **Done:** clear it with his words, `storytree arc increment unwait <increment> --for owner --reason "<what he said he did, in his words, and when>"`, or settle its question with his words. Never clear one on your own reading. When the action is the increment's whole work, close the increment instead, with his words in the note (`storytree arc increment close <increment> --disposition landed|withdrawn --note …`).
 - **Not needed** ("close this", "it isn't needed"): close the increment withdrawn, with his words in the note, after checking the arc's end state and other increments for anything that waits on it. Then say in one line what the closure means for the arc.
 - **Not done:** it stays as it is, and you do not chase it.
-- **An overdue event** is a prompt to check, never a reason to clear it: clear it (`--for event`) only when the event has actually happened.
 
 After each write, give a one or two line receipt. Then send the work it unblocks to the Mint box as `/open-questions` section 6 says. Ready work needs no launch; check that it really is ready.
 

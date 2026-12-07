@@ -359,7 +359,7 @@ export function SessionsList({ rows, loading = false, refreshing = false, error,
         {depth === 0 && <span className="session-colour" style={{ background: sessionColour(row.id) }} aria-hidden="true" />}
         <span className="session-name-fit"><span className="session-label" title={`${row.label}\n${row.agent} · ${row.id}${row.machine === undefined ? "" : ` · on ${row.machine}`}${row.model === undefined ? "" : ` · ${row.model}`}${row.state === "observed" ? "\nSubagent observed; current state unavailable" : ""}${row.worktrees.length > 0 ? `\n${row.worktrees.map(tree => tree.path).join("\n")}` : ""}`}>{row.label}</span>
         {row.machine !== undefined && <span className="session-machine" title={`Runs on ${row.machine}`}>{row.machine}</span>}
-        {row.model !== undefined && <span className="session-model" title={`Runs ${row.model}`}>{row.model}</span>}</span>
+        {row.model !== undefined && <span className="session-machine session-model" title={`Runs ${row.model}`}>{row.model}</span>}</span>
         {row.children.length > 0 && !isOpen(row.id) && <span className="session-children" aria-hidden="true">+{row.children.length}</span>}
         {row.worktrees.length > 1 && <span className="session-worktrees" title={row.worktrees.map(tree => tree.path).join("\n")}
           aria-label={`works in ${row.worktrees.length} worktrees`}><WorktreeIcon />{row.worktrees.length}</span>}

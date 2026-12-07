@@ -191,7 +191,7 @@ for (const backend of BACKENDS) {
     const [investigation, ...extra] = await open();
     assert.deepEqual(extra, [], "the first flake of a test parks one investigation, however many contracts its test fails");
     const { fields } = investigation!;
-    for (const said of [flaky, first, "fix the test", "question"]) assert.ok(`${fields.title} ${fields.objective} ${fields.body}`.includes(said), `the investigation says ${said}`);
+    for (const said of [flaky, first, "fix the test", "question", "retryStep"]) assert.ok(`${fields.title} ${fields.objective} ${fields.body}`.includes(said), `the investigation says ${said}`);
     assert.ok(fields.links?.includes(contract.id), "it links the contract the flake turned red");
     const arc = await records.get(fields.arc);
     assert.deepEqual((arc?.fields as { stories?: string[] }).stories, [story.id], "on the test's own arc, under its story");

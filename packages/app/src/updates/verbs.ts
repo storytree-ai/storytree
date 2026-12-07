@@ -1,6 +1,7 @@
 import { verb, type VerbFamily } from "@storytree/library/verbs";
 
 const pin = verb({
+  baseSet: "process_79d46c9c757d · Moving stable",
   command: { family: "release", name: "pin", summary: "pin the owner's chosen published build as stable, preview its landed-increment notes, or move stable back to a build pinned before", usage: "release pin <0.3.n> [--preview] [--back | --expedited <why>]" },
   tool: { absent: "pinning stable is the owner's own act, taken from his shell" },
   inputs: {
@@ -19,6 +20,7 @@ const pin = verb({
 });
 
 const candidate = verb({
+  baseSet: "process_79d46c9c757d · Moving stable",
   command: { family: "release", name: "candidate", summary: "name the newest published build fit to pin as stable, with its evidence and what passed over each newer one; changes nothing", usage: "release candidate" },
   tool: { absent: "it is read before the owner's own pin, from his shell or the fortnightly routine" },
   inputs: {},

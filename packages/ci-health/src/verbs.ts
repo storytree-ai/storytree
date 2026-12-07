@@ -1,6 +1,7 @@
 import { verb, VerbRefusal, type VerbFamily } from "@storytree/library/verbs";
 
 const worklist = verb({
+  baseSet: "process_529c2dd67bbf · Pre-merge librarian pass",
   command: { family: "health", name: "worklist", summary: "the oldest three capabilities that are not healthy, with why, who moves each and since when" },
   tool: { absent: "the MCP server's own health_worklist tool gives the worklist" },
   inputs: {},
@@ -42,6 +43,7 @@ const ci = verb({
 });
 
 const times = verb({
+  baseSet: "process_c119421eb305 · CI times",
   command: { family: "health", name: "times", summary: "record this project's CI times from its GitHub Actions (runs, merges and the merge queue's per-package test times) and print the map's CI averages" },
   tool: { absent: "recording CI times is a step for its terminal, or the Mint box's schedule; the map shows the reading" },
   inputs: {},
@@ -106,6 +108,7 @@ const tell = verb({
 });
 
 const investigate = verb({
+  baseSet: "process_fa3bd3b16561 · Failed CI harvest",
   command: { family: "health", name: "investigate", summary: "park, or add a flake to, the one investigation of a flaky test found outside own health (a pull request's or the merge queue's run), never friction (ADR-1352)" },
   tool: { absent: "a step for the Mint box's watcher, which retried the test's red as random" },
   inputs: {

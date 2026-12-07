@@ -122,6 +122,7 @@ async function person(): Promise<string> {
 const NO_TOOL = "an agent reads a decision with the open tool and records one with write_note";
 
 const create = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "adr",
     name: "new",
@@ -176,6 +177,7 @@ const create = verb({
 });
 
 const pull = verb({
+  baseSet: "process_c7f1376210c6 · Decision links",
   command: { family: "adr", name: "pull", summary: "a decision as a markdown file, to read or edit" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -194,6 +196,7 @@ const pull = verb({
 });
 
 const push = verb({
+  baseSet: "process_c7f1376210c6 · Decision links",
   command: { family: "adr", name: "push", summary: "write back what you changed in a pulled file, and nothing else" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -247,6 +250,7 @@ const compose = verb({
 });
 
 const list = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "adr", name: "list", summary: "the decisions: current (accepted), by status, load-bearing", usage: "adr list [--current] [--status <s>] [--load-bearing]" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -298,6 +302,7 @@ const pairs = verb({
 });
 
 const backlog = verb({
+  baseSet: "process_c7f1376210c6 · Decision links",
   command: { family: "adr", name: "backlog", summary: "count the old-shape decision links, stored with no justification, and the decisions holding them (ADR-1379 D2)", usage: "adr backlog [--by-target]" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -337,6 +342,7 @@ async function refused<T>(write: () => Promise<T>): Promise<T> {
 }
 
 const prune = verb({
+  baseSet: "process_c7f1376210c6 · Decision links",
   command: { family: "adr", name: "prune", summary: "move a decision's link into its archive, with who, when and why, so nothing follows it; adr restore puts it back", usage: "adr prune <decision> <target> --reason <why>" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -354,6 +360,7 @@ const prune = verb({
 });
 
 const pruned = verb({
+  baseSet: "process_c7f1376210c6 · Decision links",
   command: { family: "adr", name: "pruned", summary: "the archived decision links: from, to, field, by, at and reason", usage: "adr pruned [<decision>]" },
   tool: { absent: NO_TOOL },
   inputs: { decision: { kind: "text", word: 0, optional: true, describe: "only this decision's" } },
@@ -367,6 +374,7 @@ const pruned = verb({
 });
 
 const restore = verb({
+  baseSet: "process_c7f1376210c6 · Decision links",
   command: { family: "adr", name: "restore", summary: "put an archived decision link back, with its justification or --why", usage: "adr restore <decision> <target> [--why <text>]" },
   tool: { absent: NO_TOOL },
   inputs: {

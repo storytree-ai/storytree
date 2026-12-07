@@ -47,6 +47,7 @@ async function scheduled(context: SessionVerbContext): Promise<{ processes: Sche
 }
 
 const due = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
   command: { family: "schedule", name: "due", summary: "the scheduled processes due now (or --at a time), each with how overdue, those missed past their grace or with nothing to do by their precheck, and the last runs that were not ok", usage: "schedule due [--at <time>]" },
   tool: {
@@ -105,6 +106,7 @@ const due = verb({
 });
 
 const ran = verb({
+  baseSet: "process_0ebec3174f61 · Recording contract 2.5's live reading",
   consumers: ["agent"],
   command: { family: "schedule", name: "ran", summary: "record that a scheduled process ran, with its outcome, so it is not due until its next time", usage: "schedule ran <process> --outcome ok|concern|failed|missed|skipped [--note …]" },
   tool: {
@@ -160,6 +162,7 @@ function mainCheckout(folder: string | undefined): string {
 }
 
 const prepWake = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
   command: {
     family: "schedule",

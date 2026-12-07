@@ -112,6 +112,7 @@ const reinforce = verb({
 });
 
 const drain = verb({
+  baseSet: "process_529c2dd67bbf · Pre-merge librarian pass",
   consumers: ["agent"],
   command: { family: "friction", name: "drain", summary: "the reports a landing's pass routes: up to three from other branches, most recurrences first, each with its lookalikes" },
   tool: {
@@ -152,6 +153,7 @@ const drain = verb({
 });
 
 const routeVerb = verb({
+  baseSet: "process_529c2dd67bbf · Pre-merge librarian pass",
   command: {
     family: "friction",
     name: "route",
@@ -188,6 +190,7 @@ function titleOf(redirect: string): string {
 }
 
 const resteerNew = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "resteer",
     name: "new",

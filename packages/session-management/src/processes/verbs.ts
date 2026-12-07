@@ -18,6 +18,7 @@ async function sharedWork() {
 }
 
 const list = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   command: { family: "processes", name: "processes", summary: "list this session’s work, or every recorded session with --all", usage: "processes [--all]" },
   tool: { absent: "Session management's own list_own_runs and list_all_runs tools" },
   inputs: { all: { kind: "switch", describe: "every recorded session's work" } },
@@ -36,6 +37,7 @@ const list = verb({
 });
 
 const stop = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   command: { family: "processes", name: "stop", summary: "stop named registered runs within this caller’s authority", usage: "processes stop <run…>" },
   tool: { absent: "Session management's own stop_own_run tool" },
   inputs: { runs: { kind: "text", word: 0, many: true, describe: "the runs to stop" } },
@@ -51,6 +53,7 @@ const stop = verb({
 });
 
 const clear = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   command: { family: "processes", name: "clear", summary: "remove only your confirmed-gone records, then read what remains on this computer" },
   tool: { absent: "Session management's own clear_own_runs tool" },
   inputs: {},

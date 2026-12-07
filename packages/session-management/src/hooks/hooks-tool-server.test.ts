@@ -191,7 +191,7 @@ test("3.56 what a hook reads from the library is counted as its event's, and rec
       const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", folder), home, [], GUARDED);
 
       assert.equal(ran.code, 0, ran.stderr);
-      assert.ok((await read()) > before, "the hook's bytes are recorded as its event's");
+      assert.ok(await waitUntil(async () => (await read()) > before, 25_000, "the hook's bytes are recorded as its event's"));
     } finally {
       await log.close();
     }

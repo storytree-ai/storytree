@@ -56,4 +56,4 @@ jobs:
         with:
           name: windows-update-over-tools-${{ matrix.runner }}-${{ matrix.session }}
           path: ${{ runner.temp }}/windows-update-over-tools
-          retention-days: 14
+          retention-days: 1

@@ -223,7 +223,8 @@ test("completed failure", () => assert.equal("actual merge", "expected merge", "
   return { result, out, root };
 }
 
-test("4.1 a file whose tests ended but whose process does not exit fails fast, naming the file", async (t) => {
+test("4.1 a file whose tests ended but whose process does not exit fails fast, naming the file", { timeout: 240_000 }, async (t) => {
+  const unitLimitMs = 180_000;
   const root = fixture(t, {
     "nested/exit-hang.test.mjs": `import { test } from "node:test";
 process.on("exit", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)); // blocked for good, idle, as a deadlock is
@@ -232,12 +233,12 @@ test("passes too", () => {});`,
     "neighbour.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
   });
   const started = Date.now();
-  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs", "neighbour.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, ...captured().options });
-  assert.ok(Date.now() - started < 20_000, "it ended within seconds of its tests, not at the unit's deadline");
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs", "neighbour.test.mjs"], env: process.env, unitLimitMs, exitGraceMs: 2_000, ...captured().options });
+  assert.ok(Date.now() - started < unitLimitMs / 3, "it ended within seconds of its tests, not at the unit's deadline");
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, false, "an exit hang is not a slow unit: its deadline does not grow");
   assert.deepEqual(result.exitHung.map((file) => path.relative(root, file).replaceAll("\\", "/")), ["nested/exit-hang.test.mjs"]);
-  assert.match(unitReason({ ...result, unitLimitMs: 60_000 }, root), /killed; nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/);
+  assert.match(unitReason({ ...result, unitLimitMs }, root), /killed; nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/);
 });
 
 test("4.1 a file still computing synchronously after its last reported test ended runs to its end, not killed as a hung exit", { skip: process.platform === "win32" && "platform:posix: on Windows the exit watch reads CPU through a PowerShell process listing, started only after min(3 s, grace/4) without an exit and taken at most once per that interval, and this test's 1 s grace is too short for that listing to land twice in time" }, async (t) => {

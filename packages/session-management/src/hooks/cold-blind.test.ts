@@ -1,6 +1,6 @@
 // Capability 3 · Hooks
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -130,6 +130,32 @@ test("3.68 the library's old non-test source is refused by Read, Grep, shell and
     }
     assert.ok(refusedWith(coldBlindRefusal("codex", call(rebuild, "Bash", { command: "git diff main" }, "builder"), fence), "codex: git diff main").includes("git diff main"));
     assert.equal(coldBlindRefusal("codex", call(rebuild, "Bash", { command: `git diff ${base}` }, "builder"), fence), undefined, "codex: git diff of the base passes");
+  });
+});
+
+test("3.68 a git history read of old library source from a symlinked checkout alias is refused for the session and each subagent, exactly as from the real checkout", async () => {
+  await withTempDir((dir) => {
+    const rebuild = path.join(dir, "rebuild");
+    const old = path.join(dir, "old");
+    const alias = path.join(dir, "old-alias");
+    mkdirSync(rebuild);
+    git(rebuild, "init", "-q", "-b", "polish");
+    write(rebuild, "packages/library/src/store.ts", "export const store = 'old';\n");
+    commitAll(rebuild, "old library");
+    git(rebuild, "branch", "main");
+    write(rebuild, "packages/library/src/store.ts", "export const store = 'rebuilt';\n");
+    const base = commitAll(rebuild, "rebuild's search-fix green");
+    git(rebuild, "worktree", "add", "-q", old, "main");
+    symlinkSync(old, alias, "dir");
+
+    const fence: Fence = { base, pilot: path.join(dir, "pilot"), records: [] };
+    const command = "git log -p -- packages/library";
+    for (const agent of AGENTS) {
+      const who = agent ?? "the session";
+      const direct = refusedWith(coldBlindRefusal("claude-code", call(old, "Bash", { command }, agent), fence), `${who}: real checkout`);
+      const aliased = refusedWith(coldBlindRefusal("claude-code", call(alias, "Bash", { command }, agent), fence), `${who}: symlinked alias`);
+      assert.equal(aliased, direct, `${who}: the alias gives the real checkout's refusal`);
+    }
   });
 });
 

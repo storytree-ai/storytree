@@ -107,3 +107,46 @@ test("4.10 · in a copy that does not install releases, the main process makes n
   assert.equal(releases.followReleases({}, home, () => "ask"), undefined);
   assert.deepEqual(quitting, [], "nothing checks for releases until the app quits");
 });
+
+test("3.5 · packaged desktop registration names the running version and current pending release in newer-schema refusals, while an unpackaged run keeps checkout advice", { timeout: 120_000 }, async () => {
+  const { text } = await bundled({
+    ...mainBuild(dist),
+    entryPoints: [],
+    stdin: {
+      contents: `
+        import * as releases from "./releases.ts";
+        import { NewerSchemaError } from "@storytree/library";
+        export { releases, NewerSchemaError };
+      `,
+      resolveDir: import.meta.dirname,
+      sourcefile: "installed-app-update.test.ts",
+      loader: "ts",
+    },
+  });
+  const { releases, NewerSchemaError } = run(text, {
+    app: { isPackaged: false, getAppPath: () => dist, commandLine: { hasSwitch: () => false }, once: () => {} },
+  }) as {
+    releases: {
+      registerInstalledAppUpdate?: (options: { packaged: boolean; version: () => string; next: () => string | undefined }) => void;
+    };
+    NewerSchemaError: new (id: string, type: string, version: number, knownVersion: number) => Error;
+  };
+  const register = releases.registerInstalledAppUpdate ?? (() => {});
+  const message = () => new NewerSchemaError("increment_1", "increment", 4, 3).message;
+  const source = "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. The running code's distance from locally fetched origin/main is unknown. Update the storytree checkout with `git pull` and `pnpm install`; restart the MCP server from a current worktree if it is running.";
+  register({ packaged: false, version: () => "0.3.3545", next: () => "0.3.3556" });
+  assert.equal(message(), source, "an unpackaged run registers no installed-app update reader");
+
+  let next: string | undefined = "0.3.3556";
+  register({ packaged: true, version: () => "0.3.3545", next: () => next });
+  const pending = message();
+  next = undefined;
+  const newest = message();
+  assert.deepEqual(
+    { pending, newest },
+    {
+      pending: "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545; version 0.3.3556 is ready to install. Quit and reopen storytree to install the update.",
+      newest: "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545. Quit and reopen storytree to install the newest release.",
+    },
+  );
+});

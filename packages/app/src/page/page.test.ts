@@ -216,12 +216,14 @@ test("2.27 · the kept forest is drawn at once, marked not fresh; a first read t
   assert.equal(none.body.dataset.state, "error");
   assert.equal(none.document.getElementById("read-error")?.textContent, "The forest could not be readthe tree could not be read. Retrying…");
   project.reading!.onError(new Error("the tree could not be read."));
-  none.last().reading!.onError(new Error("the tree could not be read."));
+  const stopped = page(t);
+  await settled();
+  stopped.last().reading!.onError(new Error("the tree could not be read."));
   assert.deepEqual(
-    { kept: kept.document.getElementById("freshness")?.textContent, none: none.document.getElementById("read-error")?.textContent },
+    { kept: kept.document.getElementById("freshness")?.textContent, stopped: stopped.document.getElementById("read-error")?.textContent },
     {
       kept: "The forest could not be read: the tree could not be read. Showing it as last read; retrying…",
-      none: "The forest could not be readthe tree could not be read. Retrying…",
+      stopped: "The forest could not be readthe tree could not be read. Retrying…",
     },
   );
   none.land();
@@ -232,7 +234,7 @@ test("2.27 · the kept forest is drawn at once, marked not fresh; a first read t
   none.last().reading!.onError(new Error("the library stopped answering"));
   assert.equal(none.body.dataset.state, "ready");
   assert.ok(none.document.getElementById("read-error") === null, "no read error is said");
-  assert.equal(none.failures.filter((line) => line.startsWith("the forest of site could not be read")).length, 3);
+  assert.equal(none.failures.filter((line) => line.startsWith("the forest of site could not be read")).length, 2);
 });
 
 test("2.28 · a territory click opens its story on that capability and hands the drawn panel to its folds; a redraw keeps the capability and hands them nothing new", async (t) => {

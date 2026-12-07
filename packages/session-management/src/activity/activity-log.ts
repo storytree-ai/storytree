@@ -6,7 +6,8 @@ import { z } from "zod";
 import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
 import { leaveAfterMs, readExperiment } from "@storytree/project-and-caller";
 
-import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, FOLD_LINES, foldValues, inViewValues, selectLines, SESSION_COUNT, SESSIONS_IN_VIEW, STANDING_CLAIMS, STATE_LINES, stateValues, type LineFilter } from "./bounded.js";
+import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, FOLD_LINES, foldValues, inViewValues, selectLines, SESSION_COUNT, SESSIONS_IN_VIEW, STANDING_CLAIMS, STATE_LINES, stateValues, withCommand, type LineFilter } from "./bounded.js";
+import { pruneHistory, type Pruned } from "./prune.js";
 import { holdersOf, LONGEST_COMMAND_MS, type Beat } from "../readings.js";
 import { PgLibraryReads, READS_SCHEMA, READS_SCHEMA_FILE, type LibraryReads } from "./library-reads.js";
 import { BEATS_SCHEMA, BEATS_SCHEMA_FILE, beatsOf, PgSessionBeats, type SessionBeats } from "./session-beats.js";
@@ -45,6 +46,7 @@ export interface ActivityLog {
   branchFacts(project: string, machine: string | undefined): Promise<BranchFacts[]>;
   machineTally(project: string, since: string, recentSince: string): Promise<MachineTally[]>;
   locked<T>(project: string, work: (log: LockedLog) => Promise<T>): Promise<T>;
+  prune(project: string, options: { before: string; apply?: boolean }): Promise<Pruned>;
   readonly transcripts: TranscriptRecords;
   readonly beats: SessionBeats;
   readonly messages: LaneMessages;
@@ -138,6 +140,7 @@ const SCHEMA: readonly string[] = [
   `ALTER TABLE activity ADD COLUMN IF NOT EXISTS event text`,
   `ALTER TABLE activity ADD COLUMN IF NOT EXISTS event_via text`,
   `CREATE INDEX IF NOT EXISTS activity_project_event_idx ON activity (project, event) WHERE event IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS activity_started_call_idx ON activity (project, session, (detail->>'call')) WHERE kind = 'command-started'`,
   ...TRANSCRIPT_SCHEMA,
   ...BEATS_SCHEMA,
   ...LANE_MESSAGES_SCHEMA,
@@ -246,7 +249,7 @@ class PgActivityLog implements ActivityLog {
       throw new RangeError(`since takes a cursor: 0 to read from the start, or a line's number (a whole number, 0 or more), not ${String(cursor)}`);
     }
     const { rows } = await this.#pool.query<ActivityRow>(
-      `SELECT seq, project, at, ${COLUMNS.join(", ")}, detail FROM activity WHERE project = $1 AND seq > $2 ORDER BY seq`,
+      `SELECT seq, project, at, ${COLUMNS.join(", ")}, ${withCommand("a")} AS detail FROM activity a WHERE project = $1 AND seq > $2 ORDER BY seq`,
       [project, cursor],
     );
     const lines = rows.map(lineOf);
@@ -357,6 +360,16 @@ class PgActivityLog implements ActivityLog {
     );
   }
 
+  prune(project: string, { before, apply = false }: { before: string; apply?: boolean }): Promise<Pruned> {
+    assertProject(project);
+    if (Number.isNaN(Date.parse(before))) throw new RangeError(`a prune's cutoff must be an ISO 8601 time, not ${JSON.stringify(before)}`);
+    return this.#write(project, async (client) => {
+      const views = (await client.query<{ session: string }>(SESSIONS_IN_VIEW, inViewValues(project, before))).rows.map((row) => row.session);
+      const holders = holdersOf((await client.query<ActivityRow>(STANDING_CLAIMS, [project])).rows.map(lineOf));
+      return pruneHistory(client, project, before, apply, [...new Set([...views, ...holders])]);
+    });
+  }
+
   #stamped(line: NewLine): NewLine {
     const { machine: ownMachine, branchOf, labels } = this.#stamp;
     const machine = line.machine !== undefined || ownMachine === undefined ? line : { ...line, machine: ownMachine };
@@ -420,14 +433,16 @@ async function insert(client: PoolClient, project: string, line: NewLine, { at, 
     const { rowCount } = await client.query("SELECT 1 FROM activity WHERE project = $1 AND seq = $2", [project, line.causedBy]);
     if (rowCount === 0) throw new Error(`the activity log refused a line: its cause, line ${line.causedBy}, is not a line of ${project}'s log`);
   }
-  const { session, harness, source, kind, folder, ...detail } = line;
-  const values = [project, session, harness ?? null, source, kind, folder ?? null, JSON.stringify(detail), at ?? null];
+  const { session, harness, source, kind, folder, ...whole } = line;
+  const stored = kind === "command-run" && await startedAlready(client, project, session, whole) ? withoutCommand(whole) : whole;
+  const values = [project, session, harness ?? null, source, kind, folder ?? null, JSON.stringify(stored), at ?? null];
+  const lookup = [...values.slice(0, 6), [JSON.stringify(stored), JSON.stringify(whole)], values[7]];
   if (once && at !== undefined) {
     const { rows: same } = await client.query<ActivityRow>(
       `SELECT seq, project, at, ${COLUMNS.join(", ")}, detail FROM activity
         WHERE project = $1 AND session = $2 AND harness IS NOT DISTINCT FROM $3 AND source = $4 AND kind = $5
-          AND folder IS NOT DISTINCT FROM $6 AND detail = $7::jsonb AND at = $8 LIMIT 1`,
-      values,
+          AND folder IS NOT DISTINCT FROM $6 AND detail = ANY($7::jsonb[]) AND at = $8 LIMIT 1`,
+      lookup,
     );
     if (same[0] !== undefined) return lineOf(same[0]);
   }
@@ -435,9 +450,9 @@ async function insert(client: PoolClient, project: string, line: NewLine, { at, 
     const { rows: same } = await client.query<ActivityRow>(
       `SELECT seq, project, at, ${COLUMNS.join(", ")}, detail FROM activity
         WHERE project = $1 AND event = $9 AND event_via <> $10 AND session = $2 AND harness IS NOT DISTINCT FROM $3 AND source = $4
-          AND kind = $5 AND folder IS NOT DISTINCT FROM $6 AND detail = $7::jsonb
+          AND kind = $5 AND folder IS NOT DISTINCT FROM $6 AND detail = ANY($7::jsonb[])
           AND at BETWEEN coalesce($8::timestamptz, now()) - interval '${EVENT_WINDOW}' AND coalesce($8::timestamptz, now()) + interval '${EVENT_WINDOW}' LIMIT 1`,
-      [...values, event.key, event.via],
+      [...lookup, event.key, event.via],
     );
     if (same[0] !== undefined) return lineOf(same[0]);
   }
@@ -448,6 +463,20 @@ async function insert(client: PoolClient, project: string, line: NewLine, { at, 
   );
   const row = rows[0]!;
   return { ...line, seq: Number(row.seq), project, at: row.at.toISOString() } as Line;
+}
+
+async function startedAlready(client: PoolClient, project: string, session: string, detail: Record<string, unknown>): Promise<boolean> {
+  if (typeof detail.call !== "string" || typeof detail.command !== "string") return false;
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM activity WHERE project = $1 AND session = $2 AND kind = 'command-started' AND detail->>'call' = $3 AND detail->>'command' = $4 LIMIT 1`,
+    [project, session, detail.call, detail.command],
+  );
+  return rowCount !== 0;
+}
+
+function withoutCommand(detail: Record<string, unknown>): Record<string, unknown> {
+  const { command: _command, ...rest } = detail;
+  return rest;
 }
 
 function sameKey(line: NewLine): string {
@@ -492,12 +521,24 @@ async function insertRun(client: PoolClient, project: string, run: readonly Earl
     return JSON.stringify(rest);
   };
   const like = (a: string) => `${a}.session = b.session AND ${a}.harness IS NOT DISTINCT FROM b.harness AND ${a}.source = b.source AND ${a}.kind = b.kind
-    AND ${a}.folder IS NOT DISTINCT FROM b.folder AND ${a}.detail = b.detail`;
+    AND ${a}.folder IS NOT DISTINCT FROM b.folder AND ${a}.detail IN (b.detail, b.stored)`;
+  const started = new Set<string>();
+  const strip = run.map(({ line }) => {
+    const { call, command } = line as { call?: unknown; command?: unknown };
+    if (typeof call !== "string" || typeof command !== "string") return false;
+    const key = JSON.stringify([line.session, call, command]);
+    if (line.kind === "command-started") started.add(key);
+    return line.kind === "command-run" && started.has(key);
+  });
   await client.query(
     `INSERT INTO activity (project, session, harness, source, kind, folder, detail, at, event, event_via)
-     SELECT $1, b.session, b.harness, b.source, b.kind, b.folder, b.detail, b.at, b.event, b.event_via
-       FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::jsonb[], $8::timestamptz[], $9::text[], $10::text[])
-              WITH ORDINALITY AS b(session, harness, source, kind, folder, detail, at, event, event_via, ord)
+     SELECT $1, b.session, b.harness, b.source, b.kind, b.folder, b.stored, b.at, b.event, b.event_via
+       FROM (SELECT u.*, CASE WHEN u.strip OR (u.kind = 'command-run' AND u.detail ? 'call' AND u.detail ? 'command' AND EXISTS (
+                SELECT 1 FROM activity s WHERE s.project = $1 AND s.session = u.session AND s.kind = 'command-started'
+                  AND s.detail->>'call' = u.detail->>'call' AND s.detail->>'command' = u.detail->>'command'))
+              THEN u.detail - 'command'::text ELSE u.detail END AS stored
+              FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::jsonb[], $8::timestamptz[], $9::text[], $10::text[], $11::boolean[])
+                WITH ORDINALITY AS u(session, harness, source, kind, folder, detail, at, event, event_via, strip, ord)) AS b
       WHERE NOT EXISTS (SELECT 1 FROM activity a WHERE a.project = $1 AND ${like("a")} AND a.at = b.at)
         AND (b.event IS NULL OR NOT EXISTS (SELECT 1 FROM activity a WHERE a.project = $1 AND a.event = b.event AND a.event_via <> b.event_via AND ${like("a")}
           AND a.at BETWEEN b.at - interval '${EVENT_WINDOW}' AND b.at + interval '${EVENT_WINDOW}'))
@@ -513,6 +554,7 @@ async function insertRun(client: PoolClient, project: string, run: readonly Earl
       column(({ at }) => at),
       column(({ event }) => event?.key ?? null),
       column(({ event }) => event?.via ?? null),
+      strip,
     ],
   );
 }

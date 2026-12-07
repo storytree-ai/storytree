@@ -5,6 +5,15 @@ import { thisMachine } from "./activity-log.js";
 import { freshnessMs, readTwoMachines } from "./observe.js";
 
 const FRESHNESS = "2d";
+const KEEP_DAYS = 180;
+const DAY_MS = 86_400_000;
+
+function sized(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+  if (bytes >= 1e3) return `${Math.round(bytes / 1e3)} KB`;
+  return `${bytes} B`;
+}
 
 const observe = verb({
   command: { family: "activity", name: "observe", summary: "whether two or more machines wrote this project's activity log lately and their latest lines read back in order; --record <contract> records it as that contract's live reading", usage: "activity observe [--freshness 2d] [--record <contract>]" },
@@ -36,8 +45,28 @@ async function proofOf(context: SessionVerbContext, id: string): Promise<{ fresh
   return { freshness: proof.freshness };
 }
 
-export const ACTIVITY_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [observe];
+const prune = verb({
+  command: { family: "activity", name: "prune", summary: `delete this project's old history lines (commands, file edits, door answers, tool calls and the like) of sessions no longer in view, keeping every line that decides current state; a dry run that tallies rows and bytes by kind unless --apply; --keep-days ${KEEP_DAYS} unless given`, usage: `activity prune [--keep-days ${KEEP_DAYS}] [--apply]` },
+  tool: { absent: "deleting activity history is the owner's step from the command line, never an agent's" },
+  writes: true,
+  inputs: {
+    "keep-days": { kind: "count", optional: true, describe: `keep lines newer than this many days (a whole number, 1 or more); ${KEEP_DAYS} unless given` },
+    apply: { kind: "switch", describe: "delete the lines; without it, only say what would go" },
+  },
+  async act({ "keep-days": given, apply }, context: SessionVerbContext) {
+    const keep = given ?? KEEP_DAYS;
+    if (!Number.isSafeInteger(keep) || keep < 1) throw new VerbRefusal(`--keep-days takes a whole number of days, 1 or more, not ${String(keep)}.`, { misuse: true });
+    const pruned = await context.log.prune(context.project, { before: new Date(Date.now() - keep * DAY_MS).toISOString(), apply });
+    const head = `Activity lines before ${pruned.before} (${keep} days back)`;
+    const text = pruned.rows === 0
+      ? `${head}: nothing is old enough to prune.`
+      : [`${head}: ${pruned.applied ? "deleted" : "a dry run, would delete"} ${pruned.rows.toLocaleString("en")} lines, ${sized(pruned.bytes)}.`, ...pruned.kinds.map(({ kind, rows, bytes }) => `  ${kind}: ${rows.toLocaleString("en")} lines, ${sized(bytes)}`)].join("\n");
+    return { text, data: { ...pruned } };
+  },
+});
+
+export const ACTIVITY_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [observe, prune];
 
 export const ACTIVITY_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
-  { name: "activity", summary: "whether the machines sharing this project's library share its activity log (the Mint box's live reading for contract 2.5)", order: 24.6, verbs: ACTIVITY_VERBS },
+  { name: "activity", summary: "whether the machines sharing this project's library share its activity log (the Mint box's live reading for contract 2.5), and pruning its old history lines", order: 24.6, verbs: ACTIVITY_VERBS },
 ];

@@ -27,3 +27,5 @@ folder, `--retake` to write here).
 
 The pictures go to the evidence bucket under the pull request and are linked from its body (ADR-1234): `after-the-library-closed.png`,
 `after-33-keep-the-memory-graph-opened.png`, `after-measurements.json`.
+
+In the evidence bucket for #1608, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1608/after-the-library-closed.png`, `1608/after-33-keep-the-memory-graph-opened.png`, `1608/after-measurements.json`.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ids, nonEmpty } from "../../records/rules/fields.js";
+import type { UpgradeStep } from "../../records/index.js";
 
 const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a repository is written owner/name");
 
@@ -77,3 +78,20 @@ export const PLAN_SCHEMA_VERSIONS: Readonly<Record<keyof typeof PLAN_RECORD_SCHE
   anchor: 1,
   prCutover: 1,
 };
+
+export const PLAN_UPGRADES: readonly UpgradeStep[] = [
+  {
+    type: "capability",
+    from: 1,
+    name: "capability-proposed",
+    reads: [],
+    up: (fields) => ({ ...fields, proposed: true }),
+  },
+  {
+    type: "story",
+    from: 1,
+    name: "story-risk-retired",
+    reads: ["risk"],
+    up: ({ risk: _risk, ...fields }) => fields,
+  },
+];

@@ -28,11 +28,12 @@ function handed(t, env) {
   const file = path.join(dir, "urls.test.mjs");
   writeFileSync(file, `import { test } from "node:test";
 test("urls", () => console.log("URLS " + JSON.stringify([process.env.STORYTREE_TEST_PG_URL, process.env.STORYTREE_TEST_PG_ADMIN_URL])));`);
-  const run = { ...process.env, ...env, STORYTREE_HOME: path.join(dir, "home") };
+  const temp = mkdtempSync(path.join(dir, "tmp-"));
+  const run = { ...process.env, ...env, STORYTREE_HOME: path.join(dir, "home"), TMP: temp, TEMP: temp, TMPDIR: temp };
   delete run.STORYTREE_HEAVY_LOCK_HOLDER;
   if (env.STORYTREE_TEST_PG_ADMIN_URL === undefined) delete run.STORYTREE_TEST_PG_ADMIN_URL;
   const out = spawnSync(process.execPath, ["--import", "tsx", "packages/base-dev-loop/src/test.mjs", file], { cwd: root, env: run, encoding: "utf8" });
-  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.equal(out.status, 0, `status=${out.status} signal=${out.signal} error=${out.error}\n${out.stdout}${out.stderr}`);
   return JSON.parse(/URLS (.*)/.exec(out.stdout)[1]);
 }
 

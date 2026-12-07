@@ -108,7 +108,7 @@ test("4.10 · in a copy that does not install releases, the main process makes n
   assert.deepEqual(quitting, [], "nothing checks for releases until the app quits");
 });
 
-test("3.5 · packaged desktop registration names the running version and current pending release in newer-schema refusals, while an unpackaged run keeps checkout advice", { timeout: 120_000 }, async () => {
+test("library 3.5 · packaged desktop registration names the running version and current pending release in newer-schema refusals, while an unpackaged run keeps checkout advice", { timeout: 120_000 }, async () => {
   const { text } = await bundled({
     ...mainBuild(dist),
     entryPoints: [],

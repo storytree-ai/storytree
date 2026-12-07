@@ -28,10 +28,21 @@ test("16.1 · a verb is declared once with a face on each door or why a door lac
   assert.deepEqual(misuse.next, []);
 });
 
-test("16.2 · a verb declares who calls it, an agent, a person, the watcher or several: left out it is an agent and a person, and an agent-only verb is an agent's", () => {
+test("16.2 · a verb declares who calls it and any base-set reason beside its consumers: left out they are an agent and a person, and a base-set agent-only verb is not judged by the lines", () => {
+  const baseSet = "process_49535f785dc6 · Routing feedback notes, step 2";
+  const declared = verb({
+    consumers: ["agent"],
+    baseSet,
+    command: { family: "feedback", name: "show", summary: "show feedback" },
+    tool: { absent: "the command reads it" },
+    inputs: {},
+    async act() { return { text: "Feedback." }; },
+  });
+  assert.equal(declared.baseSet, baseSet);
   assert.deepEqual(consumersOf({ consumers: ["user"] }), ["user"]);
   assert.deepEqual(consumersOf({ consumers: ["watcher"] }), ["watcher"]);
   assert.equal(judgedByLines(["agent"]), true, "an agent session's every call writes a door line");
+  assert.equal(judgedByLines(["agent"], baseSet), false, "a base-set verb stays whatever its use, even when only agents call it");
   assert.equal(judgedByLines(["watcher"]), false, "the watcher runs with no agent session, so its calls write none");
   assert.equal(judgedByLines(["agent", "user"]), false);
   assert.deepEqual(consumersOf({}), ["agent", "user"]);

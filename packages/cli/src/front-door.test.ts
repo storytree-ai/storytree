@@ -536,6 +536,7 @@ test("1.18 storytree doors prints the front-door reading: every command walked f
     assert.deepEqual(of("storytree settings show")?.consumers, ["user"], "a settings verb is a person's");
     assert.deepEqual(of("storytree auth list")?.consumers, ["user"], "a kept family's verb declares its own");
     assert.deepEqual(of("storytree session close-out")?.consumers, ["agent"], "an agent-only verb is an agent's");
+    assert.deepEqual(of("storytree feedback show"), { door: "command", verb: "storytree feedback show", declared: true, consumers: ["agent"], baseSet: "process_49535f785dc6 · Routing feedback notes, step 2", judged: false, calls: 0, sessions: 0 }, "the real declaration reaches the reading with its base-set reason");
     assert.deepEqual(of("close_out")?.consumers, ["agent"], "a tool mounted from a declared verb carries its consumers");
     assert.deepEqual(of("make_workspace")?.consumers, ["agent"], "a tool the server defines declares its own");
     assert.deepEqual(of("set_up_project")?.consumers, ["user"], "setting up a project is a person's");

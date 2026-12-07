@@ -97,7 +97,7 @@ export function sizeOf(file: string): number {
   }
 }
 
-export async function linesAnywhereFor(session: string): Promise<number> {
+export async function linesAnywhereFor(session: string, except: readonly string[] = []): Promise<number> {
   const url = new URL(testServerUrl());
   url.pathname = "/storytree-activity";
   const client = new pg.Client({ connectionString: url.href });
@@ -108,7 +108,7 @@ export async function linesAnywhereFor(session: string): Promise<number> {
     throw error;
   }
   try {
-    const { rows } = await client.query<{ count: string }>("SELECT count(*) FROM activity WHERE session = $1", [session]);
+    const { rows } = await client.query<{ count: string }>("SELECT count(*) FROM activity WHERE session = $1 AND kind <> ALL($2::text[])", [session, [...except]]);
     return Number(rows[0]!.count);
   } finally {
     await client.end();

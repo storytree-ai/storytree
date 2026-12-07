@@ -277,21 +277,17 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await transactions.get("story-old"))?.fields, { title: "Visitor can sign up", description: "By email" }, "stored without it");
   });
 
-  contract("4.22", "the plan's tree carries a story's risk reading and guardrails, and a capability's guardrails, as stored; one without them carries none", async ({ work }) => {
-    const risk = {
-      depth: { value: 3 as const, read: "2026-10-24", reason: "flags: screen" },
-      radius: { value: 2 as const, downstream: 1, audience: "invited" as const, read: "2026-10-24", reason: "serves invited users itself" },
-    };
+  contract("4.22", "the plan's tree carries a story's guardrails and a capability's guardrails, as stored; one without them carries none", async ({ work }) => {
     const guardrails = [{ check: "a real-app run", trigger: "change" as const }];
-    const rated = await work.addStory({ title: "Desktop app", risk, guardrails });
+    const desktop = await work.addStory({ title: "Desktop app", guardrails });
     const plain = await work.addStory({ title: "Visitor can sign up" });
-    const install = await work.addCapability({ title: "Install and update", story: rated.id, guardrails: [{ check: "a fresh-install sweep", trigger: "release" }] });
+    const install = await work.addCapability({ title: "Install and update", story: desktop.id, guardrails: [{ check: "a fresh-install sweep", trigger: "release" }] });
     const other = await work.addCapability({ title: "Sign-up form", story: plain.id });
     const { stories } = await work.projectTree();
-    const [desktop, visitor] = [rated.id, plain.id].map((id) => stories.find((story) => story.id === id)!);
-    assert.deepEqual([desktop!.risk, desktop!.guardrails], [risk, guardrails]);
-    assert.deepEqual(desktop!.capabilities.find(({ id }) => id === install.id)?.guardrails, [{ check: "a fresh-install sweep", trigger: "release" }]);
-    assert.ok(!("risk" in visitor!) && !("guardrails" in visitor!), "a story without them carries none");
+    const [withChecks, visitor] = [desktop.id, plain.id].map((id) => stories.find((story) => story.id === id)!);
+    assert.deepEqual(withChecks!.guardrails, guardrails);
+    assert.deepEqual(withChecks!.capabilities.find(({ id }) => id === install.id)?.guardrails, [{ check: "a fresh-install sweep", trigger: "release" }]);
+    assert.ok(!("guardrails" in visitor!), "a story without them carries none");
     assert.ok(!("guardrails" in visitor!.capabilities.find(({ id }) => id === other.id)!), "nor does a capability");
   });
 

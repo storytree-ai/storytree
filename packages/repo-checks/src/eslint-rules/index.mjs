@@ -4,13 +4,16 @@ import ghNumberNamesRepo from "./gh-number-names-repo.mjs";
 import gitEndOfOptions from "./git-end-of-options.mjs";
 import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
 import noComments from "./no-comments.mjs";
+import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
 import noPartialRegexpEscape from "./no-partial-regexp-escape.mjs";
+import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
+import noUnboundedSyncKill from "./no-unbounded-sync-kill.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
 import numberedTestAsserts from "./numbered-test-asserts.mjs";
 import oneFormCommandLine from "./one-form-command-line.mjs";
@@ -25,6 +28,7 @@ export default {
   rules: {
     "no-comments": noComments,
     "no-tag-strip": noTagStrip,
+    "no-first-only-sanitize": noFirstOnlySanitize,
     "no-partial-escape": noPartialEscape,
     "no-partial-regexp-escape": noPartialRegexpEscape,
     "no-one-character-escape": noOneCharacterEscape,
@@ -44,5 +48,7 @@ export default {
     "one-form-command-line": oneFormCommandLine,
     "gh-number-names-repo": ghNumberNamesRepo,
     "diff-follows-renames": diffFollowsRenames,
+    "no-sentence-readback": noSentenceReadback,
+    "no-unbounded-sync-kill": noUnboundedSyncKill,
   },
 };

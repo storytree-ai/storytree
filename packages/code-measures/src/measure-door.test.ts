@@ -1,4 +1,3 @@
-// Capability 4 · Measures over time per story
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -366,6 +365,36 @@ test("4.9 · storytree measure --raw lists each measure's readings newest first,
   assert.ok(text.indexOf("2026-12-05") >= 0 && text.indexOf("2026-12-05") < text.indexOf("2026-11-06"), "newest first");
   assert.doesNotMatch(text, /2026-11-05/, "the readings past the limit are not listed");
   assert.doesNotMatch(await say(context, { ...wide }), /2026-11-1\d/, "without --raw, no readings listed");
+});
+
+test("4.6, 4.9 · storytree measure prints a reading's optional detail beside its latest value in default text and JSON, retains details in --raw JSON and text, and adds no detail field when absent", async (t) => {
+  type WithDetail = { readonly detail?: string };
+  const { db, project, alpha, seed } = await world(t);
+  const looseness = idOf();
+  const timing = idOf();
+  const context = seed([
+    { id: looseness, fields: record("Type looseness", alpha, { unit: "per 1,000 lines" }) },
+    { id: timing, fields: record("Alpha timing", alpha, { unit: "ms" }) },
+  ]);
+  const detailed = readings(project, alpha, looseness, [4, 4.25, 4.5], { unit: "per 1,000 lines" }).map((row, index) => ({
+    ...row,
+    ...(index === 0 ? { detail: "4 raw" } : index === 2 ? { detail: "6 raw" } : {}),
+  }));
+  await seam.writeReadings(db, [...detailed, ...readings(project, alpha, timing, [810, 795.5, 802.25], { unit: "ms", runs: 5, spread: 0.2 })]);
+
+  const summary = (await ask(context, { of: looseness })).summaries[0]!;
+  const latest = summary.stats.latest as (NonNullable<Summary["stats"]["latest"]> & WithDetail) | undefined;
+  assert.deepEqual([latest?.value, latest?.detail], [4.5, "6 raw"], "the default JSON latest reading carries its detail");
+  assert.match(await say(context, { of: looseness }), /latest 4\.5 on 2026-11-04 \(6 raw\)/, "the default text prints the detail beside latest");
+  const plain = (await ask(context, { of: timing })).summaries[0]!;
+  assert.equal(Object.hasOwn(plain.stats.latest!, "detail"), false, "a latest reading without detail gains no field");
+
+  const raw = (await ask(context, { of: looseness, raw: true })).summaries[0]!;
+  const rawReadings = raw.readings as readonly (NonNullable<Summary["readings"]>[number] & WithDetail)[] | undefined;
+  assert.deepEqual(rawReadings?.map(({ value, detail }) => [value, detail]), [[4.5, "6 raw"], [4.25, undefined], [4, "4 raw"]], "raw JSON retains each reading's detail, newest first");
+  const rawText = await say(context, { of: looseness, raw: true });
+  assert.match(rawText, /2026-11-04\s+4\.5 \(6 raw\)/, "raw text prints the latest reading's detail");
+  assert.match(rawText, /2026-11-02\s+4 \(4 raw\)/, "raw text prints an earlier reading's own detail");
 });
 
 test("4.10 · A measure summary reads the record's current version on one machine: an earlier version's readings are named with their count and never counted, each machine is summarised apart, and a reading in another unit is named a mismatch, never converted or counted", async (t) => {

@@ -1,10 +1,11 @@
 import { handedNoteKind, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
-import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "./kinds.js";
+import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "../kinds.js";
 import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
 import { justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
 import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type VerbInputs } from "../../verbs/verb.js";
-import { narrowedSaid, rankedSearch } from "./ranked.js";
+import { narrowedSaid } from "./ranked.js";
+import { treeLines, treeSearch, type TreeHit } from "./tree.js";
 import { refuseStaleEdit } from "./stale-edit.js";
 import { libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid, type Reachable } from "./elsewhere.js";
 
@@ -84,16 +85,17 @@ const searchNotes = verb({
   command: NO_COMMAND("search"),
   tool: {
     name: "search_notes",
-    description: "Search the project's artifacts (decisions, definitions and other artifact kinds), its stories, capabilities and contracts, and its arcs and increments: the ones closest in meaning to your question, best first, with closed arcs and increments after the open ones; you see each one's spine, and a decision narrowed in place says which decisions narrow it. Ask in plain words. Open one to read it whole. It gives current state: superseded decisions and records of a kind that keeps history come back with history, or such a kind when kinds names it. Give projects to search the factory's library or a project it builds instead (all for every one), each result under its project.",
+    description: "Search the project's artifacts (decisions, definitions and other artifact kinds), its stories, capabilities and contracts, and its arcs and increments: the ones closest in meaning to your question, best first, with closed arcs and increments after the open ones; you see each one's spine, and a decision narrowed in place says which decisions narrow it. Ask in plain words. Results are grouped story > capability > records: each story, capability and the branch of records on no story or capability says how many records it shows, how many times your words occur in them (hits N, and on each record) and +M more, the other ranked records in it that hold two of your words. Give under, a story or capability id, to keep only that one's records, the limit and counts applying inside it. Open one to read it whole. It gives current state: superseded decisions and records of a kind that keeps history come back with history, or such a kind when kinds names it. Give projects to search the factory's library or a project it builds instead (all for every one), each result under its project.",
   },
   inputs: {
     query: { kind: "text", verbatim: true, blank: true, describe: "What you want to know, in plain words" },
     limit: { kind: "count", optional: true, describe: "How many to give back; 10 unless given" },
+    under: { kind: "text", optional: true, describe: "Only the records on this story or capability (its id), the limit and counts applying inside it" },
     history: { kind: "switch", describe: "Rank superseded decisions and records of a kind that keeps history too" },
     kinds: { kind: "text", many: true, optional: true, describe: "Only these kinds (decision, contract, ...); every current kind unless given" },
     projects: PROJECTS_INPUT,
   },
-  async act({ query, limit, history, kinds, projects }, context: NoteToolContext) {
+  async act({ query, limit, under, history, kinds, projects }, context: NoteToolContext) {
     const named = projects === undefined || projects.length === 0 ? undefined : projects;
     const sections: string[] = [];
     const found: Record<string, unknown>[] = [];
@@ -104,15 +106,17 @@ const searchNotes = verb({
         found.push({ project: reached.project, unopened: reached.unopened });
         continue;
       }
-      const ranked = await rankedSearch(reached.opened, query, { ...(limit === undefined ? {} : { limit }), history, kinds });
-      by ??= ranked.by;
+      const tree = await treeSearch(reached.opened, query, { ...(limit === undefined ? {} : { limit }), ...(under === undefined ? {} : { under }), history, kinds });
+      by ??= tree.by;
       const own = reached.opened === context.library;
-      if (own) await context.recordReads(ranked.hits.map(({ note }) => ({ note: note.id, found: "search", read: "peek" })));
-      const heading = ranked.by === "meaning"
-        ? `closest in meaning to ${quoted(query)}:`
-        : `ranked by words: ${ranked.why}; the records holding every word of ${quoted(query)}:`;
-      sections.push([...(named === undefined ? [] : [`project ${reached.project}:`]), heading, ...(ranked.hits.length === 0 ? ["(none)"] : ranked.hits.map(({ note, narrowedBy }) => `${spineLine(note)}${narrowedSaid(narrowedBy)}`))].join("\n"));
-      found.push(...ranked.hits.map(({ note, narrowedBy }) => ({ ...spineData(note), ...(narrowedBy === undefined ? {} : { narrowedBy }), ...(named === undefined ? {} : { project: reached.project }) })));
+      if (own) await context.recordReads(tree.shown.map(({ note }) => ({ note: note.id, found: "search", read: "peek" })));
+      const scope = under === undefined ? "" : ` under ${under}`;
+      const heading = tree.by === "meaning"
+        ? `closest in meaning to ${quoted(query)}${scope}:`
+        : `ranked by words: ${tree.why}; the records holding every word of ${quoted(query)}${scope}:`;
+      const lines = tree.shown.length === 0 ? ["(none)"] : treeLines(tree, "free", ({ note, narrowedBy }: TreeHit) => `${spineText(note)}${narrowedSaid(narrowedBy)}`);
+      sections.push([...(named === undefined ? [] : [`project ${reached.project}:`]), heading, ...lines].join("\n"));
+      found.push(...tree.shown.map(({ note, narrowedBy, hits, story, capability }) => ({ ...spineData(note), hits, ...(story === undefined ? {} : { story }), ...(capability === undefined ? {} : { capability }), ...(narrowedBy === undefined ? {} : { narrowedBy }), ...(named === undefined ? {} : { project: reached.project }) })));
     }
     return { text: sections.join("\n\n"), data: { by: by ?? "meaning", notes: found } };
   },
@@ -512,10 +516,14 @@ function wholeOf(note: Note): string {
   }
 }
 
-function spineLine(note: Linking): string {
+function spineText(note: Linking): string {
   const first = firstLineOf(note);
   const state = stateOf(note);
-  return `- ${quoted(spineOf(note))} (${note.id}${state === undefined ? "" : `, ${state}`})${first === "" ? "" : `: ${first}`}`;
+  return `${quoted(spineOf(note))} (${note.id}${state === undefined ? "" : `, ${state}`})${first === "" ? "" : `: ${first}`}`;
+}
+
+function spineLine(note: Linking): string {
+  return `- ${spineText(note)}`;
 }
 
 function spineData(note: Linking): { id: string; kind: string; spine: string; firstLine: string; state?: string } {

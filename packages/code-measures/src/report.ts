@@ -12,13 +12,14 @@ function storyLines(story: StoryMeasures): string[] {
   if (story.missing !== undefined) return [head, `  not measured: ${story.missing}`];
   const { size, complexity, duplication, erosion, coupling, surface, looseness, churn } = story as Required<StoryMeasures>;
   const longest = complexity.longestFile === null ? "none" : `${complexity.longestFile.path} (${plural(complexity.longestFile.lines, "line")})`;
+  const maxFunction = complexity.maxFunction === null || complexity.maxFunction === undefined ? "" : ` (${complexity.maxFunction.name} in ${complexity.maxFunction.path})`;
   const loose = looseness.per1000;
   const top = churn.top.map((file) => `    ${file.path}: churn ${whole(file.churn)} × complexity ${whole(file.complexity)} = ${whole(file.score)}`);
   return [
     head,
     `  size         ${plural(size.sourceLines, "source line")} in ${plural(size.files, "file")}; ${plural(size.testLines, "test line")} beside them`,
     `  comments     ${plural(size.commentLines, "line")}, ${percent(size.commentShare)} of source lines (context)`,
-    `  complexity   ${plural(complexity.functions, "function")}: p90 ${orNone(complexity.p90)}, max ${orNone(complexity.max)}, ${one(complexity.per1000)} per 1,000 lines`,
+    `  complexity   ${plural(complexity.functions, "function")}: p90 ${orNone(complexity.p90)}, max ${orNone(complexity.max)}${maxFunction}, ${one(complexity.per1000)} per 1,000 lines`,
     `  length       p90 ${orNone(complexity.lengthP90)}, max ${orNone(complexity.lengthMax)} lines; longest file ${longest}`,
     `  duplication  ${percent(duplication.share)} of ${plural(duplication.tokens, "token")} in clones of 50 tokens or more`,
     `  erosion      ${percent(erosion.share)} of complexity mass (cyclomatic complexity × √length) in functions over cyclomatic complexity 10`,

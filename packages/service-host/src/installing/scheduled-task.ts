@@ -136,5 +136,9 @@ export function userTaskScheduler(dir: string, stopper: HostStopper, env: NodeJS
 }
 
 export function endTree(pid: number): void {
-  execFileSync("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    execFileSync("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { stdio: ["ignore", "pipe", "pipe"], timeout: 3_000 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ETIMEDOUT") throw error;
+  }
 }

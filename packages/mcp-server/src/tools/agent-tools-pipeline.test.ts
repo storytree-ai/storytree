@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -110,6 +109,47 @@ test("app-setup 11.5 when GitHub refuses protection on the repository's plan (a 
       assert.match(wired.text, /GitHub Pro|public/);
       assert.deepEqual(wired.data.protection, { approved: false, available: false });
       assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["api repos/someone/shop/branches/main/protection"], "it only read the setting");
+    });
+  });
+});
+
+test("app-setup 11.14 where the repository can have branch protection, wire_pipeline also proposes gh repo edit --enable-auto-merge for the user to approve and agents merging with gh pr merge --auto, and only reads the setting", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    const calls = path.join(folder, "gh-calls.txt");
+    const unprotected = { message: "Branch not protected", status: "404" };
+    writeFileSync(gh, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\nconsole.log(${JSON.stringify(JSON.stringify(unprotected))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test" });
+      assert.equal(wired.isError, false, wired.text);
+      const lines = wired.text.split("\n");
+      const at = lines.findIndex((line) => line.includes("--enable-auto-merge"));
+      assert.notEqual(at, -1, wired.text);
+      assert.match(lines[at]!, /gh repo edit/);
+      assert.match(lines[at]!, /someone\/shop/);
+      assert.match(lines[at - 1]!, /auto-merge[^\n]*only if the user approves\. Never run it yourself/);
+      assert.match(wired.text, /gh pr merge --auto/);
+      assert.equal((wired.data.protection as { approved: boolean }).approved, false);
+      assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["api repos/someone/shop/branches/main/protection"], "it only read the setting");
+    });
+  });
+});
+
+test("app-setup 11.14 where GitHub refuses protection on the repository's plan, wire_pipeline proposes no auto-merge setting", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    const refused = { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", status: "403" };
+    writeFileSync(gh, `console.log(${JSON.stringify(JSON.stringify(refused))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test" });
+      assert.equal(wired.isError, false, wired.text);
+      assert.match(wired.text, /cannot have branch protection/);
+      assert.doesNotMatch(wired.text, /--enable-auto-merge/);
+      assert.doesNotMatch(wired.text, /gh pr merge --auto/);
     });
   });
 });
@@ -337,5 +377,29 @@ test("11.1 show_plan reads every live arc's increments in one ask of the board's
     const plan = await acts.get("show_plan")!({} as never, call);
     for (const title of ["Launch", "Relaunch", "Sunset"]) assert.ok(plan.text.includes(`"${title} release"`), plan.text);
     assert.deepEqual(asked, { arcView: 0, arcViews: 0, boardArcs: 1 });
+  });
+});
+
+test("app-setup 11.13 in a project whose package.json's packageManager names pnpm, wire_pipeline's test job enables pnpm through corepack before its install and tests, and a project not on GitHub is told the same command", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const install = "pnpm install --frozen-lockfile";
+    await withAgent(folder, claudeCode("claude-1", { protection: async () => "allowed" }), async (agent) => {
+      writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name: "shop", packageManager: "npm@10.9.0" }));
+      const plain = await agent.call("wire_pipeline", { install: "npm ci", test: "npm test" });
+      assert.equal(plain.isError, false, plain.text);
+      assert.deepEqual(testJobRuns(readFileSync(path.join(folder, ".github/workflows/storytree.yml"), "utf8")), ["npm ci", "npm test"]);
+
+      writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name: "shop", packageManager: "pnpm@9.15.0" }));
+      const wired = await agent.call("wire_pipeline", { install, test: "pnpm test" });
+      assert.equal(wired.isError, false, wired.text);
+      assert.deepEqual(testJobRuns(readFileSync(path.join(folder, ".github/workflows/storytree.yml"), "utf8")), ["corepack enable", install, "pnpm test"]);
+
+      git(folder, "remote", "set-url", "origin", "https://gitlab.com/someone/shop.git");
+      const elsewhere = await agent.call("wire_pipeline", { install, test: "pnpm test" });
+      assert.equal(elsewhere.isError, false, elsewhere.text);
+      assert.match(elsewhere.text, /corepack enable\n(?: {2}.*\n)*? {2}pnpm install --frozen-lockfile\n/, elsewhere.text);
+    });
   });
 });

@@ -6,16 +6,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
 import type { GitHub } from "@storytree/ci-health";
 
+import { escapeKinds } from "./kind.js";
 import { HARVEST_FAMILIES } from "./verbs.js";
 
 import { harvestLedger, harvestPool } from "./store.js";
 import { gitHubSource, harvest, harvestText, type FailedRun, type HarvestLedger, type RunJob, type HarvestSource, type WatcherReading } from "./harvest.js";
+
+useStoryKinds(escapeKinds);
 
 const NOW = new Date("2026-11-17T12:00:00Z");
 const REPO = "acme/shop";
@@ -230,10 +233,67 @@ test("1.2 · The harvest sends each flaky failing test of a CI run to its one in
   assert.match(String(flakes[0]!.evidence), /run 11 \(PR #7\) at a{10}11 \(pull_request\): the harvest read it as a flake, since it failed outside what its pull request changes/);
   assert.match(String(flakes[1]!.evidence), /passed on a rerun, unchanged/);
   assert.match(String(flakes[3]!.evidence), /merge queue's red merged at the head it was red at/);
-  assert.equal(flakes.every(({ by }) => by === "storytree harvest ci"), true);
+  assert.equal(flakes.every(({ by }) => by === "storytree redblue ci"), true);
   assert.deepEqual(written, [], "no flake is recorded as an escape pattern");
   assert.equal(counts.flakes, 6);
   assert.match(harvestText(counts), /flakes routed: 6 flaky tests to 4 investigations/);
+});
+
+test("1.2 · A forward-slash file failure joins the open investigation whose title names it with backslashes", async () => {
+  const file = "packages/cli/src/front-door.test.ts";
+  const run = failed(62, { event: "push", branch: "main" });
+  const investigation = { id: "arc_14ec44924dc5", fields: { title: 'The flaky test "packages\\cli\\src\\front-door.test.ts" passes reliably' } };
+  const { library, flakes } = libraryOf([
+    { id: "increment_2d1df8740e5c", fields: { arc: investigation.id, status: "active", title: "Find why it flakes" } },
+  ], [], [investigation]);
+  const facts: HarvestSource["facts"] = async () => ({
+    jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 2, log: logOf("packages/cli", [file]) }], reach: new Set(), passedSameHead: false,
+  });
+
+  await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(flakes.map(({ test, seen, evidence }) => ({ test, seen, evidence })), [{
+    test: "packages\\cli\\src\\front-door.test.ts",
+    seen: "run 62",
+    evidence: "run 62 at aaaaaaaaaa62 (push): the harvest read it as a flake, since it is under investigation as a flaky test (arc_14ec44924dc5).",
+  }], "the failure joins the existing investigation instead of parking a second one for the same file");
+});
+
+test("1.2 · A flaky test whose file name an open increment on another arc names joins that increment, and one only a closed increment names parks its own investigation", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  t.after(async () => {
+    try { await storytree.dropProject(project); } finally { await storytree.close(); }
+  });
+  const library = await storytree.openProject(project);
+  const hung = "packages/forest/src/view/forest-view-painted.test.ts";
+  const fixed = "packages/forest/src/view/forest-view-framed.test.ts";
+  const handArc = await library.createArc({ title: "Forest view painting is reliable on Windows", intent: "It paints", endState: "It paints on CI" });
+  const open = await library.addIncrement({ arc: handArc.id, title: "forest-view-painted.test.ts still hangs on Windows CI after #1384: find why", objective: "Find why it hangs", body: "Seen in run 5." });
+  const doneArc = await library.createArc({ title: "Forest view framing is reliable", intent: "It frames", endState: "It frames on CI" });
+  const done = await library.addIncrement({ arc: doneArc.id, title: "forest-view-framed.test.ts hung once", objective: "Find why it hung", body: "Seen in run 6." });
+  await library.closeIncrement(done.id, { disposition: "withdrawn", note: "the test was fixed" });
+  const run = failed(71, { event: "push", branch: "main" });
+  const facts: HarvestSource["facts"] = async () => ({
+    jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 2, log: logOf("packages/forest", [hung, fixed]) }], reach: new Set(), passedSameHead: false,
+  });
+
+  const counts = await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  const flaky = (file: string) => `The flaky test "${file}" passes reliably`;
+  const arcs = (await library.list("arc")).map(({ fields }) => fields.title);
+  assert.equal(arcs.includes(flaky(hung)), false, "no arc is made for a file an open increment on another arc already names");
+  assert.equal(arcs.includes(flaky(fixed)), true, "a file only a closed increment names is a new investigation");
+  const joined = (await library.list("increment")).find(({ id }) => id === open.id)!;
+  assert.match(joined.fields.body, /^Seen in run 5\.\n- run 71 at aaaaaaaaaa71 \(push\): the harvest read it as a flake, since it failed outside what its pull request changes\.$/, "the run's evidence is added to the open increment's body");
+  const parked = [...counts.investigations].filter((id) => id !== open.id);
+  assert.equal(counts.flakes, 2);
+  assert.equal(counts.investigations.length, 2, "the open increment and the one new investigation");
+  assert.equal(parked.length, 1);
+  const second = (await library.list("increment")).find(({ id }) => id === parked[0])!;
+  assert.equal(second.fields.title, `Find why "${fixed}" flakes, and fix the test`);
 });
 
 test("1.2 · The harvest sorts a failing test as the watcher it is handed reads the run, whatever the run's own log says", async () => {
@@ -472,4 +532,73 @@ test("1.6 · The harvest reads a failed run's facts when one failed job's log Gi
   await assert.rejects(reading(510, limited), (error) => error === limited, "a rate-limited log read is no missing log");
   const reset = new Error(`gh api ${API}/actions/jobs/4104/logs: connection reset`);
   await assert.rejects(reading(4104, reset), (error) => error === reset, "a job id holding 410 or 404 is no HTTP status");
+});
+
+test("1.7 · The harvest reads a green CI run's successful job logs once, routes every rescued oxlint git setup stall as one investigation's evidence without recording a failure or escape, and retries an unread log", async () => {
+  const run = failed(81, { event: "merge_group", branch: "gh-readonly-queue/main/pr-407-cafe", conclusion: "success" });
+  const testFile = String.raw`packages\repo-checks\src\oxlint.test.mjs`;
+  const sightings = [
+    "oxlint.test.mjs git setup retried: git fetch --prune origin timed out after 60000 ms",
+    "oxlint.test.mjs git setup retried: git checkout -q work timed out after 1250 ms",
+    "oxlint.test.mjs git setup retried: git update-ref refs/remotes/origin/main HEAD timed out after 250 ms",
+  ];
+  const apiRun = { id: run.id, run_attempt: run.attempt, name: run.workflow, event: run.event, head_sha: run.head, head_branch: run.branch, conclusion: run.conclusion, created_at: run.createdAt, pull_requests: [] };
+  const linuxLog = `${API}/actions/jobs/810/logs`;
+  const windowsLog = `${API}/actions/jobs/811/logs`;
+  const base = gitHub({
+    [`${API}/actions/runs?status=failure&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [] },
+    [`${API}/actions/runs?status=timed_out&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [] },
+    [`${API}/actions/runs?status=success&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [apiRun] },
+    [`${API}/actions/runs/81/attempts/1/jobs?per_page=100`]: { jobs: [
+      { id: 810, name: "verify on Linux", conclusion: "success", steps: [{}] },
+      { id: 811, name: "verify on Windows", conclusion: "success", steps: [{}] },
+      { id: 812, name: "not run", conclusion: "skipped", steps: [] },
+    ] },
+    [linuxLog]: [`# ${sightings[0]}`, `2026-11-17T08:02:00Z ${sightings[1]}`].join("\n"),
+    [windowsLog]: `2026-11-17T08:03:00Z # ${sightings[2]}`,
+    [`${API}/actions/runs?head_sha=${run.head}&status=success&per_page=100&page=1`]: { workflow_runs: [apiRun] },
+  });
+  let unread = true;
+  const logReads: string[] = [];
+  const github: GitHub & { asked: string[] } = {
+    asked: base.asked,
+    json: base.json,
+    text: async (route) => {
+      logReads.push(route);
+      if (route === windowsLog && unread) {
+        unread = false;
+        throw new Error("connection reset");
+      }
+      return base.text(route);
+    },
+  };
+  const source = gitHubSource(github, REPO, watcherOf(), scope);
+  const ledger = memoryLedger();
+  const { library, flakes, written } = libraryOf();
+
+  const first = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.deepEqual({ unread: first.unread, flakes: first.flakes }, { unread: 1, flakes: 0 }, "a green run whose log GitHub could not read is left unread, with no investigation evidence yet");
+  assert.deepEqual([...ledger.rows], [], "the unread green run is not harvested");
+  assert.deepEqual(written, [], "nor classified as a failure or an escape");
+
+  const second = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.equal(flakes.length, 1, `all sightings in the run go together through investigateFlake, not one investigation per sighting: ${JSON.stringify(flakes)}`);
+  assert.deepEqual({ test: flakes[0]!.test, seen: flakes[0]!.seen, by: flakes[0]!.by, found: flakes[0]!.found }, {
+    test: testFile, seen: "run 81", by: "storytree redblue ci",
+    found: "The daily harvest of green CI runs found a rescued git setup stall run 81 (PR #407) at aaaaaaaaaa81",
+  });
+  const evidence = String(flakes[0]!.evidence);
+  assert.ok(evidence.startsWith("run 81 (PR #407) at aaaaaaaaaa81 (merge_group): "), evidence);
+  for (const sighting of sightings) assert.ok(evidence.includes(sighting), `${sighting}\nwas missing from:\n${evidence}`);
+  assert.deepEqual({ flakes: second.flakes, investigations: second.investigations.length, real: second.real, escaped: second.escaped, infra: second.infra, noTest: second.noTest, waiting: second.waiting, unsettled: second.unsettled, unread: second.unread },
+    { flakes: 1, investigations: 1, real: 0, escaped: 0, infra: 0, noTest: 0, waiting: 0, unsettled: 0, unread: 0 });
+  assert.deepEqual(written, [], "the passing run is no real failure or escape");
+  assert.deepEqual([...ledger.rows.keys()], [81], "the successfully read green run is harvested");
+
+  const jobReads = () => base.asked.filter((route) => route === `${API}/actions/runs/81/attempts/1/jobs?per_page=100`).length;
+  assert.equal(jobReads(), 2, "the unread run's jobs were read again");
+  await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.equal(jobReads(), 2, "the harvested green run's jobs are not read again");
+  assert.deepEqual(logReads, [linuxLog, windowsLog, linuxLog, windowsLog], "both successful jobs' logs are retried after the reset, the skipped job's log is never read, and harvesting reads neither log again");
+  assert.equal(flakes.length, 1, "harvesting again adds no duplicate evidence or investigation");
 });

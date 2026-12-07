@@ -1,0 +1,484 @@
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+
+import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
+import { capabilityNumber, contractNumber, nextFree, separated, within } from "./plan-numbers.js";
+import { type Anchor, ANCHOR_ID, type AnchorEdit, type ProjectTree, treeOf } from "./plan-tree.js";
+import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
+import { historyOf, PR_CUTOVER_ID, type PrCutover } from "./pr-cutover.js";
+
+export type NewStory = Omit<FieldsOf<"story">, "mapped" | "plugin">;
+export interface MappedPackage {
+  readonly package: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly folders: readonly string[];
+}
+export interface MappedStories {
+  readonly added: SchemaRecord<"story">[];
+  readonly retired: string[];
+  readonly kept: string[];
+}
+export type NewCapability = Omit<FieldsOf<"capability">, "proposed"> & { proposed?: boolean };
+export type NewContract = FieldsOf<"contract">;
+export type NewEdge = FieldsOf<"edge">;
+export type EdgeEdit = { description?: string | undefined };
+export interface MovedToEdges {
+  readonly edges: string[];
+  readonly capabilities: string[];
+}
+export type CapabilityEdit = { [F in keyof FieldsOf<"capability">]?: FieldsOf<"capability">[F] | undefined };
+export type StoryEdit = { [F in keyof NewStory]?: NewStory[F] | undefined };
+export type ContractEdit = { [F in keyof FieldsOf<"contract">]?: FieldsOf<"contract">[F] | undefined };
+export interface ContractWriteOptions extends WriteOptions {
+  readonly testedNumbers?: readonly string[];
+}
+export interface CapabilityWriteOptions extends WriteOptions {
+  readonly pending?: readonly PendingPlanChange[];
+  readonly levels?: readonly string[];
+}
+
+export class WorkModel {
+  readonly #records: SchemaRecords;
+  #lastWrite: Promise<unknown> = Promise.resolve();
+
+  constructor(records: SchemaRecords) {
+    this.#records = records;
+  }
+
+  addStory(story: NewStory, options?: WriteOptions): Promise<SchemaRecord<"story">> {
+    return this.#serially(() => {
+      refuseMapped(story);
+      return this.#records.create("story", story, options);
+    });
+  }
+
+  mapStories(from: string, packages: readonly MappedPackage[], options?: WriteOptions): Promise<MappedStories> {
+    return this.#serially(async () => {
+      const mapped = new Map<string, SchemaRecord<"story">>();
+      for (const story of (await this.#records.list("story")).sort(byCreation)) {
+        if (story.fields.mapped?.from === from) mapped.set(story.fields.mapped.package, story);
+      }
+      const named = new Set(packages.map((found) => found.package));
+      const added: SchemaRecord<"story">[] = [];
+      const kept: string[] = [];
+      for (const found of packages) {
+        const story = mapped.get(found.package);
+        if (story !== undefined) {
+          kept.push(story.id);
+          continue;
+        }
+        const fields = { title: found.title, ...(found.description === undefined ? {} : { description: found.description }), mapped: { from, package: found.package, folders: [...found.folders] } };
+        added.push(await this.#records.create("story", fields, options));
+      }
+      const retired: string[] = [];
+      for (const [pkg, story] of mapped) {
+        if (named.has(pkg)) continue;
+        await this.#records.retire(story.id, `its package ${pkg} is no longer in ${from}`, options);
+        retired.push(story.id);
+      }
+      return { added, retired, kept };
+    });
+  }
+
+  importPluginPlan(plugin: string, plan: PluginPlan, options: PluginPlanOptions = {}): Promise<ImportedPluginPlan> {
+    return this.#serially(() => syncPluginPlan(this.#records, plugin, plan, options));
+  }
+
+  addCapability(capability: NewCapability, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability">> {
+    return this.#serially(async () => {
+      this.#refusePlugins("capability", "story", await this.#pluginOfStory(capability.story));
+      await checkReference(this.#records, "story", capability.story, "story");
+      await checkReferences(this.#records, "dependsOn", capability.dependsOn, "capability");
+      const covers = await this.#covered(capability.story, capability.covers);
+      if (capability.parent !== undefined) await this.#refuseParent(capability.parent, capability.story, undefined, options?.levels);
+      const { pending = [], levels: _levels, ...write } = options ?? {};
+      const title = await this.#capabilityNumbered(capability.title, capability.story, pending);
+      const links = !Array.isArray(capability.dependsOn) ? undefined : await split(this.#records, capability.story, capability.dependsOn);
+      const fields = { ...capability, title, proposed: capability.proposed ?? true, ...(covers === undefined ? {} : { covers }), ...(links === undefined ? {} : { dependsOn: links.cross }) };
+      const created = await this.#records.create("capability", fields, write);
+      if (links === undefined) return created;
+      for (const to of links.same) await this.#records.create("edge", { from: created.id, to }, write);
+      return withFace(created, await faceOf(this.#records, created.id));
+    });
+  }
+
+  editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability"> | null> {
+    return this.#serially(async () => {
+      const stored = (await liveRecord(this.#records, id, ["capability"])) as SchemaRecord<"capability"> | null;
+      if (stored === null) return null;
+      await this.refusePluginEdit(stored, fields);
+      await checkReference(this.#records, "story", fields.story, "story");
+      await checkReferences(this.#records, "dependsOn", fields.dependsOn, "capability");
+      if (Array.isArray(fields.dependsOn)) await this.#refuseLoop(id, fields.dependsOn);
+      if (fields.story !== undefined && fields.story !== stored.fields.story) await this.#refuseNestedMove(stored, "parent" in fields);
+      if (fields.title !== undefined || fields.story !== undefined) await this.#refuseTakenCapabilityNumber(fields.title ?? stored.fields.title, fields.story ?? stored.fields.story, id);
+      if (fields.parent !== undefined) await this.#refuseParent(fields.parent, fields.story ?? stored.fields.story, id, options?.levels);
+      let edit: CapabilityEdit = fields;
+      if ("story" in fields || "covers" in fields) {
+        const covers = await this.#covered(fields.story ?? stored.fields.story, "covers" in fields ? fields.covers : stored.fields.covers, id);
+        if ("covers" in fields) edit = { ...fields, covers };
+      }
+      const listed = !("dependsOn" in fields) || fields.dependsOn === undefined || Array.isArray(fields.dependsOn);
+      const relinks = listed && ("dependsOn" in fields || ("story" in fields && fields.story !== stored.fields.story));
+      if (!relinks) return (await this.#records.edit(id, edit, options)) as SchemaRecord<"capability"> | null;
+      const story = fields.story ?? stored.fields.story;
+      const own = { id, story, face: "dependsOn" in fields ? (fields.dependsOn ?? []) : await faceOf(this.#records, id) };
+      const dependents = story === stored.fields.story ? [] : await dependentsOf(this.#records, id);
+      const plans = [await relink(this.#records, own, own), ...(await Promise.all(dependents.map(async (dependent) => relink(this.#records, dependent, own))))];
+      const { dependsOn: _given, ...rest } = edit;
+      const change = { ...rest, ...(isDeepStrictEqual(stored.fields.dependsOn ?? [], plans[0]!.cross) ? {} : { dependsOn: plans[0]!.cross }) };
+      const written = Object.keys(change).length === 0 ? stored : ((await this.#records.edit(id, change, options)) as SchemaRecord<"capability"> | null);
+      for (const plan of plans) await applyRelink(this.#records, plan, options);
+      return written === null ? null : withFace(written, await faceOf(this.#records, id));
+    });
+  }
+
+  setProposed(id: string, proposed: boolean, options?: WriteOptions): Promise<SchemaRecord<"capability"> | null> {
+    return this.editCapability(id, { proposed }, options);
+  }
+
+  addContract(contract: NewContract, options?: ContractWriteOptions): Promise<SchemaRecord<"contract">> {
+    return this.#serially(async () => {
+      if (contract.edge !== undefined && contract.capability === undefined) return this.#addEdgeContract(contract, options);
+      this.#refusePlugins("contract", "capability", await this.#pluginOfCapability(contract.capability));
+      await checkReference(this.#records, "capability", contract.capability, "capability");
+      const title = await this.#numbered(contract.title, contract.capability!, options?.testedNumbers ?? []);
+      return this.#records.create("contract", { ...contract, title }, options);
+    });
+  }
+
+  addEdge(edge: NewEdge, options?: CapabilityWriteOptions): Promise<SchemaRecord<"edge">> {
+    return this.#serially(async () => {
+      const { pending = [], levels: _levels, ...write } = options ?? {};
+      await checkReference(this.#records, "from", edge.from, "capability");
+      await checkReference(this.#records, "to", edge.to, "capability");
+      const from = couldBeId(edge.from) ? ((await this.#records.get(edge.from)) as SchemaRecord<"capability"> | null) : null;
+      const to = couldBeId(edge.to) ? ((await this.#records.get(edge.to)) as SchemaRecord<"capability"> | null) : null;
+      if (from !== null && to !== null) {
+        this.#refusePlugins("edge", "from", await this.#pluginOfStory(from.fields.story));
+        const refuse = (field: string, problem: string): never => { throw new SchemaError("edge", [{ field, problem }]); };
+        if (from.id === to.id) refuse("to", "a capability does not depend on itself");
+        if (from.fields.story !== to.fields.story) refuse("to", `${to.id} is another story's capability: a link between stories is a dependsOn on ${from.id}, not an edge`);
+        const face = await faceOf(this.#records, from.id);
+        if (face.includes(to.id)) refuse("to", `${from.id} already depends on ${to.id}`);
+        const retired = new Set(pending.flatMap((change) => ("retire" in change ? [change.record] : [])));
+        const known = await faces(this.#records, retired);
+        await this.#refuseLoop(from.id, [...(known.get(from.id) ?? []), to.id], known);
+      }
+      return this.#records.create("edge", edge, write);
+    });
+  }
+
+  editEdge(id: string, fields: EdgeEdit, options?: WriteOptions): Promise<SchemaRecord<"edge"> | null> {
+    return this.#serially(async () => {
+      const stored = (await liveRecord(this.#records, id, ["edge"])) as SchemaRecord<"edge"> | null;
+      if (stored === null) return null;
+      this.refuseEdgeEnds(fields);
+      await this.refusePluginEdit(stored, fields);
+      return (await this.#records.edit(id, fields, options)) as SchemaRecord<"edge"> | null;
+    });
+  }
+
+  async dependsOn(id: string): Promise<string[] | null> {
+    if ((await liveRecord(this.#records, id, ["capability"])) === null) return null;
+    return faceOf(this.#records, id);
+  }
+
+  moveDependsOnToEdges(options?: WriteOptions): Promise<MovedToEdges> {
+    return this.#serially(async () => {
+      const capabilities = new Map((await this.#records.list("capability")).map((capability) => [capability.id, capability]));
+      const edges = await this.#records.list("edge");
+      const moved: MovedToEdges = { edges: [], capabilities: [] };
+      for (const capability of [...capabilities.values()].sort(byCreation)) {
+        const stored = capability.fields.dependsOn ?? [];
+        const same = stored.filter((to) => to !== capability.id && capabilities.get(to)?.fields.story === capability.fields.story);
+        if (same.length === 0) continue;
+        for (const to of same) {
+          if (edges.some((edge) => edge.fields.from === capability.id && edge.fields.to === to)) continue;
+          moved.edges.push((await this.#records.create("edge", { from: capability.id, to }, options)).id);
+        }
+        await this.#records.edit(capability.id, { dependsOn: stored.filter((to) => !same.includes(to)) }, options);
+        moved.capabilities.push(capability.id);
+      }
+      return moved;
+    });
+  }
+
+  editStory(id: string, fields: StoryEdit, options?: WriteOptions): Promise<SchemaRecord<"story"> | null> {
+    return this.#serially(async () => {
+      refuseMapped(fields);
+      const stored = (await liveRecord(this.#records, id, ["story"])) as SchemaRecord<"story"> | null;
+      if (stored === null) return null;
+      await this.refusePluginEdit(stored, fields);
+      return (await this.#records.edit(id, { audience: undefined, ...fields } as StoryEdit, options)) as SchemaRecord<"story"> | null;
+    });
+  }
+
+  editContract(id: string, fields: ContractEdit, options?: ContractWriteOptions): Promise<SchemaRecord<"contract"> | null> {
+    const { testedNumbers: tested = [], ...write } = options ?? {};
+    return this.#serially(async () => {
+      const own = (await liveRecord(this.#records, id, ["contract"])) as SchemaRecord<"contract"> | null;
+      if (own === null) return null;
+      await this.refusePluginEdit(own, fields);
+      await checkReference(this.#records, "capability", fields.capability, "capability");
+      await checkReference(this.#records, "edge", fields.edge, "edge");
+      const owner: ContractEdit = fields.edge !== undefined && !("capability" in fields) ? { capability: undefined } : fields.capability !== undefined && !("edge" in fields) ? { edge: undefined } : {};
+      const renumbered = fields.title === undefined && fields.capability !== undefined && fields.capability !== own.fields.capability ? await this.#movedTitle(own.fields.title, fields.capability, tested) : undefined;
+      if (renumbered !== undefined) fields = { ...fields, title: renumbered };
+      const onEdge = { ...own.fields, ...fields, ...owner };
+      if (onEdge.edge !== undefined && onEdge.capability === undefined && (fields.title !== undefined || fields.edge !== undefined) && typeof onEdge.title === "string" && contractNumber(onEdge.title) === undefined) {
+        const number = contractNumber(own.fields.title);
+        fields = { ...fields, title: number !== undefined ? `${number} · ${onEdge.title}` : await this.#numbered(onEdge.title, (await this.#fromOf(onEdge.edge))!, tested) };
+      }
+      const after = { ...own.fields, ...fields, ...owner };
+      if (fields.title !== undefined || fields.capability !== undefined || fields.edge !== undefined) {
+        const title = after.title;
+        if (typeof title === "string" && after.edge !== undefined && after.capability === undefined) await this.#refuseTakenStoryNumber(title, after.edge, id);
+        else if (typeof title === "string" && couldBeId(after.capability)) await this.#refuseTakenNumber(title, after.capability, id);
+      }
+      const edit = { ...fields, ...owner, ...(typeof fields.title === "string" ? { title: separated(fields.title) } : {}) };
+      return (await this.#records.edit(id, edit, write)) as SchemaRecord<"contract"> | null;
+    });
+  }
+
+  async #movedTitle(title: string, capability: string, tested: readonly string[]): Promise<string | undefined> {
+    const number = contractNumber(title);
+    const prefix = /^(\d+) · /.exec((await this.#titleOf(capability)) ?? "")?.[1];
+    if (number === undefined || prefix === undefined || number.startsWith(`${prefix}.`)) return undefined;
+    return this.#numbered(title.slice(number.length).replace(/^\s*·?\s*/, ""), capability, tested);
+  }
+
+  async projectTree(): Promise<ProjectTree> {
+    const [stories, capabilities, contracts, edges, arcs, anchor] = await Promise.all([
+      this.#records.list("story"),
+      this.#records.list("capability"),
+      this.#records.list("contract"),
+      this.#records.list("edge"),
+      this.#records.list("arc"),
+      this.anchor(),
+    ]);
+    return treeOf({ stories, capabilities, contracts, edges, arcs, anchor });
+  }
+
+  async anchor(): Promise<Anchor | undefined> {
+    const record = (await liveRecord(this.#records, ANCHOR_ID, ["anchor"])) as SchemaRecord<"anchor"> | null;
+    if (record === null || (record.fields.what === undefined && record.fields.audience === undefined)) return undefined;
+    return { ...record.fields };
+  }
+
+  setAnchor(fields: AnchorEdit, options?: WriteOptions): Promise<SchemaRecord<"anchor">> {
+    return this.#serially(async () => {
+      if ((await liveRecord(this.#records, ANCHOR_ID, ["anchor"])) === null) {
+        const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+        return this.#records.create("anchor", given as Anchor, { ...options, id: ANCHOR_ID });
+      }
+      return (await this.#records.edit(ANCHOR_ID, fields, options)) as SchemaRecord<"anchor">;
+    });
+  }
+
+  async prCutover(): Promise<PrCutover | undefined> {
+    const record = (await liveRecord(this.#records, PR_CUTOVER_ID, ["prCutover"])) as SchemaRecord<"prCutover"> | null;
+    return record === null ? undefined : { ...record.fields };
+  }
+
+  setPrCutover(fields: Partial<PrCutover>, options?: WriteOptions): Promise<SchemaRecord<"prCutover">> {
+    return this.#serially(async () => {
+      if ((await liveRecord(this.#records, PR_CUTOVER_ID, ["prCutover"])) === null) {
+        const before = fields.before !== undefined ? fields.before : fields.repository === undefined ? undefined : historyOf(fields.repository);
+        return this.#records.create("prCutover", { ...fields, before } as PrCutover, { ...options, id: PR_CUTOVER_ID });
+      }
+      return (await this.#records.edit(PR_CUTOVER_ID, fields, options)) as SchemaRecord<"prCutover">;
+    });
+  }
+
+  async #numbered(title: string, capability: string, tested: readonly string[]): Promise<string> {
+    if (typeof title !== "string" || !couldBeId(capability)) return title;
+    if (contractNumber(title) !== undefined) {
+      await this.#refuseTakenNumber(title, capability);
+      return separated(title);
+    }
+    const prefix = /^(\d+) · /.exec((await this.#titleOf(capability)) ?? "")?.[1];
+    if (prefix === undefined) return title;
+    const own = (numbers: readonly (string | undefined)[]) => numbers.flatMap((number) => (number?.startsWith(`${prefix}.`) ? [Number(number.slice(prefix.length + 1))] : []));
+    const planned = own([...(await contractsOf(this.#records, capability)), ...(await this.#edgeContractsBeside(capability))].map((contract) => contractNumber(contract.fields.title)));
+    return `${prefix}.${Math.max(0, ...planned, ...own(tested)) + 1} · ${title}`;
+  }
+
+  async #edgeContractsBeside(capability: string): Promise<SchemaRecord<"contract">[]> {
+    const capabilities = await this.#records.list("capability");
+    const story = capabilities.find(({ id }) => id === capability)?.fields.story;
+    const inStory = new Set(capabilities.filter((one) => one.fields.story === story).map(({ id }) => id));
+    const edges = new Set((await this.#records.list("edge")).filter(({ fields }) => inStory.has(fields.from)).map(({ id }) => id));
+    return (await this.#records.list("contract")).filter((contract) => contract.fields.edge !== undefined && edges.has(contract.fields.edge));
+  }
+
+  async #capabilityNumbered(title: string, story: string, pending: readonly PendingPlanChange[]): Promise<string> {
+    if (typeof title !== "string") return title;
+    if (capabilityNumber(title) !== undefined) {
+      await this.#refuseTakenCapabilityNumber(title, story, undefined, pending);
+      return title;
+    }
+    return `${nextFree(await capabilitiesOf(this.#records, story, pending))} · ${title}`;
+  }
+
+  async #refuseParent(parent: unknown, story: unknown, self: string | undefined, levels: readonly string[] | undefined): Promise<void> {
+    const refuse = (problem: string): never => { throw new SchemaError("capability", [{ field: "parent", problem }]); };
+    const named = (await liveRecord(this.#records, parent, ["capability"])) as SchemaRecord<"capability"> | null;
+    if (named === null) refuse(`${String(parent)} is no live capability`);
+    if (named!.fields.story !== story) refuse(`${named!.id} is a capability of another story: a capability sits inside one of its own story's`);
+    const capabilities = new Map((await this.#records.list("capability")).map((capability) => [capability.id, capability]));
+    for (let at: string | undefined = named!.id; at !== undefined; at = capabilities.get(at)?.fields.parent) {
+      if (at === self) refuse(`${named!.id} is ${self} itself or a capability inside it: a capability cannot sit inside itself`);
+    }
+    if (levels === undefined || levels.length === 0) refuse(`${named!.id} has no folder with its own entry file (index.ts, index.js or __init__.py) or nested package behind it: a capability sits inside another only where its code has such a level`);
+  }
+
+  async #refuseNestedMove(stored: SchemaRecord<"capability">, parentGiven: boolean): Promise<void> {
+    const refuse = (problem: string): never => { throw new SchemaError("capability", [{ field: "parent", problem }]); };
+    if (!parentGiven && stored.fields.parent !== undefined) refuse(`${stored.id} sits inside ${stored.fields.parent} of its story: clear its parent before moving it to another story`);
+    const inside = (await this.#records.list("capability")).filter((capability) => capability.fields.parent === stored.id).map(({ id }) => id);
+    if (inside.length > 0) refuse(`${inside.join(", ")} ${inside.length === 1 ? "sits" : "sit"} inside ${stored.id}: move or clear ${inside.length === 1 ? "it" : "them"} before moving it to another story`);
+  }
+
+  async #refuseTakenCapabilityNumber(title: unknown, story: unknown, self?: string, pending: readonly PendingPlanChange[] = []): Promise<void> {
+    const number = capabilityNumber(title);
+    if (number === undefined || typeof story !== "string") return;
+    const theirs = await capabilitiesOf(this.#records, story, pending);
+    const holder = theirs.find((capability) => capability.id !== self && capabilityNumber(capability.fields.title) === number);
+    if (holder !== undefined) {
+      throw new SchemaError("capability", [{ field: "title", problem: `capability number ${number} is taken: ${holder.id} (${holder.fields.title}) carries it in this story; the next free number is ${nextFree(theirs)}` }]);
+    }
+  }
+
+  async refusePluginEdit(record: SchemaRecord<"story"> | SchemaRecord<"capability"> | SchemaRecord<"contract"> | SchemaRecord<"edge">, fields: Readonly<Record<string, unknown>>): Promise<void> {
+    if (record.type === "edge") {
+      this.#refusePlugins("edge", "from", await this.#pluginOfCapability((record as SchemaRecord<"edge">).fields.from));
+    } else if (record.type === "story") {
+      if (PLUGIN_STORY_FIELDS.some((field) => field in fields)) this.#refusePlugins("story", "title", (record as SchemaRecord<"story">).fields.plugin);
+    } else if (record.type === "capability") {
+      if (PLUGIN_CAPABILITY_FIELDS.some((field) => field in fields)) this.#refusePlugins("capability", "story", await this.#pluginOfStory((record as SchemaRecord<"capability">).fields.story));
+      this.#refusePlugins("capability", "story", await this.#pluginOfStory(fields["story"]));
+    } else {
+      const contract = (record as SchemaRecord<"contract">).fields;
+      this.#refusePlugins("contract", "capability", await this.#pluginOfCapability(contract.capability ?? (await this.#fromOf(contract.edge))));
+      this.#refusePlugins("contract", "capability", await this.#pluginOfCapability(fields["capability"]));
+      this.#refusePlugins("contract", "edge", await this.#pluginOfCapability(await this.#fromOf(fields["edge"])));
+    }
+  }
+
+  refuseEdgeEnds(fields: Readonly<Record<string, unknown>>): void {
+    for (const field of ["from", "to"]) {
+      if (field in fields) throw new SchemaError("edge", [{ field, problem: "an edge keeps its two capabilities: retire it and add another" }]);
+    }
+  }
+
+  #refusePlugins(type: "story" | "capability" | "contract" | "edge", field: string, plugin: string | undefined): void {
+    if (plugin !== undefined) throw pluginsOwn(type, field, plugin);
+  }
+
+  async #pluginOfStory(story: unknown): Promise<string | undefined> {
+    const record = couldBeId(story) ? await this.#records.get(story) : null;
+    return record?.type === "story" ? (record as SchemaRecord<"story">).fields.plugin : undefined;
+  }
+
+  async #pluginOfCapability(capability: unknown): Promise<string | undefined> {
+    const record = couldBeId(capability) ? await this.#records.get(capability) : null;
+    return record?.type === "capability" ? this.#pluginOfStory((record as SchemaRecord<"capability">).fields.story) : undefined;
+  }
+
+  async #covered(story: string, covers: readonly unknown[] | undefined, self?: string): Promise<string[] | undefined> {
+    const given = covers as string[] | undefined;
+    const record = couldBeId(story) ? await this.#records.get(story) : null;
+    if (record?.type !== "story") return given;
+    const mapped = (record as SchemaRecord<"story">).fields.mapped;
+    const refuse = (problem: string): never => { throw new SchemaError("capability", [{ field: "covers", problem }]); };
+    if (mapped === undefined) {
+      if (covers !== undefined) refuse("a capability of a story storytree built covers no folders: its numbered tests find its files");
+      return undefined;
+    }
+    if (covers !== undefined && !Array.isArray(covers)) return given;
+    if (covers === undefined || covers.length === 0) refuse(`a capability of the imported story ${story} names the folders and files of its import it covers`);
+    if (!covers!.every((cover) => typeof cover === "string" && cover !== "")) return given;
+    const paths = given!.map((cover) => {
+      const plain = path.posix.normalize(cover.replaceAll("\\", "/")).replace(/(?<!\/)\/+$/, "") || ".";
+      if (plain === ".." || plain.startsWith("../") || path.posix.isAbsolute(plain) || /^[A-Za-z]:/.test(plain)) refuse(`${cover} is outside the imported folder: give it from there`);
+      if (!mapped.folders.some((folder) => within(plain, path.posix.normalize(folder)))) refuse(`${cover} is outside the story's folders (${mapped.folders.join(", ")})`);
+      return plain;
+    });
+    for (const other of await this.#records.list("capability")) {
+      if (other.id === self || other.fields.story !== story) continue;
+      for (const theirs of other.fields.covers ?? []) {
+        const mine = paths.find((plain) => within(plain, theirs) || within(theirs, plain));
+        if (mine !== undefined) refuse(`${mine} overlaps ${theirs}, which ${other.id} (${other.fields.title}) covers: correct that capability instead, or cover a path it does not`);
+      }
+    }
+    return paths;
+  }
+
+  async #refuseTakenNumber(title: string, capability: string, self?: string): Promise<void> {
+    const number = contractNumber(title);
+    if (number === undefined) return;
+    const holder = (await contractsOf(this.#records, capability)).find((contract) => contract.id !== self && contractNumber(contract.fields.title) === number);
+    if (holder !== undefined) {
+      throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: ${holder.id} carries it in this capability; leave the number off to be given the next free one` }]);
+    }
+  }
+
+  async #titleOf(capability: string): Promise<string | undefined> {
+    const record = await this.#records.get(capability);
+    return record?.type === "capability" ? (record as SchemaRecord<"capability">).fields.title : undefined;
+  }
+
+  async #refuseLoop(id: string, dependsOn: readonly unknown[], known?: Map<string, string[]>): Promise<void> {
+    const graph = new Map<string, readonly unknown[]>(known ?? (await faces(this.#records)));
+    graph.set(id, dependsOn);
+    const loop = loopThrough(id, (at) => graph.get(at) ?? []);
+    if (loop !== undefined) throw new DependencyLoopError(loop);
+  }
+
+  async #fromOf(edge: unknown): Promise<string | undefined> {
+    const record = couldBeId(edge) ? await this.#records.get(edge) : null;
+    return record?.type === "edge" ? (record as SchemaRecord<"edge">).fields.from : undefined;
+  }
+
+  async #addEdgeContract(contract: NewContract, options?: ContractWriteOptions): Promise<SchemaRecord<"contract">> {
+    await checkReference(this.#records, "edge", contract.edge, "edge");
+    const from = await this.#fromOf(contract.edge);
+    this.#refusePlugins("contract", "edge", await this.#pluginOfCapability(from));
+    const { testedNumbers: tested = [], ...write } = options ?? {};
+    if (typeof contract.title !== "string") return this.#records.create("contract", contract, write);
+    if (contractNumber(contract.title) !== undefined) {
+      await this.#refuseTakenStoryNumber(contract.title, contract.edge!);
+      return this.#records.create("contract", { ...contract, title: separated(contract.title) }, write);
+    }
+    return this.#records.create("contract", { ...contract, title: await this.#numbered(contract.title, from!, tested) }, write);
+  }
+
+  async #refuseTakenStoryNumber(title: string, edge: string, self?: string): Promise<void> {
+    const number = contractNumber(title);
+    const from = await this.#fromOf(edge);
+    const story = from === undefined ? undefined : ((await this.#records.get(from)) as SchemaRecord<"capability"> | null)?.fields.story;
+    if (number === undefined || story === undefined) return;
+    const capabilities = (await this.#records.list("capability")).filter((capability) => capability.fields.story === story).map(({ id }) => id);
+    const edges = (await this.#records.list("edge")).filter((other) => capabilities.includes(other.fields.from)).map(({ id }) => id);
+    const owners = new Set([...capabilities, ...edges]);
+    const holder = (await this.#records.list("contract")).find((contract) => contract.id !== self && owners.has(contract.fields.capability ?? contract.fields.edge ?? "") && contractNumber(contract.fields.title) === number);
+    if (holder !== undefined) {
+      throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: ${holder.id} carries it in this story` }]);
+    }
+  }
+
+  #serially<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.#lastWrite.then(() => write());
+    this.#lastWrite = result.catch(() => undefined);
+    return result;
+  }
+}
+
+function refuseMapped(fields: object): void {
+  if ("mapped" in fields) throw new SchemaError("story", [{ field: "mapped", problem: "only importing a project makes an imported story" }]);
+  if ("plugin" in fields) throw new SchemaError("story", [{ field: "plugin", problem: "a story is made a plugin's only by importing its plan (storytree plugin import-plan)" }]);
+}

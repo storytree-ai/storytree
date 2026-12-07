@@ -99,38 +99,45 @@ test("3.45 a `claude -p` session's last turn is recorded without the mod though 
       const home = path.join(dir, "slow-home");
       const folder = await projectFolder(dir, project, home);
       placeTestServer(path.join(home, "pgdata"), { port: (slow.address() as AddressInfo).port });
-      const copies = async () => {
-        const readings = await hookReadings(home, project);
-        return readings === undefined ? undefined : { count: readings.filter((reading) => reading.event.endsWith(`${AFTER_TOOL} ${HANDED}`)).length };
-      };
       const failures = () => (existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8").trim() : "none");
-      const waiting = () => existsSync(queueFolder(home)) && readdirSync(queueFolder(home)).some((name) => name.endsWith(".jsonl"));
-      const turnEnded = async () => (await linesOf(project)).some((line) => line.kind === "turn-ended");
+      const waitingFor = (session: string) => {
+        if (!existsSync(queueFolder(home))) return false;
+        return readdirSync(queueFolder(home)).filter((name) => name.endsWith(".jsonl")).some((name) => {
+          try {
+            return readFileSync(path.join(queueFolder(home), name), "utf8").includes(session);
+          } catch {
+            return false;
+          }
+        });
+      };
+      const kindsOf = async (session: string) => (await linesOf(project)).filter((line) => line.session === session).map((line) => line.kind);
       const ended: string[] = [];
       const runs = () => [...new Set(ended)].map((how) => `${how} ×${ended.filter((one) => one === how).length}`).join(", ");
+      let written: string | undefined;
       const run = async (): Promise<boolean> => {
-        if (await turnEnded()) return true;
-        const before = (await waitUntil(copies, 5_000, "the hook readings an upload holds aside")).count;
+        const session = `${project}-run-${ended.length}`;
         const child = spawn(process.execPath, [hook, "claude-code", AFTER_TOOL], { env: { ...process.env, STORYTREE_HOME: home, CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, stdio: ["pipe", "ignore", "ignore"], shell: false });
         child.stdin.on("error", () => undefined);
         const term = setTimeout(() => {
           child.kill("SIGTERM");
-          child.stdin.end(recorded("claude-code", "stop", folder));
+          child.stdin.end(JSON.stringify({ ...JSON.parse(recorded("claude-code", "stop", folder)), session_id: session }));
         }, 100);
-        const kill = setTimeout(() => child.kill("SIGKILL"), 400);
         ended.push(await new Promise<string>((resolve) => child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`))));
         clearTimeout(term);
-        clearTimeout(kill);
         if (ended.at(-1) === "SIGTERM" || ended.at(-1) === "SIGKILL") return false;
-        await waitUntil(async () => ((await copies())?.count ?? before) > before, 15_000, `the handed-on copy's end (the hook's runs ended: ${runs()})`);
-        if (await turnEnded()) return true;
-        assert.ok(waiting(), `the copy that did not write its line left it waiting on this machine (its failures: ${failures()})`);
-        return false;
+        await waitUntil(async () => (await kindsOf(session)).includes("turn-ended") || waitingFor(session), 15_000, `the handed-on copy to write its line or leave it waiting on this machine: it did neither (the hook's runs ended: ${runs()}; its failures: ${failures()})`);
+        if (!(await kindsOf(session)).includes("turn-ended")) return false;
+        written = session;
+        return true;
       };
       await waitUntil(run, 20_000, "a run whose copy writes the turn-ended line").catch((error: Error) => {
         throw new Error(`${error.message} (the hook's runs ended: ${runs()}; its failures: ${failures()})`);
       });
-      assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["turn-ended"], `the hook's runs ended: ${runs()}`);
+      assert.deepEqual(await kindsOf(written!), ["turn-ended"], `the hook's runs ended: ${runs()}`);
+      const lines = await linesOf(project);
+      assert.deepEqual(lines.filter((line) => line.kind !== "turn-ended").map((line) => line.kind), [], `nothing but turn-ended lines may be in the project's log (the hook's runs ended: ${runs()})`);
+      const perSession = lines.map((line) => line.session);
+      assert.deepEqual(perSession.filter((session, at) => perSession.indexOf(session) !== at), [], `no session has more than one turn-ended line (the hook's runs ended: ${runs()})`);
     });
   } finally {
     slow.close();

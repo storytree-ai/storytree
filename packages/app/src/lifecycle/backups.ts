@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, closeSync, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
-import { createInterface } from "node:readline";
 import path from "node:path";
 
 import type { ProjectSnapshot, Storytree } from "@storytree/library";
@@ -146,10 +145,26 @@ function writeSnapshot(partial: string, snapshot: ProjectSnapshot, stringify: (v
   }
 }
 
+async function* linesOf(file: string): AsyncGenerator<string> {
+  const trim = (line: string): string => (line.endsWith("\r") ? line.slice(0, -1) : line);
+  let pieces: string[] = [];
+  for await (const chunk of createReadStream(file, "utf8") as AsyncIterable<string>) {
+    let start = 0;
+    for (let end = chunk.indexOf("\n"); end !== -1; end = chunk.indexOf("\n", start)) {
+      pieces.push(chunk.slice(start, end));
+      yield trim(pieces.join(""));
+      pieces = [];
+      start = end + 1;
+    }
+    if (start < chunk.length) pieces.push(chunk.slice(start));
+  }
+  yield trim(pieces.join(""));
+}
+
 export async function readBackup(file: string): Promise<ProjectSnapshot> {
   let snapshot: ProjectSnapshot | undefined;
   let list: "records" | "history" | "media" | undefined;
-  for await (const line of createInterface({ input: createReadStream(file, "utf8"), crlfDelay: Infinity })) {
+  for await (const line of linesOf(file)) {
     if (snapshot === undefined) {
       if (!line.endsWith(`"records":[`)) return JSON.parse(line) as ProjectSnapshot;
       snapshot = { ...JSON.parse(`${line.slice(0, -`"records":[`.length).replace(/,$/, "")}}`), records: [], history: [] } as ProjectSnapshot;

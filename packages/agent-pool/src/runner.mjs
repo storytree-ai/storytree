@@ -545,8 +545,8 @@ export async function runLane({ brief, log, err, addDirs = [], cwd = process.cwd
 async function showStatus({ home, env, now = Date.now, say = console.log }) {
   const settings = laneSettings({ home, env });
   const seconds = now() / 1000;
-  const { override, until } = await engineControls(settings.lanesDir, seconds);
-  say(`override: ${override || "none (automatic)"}`);
+  const { until } = await engineControls(settings.lanesDir, seconds);
+  say(`override: ${settings.override ? `${settings.override} (engines.override in ${settings.poolFile})` : "none (automatic)"}`);
   say(`exhausted marker: ${until === null ? "none" : `until ${iso(until)}`}`);
   const reading = await readLatestAllowance(settings.sessionsDir);
   if (reading === null) say("latest reading: none");

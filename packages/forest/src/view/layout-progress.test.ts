@@ -1,4 +1,3 @@
-// Capability 3 · Story node render
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createElement } from "react";
@@ -71,6 +70,35 @@ test("3.98 the map says it has settled once no island awaits its first layout, n
   searchIsland("three", { ...ask, shares: [...shares, { capability: "c", lines: 100 }] }, searcher);
   assert.match(progress(map), /laying out 1 of 3 islands/, "an island searched again unsettles it");
   assert.equal(progress([]), "", "a map with no islands yet has not settled: it has nothing laid out to say so of");
+});
+
+test("3.98 the laying-out mark lists every unsettled story id with its primary layout state, and omits settled islands", () => {
+  shelveOn(undefined);
+  const searcher: TerritorySearcher = () => new Promise(() => {});
+  const islands = ["awaiting", "searching", "queued", "routing", "drawing", "settled"].map((story) => ({ story, territories: shares }));
+  keepArrangement("settled", { key: structureKey(shares), seeds: { a: { x: 1, z: 0 } } });
+  searchIsland("searching", ask, searcher);
+  searchIsland("queued", ask, searcher);
+  const routing = new AbortController();
+  const roadsAsk: RoadsAsk = { map: { radius: 1, territories: [], cells: [], borders: [] } as TerritoryMap, links: [], docks: [], names: [], story: "routing" };
+  islandRoadsWhenRouted(roadsAsk, () => new Promise(() => {}), routing.signal);
+  const letGo = holdLayingOut("drawing");
+  try {
+    const html = renderToStaticMarkup(createElement(LayoutProgress, { islands, searcher }));
+    assert.match(html, /laying out 5 of 6 islands/);
+    const encoded = html.match(/data-layout-islands="([^"]+)"/)?.[1];
+    assert.ok(encoded, `the laying-out mark carries machine-readable island diagnostics: ${html}`);
+    assert.deepEqual(JSON.parse(encoded.replaceAll("&quot;", '"')), [
+      { story: "awaiting", state: "awaiting-first-layout" },
+      { story: "searching", state: "searching" },
+      { story: "queued", state: "queued" },
+      { story: "routing", state: "routing-roads" },
+      { story: "drawing", state: "drawing-land" },
+    ]);
+  } finally {
+    routing.abort();
+    letGo();
+  }
 });
 
 test("3.101 an island whose land is not yet laid out as its docks are now keeps the map unsettled, kept or not, until it lets go", () => {

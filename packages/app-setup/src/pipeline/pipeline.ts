@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Storytree } from "@storytree/library";
@@ -44,6 +44,15 @@ const INSTALL_POETRY = "pipx install poetry";
 
 export function pythonCommands(python: PythonSetup): string[] {
   return python === "poetry" ? [INSTALL_POETRY] : [];
+}
+
+export function corepackCommands(folder: string): string[] {
+  try {
+    const { packageManager } = JSON.parse(readFileSync(path.join(folder, "package.json"), "utf8")) as { packageManager?: unknown };
+    return typeof packageManager === "string" && packageManager.startsWith("pnpm@") ? ["corepack enable"] : [];
+  } catch {
+    return [];
+  }
 }
 
 export function pytestWithoutSummary(test: string): boolean {
@@ -104,8 +113,8 @@ function installCommands(imported: string, at: string): string[] {
   return [`npm install --prefix ${at}`];
 }
 
-export function workflowFor({ install, test, systems, ref, fetches = [], jobs, python = "none" }: { install?: string | undefined; test: string; systems: readonly System[]; ref: string; fetches?: readonly string[]; jobs: readonly PipelineJob[]; python?: PythonSetup }): string {
-  const runs = [...pythonCommands(python), ...fetches, ...(install === undefined ? [] : [install]), test].map((command) => `      - run: ${JSON.stringify(command)}`);
+export function workflowFor({ install, test, systems, ref, fetches = [], jobs, python = "none", corepack = [] }: { install?: string | undefined; test: string; systems: readonly System[]; ref: string; fetches?: readonly string[]; jobs: readonly PipelineJob[]; python?: PythonSetup; corepack?: readonly string[] }): string {
+  const runs = [...corepack, ...pythonCommands(python), ...fetches, ...(install === undefined ? [] : [install]), test].map((command) => `      - run: ${JSON.stringify(command)}`);
   return [
     "# storytree's pipeline (ADR-0911): the project's tests, and the checks storytree's parts contribute, on every pull request.",
     "# storytree provides this file through its agent's wire_pipeline: change the commands, never the checks.",

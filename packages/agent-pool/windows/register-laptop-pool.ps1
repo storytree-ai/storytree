@@ -1,8 +1,7 @@
-# Capability 3 · Starts the laptop's dispatcher at login (ADR-1179 D1-D3). The owner runs this once, after reading it; nothing
-# registers it for him. It first refuses, dry run included, a checkout with no install or from which the library or GitHub
+# It first refuses, dry run included, a checkout with no install or from which the library or GitHub
 # does not answer (a second clone of the project is refused by storytree: make a git worktree of the joined checkout instead).
 # It writes the laptop's pool configuration (machine-only, one lane, Claude), or points an existing one at this checkout,
-# forces the Claude engine in the lanes folder, and registers a Task Scheduler entry that runs laptop-pool.ps1 at his logon,
+# forces the Claude engine through engines.override in that configuration, and registers a Task Scheduler entry that runs laptop-pool.ps1 at his logon,
 # first stopping a task already registered and the dispatcher it left running.
 # The start rule (plugged in, online) is the dispatcher's own, so the task runs on battery too.
 #   powershell -ExecutionPolicy Bypass -File packages\agent-pool\windows\register-laptop-pool.ps1 -DryRun
@@ -61,6 +60,11 @@ if (Test-Path -LiteralPath $Config) {
     $current | Add-Member -NotePropertyName checkout -NotePropertyValue $Checkout -Force
     WriteText $Config ($current | ConvertTo-Json -Depth 8)
   }
+  if (-not $current.engines.override) {
+    if (-not $current.engines) { $current | Add-Member -NotePropertyName engines -NotePropertyValue ([pscustomobject]@{}) }
+    $current.engines | Add-Member -NotePropertyName override -NotePropertyValue 'claude' -Force
+    WriteText $Config ($current | ConvertTo-Json -Depth 8)
+  }
 } else {
   $settings = [ordered]@{
     about       = 'The laptop''s agent pool configuration (ADR-1179): machine-only, one lane, Claude. packages/agent-pool/src/pool-config.mjs says what each field means.'
@@ -69,11 +73,11 @@ if (Test-Path -LiteralPath $Config) {
     sessions    = 1
     machineOnly = $true
   }
-  if ($ClaudeModel) { $settings['engines'] = @{ claude = @{ model = $ClaudeModel } } }
+  $engines = [ordered]@{ override = 'claude' }
+  if ($ClaudeModel) { $engines['claude'] = @{ model = $ClaudeModel } }
+  $settings['engines'] = $engines
   WriteText $Config ($settings | ConvertTo-Json -Depth 4)
 }
-$override = Join-Path $Lanes 'engine-override'
-if (-not (Test-Path -LiteralPath $override)) { WriteText $override 'claude' }
 
 $secrets = Join-Path $env:USERPROFILE '.storytree\secrets.json'
 if (-not ((Test-Path -LiteralPath $secrets) -and (Select-String -LiteralPath $secrets -Pattern 'CLAUDE_CODE_OAUTH_TOKEN' -Quiet))) {

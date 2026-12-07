@@ -1,4 +1,3 @@
-// Capability 1 · Front door
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

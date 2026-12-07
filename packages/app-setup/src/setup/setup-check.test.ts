@@ -1,4 +1,3 @@
-// Capability 8 · Setup check.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -477,8 +476,8 @@ test("8.16 until one of Codex's hooks has run, the check says Codex is waiting f
 test("8.17 from an administrator (elevated) terminal with Codex here, the check says Codex cannot run commands there and to open a normal terminal, and a Codex session missing only its command hook is told that instead of the command test; Claude Code alone, or a normal terminal, hears nothing of it", async () => {
   await withTempDir(async (dir) => {
     const home = throwawayHome(dir);
-    const machine = (elevated: boolean, codex: "signed in" | "missing") => async () => ({ ...(await ANSWERED.machine()), codex, elevated });
-    const check = (elevated: boolean, codex: "signed in" | "missing" = "signed in") => runSetupCheck({ ...ANSWERED, machine: machine(elevated, codex), folder: dir, homes: home.homes, storytreeHome: home.storytreeHome });
+    const machine = (elevated: boolean | "could not tell", codex: "signed in" | "missing") => async () => ({ ...(await ANSWERED.machine()), codex, elevated });
+    const check = (elevated: boolean | "could not tell", codex: "signed in" | "missing" = "signed in") => runSetupCheck({ ...ANSWERED, machine: machine(elevated, codex), folder: dir, homes: home.homes, storytreeHome: home.storytreeHome });
     const line = (await check(true)).lines.find((each) => each.check === "elevated");
     assert.equal(line?.state, "needs-attention");
     assert.match(line?.message ?? "", /administrator/);
@@ -486,6 +485,11 @@ test("8.17 from an administrator (elevated) terminal with Codex here, the check 
     assert.match(line?.fix ?? "", /normal/);
     assert.equal((await check(false)).lines.find((each) => each.check === "elevated"), undefined);
     assert.equal((await check(true, "missing")).lines.find((each) => each.check === "elevated"), undefined, "Claude Code runs commands elevated; only Codex cannot");
+    const unknown = (await check("could not tell")).lines.find((each) => each.check === "elevated");
+    assert.equal(unknown?.state, "needs-attention");
+    assert.match(unknown?.message ?? "", /could not tell whether this terminal runs as administrator/);
+    assert.match(unknown?.fix ?? "", /normal/);
+    assert.equal((await check("could not tell", "missing")).lines.find((each) => each.check === "elevated"), undefined, "Claude Code alone hears nothing of an unanswered probe");
 
     const hooked = ["session-started", "tool-requested", "file-edited"].map((kind) => ({ session: "s1", source: "hook", kind }) as Line);
     assert.deepEqual(verifyHooks(hooked, "s1", "codex", { elevated: true }).fixes, ["codex-elevated"]);
@@ -503,6 +507,8 @@ test("8.17 an elevated process is recognised by its high integrity label", { ski
     assert.equal((await machineState({ path: bin, waitMs: 5_000 })).elevated, true);
     fakeTool(bin, "whoami", { "/groups /fo csv": { out: '"Mandatory Label\\Medium Mandatory Level","Label","S-1-16-8192",""', code: 0 } });
     assert.equal((await machineState({ path: bin, waitMs: 5_000 })).elevated, false);
+    fakeTool(bin, "whoami", {});
+    assert.equal((await machineState({ path: bin, waitMs: 500 })).elevated, "could not tell");
   });
 });
 

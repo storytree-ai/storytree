@@ -1,4 +1,3 @@
-// Capability 31 · Decisions
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,11 +5,11 @@ import path from "node:path";
 import { test } from "node:test";
 
 import type { Library } from "../../index.js";
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import type { DoorWords } from "../../verbs/verb.js";
 
 import { withLibrary } from "../../testing/pg.js";
-import { librarianTools, type ToolAnswer, type ToolCall } from "../librarian/index.js";
+import { librarianTools, type ToolAnswer, type ToolCall } from "../../librarian/index.js";
 import { ADR_FAMILY, supersede } from "./index.js";
 
 

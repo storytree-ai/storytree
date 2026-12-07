@@ -40,6 +40,15 @@ test("1.1 · reads the newest allowance event from the eight newest rollout file
   assert.equal(await readLatestAllowance(join(sessions, "missing")), null);
 });
 
+test("1.36 · an allowance event holding U+2028 and U+2029 in a Codex rollout file is read whole, beside a \\r\\n line ending", async (t) => {
+  const sessions = await folder(t);
+  const day = join(sessions, "2026", "10", "06");
+  await mkdir(day, { recursive: true });
+  const event = (timestamp, used, note) => JSON.stringify({ timestamp, payload: { type: "token_count", note, rate_limits: { secondary: { used_percent: used } } } });
+  await writeFile(join(day, "rollout-0.jsonl"), `${event("2026-10-06T00:00:30Z", 12, "older")}\n${event("2026-10-06T00:01:00Z", 94, "before\u2028between\u2029after")}\r\n`);
+  assert.deepEqual(await readLatestAllowance(sessions), { at: "2026-10-06T00:01:00Z", secondary: { used_percent: 94 } });
+});
+
 test("1.2 · expired and undated windows cannot spend the allowance; missing resets lapse after window_minutes", () => {
   assert.deepEqual(assessAllowance(reading(99), now), { used: 99, resets: now + 7200, reached: false });
   for (const window of [
@@ -76,19 +85,53 @@ test("1.3 · Codex is the default below 95 percent; a live reached flag and CODE
 
 test("1.4 · an override wins over an exhausted marker; invalid overrides and expired markers are ignored", async (t) => {
   const lanesDir = await folder(t);
-  const pick = () => pickEngine({ lanesDir, reading: reading(77), now });
+  const pick = (override) => pickEngine({ lanesDir, reading: reading(77), now, override });
   await writeFile(join(lanesDir, "codex-exhausted-until"), `${now + 100}\n`);
   assert.equal((await pick()).engine, "claude");
-  await writeFile(join(lanesDir, "engine-override"), " CODEX\n");
-  assert.equal((await pick()).engine, "codex");
-  await writeFile(join(lanesDir, "engine-override"), "invalid");
-  assert.equal((await pick()).engine, "claude");
+  assert.equal((await pick("codex")).engine, "codex");
+  assert.equal((await pick(" CODEX ")).engine, "codex");
+  assert.equal((await pick("invalid")).engine, "claude");
   for (const marker of [String(now), String(now - 1), "bad"]) {
     await writeFile(join(lanesDir, "codex-exhausted-until"), marker);
     assert.equal((await pick()).engine, "codex");
   }
+  assert.equal((await pick("claude")).engine, "claude");
+});
+
+test("1.35 · a lane's engine override is read from the pool file's engines.override, which a pick forces; a bare engine-override file in the lanes folder forces nothing", async (t) => {
+  const home = await folder(t);
+  const lanesDir = join(home, "lanes"), sessionsDir = join(home, "sessions");
+  await mkdir(lanesDir); await mkdir(join(home, ".storytree"));
+  const file = join(home, ".storytree", "agent-pool.json");
+  const settings = async (engines) => {
+    await writeFile(file, JSON.stringify({ lanes: lanesDir, engines }));
+    return laneSettings({ home, env: {} });
+  };
+
+  assert.equal((await settings({ switchAt: 95 })).override, undefined, "no override in the pool file");
+  assert.equal((await settings({ switchAt: 95, override: "claude" })).override, "claude");
+  assert.equal((await settings({ override: "codex" })).override, "codex");
+  const elsewhere = join(home, "elsewhere.json");
+  await writeFile(elsewhere, JSON.stringify({ lanes: lanesDir, engines: { override: "claude" } }));
+  assert.equal(laneSettings({ home, env: { AGENT_POOL_CONFIG: elsewhere } }).override, "claude", "AGENT_POOL_CONFIG names the file it is read from");
+
   await writeFile(join(lanesDir, "engine-override"), "claude");
-  assert.equal((await pick()).engine, "claude");
+  const bare = await settings({ switchAt: 95 });
+  const picked = await pickEngine({ ...bare, reading: reading(77), now });
+  assert.deepEqual([picked.engine, picked.basis], ["codex", "reading"], "a bare engine-override file forces nothing");
+  const fresh = await pickFresh({ ...bare, sessionsDir, now });
+  assert.deepEqual([fresh.engine, fresh.basis], ["codex", "none"]);
+
+  const forced = await settings({ switchAt: 95, override: "claude" });
+  const pick = await pickEngine({ ...forced, reading: reading(77), now });
+  assert.deepEqual([pick.engine, pick.basis], ["claude", "override"], "the override from the pool file wins over a Codex reading");
+  assert.equal(pick.reason, `forced by engines.override in ${file}`);
+  assert.equal((await pickEngine({ lanesDir, reading: reading(77), now, override: "claude" })).reason, "forced by engines.override in the pool file");
+  assert.equal((await settings({ override: "  Claude " })).override, "Claude");
+  const freshForced = await pickFresh({ ...forced, sessionsDir, now });
+  assert.deepEqual([freshForced.engine, freshForced.basis], ["claude", "override"]);
+  await writeFile(join(lanesDir, "engine-override"), "codex");
+  assert.equal((await pickEngine({ ...forced, reading: reading(77), now })).engine, "claude", "the pool file's override beats a bare file naming the other engine");
 });
 
 test("1.5 · only Codex's own usage-limit stop writes a marker, using the reset or a one-hour fallback", async (t) => {

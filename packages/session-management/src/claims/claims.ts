@@ -6,7 +6,7 @@ import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOp
 
 import { thisMachine, type ActivityLog } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
-import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, isMainBranch, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
+import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { endClaim } from "./endings.js";
 
@@ -177,7 +177,7 @@ async function nestedWith(library: Library, capability: string): Promise<Set<str
 }
 
 function takesOver(current: Claim, context: ClaimContext): boolean {
-  return pullOf(current.session) !== undefined && context.branch !== undefined && context.branch === current.branch;
+  return pullOf(current.session) !== undefined && context.branch !== undefined && (context.branch === current.branch || context.branch === current.handedOn);
 }
 
 function held(standing: Iterable<Claim>, holder: Claim, listedOn?: string): Held {
@@ -210,8 +210,8 @@ export async function holdForPull(context: ClaimContext, session: string, pr: nu
     const own = [...(await heldNow(log, context)).values()].filter((claim) => claim.session === session);
     const handed = new Set([...(increment === undefined ? [] : [increment]), ...own.filter((claim) => claim.branch === branch).flatMap((claim) => claim.increment ?? [])]);
     for (const claim of own) {
-      const branchless = (claim.branch === undefined || isMainBranch(claim.branch)) && [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
-      if (claim.branch !== branch && !branchless) continue;
+      const onHanded = [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
+      if (claim.branch !== branch && !onHanded) continue;
       await log.append({ session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "claimed", ...partOf(claim),
         reason: claim.reason, takenOverFrom: session, branch, ...(claim.under === undefined ? {} : { under: claim.under }) });
       moved.push(claim.increment ?? claim.capability!);
@@ -236,8 +236,8 @@ export async function letGo(context: ClaimContext, pr: number, reason: string, {
   });
 }
 
-export async function recordRed(context: ClaimContext, pr: number, increment: string, conflict: boolean, checks: string[], fix?: string): Promise<void> {
-  await context.log.append(context.project, { session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "pr-red", pr, increment, conflict, checks, ...(fix === undefined ? {} : { fix }) });
+export async function recordRed(context: ClaimContext, pr: number, increment: string, conflict: boolean, checks: string[], fix?: string, review = false, head?: string): Promise<void> {
+  await context.log.append(context.project, { session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "pr-red", pr, increment, conflict, checks, ...(fix === undefined ? {} : { fix }), ...(review ? { review: true } : {}), ...(head === undefined ? {} : { head }) });
 }
 
 export async function recordFixStarted(context: ClaimContext, pr: number, increment: string, fix: string): Promise<void> {
@@ -410,7 +410,7 @@ export const claimsGuidance: readonly string[] = [
   [
   "Claim, and open the knowledge you need.",
   "- `claim` the increment you drive: that starts it. `claim` a capability before you touch it; `file_owners` names each file's capability and holder. If another session holds it, or it waits on other work, nobody queues: push unfinished work to a branch named on the increment, `release` all your claims, the increment's too, and pick other work. A session manager reads `stale_claims` for claimed increments whose holder went quiet.",
-  "- `name_session` names your sessions-list row, in 40 characters or fewer, once you know your work; again when it shifts. `point_at` the one capability needing the user's eye, saying why. `message_lane` steers lanes.",
+  "- `name_session` names your sessions-list row, in 40 characters or fewer, once you know your work; again when it shifts. `message_lane` steers lanes.",
   "- Only when the user asks for a separate workspace, call `make_workspace` before claiming: Claude Code gets a claimed worktree to enter. For Codex, call the desktop app’s create_worktree with the ref and name it returns, then `attach_workspace` with the folder, ref, name and your reason; attach a folder returned with a registration error rather than create another.",
   "- `open` the capability to see its shelf: the decisions that are its way into the project's knowledge, as spines. Start at the shelf, open what matches your task, and stop when you can act. `search_notes` finds the artifacts closest in meaning to a question.",
   ].join("\n"),

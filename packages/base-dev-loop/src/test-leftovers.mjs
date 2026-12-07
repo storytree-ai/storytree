@@ -35,7 +35,7 @@ export function stopServersUnder(folder, { keep = () => false, log = () => {} } 
   for (const server of serversUnder(folder)) {
     if (keep(server)) continue;
     try {
-      if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore" });
+      if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
       else process.kill(server.pid, "SIGQUIT");
     } catch (error) {
       if (isAlive(server.pid)) log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}: ${error.message}`);

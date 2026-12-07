@@ -1,4 +1,3 @@
-// Capability 5 · Capability tree scorecard
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

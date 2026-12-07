@@ -1,8 +1,7 @@
-// Capability 36 · Storage
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { LIBRARY_SCHEMA } from "../project/index.js";
+import { LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../project/index.js";
 import { MemoryTransactions, SchemaError, SchemaRecords } from "./index.js";
 
 test("36.1 · through the Storage entry, a story saved in the in-memory store with the library schema reads back the same from the store and the rules, and a story whose title is a number is refused as a schema error naming title, writing no record and no history entry", async () => {
@@ -10,7 +9,7 @@ test("36.1 · through the Storage entry, a story saved in the in-memory store wi
   const records = new SchemaRecords(transactions, LIBRARY_SCHEMA);
 
   const saved = await records.create("story", { title: "Visitor can sign up" }, { id: "story-1" });
-  assert.deepEqual([saved.id, saved.type, saved.version, saved.fields], ["story-1", "story", 1, { title: "Visitor can sign up" }]);
+  assert.deepEqual([saved.id, saved.type, saved.version, saved.fields], ["story-1", "story", SCHEMA_VERSIONS.story, { title: "Visitor can sign up" }]);
   assert.deepEqual(await records.get("story-1"), saved);
   assert.deepEqual(await transactions.get("story-1"), saved);
   const history = await transactions.history();

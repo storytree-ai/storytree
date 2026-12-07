@@ -1,4 +1,3 @@
-// Capability 2 · Listing and restarting services
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

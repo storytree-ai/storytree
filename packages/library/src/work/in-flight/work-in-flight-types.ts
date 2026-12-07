@@ -46,10 +46,7 @@ export interface IncrementEdit {
   readonly heldOn?: string[] | undefined;
   readonly machine?: string | undefined;
   readonly escape?: Escape | undefined;
-  readonly risk?: RiskLine | undefined;
 }
-
-export type RiskLine = NonNullable<FieldsOf<"increment">["risk"]>;
 
 export type Escape = NonNullable<FieldsOf<"increment">["escape"]>;
 

@@ -1,4 +1,3 @@
-// Capability 1 · Base structure measures
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -86,6 +85,54 @@ test("1.6 · churn is read over the window ending at the commit measured, 90 day
   assert.equal(alpha?.churn?.added, 1, "c2's added line; c1's four lines are 120 days before c2");
   assert.equal(alpha?.churn?.deleted, 1);
   assert.equal(alpha?.churn?.relative, 2 / 4);
+});
+
+test("1.6 · the git reader discounts a cross-file move, a split and comment removal in one real commit while counting its genuine edit exactly", async (t) => {
+  const repo = await repository(t);
+  const origin = "packages/alpha-tools/src/origin.ts";
+  const commitAt = (when: string, message: string) => {
+    execFileSync("git", ["-c", "user.name=Measures test", "-c", "user.email=measures@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message], {
+      cwd: repo.folder,
+      env: { ...process.env, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when },
+    });
+    return repo.git("rev-parse", "HEAD");
+  };
+  writeFileSync(path.join(repo.folder, origin), [
+    "export function moved(): number {",
+    "  return 1;",
+    "}",
+    "export const splitOne = 1;",
+    "export const splitTwo = 2;",
+    "// remove me",
+    "export const commented = 1; // trailing",
+    "",
+  ].join("\n"));
+  repo.git("add", origin);
+  commitAt("2026-05-18T12:00:00Z", "movement fixture");
+
+  writeFileSync(path.join(repo.folder, "packages/alpha-tools/src/a.ts"), [
+    "export function a(x: number): number {",
+    "  if (x > 0) return x;",
+    "  return 0;",
+    "}",
+    "export const extra = 1;",
+    "export const more = 20;",
+    "",
+  ].join("\n"));
+  writeFileSync(path.join(repo.folder, origin), ["export const splitTwo = 2;", "export const commented = 1;", ""].join("\n"));
+  writeFileSync(path.join(repo.folder, "packages/alpha-tools/src/moved.ts"), ["export function moved(): number {", "  return 1;", "}", ""].join("\n"));
+  writeFileSync(path.join(repo.folder, "packages/alpha-tools/src/split.ts"), ["export const splitOne = 1;", ""].join("\n"));
+  repo.git("add", "packages/alpha-tools/src/a.ts", origin, "packages/alpha-tools/src/moved.ts", "packages/alpha-tools/src/split.ts");
+  const measured = commitAt("2026-05-20T12:00:00Z", "move, split, comments and one edit");
+
+  const read = await readStoryMeasures({ folder: repo.folder, commit: measured, since: "1d", stories: [ALPHA] });
+  assert.equal(read.window.days, 1);
+  assert.deepEqual(read.stories[0]?.churn, {
+    added: 1,
+    deleted: 1,
+    relative: 1 / 6,
+    top: [{ path: "packages/alpha-tools/src/a.ts", churn: 2, complexity: 1, score: 2 }],
+  });
 });
 
 test("1.7 · stories are read at the commit given, not the working tree, one story by id or by title or every one, and the checkout is left exactly as it was", async (t) => {

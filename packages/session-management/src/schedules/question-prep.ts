@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -19,6 +19,7 @@ type PrepFiles = {
 
 export interface PrepRun {
   readonly name: string;
+  readonly unit?: string;
   readonly questions: readonly string[];
   readonly files: PrepFiles;
 }
@@ -40,7 +41,7 @@ export interface PrepSummary {
 }
 
 export interface PrepWake {
-  readonly state: "started" | "running" | "held" | "idle" | "failed";
+  readonly state: "started" | "running" | "idle" | "failed";
   readonly run?: string;
   readonly pending: readonly string[];
   readonly failed: readonly string[];
@@ -131,10 +132,13 @@ async function readPending(dir: string): Promise<string[]> {
 
 const writePending = (dir: string, ids: readonly string[]): Promise<void> => writeJson(path.join(dir, "pending.json"), ids);
 
-function runOf(dir: string, name: string, questions: readonly string[]): PrepRun {
+const attemptUnit = (name: string): string => `question-${name}-${randomBytes(4).toString("hex")}`;
+
+function runOf(dir: string, name: string, unit: string, questions: readonly string[]): PrepRun {
   const at = (extension: string) => path.join(dir, `${name}.${extension}`);
   return {
     name,
+    unit,
     questions,
     files: { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") },
   };
@@ -185,7 +189,9 @@ function filesMatch(actual: PrepFiles | undefined, expected: PrepFiles): boolean
 }
 
 function exactAttempt(name: string, attempt: Attempt, files: PrepFiles): boolean {
-  return attempt.unit === `question-${name}` && filesMatch(attempt.files, files);
+  const legacy = `question-${name}`;
+  const own = attempt.unit === legacy || (attempt.unit?.startsWith(`${legacy}-`) === true && /^[0-9a-f]{8}$/.test(attempt.unit.slice(legacy.length + 1)));
+  return own && filesMatch(attempt.files, files);
 }
 
 function outcomeOf(name: string, attempt: Attempt, files: PrepFiles, at: string, code: number | undefined, report: boolean, terminal: boolean, ended: boolean, sessionId?: string, diagnostic?: string): AttemptOutcome {
@@ -318,12 +324,12 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
     }
     const named: NamedAttempt = { name, attempt };
     attempts.push(named);
-    const run = runOf(dir, name, attempt.questions);
+    const run = runOf(dir, name, attempt.unit ?? `question-${name}`, attempt.questions);
     const files = run.files;
     if (attempt.outcome === undefined && await present(path.join(dir, `${name}.handled`))) continue;
     if (attempt.launch?.state === "failed" && attempt.outcome === undefined) continue;
     const exact = exactAttempt(name, attempt, files);
-    const unit = exact ? input.unitState?.(`question-${name}`) : undefined;
+    const unit = exact ? input.unitState?.(attempt.unit!) : undefined;
     if (attempt.outcome === undefined && unit === "active") {
       running = true;
       continue;
@@ -386,20 +392,18 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     failed,
     concerns: settled.concerns,
     standing: settled.standing,
-    said: `${said}${settled.said}`,
+    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
   });
-  if (input.held !== undefined) {
-    await writePending(dir, pending);
-    return result("held", `question prep waits: ${input.held}; ${pending.length} question${pending.length === 1 ? "" : "s"} pending.`);
-  }
   if (settled.running) {
     await writePending(dir, pending);
     return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);
   }
   if (pending.length === 0) return result("idle", "question prep: nothing to start.");
 
-  const run = runOf(dir, await nextName(dir, now), pending);
-  const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit: `question-${run.name}`, files: run.files };
+  const name = await nextName(dir, now);
+  const unit = attemptUnit(name);
+  const run = runOf(dir, name, unit, pending);
+  const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit, files: run.files };
   await writeFile(run.files.brief, briefOf(run, process));
   await writeJson(journalOf(dir, run.name), started);
   try {
@@ -446,12 +450,15 @@ export function prepUnitCommand(run: PrepRun, env: { readonly home: string; read
     "exit $status",
   ].join("; ");
   const forUnit = script.replaceAll("$", () => "$$").replaceAll("%", () => "%%");
+  const localBin = path.posix.join(env.home, ".local", "bin");
+  const entries = env.path.split(":").filter((entry) => entry !== "");
+  const unitPath = (entries.includes(localBin) ? entries : [...entries, localBin]).join(":");
   return [
     "systemd-run",
     "--user",
     "--collect",
-    `--unit=question-${run.name}`,
-    `--setenv=PATH=${env.path}`,
+    `--unit=${run.unit ?? `question-${run.name}`}`,
+    `--setenv=PATH=${unitPath}`,
     `--setenv=HOME=${env.home}`,
     `--working-directory=${env.repoDir}`,
     "bash",

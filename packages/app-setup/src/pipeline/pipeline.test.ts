@@ -1,4 +1,3 @@
-// Capability 11 · Pipeline wiring.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

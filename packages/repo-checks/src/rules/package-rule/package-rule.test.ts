@@ -1,4 +1,3 @@
-// Capability 9 · The package rule
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

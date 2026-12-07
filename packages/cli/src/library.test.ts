@@ -1,4 +1,3 @@
-// Capability 3 · Library
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -10,7 +9,7 @@ import { LIBRARY_FAMILIES } from "@storytree/library/commands";
 import { parseArgs } from "./args.js";
 import type { Context } from "./door.js";
 import { family } from "./mount.js";
-import { BuiltCommand, inWorld } from "./testing/cli.js";
+import { BuiltCommand, inWorld, type World } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 
@@ -120,6 +119,26 @@ test("3.22 `read --field --out` writes the one field to the file exactly as stor
     assert.notEqual(alone.code, 0);
     assert.match(alone.stderr, /--field/);
     assert.ok(!existsSync(path.join(world.folder, "whole.txt")));
+  });
+});
+
+test("6.37 · `library read --field` captured from the real command line and written back with `library edit --<field> @file` leaves a field ending in one newline, and one ending in two, byte for byte as stored", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const values = ["The owner’s call: it isn’t ‘settled’ yet.\n\n  Indented line.\n", "The owner’s call: it isn’t ‘settled’ yet.\n\n  Indented line.\n\n"];
+    for (const [index, meaning] of values.entries()) {
+      const note = await library.defineTerm({ term: `Raw ${index}`, meaning });
+      const read = await world.run(["library", "read", note.id, "--field", "meaning"]);
+      assert.equal(read.code, 0, read.stderr);
+      assert.equal(read.stdout, meaning);
+      writeFileSync(path.join(world.folder, "meaning.txt"), read.stdout);
+      const written = await world.run(["library", "edit", note.id, "--meaning", "@meaning.txt", "--project", world.project]);
+      assert.equal(written.code, 0, written.stderr);
+      assert.equal(((await library.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, meaning);
+      const again = await world.run(["library", "read", note.id, "--field", "meaning"]);
+      assert.equal(again.code, 0, again.stderr);
+      assert.equal(again.stdout, meaning);
+    }
   });
 });
 
@@ -351,27 +370,158 @@ test("3.8 `library retire` retires records with a reason and their writer", asyn
     }
   });
 });
+const WORDS_HEADING = (words: string, under = "") => new RegExp(`^ranked by words: the embedding model is switched off.*; the records holding every word of "${words}"${under}:$`);
 
-test("3.9 `search` keeps the library's best-first order and scores, passing on the query and limit", async (t) => {
+function treeOf(stdout: string): string[] {
+  return stdout.split("\n\nnext:")[0]!.split("\n");
+}
+
+async function courierLibrary(library: Awaited<ReturnType<World["library"]>>) {
+  const dovecote = await library.defineTerm({ term: "Dovecote", meaning: "A courier pigeon house" });
+  const story = await library.addStory({ title: "Sign up", description: "Sends a courier pigeon" });
+  const email = await library.addCapability({ story: story.id, title: "Email", description: "Courier by pigeon" });
+  const confirmation = await library.addContract({ capability: email.id, title: "Confirmation goes out by courier pigeon", description: "Sent once" });
+  const unreliable = await library.addContract({ capability: email.id, title: "Courier pigeons are unreliable", description: "Birds get lost" });
+  const relay = await library.addContract({ capability: email.id, title: "Pigeon courier relay", description: "Hands over mail" });
+  const reset = await library.addCapability({ story: story.id, title: "Reset", description: "Password reset" });
+  const resetRelay = await library.addContract({ capability: reset.id, title: "Courier pigeon relay in reset", description: "Same relay" });
+  return { dovecote, story, email, confirmation, unreliable, relay, reset, resetRelay };
+}
+
+test("3.9 `search` draws the tree for a person: stories and the unplaced branch ordered by their best record, branches within a story likewise, each record with its hit count and each branch with its shown, hits and other records holding two of the words", async (t) => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const lesser = await library.defineTerm({ term: "Mailer 1", meaning: "Sends mail." });
-    const best = await library.defineTerm({ term: "Mailer 2", meaning: "Needs a verified sender domain." });
-    t.mock.method(library, "rankAll", async (query: string, options: { limit: number }) => {
+    const billing = await library.addStory({ title: "Billing" });
+    const invoices = await library.addCapability({ story: billing.id, title: "Invoices" });
+    const signUp = await library.addStory({ title: "Sign up" });
+    const email = await library.addCapability({ story: signUp.id, title: "Email" });
+    const password = await library.addCapability({ story: signUp.id, title: "Password" });
+    const invoice = await library.addContract({ capability: invoices.id, title: "Invoice goes from a verified sender", description: "Never anonymous" });
+    const domain = await library.recordDecision({ status: "accepted", title: "Sender domain is verified", text: "A verified sender domain, verified once.", frontCoverOf: email.id });
+    const sender = await library.defineTerm({ term: "Sender", meaning: "The verified sender of a mail." });
+    const mailVerified = await library.recordDecision({ status: "accepted", title: "Mail is verified", text: "Nothing else.", frontCoverOf: signUp.id });
+    const before = await library.addContract({ capability: email.id, title: "Sender is verified before sending", description: "Always" });
+    const reset = await library.addContract({ capability: password.id, title: "Reset mail comes from a verified sender", description: "Always" });
+    const relay = await library.defineTerm({ term: "Relay", meaning: "A verified hop." });
+    const ranking = [invoice, domain, sender, mailVerified, before, reset, relay];
+    t.mock.method(library, "rankAll", async (query: string) => {
       assert.equal(query, "verified sender");
-      assert.deepEqual(options, { limit: 2 });
-      return { by: "meaning", hits: [{ note: best, score: 0.987 }, { note: lesser, score: 0.123 }] };
+      return { by: "meaning", hits: ranking.map((note, at) => ({ note, score: 0.9 - at * 0.1 })) };
     });
 
     const search = family(LIBRARY_FAMILIES[0]!).verbs.find((verb) => verb.name === "search")!;
     const caller = async () => ({ library, project: world.project, session: "person:test", folder: world.folder });
-    const answer = await search.act(parseArgs(["verified", "sender", "--limit", "2"], [], world.folder), { cwd: world.folder, activityContext: caller } as unknown as Context);
+    const answer = await search.act(parseArgs(["verified", "sender", "--limit", "5"], [], world.folder), { cwd: world.folder, activityContext: caller } as unknown as Context);
 
-    assert.equal(answer.text, `closest in meaning to "verified sender":\n  0.99  ${best.id}  [definition]  Mailer 2\n  0.12  ${lesser.id}  [definition]  Mailer 1`);
+    assert.equal(answer.text, [
+      `closest in meaning to "verified sender":`,
+      `${billing.fields.title}  ${billing.id}  (1 shown, 2 hits, +0 more)`,
+      `  ${invoices.fields.title}  ${invoices.id}  (1 shown, 2 hits, +0 more)`,
+      `      0.90  ${invoice.id}  [contract]  ${invoice.fields.title}  hits 2`,
+      `${signUp.fields.title}  ${signUp.id}  (3 shown, 8 hits, +1 more)`,
+      `  ${email.fields.title}  ${email.id}  (2 shown, 7 hits, +0 more)`,
+      `      0.80  ${domain.id}  [decision]  Sender domain is verified  hits 5`,
+      `      0.50  ${before.id}  [contract]  ${before.fields.title}  hits 2`,
+      `  on the story itself  (1 shown, 1 hits, +0 more)`,
+      `      0.60  ${mailVerified.id}  [decision]  Mail is verified  hits 1`,
+      `on no story or capability  (1 shown, 3 hits, +0 more)`,
+      `      0.70  ${sender.id}  [definition]  Sender  hits 3`,
+    ].join("\n"));
   });
 });
 
-test("3.9 `search` with no model gives at most --limit word matches and says why", async () => {
+test("3.9 `search` run from an agent's shell gives the line-free form: one heading per branch naming its story and capability in full with their ids and counts, then its records flush left with their hit counts, no indentation and no explanation line", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const { dovecote, story, email, confirmation } = await courierLibrary(library);
+
+    const ran = await world.run(["library", "search", "courier", "pigeon", "--limit", "4"], { CODEX_THREAD_ID: "agent-shell" });
+
+    assert.equal(ran.code, 0, ran.stderr);
+    const [heading, ...lines] = treeOf(ran.stdout);
+    assert.match(heading!, WORDS_HEADING("courier pigeon"));
+    assert.deepEqual(lines, [
+      `on no story or capability (1 shown, 2 hits, +0 more)`,
+      `${dovecote.id}  [definition]  Dovecote  hits 2`,
+      `${story.fields.title} ${story.id}, on the story itself (story: 3 shown, 6 hits, +2 more; on the story itself: 1 shown, 2 hits, +0 more)`,
+      `${story.id}  [story]  ${story.fields.title}  hits 2`,
+      `${story.fields.title} ${story.id} > ${email.fields.title} ${email.id} (story: 3 shown, 6 hits, +2 more; capability: 2 shown, 4 hits, +1 more)`,
+      `${email.id}  [capability]  ${email.fields.title}  hits 2`,
+      `${confirmation.id}  [contract]  ${confirmation.fields.title}  hits 2`,
+    ]);
+  });
+});
+
+test("3.9 `search --under <id>` keeps only that capability's records, or all of a story's branches, applying the limit and the counts within the scope, and refuses an id that is neither a story nor a capability", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const { dovecote, story, email, confirmation, unreliable, relay, reset, resetRelay } = await courierLibrary(library);
+    const agent = { CODEX_THREAD_ID: "agent-shell" };
+    const storyName = `${story.fields.title} ${story.id}`;
+
+    const narrow = await world.run(["library", "search", "courier", "pigeon", "--under", email.id, "--limit", "2"], agent);
+    assert.equal(narrow.code, 0, narrow.stderr);
+    const [narrowHeading, ...narrowLines] = treeOf(narrow.stdout);
+    assert.match(narrowHeading!, WORDS_HEADING("courier pigeon", ` under ${email.id}`));
+    assert.deepEqual(narrowLines, [
+      `${storyName} > ${email.fields.title} ${email.id} (story: 2 shown, 4 hits, +1 more; capability: 2 shown, 4 hits, +1 more)`,
+      `${email.id}  [capability]  ${email.fields.title}  hits 2`,
+      `${confirmation.id}  [contract]  ${confirmation.fields.title}  hits 2`,
+    ]);
+
+    const wide = await world.run(["library", "search", "courier", "pigeon", "--under", story.id], agent);
+    assert.equal(wide.code, 0, wide.stderr);
+    const [wideHeading, ...wideLines] = treeOf(wide.stdout);
+    assert.match(wideHeading!, WORDS_HEADING("courier pigeon", ` under ${story.id}`));
+    assert.deepEqual(wideLines, [
+      `${storyName}, on the story itself (story: 6 shown, 11 hits, +0 more; on the story itself: 1 shown, 2 hits, +0 more)`,
+      `${story.id}  [story]  ${story.fields.title}  hits 2`,
+      `${storyName} > ${email.fields.title} ${email.id} (story: 6 shown, 11 hits, +0 more; capability: 4 shown, 7 hits, +0 more)`,
+      `${email.id}  [capability]  ${email.fields.title}  hits 2`,
+      `${confirmation.id}  [contract]  ${confirmation.fields.title}  hits 2`,
+      `${unreliable.id}  [contract]  ${unreliable.fields.title}  hits 1`,
+      `${relay.id}  [contract]  ${relay.fields.title}  hits 2`,
+      `${storyName} > ${reset.fields.title} ${reset.id} (story: 6 shown, 11 hits, +0 more; capability: 1 shown, 2 hits, +0 more)`,
+      `${resetRelay.id}  [contract]  ${resetRelay.fields.title}  hits 2`,
+    ]);
+
+    for (const neither of [dovecote.id, confirmation.id, "capability_000000000000"]) {
+      const refused = await world.run(["library", "search", "courier", "pigeon", "--under", neither], agent);
+      assert.equal(refused.code, 2, refused.stdout);
+      assert.equal(refused.stdout, "");
+      assert.ok(refused.stderr.includes(`under takes a story or capability id; ${neither} is neither`), refused.stderr);
+    }
+  });
+});
+
+test("3.9 `search` prints a story's and a capability's whole title, over a hundred characters, in the drawn tree and in the line-free form", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const storyTitle = `${"Visitor signs up from a shared link ".repeat(4)}and lands`;
+    const capabilityTitle = `${"Confirmation mail reaches the inbox ".repeat(4)}in time`;
+    assert.ok(storyTitle.length > 100 && capabilityTitle.length > 100);
+    const story = await library.addStory({ title: storyTitle });
+    const capability = await library.addCapability({ story: story.id, title: capabilityTitle });
+    const contract = await library.addContract({ capability: capability.id, title: "Courier delivers it", description: "By hand" });
+
+    const person = await world.run(["library", "search", "courier"]);
+    assert.equal(person.code, 0, person.stderr);
+    assert.deepEqual(treeOf(person.stdout).slice(1), [
+      `${storyTitle}  ${story.id}  (1 shown, 1 hits, +0 more)`,
+      `  ${capability.fields.title}  ${capability.id}  (1 shown, 1 hits, +0 more)`,
+      `      ${contract.id}  [contract]  ${contract.fields.title}  hits 1`,
+    ]);
+
+    const agent = await world.run(["library", "search", "courier"], { CODEX_THREAD_ID: "agent-shell" });
+    assert.equal(agent.code, 0, agent.stderr);
+    assert.deepEqual(treeOf(agent.stdout).slice(1), [
+      `${storyTitle} ${story.id} > ${capability.fields.title} ${capability.id} (story: 1 shown, 1 hits, +0 more; capability: 1 shown, 1 hits, +0 more)`,
+      `${contract.id}  [contract]  ${contract.fields.title}  hits 1`,
+    ]);
+  });
+});
+
+test("3.9 `search` with no model gives at most --limit word matches, grouped, and says why", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const mailers = new Map<string, string>();
@@ -384,11 +534,14 @@ test("3.9 `search` with no model gives at most --limit word matches and says why
     const ran = await world.run(["library", "search", "mailer", "--limit", "2"]);
 
     assert.equal(ran.code, 0, ran.stderr);
-    assert.match(ran.stdout, /ranked by words: the embedding model is switched off/);
-    const hits = [...ran.stdout.matchAll(/^  (definition_\w+)  \[definition\]  (.+)$/gm)];
-    assert.equal(hits.length, 2, ran.stdout);
-    assert.equal(new Set(hits.map((hit) => hit[1])).size, 2, ran.stdout);
-    for (const hit of hits) assert.equal(mailers.get(hit[1]!), hit[2], ran.stdout);
+    const [heading, branch, ...records] = treeOf(ran.stdout);
+    assert.match(heading!, WORDS_HEADING("mailer"));
+    assert.equal(branch, "on no story or capability  (2 shown, 4 hits, +1 more)");
+    assert.equal(records.length, 2, ran.stdout);
+    const hits = records.map((line) => line.match(/^      (definition_\w+)  \[definition\]  (.+)  hits 2$/));
+    assert.ok(hits.every((hit) => hit !== null), ran.stdout);
+    assert.equal(new Set(hits.map((hit) => hit![1])).size, 2, ran.stdout);
+    for (const hit of hits) assert.equal(mailers.get(hit![1]!), hit![2], ran.stdout);
     assert.doesNotMatch(ran.stdout, /Deploys|Tuesdays/);
 
     const story = await library.addStory({ title: "Sign up" });
@@ -396,6 +549,6 @@ test("3.9 `search` with no model gives at most --limit word matches and says why
     const contract = await library.addContract({ capability: capability.id, title: "Confirmation goes out by courier pigeon" });
     const found = await world.run(["library", "search", "courier", "pigeon"]);
     assert.equal(found.code, 0, found.stderr);
-    assert.ok(found.stdout.includes(`${contract.id}  [contract]  1.1 · Confirmation goes out by courier pigeon`), found.stdout);
+    assert.ok(found.stdout.includes(`      ${contract.id}  [contract]  1.1 · Confirmation goes out by courier pigeon  hits 2`), found.stdout);
   });
 });

@@ -1,0 +1,107 @@
+import { readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
+export const WORKSPACE_ROOTS = ["packages", "apps"];
+export const DOCS = "docs/";
+export const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+export const RELATIVE_PATH = /["'`](\.{1,2}\/[^"'`$\r\n]*)["'`]/g;
+export const ROOTED = /\b(?:join|resolve)\(\s*[\w.]+(?:\(\))?\s*,\s*((?:["'`][^"'`$\r\n]*["'`]\s*,\s*)*["'`][^"'`$\r\n]*["'`])/g;
+export const LITERAL = /["'`]([^"'`$\r\n]*)["'`]/g;
+export const UNREADABLE_IMPORT = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*[,)])[^)\s]|`\.{1,2}\/[^`]*\$\{/;
+export const SPECIFIER = /["'`](@?[\w.-]+(?:\/[\w.-]+)*)["'`]/g;
+export const HASH_SPECIFIER = /["'`](#[\w.-]+(?:\/[\w.-]+)*)["'`]/g;
+export const TYPE_ONLY = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s+from\s*(["'])[^"'\r\n]*\1/g;
+export const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+
+export function readManifest(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+export function rootReads(root, runs) {
+  const reads = new Set();
+  for (const [, run] of runs.matchAll(ROOTED)) {
+    const joined = path.posix.normalize([...run.matchAll(LITERAL)].map(([, segment]) => segment).join("/"));
+    if (!WORKSPACE_ROOTS.some((base) => joined.startsWith(`${base}/`))) continue;
+    try {
+      if (statSync(path.join(root, joined)).isFile()) reads.add(joined);
+    } catch {}
+  }
+  return [...reads];
+}
+
+export const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await))$/;
+
+export function withoutComments(text) {
+  let out = "";
+  let i = 0;
+  const braces = [];
+  const copyFrom = (start) => (out += text.slice(start, i));
+  const templateRest = () => {
+    const start = i;
+    while (i < text.length && text[i] !== "`") {
+      if (text[i] === "\\") i += 2;
+      else if (text[i] === "$" && text[i + 1] === "{") {
+        i += 2;
+        braces.push(0);
+        return copyFrom(start);
+      } else i++;
+    }
+    i++;
+    copyFrom(start);
+  };
+  while (i < text.length) {
+    const c = text[i];
+    const start = i;
+    if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 2;
+      out += ` ${text.slice(start, i).replace(/[^\n]/g, "")}`;
+    } else if (c === '"' || c === "'") {
+      for (i++; i < text.length && text[i] !== c && text[i] !== "\n"; i++) if (text[i] === "\\") i++;
+      i++;
+      copyFrom(start);
+    } else if (c === "`") {
+      out += c;
+      i++;
+      templateRest();
+    } else if (c === "/" && BEFORE_REGEX.test(out.trimEnd().slice(-7))) {
+      for (let inClass = false, at = i + 1; i < text.length && text[i] !== "\n"; i++) {
+        if (text[i] === "\\") i++;
+        else if (text[i] === "[") inClass = true;
+        else if (text[i] === "]") inClass = false;
+        else if (text[i] === "/" && !inClass && i >= at) break;
+      }
+      i++;
+      copyFrom(start);
+    } else if (c === "}" && braces.at(-1) === 0) {
+      braces.pop();
+      out += c;
+      i++;
+      templateRest();
+    } else {
+      if (braces.length > 0 && (c === "{" || c === "}")) braces[braces.length - 1] += c === "{" ? 1 : -1;
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+export function full(reason) {
+  return { mode: "full", reason };
+}
+
+export function normalized(files) {
+  return files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")).filter(Boolean);
+}
+
+export function reads(pkg, file) {
+  const { files = [], folders = [] } = pkg.through ?? {};
+  return files.includes(file) || folders.some((folder) => file.startsWith(folder));
+}

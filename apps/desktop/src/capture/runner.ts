@@ -57,19 +57,27 @@ export interface SeededCaptureOptions extends CaptureOptions {
   guide?: FakeBridgeOptions["guide"];
   teaching?: FakeBridgeOptions["teaching"];
   layouts?: FakeBridgeOptions["layouts"];
+  live?: LiveLayouts;
   viewport?: ViewportSize;
   prepare?: (context: CapturePage) => unknown | Promise<unknown>;
   views: CaptureView[];
 }
 
-export async function settle(page: Page, frames = 12): Promise<void> {
+const LIVE_SETTLING_MS = 3_600_000;
+
+export interface LiveLayouts {
+  layouts: Readonly<Record<string, string>>;
+  keep(storage: Record<string, string>): Promise<unknown>;
+}
+
+export async function settle(page: Page, frames = 12, timeoutMs?: number): Promise<void> {
   await page.evaluate(`(async frames => {
     for (let i = 0; i < frames; i++) {
       globalThis.__globe?.invalidate();
       await new Promise(requestAnimationFrame);
     }
   })(${JSON.stringify(frames)})`);
-  if (await page.evaluate(`document.querySelector('[data-layout="laying-out"]') !== null`)) await settledMap(page, { frames });
+  if (await page.evaluate(`document.querySelector('[data-layout="laying-out"]') !== null`)) await settledMap(page, timeoutMs === undefined ? { frames } : { frames, timeoutMs });
 }
 
 export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000 }: { frames?: number; timeoutMs?: number } = {}): Promise<void> {
@@ -83,7 +91,17 @@ export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000 
     }
     return true;
   })(${JSON.stringify({ frames, timeoutMs })})`);
-  if (held !== true) throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${await page.evaluate(`document.querySelector('[data-layout="laying-out"]')?.textContent ?? "no layout mark on the page"`)}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
+  if (held !== true) {
+    const diagnostics = await page.evaluate<{ progress: string; islands: string[] }>(`(() => {
+      const mark = document.querySelector('[data-layout="laying-out"]');
+      const titles = new Map((globalThis.storytreeGlobe?.islands?.() ?? []).map(island => [island.story, island.title]));
+      const islands = JSON.parse(mark?.dataset.layoutIslands ?? "[]").map(island =>
+        titles.get(island.story) + " (" + island.story + "): " + island.state);
+      return { progress: mark?.textContent ?? "no layout mark on the page", islands };
+    })()`);
+    const unsettled = diagnostics.islands.length === 0 ? "" : `\n${diagnostics.islands.map((island: string) => `  ${island}`).join("\n")}`;
+    throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${diagnostics.progress}${unsettled}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
+  }
 }
 
 export function pageErrors(page: Page): string[] {
@@ -143,8 +161,8 @@ export async function runCapture(options: SeededCaptureOptions): Promise<unknown
       ...(seed === undefined ? {} : seeded(seed)),
       ...(survey === undefined ? {} : { codeSurvey: async () => survey }),
       ...answers,
-    }, { guide: options.guide, teaching: options.teaching, layouts: options.layouts });
-    return views(context, bridge, options);
+    }, { guide: options.guide, teaching: options.teaching, layouts: options.layouts ?? options.live?.layouts });
+    return views(options.live === undefined ? context : { ...context, settle: (page, frames) => settle(page, frames, LIVE_SETTLING_MS) }, bridge, options);
   });
 }
 
@@ -180,7 +198,8 @@ async function views(context: CaptureContext, bridge: FakeBridge, options: Seede
   const values: unknown[] = [];
   for (const view of options.views) {
     await view.prepare?.(viewContext);
-    await settle(page);
+    await viewContext.settle(page);
+    await options.live?.keep(await pageStorage(page));
     const value = await view.measure?.(viewContext);
     await view.expect?.(value, viewContext);
     if (view.picture !== false) await page.screenshot({ path: path.join(context.out, `${view.name}.png`), timeout: 180_000 });

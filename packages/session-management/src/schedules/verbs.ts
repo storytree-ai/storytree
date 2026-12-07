@@ -151,18 +151,26 @@ const ran = verb({
   },
 });
 
+function mainCheckout(folder: string | undefined): string {
+  const fallback = folder ?? process.cwd();
+  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: fallback, encoding: "utf8" });
+  if (common.error !== undefined || common.status !== 0) return fallback;
+  const gitDir = common.stdout.trim();
+  return path.basename(gitDir) === ".git" ? path.dirname(gitDir) : fallback;
+}
+
 const prepWake = verb({
   consumers: ["agent"],
   command: {
     family: "schedule",
     name: "prep-wake",
-    summary: "hand the questions just raised (and any waiting) to the question prep launcher: it starts one detached prep session, or keeps them pending while one runs or the box is held",
+    summary: "hand the questions just raised (and any waiting) to the question prep launcher: it starts one detached prep session, or keeps them pending while one runs",
     usage: "schedule prep-wake [<question>…] [--held <why>] [--dir <folder>]",
   },
   tool: { absent: "the prep launcher runs from the box's listener and the session manager's subagent, on the command line" },
   inputs: {
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised; none for an end-mark wake" },
-    held: { kind: "text", optional: true, describe: "why the box is held, so nothing starts" },
+    held: { kind: "text", optional: true, describe: "why the box is held, named in the line; prep still starts" },
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
   async act({ questions = [], held, dir }, context: SessionVerbContext) {
@@ -194,7 +202,7 @@ const prepWake = verb({
         }
       },
       launch(run) {
-        const [command, ...args] = prepUnitCommand(run, { home, path: process.env.PATH ?? "", repoDir: context.folder ?? process.cwd(), runLane: path.join(lanes, "run-lane.sh") });
+        const [command, ...args] = prepUnitCommand(run, { home, path: process.env.PATH ?? "", repoDir: mainCheckout(context.folder), runLane: path.join(lanes, "run-lane.sh") });
         const started = spawnSync(command!, args, { encoding: "utf8" });
         if (started.error !== undefined) throw started.error;
         if (started.status !== 0) throw new Error(started.stderr.trim() || `${command} exited ${started.status}`);

@@ -1,10 +1,9 @@
-// Capability 6 · Notes
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { z } from "zod";
 
-import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, MissingReferenceError, useStoryKinds, type StoryRecordKind } from "../../index.js";
 import { testServerUrl, uniqueProjectName, withLibrary, withTestClient } from "../../testing/pg.js";
 import { SLIP_NAMED_STATE, slip, slipFields } from "../../testing/slip-kind.js";
@@ -35,7 +34,7 @@ const tally: StoryRecordKind = {
   },
 };
 
-test("6.51 · a story kind handed with a note declaration is written by writeKnowledge, write_note and library new, edited by editNote under its checkEdit, found by search_notes and opened by its name, with a reference naming no live record of its types refused naming that field and a write_note with no links placed on its story's shelf; not handed, it is refused as an unknown kind", async (t) => {
+test("33.4 · a story kind handed with a note declaration is written by writeKnowledge, write_note and library new, edited by editNote under its checkEdit, found by search_notes and opened by its name, with a reference naming no live record of its types refused naming that field and a write_note with no links placed on its story's shelf; not handed, it is refused as an unknown kind", async (t) => {
   const noPlace = { limit: undefined, title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined };
   const toolOf = (name: string): Verb<VerbInputs, NoteToolContext> => NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === name)!;
   const contextOf = (library: NoteToolContext["library"]): NoteToolContext => ({
@@ -98,7 +97,7 @@ test("6.51 · a story kind handed with a note declaration is written by writeKno
   });
 });
 
-test("6.51 · a note declaration's filed hook decides the fields writeKnowledge stores and its edited hook, given the stored fields and the edit, the edit editNote stores; a hook that refuses writes nothing", async (t) => {
+test("33.4 · a note declaration's filed hook decides the fields writeKnowledge stores and its edited hook, given the stored fields and the edit, the edit editNote stores; a hook that refuses writes nothing", async (t) => {
   t.after(useStoryKinds([slip]));
   await withLibrary(async (library) => {
     const before = await library.history();
@@ -137,7 +136,7 @@ test("6.51 · a note declaration's filed hook decides the fields writeKnowledge 
   });
 });
 
-test("6.51 · with no story kind handed, friction and resteer are kinds the library does not know: a stored record of either reads dormant as stored, is in no list, and writeKnowledge refuses both naming the kind", async (t) => {
+test("33.4 · with no story kind handed, friction and resteer are kinds the library does not know: a stored record of either reads dormant as stored, is in no list, and writeKnowledge refuses both naming the kind", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {

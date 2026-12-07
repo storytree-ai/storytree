@@ -1,4 +1,3 @@
-// Capability 6 · Social sign-in and session
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

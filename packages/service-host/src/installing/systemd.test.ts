@@ -1,11 +1,11 @@
-// Capability 3 · Keeping the host running
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path from "node:path";
+import path, { delimiter } from "node:path";
 import { test, type TestContext } from "node:test";
 
+import { fc, propertyCheck } from "@storytree/property-checks";
 import { removeTemp } from "@storytree/test-waits";
 
 import { checkoutOf, hostUnit, installHost, uninstallHost, UNIT_NAME, userSystemd } from "./systemd.js";
@@ -47,6 +47,54 @@ test("3.1 · On Linux, the box's systemd unit runs the host and starts it again"
   const own = path.join(dir, "own-node");
   fakeNode(own, said);
   assert.equal(run(`${own}:/usr/bin:/bin`)[0], own, "a node already on PATH is the one that runs");
+});
+
+test("3.5 · On Linux, for any service-shaped PATH the user manager gives, unset included, the unit's ExecStart gives the host a PATH holding the home's .local/bin after every folder it was given (escape_ffbe4eb3b781)", { skip: process.platform !== "linux" && "platform:linux: a systemd user unit is the Linux entry point" }, async (t) => {
+  const dir = tempDir(t);
+  const checkout = path.join(dir, "storytree");
+  mkdirSync(checkout);
+  const script = hostUnit(checkout).match(/^ExecStart=\/bin\/bash -c '(.*)'$/m)?.[1]?.replaceAll("$$", "$");
+  assert.ok(script !== undefined, "ExecStart runs one bash line");
+
+  const home = path.join(dir, "home");
+  const said = path.join(dir, "said");
+  const local = path.join(home, ".local", "bin");
+  const standIn = (bin: string) => {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(path.join(bin, "node"), `#!/bin/sh\nprintf '%s' "$PATH" > "${said}"\n`);
+    chmodSync(path.join(bin, "node"), 0o755);
+  };
+  standIn(path.join(home, ".nvm", "versions", "node", "v24.19.0", "bin"));
+  const own = path.join(dir, "opt", "node", "bin");
+  standIn(own);
+  const tools = path.join(dir, "tools");
+  mkdirSync(tools);
+  for (const tool of ["ls", "sort", "tail"]) symlinkSync(execFileSync("/bin/bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), path.join(tools, tool));
+  const hostHasNode = execFileSync("/usr/bin/env", ["-i", "/bin/bash", "-c", "command -v node || true"], { encoding: "utf8" }).trim() !== "";
+
+  const folders = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/snap/bin"].map((folder) => path.join(dir, folder));
+  const given = fc.record({
+    kept: fc.option(fc.uniqueArray(fc.constantFrom(...folders, own, local), { maxLength: folders.length + 2 }), { nil: undefined }),
+    gaps: fc.array(fc.boolean(), { minLength: folders.length + 3, maxLength: folders.length + 3 }),
+  });
+
+  await propertyCheck(t, { why: { pattern: "escape_ffbe4eb3b781" }, runs: 25 }, fc.property(given, ({ kept, gaps }) => {
+    fc.pre(kept !== undefined || !hostHasNode);
+    const entries = kept === undefined ? undefined : [...kept.flatMap((entry, i) => (gaps[i] ? ["", entry] : [entry])), tools];
+    rmSync(said, { force: true });
+    execFileSync("/bin/bash", ["-s"], { cwd: checkout, env: entries === undefined ? { HOME: home } : { HOME: home, PATH: entries.join(delimiter) }, input: script });
+    const seen = readFileSync(said, "utf8").split(delimiter);
+    const at = seen.indexOf(local);
+    assert.ok(at >= 0, `the home's .local/bin is on the host's PATH: ${seen.join(delimiter)}`);
+    const wanted = (entries ?? []).filter((entry) => entry !== "");
+    let from = 0;
+    for (const entry of wanted) {
+      from = seen.indexOf(entry, from);
+      assert.ok(from >= 0, `${entry} stays on the PATH, in its order: ${seen.join(delimiter)}`);
+      from += 1;
+    }
+    if (!wanted.includes(local)) for (const entry of wanted) assert.ok(seen.indexOf(entry) < at, `${entry} comes before the home's .local/bin: ${seen.join(delimiter)}`);
+  }));
 });
 
 test("3.2 · On Linux, install and uninstall manage the systemd unit", (t) => {

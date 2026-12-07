@@ -20,7 +20,7 @@ export interface MachineState {
   readonly git: ToolState;
   readonly node: { readonly state: "ok" | "old" | "missing" | "not answering"; readonly version?: string };
   readonly waitMs: number;
-  readonly elevated?: boolean;
+  readonly elevated?: boolean | "could not tell";
 }
 
 export type MachineOptions = CodexOptions;
@@ -73,7 +73,7 @@ export async function machineState(options: MachineOptions = {}): Promise<Machin
     node(env, waitMs),
     runsElevated({ ...(options.path === undefined ? {} : { path: options.path }), waitMs }),
   ]);
-  return { claude, codex, cursor, pi, antigravity, git: gitState, node: nodeState, waitMs, elevated: elevatedState === true };
+  return { claude, codex, cursor, pi, antigravity, git: gitState, node: nodeState, waitMs, elevated: elevatedState };
 }
 
 export async function ghState(options: MachineOptions = {}): Promise<GhState> {

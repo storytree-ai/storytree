@@ -1,4 +1,3 @@
-// Capability 3 · Measure readings recorded on the box
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
@@ -12,14 +11,14 @@ import { declareSamplers, measure, project, refusal, repository, sampler, seam, 
 
 useStoryKinds(measureKinds);
 
-function declareReaders(repo: Repository, story: string, file: string, readers: readonly { measure: string; read: string }[]): void {
+function declareReaders(repo: Repository, story: string, file: string, readers: readonly { measure: string; read: string; detail?: string }[]): void {
   const manifest = { name: "@ws/alpha-tools", story, exports: { ".": "./src/a.ts", "./measures": `./src/${file}` }, storytree: { measures: [{ from: "./measures", export: "READERS" }] } };
   repo.write("packages/alpha-tools/package.json", `${JSON.stringify(manifest, null, 2)}\n`);
-  const listed = readers.map(({ measure, read }) => `  { measure: ${JSON.stringify(measure)}, version: 1, read(story) { return ${read}; } },`);
+  const listed = readers.map(({ measure, read, detail }) => `  { measure: ${JSON.stringify(measure)}, version: 1, read(story) { return ${read}; },${detail === undefined ? "" : ` detail(story) { return ${detail}; },`} },`);
   repo.write(`packages/alpha-tools/src/${file}`, `export const READERS = [\n${listed.join("\n")}\n];\n`);
 }
 
-test("3.2 · storytree code-measures record --machine mint records each story's value of every live base measure read on mint at origin/main, none where its reader gives none, and names with why a measure that does not pair while still recording every one that does; is refused, recording nothing, without --machine or without the server; and records nothing at a head already recorded or within a day of its last recording", async (t) => {
+test("3.1, 3.2 · storytree code-measures record --machine mint records each story's value and a plain reader's detail(story) for every live base measure read on mint at origin/main, none where its reader gives none, and names with why a measure that does not pair while still recording every one that does; is refused, recording nothing, without --machine or without the server; and records nothing at a head already recorded or within a day of its last recording", async (t) => {
   const family = CODE_MEASURES_FAMILIES.find((one) => one.name === "code-measures");
   const record = family?.verbs.find((one) => mounted(one.command) && one.command.name === "record") as Verb<VerbInputs, VerbContext> | undefined;
   assert.ok(record !== undefined, "the code-measures family has a record verb");
@@ -45,7 +44,7 @@ test("3.2 · storytree code-measures record --machine mint records each story's 
 
   const repo = repository(t);
   const pairedReaders = [
-    { measure: lines.id, read: "story.size?.sourceLines ?? null" },
+    { measure: lines.id, read: "story.size?.sourceLines ?? null", detail: `story.id === ${JSON.stringify(alpha.id)} ? "f10 in packages/p/src/many.ts" : undefined` },
     { measure: unread.id, read: "null" },
     { measure: laptop.id, read: "story.size?.sourceLines ?? null" },
     { measure: own.id, read: "story.size?.sourceLines ?? null" },
@@ -73,6 +72,8 @@ test("3.2 · storytree code-measures record --machine mint records each story's 
   const at = (value: number, story: string, commit: string, committed: string) => ({ story, measure: lines.id, version: 1, value, unit: "lines", commit, committed, machine: "mint", runs: 1 });
   const kept = (rows: readonly Record<string, unknown>[]) => rows.map(({ story, measure: id, version, value, unit, commit, committed, machine, runs }) => ({ story, measure: id, version, value, unit, commit, committed, machine, runs }));
   assert.deepEqual(kept(await series(alpha.id, lines.id)), [at(4, alpha.id, first, "2026-11-10T12:00:00.000Z")], "Alpha's source lines at origin/main, not the working tree's");
+  assert.equal((await series(alpha.id, lines.id))[0]?.detail, "f10 in packages/p/src/many.ts", "the plain base reader's detail(story) joins its stored reading");
+  assert.equal((await series(beta.id, lines.id))[0]?.detail, undefined, "no reader detail adds none");
   assert.deepEqual(kept(await series(beta.id, lines.id)), [at(2, beta.id, first, "2026-11-10T12:00:00.000Z")], "a base measure is read for every story");
   assert.equal((await recorded()).length, 2, "no row for a reader giving none, a measure read on another machine or one that is not base");
 

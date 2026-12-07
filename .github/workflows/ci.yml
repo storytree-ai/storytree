@@ -193,7 +193,17 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .node-version
-          cache: pnpm
+          cache: ${{ matrix.system != 'Windows' && 'pnpm' || '' }}
+      - id: store
+        if: matrix.system == 'Windows'
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - if: matrix.system == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-Windows-x64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-Windows-x64-
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
@@ -206,7 +216,7 @@ jobs:
       - run: pnpm check:evidence
       # packages/repo-checks/src/test.mjs starts a throwaway Postgres from this machine's @embedded-postgres package
       # (linux-x64, darwin-arm64 or windows-x64). Its first line is the `scope:` decision
-      # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes, ADR-0649 D4) and its last the
+      # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes) and its last the
       # PASS / FAIL table per package.
       # A fresh runner has no timing history, so every unit would get the fixed 3 minutes; on main
       # Windows agent-link passed in 171.3 s and macOS forest in 170.0 s (run 37839884329), and
@@ -273,6 +283,7 @@ jobs:
         timeout-minutes: ${{ fromJSON(steps.test-limit.outputs.minutes) }}
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000
+          STORYTREE_TEST_SCOPE: ${{ github.event_name == 'pull_request' && 'graph' || 'package' }}
           STORYTREE_TEST_EVIDENCE: ${{ matrix.system == 'Windows' && '.pgtest/windows-evidence' || '' }}
       # Before a test a pull request adds counts, it runs five more times, on Linux and on Windows (one shard's job), through
       # the same test entry (packages/base-dev-loop/src/repeat-new-tests.mjs, arc_9631097b677e): a repeat that fails names the
@@ -498,10 +509,64 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .node-version
-          cache: pnpm
+      - id: store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-Windows-x64-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-Windows-x64-
       - run: pnpm install --frozen-lockfile
       - run: pnpm desktop:dist
       - run: node apps/desktop/check-install.mjs
+
+  windows-store-lookup:
+    name: does main have this lockfile's Windows pnpm store?
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      missing: ${{ steps.lookup.outputs.missing }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - id: lookup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: pnpm-store-Windows-x64-${{ hashFiles('pnpm-lock.yaml') }}
+        run: |
+          found=$(gh api "repos/${{ github.repository }}/actions/caches?ref=refs/heads/main&key=$KEY" --jq '[.actions_caches[] | select(.key == "'"$KEY"'")] | length')
+          if [ "$found" = 0 ]; then echo "missing=true" >> "$GITHUB_OUTPUT"; fi
+
+  windows-store:
+    name: save main's Windows pnpm store
+    needs: windows-store-lookup
+    if: needs.windows-store-lookup.outputs.missing == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+      - id: store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-Windows-x64-${{ hashFiles('pnpm-lock.yaml') }}
 
   # The check branch protection on main requires, and the one `automerge` waits for; it reports on
   # the merge queue's runs too, so the queue can merge on it. It passes only

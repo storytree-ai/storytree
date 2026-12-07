@@ -1,0 +1,28 @@
+import type { SchemaRecord } from "../../records/index.js";
+
+export function capabilityNumber(title: unknown): number | undefined {
+  const number = typeof title === "string" ? /^(\d+) · /.exec(title)?.[1] : undefined;
+  return number === undefined ? undefined : Number(number);
+}
+
+export function nextFree(capabilities: readonly SchemaRecord<"capability">[]): number {
+  return Math.max(0, ...capabilities.flatMap((capability) => capabilityNumber(capability.fields.title) ?? [])) + 1;
+}
+
+export function separated(title: string): string {
+  return title.replace(/^(\d+\.\d+)\s+(?!·)(?=\S)/, "$1 · ");
+}
+
+export function contractNumber(title: string): string | undefined {
+  return /^(\d+\.\d+)(?![\d.])/.exec(title)?.[1];
+}
+
+export function sameMembers(one: readonly string[], other: readonly string[]): boolean {
+  const mine = new Set(one);
+  const theirs = new Set(other);
+  return mine.size === theirs.size && [...mine].every((id) => theirs.has(id));
+}
+
+export function within(inner: string, outer: string): boolean {
+  return outer === "." || inner === outer || inner.startsWith(`${outer}/`);
+}

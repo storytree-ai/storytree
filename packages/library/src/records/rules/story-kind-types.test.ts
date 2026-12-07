@@ -1,4 +1,3 @@
-// Capability 3 · Record rules
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

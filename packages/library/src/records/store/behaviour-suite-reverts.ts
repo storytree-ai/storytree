@@ -60,6 +60,9 @@ async function revertRefusesStaleOrForeign(store: Transactions): Promise<void> {
   const other = (await store.history({ id: "s-2" }))[0]!;
   await assert.rejects(store.revert({ id: "s-1", to: other.seq, read: before.history.at(-1)!.seq }), RangeError, "another record's entry");
   await assert.rejects(store.revert({ id: "never", to: first!.seq, read: first!.seq }), RangeError, "no such record");
+  for (const id of ["s-\u00001", "s-1\u0000", "\u0000"]) {
+    await assert.rejects(store.revert({ id, to: first!.seq, read }), RangeError, `revert(${JSON.stringify(id)}) is a missing record`);
+  }
   await assert.rejects(
     store.revert({ id: "s-1", to: first!.seq, read: (await store.history({ id: "s-1" })).at(-1)!.seq, validate: () => { throw new Error("refused by the check"); } }),
     /refused by the check/,
@@ -279,5 +282,5 @@ export const REVERTS: readonly ContractEntry[] = [
   ["2.19", "revertWrites is refused, writing nothing, naming each record another writer wrote to after that writer's first write", revertWritesRefusesLaterWriter],
   ["2.20", "a write made for a writer who had read outside text keeps what it read in its history entry; a write without one carries no mark", outsideReadIsKept],
   ["2.24", "inOneWrite commits every write its work makes together, or none when the work throws", inOneWriteIsAtomic],
-  ["2.25", "saveAll saves every record given in one write, each with its history entry in the order given, or none when one is refused", saveAllIsAtomic],
+  ["2.25", "saveAll saves every record given in one write, by default each with its history entry in the order given, or none when one is refused", saveAllIsAtomic],
 ];

@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { hostname } from "node:os";
@@ -185,9 +184,10 @@ function stoppedCalls(folder: string): [string, Record<string, unknown>][] {
     ["retire_question", { question: "question_000000000000", reason: "asked in error" }],
     ["read_context", {}],
     ["read_measure", {}],
+    ["show_pool_policy", {}],
+    ["set_pool_policy", { "<fields>": { "cloud.cap": "4" }, said: "more cloud lanes" }],
     ["close_out", { safe: true, why: "all merged" }],
     ["name_session", { title: "Building signup" }],
-    ["point_at", { capability: "capability_000000000000", why: "A picture to judge" }],
     ["pin", { on: "capability_000000000000", icon: "cache", label: "LRU cache", evidence: "lru.ts:1" }],
     ["pins", {}],
     ["retire_pin", { id: "pin_000000000000", reason: "stale" }],

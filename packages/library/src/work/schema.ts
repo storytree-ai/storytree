@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { day, ids, nonEmpty, scale } from "../records/rules/fields.js";
+import { day, ids, nonEmpty } from "../records/rules/fields.js";
+import type { UpgradeStep } from "../records/index.js";
 
 export const INCREMENT_STATUSES = ["proposal", "active", "closed"] as const;
 
@@ -33,8 +34,6 @@ const pendingChange = z.union([
   z.object({ ...pendingHead, before: z.record(z.string(), z.unknown()), after: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ ...pendingHead, retire: nonEmpty }).strict(),
 ]);
-
-export const RISK_TIERS = ["low", "medium", "high"] as const;
 
 export const VERDICTS = ["match", "match-with-changes", "different", "rejected"] as const;
 
@@ -75,6 +74,7 @@ export const WORK_RECORD_SCHEMAS = {
       waitsFor,
       heldOn: ids.optional(),
       machine: nonEmpty.optional(),
+      pool: z.literal("never").optional(),
       pending: z.array(pendingChange).optional(),
       escape: z
         .union([
@@ -87,18 +87,6 @@ export const WORK_RECORD_SCHEMAS = {
             .strict(),
           z.literal("none"),
         ])
-        .optional(),
-      risk: z
-        .object({
-          tier: z.enum(RISK_TIERS),
-          rating: scale(3, 10),
-          depth: scale(1, 3),
-          radius: scale(1, 4),
-          flags: z.array(nonEmpty),
-          stories: ids,
-          read: day,
-        })
-        .strict()
         .optional(),
       outcome: z
         .object({
@@ -180,13 +168,55 @@ export const WORK_RECORD_SCHEMAS = {
       at: nonEmpty,
     })
     .strict(),
-  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional() }).strict(),
+  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), carries: z.number().int().min(2).optional() }).strict(),
 } as const;
 
 export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHEMAS, number>> = {
   arc: 2,
-  increment: 3,
+  increment: 4,
   question: 1,
   prediction: 1,
   fyi: 1,
 };
+
+export const WORK_UPGRADES: readonly UpgradeStep[] = [
+  {
+    type: "arc",
+    from: 1,
+    name: "arc-intent-and-end-state",
+    reads: ["description", "title"],
+    up: (fields) => ({
+      ...fields,
+      intent: typeof fields["description"] === "string" && fields["description"] !== "" ? fields["description"] : fields["title"],
+      endState: "Not recorded: this arc was written before arcs carried an end state.",
+    }),
+  },
+  {
+    type: "increment",
+    from: 1,
+    name: "increment-ready-retired",
+    reads: ["status"],
+    up: (fields) => (fields["status"] === "ready" ? { ...fields, status: "proposal" } : fields),
+  },
+  {
+    type: "increment",
+    from: 2,
+    name: "increment-capabilities-list",
+    reads: ["touches", "links"],
+    up: ({ touches, ...fields }) => {
+      if (!Array.isArray(touches)) return fields;
+      const named = touches.filter((id): id is string => typeof id === "string");
+      const capabilities = named.filter((id) => id.startsWith("capability_"));
+      const others = named.filter((id) => !id.startsWith("capability_"));
+      const links = [...new Set([...(Array.isArray(fields["links"]) ? (fields["links"] as string[]) : []), ...others])];
+      return { ...fields, ...(capabilities.length === 0 ? {} : { capabilities }), ...(links.length === 0 ? {} : { links }) };
+    },
+  },
+  {
+    type: "increment",
+    from: 3,
+    name: "increment-risk-retired",
+    reads: ["risk"],
+    up: ({ risk: _risk, ...fields }) => fields,
+  },
+];

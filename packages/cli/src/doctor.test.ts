@@ -1,4 +1,3 @@
-// Capability 8 · Doctor
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -102,7 +101,7 @@ for (const interrupted of [false, true]) test(`8.1 with storytree closed, it ope
     const user = aUser(world);
     const closedHome = world.stoppedHome;
     const dataDir = path.join(closedHome, "pgdata");
-    placeHandoff(dataDir);
+    await placeHandoff(dataDir);
     const owner = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", `
       import { writeFileSync } from "node:fs";
       import { storytree } from ${JSON.stringify(new URL("./testing/cli.ts", import.meta.url).href)};
@@ -197,7 +196,7 @@ test("1.16 a folder whose marker names a project, unapproved on this machine, is
     writeFileSync(path.join(world.elsewhere, ".storytree.json"), `${JSON.stringify({ project: world.project })}\n`);
     const home = path.join(path.dirname(world.folder), "other-machine");
     mkdirSync(home, { recursive: true });
-    placeTestServer(path.join(home, "pgdata"));
+    await placeTestServer(path.join(home, "pgdata"));
     const run = (args: readonly string[]) => storytree(command.script, args, { cwd: world.elsewhere, home, env: user.env });
     const write = ["library", "new", "definition", "--term", "Mailer", "--meaning", "Sends the mail.", "--project", world.project];
 

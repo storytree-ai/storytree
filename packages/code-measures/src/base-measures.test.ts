@@ -1,8 +1,8 @@
-// Capability 1 · Base structure measures
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 
-import { churnOf, complexityOf, couplingOf, duplicationOf, functionsOf, kindOf, loosenessOf, publicSurfaceOf, sizeOf, type SourceText } from "./index.js";
+import { churnOf, complexityOf, couplingOf, duplicationOf, functionsOf, kindOf, loosenessOf, publicSurfaceOf, sizeOf, type ChurnCommit, type SourceText } from "./index.js";
 
 const file = (path: string, lines: readonly string[]): SourceText => ({ path, text: `${lines.join("\n")}\n` });
 
@@ -134,7 +134,7 @@ test("1.2 · each function, declaration, arrow, method, accessor and constructor
   assert.deepEqual(found.slice(0, 6).map(({ name }) => name), ["sumOfPrimes", "getWords", "mixed", "pick", "keys", "factorial"]);
 });
 
-test("1.2 · a story reads its functions' complexity p90, max and total per 1,000 source lines, their length p90 and max, and its longest source file by non-blank, non-comment lines; test files are not read", () => {
+test("1.2 · a story reads its functions' complexity p90, max with that function's name and file, and total per 1,000 source lines, their length p90 and max, and its longest source file by non-blank, non-comment lines; no functions means no maximum function, and test files are not read", () => {
   const scores = [0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 12];
   const ifs = (count: number) => Array.from({ length: count }, (_, n) => `  if (x > ${n}) x--;`);
   const many = file(
@@ -153,6 +153,8 @@ test("1.2 · a story reads its functions' complexity p90, max and total per 1,00
   const read = complexityOf([many, commented, testFile]);
   assert.equal(read.p90, 6);
   assert.equal(read.max, 12);
+  assert.deepEqual(read.maxFunction, { name: "f10", path: "packages/p/src/many.ts" });
+  assert.equal(complexityOf([commented, testFile]).maxFunction, null);
   near(read.per1000, 39_000 / 73, "complexity per 1,000 source lines");
   assert.equal(read.lengthP90, 9);
   assert.equal(read.lengthMax, 15);
@@ -228,14 +230,14 @@ test("1.9 · a story's erosion share is the CC × √SLOC mass of its functions 
   near(read.share, over / all, "erosion share");
 });
 
-test("1.9 · the printed report reads a story's erosion share on the line after its duplication share", async () => {
+test("1.2, 1.9 · the printed report reads a story's erosion share on the line after its duplication share, and names the function holding its cognitive complexity maximum beside the max", async () => {
   const { measuresText } = await import("./index.js");
   const story = {
     id: "story_a1a1a1a1a1a1",
     title: "Alpha tools",
     packages: ["alpha-tools"],
     size: { files: 9, sourceLines: 1200, testLines: 800, commentLines: 150, commentShare: 0.125 },
-    complexity: { functions: 40, p90: 7, max: 23, per1000: 31.5, lengthP90: 18, lengthMax: 64, longestFile: { path: "packages/alpha-tools/src/big.ts", lines: 412 } },
+    complexity: { functions: 40, p90: 7, max: 23, maxFunction: { name: "hardest", path: "packages/alpha-tools/src/big.ts" }, per1000: 31.5, lengthP90: 18, lengthMax: 64, longestFile: { path: "packages/alpha-tools/src/big.ts", lines: 412 } },
     duplication: { tokens: 16000, cloned: 600, share: 0.0375 },
     erosion: { mass: 800, eroded: 100, share: 0.125 },
     coupling: { dependencies: [], dependents: [], instability: null },
@@ -248,6 +250,7 @@ test("1.9 · the printed report reads a story's erosion share on the line after 
   const duplication = lines.findIndex((line) => /^\s+duplication\b/.test(line));
   assert.ok(duplication > 0, "the duplication line is printed");
   assert.match(lines[duplication + 1] ?? "", /^\s+erosion\b.*\b12\.5%/, "erosion share 12.5% on the next line");
+  assert.match(lines.find((line) => /^\s+complexity\b/.test(line)) ?? "", /\bmax 23 \(hardest in packages\/alpha-tools\/src\/big\.ts\)/, "the max names its function and file");
 });
 
 const RUN_60 = "a = 1; b = 2; c = 3; d = 4; e = 5; f = 6; g = 7; h = 8; i = 9; j = 10; k = 11; l = 12; m = 13; n = 14; o = 15;";
@@ -371,43 +374,162 @@ test("1.5 · type looseness counts any types, as and angle-bracket casts but as 
   near(read.per1000.eslintDisables, 3000 / 12, "eslint-disable lines per 1,000");
 });
 
-test("1.6 · relative churn is source lines added and deleted over source size, a pure rename adding nothing, a renamed file's history followed to its name now, with top files ranked by churn times summed complexity", () => {
-  const files = [
-    file("packages/p/src/a.ts", ["export function a(x: number): number {", "  if (x > 0) return x;", "  return -x;", "}"]),
-    file("packages/p/src/bee.ts", ["export const b = 1;"]),
-    file("packages/p/src/dee.ts", ["export function d(x: number, y: number): number {", "  for (const i of [x, y]) {", "    if (i > 0) return i;", "  }", "  return 0;", "}"]),
-    file("packages/p/src/e.ts", ["export const e = (x: boolean) => (x ? 1 : 0);"]),
-    file("packages/p/src/sub/f.ts", ["export function f(a: boolean, b: boolean) {", "  return a && b;", "}"]),
-    file("packages/p/src/g.ts", ["export function g(x: number) {", "  while (x > 0) x--;", "  return x;", "}"]),
-    file("packages/p/src/a.test.ts", ['import { a } from "./a.js";', "a(1);"]),
+test("1.6 · relative churn is genuinely added and deleted code over source size, pure renames count none, renamed files' history is followed, tests, binary and other packages are excluded, and top files rank by churn times summed complexity", () => {
+  const a = file("packages/p/src/a.ts", ["export function a(x: number): number {", "  if (x > 0) return x;", "  return -x;", "}"]);
+  const oldA = file("packages/p/src/a.ts", ["export function a(x: number): number {", "  if (x > 0) return x;", "  return x;", "}"]);
+  const bee = file("packages/p/src/bee.ts", ["export const b = 1;"]);
+  const oldBee = file("packages/p/src/old.ts", ["export const b = 1;"]);
+  const dee = file("packages/p/src/dee.ts", ["export function d(x: number, y: number): number {", "  for (const i of [x, y]) {", "    if (i > 0) return i;", "  }", "  return 0;", "}"]);
+  const oldDee = file("packages/p/src/cee.ts", ["export function d(x: number, y: number): number {", "  for (const i of [x, y]) {", "    if (i < 0) return i;", "  }", "  return 0;", "}"]);
+  const e = file("packages/p/src/e.ts", ["export const e = (x: boolean) => (x ? 1 : 0);"]);
+  const oldE = file("packages/p/lib/e.ts", ["export const e = (x: boolean) => (x ? 1 : 0);"]);
+  const f = file("packages/p/src/sub/f.ts", ["export function f(a: boolean, b: boolean) {", "  return a && b;", "}"]);
+  const aTest = file("packages/p/src/a.test.ts", ['import { a } from "./a.js";', "a(1);"]);
+  const files = [a, bee, dee, e, f, file("packages/p/src/g.ts", ["export function g(x: number) {", "  while (x > 0) x--;", "  return x;", "}"]), aTest];
+  const history: ChurnCommit[] = [
+    {
+      changes: [
+        { before: oldA, after: a },
+        { before: file("packages/p/src/a.test.ts", ['import { a } from "./a.js";', "a(0);"]), after: aTest },
+        { before: oldBee, after: bee },
+        { before: oldDee, after: dee },
+        { after: file("packages/other/src/x.ts", ["export const x = 1;"]) },
+        { before: file("packages/p/src/logo.png", ["old"]), after: file("packages/p/src/logo.png", ["new"]) },
+      ],
+    },
+    {
+      changes: [
+        { before: oldE, after: e },
+        { before: file("packages/p/src/f.ts", ["export function f(a: boolean, b: boolean) {", "}"]), after: f },
+      ],
+    },
+    {
+      changes: [
+        { after: oldDee },
+        { after: oldE },
+        { after: oldA },
+        { after: oldBee },
+      ],
+    },
   ];
-  const numstat = [
-    "3\t1\tpackages/p/src/a.ts",
-    "5\t5\tpackages/p/src/a.test.ts",
-    "",
-    "0\t0\tpackages/p/src/{old.ts => bee.ts}",
-    "2\t1\tpackages/p/src/{cee.ts => dee.ts}",
-    "4\t0\tpackages/other/src/x.ts",
-    "-\t-\tpackages/p/src/logo.png",
-    "",
-    "0\t0\tpackages/p/lib/e.ts => packages/p/src/e.ts",
-    "1\t0\tpackages/p/src/{ => sub}/f.ts",
-    "",
-    "1\t1\tpackages/p/src/cee.ts",
-    "4\t0\tpackages/p/lib/e.ts",
-    "2\t2\tpackages/p/src/a.ts",
-    "6\t0\tpackages/p/src/old.ts",
-    "",
-  ].join("\n");
-  const read = churnOf(numstat, files);
-  assert.equal(read.added, 19);
-  assert.equal(read.deleted, 5);
-  assert.equal(read.relative, 24 / 19);
+  const read = churnOf(history, files);
+  assert.equal(read.added, 15);
+  assert.equal(read.deleted, 2);
+  assert.equal(read.relative, 17 / 19);
   assert.ok(read.top.length <= 10);
   assert.deepEqual(read.top.slice(0, 4), [
-    { path: "packages/p/src/dee.ts", churn: 5, complexity: 3, score: 15 },
-    { path: "packages/p/src/a.ts", churn: 8, complexity: 1, score: 8 },
-    { path: "packages/p/src/e.ts", churn: 4, complexity: 1, score: 4 },
+    { path: "packages/p/src/dee.ts", churn: 8, complexity: 3, score: 24 },
+    { path: "packages/p/src/a.ts", churn: 6, complexity: 1, score: 6 },
+    { path: "packages/p/src/e.ts", churn: 1, complexity: 1, score: 1 },
     { path: "packages/p/src/sub/f.ts", churn: 1, complexity: 1, score: 1 },
   ]);
+});
+
+test("1.6 · a cross-file move and split and comment-only changes count no churn, a copied addition without a deletion and a real edit beside them have exact added, deleted, relative and top values", () => {
+  const source = file("packages/p/src/source.ts", ["export const stays = 1;"]);
+  const target = file("packages/p/src/target.ts", ["export const target = 0;", "export function moved(): number {", "  return 1;", "}"]);
+  const splitA = file("packages/p/src/split-a.ts", ["export const one = 1;", "export const two = 2;"]);
+  const splitB = file("packages/p/src/split-b.ts", ["export const three = 3;", "export const four = 4;"]);
+  const comments = file("packages/p/src/comments.ts", ["export const same = 1;", "// added comment", "export const value = pick(key);", "/* another", "comment */"]);
+  const edit = file("packages/p/src/edit.ts", ["export function edit(x: number): number {", "  if (x > 0) return x;", "  return x > 1 ? 1 : -1;", "}"]);
+  const copy = file("packages/p/src/copy.ts", ["export const stays = 1;"]);
+  const history: ChurnCommit[] = [{
+    changes: [
+      {
+        before: file("packages/p/src/source.ts", ["export function moved(): number {", "  return 1;", "}", "export const stays = 1;"]),
+        after: source,
+      },
+      { before: file("packages/p/src/target.ts", ["export const target = 0;"]), after: target },
+      {
+        before: file("packages/p/src/original.ts", ["export const one = 1;", "export const two = 2;", "export const three = 3;", "export const four = 4;"]),
+      },
+      { after: splitA },
+      { after: splitB },
+      {
+        before: file("packages/p/src/comments.ts", ["// remove me", "export const/* note */same = 1; // trailing", "/* block", "comment */", "export const value = pick(/* old */key);"]),
+        after: comments,
+      },
+      {
+        before: file("packages/p/src/edit.ts", ["export function edit(x: number): number {", "  if (x > 0) return x;", "  return 0;", "}"]),
+        after: edit,
+      },
+      { after: copy },
+    ],
+  }];
+  assert.deepEqual(churnOf(history, [source, target, splitA, splitB, comments, edit, copy]), {
+    added: 2,
+    deleted: 1,
+    relative: 3 / 16,
+    top: [
+      { path: "packages/p/src/edit.ts", churn: 2, complexity: 2, score: 4 },
+      { path: "packages/p/src/copy.ts", churn: 1, complexity: 0, score: 0 },
+    ],
+  });
+});
+
+test("1.6 · identical deleted and re-added lines are matched by multiplicity, so a third copy beyond two deleted copies is one addition", () => {
+  const right = file("packages/p/src/right.ts", ['console.log("same");', 'console.log("same");', 'console.log("same");']);
+  const history: ChurnCommit[] = [{
+    changes: [
+      { before: file("packages/p/src/left.ts", ['console.log("same");', 'console.log("same");']) },
+      { after: right },
+    ],
+  }];
+  assert.deepEqual(churnOf(history, [right]), {
+    added: 1,
+    deleted: 0,
+    relative: 1 / 3,
+    top: [{ path: "packages/p/src/right.ts", churn: 1, complexity: 0, score: 0 }],
+  });
+});
+
+test("1.6 · churn over retained historical revisions stays inside a bounded heap and keeps its exact figures", () => {
+  const revisions = 40;
+  const lines = 2000;
+  const child = spawnSync(process.execPath, [
+    "--max-old-space-size=64",
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "--eval",
+    `import { churnOf } from ${JSON.stringify(new URL("./churn.ts", import.meta.url).href)};
+     const revisions = ${revisions};
+     const lines = ${lines};
+     const source = (revision) => ({ path: "packages/p/src/a.ts", text: \`\${Array.from({ length: lines - 1 }, (_, index) => \`export const kept\${index} = \${index};\`).join("\\n")}\\nexport const edited = \${revision};\\n\` });
+     const history = Array.from({ length: revisions }, (_, index) => ({ changes: [{ before: source(revisions - index - 1), after: source(revisions - index) }] }));
+     console.log(JSON.stringify(churnOf(history, [history[0].changes[0].after])));`,
+  ], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    added: revisions,
+    deleted: revisions,
+    relative: (2 * revisions) / lines,
+    top: [{ path: "packages/p/src/a.ts", churn: 2 * revisions, complexity: 0, score: 0 }],
+  });
+});
+
+test("1.6 · wholly unmeasured historical commits stay unparsed inside a bounded heap beside a relevant edit with exact figures", () => {
+  const child = spawnSync(process.execPath, [
+    "--max-old-space-size=64",
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "--eval",
+    `import { churnOf } from ${JSON.stringify(new URL("./churn.ts", import.meta.url).href)};
+     const measured = { path: "packages/p/src/measured.ts", text: "export const kept = 1;\\nexport const edited = 2;\\n" };
+     const unrelated = (revision) => ({ path: "packages/other/src/unrelated.ts", text: \`\${Array.from({ length: 11999 }, (_, index) => \`export const kept\${index} = \${index};\`).join("\\n")}\\nexport const edited = \${revision};\\n\` });
+     const history = [
+       { changes: [{ before: { ...measured, text: "export const kept = 1;\\nexport const edited = 1;\\n" }, after: measured }] },
+       { changes: [{ before: unrelated(1), after: unrelated(2) }] },
+       { changes: [{ before: unrelated(2), after: unrelated(3) }] },
+     ];
+     console.log(JSON.stringify(churnOf(history, [measured])));`,
+  ], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    added: 1,
+    deleted: 1,
+    relative: 1,
+    top: [{ path: "packages/p/src/measured.ts", churn: 2, complexity: 0, score: 0 }],
+  });
 });

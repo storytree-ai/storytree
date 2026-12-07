@@ -1,4 +1,3 @@
-// Capability 2 · Connect an agent
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

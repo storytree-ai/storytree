@@ -35,6 +35,23 @@ export class DependencyLoopError extends Error {
   }
 }
 
+export function loopThrough(start: string, next: (id: string) => Iterable<unknown>): string[] | undefined {
+  const path = [{ id: start, next: next(start)[Symbol.iterator]() }];
+  const reached = new Set([start]);
+  for (let step = path.at(-1); step !== undefined; step = path.at(-1)) {
+    const edge = step.next.next();
+    if (edge.done === true) {
+      path.pop();
+      continue;
+    }
+    if (edge.value === start) return [...path.map(({ id }) => id), start];
+    if (typeof edge.value !== "string" || reached.has(edge.value)) continue;
+    reached.add(edge.value);
+    path.push({ id: edge.value, next: next(edge.value)[Symbol.iterator]() });
+  }
+  return undefined;
+}
+
 export type Expected =
   | RecordType
   | "record"

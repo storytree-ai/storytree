@@ -33,6 +33,9 @@ async function historyOrdersAndFilters(store: Transactions): Promise<void> {
   assert.deepEqual(await store.history({ id: "a" }), [all[0], all[2], all[3]]);
   assert.deepEqual(await store.history({ id: "b" }), [all[1], all[4]]);
   assert.deepEqual(await store.history({ id: "missing" }), []);
+  for (const id of ["he\u0000re", "a\u0000", "\u0000"]) {
+    assert.deepEqual(await store.history({ id }), [], `history(${JSON.stringify({ id })})`);
+  }
 
   const third = all[2]?.seq ?? assert.fail("no third entry");
   const last = all.at(-1)?.seq ?? assert.fail("no last entry");
@@ -130,6 +133,13 @@ async function listNarrowsAndProjects(store: Transactions): Promise<void> {
   assert.deepEqual(await store.list("note", { not: { missing: "anything" } }), [a, b, c]);
   assert.deepEqual(await store.list("note", { ids: ["c", "b", "b", "d", "gone"], where: { status: "closed" } }), [c]);
   assert.deepEqual(await store.list("note", { ids: [] }), []);
+  for (const ids of [["c\u0000"], ["\u0000"], ["c\u0000", "\u0000b"]]) {
+    assert.deepEqual(await store.list("note", { ids }), [], `list ids ${JSON.stringify(ids)}`);
+  }
+  assert.deepEqual(await store.list("note", { ids: ["c\u0000", "b", "\u0000"] }), [b], "a real id among NUL-holding ones is still answered");
+  for (const names of ["a\u0000", "\u0000", "on\u0000e"]) {
+    assert.deepEqual(await store.list("note", { names }), [], `list names ${JSON.stringify(names)}`);
+  }
   assert.deepEqual(await store.list("note", { where: { status: "closed" }, limit: 1 }), [a]);
   const projected = await store.list("note", { projection: { version: 1, fields: ["arc", "missing"] } });
   assert.deepEqual(projected, [{ ...a, fields: { arc: "one" } }, { ...b, fields: { arc: "one" } }, c], "other versions stay whole for upgrade/refusal");

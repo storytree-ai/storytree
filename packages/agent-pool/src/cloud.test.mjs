@@ -443,6 +443,57 @@ test("3.51 · an increment with no capabilities and no contract links on an arc 
   assert.deepEqual(fires.map((fire) => fire.text), ["inc"]);
 });
 
+const INCIDENTAL_RECORDS = [
+  { id: "increment_0b4e745220dd", title: "Factory health, part 1b: name the story that owns the measure door and the factory-health defaults", body: "Plan change (story-author's work, library only, no code): decide which story owns the factory-health measure door and the cross-cutting factory-health measures, and author it if none fits.\n\nHis words, Mick by voice, answering question_17338f3fe79e: \"So I had factory measurements. Um, maybe should be its own story now.\"", word: "factory" },
+  { id: "increment_12cc7de98e57", title: "The setup check reads a whoami that does not answer in time as 'could not tell', as connecting Codex does", body: "increment_6855f33dc039 made runsElevated (packages/app-setup/src/connect/codex.ts) read a whoami that does not answer in time as \"could not tell\". The setup check still reads it as a normal terminal, so on a loaded Windows machine the check's \"elevated\" line stays silent when whoami is late.", word: "Windows" },
+  { id: "increment_2ad6aec6b07e", title: "CI health's run recorder ties pull-request runs to their pull request and keeps re-run attempts", body: "CI health's run recorder (packages/ci-health/src/ci-times/record.ts) keeps every CI try a change takes, tied to its pull request. A schema change migrates the existing CI times database in place (storytree-ci-times on the Mint box), losing no row.", word: "Mint box" },
+  { id: "increment_96c37c8f16b0", title: "The map's bottom strip shows how much friction the factory logged this week", body: "Add a friction count to the map's bottom strip, beside time to merge and plan usage, experimentally: how much friction the factory logged over the strip's week, e.g. \"Friction 9 this week\".", word: "factory" },
+];
+
+test("3.56 · an increment whose plugins read empty is eligible for the cloud though its text names the factory, the Mint box or Windows, as the four records of 2026-12-04 do", async () => {
+  for (const record of INCIDENTAL_RECORDS) {
+    assert.match(`${record.title}\n${record.body}`, new RegExp(record.word, "i"), `${record.id} holds its incidental word`);
+    assert.equal(whyNotCloud({ ...record, plugins: [] }), undefined, `${record.id} stays eligible`);
+    assert.match(whyNotCloud({ ...record, plugins: undefined }), /box-only/, `${record.id} with unread plugins keeps the broad list`);
+  }
+  for (const word of ["factory", "Mint box", "the box", "watcher", "dispatcher", "laptop", "Windows", "macOS"]) {
+    assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: `Make the CLI's arc list sort by priority, as the ${word} reads it.`, plugins: [] }), undefined, `${word} alone is not a box need`);
+  }
+});
+
+test("3.56 · the overflow fires an increment whose plugins read empty and whose text names the factory or the Mint box, and still skips one that names a real box need", async () => {
+  const [factory, recorder] = [INCIDENTAL_RECORDS[0], INCIDENTAL_RECORDS[2]];
+  const found = work([factory.id, recorder.id, "increment_box"]);
+  found.increments[0].title = factory.title;
+  found.increments[1].title = recorder.title;
+  const bodies = { [factory.id]: factory.body, [recorder.id]: recorder.body, increment_box: "Run the dispatcher under systemd on the Mint box." };
+  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id], plugins: async () => [] });
+  await poolRun({ found, cloud });
+  assert.deepEqual(fires.map((fire) => fire.text).sort(), [factory.id, recorder.id].sort(), "the incidental words fire, the systemd one stays home");
+});
+
+test("3.56 · an increment whose plugins read empty stays home as box-only when its text names infra/, systemd, ssh mint, lag runs, a GPU, the desktop app or apps/desktop", async () => {
+  const needs = [
+    ["infra/", "Change infra/pool.service to restart on failure."],
+    ["systemd", "Run the pool service under systemd."],
+    ["ssh mint", "Check the log with ssh mint."],
+    ["lag runs", "Repeat the lag runs."],
+    ["gpu", "Draw the globe on the GPU."],
+    ["desktop app", "Open the desktop app and click the tab."],
+    ["apps/desktop", "Edit apps/desktop/main.ts."],
+  ];
+  for (const [marker, body] of needs) {
+    assert.match(whyNotCloud({ id: "x", title: "Sort arcs", body, plugins: [] }), new RegExp(`box-only: it names ${marker}`, "i"), `${marker} keeps it home`);
+  }
+});
+
+test("3.56 · an increment whose plugins read empty keeps its other reasons: a machine, an agent role, read-only work and a factory plugin", async () => {
+  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "The factory logged it.", machine: "laptop", plugins: [] }), /needs laptop/);
+  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "Change .claude/agents/explorer.md for the factory.", plugins: [] }), /agent roles/);
+  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "needs: read-only. The factory.", plugins: [] }), /read-only or blind/);
+  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "The factory.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop/);
+});
+
 const REPORT = "Fault text.\n\nCloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.\nMore detail line.";
 const REPORT_WHY = "ended without a hand-over: Cloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.";
 

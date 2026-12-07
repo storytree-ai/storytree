@@ -53,15 +53,16 @@ export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, 
   const drawn = linkedStores(tree.stories).map(({ address, medium, tables }) => ({ address, medium, tables: tables.map(({ name }) => name) }));
   const parts = [...sceneParts(survey, new Map(tree.stories.flatMap(({ capabilities }) => capabilities.map(({ id, title }) => [id, title] as const)))),
     ...[...tops].flatMap(([story, own]) => own.map((top) => topScene(story, top, deepest, topOf)))];
-  const pinned = pins.map((reading) => inTopPart(reading, topOf));
+  const shareOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).map((member) => [member, top.within?.[member] ?? member] as const)));
+  const pinned = pins.map((reading) => inTopPart(reading, topOf, shareOf));
   return { islands, links: rolledLinks(deepest, topOf), ...(plumbing.length === 0 ? {} : { plumbing }), ...(edges.length === 0 ? {} : { edges }), ...(contracts.length === 0 ? {} : { contracts }), ...(drawn.length === 0 ? {} : { stores: drawn }), ...(parts.length === 0 ? {} : { parts }), ...(pinned.length === 0 ? {} : { pins: pinned }) };
 }
 
-function inTopPart(reading: PinReading, topOf: ReadonlyMap<string, string>): PinReading {
+function inTopPart(reading: PinReading, topOf: ReadonlyMap<string, string>, shareOf: ReadonlyMap<string, string>): PinReading {
   const { anchor } = reading.pin.fields;
   const top = "capability" in anchor ? topOf.get(anchor.capability) : undefined;
   if (top === undefined || !("capability" in anchor)) return reading;
-  return { ...reading, pin: { ...reading.pin, fields: { ...reading.pin.fields, anchor: { capability: top, part: anchor.capability } } } };
+  return { ...reading, pin: { ...reading.pin, fields: { ...reading.pin.fields, anchor: { capability: top, part: shareOf.get(anchor.capability) ?? anchor.capability } } } };
 }
 
 function plumbingCalls(tree: AnnotatedTree, survey: Readonly<Record<string, StorySurvey>>): Plumbing[] {

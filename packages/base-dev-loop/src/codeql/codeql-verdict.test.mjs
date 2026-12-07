@@ -153,3 +153,14 @@ test("5.4 · the command line's judge prints the reason and exits 1 on a new hig
   assert.equal((await run(["judge", dir], { ...env, CODEQL_ADVANCED_SETUP: "false" })).code, 0);
   assert.equal((await run(["judge", dir], { ...env, CODEQL_REF: "refs/heads/main" })).code, 0);
 });
+
+test("5.4 · importing the module as a library runs no command: it prints nothing and exits 0 even with the job's environment set", async () => {
+  const href = new URL("./codeql-verdict.mjs", import.meta.url).href;
+  const done = await new Promise((resolve) => {
+    execFile(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(href)});`],
+      { env: { PATH: process.env.PATH, CODEQL_ADVANCED_SETUP: "true", CODEQL_REF: "refs/pull/9/merge" }, encoding: "utf8" },
+      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, out: stdout, err: stderr }));
+  });
+  assert.equal(done.code, 0, done.out + done.err);
+  assert.equal(done.out, "");
+});

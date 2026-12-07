@@ -448,3 +448,86 @@ test("2.14 · a real capture browser whose close hangs after disconnect is kille
   assert.equal(await closeBrowser(browser, { afterDisconnectMs: 0 }), "killed");
   assert.ok(child.stdio.every(stream => stream == null || stream.destroyed), "the browser's pipes are let go");
 });
+
+const launchedChrome = chromium.launch.bind(chromium);
+
+async function liveCapture(t: TestContext, page: string, run: (folder: string) => Promise<unknown>): Promise<void> {
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-live-page-"));
+  t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
+  writeFileSync(path.join(folder, "index.html"), page);
+  t.mock.method(chromium, "launch", () => launchedChrome({ channel: "chrome", headless: true, timeout: 60_000 }));
+  await run(folder);
+}
+
+const READY_PAGE = `<body><script>
+  window.openedWith = JSON.stringify(Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)])));
+  document.body.dataset.state = "ready";
+</script></body>`;
+
+test("2.70 · a capture handed a live library's layouts opens its page with them, unless it names its own, and hands keep the page's storage after each settling", async t => {
+  const layouts = { "storytree.territories.story_a": "last-a", "storytree.roads.story_a": "roads-a" };
+  const guide = { "storytree:setup:guide-seen:v1": "yes" };
+  const opened = async (page: Page) => JSON.parse(await page.evaluate<string>("window.openedWith")) as Record<string, string>;
+  await liveCapture(t, READY_PAGE, async folder => {
+    const kept: Record<string, string>[] = [];
+    const seen: unknown[] = [];
+    const live = { layouts, keep: async (storage: Record<string, string>) => { kept.push(storage); } };
+    const settledTo = (story: string) => ({
+      name: story, picture: false,
+      prepare: async ({ page }: { page: Page }) => { await page.evaluate(`localStorage.setItem("storytree.territories.${story}", "settled-${story}")`); },
+      measure: async ({ page }: { page: Page }) => { seen.push({ opened: await opened(page), keeps: kept.length }); },
+    });
+    await runCapture({ folder, dist: folder, answers: {}, live, views: [settledTo("story_b"), settledTo("story_c")] } as Parameters<typeof runCapture>[0]);
+    assert.deepEqual(seen, [
+      { opened: { ...layouts, ...guide }, keeps: 1 },
+      { opened: { ...layouts, ...guide }, keeps: 2 },
+    ], "the page opened with the live layouts before its scripts ran, and keep had been handed storage once per settling by each view's measure");
+    assert.deepEqual(kept, [
+      { ...layouts, ...guide, "storytree.territories.story_b": "settled-story_b" },
+      { ...layouts, ...guide, "storytree.territories.story_b": "settled-story_b", "storytree.territories.story_c": "settled-story_c" },
+    ], "each keep was handed the page's whole storage as the settling left it, which the file's keep then filters");
+  });
+
+  await liveCapture(t, READY_PAGE, async folder => {
+    const own = { "storytree.territories.mine": "mine" };
+    const kept: Record<string, string>[] = [];
+    let first: Record<string, string> = {};
+    await runCapture({ folder, dist: folder, answers: {}, layouts: own, live: { layouts, keep: async (storage: Record<string, string>) => { kept.push(storage); } },
+      views: [{ name: "own", picture: false, measure: async ({ page }) => { first = await opened(page); } }] } as Parameters<typeof runCapture>[0]);
+    assert.deepEqual(first, { ...own, ...guide }, "a capture that names its own layouts opens with those alone");
+    assert.equal(kept.length, 1, "and still keeps what its map settles to");
+  });
+});
+
+const VIRTUAL_CLOCK_PAGE = (stepMs: number, settledAt: number | null) => `<body><script>
+  const mark = on => { document.querySelector("[data-layout]")?.remove(); const m = document.createElement("div"); m.dataset.layout = on ? "settled" : "laying-out";
+    if (!on) { m.dataset.layoutIslands = JSON.stringify([{ story: "story_b", state: "searching" }, { story: "story_c", state: "queued" }]); m.textContent = "laying out 2 of 35 islands"; }
+    document.body.append(m); };
+  window.storytreeGlobe = { islands: () => [{ story: "story_b", title: "Beta story" }, { story: "story_c", title: "Gamma story" }] };
+  document.body.dataset.state = "ready";
+  mark(false);
+  let frame = 0, now = 0;
+  performance.now = () => now;
+  requestAnimationFrame = callback => setTimeout(() => { frame++; now += ${stepMs}; if (frame === ${settledAt ?? -1}) mark(true); callback(now); }, 0);
+</script></body>`;
+
+test("2.70 · a live capture's settling waits for a map that settles after three minutes, up to an hour, and a timeout still names every unsettled island and its state", async t => {
+  const view = { name: "forest", picture: false } as const;
+  const live = { layouts: {}, keep: async () => {} };
+  const run = (folder: string, withLive: boolean) => runCapture({ folder, dist: folder, answers: {}, ...(withLive ? { live } : {}), views: [view] } as Parameters<typeof runCapture>[0]);
+
+  await liveCapture(t, VIRTUAL_CLOCK_PAGE(10_000, 40), async folder => {
+    await assert.rejects(run(folder, false), /did not say it had settled within 180000 ms/, "a seeded capture keeps its three-minute bound against a map that settles after seven");
+    await run(folder, true);
+  });
+
+  await liveCapture(t, VIRTUAL_CLOCK_PAGE(60_000, null), async folder => {
+    await assert.rejects(run(folder, true), (error: Error) => {
+      assert.match(error.message, /did not say it had settled within 3600000 ms/, "a live capture's bound is an hour");
+      assert.match(error.message, /Beta story \(story_b\).*searching/, "the searching island is named with its state");
+      assert.match(error.message, /Gamma story \(story_c\).*queued/, "the queued island is named with its state");
+      assert.match(error.message, /laying out 2 of 35 islands/, "beside the aggregate progress");
+      return true;
+    });
+  });
+});

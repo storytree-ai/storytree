@@ -37,13 +37,13 @@ function standIn(t: { after: (fn: () => void | Promise<void>) => void }, source:
 }
 
 async function refusalOf(run: Promise<unknown>): Promise<string> {
-  try {
-    await run;
-  } catch (error) {
+  let message = "";
+  await assert.rejects(run, (error: unknown) => {
     assert.ok(error instanceof VerbRefusal, `expected a VerbRefusal, got ${String(error)}`);
-    return error.message;
-  }
-  assert.fail("the setup run was not refused");
+    message = error.message;
+    return true;
+  });
+  return message;
 }
 
 for (const action of ["install", "remove"]) {

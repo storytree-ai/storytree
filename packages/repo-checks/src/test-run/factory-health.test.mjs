@@ -43,6 +43,44 @@ test("7.18 · the factory-health tick tells the verdict turns from the box's app
   assert.match(none.out, /no factory clone/);
 });
 
+test("7.22 · the factory-health tick runs the transcript retention pass from the box's approved storytree checkout, never its own runner; a pass that fails, or no checkout there, is said in the log and the tick goes on", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-prune-")));
+  t.after(() => removeTemp(root));
+  const runner = path.join(root, "runner");
+  const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
+  mkdirSync(path.dirname(tick), { recursive: true });
+  copyFileSync(script, tick);
+  const checkout = path.join(root, "storytree");
+  mkdirSync(checkout);
+  const bin = path.join(root, "bin");
+  mkdirSync(bin);
+  const calls = path.join(root, "calls.log");
+  writeFileSync(path.join(bin, "pnpm"), `#!/usr/bin/env bash\necho "$PWD: $*" >> "${calls}"\n[ "$*" != "-s storytree session prune-transcripts" ] || [ -z "$PRUNE_FAILS" ] || exit 1\n`);
+  chmodSync(path.join(bin, "pnpm"), 0o755);
+  const run = (tellFrom, extra = {}) => {
+    writeFileSync(calls, "");
+    const out = execFileSync("bash", [tick], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, ...extra },
+    });
+    return { out, prunes: readFileSync(calls, "utf8").split("\n").filter((line) => line.endsWith("storytree session prune-transcripts")) };
+  };
+
+  const pruned = run(checkout);
+  assert.deepEqual(pruned.prunes, [`${checkout}: -s storytree session prune-transcripts`]);
+  assert.match(pruned.out, /no factory clone/);
+
+  const failed = run(checkout, { PRUNE_FAILS: "1" });
+  assert.deepEqual(failed.prunes, [`${checkout}: -s storytree session prune-transcripts`]);
+  assert.match(failed.out, /(retention pass|prune-transcripts)[^\n]*fail/i);
+  assert.match(failed.out, /no factory clone/);
+
+  const none = run(path.join(root, "missing"));
+  assert.deepEqual(none.prunes, []);
+  assert.match(none.out, /no storytree checkout at .*missing/);
+  assert.match(none.out, /no factory clone/);
+});
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0);

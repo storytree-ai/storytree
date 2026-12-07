@@ -167,7 +167,7 @@ export class VerdictTelling {
         "",
         `Test: ${test}${story === null ? "" : ` (story: ${story.fields.title})`}${contract === null ? "" : `; contract: ${contract.fields.title}`}.`,
         "",
-        "What to do: find why the test is flaky, and fix the test quietly when the fix is clear-cut (it waits for what it checks, it no longer depends on timing, order or a shared resource), keeping what it checks. Only when the fix would change what the test checks, raise an open question to the owner on this arc, holding this increment.",
+        "What to do: find why the test is flaky, and fix the test quietly when the fix is clear-cut (it waits for what it checks, it no longer depends on timing, order or a shared resource), keeping what it checks. A retry the fix adds goes through the shared retry helper (retryStep from @storytree/test-waits), whose marker the CI harvest counts in green runs, so the next flaky test's retry is seen too. Only when the fix would change what the test checks, raise an open question to the owner on this arc, holding this increment.",
         "",
         "Flakes seen:",
         evidence,

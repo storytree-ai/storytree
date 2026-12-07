@@ -245,3 +245,60 @@ test("3.9 the board carries the library's repository cut-over into its snapshot,
   assert.equal("cutover" in await readBoard("p", reads), false);
   assert.equal("cutover" in await readBoard("p", { ...reads, prCutover: async () => undefined }), false);
 });
+
+const refusal = "record increment_x (increment) was written on schema version 4, which is newer than version 3.";
+
+test("3.1 a board whose first read is refused says so and keeps saying so when news that holds no work change reaches it while that read is on its way", async () => {
+  let refuse!: (cause: Error) => void;
+  let release!: (ms: number) => void;
+  const gate = new Promise<number>((resolve) => { release = resolve; });
+  const reads: BoardReads = {
+    changesSince: async () => ({ changes: [], cursor: 0 }),
+    linesSince: async () => ({ lines: [], cursor: 0 }),
+    boardArcs: () => new Promise((_, reject) => { refuse = reject; }), closedArcs: async () => [],
+    holds: async () => ({ waits: {}, heldOn: {} }),
+    idleAfterMs: () => gate,
+  };
+  const reading = scriptedReading();
+  let state: BoardState | undefined;
+  const watcher = watchBoard({ project: "p", reads, reading, timers: { now: () => Date.parse("2026-10-19T10:00:00Z"), every: () => () => {} }, onState: (next) => { state = next; } });
+  try {
+    const news = reading.news({ lines: [{ kind: "session-started", source: "hook", harness: "codex", session: "s", seq: 1, at: "2026-10-19T10:00:00Z", project: "p" }] });
+    await until(() => refuse !== undefined);
+    refuse(new Error(refusal));
+    await until(() => state?.status === "error");
+    release(5 * 60_000);
+    await news;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual({ status: state?.status, error: state?.error }, { status: "error", error: refusal });
+  } finally {
+    watcher.stop();
+  }
+});
+
+test("3.1 a board whose re-read for news that holds a work change is refused says so, keeping the board it last drew", async () => {
+  const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
+  let calls = 0;
+  const reads: BoardReads = {
+    changesSince: async () => ({ changes: [], cursor: 0 }),
+    linesSince: async () => ({ lines: [], cursor: 0 }),
+    boardArcs: async () => {
+      if (++calls > 1) throw new Error(refusal);
+      return [{ arc, increments: [], questions: [], state: "active" }];
+    }, closedArcs: async () => [],
+    holds: async () => ({ waits: {}, heldOn: {} }),
+  };
+  const page = scriptedReading();
+  let listener: Parameters<typeof page.subscribe>[0] | undefined;
+  const reading = { held: () => page.held(), subscribe: (ears: Parameters<typeof page.subscribe>[0]) => { listener = ears; return () => {}; } };
+  let state: BoardState | undefined;
+  const watcher = watchBoard({ project: "p", reads, reading, timers: { now: () => Date.parse("2026-10-19T10:00:00Z"), every: () => () => {} }, onState: (next) => { state = next; } });
+  try {
+    await until(() => state?.status === "ready");
+    await Promise.resolve(listener?.onNews({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated", record: arc }], lines: [] })).catch(() => {});
+    await until(() => state?.status === "error");
+    assert.deepEqual({ status: state?.status, error: state?.error, lanes: state?.board?.lanes.map(({ id }) => id) }, { status: "error", error: refusal, lanes: ["arc_1"] });
+  } finally {
+    watcher.stop();
+  }
+});

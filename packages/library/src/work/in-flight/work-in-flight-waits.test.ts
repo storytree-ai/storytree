@@ -1,10 +1,9 @@
-// Capability 10 · Arcs and increments
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
-import { OBSERVED } from "../../health/testing/health-record.js";
+import { OBSERVED } from "../../map/health/testing/health-record.js";
 import { SchemaError } from "../../records/index.js";
 import { withCountedProject } from "../../testing/pg.js";
 import { WaitLoopError } from "../index.js";

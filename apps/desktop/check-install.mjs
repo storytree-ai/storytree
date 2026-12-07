@@ -103,7 +103,7 @@ function checkOldUninstallerBounded(tools, env, neighbours) {
     console.log(`4.46 PASS (Windows x64): an update whose old uninstaller never returns finished in ${seconds} s, stopped the old folder's agent-tools node.exe, recorded it so the session it cut off was told, and left programs beside it running`);
   } finally {
     if (toolServer.exitCode === null) toolServer.kill();
-    spawnSync("taskkill", ["/F", "/T", "/IM", "old-uninstaller.exe"]);
+    spawnSync("taskkill", ["/F", "/T", "/IM", "old-uninstaller.exe"], { timeout: 3_000 });
   }
 }
 

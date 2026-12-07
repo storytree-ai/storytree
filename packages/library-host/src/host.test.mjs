@@ -8,7 +8,76 @@ import { promisify } from 'node:util';
 import { bundleRuntime, checkedCounts, checkedManifest, checkedPrefix, dumpCommand, dumpRole, lastDigest, mintProject, nextDigest, restoreCommand, restorer, saveDigest, timerUnits } from './host.mjs';
 import * as host from './host.mjs';
 
-test('1.1 · a backup is refused when a restore loses rows, adds tables, or omits tables', () => {
+test('1.8 · every six-hourly backup carries the four core databases, and only midnight UTC adds storytree-activity', () => {
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  assert.deepEqual(host.backedDatabases(new Date('2026-12-07T00:00:00Z')),
+    ['storytree_storytree', 'storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality']);
+  for (const hour of ['06', '12', '18']) {
+    assert.deepEqual(host.backedDatabases(new Date(`2026-12-07T${hour}:00:00Z`)), core);
+  }
+});
+
+test('1.8 · the 06:00 UTC backup dumps every selected core database in order and returns every entry', async () => {
+  assert.equal(typeof host.backupSelected, 'function', 'backupSelected is exported for the backup loop');
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  const calls = [];
+  const entries = await host.backupSelected(new Date('2026-12-07T06:00:00Z'), async name => {
+    calls.push(name);
+    return { name, file: `${name}.dump` };
+  });
+  assert.deepEqual(calls, core);
+  assert.deepEqual(entries, core.map(name => ({ name, file: `${name}.dump` })));
+});
+
+test('1.8 · the 06:00 UTC backup owns each 0.3 database, dumps and scratch-restores every selected entry in order, and returns them all', async () => {
+  assert.equal(typeof host.backupEntries, 'function', 'backupEntries is exported for the full per-database backup loop');
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  const directory = '/backups/20261207T060000000Z-deadbeef';
+  const entries = core.map(name => ({ name, file: `${name}.dump`, rows: { 'public.record': '17' } }));
+  const calls = [];
+  const returned = await host.backupEntries(new Date('2026-12-07T06:00:00Z'), directory, {
+    ownedDatabase: async name => { calls.push(['ownedDatabase', name]); },
+    dump: async (name, dumpDirectory) => {
+      calls.push(['dump', name, dumpDirectory]);
+      return entries[core.indexOf(name)];
+    },
+    scratchRestore: async (restoreDirectory, entry) => { calls.push(['scratchRestore', restoreDirectory, entry]); },
+    log: message => { calls.push(['log', message]); },
+  });
+  assert.deepEqual(calls, [
+    ['ownedDatabase', 'storytree_storytree'],
+    ['dump', 'storytree_storytree', directory],
+    ['scratchRestore', directory, entries[0]],
+    ['log', 'Dumped, restored and checked storytree_storytree'],
+    ['ownedDatabase', 'storytree-trunks'],
+    ['dump', 'storytree-trunks', directory],
+    ['scratchRestore', directory, entries[1]],
+    ['log', 'Dumped, restored and checked storytree-trunks'],
+    ['dump', 'storytree-lag', directory],
+    ['scratchRestore', directory, entries[2]],
+    ['log', 'Dumped, restored and checked storytree-lag'],
+    ['dump', 'storytree-quality', directory],
+    ['scratchRestore', directory, entries[3]],
+    ['log', 'Dumped, restored and checked storytree-quality'],
+  ]);
+  assert.deepEqual(returned, entries);
+});
+
+test('1.7 · a backup dry-run prints the four core databases at 06:00 UTC and the full five-database list at midnight UTC', async () => {
+  const dryRun = async now => {
+    const lines = [];
+    const original = console.log;
+    console.log = (...args) => { lines.push(args.join(' ')); };
+    try { await host.main(['backup', '--dry-run'], now); } finally { console.log = original; }
+    return lines;
+  };
+  const atSix = await dryRun(new Date('2026-12-07T06:00:00Z'));
+  const atMidnight = await dryRun(new Date('2026-12-08T00:00:00Z'));
+  assert.equal(atSix[0], "DRY RUN backup: databases storytree_storytree, storytree-trunks, storytree-lag, storytree-quality; local socket /var/run/postgresql:5432; bucket gs://<the Mint service account's project>-library-backups.");
+  assert.equal(atMidnight[0], "DRY RUN backup: databases storytree_storytree, storytree-activity, storytree-trunks, storytree-lag, storytree-quality; local socket /var/run/postgresql:5432; bucket gs://<the Mint service account's project>-library-backups.");
+});
+
+test('1.1 · a backup is refused when a restore loses copied rows, adds tables, or omits tables', () => {
   const source = { 'public.record': '17', 'public.record_event': '43' };
   assert.doesNotThrow(() => checkedCounts(source, { ...source }));
   for (const restored of [{ ...source, 'public.record': '16' }, { ...source, extra: '0' }, { 'public.record': '17' }]) {
@@ -16,10 +85,46 @@ test('1.1 · a backup is refused when a restore loses rows, adds tables, or omit
   }
 });
 
+test('1.9 · only the storytree_storytree dump excludes public.embedding rows', () => {
+  const server = { host: '/var/run/postgresql', port: 5432, user: 'operator' };
+  const excluded = '--exclude-table-data=public.embedding';
+  const library = dumpCommand(server, 'storytree_storytree', 'snap', 'storytree_library', '/d/storytree_storytree.dump');
+  assert.equal(library.args.filter(arg => arg === excluded).length, 1);
+  for (const database of ['storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality']) {
+    assert.ok(!dumpCommand(server, database, 'snap', 'storytree_library', `/d/${database}.dump`).args.includes(excluded), database);
+  }
+});
+
+test('1.9 · restore row counts ignore public.embedding on either side and still reject copied-row differences', () => {
+  const copied = { 'public.record': '17' };
+  assert.doesNotThrow(() => checkedCounts({ ...copied, 'public.embedding': '120' }, copied));
+  assert.doesNotThrow(() => checkedCounts(copied, { ...copied, 'public.embedding': '0' }));
+  assert.throws(() => checkedCounts({ ...copied, 'public.embedding': '120' }, { 'public.record': '16', 'public.embedding': '120' }), /row counts/);
+});
+
+test('1.9 · row counts omit public.embedding without querying it and still count other tables', async () => {
+  const queries = [];
+  const client = {
+    query: async sql => {
+      queries.push(sql);
+      if (sql.includes('FROM pg_tables')) return { rows: [{ schemaname: 'public', tablename: 'record' }, { schemaname: 'public', tablename: 'embedding' }] };
+      return { rows: [{ n: sql.includes('FROM "public"."record"') ? '17' : '120' }] };
+    },
+  };
+  assert.deepEqual(await host.operator.counts(client), { 'public.record': '17' });
+  assert.ok(!queries.some(sql => sql.includes('FROM "public"."embedding"')));
+});
+
 test('1.1 · a restore accepts only a complete manifest with safe dump names and hashes', () => {
   const databases = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
   const good = { format: 1, databases: databases.map(name => ({ name, file: `${name}.dump`, sha256: 'a'.repeat(64), bytes: 123, rows: { 'public.record': '1' } })) };
   assert.doesNotThrow(() => checkedManifest(good));
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  const current = { ...good, databases: core.map(name => ({ ...good.databases[0], name, file: `${name}.dump` })) };
+  assert.doesNotThrow(() => checkedManifest(current));
+  for (const name of core) {
+    assert.throws(() => checkedManifest({ ...current, databases: current.databases.filter(d => d.name !== name) }), /manifest/);
+  }
   const lag = { ...good.databases[0], name: 'storytree-lag', file: 'storytree-lag.dump' };
   assert.doesNotThrow(() => checkedManifest({ ...good, databases: [...good.databases, lag] }));
   assert.throws(() => checkedManifest({ ...good, databases: [...good.databases.slice(1), lag] }), /manifest/);

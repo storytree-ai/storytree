@@ -42,6 +42,7 @@
     "@storytree/plan-usage": "workspace:*"
   },
   "devDependencies": {
+    "@storytree/property-checks": "workspace:*",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@storytree/surface-feedback": "workspace:*",

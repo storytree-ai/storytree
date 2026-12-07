@@ -5,6 +5,8 @@ import { killWaitRepoProblems } from "./kill-wait.mjs";
 import { lengthReport, lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 import { boundaryProblems } from "./package-boundaries.mjs";
+import { jsonLinesReadlineRepoProblems } from "./json-lines-readline.mjs";
+import { pgPoolOutsideLibraryRepoProblems } from "./pg-pool-outside-library.mjs";
 import { processMatchProblems } from "./process-match.mjs";
 import { typeImportProblems } from "./type-imports.mjs";
 import { workflowEnvProblems } from "./workflow-env.mjs";
@@ -15,6 +17,8 @@ export const RULES = [
   { name: "allocation", problems: allocationProblems },
   { name: "process-match", problems: processMatchProblems },
   { name: "kill-wait", problems: killWaitRepoProblems },
+  { name: "pg-pool-outside-library", problems: pgPoolOutsideLibraryRepoProblems },
+  { name: "json-lines-readline", problems: jsonLinesReadlineRepoProblems },
   { name: "workflow-env", problems: workflowEnvProblems },
   { name: "oxlint", problems: oxlintProblems },
   { name: "length", warnings: lengthWarnings },

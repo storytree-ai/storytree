@@ -1,7 +1,7 @@
-// Capability 3 · Keeping the host running
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -9,7 +9,7 @@ import { test, type TestContext } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { requestStop, takeStop } from "../listing/status.js";
-import { hostScript, hostTask, installTask, stopRunningHost, TASK_NAME, uninstallTask } from "./scheduled-task.js";
+import { endTree, hostScript, hostTask, installTask, stopRunningHost, TASK_NAME, uninstallTask } from "./scheduled-task.js";
 
 function tempDir(t: TestContext): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-host-task-")));
@@ -124,4 +124,39 @@ test("3.4 · On Windows, install and uninstall manage the scheduled task", async
   assert.equal(await stopRunningHost(stopper(42, false)), "ended");
   assert.deepEqual(said.splice(0), ["asked", "ended 42"], "a host still running after the wait is ended");
   assert.equal(await stopRunningHost(stopper(43, false)), "none", "a host no longer running is left alone");
+});
+
+test("3.4 · endTree gives taskkill a three-second timeout", (t) => {
+  const calls: unknown[] = [];
+  const original = childProcess.execFileSync;
+  const kill = ((command: string, args: string[], options: object) => {
+    if (command !== "taskkill.exe") return original(command, args, options as never);
+    calls.push({ command, args, options });
+    return Buffer.alloc(0);
+  }) as unknown as typeof execFileSync;
+  const mock = t.mock.method(childProcess, "execFileSync", kill);
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+
+  endTree(42);
+
+  assert.deepEqual(calls, [{ command: "taskkill.exe", args: ["/PID", "42", "/T", "/F"], options: { stdio: ["ignore", "pipe", "pipe"], timeout: 3_000 } }]);
+});
+
+test("3.4 · endTree treats taskkill's timeout as ended and rethrows any other failure", (t) => {
+  const calls: string[] = [];
+  const original = childProcess.execFileSync;
+  const kill = ((command: string, args: string[]) => {
+    if (command !== "taskkill.exe") return original(command, args);
+    calls.push(args[1]!);
+    const code = calls.length === 1 ? "ETIMEDOUT" : "EPERM";
+    throw Object.assign(new Error(code), { code });
+  }) as unknown as typeof execFileSync;
+  const mock = t.mock.method(childProcess, "execFileSync", kill);
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+
+  assert.doesNotThrow(() => endTree(42));
+  assert.throws(() => endTree(43), /EPERM/);
+  assert.deepEqual(calls, ["42", "43"]);
 });

@@ -1,0 +1,114 @@
+{
+  "story": "story_6def59292b78",
+  "proposal": "increment_b3ffe111981a",
+  "rules": "rules v3 (docs/research/capability-tree-rules/rules-v3.md, process_f0962225c806): the tree all three v3 runs gave (runs/ctx-v3-1.json to 3, structure identical), titles chosen from the three runs' names. A drawing only: no plan, contract or code changed.",
+  "nodes": [
+    {
+      "id": "front-door",
+      "title": "Offer the front door",
+      "files": [
+        "packages/project-and-caller/src/index.ts"
+      ],
+      "entry": "packages/project-and-caller/src/index.ts",
+      "was": [
+        2
+      ],
+      "rule": "R2",
+      "why": "The package's entry file (index.ts) is how every user comes in, so by R2 it is an own file of the front door, which owns no job. Today it sits in 2 · Settings."
+    },
+    {
+      "id": "settings-view",
+      "parent": "front-door",
+      "title": "Show the settings view",
+      "files": [
+        "packages/project-and-caller/src/view/decision-rights.ts",
+        "packages/project-and-caller/src/view/index.ts",
+        "packages/project-and-caller/src/view/render.ts",
+        "packages/project-and-caller/src/view/styles.ts"
+      ],
+      "entry": "packages/project-and-caller/src/view/index.ts",
+      "was": [
+        2
+      ],
+      "rule": "R2",
+      "why": "The view folder is a surface (R2), so it is the door's one child. Today its files sit in 2 · Settings."
+    },
+    {
+      "id": "keep-settings",
+      "title": "Keep settings",
+      "files": [
+        "packages/project-and-caller/src/settings/bridge.ts",
+        "packages/project-and-caller/src/settings/decision-rights.ts",
+        "packages/project-and-caller/src/settings/delegations.ts",
+        "packages/project-and-caller/src/settings/panel.ts",
+        "packages/project-and-caller/src/settings/parts.ts",
+        "packages/project-and-caller/src/settings/services.ts",
+        "packages/project-and-caller/src/settings/settings.ts",
+        "packages/project-and-caller/src/settings/stored-checks.ts",
+        "packages/project-and-caller/src/settings/system.ts"
+      ],
+      "was": [
+        2
+      ],
+      "rule": "R1, R5",
+      "why": "The settings folder is one leaf (R5): what the user set on this computer, read and written, with its checks. Today 2 · Settings, without the entry file and the view."
+    },
+    {
+      "id": "find-project",
+      "parent": "keep-settings",
+      "title": "Find the project",
+      "files": [
+        "packages/project-and-caller/src/routing/index.ts",
+        "packages/project-and-caller/src/routing/local-handoff.ts",
+        "packages/project-and-caller/src/routing/project-choice.ts",
+        "packages/project-and-caller/src/routing/routing.ts",
+        "packages/project-and-caller/src/routing/trunks.ts",
+        "packages/project-and-caller/src/routing/windows-security.ts"
+      ],
+      "entry": "packages/project-and-caller/src/routing/index.ts",
+      "was": [
+        1
+      ],
+      "rule": "R5, R6a",
+      "why": "The routing folder, kept whole (R5): finding the project for a folder, its trunks and the local hand-off. Settings and routing import each other with nothing to move (both only read), so R6a nests the smaller (routing, about 710 lines) inside the larger (settings, about 950). project-choice.ts goes with its folder; today it is an exception assigned to 2 · Settings."
+    },
+    {
+      "id": "name-caller",
+      "title": "Name the calling session",
+      "files": [
+        "packages/project-and-caller/src/caller/caller.ts",
+        "packages/project-and-caller/src/caller/harnesses.ts",
+        "packages/project-and-caller/src/caller/index.ts"
+      ],
+      "entry": "packages/project-and-caller/src/caller/index.ts",
+      "was": [
+        3
+      ],
+      "rule": "R1, R5",
+      "why": "The caller folder is one leaf (R5): which agent harness is calling. Unchanged from today's 3 · The caller."
+    },
+    {
+      "id": "sign-in",
+      "title": "Sign in users",
+      "files": [
+        "packages/project-and-caller/src/identity/client.ts",
+        "packages/project-and-caller/src/identity/command.ts",
+        "packages/project-and-caller/src/identity/desktop.ts",
+        "packages/project-and-caller/src/identity/http.ts",
+        "packages/project-and-caller/src/identity/index.ts",
+        "packages/project-and-caller/src/identity/service.ts",
+        "packages/project-and-caller/src/identity/session-store.ts",
+        "packages/project-and-caller/src/identity/store.ts",
+        "packages/project-and-caller/src/identity/verbs.ts",
+        "packages/project-and-caller/src/identity/workos-token.ts"
+      ],
+      "entry": "packages/project-and-caller/src/identity/index.ts",
+      "was": [
+        5,
+        6
+      ],
+      "rule": "R1, R5",
+      "why": "The identity folder is one leaf (R5), so today's 5 · Portable user identity (the server side: service, store, http) and 6 · Social sign-in and session (the client: sign-in, session, the command and verbs files) become one. Its command and verbs files sit in a job's folder, so R2 leaves them there rather than in the door."
+    }
+  ]
+}

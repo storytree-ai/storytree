@@ -282,5 +282,5 @@ export const REVERTS: readonly ContractEntry[] = [
   ["2.19", "revertWrites is refused, writing nothing, naming each record another writer wrote to after that writer's first write", revertWritesRefusesLaterWriter],
   ["2.20", "a write made for a writer who had read outside text keeps what it read in its history entry; a write without one carries no mark", outsideReadIsKept],
   ["2.24", "inOneWrite commits every write its work makes together, or none when the work throws", inOneWriteIsAtomic],
-  ["2.25", "saveAll saves every record given in one write, each with its history entry in the order given, or none when one is refused", saveAllIsAtomic],
+  ["2.25", "saveAll saves every record given in one write, by default each with its history entry in the order given, or none when one is refused", saveAllIsAtomic],
 ];

@@ -80,7 +80,7 @@ import { registersSignInScheme, routeCallback } from "./callback-check.js";
 import { answerAppEvents, answerCallbackCheckEvents } from "./app-events.js";
 import { iconColourway } from "./app-icon.js";
 import { createTrayIcon, createWindowIcon } from "./tray-icon.js";
-import { channelChoice, followReleases, installedApp, releasesInstall } from "./releases.js";
+import { channelChoice, followReleases, installedApp, registerInstalledAppUpdate, releasesInstall } from "./releases.js";
 import { keepDrawingThroughGpuResets } from "./gpu-resets.js";
 import { askToReportErrors, mainErrorRecords, reportBox } from "./main-error-records.js";
 import { packagedBuild } from "./packaged-build.js";
@@ -166,6 +166,7 @@ const stopping = appShutdown({
 let partsOff: readonly string[] = [];
 let parts = windowStandIns({ surfaces: SURFACES, pageAnswers: PAGE_ANSWERS, pageChannels: PAGE_CHANNELS }, { plugins: {} }, []);
 let releases: ReturnType<typeof followReleases>;
+registerInstalledAppUpdate({ packaged: app.isPackaged, version: () => app.getVersion(), next: () => releases?.request("status").nextBuild });
 let windowQuery: WindowQuery = {};
 let tray: Tray | undefined;
 const lifecycle = background({

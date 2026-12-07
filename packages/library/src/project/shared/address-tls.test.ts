@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";

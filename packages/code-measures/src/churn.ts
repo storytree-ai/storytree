@@ -86,12 +86,20 @@ export function churnOf(history: readonly ChurnCommit[], files: readonly SourceT
   let added = 0;
   let deleted = 0;
   for (const commit of history) {
-    const changes: PendingChange[] = commit.changes.map((change) => {
+    for (const change of commit.changes) {
       if (change.before !== undefined && change.after !== undefined && change.before.path !== change.after.path) {
         now.set(change.before.path, now.get(change.after.path) ?? change.after.path);
       }
-      return { beforePath: change.before?.path, afterPath: change.after?.path, before: counted(change.before), after: counted(change.after) };
+    }
+    const relevant = commit.changes.some((change) => {
+      const path = change.after?.path ?? change.before?.path;
+      const current = path === undefined ? undefined : now.get(path) ?? path;
+      return current !== undefined && measured.has(current);
     });
+    if (!relevant) continue;
+    const changes: PendingChange[] = commit.changes.map((change) => (
+      { beforePath: change.before?.path, afterPath: change.after?.path, before: counted(change.before), after: counted(change.after) }
+    ));
     for (const change of changes) {
       if (change.before !== undefined && change.after !== undefined) cancelWithin(change.before, change.after);
     }

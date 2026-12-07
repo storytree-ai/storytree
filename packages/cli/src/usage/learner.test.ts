@@ -158,10 +158,10 @@ test("14.16 · a drain a week or more after the last doors check reads the trail
 
 test("14.19 · the drain writes the verbs it sees mounted for the first time as a door-mounted line, once, and a verb first seen inside the window is not raised for a cut", async () => {
   await inProject([], async (world, library) => {
-    const born = { verb: "storytree session point", consumers: agent };
+    const born = { verb: "storytree session archive", consumers: agent };
     const said = await learnInDrain({ ...world, surfaces: { ...world.surfaces, commands: [...world.surfaces.commands, born] } });
     const mounted = async () => (await world.log.lines(world.project, { kinds: ["door-mounted"] })).map((line) => (line.kind === "door-mounted" ? { verbs: line.verbs, at: new Date(line.at).toISOString() } : undefined));
-    assert.deepEqual((await mounted()).slice(1), [{ verbs: ["storytree session point"], at: world.now.toISOString() }], said.join("\n"));
+    assert.deepEqual((await mounted()).slice(1), [{ verbs: ["storytree session archive"], at: world.now.toISOString() }], said.join("\n"));
     assert.deepEqual((await library.questions(world.arcs.cuts)).map((question) => question.fields.title).sort(), CUT_TITLES, "the verbs seen before the window are raised, the new one is not");
     await learnInDrain({ ...world, surfaces: { ...world.surfaces, commands: [...world.surfaces.commands, born] } });
     assert.equal((await mounted()).length, 2, "a second drain writes no second line for it");

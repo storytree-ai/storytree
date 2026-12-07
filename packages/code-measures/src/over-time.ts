@@ -32,6 +32,7 @@ export interface SeriesReading {
   readonly value: number;
   readonly runs: number;
   readonly spread: number | null;
+  readonly detail?: string;
 }
 
 export interface MeasureSeries {
@@ -49,18 +50,18 @@ export interface Window {
 }
 
 export async function seriesIn(db: MeasureReadingsDb, of: Window & { readonly project: string }): Promise<MeasureSeries[]> {
-  const { rows } = await db.query<Omit<MeasureSeries, "readings"> & Omit<SeriesReading, "committed"> & { committed: Date }>(
-    `SELECT story, measure, version, machine, unit, commit, committed, value, runs, spread
+  const { rows } = await db.query<Omit<MeasureSeries, "readings"> & Omit<SeriesReading, "committed" | "detail"> & { committed: Date; detail: string | null }>(
+    `SELECT story, measure, version, machine, unit, commit, committed, value, runs, spread, detail
       FROM measure_readings
       WHERE project = $1 AND (committed AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
       ORDER BY story, measure, version, machine, committed, commit`,
     [of.project, of.from, of.to],
   );
   const series = new Map<string, MeasureSeries>();
-  for (const { story, measure, version, machine, unit, commit, committed, value, runs, spread } of rows) {
+  for (const { story, measure, version, machine, unit, commit, committed, value, runs, spread, detail } of rows) {
     const key = JSON.stringify([story, measure, version, machine]);
     const one = series.get(key) ?? { story, measure, version, machine, unit, readings: [] };
-    one.readings.push({ commit, committed: committed.toISOString(), value, runs, spread });
+    one.readings.push({ commit, committed: committed.toISOString(), value, runs, spread, ...(detail === null ? {} : { detail }) });
     series.set(key, one);
   }
   return [...series.values()];
@@ -75,6 +76,7 @@ export interface StoryMeasure {
   readonly unit: string;
   readonly readings: readonly SeriesReading[];
   readonly latest?: number;
+  readonly detail?: string;
   readonly limits?: Limits;
   readonly reads?: Reads;
   readonly beside?: Beside;
@@ -136,7 +138,8 @@ function measureOf({ id, fields }: MeasureDefinition, series: readonly MeasureSe
   if (series.length === 0) return [{ ...named, version: Number(fields["version"]), machine: String(fields["machine"]), unit: String(fields["unit"]), readings: [] }];
   return series.map(({ version, machine, unit, readings }) => {
     const { latest, limits, reads } = xmr(readings.map(({ value }) => value));
-    return { ...named, version, machine, unit, readings, latest, ...(limits === undefined ? {} : { limits }), reads };
+    const detail = readings[readings.length - 1]?.detail;
+    return { ...named, version, machine, unit, readings, latest, ...(detail === undefined ? {} : { detail }), ...(limits === undefined ? {} : { limits }), reads };
   });
 }
 
@@ -153,8 +156,9 @@ function measureLines(one: StoryMeasure): string[] {
   const beside = besideText(one.beside);
   if (one.latest === undefined) return [`${head}: no readings${beside}`];
   const limits = one.limits === undefined ? "" : `; limits ${number(one.limits.lower)} to ${number(one.limits.upper)} around ${number(one.limits.centre)}`;
-  const series = one.readings.map(({ committed, value, runs, spread }) => `${committed.slice(0, 10)} ${number(value)}${runs > 1 ? ` (${plural(runs, "run")}, spread ${spread === null ? "none" : number(spread)})` : ""}`);
-  return [`${head}: latest ${number(one.latest)} ${one.unit} of ${plural(one.readings.length, "reading")}${limits}; ${one.reads}${beside}`, `    ${series.join(", ")}`];
+  const detail = one.detail === undefined ? "" : ` (${one.detail})`;
+  const series = one.readings.map(({ committed, value, runs, spread, detail }) => `${committed.slice(0, 10)} ${number(value)}${runs > 1 ? ` (${plural(runs, "run")}, spread ${spread === null ? "none" : number(spread)})` : ""}${detail === undefined ? "" : ` (${detail})`}`);
+  return [`${head}: latest ${number(one.latest)} ${one.unit}${detail} of ${plural(one.readings.length, "reading")}${limits}; ${one.reads}${beside}`, `    ${series.join(", ")}`];
 }
 
 export function laneLine(lane: LaneCost | undefined): string {

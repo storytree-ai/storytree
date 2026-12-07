@@ -1,4 +1,3 @@
-// Capability 2 · Store and revert records
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

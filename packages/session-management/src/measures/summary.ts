@@ -5,7 +5,10 @@ export const MEASURES: readonly { readonly name: string; readonly means: string 
   { name: "dollars", means: "those tokens at Anthropic's list price for the model that answered each request (cache writes at 1.25 times input for five minutes, twice for an hour)" },
   { name: "review rounds", means: "the change-reviewer's reviews the QA ledger recorded as taken for the increment" },
   { name: "landed", means: "the share of lanes whose increment closed landed, rather than failed or withdrawn" },
-  { name: "fix sessions", means: "fix sessions the watcher started on the increment's pull request going red, excluding backed-off fix sessions" },
+  { name: "fix sessions", means: "fix sessions the watcher started on the increment's pull request going red, repeated lines with the same fix key counting once and backed-off fix sessions excluded" },
+  { name: "review sessions", means: "review sessions the watcher started on the increment's pull requests going red" },
+  { name: "fix sessions per red", means: "fix sessions divided by distinct reds, a red being one pull request at one head and each legacy line without a head its own red, with fix and review lines included; unattributed when the increment has no red" },
+  { name: "fix sessions per pull request", means: "fix sessions divided by the distinct pull requests with reds on the increment, fix and review lines included; unattributed when the increment has no red" },
   { name: "queue reds", means: "times the merge queue removed the increment's pull request for failed checks" },
 ];
 
@@ -39,6 +42,9 @@ export interface GroupMeasures {
   readonly dollars: Spread;
   readonly rounds: Spread;
   readonly fixSessions: Spread;
+  readonly reviewSessions: Spread;
+  readonly fixSessionsPerRed: Spread;
+  readonly fixSessionsPerPullRequest: Spread;
   readonly queueReds: Spread;
 }
 
@@ -58,6 +64,9 @@ export function groupMeasures(rows: readonly LaneRow[], of: (row: LaneRow) => re
     dollars: spreadOf(mine.map((row) => row.dollars)),
     rounds: spreadOf(mine.map((row) => row.rounds)),
     fixSessions: spreadOf(mine.map((row) => row.fixSessions)),
+    reviewSessions: spreadOf(mine.map((row) => row.reviewSessions)),
+    fixSessionsPerRed: spreadOf(mine.map((row) => row.fixSessionsPerRed)),
+    fixSessionsPerPullRequest: spreadOf(mine.map((row) => row.fixSessionsPerPullRequest)),
     queueReds: spreadOf(mine.map((row) => row.queueReds)),
   })).sort((a, b) => b.lanes - a.lanes || a.title.localeCompare(b.title));
 }
@@ -127,6 +136,9 @@ function groupLines(group: GroupMeasures): string[] {
     spreadLine("dollars", group.dollars, "$"),
     spreadLine("review rounds", group.rounds, ""),
     spreadLine("fix sessions", group.fixSessions, ""),
+    spreadLine("review sessions", group.reviewSessions, ""),
+    spreadLine("fix sessions per red", group.fixSessionsPerRed, ""),
+    spreadLine("fix sessions per pull request", group.fixSessionsPerPullRequest, ""),
     spreadLine("queue reds", group.queueReds, ""),
   ];
 }

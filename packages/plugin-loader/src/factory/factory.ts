@@ -230,7 +230,7 @@ function planFile(folder: string | undefined, plugin: string): { file: string; w
   return { file, within };
 }
 
-export function pluginPlanHeld(folder: string | undefined, plugin: string): PluginPlanHeld | undefined {
+export function pluginPlanHeld(folder: string | undefined, plugin: string): (PluginPlanHeld & { committed: boolean; file: string }) | undefined {
   const named = planFile(folder, plugin);
   if (named === undefined) return undefined;
   const git = (args: string[], input?: string): Buffer | undefined => {
@@ -264,6 +264,7 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): Plug
     }
   }
   if (existsSync(named.file)) read(readFileSync(named.file, "utf8"));
+  const status = git(["status", "--porcelain", "--ignored", "--", `:(top)${relative}`]);
   const capabilities = new Set<number>();
   const contracts = new Set<string>();
   for (const version of versions) {
@@ -277,7 +278,7 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): Plug
       }
     }
   }
-  return { capabilities: [...capabilities], contracts: [...contracts], versions };
+  return { capabilities: [...capabilities], contracts: [...contracts], versions, committed: status !== undefined && status.length === 0, file: named.within };
 }
 
 export function pluginLibrarian(folder: string | undefined, plugin: string): OutsideWriter | undefined {

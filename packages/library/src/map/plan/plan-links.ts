@@ -1,0 +1,86 @@
+import { isDeepStrictEqual } from "node:util";
+
+import { type FieldsOf, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+
+import { facesOf, storyEdges } from "./plan-tree.js";
+
+export type PendingPlanChange = NonNullable<FieldsOf<"increment">["pending"]>[number];
+
+export interface Relinked {
+  readonly id: string;
+  readonly story: string;
+  readonly face: readonly string[];
+}
+export interface RelinkPlan {
+  readonly id: string;
+  readonly add: string[];
+  readonly retire: string[];
+  readonly cross: string[];
+}
+
+export async function capabilitiesOf(records: SchemaRecords, story: string, pending: readonly PendingPlanChange[] = []): Promise<SchemaRecord<"capability">[]> {
+  const retired = new Set(pending.flatMap((change) => ("retire" in change ? [change.record] : [])));
+  const after = new Map(pending.flatMap((change) => ("after" in change ? [[change.record, change.after] as const] : [])));
+  return (await records.list("capability"))
+    .filter((capability) => !retired.has(capability.id))
+    .map((capability) => {
+      const fields = after.get(capability.id);
+      return fields === undefined ? capability : { ...capability, fields: { ...capability.fields, ...fields } as typeof capability.fields };
+    })
+    .filter((capability) => capability.fields.story === story);
+}
+
+export async function contractsOf(records: SchemaRecords, capability: string): Promise<SchemaRecord<"contract">[]> {
+  return (await records.list("contract")).filter((contract) => contract.fields.capability === capability);
+}
+
+export async function faces(records: SchemaRecords, retired: ReadonlySet<string> = new Set()): Promise<Map<string, string[]>> {
+  const [capabilities, edges] = await Promise.all([records.list("capability"), records.list("edge")]);
+  return facesOf(capabilities, storyEdges(capabilities, edges.filter((edge) => !retired.has(edge.id))));
+}
+
+export async function faceOf(records: SchemaRecords, id: string): Promise<string[]> {
+  return (await faces(records)).get(id) ?? [];
+}
+
+export function withFace(record: SchemaRecord<"capability">, face: string[]): SchemaRecord<"capability"> {
+  if (face.length === 0 && record.fields.dependsOn === undefined) return record;
+  return { ...record, fields: { ...record.fields, dependsOn: face } };
+}
+
+export async function split(records: SchemaRecords, story: string, dependsOn: readonly string[]): Promise<{ same: string[]; cross: string[] }> {
+  const stories = new Map((await records.list("capability")).map((capability) => [capability.id, capability.fields.story]));
+  const unique = [...new Set(dependsOn)];
+  return { same: unique.filter((to) => stories.get(to) === story), cross: unique.filter((to) => stories.get(to) !== story) };
+}
+
+export async function dependentsOf(records: SchemaRecords, id: string): Promise<Relinked[]> {
+  const known = await faces(records);
+  const capabilities = await records.list("capability");
+  return capabilities.filter((capability) => capability.id !== id && (known.get(capability.id) ?? []).includes(id)).map((capability) => ({ id: capability.id, story: capability.fields.story, face: known.get(capability.id) ?? [] }));
+}
+
+export async function relink(records: SchemaRecords, capability: Relinked, moved: Relinked): Promise<RelinkPlan> {
+  const stories = new Map((await records.list("capability")).map((other) => [other.id, other.fields.story]));
+  stories.set(moved.id, moved.story);
+  const unique = [...new Set(capability.face)];
+  const same = unique.filter((to) => stories.get(to) === capability.story);
+  const edges = (await records.list("edge")).filter((edge) => edge.fields.from === capability.id);
+  const retire = edges.filter((edge) => !same.includes(edge.fields.to));
+  const contracts = await records.list("contract");
+  for (const edge of retire) {
+    const held = contracts.filter((contract) => contract.fields.edge === edge.id);
+    if (held.length > 0) {
+      throw new SchemaError("capability", [{ field: "dependsOn", problem: `the edge ${edge.id} from ${capability.id} to ${edge.fields.to} holds contracts (${held.map((contract) => contract.id).join(", ")}): move or retire them first` }]);
+    }
+  }
+  const add = same.filter((to) => !edges.some((edge) => edge.fields.to === to));
+  return { id: capability.id, add, retire: retire.map((edge) => edge.id), cross: unique.filter((to) => !same.includes(to)) };
+}
+
+export async function applyRelink(records: SchemaRecords, plan: RelinkPlan, options?: WriteOptions): Promise<void> {
+  for (const edge of plan.retire) await records.retire(edge, "its capability no longer depends on that one inside its story", options);
+  for (const to of plan.add) await records.create("edge", { from: plan.id, to }, options);
+  const stored = (await records.get(plan.id)) as SchemaRecord<"capability"> | null;
+  if (stored !== null && !isDeepStrictEqual(stored.fields.dependsOn ?? [], plan.cross)) await records.edit(plan.id, { dependsOn: plan.cross }, options);
+}

@@ -122,10 +122,8 @@ test("3.45 a `claude -p` session's last turn is recorded without the mod though 
           child.kill("SIGTERM");
           child.stdin.end(JSON.stringify({ ...JSON.parse(recorded("claude-code", "stop", folder)), session_id: session }));
         }, 100);
-        const kill = setTimeout(() => child.kill("SIGKILL"), 400);
         ended.push(await new Promise<string>((resolve) => child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`))));
         clearTimeout(term);
-        clearTimeout(kill);
         if (ended.at(-1) === "SIGTERM" || ended.at(-1) === "SIGKILL") return false;
         await waitUntil(async () => (await kindsOf(session)).includes("turn-ended") || waitingFor(session), 15_000, `the handed-on copy to write its line or leave it waiting on this machine: it did neither (the hook's runs ended: ${runs()}; its failures: ${failures()})`);
         if (!(await kindsOf(session)).includes("turn-ended")) return false;

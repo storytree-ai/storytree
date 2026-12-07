@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import path from "node:path";
 
 import { runGit } from "../activity/git.js";
@@ -16,6 +17,7 @@ export interface ReapWatch {
   readonly budgetMs?: number;
   readonly idleMs?: number;
   readonly nameOf?: (pid: number, timeoutMs: number) => string;
+  readonly kill?: (pid: number) => void;
   readonly inUse?: () => readonly string[] | undefined;
 }
 
@@ -23,6 +25,8 @@ const EVERY_MS = 60_000;
 const BUDGET_MS = 3_000;
 const IDLE_MS = 24 * 60 * 60_000;
 const RELEASE_MS = 2_000;
+const RETRY_STOP_MS = 500;
+const PROBE_MS = 200;
 const TRASH = "storytree-reaped";
 
 interface Worktree {
@@ -72,7 +76,7 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
       git(tree.folder, "merge-base", "--is-ancestor", "HEAD", main);
       if (torn === "due") startTeardown(tree.folder);
       if (torn === "due" || torn === "running") continue;
-      const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName);
+      const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName, watch.kill ?? killProcess);
       if (server === "running") continue;
       mkdirSync(trash, { recursive: true });
       await renameReleased(tree.folder, trash, server === "stopped" ? Date.now() + RELEASE_MS : 0);
@@ -141,10 +145,13 @@ async function renameReleased(folder: string, trash: string, until: number): Pro
   }
 }
 
-async function stopTestServer(folder: string, deadline: number, nameOf: (pid: number, timeoutMs: number) => string): Promise<"none" | "stopped" | "running"> {
+async function stopTestServer(folder: string, deadline: number, nameOf: (pid: number, timeoutMs: number) => string, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
   let pid: number;
+  let port: number;
   try {
-    pid = Number(readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
+    const lines = readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/);
+    pid = Number(lines[0]);
+    port = Number(lines[3]);
   } catch {
     return "none";
   }
@@ -155,16 +162,41 @@ async function stopTestServer(folder: string, deadline: number, nameOf: (pid: nu
     postgres = isPostgres(pid, deadline, nameOf);
   }
   if (!postgres) return "none";
-  try {
-    if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000, windowsHide: true });
-    else process.kill(pid, "SIGQUIT");
-  } catch {
-  }
+  let tried = 0;
   while (isAlive(pid)) {
+    if (Date.now() > deadline) return "running";
+    if (Date.now() - tried >= RETRY_STOP_MS) {
+      try {
+        kill(pid);
+      } catch {
+      }
+      tried = Date.now();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  while (Number.isInteger(port) && port > 0 && !(await refuses(port, Math.min(PROBE_MS, Math.max(1, deadline - Date.now()))))) {
     if (Date.now() > deadline) return "running";
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return "stopped";
+}
+
+function refuses(port: number, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    const done = (refused: boolean) => {
+      socket.destroy();
+      resolve(refused);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(false));
+    socket.once("error", (error: NodeJS.ErrnoException) => done(error.code === "ECONNREFUSED"));
+  });
+}
+
+function killProcess(pid: number): void {
+  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000, windowsHide: true });
+  else process.kill(pid, "SIGQUIT");
 }
 
 function isPostgres(pid: number, deadline: number, nameOf: (pid: number, timeoutMs: number) => string): boolean | "unknown" {

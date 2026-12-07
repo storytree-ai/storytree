@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";

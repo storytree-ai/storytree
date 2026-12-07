@@ -19,18 +19,18 @@ export interface Row extends SeriesReading {
 }
 
 export async function readingsIn(db: MeasureReadingsDb, of: Window & { readonly project: string }): Promise<Row[]> {
-  const { rows } = await db.query<Omit<Row, "committed"> & { committed: Date }>(
-    `SELECT story, measure, version, machine, unit, commit, committed, value, runs, spread
+  const { rows } = await db.query<Omit<Row, "committed" | "detail"> & { committed: Date; detail: string | null }>(
+    `SELECT story, measure, version, machine, unit, commit, committed, value, runs, spread, detail
       FROM measure_readings
       WHERE project = $1 AND (committed AT TIME ZONE 'UTC')::date BETWEEN $2::date AND $3::date
       ORDER BY committed, commit`,
     [of.project, of.from, of.to],
   );
-  return rows.map((row) => ({ ...row, committed: row.committed.toISOString() }));
+  return rows.map(({ detail, ...row }) => ({ ...row, committed: row.committed.toISOString(), ...(detail === null ? {} : { detail }) }));
 }
 
 export interface Stats {
-  latest?: { value: number; committed: string; runs: number };
+  latest?: { value: number; committed: string; runs: number; detail?: string };
   median?: number;
   iqr?: [number, number];
   mean?: number;
@@ -57,10 +57,10 @@ function quantileOf(key: Quantile, share: number, label: string): { read(rows: r
 const STATISTIC: Record<Statistic, { read(rows: readonly Row[], sorted: readonly number[]): Stats; say(stats: Stats): string }> = {
   latest: {
     read: (rows) => {
-      const { value, committed, runs } = rows[rows.length - 1]!;
-      return { latest: { value, committed, runs } };
+      const { value, committed, runs, detail } = rows[rows.length - 1]!;
+      return { latest: { value, committed, runs, ...(detail === undefined ? {} : { detail }) } };
     },
-    say: ({ latest }) => `latest ${number(latest!.value)} on ${latest!.committed.slice(0, 10)}${latest!.runs > 1 ? ` (${plural(latest!.runs, "run")})` : ""}`,
+    say: ({ latest }) => `latest ${number(latest!.value)} on ${latest!.committed.slice(0, 10)}${latest!.runs > 1 ? ` (${plural(latest!.runs, "run")})` : ""}${latest!.detail === undefined ? "" : ` (${latest!.detail})`}`,
   },
   median: quantileOf("median", 0.5, "median"),
   iqr: {
@@ -160,7 +160,7 @@ export async function summarise(read: Reading, { id, fields }: MeasureDefinition
       mismatches: tally(here.filter((row) => row.version === version && row.unit !== unit), (row) => row.unit).map(([other, readings]) => ({ unit: other, readings })),
       ...(last === undefined ? {} : { last }),
       ...(beside === undefined ? {} : { beside: besideOf(read, beside, story, machine) }),
-      ...(page === undefined ? {} : { readings: page.map(({ commit, committed, value, runs, spread }) => ({ commit, committed, value, runs, spread })), more: counted.length - page.length }),
+      ...(page === undefined ? {} : { readings: page.map(({ commit, committed, value, runs, spread, detail }) => ({ commit, committed, value, runs, spread, ...(detail === undefined ? {} : { detail }) })), more: counted.length - page.length }),
     };
   }));
 }
@@ -175,7 +175,7 @@ export function summaryLines(one: Summary, titles: ReadonlyMap<string, string>, 
   if (one.earlier.length > 0) lines.push(`  earlier versions, not counted: ${one.earlier.map(({ version, readings }) => `version ${version} (${plural(readings, "reading")})`).join(", ")}`);
   if (one.mismatches.length > 0) lines.push(`  mismatched units, not counted: ${one.mismatches.map(({ unit, readings }) => `${unit} (${plural(readings, "reading")})`).join(", ")}`);
   if (one.readings !== undefined && one.readings.length > 0) {
-    lines.push("  readings, newest first:", ...one.readings.map(({ committed, value, runs, spread }) => `    ${committed.slice(0, 10)}  ${number(value)}${runs > 1 ? ` (${plural(runs, "run")}, spread ${spread === null ? "none" : number(spread)})` : ""}`));
+    lines.push("  readings, newest first:", ...one.readings.map(({ committed, value, runs, spread, detail }) => `    ${committed.slice(0, 10)}  ${number(value)}${runs > 1 ? ` (${plural(runs, "run")}, spread ${spread === null ? "none" : number(spread)})` : ""}${detail === undefined ? "" : ` (${detail})`}`));
     lines.push(`  ${number(one.more!)} more in the window, ${window.from} to ${window.to}`);
   }
   if (one.beside !== undefined) lines.push(one.beside.latest === undefined ? `  beside ${one.beside.title}: no readings` : `  beside ${one.beside.title} ${number(one.beside.latest)} ${one.beside.unit}`);

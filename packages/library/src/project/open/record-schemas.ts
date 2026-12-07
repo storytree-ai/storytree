@@ -1,87 +1,30 @@
 import type { z } from "zod";
 
-import { handedStoryKinds, handStoryKinds, withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind } from "../../records/index.js";
-import { PLAN_RECORD_SCHEMAS, PLAN_SCHEMA_VERSIONS } from "../../plan/schema.js";
-import { WORK_RECORD_SCHEMAS, WORK_SCHEMA_VERSIONS } from "../../work/schema.js";
-import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../health/schema.js";
-import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS, type KnowledgeKind } from "../../knowledge/schema.js";
-import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS } from "../../knowledge/decisions/schema.js";
+import { handedStoryKinds, handStoryKinds, withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind, type UpgradeStep } from "../../records/index.js";
+import { PLAN_RECORD_SCHEMAS, PLAN_SCHEMA_VERSIONS, PLAN_UPGRADES } from "../../map/plan/schema.js";
+import { WORK_RECORD_SCHEMAS, WORK_SCHEMA_VERSIONS, WORK_UPGRADES } from "../../work/schema.js";
+import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../map/health/schema.js";
+import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS } from "../../knowledge/schema.js";
+import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS, DECISION_UPGRADES } from "../../knowledge/decisions/schema.js";
 import { handClosingSteps, handedClosingSteps, type ClosingStep } from "../../work/in-flight/closing-steps.js";
-import { UPGRADES } from "./upgrades.js";
-
-type ComposedType =
-  | "arc"
-  | "story"
-  | "capability"
-  | "contract"
-  | "edge"
-  | "health"
-  | "decision"
-  | "decisionNumbering"
-  | "anchor"
-  | "prCutover"
-  | "definition"
-  | KnowledgeKind
-  | "increment"
-  | "question"
-  | "prediction"
-  | "fyi";
 
 export const RECORD_SCHEMAS = {
-  decisionNumbering: DECISION_RECORD_SCHEMAS.decisionNumbering,
-  anchor: PLAN_RECORD_SCHEMAS.anchor,
-  prCutover: PLAN_RECORD_SCHEMAS.prCutover,
-  arc: WORK_RECORD_SCHEMAS.arc,
-  story: PLAN_RECORD_SCHEMAS.story,
-  capability: PLAN_RECORD_SCHEMAS.capability,
-  edge: PLAN_RECORD_SCHEMAS.edge,
-  contract: PLAN_RECORD_SCHEMAS.contract,
-  health: HEALTH_RECORD_SCHEMAS.health,
-  decision: DECISION_RECORD_SCHEMAS.decision,
-  definition: KNOWLEDGE_RECORD_SCHEMAS.definition,
-  principle: KNOWLEDGE_RECORD_SCHEMAS.principle,
-  guardrail: KNOWLEDGE_RECORD_SCHEMAS.guardrail,
-  pattern: KNOWLEDGE_RECORD_SCHEMAS.pattern,
-  process: KNOWLEDGE_RECORD_SCHEMAS.process,
-  agent: KNOWLEDGE_RECORD_SCHEMAS.agent,
-  techstack: KNOWLEDGE_RECORD_SCHEMAS.techstack,
-  check: KNOWLEDGE_RECORD_SCHEMAS.check,
-  research: KNOWLEDGE_RECORD_SCHEMAS.research,
-  experiment: KNOWLEDGE_RECORD_SCHEMAS.experiment,
-  drill: KNOWLEDGE_RECORD_SCHEMAS.drill,
-  increment: WORK_RECORD_SCHEMAS.increment,
-  question: WORK_RECORD_SCHEMAS.question,
-  prediction: WORK_RECORD_SCHEMAS.prediction,
-  fyi: WORK_RECORD_SCHEMAS.fyi,
-} as const satisfies Record<ComposedType, z.ZodType>;
+  ...DECISION_RECORD_SCHEMAS,
+  ...PLAN_RECORD_SCHEMAS,
+  ...WORK_RECORD_SCHEMAS,
+  ...HEALTH_RECORD_SCHEMAS,
+  ...KNOWLEDGE_RECORD_SCHEMAS,
+} as const satisfies Record<string, z.ZodType>;
 
-export const SCHEMA_VERSIONS: Readonly<Record<ComposedType, number>> & Readonly<Partial<Record<RecordType, number>>> = {
-  arc: WORK_SCHEMA_VERSIONS.arc,
-  story: PLAN_SCHEMA_VERSIONS.story,
-  capability: PLAN_SCHEMA_VERSIONS.capability,
-  contract: PLAN_SCHEMA_VERSIONS.contract,
-  edge: PLAN_SCHEMA_VERSIONS.edge,
-  health: HEALTH_SCHEMA_VERSIONS.health,
-  decision: DECISION_SCHEMA_VERSIONS.decision,
-  decisionNumbering: DECISION_SCHEMA_VERSIONS.decisionNumbering,
-  anchor: PLAN_SCHEMA_VERSIONS.anchor,
-  prCutover: PLAN_SCHEMA_VERSIONS.prCutover,
-  definition: KNOWLEDGE_SCHEMA_VERSIONS.definition,
-  principle: KNOWLEDGE_SCHEMA_VERSIONS.principle,
-  guardrail: KNOWLEDGE_SCHEMA_VERSIONS.guardrail,
-  pattern: KNOWLEDGE_SCHEMA_VERSIONS.pattern,
-  process: KNOWLEDGE_SCHEMA_VERSIONS.process,
-  agent: KNOWLEDGE_SCHEMA_VERSIONS.agent,
-  techstack: KNOWLEDGE_SCHEMA_VERSIONS.techstack,
-  check: KNOWLEDGE_SCHEMA_VERSIONS.check,
-  research: KNOWLEDGE_SCHEMA_VERSIONS.research,
-  experiment: KNOWLEDGE_SCHEMA_VERSIONS.experiment,
-  drill: KNOWLEDGE_SCHEMA_VERSIONS.drill,
-  increment: WORK_SCHEMA_VERSIONS.increment,
-  question: WORK_SCHEMA_VERSIONS.question,
-  prediction: WORK_SCHEMA_VERSIONS.prediction,
-  fyi: WORK_SCHEMA_VERSIONS.fyi,
+export const SCHEMA_VERSIONS: Readonly<Record<keyof typeof RECORD_SCHEMAS, number>> & Readonly<Partial<Record<RecordType, number>>> = {
+  ...DECISION_SCHEMA_VERSIONS,
+  ...PLAN_SCHEMA_VERSIONS,
+  ...WORK_SCHEMA_VERSIONS,
+  ...HEALTH_SCHEMA_VERSIONS,
+  ...KNOWLEDGE_SCHEMA_VERSIONS,
 };
+
+export const UPGRADES: readonly UpgradeStep[] = [...DECISION_UPGRADES, ...PLAN_UPGRADES, ...WORK_UPGRADES];
 
 type Composed = typeof RECORD_SCHEMAS;
 

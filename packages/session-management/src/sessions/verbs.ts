@@ -33,28 +33,6 @@ const name = verb({
   },
 });
 
-const point = verb({
-  command: { family: "session", name: "point", summary: "point the owner's eye at one capability, or the gate between it and a second (--gate), saying why (--why) and the question it is for (--question); with none, point at nothing" },
-  tool: {
-    name: "point_at",
-    description: "Point the owner's eye at one capability where it is needed (a picture to judge, a question waiting on him), saying why, and the question it is for when there is one; name a second capability as the gate to point at the gate between the two instead. The map pulses there slowly, in your session's colour, and never moves his camera. You hold one pointer: the latest replaces the earlier, and calling it with no capability, closing out or ending removes it.",
-  },
-  inputs: {
-    capability: { kind: "text", word: 0, optional: true, describe: "the capability to point at; none points at nothing" },
-    gate: { kind: "text", optional: true, describe: "a second capability: points at the gate between it and the first instead" },
-    why: { kind: "text", optional: true, describe: "why his eye is needed there, in a few words" },
-    question: { kind: "text", optional: true, describe: "the question the point is for, when it is for one" },
-  },
-  agentOnly: "it points for the agent session that runs it",
-  async act({ capability, gate, why, question }, context: SessionVerbContext) {
-    const { pointAt, pointRefusal } = await import("./point.js");
-    const answer = await pointAt(context, { ...(capability === undefined ? {} : { capability }), ...(gate === undefined ? {} : { gate }), ...(why === undefined ? {} : { why }), ...(question === undefined ? {} : { question }) });
-    if (!answer.ok) throw new VerbRefusal(pointRefusal(answer), { misuse: answer.refused === "no-why" || answer.refused === "no-capability" });
-    const line = answer.line;
-    return { text: line.kind === "pointed" && line.capability !== undefined ? `Pointing the owner's eye at ${line.gate === undefined ? line.capability : `the gate between ${line.capability} and ${line.gate}`}: ${line.why}.` : "Pointing at nothing." };
-  },
-});
-
 const closeOut = verb({
   command: { family: "session", name: "close-out", summary: "say whether this session is safe to close, and why: the sessions list checks a yes" },
   tool: {
@@ -171,11 +149,22 @@ const reads = verb({
   },
 });
 
-export const SESSION_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [list, show, name, point, message, closeOut, hookTimes, reads];
+const pruneTranscripts = verb({
+  command: { family: "session", name: "prune-transcripts", summary: "delete the raw transcript records stored more than 180 days ago, keeping the readings worked out from them" },
+  tool: { absent: "the retention pass is the box's scheduled chore, not an agent's step" },
+  inputs: {},
+  async act(_inputs, { log }: SessionVerbContext) {
+    const { pruneTranscripts: prune } = await import("../transcripts/stored.js");
+    const deleted = await prune(log);
+    return { text: `Raw transcript records stored more than 180 days ago, deleted: ${deleted}.`, data: { deleted } };
+  },
+});
+
+export const SESSION_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [list, show, name, message, closeOut, hookTimes, reads, pruneTranscripts];
 
 export const SESSION_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
   { name: "noticeboard", summary: "who is on what right now (read only)", order: 5, verbs: NOTICEBOARD_VERBS, bare: NOTICEBOARD_BOARD },
   { name: "context", summary: "how full this session's context is (Session management's)", order: 31, verbs: [], bare: CONTEXT_READING },
-  { name: "session", summary: "list the running sessions, show one, name this one, point the owner's eye, message a running lane, close it out, or read how long hooks took and what the library sent each reader (Session management's)", order: 33, verbs: SESSION_VERBS },
+  { name: "session", summary: "list the running sessions, show one, name this one, message a running lane, close it out, read how long hooks took and what the library sent each reader, or prune old raw transcripts (Session management's)", order: 33, verbs: SESSION_VERBS },
   { name: "machine", summary: "the computers that work on this project, and this one's short name (Session management's)", order: 34, verbs: MACHINE_VERBS },
 ];

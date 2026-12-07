@@ -1,4 +1,3 @@
-// Capability 3 · Check records
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -38,13 +37,14 @@ const TYPES = Object.keys(MINIMAL) as TableType[];
 
 function newerVersion(id: string, type: RecordType, version: number): (error: unknown) => true {
   return (error) => {
+    const knownVersion = SCHEMA_VERSIONS[type] ?? 1;
     assert.ok(error instanceof NewerSchemaError, `expected a NewerSchemaError, got: ${String(error)}`);
     assert.deepEqual(
       { id: error.id, type: error.type, version: error.version, knownVersion: error.knownVersion },
-      { id, type, version, knownVersion: 1 },
+      { id, type, version, knownVersion },
     );
     assert.match(error.message, /newer/, `the message says the version is newer: ${error.message}`);
-    for (const part of [JSON.stringify(id), type, `version ${version}`, "version 1"]) {
+    for (const part of [JSON.stringify(id), type, `version ${version}`, `version ${knownVersion}`]) {
       assert.ok(error.message.includes(part), `the message names ${part}: ${error.message}`);
     }
     assert.match(error.message, /git pull/);
@@ -242,9 +242,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(
       trail.map(({ action, record, actor, reason }) => ({ action, version: record.version, actor, reason })),
       [
-        { action: "created", version: 1, actor: undefined, reason: undefined },
-        { action: "updated", version: 1, actor: "agent-b", reason: undefined },
-        { action: "retired", version: 1, actor: "agent-c", reason: "merged into another story" },
+        { action: "created", version: 2, actor: undefined, reason: undefined },
+        { action: "updated", version: 2, actor: "agent-b", reason: undefined },
+        { action: "retired", version: 2, actor: "agent-c", reason: "merged into another story" },
       ],
     );
     const since = trail[0]?.seq ?? assert.fail("no history for story-given");
@@ -254,10 +254,11 @@ for (const backend of BACKENDS) {
 
   contract("3.5", "reading a record stamped with a version newer than this code knows is refused, saying so, never guessed at", async ({ records, transactions }) => {
     const today = await records.create("story", MINIMAL.story, { id: "story-today" });
+    const futureVersion = SCHEMA_VERSIONS.story + 1;
     const future = await transactions.save({
       id: "story-future",
       type: "story",
-      version: 2,
+      version: futureVersion,
       fields: { title: "From the future", audience: "everyone" },
     });
     const lookalike = await transactions.save({
@@ -267,15 +268,15 @@ for (const backend of BACKENDS) {
       fields: { term: "Future", meaning: "Fits version 1 exactly" },
     });
 
-    await assert.rejects(records.get("story-future"), newerVersion("story-future", "story", 2));
+    await assert.rejects(records.get("story-future"), newerVersion("story-future", "story", futureVersion));
     await assert.rejects(records.get("definition-future"), newerVersion("definition-future", "definition", 7));
-    await assert.rejects(records.list("story"), newerVersion("story-future", "story", 2));
+    await assert.rejects(records.list("story"), newerVersion("story-future", "story", futureVersion));
     await assert.rejects(records.list("definition"), newerVersion("definition-future", "definition", 7));
-    await assert.rejects(records.select("story", ["title"]), newerVersion("story-future", "story", 2));
+    await assert.rejects(records.select("story", ["title"]), newerVersion("story-future", "story", futureVersion));
 
     const before = await transactions.history();
     await assert.rejects(records.edit("definition-future", { meaning: "Rewritten" }), newerVersion("definition-future", "definition", 7));
-    await assert.rejects(records.edit("story-future", { title: "Rewritten" }), newerVersion("story-future", "story", 2));
+    await assert.rejects(records.edit("story-future", { title: "Rewritten" }), newerVersion("story-future", "story", futureVersion));
     assert.deepEqual(await transactions.get("definition-future"), lookalike, "the record is unchanged");
     assert.deepEqual(await transactions.get("story-future"), future, "the record is unchanged");
     assert.deepEqual(await transactions.history(), before, "no history entry was written");

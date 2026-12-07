@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, type HistoryEntry, liveRecord, NumberTakenError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 const COVERABLE: Expected = { name: "story or capability", types: ["story", "capability"] };
 
@@ -180,16 +180,7 @@ export function addedEdges(stored: Partial<FieldsOf<"decision">>, edit: Partial<
   return added;
 }
 
-export interface DecisionNumberPlan {
-  readonly id: string;
-  readonly oldNumber: number | undefined;
-  readonly number: number | undefined;
-  readonly refusal?: string;
-}
-
 const NUMBER_FLOOR_ID = "project-decision-number-floor";
-
-type NumberingMove = "full-record" | "founding-books";
 
 export class DecisionLog {
   readonly #records: SchemaRecords;
@@ -237,133 +228,8 @@ export class DecisionLog {
     return { floor, seq: entry.seq };
   }
 
-  async numberDecision(id: string, number: number, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    return this.#numberDecision(id, number, "full-record", options);
-  }
-
-  async #numberDecision(id: string, number: number, move: NumberingMove, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    this.#requireStorytree();
-    const record = await liveRecord(this.#records, id, ["decision"]);
-    if (record === null) throw new RangeError(`${id} is not a live decision`);
-    this.#checkNumber(record, number, await this.#numberHistory(), move);
-    const updated = await this.#records.edit(id, { number }, {
-      ...options,
-      sequence: "number",
-      sequenceNeverHeld: true,
-      checkCurrent: (current) => {
-        if (current.type !== "decision" || current.fields.number !== record.fields.number || current.fields.text !== record.fields.text) {
-          throw new RangeError(`${id} changed or was already numbered; read it again before numbering`);
-        }
-      },
-    });
-    if (updated === null) throw new RangeError(`${id} is not a live decision`);
-    return updated as SchemaRecord<"decision">;
-  }
-
-  async decisionNumberPlan(): Promise<DecisionNumberPlan[]> {
-    this.#requireStorytree();
-    const records = await this.#records.list("decision");
-    const history = await this.#numberHistory();
-    const rows = records.filter((record) => {
-      const target = fullRecordNumber(record.fields.text);
-      return fullRecordLines(record.fields.text).length > 0 && (target === undefined || target !== record.fields.number);
-    }).map((record) => {
-      const number = fullRecordNumber(record.fields.text);
-      try {
-        this.#checkNumber(record, number, history);
-        return { id: record.id, oldNumber: record.fields.number, number };
-      } catch (error) {
-        if (!(error instanceof RangeError || error instanceof NumberTakenError)) throw error;
-        return { id: record.id, oldNumber: record.fields.number, number, refusal: error.message };
-      }
-    });
-    return rows.map((row) => row.refusal === undefined && rows.some((other) => other.id !== row.id && other.number === row.number)
-      ? { ...row, refusal: "another decision proposes the same Full record number" }
-      : row);
-  }
-
-  async numberDecisionsFromFullRecord(options: WriteOptions & { readonly apply?: boolean } = {}): Promise<DecisionNumberPlan[]> {
-    return this.#applyNumberPlan(await this.decisionNumberPlan(), "full-record", options);
-  }
-
-  async #applyNumberPlan(plan: DecisionNumberPlan[], move: NumberingMove, options: WriteOptions & { readonly apply?: boolean }): Promise<DecisionNumberPlan[]> {
-    if (options.apply !== true) return plan;
-    const result: DecisionNumberPlan[] = [];
-    for (const row of plan) {
-      if (row.refusal !== undefined || row.number === undefined) {
-        result.push(row);
-        continue;
-      }
-      try {
-        await this.#numberDecision(row.id, row.number, move, options);
-        result.push(row);
-      } catch (error) {
-        if (!(error instanceof RangeError || error instanceof NumberTakenError)) throw error;
-        result.push({ ...row, refusal: error.message });
-      }
-    }
-    return result;
-  }
-
-  async numberFoundingDecisions(options: WriteOptions & { readonly apply?: boolean } = {}): Promise<DecisionNumberPlan[]> {
-    this.#requireStorytree();
-    const records = await this.#records.list("decision");
-    const history = await this.#numberHistory();
-    const { floor, seq } = this.#numberFloor(history);
-    const originals = new Map<string, HistoryEntry>();
-    for (const entry of history) {
-      if (entry.type === "decision" && entry.seq < seq && !originals.has(entry.recordId)) originals.set(entry.recordId, entry);
-    }
-    let highest = history.reduce((max, entry) => typeof entry.record.fields.number === "number" ? Math.max(max, entry.record.fields.number) : max, floor);
-    const plan = records.filter((record) => originals.has(record.id) && fullRecordLines(record.fields.text).length === 0 && !this.#foundingMoved(record.id, history, seq))
-      .sort((a, b) => originals.get(a.id)!.seq - originals.get(b.id)!.seq)
-      .map((record): DecisionNumberPlan => {
-        const number = ++highest;
-        try {
-          this.#checkNumber(record, number, history, "founding-books");
-          return { id: record.id, oldNumber: record.fields.number, number };
-        } catch (error) {
-          if (!(error instanceof RangeError || error instanceof NumberTakenError)) throw error;
-          return { id: record.id, oldNumber: record.fields.number, number, refusal: error.message };
-        }
-      });
-    return this.#applyNumberPlan(plan, "founding-books", options);
-  }
-
-  async #numberHistory(): Promise<HistoryEntry[]> {
-    return (await this.#records.history()).filter((entry) => entry.type !== "health");
-  }
-
-  #foundingMoved(id: string, history: HistoryEntry[], floorSeq: number): boolean {
-    const entries = history.filter((entry) => entry.recordId === id);
-    return entries.some((entry, index) => entry.seq > floorSeq && index > 0 && entry.record.fields.number !== entries[index - 1]!.record.fields.number);
-  }
-
   #requireStorytree(): void {
     if (this.#project !== "storytree") throw new RangeError("decision numbering moves are only available in the storytree project");
-  }
-
-  #checkNumber(record: SchemaRecord<"decision">, number: number | undefined, history: HistoryEntry[], move: NumberingMove = "full-record"): void {
-    if (move === "full-record") {
-      if (number === undefined || !Number.isSafeInteger(number) || number < 1 || fullRecordNumber(record.fields.text) !== number) {
-        throw new RangeError(`${record.id}: number must match its own single Full record: ADR-NNNN line`);
-      }
-      if (record.fields.number === number || history.some((entry) => entry.recordId === record.id && entry.record.fields.number !== record.fields.number)) {
-        throw new RangeError(`${record.id} has already been numbered; the Full record repair is one-time`);
-      }
-    } else {
-      const { floor, seq } = this.#numberFloor(history);
-      if (fullRecordLines(record.fields.text).length > 0 || !history.some((entry) => entry.recordId === record.id && entry.seq < seq)) {
-        throw new RangeError(`${record.id}: founding-books move requires a decision present at switch-on with no Full record line`);
-      }
-      if (this.#foundingMoved(record.id, history, seq)) throw new RangeError(`${record.id} has already been numbered; the founding-books move is one-time`);
-      if (number === undefined || !Number.isSafeInteger(number) || number <= floor) {
-        throw new RangeError(`${record.id}: founding-books number must be a safe integer above the floor ${floor}`);
-      }
-    }
-    if (history.some((entry) => entry.record.fields.number === number)) {
-      throw new NumberTakenError("decision", "number", number!);
-    }
   }
 
   async decision(id: string): Promise<DecisionView | null> {
@@ -564,17 +430,6 @@ function listOf(value: unknown): unknown[] {
 
 function fingerprintOf(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
-}
-
-function fullRecordLines(text: string): string[] {
-  return text.split(/\r?\n/).filter((line) => /^[ \t]*Full record:/.test(line));
-}
-
-function fullRecordNumber(text: string): number | undefined {
-  const lines = fullRecordLines(text);
-  if (lines.length !== 1) return undefined;
-  const digits = /^[ \t]*Full record:[ \t]+ADR-(\d{4,})(?=[ \t.,;]|$)/.exec(lines[0]!)?.[1];
-  return digits === undefined ? undefined : Number(digits);
 }
 
 function decisionView(record: SchemaRecord<"decision">, all: readonly SchemaRecord<"decision">[]): DecisionView {

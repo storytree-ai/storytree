@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 import assert from "node:assert/strict";
 import { createServer, connect as openSocket, type Server } from "node:net";
 import { hostname } from "node:os";

@@ -1,0 +1,475 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { removeTemp } from "@storytree/test-waits";
+
+import { connect, useStoryKinds } from "../../index.js";
+import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { slip, slipFields } from "../../testing/slip-kind.js";
+import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
+import { LIBRARY_FAMILIES, type HeldClaim, type LibraryVerbContext } from "./index.js";
+
+const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+
+test("17.1 · The library declares the library family first among storytree's families, its fourteen verbs as commands, then capability 27's three, and none as a tool; a verb reads a phrase from @file in the caller's folder and refile rewrites an artifact as another kind under its id (holding a planned record's edit on the caller's increment is 10.29's)", async (t) => {
+  t.after(useStoryKinds([slip]));
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-library-verbs-"));
+  t.after(async () => {
+    await removeTemp(folder);
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library");
+  assert.equal(family!.order, 1);
+  const names = family!.verbs.map((one) => mounted(one.command) ? one.command.name : undefined);
+  assert.deepEqual(names.slice(0, 14), ["search", "phrase", "exact", "links", "related", "new", "read", "edit", "refile", "retire", "list", "history", "revert", "undo"], "its own fourteen first, capability 27's after them");
+  assert.ok(family!.verbs.every((one) => !mounted(one.tool)), "no verb is a tool");
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family!.verbs[names.indexOf(name)]!;
+
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const claims: HeldClaim[] = [{ session: "lane", increment: increment.id, since: "2026-10-15T00:00:00.000Z", branch: "claude/address-form" }, { session: "library-lane", increment: increment.id, since: "2026-10-15T00:00:00.000Z" }];
+  const contextOf = (session: string): LibraryVerbContext => ({
+    library, project, session, folder, writer: { actor: `session:${session}` },
+    claims: async () => claims,
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+
+  const phrase = "  Exact phrase  ";
+  const held = await library.defineTerm({ term: "Held", meaning: phrase });
+  await library.defineTerm({ term: "Trimmed", meaning: phrase.trim() });
+  writeFileSync(path.join(folder, "phrase.txt"), `﻿${phrase}`);
+  const page = await verbOf("phrase").act({ phrase: ["@phrase.txt"], kind: [], field: ["meaning"], limit: undefined, after: undefined }, contextOf("lane"), WORDS);
+  assert.deepEqual(JSON.parse(page.text).records.map((record: { id: string }) => record.id), [held.id], "the file's phrase, its spaces kept, is the one searched for");
+
+  const refiled = await verbOf("refile").act({ "<id>": held.id, "<kind>": "research", "<fields>": { title: "Analytics", description: "Services compared", researched: "2026-10-02", findings: "Plausible counts pages without cookies" } }, contextOf("person:owner"), WORDS);
+  assert.equal(refiled.text, `Refiled ${held.id} as research.`);
+  assert.deepEqual(await library.get(held.id).then((record) => [record?.type, (record?.fields as { findings?: string } | undefined)?.findings]), ["research", "Plausible counts pages without cookies"], "it reads as research under the same id");
+  await assert.rejects(
+    verbOf("refile").act({ "<id>": held.id, "<kind>": "slip", "<fields>": { ...slipFields("Seed refused"), state: "open" } }, contextOf("person:owner"), WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message.includes('"slip"'),
+    "a kind whose note declares it captured is not refiled into, though its fields are whole",
+  );
+  assert.equal((await library.get(held.id))?.type, "research", "it stays what it was");
+
+  await verbOf("edit").act({ "<id>": form.id, "<fields>": { description: "Typed here" } }, contextOf("person:owner"), WORDS);
+  const formSeqs = (await library.history({ id: form.id })).map((entry) => entry.seq);
+  await assert.rejects(
+    verbOf("revert").act({ id: form.id, to: String(formSeqs[0]), read: String(formSeqs.at(-1)), reason: undefined }, contextOf("lane"), WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message.includes(increment.id),
+    "a revert of a planned record cannot wait on the increment, so the session holding one is refused",
+  );
+  assert.equal(((await library.get(form.id))?.fields as { description?: string } | undefined)?.description, "Typed here", "the live record is left alone");
+  await verbOf("revert").act({ id: form.id, to: String(formSeqs[0]), read: String(formSeqs.at(-1)), reason: undefined }, contextOf("library-lane"), WORDS);
+  assert.equal(((await library.get(form.id))?.fields as { description?: string } | undefined)?.description, undefined, "an increment claimed on no branch has nothing to merge, so its session's revert is made live");
+});
+
+test("17.3 · library edit project-anchor --what … --audience … writes the project's anchor, making it on its first write and refusing any other field with nothing written, and library read reads it back; a story takes no audience (ADR-1085 D1, ADR-1096)", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const context: LibraryVerbContext = { library, project, session: "person:owner", folder: tmpdir(), writer: { actor: "person:owner" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const edit = (id: string, fields: Record<string, string>) => verbOf("edit").act({ "<id>": id, "<fields>": fields }, context, WORDS);
+
+  await assert.rejects(edit("project-anchor", { what: "a shop builder", title: "Shop" }), VerbRefusal);
+  assert.deepEqual(await library.history({ id: "project-anchor" }), [], "nothing was written");
+  await edit("project-anchor", { what: "a shop builder" });
+  await edit("project-anchor", { audience: "small shops" });
+  assert.deepEqual(await library.anchor(), { what: "a shop builder", audience: "small shops" });
+  const read = await verbOf("read").act({ ids: ["project-anchor"], linked: false, field: undefined } as never, context, WORDS);
+  assert.match(read.text, /what: a shop builder/);
+  assert.match(read.text, /audience: small shops/);
+
+  const stories = await library.list("story");
+  await assert.rejects(verbOf("new").act({ "<kind>": "story", "<fields>": { title: "Owner sees orders", audience: "shop owners" } } as never, context, WORDS));
+  assert.deepEqual(await library.list("story"), stories, "no story was written");
+});
+
+test("17.5 · library edit pr-cutover --at … --repository … writes the repository cut-over, the old repository by default the name's -history and none when it was deleted; it is refused without both, or with another field, with nothing written (increment_7f7599b35fe4)", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const context: LibraryVerbContext = { library, project, session: "person:owner", folder: tmpdir(), writer: { actor: "person:owner" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const edit = (fields: Record<string, string>) => verbOf("edit").act({ "<id>": "pr-cutover", "<fields>": fields }, context, WORDS);
+
+  await assert.rejects(edit({ at: "2026-11-02T09:00:00Z" }), VerbRefusal, "no repository");
+  await assert.rejects(edit({ at: "2026-11-02T09:00:00Z", repository: "storytree-ai/storytree", title: "Flip" }), VerbRefusal, "no such field");
+  assert.deepEqual(await library.history({ id: "pr-cutover" }), [], "nothing was written");
+  const made = await edit({ at: "2026-11-02T09:00:00Z", repository: "storytree-ai/storytree" });
+  assert.match(made.text, /before 2026-11-02T09:00:00Z are storytree-ai\/storytree-history's; later ones are storytree-ai\/storytree's/);
+  assert.deepEqual(await library.prCutover(), { at: "2026-11-02T09:00:00Z", repository: "storytree-ai/storytree", before: "storytree-ai/storytree-history" });
+  await edit({ before: "none" });
+  assert.deepEqual(await library.prCutover(), { at: "2026-11-02T09:00:00Z", repository: "storytree-ai/storytree", before: null }, "a deleted old repository");
+});
+
+test("17.12 · library edit --remove <field> removes an optional field, keeping the record and its other fields; a field the kind requires, one also given a value, or one on a story, capability or contract is refused with nothing written", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const fieldsOf = async (id: string) => (await library.get(id))?.fields as Record<string, unknown> | undefined;
+
+  const routine = { description: "A routine", statement: "S", trigger: "When due", steps: "1. Do it", surfaces: "The box", failureModes: "None" };
+  const check = await library.writeKnowledge("process", { ...routine, title: "Check the backups", schedule: "every day", timeZone: "UTC" });
+  const removed = await edit.act({ "<id>": check.id, "<fields>": { trigger: "When the owner asks" }, remove: ["schedule", "timeZone"] }, context, WORDS);
+  assert.equal(removed.text, `Edited process ${check.id}: trigger, removed schedule, timeZone.`);
+  const after = await fieldsOf(check.id);
+  assert.deepEqual([after?.schedule, after?.timeZone, after?.trigger, after?.title], [undefined, undefined, "When the owner asks", "Check the backups"], "its schedule is gone and the rest kept");
+  assert.ok(!Object.hasOwn(after ?? {}, "schedule"), "the field is removed, not blanked");
+
+  const refused = async (input: { fields?: Record<string, string>; remove: string[]; id?: string }, said: RegExp) => {
+    const id = input.id ?? check.id;
+    const before = (await library.history({ id })).length;
+    await assert.rejects(edit.act({ "<id>": id, "<fields>": input.fields ?? {}, remove: input.remove }, context, WORDS), (error: unknown) => error instanceof Error && said.test(error.message));
+    assert.equal((await library.history({ id })).length, before, "nothing is written");
+  };
+  await refused({ remove: ["title"] }, /title/);
+  await refused({ fields: { trigger: "Daily" }, remove: ["trigger"] }, /--trigger.*--remove trigger|both/);
+  const story = await library.addStory({ title: "Sign up", description: "Visitors sign up" });
+  await refused({ id: story.id, remove: ["description"] }, /story/);
+});
+
+test("17.29 · library edit <question> --unbuilt records on a settled question the capabilities the owner's answer leaves unbuilt, as a comma-separated list; its wording stays refused", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Sign up" });
+  const social = await library.addCapability({ story: story.id, title: "Social sign-in" });
+  const session = await library.addCapability({ story: story.id, title: "Session" });
+  const question = await library.raiseQuestion({ arc: arc.id, title: "Build sign-in?", stakes: "Sign-in", statement: "Build it now?", context: "It is retired", options: "A. Build it. B. Leave it unbuilt." });
+  await library.settleQuestion(question.id, { answer: "Just leave it as unbuilt" });
+
+  await edit.act({ "<id>": question.id, "<fields>": { unbuilt: `${social.id},${session.id}` } }, context, WORDS);
+  assert.deepEqual(((await library.get(question.id))?.fields as { unbuilt?: string[] } | undefined)?.unbuilt, [social.id, session.id]);
+  await assert.rejects(edit.act({ "<id>": question.id, "<fields>": { title: "Build it later?" } }, context, WORDS), VerbRefusal, "its wording stays as answered");
+});
+
+test("17.13 · library new capability, run by a session holding an increment, judges the story's capability numbers as that increment's pending changes would leave it: a number a pending move out of the story or a pending retirement frees is given, and one a pending move into the story brings is refused", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+
+  const host = await library.addStory({ title: "Factory host" });
+  const updates = await library.addStory({ title: "Factory updates" });
+  const running = await library.addCapability({ story: host.id, title: "1 · Keeping the host running" });
+  await library.addCapability({ story: host.id, title: "2 · Reading the logs" });
+  const old = await library.addCapability({ story: host.id, title: "3 · Rotating the logs" });
+  const current = await library.addCapability({ story: updates.id, title: "1 · Keeping the factory current" });
+  const arc = await library.createArc({ title: "Split the host", intent: "Move running out", endState: "Each story holds its own" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Move running", objective: "Split it", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const writer = { actor: "session:lane" };
+  await library.pendChange(increment.id, { record: running.id, fields: { story: updates.id, title: "2 · Keeping the host running" } }, writer);
+  await library.pendChange(increment.id, { record: old.id, retire: "folded into reading the logs" }, writer);
+  await library.pendChange(increment.id, { record: current.id, fields: { story: host.id, title: "4 · Keeping the factory current" } }, writer);
+  const contextOf = (session: string): LibraryVerbContext => ({
+    library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` },
+    claims: async () => [{ session: "lane", increment: increment.id, since: "2026-10-31T00:00:00.000Z", branch: "claude/swap-forms" }],
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+  const titleOf = async (text: string) => ((await library.get(/capability_[0-9a-f]{12}/.exec(text)![0]))?.fields as { title: string }).title;
+
+  const freed = await create.act({ "<kind>": "capability", "<fields>": { story: host.id, title: "1 · Heavy runs" } }, contextOf("lane"), WORDS);
+  assert.equal(await titleOf(freed.text), "1 · Heavy runs", "the number the pending move frees is given");
+  const retired = await create.act({ "<kind>": "capability", "<fields>": { story: host.id, title: "3 · Coverage" } }, contextOf("lane"), WORDS);
+  assert.equal(await titleOf(retired.text), "3 · Coverage", "the number the pending retirement frees is given");
+  await assert.rejects(
+    create.act({ "<kind>": "capability", "<fields>": { story: host.id, title: "4 · The test ratio" } }, contextOf("lane"), WORDS),
+    (error: unknown) => error instanceof Error && error.message.includes(`capability number 4 is taken: ${current.id}`) && error.message.includes("next free number is 5"),
+    "the number a pending move brings into the story is taken",
+  );
+  const next = await create.act({ "<kind>": "capability", "<fields>": { story: host.id, title: "The test ratio" } }, contextOf("lane"), WORDS);
+  assert.equal(await titleOf(next.text), "5 · The test ratio", "the next free number is past the one moving in");
+  await assert.rejects(
+    create.act({ "<kind>": "capability", "<fields>": { story: updates.id, title: "2 · Watching the factory" } }, contextOf("lane"), WORDS),
+    (error: unknown) => error instanceof Error && error.message.includes(`capability number 2 is taken: ${running.id}`),
+    "the number the pending move takes in the story it moves to is taken there",
+  );
+  assert.equal(((await library.get(running.id))?.fields as { story: string }).story, host.id, "the live plan is unchanged");
+});
+
+test("17.16 · library edit --live, run by a session holding an increment, edits a story, capability or contract live, writing no pending change on the increment, so the session corrects the live plan without letting its increment go (ADR-0966 D1's note)", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const mail = await library.addCapability({ story: story.id, title: "Mail" });
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const context: LibraryVerbContext = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => [{ session: "lane", increment: increment.id, since: "2026-11-03T00:00:00.000Z", branch: "claude/address-form" }],
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  };
+  const pendingOf = async () => ((await library.get(increment.id))?.fields as { pending?: unknown[] }).pending ?? [];
+
+  const live = await edit.act({ "<id>": form.id, "<fields>": { dependsOn: mail.id }, live: true }, context, WORDS);
+  assert.doesNotMatch(live.text, /pending/, live.text);
+  assert.deepEqual(await library.dependsOn(form.id), [mail.id], "the live capability is edited");
+  assert.deepEqual(await pendingOf(), [], "nothing waits on the increment");
+
+  await edit.act({ "<id>": form.id, "<fields>": { description: "Where they type it" }, live: false }, context, WORDS);
+  assert.equal((await pendingOf()).length, 1, "without --live the edit still waits on the increment");
+});
+
+test("17.20 · library edit's answer for an edit held on the caller's increment says the way out when that increment will have no branch (arc increment drop-pending of that increment and record, then the edit again with --live) in its text, and offers neither as a next step (friction_2c24f3dcea45)", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Redo the form's plan", objective: "Redo it", body: "Library only" });
+  await library.advanceIncrement(increment.id, "active");
+  const context: LibraryVerbContext = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => [{ session: "lane", increment: increment.id, since: "2026-11-03T00:00:00.000Z", branch: "claude/address-form" }],
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  };
+
+  const held = await edit.act({ "<id>": form.id, "<fields>": { description: "Where they type it" }, live: false }, context, WORDS);
+  const dropPending = `arc increment drop-pending ${increment.id} ${form.id}`;
+  assert.ok(held.text.includes(dropPending) && held.text.includes("--live"), held.text);
+  const next = (held.next ?? []).map((step) => step.command ?? "");
+  assert.ok(!next.some((command) => command.startsWith("arc increment drop-pending")), JSON.stringify(next));
+  assert.ok(!next.some((command) => command.startsWith("library edit") && command.includes("--live")), JSON.stringify(next));
+});
+
+test("17.19 · library new decision refuses an accepted decision with no authority, with nothing written, naming adr new; with an authority it writes it (friction_b2b343a7a75e)", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const decision = { title: "Ship nightly", text: "We ship every night.", status: "accepted", decided: "2026-11-04" };
+
+  await assert.rejects(create.act({ "<kind>": "decision", "<fields>": decision } as never, context, WORDS), (error: unknown) => error instanceof VerbRefusal && /authority/.test(error.message) && /adr new/.test(error.message));
+  assert.deepEqual(await library.list("decision"), [], "no decision was written");
+
+  const authority = JSON.stringify({ basis: "agent-derived", scribedBy: "lane", at: "2026-11-04T12:00:00.000Z" });
+  const written = await create.act({ "<kind>": "decision", "<fields>": { ...decision, authority } } as never, context, WORDS);
+  const [stored] = await library.list("decision");
+  assert.match(written.text, new RegExp(`Wrote decision ${stored!.id}`));
+  assert.equal((stored!.fields as { authority?: { basis: string } }).authority?.basis, "agent-derived", "its authority is stored");
+});
+
+test("17.37 · library new and library edit store a one-line field (title, term) without one final line break (\\n or \\r\\n), as a file given with @file ends; a multi-line field such as text keeps it, byte for byte", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const fieldsOf = async (id: string) => (await library.get(id))?.fields as { title?: string; term?: string; text?: string };
+  const authority = JSON.stringify({ basis: "agent-derived", scribedBy: "lane", at: "2026-11-04T12:00:00.000Z" });
+
+  await verbOf("new").act({ "<kind>": "decision", "<fields>": { title: "Ship nightly\n", text: "We ship every night.\n", status: "accepted", decided: "2026-11-04", authority } } as never, context, WORDS);
+  const [decision] = await library.list("decision");
+  assert.deepEqual([decision!.fields.title, (decision!.fields as { text?: string }).text], ["Ship nightly", "We ship every night.\n"], "new drops the title's final \\n and keeps the text's");
+
+  await verbOf("edit").act({ "<id>": decision!.id, "<fields>": { title: "Ship weekly\r\n", text: "We ship every week.\r\n" } }, context, WORDS);
+  assert.deepEqual(await fieldsOf(decision!.id).then(({ title, text }) => [title, text]), ["Ship weekly", "We ship every week.\r\n"], "edit drops the title's final \\r\\n and keeps the text's");
+
+  await verbOf("edit").act({ "<id>": decision!.id, "<fields>": { title: "Ship daily\n\n" } }, context, WORDS);
+  assert.equal((await fieldsOf(decision!.id)).title, "Ship daily\n", "only one final line break is dropped");
+
+  await verbOf("new").act({ "<kind>": "definition", "<fields>": { term: "Postcode\r\n", meaning: "Where the post goes." } } as never, context, WORDS);
+  const [definition] = await library.list("definition");
+  assert.equal((definition!.fields as { term?: string }).term, "Postcode", "new drops the term's final \\r\\n");
+  await verbOf("edit").act({ "<id>": definition!.id, "<fields>": { term: "Zip code\n" } }, context, WORDS);
+  assert.equal((await fieldsOf(definition!.id)).term, "Zip code", "edit drops the term's final \\n");
+});
+
+test("17.38 · Given another live session claims a capability, when library new contract, library edit or library retire writes a contract on it, then the command is refused naming the holder's session and the capability, and nothing is written", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const kept = await library.addContract({ capability: form.id, title: "3.1 · Accepts a valid address" });
+  const claims = [{ session: "form-lane", capability: form.id, since: "2026-11-24T14:00:00.000Z", holder: "live" as const }];
+  const contextOf = (session: string): LibraryVerbContext => ({
+    library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` },
+    claims: async () => claims,
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+  const namesHolder = (error: unknown): boolean => error instanceof VerbRefusal && error.message.includes("form-lane") && error.message.includes(form.id);
+  const contracts = async (): Promise<string[]> => (await library.list("contract")).map(({ id }) => id);
+  const keptHistory = await library.history({ id: kept.id });
+
+  await assert.rejects(verbOf("new").act({ "<kind>": "contract", "<fields>": { capability: form.id, title: "Rejects a blank address" } }, contextOf("other-lane"), WORDS), namesHolder, "a second session's new contract on the claimed capability is refused, naming the holder and the capability");
+  assert.deepEqual(await contracts(), [kept.id], "no contract was written");
+  await assert.rejects(verbOf("edit").act({ "<id>": kept.id, "<fields>": { title: "3.1 · Accepts any address" } }, contextOf("other-lane"), WORDS), namesHolder, "its edit is refused");
+  await assert.rejects(verbOf("retire").act({ id: kept.id, reason: "overtaken" }, contextOf("other-lane"), WORDS), namesHolder, "its retirement is refused");
+  assert.deepEqual(await library.history({ id: kept.id }), keptHistory, "the contract was neither edited nor retired");
+
+  const own = await verbOf("new").act({ "<kind>": "contract", "<fields>": { capability: form.id, title: "Rejects a blank address" } }, contextOf("form-lane"), WORDS);
+  const made = /contract_[0-9a-f]{12}/.exec(own.text)?.[0];
+  assert.deepEqual((await contracts()).sort(), [kept.id, made].sort(), "the holder's own new contract is written");
+});
+
+test("17.39 · library new research given --increment and principle given --arc are written with exactly their own fields, no increment or arc stored; library new increment given --arc stores its arc", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const arc = await library.createArc({ title: "Cookie banner", intent: "Ask before tracking", endState: "Visitors choose" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Read the rules", objective: "Know the law", body: "Read, then write it up" });
+  const writtenId = (text: string, kind: string): string => new RegExp(`Wrote ${kind} (${kind}_[0-9a-f]{12})\\.`).exec(text)![1]!;
+
+  const research = { title: "Consent rules", description: "What the law asks of a banner", researched: "2026-11-26", findings: "Opt-in before any cookie is set" };
+  const note = await create.act({ "<kind>": "research", "<fields>": { ...research, increment: increment.id } }, context, WORDS);
+  assert.deepEqual((await library.get(writtenId(note.text, "research")))?.fields, research, "the research note holds its own fields and no increment");
+
+  const principle = { title: "Ask first", description: "Consent comes before tracking", statement: "No cookie before a yes", why: "The law and the visitor's trust", howToApply: "Load trackers only after consent" };
+  const rule = await create.act({ "<kind>": "principle", "<fields>": { ...principle, arc: arc.id } }, context, WORDS);
+  assert.deepEqual((await library.get(writtenId(rule.text, "principle")))?.fields, principle, "the principle holds its own fields and no arc");
+
+  const parked = await create.act({ "<kind>": "increment", "<fields>": { arc: arc.id, title: "Draw the banner", objective: "Show it", body: "Red then green" } }, context, WORDS);
+  assert.equal(((await library.get(writtenId(parked.text, "increment")))?.fields as { arc?: string } | undefined)?.arc, arc.id, "an increment keeps the arc it was given");
+});
+
+test("17.40 · library edit given --increment as the write's naming writes a frozen experiment's --outcome and an increment's --body, with no increment field stored on either", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const arc = await library.createArc({ title: "Cookie banner", intent: "Ask before tracking", endState: "Visitors choose" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Read the rules", objective: "Know the law", body: "Read, then write it up" });
+  const plan = {
+    title: "Twin build",
+    description: "Does the Map help agents?",
+    arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+    hypotheses: ["Lanes with Map reads spend fewer tokens"],
+    measures: ["Tokens per landed increment"],
+    criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+    budget: "The owner's subscription",
+    stopRules: ["Stop at 14 days"],
+    frozen: "2026-11-05T03:00:00.000Z",
+  };
+  const experiment = await library.writeKnowledge("experiment", plan);
+
+  const outcome = "The on arm spent 12% fewer tokens";
+  await edit.act({ "<id>": experiment.id, "<fields>": { outcome, increment: increment.id } }, context, WORDS);
+  assert.deepEqual((await library.get(experiment.id))?.fields, { ...plan, outcome }, "the frozen experiment gained its outcome and holds no increment");
+
+  const body = "Read, then write it up, then draw the banner";
+  await edit.act({ "<id>": increment.id, "<fields>": { body, increment: increment.id } }, context, WORDS);
+  const stored = (await library.get(increment.id))?.fields as Record<string, unknown>;
+  assert.equal(stored.body, body, "the increment's body was written");
+  assert.equal(Object.hasOwn(stored, "increment"), false, "the increment stores no increment field");
+});

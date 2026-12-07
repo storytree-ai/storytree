@@ -1,10 +1,9 @@
-// Capability 12 · Owner's inbox
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
-import { later } from "../../health/testing/health-record.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
+import { later } from "../../map/health/testing/health-record.js";
 import { connect } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";

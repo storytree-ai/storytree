@@ -1,10 +1,9 @@
-// Capability 27 · Answer fixed questions
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test, type TestContext } from "node:test";
 
 import { connect, useStoryKinds, type Library } from "../../index.js";
-import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { connect as connectProject } from "../../project/index.js";
 import { withStorytree } from "../../testing/library-api.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";

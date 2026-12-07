@@ -10,7 +10,7 @@ export interface StoreUnderTest {
   cleanup(): Promise<void>;
 }
 
-const ORDER = ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.12", "2.13", "2.9", "2.14", "2.15", "2.16", "2.17", "2.18", "2.19", "2.20", "2.23", "2.24", "2.25"];
+const ORDER = ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.12", "2.13", "2.9", "2.14", "2.15", "2.16", "2.17", "2.18", "2.19", "2.20", "2.23", "2.24", "2.25", "2.30"];
 const CONTRACTS = new Map([...WRITES, ...HISTORY, ...REVERTS].map((entry) => [entry[0], entry]));
 
 export function transactionsBehaviourSuite(label: string, makeStore: () => Promise<StoreUnderTest>): void {

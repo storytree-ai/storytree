@@ -385,6 +385,20 @@ test("8.15 a source file's declaration, its nearest capability.json's exception 
   assert.deepEqual(surveyStory(hookFiles("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]), hookCaps).files.map(({ path }) => path), ["src/hooks/hooks.ts"]);
 });
 
+test("8.1, 8.15 a test naming contracts on two capabilities credits both for every file it reaches, so separate declarations to those capabilities both hold and record both in reachedBy", () => {
+  const surveyed = surveyStory([
+    { path: "src/claims/claim.ts", text: "export const claim = 1;\n" },
+    { path: "src/tools/tool.ts", text: "export const tool = 2;\n" },
+    capabilityJson("src/claims/capability.json", { capability: "7 · Claims" }),
+    capabilityJson("src/tools/capability.json", { capability: "38 · Tools" }),
+    { path: "src/shared.test.ts", text: 'import { claim } from "./claims/claim.js";\nimport { tool } from "./tools/tool.js";\ntest("7.3, 38.1 shared proof", () => [claim, tool]);\n' },
+  ], [{ id: "cap-claims", title: "7 · Claims" }, { id: "cap-tools", title: "38 · Tools" }]);
+  assert.deepEqual(surveyed.files, [
+    { path: "src/claims/claim.ts", lines: 1, capability: "cap-claims", declared: 7, declaredIn: "src/claims/capability.json", reachedBy: [7, 38] },
+    { path: "src/tools/tool.ts", lines: 1, capability: "cap-tools", declared: 38, declaredIn: "src/tools/capability.json", reachedBy: [7, 38] },
+  ]);
+});
+
 test("8.15 a source file opening with a \"Capability N · title\" header and covered by no capability.json is undeclared: it records no declared, and inference places it, whatever the header's form, number or reach", () => {
   assert.deepEqual(surveyedHooks("/**\n * Capability 4 · Hooks: the edit hook.\n */"),
     { path: "src/hooks/hooks.ts", lines: 4, capability: "cap-claims" }, "a block header declares nothing, and the most tests win");

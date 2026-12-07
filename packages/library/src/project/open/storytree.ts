@@ -1,28 +1,28 @@
-import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 
-import { HealthRecord } from "../../health/index.js";
-import { Knowledge, modelsFolder, PgVectors, pendingMemories, upgradeMemories, vectorServerIdentity, type EmbedderSource, type VectorDomain } from "../../knowledge/index.js";
-import { PgTransactions, type PluginRecordKind, SchemaRecords, takeWriteLock, type Transactions } from "../../records/index.js";
+import { HealthRecord } from "../../map/index.js";
+import { Knowledge, modelsFolder, PgVectors, vectorServerIdentity, type EmbedderSource, type VectorDomain } from "../../knowledge/index.js";
+import { PgTransactions, type PluginRecordKind, SchemaRecords, type Transactions } from "../../records/index.js";
 import { pluginSchema, storySchema } from "./record-schemas.js";
-import { WorkModel } from "../../plan/index.js";
+import { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../../work/index.js";
 import { addressServer, type ConnectOptions } from "../shared/address.js";
 import { CachedTransactions } from "./record-cache.js";
-import { cannotCreateDatabases, cannotSetUpProject, ConnectionError, isInsufficientPrivilege, sqlState } from "../shared/connection-error.js";
+import { cannotCreateDatabases, ConnectionError, isInsufficientPrivilege, sqlState } from "../shared/connection-error.js";
 import { assertProjectName, ProjectGoneError } from "./names.js";
 import { FactoryCircle, InheritedRecords, OutsideCircleError, ProjectLineage, type Reached } from "./factory.js";
 import { SwitchedRecords, type SystemSwitches } from "./switches.js";
-import { PROJECT_SCHEMA } from "./schema.js";
+import { createDatabase, createDatabaseAs, quoteIdentifier } from "./databases.js";
+import { openTables, setUpOwnDatabase } from "./tables.js";
+import { recordVersioned } from "./record-versions.js";
 import { schemaMerged, type SchemaMerged } from "./schema-merged.js";
 import { readSnapshot, writeSnapshot, type ProjectSnapshot } from "./snapshot.js";
 import { localServer, PROJECT_DATABASE_PREFIX, projectDatabase, type ServerAccess, type WaitBounds } from "../shared/server.js";
 
 export type { ConnectOptions };
-
 export interface OpenOptions {
   readonly create?: boolean;
   readonly identity?: string;
@@ -183,7 +183,7 @@ class ServerConnection implements Storytree {
       open: (other: string) => this.openProject(other, { create: false, ...(options.system === undefined ? {} : { system: options.system }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) }),
       list: () => this.listProjects(),
     };
-    const project = new ProjectLibrary(name, identity, pool, () => this.#projects.delete(project), this.#vectorCache, domain, this.#embedder, factory, options.system, options.kinds, this.#recordCache, others);
+    const project = new ProjectLibrary(name, identity, pool, () => this.#projects.delete(project), this.#vectorCache, domain, this.#embedder, factory, options.system, options.kinds, this.#recordCache, others, this.#merged);
     this.#projects.add(project);
     return project;
   }
@@ -389,12 +389,12 @@ class ProjectLibrary implements Project {
 
   readonly #cache: CachedTransactions | undefined;
 
-  constructor(name: string, identity: string, pool: Pool, forget: () => void, vectorCache: string | null, domain: VectorDomain, embedder?: EmbedderSource, factory?: Project, system?: SystemSwitches, kinds: readonly PluginRecordKind[] = [], recordCache: string | null = null, others?: { open(name: string): Promise<Project>; list(): Promise<string[]> }) {
+  constructor(name: string, identity: string, pool: Pool, forget: () => void, vectorCache: string | null, domain: VectorDomain, embedder?: EmbedderSource, factory?: Project, system?: SystemSwitches, kinds: readonly PluginRecordKind[] = [], recordCache: string | null = null, others?: { open(name: string): Promise<Project>; list(): Promise<string[]> }, merged?: (file: string) => SchemaMerged) {
     this.name = name;
     this.identity = identity;
     this.pool = pool;
     this.#cache = recordCache === null ? undefined : new CachedTransactions(new PgTransactions(pool), pool, recordCache, domain);
-    this.transactions = this.#cache ?? new PgTransactions(pool);
+    this.transactions = recordVersioned(this.#cache ?? new PgTransactions(pool), pool, merged);
     const schema = pluginSchema(kinds, storySchema());
     const records = factory === undefined ? new SchemaRecords(this.transactions, schema) : new InheritedRecords(this.transactions, factory.records, schema);
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);
@@ -422,188 +422,4 @@ class ProjectLibrary implements Project {
     this.#closing ??= Promise.all([this.pool.end(), this.factory?.close(), this.#circle?.close()]).then(() => undefined).finally(this.#forget);
     return this.#closing;
   }
-}
-
-async function openTables(pool: Pool, name: string, merged: (() => SchemaMerged) | undefined): Promise<void> {
-  if (await tablesCurrent(pool, name)) return;
-  const standing = merged?.();
-  if (standing !== undefined && !standing.merged) {
-    const setUp = await pool.query<{ setUp: boolean }>("SELECT to_regclass('public.library_meta') IS NOT NULL AS \"setUp\"");
-    const why = `this storytree's project schema is not merged (${standing.why}), and a shared library takes schema changes only from merged code`;
-    if (setUp.rows[0]?.setUp !== true) throw new ConnectionError("project-owner", `Project "${name}" is not set up, and ${why}. Set it up from code on origin/main.`);
-    if (!behindWarned.has(name)) {
-      behindWarned.add(name);
-      console.warn(`Project "${name}"'s tables are behind this storytree's, and ${why}, so it opens them as they stand.`);
-    }
-    return;
-  }
-  const rights = await schemaRights(pool);
-  if (!rights.mayChange) {
-    if (!rights.setUp) throw cannotSetUpProject(name, rights.account, rights.owner, undefined);
-    if (!behindWarned.has(name)) {
-      behindWarned.add(name);
-      console.warn(
-        `Project "${name}"'s tables are behind this storytree's, and ${quoteIdentifier(rights.account)} may not change them, ` +
-          `so it opens them as they stand. Open it once as the role that owns its database (${quoteIdentifier(rights.owner)}) to bring them up to date.`,
-      );
-    }
-    return;
-  }
-  try {
-    await applySchema(pool, name);
-  } catch (error) {
-    if (!isInsufficientPrivilege(error)) throw error;
-    throw cannotSetUpProject(name, rights.account, rights.owner, error);
-  }
-}
-
-const behindWarned = new Set<string>();
-const ownBehindWarned = new Set<string>();
-
-const SCHEMA_TABLES = PROJECT_SCHEMA.flatMap((statement) => /CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? []);
-
-async function schemaRights(pool: Pool): Promise<{ mayChange: boolean; setUp: boolean; account: string; owner: string }> {
-  const { rows } = await pool.query<{ mayChange: boolean; setUp: boolean; account: string; owner: string }>(
-    `SELECT has_schema_privilege('public', 'CREATE')
-              AND COALESCE(bool_and(pg_has_role(current_user, c.relowner, 'USAGE')), true) AS "mayChange",
-            to_regclass('public.library_meta') IS NOT NULL AS "setUp",
-            session_user AS account, pg_get_userbyid(d.datdba) AS owner
-       FROM pg_database d
-       LEFT JOIN pg_class c ON c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])
-      WHERE d.datname = current_database()
-      GROUP BY d.datdba`,
-    [SCHEMA_TABLES],
-  );
-  const [found] = rows;
-  if (found === undefined) throw new Error("The project's database was not found on its own connection.");
-  return found;
-}
-
-async function tablesCurrent(pool: Pool, name: string): Promise<boolean> {
-  const client = await pool.connect();
-  try {
-    const version = await client.query<{ value: string }>("SELECT value FROM library_meta WHERE key = 'schema'").then(
-      ({ rows }) => rows[0]?.value,
-      (error: unknown) => {
-        if (sqlState(error) === "42P01") return undefined;
-        throw error;
-      },
-    );
-    if (!(Number(version) >= PROJECT_SCHEMA.length)) return false;
-    const { convertible, warnings } = await pendingMemories(client, name, false);
-    if (convertible.length > 0) return false;
-    for (const warning of warnings) console.warn(warning);
-    return true;
-  } finally {
-    client.release();
-  }
-}
-
-async function setUpOwnDatabase(pool: Pool, name: string, tables: readonly string[], merged: (() => SchemaMerged) | undefined): Promise<void> {
-  if ((await unappliedStatements(pool, tables)).length === 0) return;
-  const standing = merged?.();
-  if (standing !== undefined && !standing.merged) {
-    const setUp = await pool.query<{ setUp: boolean }>("SELECT to_regclass('public.storytree_setup') IS NOT NULL AS \"setUp\"");
-    const why = `the file declaring its tables is not merged (${standing.why}), and a shared library takes table changes only from merged code`;
-    if (setUp.rows[0]?.setUp !== true) throw new ConnectionError("project-owner", `Database "${name}" is not set up, and ${why}. Set it up from code on origin/main.`);
-    if (!ownBehindWarned.has(name)) {
-      ownBehindWarned.add(name);
-      console.warn(`Database "${name}"'s tables are behind this storytree's, and ${why}, so it opens them as they stand.`);
-    }
-    return;
-  }
-  const client = await pool.connect();
-  let failed = false;
-  try {
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.own-database'), hashtext($1))", [name]);
-    await client.query("CREATE TABLE IF NOT EXISTS storytree_setup (digest text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())");
-    for (const statement of await unappliedStatements(client, tables)) {
-      await client.query(statement);
-      await client.query("INSERT INTO storytree_setup (digest) VALUES (md5($1))", [statement]);
-    }
-    await client.query("COMMIT");
-  } catch (error) {
-    failed = true;
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release(failed);
-  }
-}
-
-async function unappliedStatements(client: Pool | PoolClient, tables: readonly string[]): Promise<string[]> {
-  const applied = await client.query<{ digest: string }>("SELECT digest FROM storytree_setup").then(
-    ({ rows }) => new Set(rows.map((row) => row.digest)),
-    (error: unknown) => {
-      if (sqlState(error) === "42P01") return new Set<string>();
-      throw error;
-    },
-  );
-  return tables.filter((statement) => !applied.has(createHash("md5").update(statement).digest("hex")));
-}
-
-async function applySchema(pool: Pool, name: string): Promise<void> {
-  const client = await pool.connect();
-  let failed = false;
-  try {
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.project-schema'))");
-    await takeWriteLock(client, pool);
-    for (const statement of PROJECT_SCHEMA) await client.query(statement);
-    await client.query(
-      "INSERT INTO library_meta (key, value) VALUES ('project', $1) ON CONFLICT (key) DO NOTHING",
-      [name],
-    );
-    await client.query(
-      `INSERT INTO library_meta (key, value) VALUES ('schema', $1) ON CONFLICT (key)
-         DO UPDATE SET value = excluded.value WHERE library_meta.value::int < excluded.value::int`,
-      [String(PROJECT_SCHEMA.length)],
-    );
-    const warnings = await upgradeMemories(client, name);
-    await client.query("COMMIT");
-    for (const warning of warnings) console.warn(warning);
-  } catch (error) {
-    failed = true;
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release(failed);
-  }
-}
-
-async function createDatabase(client: Pool | PoolClient, database: string): Promise<void> {
-  try {
-    await client.query(`CREATE DATABASE ${quoteIdentifier(database)}`);
-  } catch (error) {
-    if (!isDuplicateDatabase(error)) throw error;
-  }
-}
-
-async function createDatabaseAs(admin: Pool, role: string, database: string): Promise<void> {
-  const client = await admin.connect();
-  let handedBack = false;
-  try {
-    await client.query(`SET ROLE ${quoteIdentifier(role)}`);
-    try {
-      await createDatabase(client, database);
-    } finally {
-      handedBack = await client.query("RESET ROLE").then(
-        () => true,
-        () => false,
-      );
-    }
-  } finally {
-    client.release(!handedBack);
-  }
-}
-
-function quoteIdentifier(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
-}
-
-function isDuplicateDatabase(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const { code, constraint } = error as { code?: unknown; constraint?: unknown };
-  return code === "42P04" || (code === "23505" && constraint === "pg_database_datname_index");
 }

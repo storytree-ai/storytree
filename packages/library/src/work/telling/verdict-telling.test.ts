@@ -1,8 +1,7 @@
-// Capability 32 · Work
 import assert from "node:assert/strict";
 
-import { HealthRecord } from "../../health/index.js";
-import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../health/testing/health-record.js";
+import { HealthRecord } from "../../map/index.js";
+import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
 import { VerdictTelling } from "./verdict-telling.js";
 
 for (const backend of BACKENDS) {
@@ -58,13 +57,26 @@ for (const backend of BACKENDS) {
     assert.ok(what.endsWith(`Being done: routed to ${fix.id} (Fix the email check, ready), ${linked.id} (Re-check the email rule, ready), ${owned.id} (Approve the email wording, held).`), what);
     assert.ok((await records.history({ id: first!.id })).length > 1, "the earlier version stays in history");
 
+    const reworded = what.replace(/It carries 2 still-red verdicts\./, "Two verdicts are folded here.");
+    assert.notEqual(reworded, what, "the count sentence was there to reword");
+    assert.ok(!/It carries/.test(reworded) && reworded.includes(`on the run ${fix.id} waited for`), "the reworded text holds no count sentence, only what finds it");
+    await records.edit(first!.id, { what: reworded });
+    await later();
+    await rewait();
+    assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 7b2", note: "third still accepts bad@" })), [], "a third still-red releasing the same work records no new FYI");
+    const thrice = await stillRed();
+    assert.deepEqual(thrice.map(({ id }) => id), [first!.id], "it folds into the same unheard one, whatever its text now says");
+    const { what: third } = thrice[0]!.fields;
+    assert.ok(/\b3\b/.test(without(third)) && !/\b2\b/.test(without(third)) && /still[- ]red/i.test(third), `and says it carries three still-red verdicts, the count kept as data not read back from its sentence: ${third}`);
+    assert.ok(third.includes("third still accepts bad@"), "and the latest verdict's note");
+
     await records.edit(first!.id, { heardAt: new Date().toISOString() });
     await later();
     await rewait();
     const [afterHeard, ...rest] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7c", note: "heard, then still accepts bad@" }));
     assert.deepEqual(rest, [], "one FYI once the earlier one is heard");
     assert.ok(afterHeard!.title.startsWith("Still red after a fix") && afterHeard!.what.includes("heard, then still accepts bad@"), "a new FYI, not a fold into the heard one");
-    assert.equal(((await records.get(first!.id))?.fields as { what?: string }).what, what, "the heard FYI is left as it was");
+    assert.equal(((await records.get(first!.id))?.fields as { what?: string }).what, third, "the heard FYI is left as it was");
 
     const other = await flight.addIncrement({ arc: arc.id, title: "Tighten the email check", objective: "Do it", body: "The steps.", links: [contract.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
     const [elsewhere, ...rather] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 7d", note: "different work released" }));
@@ -222,6 +234,35 @@ for (const backend of BACKENDS) {
     const parked = (await open()).find(({ id }) => id === fresh)!;
     assert.ok(parked.fields.body.includes("the watcher") && parked.fields.links?.includes(contract.id), "a test first found elsewhere parks its investigation, saying who parked it");
     assert.notEqual(parked.fields.arc, fields.arc, "on that test's own arc");
+  });
+
+  contract("32.9", "a flake of a test whose file name an open increment on another arc names in its title joins that increment, once, and parks no arc; once the test has an open investigation on its own arc, that one is joined instead", async ({ work, flight, records }) => {
+    const { story } = await smallPlan(work);
+    const file = "packages/forms/src/email.test.ts";
+    const seen = (at: string) => ({ test: file, story: story.id, seen: at, evidence: `${at}: timed out`, found: "The watcher retried it", by: "the watcher" });
+    const arcs = async () => (await records.list("arc")).length;
+    const bodyOf = async (id: string) => (await records.get(id))!.fields as { body: string; arc: string };
+    const otherArc = await flight.createArc({ title: "Fix the email form", intent: "An intent", endState: "An end state" });
+    const named = await flight.addIncrement({ arc: otherArc.id, title: "Stop email.test.ts timing out", objective: "Do it", body: "The steps." });
+    const arcsBefore = await arcs();
+
+    assert.equal(await flight.investigateFlake(seen("PR #1 at aaa1111")), named.id, "the open increment naming the test's file is joined");
+    assert.equal(await flight.investigateFlake(seen("PR #1 at aaa1111")), named.id);
+    assert.equal(await arcs(), arcsBefore, "no arc is made for the test");
+    assert.equal((await bodyOf(named.id)).body.split("\n").filter((line) => line.includes("PR #1 at aaa1111")).length, 1, "its evidence is added once");
+    assert.equal((await records.list("increment")).length, 1, "and no increment is parked");
+
+    await flight.closeIncrement(named.id, { disposition: "withdrawn", note: "not it" });
+    await later();
+    const own = await flight.investigateFlake(seen("PR #2 at bbb2222"));
+    assert.notEqual(own, named.id);
+    assert.notEqual((await bodyOf(own!)).arc, otherArc.id, "with no open increment to join, the test's own arc parks one");
+    await later();
+    const other = await flight.addIncrement({ arc: otherArc.id, title: "Stop email.test.ts timing out, again", objective: "Do it", body: "The steps." });
+
+    assert.equal(await flight.investigateFlake(seen("PR #3 at ccc3333")), own, "the test's own open investigation is joined, not another arc's increment naming the file");
+    assert.ok((await bodyOf(own!)).body.includes("PR #3 at ccc3333"));
+    assert.ok(!(await bodyOf(other.id)).body.includes("PR #3 at ccc3333"), "the other arc's increment gets no evidence");
   });
 
   contract("32.10", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {

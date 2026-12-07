@@ -1,7 +1,7 @@
 import { CONCEPTS } from "@storytree/shown-words";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
-import { awaitingLayout, islandsSearching, keptVersion, pageTerritorySearcher, searchingVersion, subscribeKept, subscribeSearching, type TerritorySearcher } from "../territories/kept-layout.js";
+import { activeIslandSearch, awaitingLayout, islandsSearching, keptVersion, pageTerritorySearcher, searchingVersion, subscribeKept, subscribeSearching, type TerritorySearcher } from "../territories/kept-layout.js";
 import type { TerritoryShare } from "../territories/territories.js";
 import { islandsRouting, routingVersion, subscribeRouting } from "../territories/island-roads.js";
 
@@ -48,14 +48,21 @@ export function LayoutProgress({ islands, searcher: given }: { islands: readonly
   const routing = useSyncExternalStore(subscribeRouting, routingVersion, routingVersion);
   const kept = useSyncExternalStore(subscribeKept, keptVersion, keptVersion);
   const holding = useSyncExternalStore(subscribeHeld, heldVersion, heldVersion);
-  const busy = useMemo(() => {
-    const searched = islandsSearching(), routed = islandsRouting();
-    return islands.filter(({ story, territories }) => searched.has(story) || routed.has(story) || heldFor.has(story)
-      || (territories !== undefined && awaitingLayout(story, territories, searcher))).length;
+  const unsettled = useMemo(() => {
+    const searched = islandsSearching(), routed = islandsRouting(), active = activeIslandSearch();
+    return islands.flatMap(({ story, territories }) => {
+      const state = story === active ? "searching"
+        : searched.has(story) ? "queued"
+        : routed.has(story) ? "routing-roads"
+        : heldFor.has(story) ? "drawing-land"
+        : territories !== undefined && awaitingLayout(story, territories, searcher) ? "awaiting-first-layout"
+        : undefined;
+      return state === undefined ? [] : [{ story, state }];
+    });
   }, [islands, searcher, searching, routing, kept, holding]);
   if (islands.length === 0) return null;
-  if (busy === 0) return <div hidden data-layout="settled" />;
-  return <div className="forest-layout-progress" role="status" data-layout="laying-out">{`laying out ${busy} of ${islands.length} island${islands.length === 1 ? "" : "s"}`}</div>;
+  if (unsettled.length === 0) return <div hidden data-layout="settled" />;
+  return <div className="forest-layout-progress" role="status" data-layout="laying-out" data-layout-islands={JSON.stringify(unsettled)}>{`laying out ${unsettled.length} of ${islands.length} island${islands.length === 1 ? "" : "s"}`}</div>;
 }
 
 export function onScreenIsland(): (islands: readonly string[], selected: string | undefined) => string | undefined {

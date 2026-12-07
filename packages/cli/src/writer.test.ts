@@ -1,4 +1,3 @@
-// Capability 2 · Who wrote it
 import assert from "node:assert/strict";
 import { userInfo } from "node:os";
 import { after, before, test } from "node:test";

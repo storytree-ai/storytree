@@ -1,4 +1,3 @@
-// Capability 16 · Build and launch
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

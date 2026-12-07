@@ -1,4 +1,3 @@
-// Capability 4 · Measures over time per story
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -226,6 +225,51 @@ test("4.3 · storytree code-measures story [<story>] [--from] [--to] [--raw] [--
   const today = new Date().toISOString().slice(0, 10);
   const month = JSON.parse((await story.act({ json: true, raw: true }, context, WORDS)).text) as StoryReport;
   assert.deepEqual(month.window, { from: new Date(Date.parse(`${today}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10), to: today }, "the 30 days ending today unless given");
+});
+
+test("1.5, 4.3 · storytree code-measures story prints a stored reading's optional detail beside its latest value in default and raw text and JSON, retains each raw reading's detail and run/spread formatting, and adds no fields without detail", async (t) => {
+  type DetailedRow = ReadingRow & { readonly detail?: string };
+  type DetailedMeasure = Omit<StoryMeasure, "readings"> & {
+    readonly detail?: string;
+    readonly readings: readonly (StoryMeasure["readings"][number] & { readonly detail?: string })[];
+  };
+  const story = storyVerb();
+  const { library, db, context, alpha } = await world(t);
+  const looseness = (await library.writeKnowledge("measure", measure("Type looseness", alpha, true, "per 1,000 lines", 1) as never)).id;
+  const timing = (await library.writeKnowledge("measure", measure("Alpha timing", alpha, false, "ms", 5) as never)).id;
+  const row = (id: string, unit: string, n: number, value: number, more: Partial<DetailedRow> = {}): DetailedRow => ({
+    project: context.project, story: alpha, measure: id, version: 1, value, unit, commit: `c${n}`.padEnd(40, "0"), committed: day(n), machine: "mint", runs: 1, spread: null, readAt: "2026-11-18T06:00:00.000Z", ...more,
+  });
+  const rates = [4, 4.25, 4.5];
+  await seam.writeReadings(db, [
+    ...rates.map((value, index) => row(looseness, "per 1,000 lines", index + 2, value, index === 0 ? { detail: "4 raw" } : index === rates.length - 1 ? { detail: "6 raw" } : {})),
+    ...[810, 795.5, 802.25].map((value, index) => row(timing, "ms", index + 2, value, { runs: 5, spread: [0.25, 0.3, 0.2][index]! })),
+  ]);
+
+  const summary = JSON.parse((await story.act({ json: true, ...WINDOW }, context, WORDS)).text) as {
+    stories: { id: string; measures: { measure: string; stats: { latest?: { value: number; runs: number; detail?: string } } }[] }[];
+  };
+  const summaryOf = (id: string) => summary.stories.find((one) => one.id === alpha)!.measures.find((one) => one.measure === id)!;
+  assert.deepEqual([summaryOf(looseness).stats.latest?.value, summaryOf(looseness).stats.latest?.detail], [4.5, "6 raw"], "looseness's latest rate and raw count in summary JSON");
+  assert.equal(Object.hasOwn(summaryOf(timing).stats.latest!, "detail"), false, "a latest summary without detail gains no field");
+  const titles = ["Alpha tools", "Beta kit", "Gamma bare"];
+  const summaryText = section((await story.act({ json: false, ...WINDOW }, context, WORDS)).text, "Alpha tools", titles);
+  assert.match(summaryText, /Type looseness[^\n]*\n\s+latest 4\.5 on 2026-11-04 \(6 raw\)/, "the raw count is beside the latest rate on the existing adjacent summary line");
+
+  const raw = JSON.parse((await story.act({ json: true, raw: true, ...WINDOW }, context, WORDS)).text) as { stories: { id: string; measures: DetailedMeasure[] }[] };
+  const rawOf = (id: string) => raw.stories.find((one) => one.id === alpha)!.measures.find((one) => one.measure === id)!;
+  const rawLooseness = rawOf(looseness);
+  assert.deepEqual([rawLooseness.latest, rawLooseness.detail], [4.5, "6 raw"], "looseness's latest rate and raw count in raw JSON");
+  assert.deepEqual(rawLooseness.readings.map(({ value, detail }) => [value, detail]), [[4, "4 raw"], [4.25, undefined], [4.5, "6 raw"]], "each raw reading retains its own detail in JSON");
+  const rawTiming = rawOf(timing);
+  assert.equal(Object.hasOwn(rawTiming, "detail"), false, "no latest detail adds no raw field");
+  assert.equal(rawTiming.readings.every((reading) => !Object.hasOwn(reading, "detail")), true, "readings without details keep their existing shape");
+
+  const rawText = section((await story.act({ json: false, raw: true, ...WINDOW }, context, WORDS)).text, "Alpha tools", titles);
+  assert.match(rawText, /Type looseness \(base\)[^\n]*latest 4\.5 per 1,000 lines \(6 raw\)/, "the raw count is beside the raw latest rate");
+  assert.match(rawText, /2026-11-02 4 \(4 raw\)/, "an earlier raw reading retains its detail in text");
+  assert.match(rawText, /2026-11-04 4\.5 \(6 raw\)/, "the latest raw reading retains its detail in the series text");
+  assert.match(rawText, /2026-11-04 802\.25 \(5 runs, spread 0\.2\)/, "raw series text keeps Alpha timing's five-run spread formatting");
 });
 
 function claudeLine(requestId: string, input: number, output: number): string {

@@ -1,0 +1,36 @@
+Readings
+  grouping    co-change inside groups 66.7% (mean 26.3%, 95th percentile 50% over 500 random groupings of the same sizes)
+  pairs       none at support 5 or more
+  nodes       level among siblings, instability, common reuse:
+    1 · Project routing: level 1, instability 0.5, common reuse 0%
+    2 · Settings: level 1, instability 0.5, common reuse 0%
+    5 · Portable user identity: level 1, instability none, common reuse none
+    6 · Social sign-in and session: level 1, instability none, common reuse none
+    3 · The caller: level 1, instability none, common reuse none
+  cycle gate  fail: under the top level, 2 · Settings, 1 · Project routing
+  depths
+    depth 1: 5 nodes, 2 sibling import edges
+  boundaries  import edges between nodes, with the types crossing each:
+    1 · Project routing → 2 · Settings: no types
+    2 · Settings → 1 · Project routing: ImportedFolder, LocateOptions, Machine, ProjectLookup, Route, StorytreeAddress, Trunk
+  meet depth  imports by the depth their two ends' nodes meet at, deeper better: depth 0: 6 imports, depth 1: 47 imports
+  entries     5 of 6 imports between siblings (83.3%) land on the imported sibling's entry; the rest, by file:
+    packages/project-and-caller/src/routing/routing.ts → packages/project-and-caller/src/settings/settings.ts (into 2 · Settings)
+  entry size  each imported sibling's entry, its exported names against those of every file behind it:
+    1 · Project routing: entry packages/project-and-caller/src/routing/index.ts, 36 exported names against 43 behind it
+    2 · Settings: entry packages/project-and-caller/src/index.ts, 91 exported names against 99 behind it
+  reuse       share of each dependency's exported names its consumer imports:
+    1 · Project routing → 2 · Settings: 1 of 134 (0.7%)
+    2 · Settings → 1 · Project routing: 35 of 43 (81.4%)
+  technical   no top-level node named for a technical layer
+  inverted    edges in a sibling cycle from the more widely imported sibling, by fan-in: under the top level, 2 · Settings (fan-in 13) → 1 · Project routing (fan-in 10) [2 · Settings → 1 · Project routing: ImportedFolder, LocateOptions, Machine, ProjectLookup, Route, StorytreeAddress, Trunk]
+  deep modules  each node's entry, its exported names and code lines against the code lines behind it: 4 of 5 nodes with an entry, 151 exported names in 23 lines against 2494 lines behind them
+    1 · Project routing: entry packages/project-and-caller/src/routing/index.ts, 36 exported names, 4 lines against 552 lines behind it
+    2 · Settings: entry packages/project-and-caller/src/index.ts, 91 exported names, 12 lines against 1193 lines behind it
+    5 · Portable user identity: entry packages/project-and-caller/src/identity/index.ts, 7 exported names, 5 lines against 186 lines behind it
+    6 · Social sign-in and session: entry none, 0 exported names, 0 lines against 495 lines behind it
+    3 · The caller: entry packages/project-and-caller/src/caller/index.ts, 17 exported names, 2 lines against 68 lines behind it
+  unplaced    none
+
+Guidance (leads for a story author to weigh, not readings)
+  none

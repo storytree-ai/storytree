@@ -1,4 +1,3 @@
-// Capability 6 · Measure record
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 

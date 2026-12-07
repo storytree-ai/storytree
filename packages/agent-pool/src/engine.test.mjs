@@ -40,6 +40,15 @@ test("1.1 · reads the newest allowance event from the eight newest rollout file
   assert.equal(await readLatestAllowance(join(sessions, "missing")), null);
 });
 
+test("1.36 · an allowance event holding U+2028 and U+2029 in a Codex rollout file is read whole, beside a \\r\\n line ending", async (t) => {
+  const sessions = await folder(t);
+  const day = join(sessions, "2026", "10", "06");
+  await mkdir(day, { recursive: true });
+  const event = (timestamp, used, note) => JSON.stringify({ timestamp, payload: { type: "token_count", note, rate_limits: { secondary: { used_percent: used } } } });
+  await writeFile(join(day, "rollout-0.jsonl"), `${event("2026-10-06T00:00:30Z", 12, "older")}\n${event("2026-10-06T00:01:00Z", 94, "before\u2028between\u2029after")}\r\n`);
+  assert.deepEqual(await readLatestAllowance(sessions), { at: "2026-10-06T00:01:00Z", secondary: { used_percent: 94 } });
+});
+
 test("1.2 · expired and undated windows cannot spend the allowance; missing resets lapse after window_minutes", () => {
   assert.deepEqual(assessAllowance(reading(99), now), { used: 99, resets: now + 7200, reached: false });
   for (const window of [

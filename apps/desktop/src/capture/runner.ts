@@ -83,7 +83,17 @@ export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000 
     }
     return true;
   })(${JSON.stringify({ frames, timeoutMs })})`);
-  if (held !== true) throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${await page.evaluate(`document.querySelector('[data-layout="laying-out"]')?.textContent ?? "no layout mark on the page"`)}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
+  if (held !== true) {
+    const diagnostics = await page.evaluate<{ progress: string; islands: string[] }>(`(() => {
+      const mark = document.querySelector('[data-layout="laying-out"]');
+      const titles = new Map((globalThis.storytreeGlobe?.islands?.() ?? []).map(island => [island.story, island.title]));
+      const islands = JSON.parse(mark?.dataset.layoutIslands ?? "[]").map(island =>
+        titles.get(island.story) + " (" + island.story + "): " + island.state);
+      return { progress: mark?.textContent ?? "no layout mark on the page", islands };
+    })()`);
+    const unsettled = diagnostics.islands.length === 0 ? "" : `\n${diagnostics.islands.map((island: string) => `  ${island}`).join("\n")}`;
+    throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${diagnostics.progress}${unsettled}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
+  }
 }
 
 export function pageErrors(page: Page): string[] {

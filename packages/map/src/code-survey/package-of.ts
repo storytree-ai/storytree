@@ -18,6 +18,7 @@ const PACKAGE_NAMED_OTHERWISE: Readonly<Record<string, string>> = {
   story_b2051c0f7372: "agent-pool",
   story_08790ee19bbf: "mark",
   story_c27bd2a8f61e: "repo-checks",
+  story_182aab94fc80: "ci-harvest",
 };
 
 export const ALSO_OWNED: Readonly<Record<string, readonly string[]>> = {};

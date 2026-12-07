@@ -17,9 +17,6 @@ export interface LayoutMeasureReader {
 }
 
 const MEASURES: readonly { readonly seed: LayoutSeed; readonly quantity: LayoutQuantity; readonly measure: string }[] = [
-  { seed: "five-story-row", quantity: "layout", measure: "measure_fe58fd315131" },
-  { seed: "five-story-row", quantity: "routing", measure: "measure_5d39f4cea1f8" },
-  { seed: "five-story-row", quantity: "peak", measure: "measure_c185097e7d91" },
   { seed: "code-survey", quantity: "layout", measure: "measure_5e0f0af82978" },
   { seed: "code-survey", quantity: "routing", measure: "measure_316e2411e9c5" },
   { seed: "code-survey", quantity: "peak", measure: "measure_470bbaf83dff" },

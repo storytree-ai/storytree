@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, retryStep } from "@storytree/test-waits";
 
 import storytreePlugin from "./eslint-rules/index.mjs";
 import { lint, RULES } from "./lint.mjs";
@@ -275,14 +275,8 @@ test("8.19 · storytree's lint carries no ESLint: packages/repo-checks depends o
 
 const GIT_SETUP_TIMEOUT_MS = 60_000;
 
-function branch(t, spec) {
-  try {
-    return buildBranch(t, spec);
-  } catch (error) {
-    if (error.code !== "ETIMEDOUT") throw error;
-    t.diagnostic(`oxlint.test.mjs git setup retried: ${error.message}`);
-    return buildBranch(t, spec);
-  }
+async function branch(t, spec) {
+  return retryStep(t, "git setup", () => buildBranch(t, spec), { retryable: (error) => error.code === "ETIMEDOUT" });
 }
 
 function buildBranch(t, { base, main = {}, head = {}, uncommitted = {}, origin = true }) {
@@ -347,7 +341,7 @@ test("8.20 · storytree/no-comments refuses each line, block, JSDoc and trailing
     "/** JSDoc the branch adds */",
     "export function f() {}",
   );
-  const root = branch(t, {
+  const root = await branch(t, {
     base: {
       "packages/a/src/old.mjs": oldBase,
       "packages/a/src/gone.mjs": lines("export const g = 1;", "// main removes this later"),
@@ -378,7 +372,7 @@ test("8.20 · storytree/no-comments refuses each line, block, JSDoc and trailing
 });
 
 test("8.20 · where merge-base(origin/main, HEAD) cannot be read, with no origin/main or with no commit at all, a comment outside the kept set is still refused", async (t) => {
-  const committed = branch(t, {
+  const committed = await branch(t, {
     origin: false,
     base: { "packages/a/src/a.mjs": lines("// Capability 1 · A.", "// narration in the first commit", "export const a = 1;") },
   });
@@ -450,7 +444,7 @@ test("8.21 · // eslint-disable-next-line storytree/no-comments -- <reason>, or 
     "// eslint-disable-next-line storytree/no-comments -- on main already",
     "// a comment main keeps",
   );
-  const root = branch(t, {
+  const root = await branch(t, {
     base: { "packages/a/src/old.mjs": oldBase },
     head: {
       "packages/a/src/old.mjs": oldBase + lines(
@@ -481,7 +475,7 @@ test("8.21 · // eslint-disable-next-line storytree/no-comments -- <reason>, or 
 });
 
 test("8.21 · a branch that adds only the disable directive above a comment already on merge-base(origin/main, HEAD) has commentHatches list that hatch once as { file, line of the kept comment, the comment's text, the reason }; a hatch with directive and comment both on the merge-base is not listed though the branch adds the line after it", async (t) => {
-  const root = branch(t, {
+  const root = await branch(t, {
     base: {
       "packages/a/src/swept.mjs": lines(
         "export const a = 1;",

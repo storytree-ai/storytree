@@ -534,39 +534,92 @@ test("1.6 · The harvest reads a failed run's facts when one failed job's log Gi
   await assert.rejects(reading(4104, reset), (error) => error === reset, "a job id holding 410 or 404 is no HTTP status");
 });
 
-test("1.7 · The harvest reads a green CI run's successful job logs once, routes every rescued oxlint git setup stall as one investigation's evidence without recording a failure or escape, and retries an unread log", async () => {
-  const run = failed(81, { event: "merge_group", branch: "gh-readonly-queue/main/pr-407-cafe", conclusion: "success" });
-  const testFile = String.raw`packages\repo-checks\src\oxlint.test.mjs`;
-  const sightings = [
-    "oxlint.test.mjs git setup retried: git fetch --prune origin timed out after 60000 ms",
-    "oxlint.test.mjs git setup retried: git checkout -q work timed out after 1250 ms",
-    "oxlint.test.mjs git setup retried: git update-ref refs/remotes/origin/main HEAD timed out after 250 ms",
-  ];
-  const apiRun = { id: run.id, run_attempt: run.attempt, name: run.workflow, event: run.event, head_sha: run.head, head_branch: run.branch, conclusion: run.conclusion, created_at: run.createdAt, pull_requests: [] };
-  const linuxLog = `${API}/actions/jobs/810/logs`;
-  const windowsLog = `${API}/actions/jobs/811/logs`;
-  const base = gitHub({
+
+const OXLINT = "packages/repo-checks/src/oxlint.test.mjs";
+const FRONT_DOOR = "packages/cli/src/front-door.test.ts";
+
+function rescue(at: string, file: string, what: string, prefix = ""): string {
+  return `${at} ${prefix}storytree test retry · ${file} · ${what} · retry 1 of 1 after 1250 ms · git fetch --prune origin timed out after 60000 ms`;
+}
+
+function greenApi(run: FailedRun) {
+  return { id: run.id, run_attempt: run.attempt, name: run.workflow, event: run.event, head_sha: run.head, head_branch: run.branch, conclusion: run.conclusion, created_at: run.createdAt, pull_requests: run.pr === undefined ? [] : [{ number: run.pr }] };
+}
+
+function greenRoutes(runs: readonly FailedRun[], jobs: Record<number, { id: number; name: string; conclusion: string; log?: string }[]>) {
+  return {
     [`${API}/actions/runs?status=failure&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [] },
     [`${API}/actions/runs?status=timed_out&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [] },
-    [`${API}/actions/runs?status=success&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: [apiRun] },
-    [`${API}/actions/runs/81/attempts/1/jobs?per_page=100`]: { jobs: [
-      { id: 810, name: "verify on Linux", conclusion: "success", steps: [{}] },
-      { id: 811, name: "verify on Windows", conclusion: "success", steps: [{}] },
-      { id: 812, name: "not run", conclusion: "skipped", steps: [] },
-    ] },
-    [linuxLog]: [`# ${sightings[0]}`, `2026-11-17T08:02:00Z ${sightings[1]}`].join("\n"),
-    [windowsLog]: `2026-11-17T08:03:00Z # ${sightings[2]}`,
-    [`${API}/actions/runs?head_sha=${run.head}&status=success&per_page=100&page=1`]: { workflow_runs: [apiRun] },
-  });
-  let unread = true;
-  const logReads: string[] = [];
+    [`${API}/actions/runs?status=success&created=>=2026-11-10&per_page=100&page=1`]: { workflow_runs: runs.map(greenApi) },
+    ...Object.fromEntries(Object.entries(jobs).flatMap(([id, some]) => [
+      [`${API}/actions/runs/${id}/attempts/1/jobs?per_page=100`, { jobs: some.map(({ log, ...job }) => ({ ...job, steps: [{}] })) }],
+      ...some.filter(({ log }) => log !== undefined).map(({ id: job, log }) => [`${API}/actions/jobs/${job}/logs`, log]),
+    ])),
+  };
+}
+
+const green = (id: number, createdAt: string, fields: Partial<FailedRun> = {}) => failed(id, { conclusion: "success", createdAt, ...fields });
+
+test("1.7 · The harvest tallies each test's retry rescues in the green runs of a finished day as one investigation entry for that test and day, counting only the shared retry marker, skipping the current day and skipped jobs, and reading a harvested run's logs once", async () => {
+  const runs = [
+    green(81, "2026-11-16T08:00:00Z", { event: "merge_group", branch: "gh-readonly-queue/main/pr-407-cafe" }),
+    green(82, "2026-11-16T20:00:00Z", { pr: 408 }),
+    green(83, "2026-11-15T08:00:00Z"),
+    green(84, "2026-11-17T08:00:00Z"),
+  ];
+  const github = gitHub(greenRoutes(runs, {
+    81: [
+      { id: 810, name: "verify on Linux", conclusion: "success", log: [rescue("2026-11-16T08:01:00Z", OXLINT, "git setup", "# "), rescue("2026-11-16T08:02:00Z", OXLINT, "git setup"), "2026-11-16T08:02:30Z oxlint.test.mjs git setup retried: git fetch --prune origin timed out after 60000 ms", rescue("2026-11-16T08:03:00Z", FRONT_DOOR, "wait for port", "# ")].join("\n") },
+      { id: 811, name: "verify on Windows", conclusion: "success", log: rescue("2026-11-16T08:04:00Z", OXLINT, "git setup", "# ") },
+      { id: 812, name: "not run", conclusion: "skipped" },
+    ],
+    82: [{ id: 820, name: "verify on Linux", conclusion: "success", log: rescue("2026-11-16T20:01:00Z", OXLINT, "git setup", "# ") }],
+    83: [{ id: 830, name: "verify on Linux", conclusion: "success", log: ["2026-11-15T08:02:00Z oxlint.test.mjs git setup retried: git fetch timed out after 60000 ms", "2026-11-15T08:03:00Z storytree test retry: no file, no what", "2026-11-15T08:04:00Z # retry 1 of 1 after 5 ms"].join("\n") }],
+  }));
+  const source = gitHubSource(github, REPO, watcherOf(), scope);
+  const ledger = memoryLedger();
+  const { library, flakes, written } = libraryOf();
+
+  const first = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+
+  const calls = flakes.map(({ test, of, by, seen, evidence }) => ({ test, of, by, seen, evidence })).sort((a, b) => String(a.test).localeCompare(String(b.test)));
+  const entry = (test: string, of: string, text: string) => ({ test, of, by: "storytree redblue ci", seen: text, evidence: text });
+  assert.deepEqual(calls, [
+    entry(FRONT_DOOR, "packages/cli", "2026-11-16: 1 retry rescue in green runs (runs 81)"),
+    entry(OXLINT, "packages/repo-checks", "2026-11-16: 4 retry rescues in green runs (runs 81, 82)"),
+  ], "one entry per test for the day, with the day's count and the runs it came from, never one per rescue; a run whose only lines are not the marker adds nothing");
+  assert.deepEqual([...first.investigations].sort(), ["increment_000000000023", "increment_000000000028"], "the investigation each tallied test was entered under is returned");
+  assert.deepEqual(written, [], "a green run is no failure or escape");
+  assert.deepEqual([...ledger.rows.keys()].sort(), [81, 82, 83], "the runs of the finished days are harvested, the current day's run is not");
+  assert.equal(first.unread, 0);
+  const asked = (id: number) => github.asked.filter((route) => route.includes(`/runs/${id}/`) || route.includes(`/jobs/${id}`));
+  assert.deepEqual(asked(84), [], "a run of the current day is not read");
+  assert.equal(github.asked.includes(`${API}/actions/jobs/812/logs`), false, "a skipped job's log is never read");
+
+  const reads = github.asked.length;
+  await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.equal(flakes.length, 2, "harvesting again adds no entry");
+  assert.deepEqual(github.asked.slice(reads).filter((route) => route.includes("/attempts/") || route.includes("/jobs/")), [], "a harvested run's jobs are not read again");
+});
+
+test("1.7 · A day holding a green run whose log GitHub could not read is left whole, none of its runs harvested and no entry made, then tallied once on the next harvest", async () => {
+  const runs = [
+    green(85, "2026-11-14T08:00:00Z"),
+    green(86, "2026-11-14T09:00:00Z"),
+    green(87, "2026-11-13T08:00:00Z"),
+  ];
+  const base = gitHub(greenRoutes(runs, {
+    85: [{ id: 850, name: "verify on Linux", conclusion: "success", log: rescue("2026-11-14T08:01:00Z", OXLINT, "git setup", "# ") }],
+    86: [{ id: 860, name: "verify on Linux", conclusion: "success", log: rescue("2026-11-14T09:01:00Z", OXLINT, "git setup", "# ") }],
+    87: [{ id: 870, name: "verify on Linux", conclusion: "success", log: rescue("2026-11-13T08:01:00Z", OXLINT, "git setup", "# ") }],
+  }));
+  let reset = true;
   const github: GitHub & { asked: string[] } = {
     asked: base.asked,
     json: base.json,
     text: async (route) => {
-      logReads.push(route);
-      if (route === windowsLog && unread) {
-        unread = false;
+      if (route === `${API}/actions/jobs/860/logs` && reset) {
+        reset = false;
         throw new Error("connection reset");
       }
       return base.text(route);
@@ -575,30 +628,16 @@ test("1.7 · The harvest reads a green CI run's successful job logs once, routes
   const source = gitHubSource(github, REPO, watcherOf(), scope);
   const ledger = memoryLedger();
   const { library, flakes, written } = libraryOf();
+  const entry = (text: string) => ({ test: OXLINT, of: "packages/repo-checks", by: "storytree redblue ci", seen: text, evidence: text });
+  const called = () => flakes.map(({ test, of, by, seen, evidence }) => ({ test, of, by, seen, evidence }));
 
-  const first = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
-  assert.deepEqual({ unread: first.unread, flakes: first.flakes }, { unread: 1, flakes: 0 }, "a green run whose log GitHub could not read is left unread, with no investigation evidence yet");
-  assert.deepEqual([...ledger.rows], [], "the unread green run is not harvested");
-  assert.deepEqual(written, [], "nor classified as a failure or an escape");
-
-  const second = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
-  assert.equal(flakes.length, 1, `all sightings in the run go together through investigateFlake, not one investigation per sighting: ${JSON.stringify(flakes)}`);
-  assert.deepEqual({ test: flakes[0]!.test, seen: flakes[0]!.seen, by: flakes[0]!.by, found: flakes[0]!.found }, {
-    test: testFile, seen: "run 81", by: "storytree redblue ci",
-    found: "The daily harvest of green CI runs found a rescued git setup stall run 81 (PR #407) at aaaaaaaaaa81",
-  });
-  const evidence = String(flakes[0]!.evidence);
-  assert.ok(evidence.startsWith("run 81 (PR #407) at aaaaaaaaaa81 (merge_group): "), evidence);
-  for (const sighting of sightings) assert.ok(evidence.includes(sighting), `${sighting}\nwas missing from:\n${evidence}`);
-  assert.deepEqual({ flakes: second.flakes, investigations: second.investigations.length, real: second.real, escaped: second.escaped, infra: second.infra, noTest: second.noTest, waiting: second.waiting, unsettled: second.unsettled, unread: second.unread },
-    { flakes: 1, investigations: 1, real: 0, escaped: 0, infra: 0, noTest: 0, waiting: 0, unsettled: 0, unread: 0 });
-  assert.deepEqual(written, [], "the passing run is no real failure or escape");
-  assert.deepEqual([...ledger.rows.keys()], [81], "the successfully read green run is harvested");
-
-  const jobReads = () => base.asked.filter((route) => route === `${API}/actions/runs/81/attempts/1/jobs?per_page=100`).length;
-  assert.equal(jobReads(), 2, "the unread run's jobs were read again");
   await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
-  assert.equal(jobReads(), 2, "the harvested green run's jobs are not read again");
-  assert.deepEqual(logReads, [linuxLog, windowsLog, linuxLog, windowsLog], "both successful jobs' logs are retried after the reset, the skipped job's log is never read, and harvesting reads neither log again");
-  assert.equal(flakes.length, 1, "harvesting again adds no duplicate evidence or investigation");
+  assert.deepEqual(called(), [entry("2026-11-13: 1 retry rescue in green runs (runs 87)")], "the day whose log could not be read makes no entry yet");
+  assert.deepEqual([...ledger.rows.keys()], [87], "none of that day's runs is harvested, though one of them was read");
+
+  await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
+  assert.deepEqual(called(), [entry("2026-11-13: 1 retry rescue in green runs (runs 87)"), entry("2026-11-14: 2 retry rescues in green runs (runs 85, 86)")], "read whole, the day is tallied once, both runs together");
+  assert.deepEqual([...ledger.rows.keys()].sort(), [85, 86, 87]);
+  assert.deepEqual(written, [], "nothing is recorded as a failure or an escape");
+  assert.equal(base.asked.filter((route) => route === `${API}/actions/runs/87/attempts/1/jobs?per_page=100`).length, 1, "the harvested run's jobs are read once");
 });

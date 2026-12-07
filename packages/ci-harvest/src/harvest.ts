@@ -11,8 +11,7 @@ export const CODE_WORKFLOWS: ReadonlySet<string> = new Set(["CI"]);
 export const PROPERTY_NIGHTLY = "Property checks nightly";
 export const OWN_HEALTH = "Own health";
 const INVESTIGATION = /^The flaky test "(.*)" passes reliably$/;
-const RESCUED_OXLINT = /oxlint\.test\.mjs git setup retried: .+? timed out after \d+ ms/g;
-const OXLINT_TEST = String.raw`packages\repo-checks\src\oxlint.test.mjs`;
+const RETRY_MARKER = /storytree test retry · ([^\n]+?) · [^\n]*? · retry \d+ of \d+ after \d+ ms · /g;
 const testKey = (test: string) => test.replaceAll("\\", "/");
 function answeredBy(increments: readonly { id: string; fields: { title: string; body?: string } }[], test: string, run: number): string | undefined {
   const number = /^(\d+)\.(\d+) · /.exec(test);
@@ -200,36 +199,56 @@ async function routeFlake(routing: Routing, run: FailedRun, where: string, one: 
   if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
   const id = await investigateFlakyTest(library as Library, {
     test: one.test, ...(one.unit === undefined ? {} : { unit: one.unit }), seen: `run ${run.id}`, by: BY,
-    evidence: run.conclusion === "success"
-      ? `${where} (${run.event}): ${one.why}`
-      : `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
-    found: run.conclusion === "success"
-      ? `The daily harvest of green CI runs found a rescued git setup stall ${where}`
-      : `The daily harvest of failed CI runs found it failing ${where}`,
+    evidence: `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
+    found: `The daily harvest of failed CI runs found it failing ${where}`,
   }, write);
   counts.flakes++;
   if (id !== undefined) investigations.add(id);
 }
 
-async function routeGreenRuns(routing: Routing, runs: readonly FailedRun[], done: ReadonlySet<number>, source: HarvestSource, marks: Marks): Promise<void> {
-  const { counts } = routing;
+async function routeGreenRuns(routing: Routing, runs: readonly FailedRun[], done: ReadonlySet<number>, source: HarvestSource, marks: Marks, now: Date): Promise<void> {
+  const { library, write, counts, investigations } = routing;
+  const today = now.toISOString().slice(0, 10);
+  const days = new Map<string, FailedRun[]>();
   for (const run of runs) {
-    if (done.has(run.id)) continue;
-    let facts: RunFacts;
-    try {
-      facts = await source.facts(run);
-    } catch {
-      counts.unread++;
-      continue;
+    const day = new Date(run.createdAt).toISOString().slice(0, 10);
+    if (done.has(run.id) || day === today) continue;
+    days.set(day, [...days.get(day) ?? [], run]);
+  }
+  for (const day of [...days.keys()].sort()) {
+    const dayRuns = days.get(day)!;
+    const rescues = new Map<string, { count: number; runs: Set<number> }>();
+    let readAll = true;
+    for (const run of dayRuns) {
+      let facts: RunFacts;
+      try {
+        facts = await source.facts(run);
+      } catch {
+        counts.unread++;
+        readAll = false;
+        break;
+      }
+      for (const { log } of facts.jobs) {
+        for (const [, file] of log.matchAll(RETRY_MARKER)) {
+          const seen = rescues.get(file!) ?? { count: 0, runs: new Set<number>() };
+          seen.count++;
+          seen.runs.add(run.id);
+          rescues.set(file!, seen);
+        }
+      }
     }
-    const sightings = facts.jobs.flatMap(({ log }) => [...log.matchAll(RESCUED_OXLINT)].map(([sighting]) => sighting));
-    if (sightings.length > 0) {
-      const where = `run ${run.id}${run.pr === undefined ? "" : ` (PR #${run.pr})`} at ${run.head.slice(0, 12)}`;
-      await routeFlake(routing, run, where, {
-        test: OXLINT_TEST, verdict: "flake", why: `the passing run's successful jobs reported rescued git setup stalls:\n${sightings.join("\n")}`,
-      });
+    if (!readAll) continue;
+    for (const [file, { count, runs: ids }] of [...rescues].sort(([a], [b]) => a.localeCompare(b))) {
+      const unit = /^(packages\/[^/]+)\//.exec(file)?.[1];
+      const text = `${day}: ${count} retry ${count === 1 ? "rescue" : "rescues"} in green runs (runs ${[...ids].sort((a, b) => a - b).join(", ")})`;
+      const id = await investigateFlakyTest(library as Library, {
+        test: file, ...(unit === undefined ? {} : { unit }), seen: text, evidence: text, by: BY,
+        found: "The daily harvest of green CI runs found the shared retry marker rescuing it",
+      }, write);
+      counts.flakes++;
+      if (id !== undefined) investigations.add(id);
     }
-    marks.push({ id: run.id, sorted: "green" });
+    for (const run of dayRuns) marks.push({ id: run.id, sorted: "green" });
   }
 }
 
@@ -315,7 +334,7 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   const flaky = await flakyTests(library, increments, sortedRuns);
   const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments };
   await routeRuns(routing, sortedRuns, flaky, marks, now, windowMs);
-  await routeGreenRuns(routing, greenRuns, done, source, marks);
+  await routeGreenRuns(routing, greenRuns, done, source, marks, now);
   await writeEscaped(routing);
 
   const order = new Map([...runs, ...greenRuns].map(({ id }, at) => [id, at]));

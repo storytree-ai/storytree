@@ -588,6 +588,7 @@ test("1.7 · The harvest tallies each test's retry rescues in the green runs of 
     entry(FRONT_DOOR, "packages/cli", "2026-11-16: 1 retry rescue in green runs (runs 81)"),
     entry(OXLINT, "packages/repo-checks", "2026-11-16: 4 retry rescues in green runs (runs 81, 82)"),
   ], "one entry per test for the day, with the day's count and the runs it came from, never one per rescue; a run whose only lines are not the marker adds nothing");
+  assert.deepEqual([...first.investigations].sort(), ["increment_000000000023", "increment_000000000028"], "the investigation each tallied test was entered under is returned");
   assert.deepEqual(written, [], "a green run is no failure or escape");
   assert.deepEqual([...ledger.rows.keys()].sort(), [81, 82, 83], "the runs of the finished days are harvested, the current day's run is not");
   assert.equal(first.unread, 0);

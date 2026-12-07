@@ -104,10 +104,13 @@ export function watchBoard({ project, reads, timers, kept, scope: startScope = "
     stopHearing = reading.subscribe({
       onNews: async (news) => {
         const rereads = failed || news.changes.some((change) => change.seq > since && WORK_TYPES.has(change.type));
-        if (rereads) { await readWork(); failed = false; return; }
+        if (rereads) {
+          try { await readWork(); failed = false; } catch (cause) { failed = true; if (!stopped) { error = cause instanceof Error ? cause.message : String(cause); draw(); } }
+          return;
+        }
         quietMs = await reads.idleAfterMs?.().catch(() => undefined) ?? quietMs;
         if (stopped) return;
-        log = reading.held(); now = timers?.now() ?? Date.now(); error = undefined; draw();
+        log = reading.held(); now = timers?.now() ?? Date.now(); if (!failed) error = undefined; draw();
       },
       onClock: (at) => { now = at; draw(); },
       onError: (cause) => { error = cause instanceof Error ? cause.message : String(cause); draw(); },

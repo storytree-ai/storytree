@@ -14,6 +14,7 @@ import { chainOf, checkedPrefix, nextDigest } from './host.mjs';
 import { localRestore, verifyOffbox } from './verify-offbox.mjs';
 
 const DBS = ['storytree_storytree', 'storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+const CORE_DBS = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
 const sha = text => createHash('sha256').update(text).digest('hex');
 const DAY = 24 * 60 * 60 * 1000;
 const nameAt = (ms, tag) => new Date(ms).toISOString().replaceAll(/[-:.]/g, '') + '-' + tag;
@@ -31,12 +32,12 @@ function fakeBucket(objects) {
     async download(name, file) { downloads.push(name); await writeFile(file, objects[name].body); },
   };
 }
-function backup(objects, last, at, tag, { size = 100, digest = true, alter = d => d, dbs = DBS } = {}) {
+function backup(objects, last, at, tag, { size = 100, digest = true, alter = d => d, dbs = DBS, sizes = {}, rows = {} } = {}) {
   const prefix = nameAt(at, tag);
   const databases = dbs.map(name => {
-    const body = `${prefix} ${name} `.padEnd(size, '.');
+    const body = `${prefix} ${name} `.padEnd(sizes[name] ?? size, '.');
     objects[`backups/${prefix}/${name}.dump`] = { body, created: at + 60_000 };
-    return { name, file: `${name}.dump`, sha256: sha(body), bytes: Buffer.byteLength(body), rows: { 'public.record': '1' } };
+    return { name, file: `${name}.dump`, sha256: sha(body), bytes: Buffer.byteLength(body), rows: rows[name] ?? { 'public.record': '1' } };
   });
   const manifest = JSON.stringify({ format: 1, databases }, null, 2);
   objects[`backups/${prefix}/manifest.json`] = { body: manifest, created: at + 120_000 };
@@ -74,6 +75,15 @@ test('2.1 · the newest backup is verified off the box: its digest is the chain\
   assert.equal(JSON.parse(await readFile(path.join(state, 'state.json'), 'utf8')).anchor.seq, 4);
 });
 
+test('2.1 · the newest backup is verified with all four core databases and without storytree-activity', async (t) => {
+  const objects = {};
+  const a = backup(objects, undefined, T0, 'aaaaaaaa', { dbs: CORE_DBS });
+  const state = await stateDir(t);
+  const result = await verifyOffbox({ bucket: fakeBucket(objects), state, now: new Date(T0 + DAY), restore: async () => ({}), log: () => {} });
+  assert.equal(result.prefix, a.prefix);
+  assert.match(await readFile(path.join(state, 'verified.txt'), 'utf8'), new RegExp(`^${a.manifestHash} ${a.prefix} `, 'm'));
+});
+
 const refusals = [
   ['a digest that does not link to the one before it', objects => {
     const a = backup(objects, undefined, T0, 'aaaaaaaa');
@@ -106,9 +116,9 @@ const refusals = [
     const b = backup(objects, a.digest, T0 + DAY / 4, 'bbbbbbbb');
     delete objects[`backups/${b.prefix}/storytree-lag.dump`];
   }, /dump/],
-  ['a newest backup of fewer than all five databases', objects => {
-    backup(objects, undefined, T0, 'aaaaaaaa', { dbs: DBS.slice(0, 3) });
-  }, /five/],
+  ['a newest backup missing a core database', objects => {
+    backup(objects, undefined, T0, 'aaaaaaaa', { dbs: DBS.slice(0, 4) });
+  }, /core/],
   ['a dump that is not its manifest\'s size', objects => {
     const a = backup(objects, undefined, T0, 'aaaaaaaa');
     const b = backup(objects, a.digest, T0 + DAY / 4, 'bbbbbbbb');
@@ -133,6 +143,19 @@ for (const [what, make, error] of refusals) {
     assert.deepEqual(await readdir(state), []);
   });
 }
+
+test('2.1 · verification accepts a library dump shrunk by dropping public.embedding rows from the new manifest', async (t) => {
+  const objects = {};
+  const a = backup(objects, undefined, T0, 'aaaaaaaa', {
+    sizes: { storytree_storytree: 1000 },
+    rows: { storytree_storytree: { 'public.record': '1', 'public.embedding': '500' } },
+  });
+  const b = backup(objects, a.digest, T0 + DAY / 4, 'bbbbbbbb', { sizes: { storytree_storytree: 300 } });
+  const state = await stateDir(t);
+  const result = await verifyOffbox({ bucket: fakeBucket(objects), state, now: new Date(T0 + DAY), restore: async () => ({}), log: () => {} });
+  assert.equal(result.prefix, b.prefix);
+  assert.match(await readFile(path.join(state, 'verified.txt'), 'utf8'), new RegExp(`^${b.manifestHash} ${b.prefix} `, 'm'));
+});
 
 test('2.1 · verification refuses a chain that no longer passes through the digest the last run verified', async (t) => {
   const objects = {};
@@ -205,8 +228,10 @@ test('2.2 · the weekly restore puts each dump into a throwaway local server and
   await client.connect();
   await client.query('CREATE TABLE record (id int)');
   await client.query('INSERT INTO record SELECT generate_series(1, 7)');
+  await client.query('CREATE TABLE embedding (id int)');
+  await client.query('INSERT INTO embedding SELECT generate_series(1, 11)');
   await client.end();
-  const dumped = spawnSync(tool('pg_dump'), ['-Fc', '--no-password', '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-f', path.join(work, 'storytree-lag.dump'), 'postgres']);
+  const dumped = spawnSync(tool('pg_dump'), ['-Fc', '--no-password', '--exclude-table-data=public.embedding', '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-f', path.join(work, 'storytree-lag.dump'), 'postgres']);
   assert.equal(dumped.status, 0, String(dumped.stderr));
   const entry = { name: 'storytree-lag', file: 'storytree-lag.dump', rows: { 'public.record': '7' } };
   const pgRestore = path.join(pgBin, 'pg_restore');

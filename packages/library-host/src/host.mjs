@@ -25,6 +25,13 @@ const UPLOAD_WINDOW_MS = 2 * 60 * 60 * 1000;
 const ciRoleOf = project => `storytree-ci-health@${project}.iam`;
 const DBS = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
 const BACKED = [...DBS, 'storytree-lag', 'storytree-quality'];
+const CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+export const backedDatabases = date => date.getUTCHours() === 0 ? BACKED : CORE;
+export async function backupSelected(date, dumpOne) {
+  const entries = [];
+  for (const name of backedDatabases(date)) entries.push(await dumpOne(name));
+  return entries;
+}
 const MARK = 'storytree library-host increment_b3ccd17ff113';
 const PASSWORD = path.join(ROOT, 'postgres-password');
 const CI_PASSWORD = path.join(ROOT, 'ci-health-password');
@@ -34,13 +41,13 @@ const lit = value => "'" + value.replaceAll("'", "''") + "'";
 const stamp = () => new Date().toISOString().replaceAll(/[-:.]/g, '') + '-' + randomBytes(4).toString('hex');
 
 export function checkedCounts(source, restored) {
-  const sorted = rows => JSON.stringify(Object.entries(rows).sort(([a], [b]) => a.localeCompare(b)));
+  const sorted = rows => JSON.stringify(Object.entries(rows).filter(([name]) => name !== 'public.embedding').sort(([a], [b]) => a.localeCompare(b)));
   if (sorted(source) !== sorted(restored)) throw new Error('Restored row counts differ from the dump snapshot; nothing will be uploaded.');
 }
 
 export function checkedManifest(manifest) {
   if (manifest?.format !== 1 || !Array.isArray(manifest.databases) ||
-      ![DBS, [...DBS, 'storytree-lag'], BACKED].some(names => JSON.stringify(manifest.databases.map(d => d.name).sort()) === JSON.stringify([...names].sort())) ||
+      ![DBS, [...DBS, 'storytree-lag'], BACKED, CORE].some(names => JSON.stringify(manifest.databases.map(d => d.name).sort()) === JSON.stringify([...names].sort())) ||
       manifest.databases.some(d => d.file !== `${d.name}.dump` || !/^[a-f0-9]{64}$/.test(d.sha256) ||
         !Number.isSafeInteger(d.bytes) || d.bytes <= 0 || !d.rows ||
         Object.values(d.rows).some(n => !/^\d+$/.test(n)))) {
@@ -110,7 +117,8 @@ export function dumpRole(database, { name, may, superuser }) {
 }
 export function dumpCommand(server, database, snapshot, role, file) {
   return { command: path.posix.join(PG_BIN, 'pg_dump'),
-    args: ['-Fc', '--no-password', `--snapshot=${snapshot}`, ...(role ? [`--role=${role}`] : []), '-f', file], env: pgEnv(server, database) };
+    args: ['-Fc', '--no-password', `--snapshot=${snapshot}`, ...(role ? [`--role=${role}`] : []),
+      ...(database === 'storytree_storytree' ? ['--exclude-table-data=public.embedding'] : []), '-f', file], env: pgEnv(server, database) };
 }
 
 async function exclusive(file, content) {
@@ -202,6 +210,7 @@ async function counts(client) {
     WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, tablename`)).rows;
   const result = {};
   for (const { schemaname, tablename } of tables) {
+    if (schemaname === 'public' && tablename === 'embedding') continue;
     result[`${schemaname}.${tablename}`] = (await client.query(`SELECT count(*)::text AS n FROM ${q(schemaname)}.${q(tablename)}`)).rows[0].n;
   }
   return result;
@@ -279,17 +288,25 @@ async function provision() {
   await run('pnpm', ['storytree', 'settings', 'set', 'library', 'postgres', `postgres://${OWNER}@127.0.0.1:5432/postgres`], { env: { STORYTREE_HOME: ISOLATED } });
   console.log('Created client and CI roles, 0600 password files, and isolated Storytree settings. Real settings unchanged.');
 }
+export async function backupEntries(date, directory, operations = {}) {
+  const owned = operations.ownedDatabase ?? (name => ownedDatabase(LOCAL, name));
+  const dumpEntry = operations.dump ?? ((name, dumpDirectory) => dump(LOCAL, name, dumpDirectory));
+  const restoreEntry = operations.scratchRestore ?? scratchRestore;
+  const log = operations.log ?? console.log;
+  return backupSelected(date, async name => {
+    if (DBS.includes(name)) await owned(name);
+    const entry = await dumpEntry(name, directory);
+    await restoreEntry(directory, entry);
+    log(`Dumped, restored and checked ${name}`);
+    return entry;
+  });
+}
+
 async function backup() {
   const directory = path.join(LOGS, stamp());
   await mkdir(directory, { mode: 0o700 });
   const manifest = { format: 1, at: new Date().toISOString(), source: 'mint', databases: [] };
-  for (const name of BACKED) {
-    if (DBS.includes(name)) await ownedDatabase(LOCAL, name);
-    const entry = await dump(LOCAL, name, directory);
-    await scratchRestore(directory, entry);
-    manifest.databases.push(entry);
-    console.log(`Dumped, restored and checked ${name}`);
-  }
+  manifest.databases = await backupEntries(new Date(), directory);
   checkedManifest(manifest);
   await exclusive(path.join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2));
   const prefix = `${bucketOf(await cloudProject())}/backups/${path.basename(directory)}`;
@@ -362,7 +379,7 @@ async function installTimer() {
 }
 
 const actions = ['provision', 'backup', 'restore-backup', 'install-timer'];
-export async function main(args) {
+export async function main(args, now = new Date()) {
   const [action, ...rest] = args;
   const dry = rest.includes('--dry-run');
   const at = rest.indexOf('--verified');
@@ -373,7 +390,7 @@ export async function main(args) {
     throw new Error(`Usage: host.mjs ${actions.join('|')} [backup-prefix --verified <file>] [--dry-run]`);
   }
   if (dry) {
-    console.log(`DRY RUN ${action}: databases ${BACKED.join(', ')}; local socket ${LOCAL.host}:${LOCAL.port}; bucket ${bucketOf('<the Mint service account\'s project>')}.`);
+    console.log(`DRY RUN ${action}: databases ${backedDatabases(now).join(', ')}; local socket ${LOCAL.host}:${LOCAL.port}; bucket ${bucketOf('<the Mint service account\'s project>')}.`);
     console.log('Create-only local files/roles/databases; marked scratch databases only may be dropped; uploads require all restored row counts to match.');
     console.log(`Dumps restore as ${OWNER} over 127.0.0.1; a bucket restore takes only a prefix whose manifest is on the off-box verified list.`);
     console.log('Real Storytree settings are untouched. No subprocess, connection or write was made.');

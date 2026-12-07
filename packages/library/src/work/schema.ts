@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { day, ids, nonEmpty } from "../records/rules/fields.js";
+import type { UpgradeStep } from "../records/index.js";
 
 export const INCREMENT_STATUSES = ["proposal", "active", "closed"] as const;
 
@@ -177,3 +178,45 @@ export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHE
   prediction: 1,
   fyi: 1,
 };
+
+export const WORK_UPGRADES: readonly UpgradeStep[] = [
+  {
+    type: "arc",
+    from: 1,
+    name: "arc-intent-and-end-state",
+    reads: ["description", "title"],
+    up: (fields) => ({
+      ...fields,
+      intent: typeof fields["description"] === "string" && fields["description"] !== "" ? fields["description"] : fields["title"],
+      endState: "Not recorded: this arc was written before arcs carried an end state.",
+    }),
+  },
+  {
+    type: "increment",
+    from: 1,
+    name: "increment-ready-retired",
+    reads: ["status"],
+    up: (fields) => (fields["status"] === "ready" ? { ...fields, status: "proposal" } : fields),
+  },
+  {
+    type: "increment",
+    from: 2,
+    name: "increment-capabilities-list",
+    reads: ["touches", "links"],
+    up: ({ touches, ...fields }) => {
+      if (!Array.isArray(touches)) return fields;
+      const named = touches.filter((id): id is string => typeof id === "string");
+      const capabilities = named.filter((id) => id.startsWith("capability_"));
+      const others = named.filter((id) => !id.startsWith("capability_"));
+      const links = [...new Set([...(Array.isArray(fields["links"]) ? (fields["links"] as string[]) : []), ...others])];
+      return { ...fields, ...(capabilities.length === 0 ? {} : { capabilities }), ...(links.length === 0 ? {} : { links }) };
+    },
+  },
+  {
+    type: "increment",
+    from: 3,
+    name: "increment-risk-retired",
+    reads: ["risk"],
+    up: ({ risk: _risk, ...fields }) => fields,
+  },
+];

@@ -209,8 +209,17 @@ export const SETUP = verb({
       throw new VerbRefusal("storytree setup is the app setup's, and runs from an installed storytree: this command is not beside it");
     }
     const { spawnSync } = await import("node:child_process");
+    const started = Date.now();
     const ran = spawnSync(process.execPath, [script, action], { encoding: "utf8" });
-    if (ran.status !== 0) throw new VerbRefusal(`${ran.stderr}${ran.stdout}`.trim() || "storytree setup failed");
+    if (ran.status !== 0) {
+      const how = [
+        ran.status === null ? "had no exit status" : `exited with status ${ran.status}`,
+        ...(ran.signal === null ? [] : [`was stopped by ${ran.signal}`]),
+        ...(ran.error === undefined ? [] : [`could not start: ${ran.error.message}`]),
+      ];
+      const printed = `${ran.stderr ?? ""}${ran.stdout ?? ""}`.trim();
+      throw new VerbRefusal(`${printed === "" ? "storytree setup failed" : printed}\nThe setup process ${how.join(", ")} after ${Date.now() - started} ms.`);
+    }
     return { text: ran.stdout };
   },
 });

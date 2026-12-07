@@ -72,7 +72,13 @@ test("3.1 · the arcs fill the rail's tab and keep reading; an arc's row click s
   await reading.news({ changes: [{ seq: 1, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc }] });
   await settle();
   assert.match(rail.querySelector('[role="alert"]')?.textContent ?? "", /Arcs could not be read: Library unavailable/);
+  assert.equal(rail.querySelector('[role="alert"]')?.textContent, "Arcs could not be read: Library unavailable. Retrying…");
   assert.ok(row("arc_1"), "a failed refresh keeps the last board visible");
+  reads.boardArcs = async () => { throw new Error("Library unavailable."); };
+  await reading.news({ changes: [{ seq: 2, recordId: "arc_1", type: "arc", action: "updated" as const, record: arc }] });
+  await settle();
+  assert.equal(rail.querySelector('[role="alert"]')?.textContent, "Arcs could not be read: Library unavailable. Retrying…");
+  assert.match(row("arc_1").textContent ?? "", /Ship the board/, "the kept board still shows its arc after an error already ending in a full stop gains no second one");
   surface.stop();
   assert.equal(tab.childElementCount, 0);
   assert.equal(ticks.size, 0, "stopped, it reads no more");

@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { codeDistance } from "./code-distance.js";
 
-test("3.5 · CommonJS bundled schema errors load and explain recovery with unknown code distance", async () => {
+test("3.5 · CommonJS bundled schema errors explain source-run recovery and installed-app updates with a pending release or without one", async () => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-bundled-schema-"));
   try {
     const require = createRequire(import.meta.url);
@@ -21,7 +21,10 @@ test("3.5 · CommonJS bundled schema errors load and explain recovery with unkno
       entryPoints: [fileURLToPath(new URL("./errors.ts", import.meta.url))],
       outfile: bundle, bundle: true, platform: "node", format: "cjs", logLevel: "silent",
     });
-    const { NewerSchemaError } = require(bundle) as typeof import("./errors.js");
+    const bundled = require(bundle) as typeof import("./errors.js") & {
+      setInstalledAppUpdate?: (reader: (() => { readonly version: string; readonly next?: string }) | undefined) => void;
+    };
+    const { NewerSchemaError } = bundled;
     const error = new NewerSchemaError("story_newer", "story", 2, 1);
     assert.ok(error instanceof Error);
     assert.equal(error.name, "NewerSchemaError");
@@ -34,6 +37,21 @@ test("3.5 · CommonJS bundled schema errors load and explain recovery with unkno
     assert.match(error.message, /git pull/);
     assert.match(error.message, /pnpm install/);
     assert.match(error.message, /restart the MCP server from a current worktree/);
+    try {
+      bundled.setInstalledAppUpdate?.(() => ({ version: "0.3.3545", next: "0.3.3556" }));
+      const pending = new NewerSchemaError("story_newer", "story", 2, 1);
+      bundled.setInstalledAppUpdate?.(() => ({ version: "0.3.3545" }));
+      const newest = new NewerSchemaError("story_newer", "story", 2, 1);
+      assert.deepEqual(
+        { pending: pending.message, newest: newest.message },
+        {
+          pending: 'record "story_newer" (story) was written on schema version 2, which is newer than version 1, the newest story version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545; version 0.3.3556 is ready to install. Quit and reopen storytree to install the update.',
+          newest: 'record "story_newer" (story) was written on schema version 2, which is newer than version 1, the newest story version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545. Quit and reopen storytree to install the newest release.',
+        },
+      );
+    } finally {
+      bundled.setInstalledAppUpdate?.(undefined);
+    }
   } finally {
     await removeTemp(folder);
   }

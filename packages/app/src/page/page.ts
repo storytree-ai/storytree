@@ -272,8 +272,10 @@ function readFailed<View extends ForestGlobe>(s: Scope<View>, error: unknown): v
   c.parts.failed(`the forest of ${s.name} could not be read`, error);
   if (c.status.state() === "ready") return;
   const heading = "The forest could not be read";
-  if (c.body.dataset.fresh === "no") c.status.showFreshness(`${heading}: ${messageOf(error)}. Showing it as last read; retrying…`);
-  else c.status.showReadError(heading, `${messageOf(error)}. Retrying…`);
+  const message = messageOf(error);
+  const stop = message.endsWith(".") ? "" : ".";
+  if (c.body.dataset.fresh === "no") c.status.showFreshness(`${heading}: ${message}${stop} Showing it as last read; retrying…`);
+  else c.status.showReadError(heading, `${message}${stop} Retrying…`);
 }
 
 function takeTree<View extends ForestGlobe>(s: Scope<View>, view: View, fresh: AnnotatedTree, news: News, survey: Survey, pins: Parameters<ForestReadingOptions["onTree"]>[3]): void {

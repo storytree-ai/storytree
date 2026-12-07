@@ -1,4 +1,4 @@
-export { MissingUpgradeError, NewerSchemaError, SchemaError, UnknownTypeError } from "./errors.js";
+export { MissingUpgradeError, NewerSchemaError, SchemaError, setInstalledAppUpdate, UnknownTypeError } from "./errors.js";
 export type { FieldProblem } from "./errors.js";
 export { SchemaRecords, unstorable } from "./records.js";
 export { isPluginKind, withPluginKinds } from "./plugin-kinds.js";

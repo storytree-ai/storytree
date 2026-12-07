@@ -93,7 +93,7 @@ function sayDrawn(drawn?: ArcDrawn): void {
 function paintStatus(m: Mounted, next: BoardState): void {
   m.rail.dataset.arcState = next.status;
   m.status.textContent = next.status === "loading" ? "Reading arcs…" : next.status === "refreshing" ? "Showing the arcs as last read. Refreshing…"
-    : next.status === "error" ? `Arcs could not be read: ${next.error}. Retrying…` : "";
+    : next.status === "error" ? `Arcs could not be read: ${next.error}${next.error?.endsWith(".") ? "" : "."} Retrying…` : "";
   m.status.setAttribute("role", next.status === "error" ? "alert" : "status");
 }
 

@@ -226,7 +226,7 @@ export function killTree(child, signal = "SIGKILL") {
   try {
     // eslint-disable-next-line storytree/host-platform-under-given -- killTree kills a real child process, which only the host's own way can kill, whatever platform the run acts for.
     if (process.platform === "win32") {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
       return;
     }
     for (const pid of [...descendants(child.pid), child.pid]) {

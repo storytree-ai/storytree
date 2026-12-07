@@ -348,7 +348,7 @@ const edit = verb({
     if ("held" in done) {
       const drop = `arc increment drop-pending ${done.held} ${id} --reason <why>`;
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} If ${done.held} will have no branch, run ${drop}, then this edit again with --live.`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run ${drop}, then this edit again with --live.`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }

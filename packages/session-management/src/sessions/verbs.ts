@@ -156,7 +156,7 @@ const pruneTranscripts = verb({
   async act(_inputs, { log }: SessionVerbContext) {
     const { pruneTranscripts: prune } = await import("../transcripts/stored.js");
     const deleted = await prune(log);
-    return { text: `Deleted ${deleted} raw transcript record${deleted === 1 ? "" : "s"} stored more than 180 days ago.`, data: { deleted } };
+    return { text: `Raw transcript records stored more than 180 days ago, deleted: ${deleted}.`, data: { deleted } };
   },
 });
 

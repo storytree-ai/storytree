@@ -1,0 +1,96 @@
+name: CodeQL advanced
+
+# CodeQL as advanced setup, so it reports on merge-queue commits too. Default setup never does, so a
+# required CodeQL check would hold every queue entry until the ruleset's 45-minute timeout, and PR #1500
+# merged with its CodeQL red. "CodeQL verdict" is the check main can require.
+#
+# While the repository variable CODEQL_ADVANCED_SETUP is not "true" (GitHub refuses advanced-setup
+# uploads while default setup is on) this uploads nothing and gates nothing: the owner sets it when he
+# switches default setup off.
+#
+# An empty red (the analysis or the alert read did not run) is read by the pool's watcher as one that
+# analysed nothing and is rerun (contract 4.56); a queue commit's red is re-enqueued once by requeue.yml.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, c-cpp, javascript-typescript]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # Default setup's own build mode: its runs show none for all three languages.
+      # While the variable is off, a failed analysis fails no job.
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        continue-on-error: ${{ vars.CODEQL_ADVANCED_SETUP != 'true' }}
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      # Default setup's category, so its alerts carry over.
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        continue-on-error: ${{ vars.CODEQL_ADVANCED_SETUP != 'true' }}
+        with:
+          category: "/language:${{ matrix.language }}"
+          upload: ${{ vars.CODEQL_ADVANCED_SETUP == 'true' && 'always' || 'never' }}
+
+  verdict:
+    name: CodeQL verdict
+    needs: analyze
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: CodeQL analysed
+        env:
+          RESULT: ${{ needs.analyze.result }}
+          ENABLED: ${{ vars.CODEQL_ADVANCED_SETUP }}
+        run: |
+          if [ "$ENABLED" = "true" ] && [ "$RESULT" != "success" ]; then
+            echo "::error::A CodeQL analysis did not finish ($RESULT), so nothing was judged."
+            exit 1
+          fi
+          echo "CodeQL analysed: the analyses finished, or CODEQL_ADVANCED_SETUP is not true and nothing is judged."
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            packages/base-dev-loop/src/codeql/codeql-verdict.mjs
+          sparse-checkout-cone-mode: false
+      - name: Read the alerts
+        env:
+          CODEQL_ADVANCED_SETUP: ${{ vars.CODEQL_ADVANCED_SETUP }}
+          CODEQL_REF: ${{ github.ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node packages/base-dev-loop/src/codeql/codeql-verdict.mjs read "$RUNNER_TEMP/codeql-alerts"
+      - name: Judge new alerts
+        env:
+          CODEQL_ADVANCED_SETUP: ${{ vars.CODEQL_ADVANCED_SETUP }}
+          CODEQL_REF: ${{ github.ref }}
+        run: node packages/base-dev-loop/src/codeql/codeql-verdict.mjs judge "$RUNNER_TEMP/codeql-alerts"

@@ -13,6 +13,7 @@ export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parse
 export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "../map/index.js";
 export { pluginSchema, useStoryKinds } from "../project/index.js";
 export type { StoryPart } from "../project/index.js";
+export { readOnlyReason } from "../work/in-flight/read-only-work.js";
 export type { ClosedIncrement, ClosingStep } from "../work/in-flight/closing-steps.js";
 export type { KnowledgeKind } from "../knowledge/index.js";
 

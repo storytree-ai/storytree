@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { day, ids, nonEmpty, scale } from "../../records/rules/fields.js";
+import { ids, nonEmpty } from "../../records/rules/fields.js";
 
 const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a repository is written owner/name");
 
@@ -21,8 +21,6 @@ const contractProof = z.union([
   z.object({ by: z.literal("observability-as-proof"), reason: nonEmpty, freshness: z.string().regex(FRESHNESS, "a whole number of hours or days, as 36h or 2d"), watcher: nonEmpty }).strict(),
 ]);
 
-export const RISK_AUDIENCES = ["owner", "invited", "public"] as const;
-
 export const PLAN_RECORD_SCHEMAS = {
   anchor: z.object({ what: nonEmpty.optional(), audience: nonEmpty.optional() }).strict(),
   prCutover: z.object({ at: z.iso.datetime(), repository: repositoryName, before: repositoryName.nullable() }).strict(),
@@ -34,22 +32,6 @@ export const PLAN_RECORD_SCHEMAS = {
       mapped: z.object({ from: nonEmpty, package: nonEmpty, folders: z.array(nonEmpty) }).strict().optional(),
       folders: z.array(nonEmpty).optional(),
       plugin: nonEmpty.optional(),
-      risk: z
-        .object({
-          depth: z.object({ value: scale(1, 3), read: day, reason: nonEmpty }).strict(),
-          radius: z
-            .object({
-              value: scale(1, 4),
-              downstream: z.number().int().min(0),
-              audience: z.enum(RISK_AUDIENCES),
-              users: z.number().int().min(0).optional(),
-              read: day,
-              reason: nonEmpty,
-            })
-            .strict(),
-        })
-        .strict()
-        .optional(),
       guardrails,
     })
     .strict(),
@@ -88,7 +70,7 @@ export const PLAN_RECORD_SCHEMAS = {
 } as const;
 
 export const PLAN_SCHEMA_VERSIONS: Readonly<Record<keyof typeof PLAN_RECORD_SCHEMAS, number>> = {
-  story: 1,
+  story: 2,
   capability: 2,
   contract: 1,
   edge: 1,

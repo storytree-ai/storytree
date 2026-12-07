@@ -47,4 +47,18 @@ export const UPGRADES: readonly UpgradeStep[] = [
       return { ...fields, ...(capabilities.length === 0 ? {} : { capabilities }), ...(links.length === 0 ? {} : { links }) };
     },
   },
+  {
+    type: "increment",
+    from: 3,
+    name: "increment-risk-retired",
+    reads: ["risk"],
+    up: ({ risk: _risk, ...fields }) => fields,
+  },
+  {
+    type: "story",
+    from: 1,
+    name: "story-risk-retired",
+    reads: ["risk"],
+    up: ({ risk: _risk, ...fields }) => fields,
+  },
 ];

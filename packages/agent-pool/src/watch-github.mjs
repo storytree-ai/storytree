@@ -49,7 +49,7 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
 }
 
 export const SETUP_ATTEMPTS = 3;
-const SETUP_STEP = /^(Set up job|Initialize CodeQL|Checkout|Run actions\/checkout)/i;
+const SETUP_STEP = /^(Set up job|Initialize CodeQL|Checkout|Run actions\/checkout|CodeQL analysed|Read the alerts)/i;
 const isCodeScan = (name) => isSecurityCheck(name) && name !== "secret-check";
 
 export function scanSetup(pull, runs, alerts) {

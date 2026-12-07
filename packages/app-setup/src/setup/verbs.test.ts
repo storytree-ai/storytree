@@ -57,7 +57,7 @@ for (const action of ["install", "remove"]) {
   });
 }
 
-test("8.49 · a setup script killed by a signal is refused naming SIGTERM, that it had no exit status, a run time and what it printed", { skip: process.platform === "win32" ? "platform: windows has no POSIX signals" : false }, async (t) => {
+test("8.49 · a setup script killed by a signal is refused naming SIGTERM, that it had no exit status, a run time and what it printed", { skip: process.platform === "win32" ? "platform:win32: Windows has no POSIX signals" : false }, async (t) => {
   const { setup, context } = standIn(t, 'console.log("before-kill"); process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 60000);');
   const message = await refusalOf(setup.act({ action: "install" } as never, context, WORDS));
   assert.match(message, /before-kill/);

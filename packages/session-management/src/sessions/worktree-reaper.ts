@@ -8,7 +8,7 @@ import { due, projectTempFile, type MergeContext } from "../claims/merges.js";
 import { startTeardown, teardownState } from "../claims/worktree-setup.js";
 import { registeredHookScripts } from "../hooks/registered.js";
 import { readSessions } from "./sessions.js";
-import { changedAt, foldersInUse, gitWithin, holdsUnknownContent, reachableObjects, unlistedFolders } from "./worktree-leftovers.js";
+import { changedAt, foldersInUse, gitWithin, headMovedAt, holdsUnknownContent, inside, linkedWorktrees, mainCheckout, reachableObjects, unlistedFolders, type Git, type Worktree } from "./worktree-leftovers.js";
 
 export interface ReapWatch {
   readonly everyMs?: number;
@@ -24,16 +24,11 @@ export interface ReapWatch {
 const EVERY_MS = 60_000;
 const BUDGET_MS = 3_000;
 const IDLE_MS = 24 * 60 * 60_000;
+const UNMERGED_IDLE_MS = 7 * IDLE_MS;
 const RELEASE_MS = 2_000;
 const RETRY_STOP_MS = 500;
 const PROBE_MS = 200;
 const TRASH = "storytree-reaped";
-
-interface Worktree {
-  folder: string;
-  branch?: string;
-  locked: boolean;
-}
 
 export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}): Promise<string[]> {
   if (!due(`${context.project}-worktrees`, watch.everyMs ?? EVERY_MS)) return [];
@@ -67,13 +62,15 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
   candidates.sort((a, b) => (looked[a.folder] ?? 0) - (looked[b.folder] ?? 0));
   const deadline = Date.now() + budgetMs;
   const reaped: Worktree[] = [];
+  const listGit = gitWithin(budgetMs);
+  const asked = originTips(context.folder, listGit);
   for (const tree of candidates) {
     if (Date.now() > deadline) break;
     looked[tree.folder] = Date.now();
     try {
       const torn = teardownState(tree.folder);
       if (torn !== "done" && git(tree.folder, "status", "--porcelain") !== "") continue;
-      git(tree.folder, "merge-base", "--is-ancestor", "HEAD", main);
+      if (!inMain(tree.folder, main, git) && !(idleLongEnough(tree.folder, listGit) && onOrigin(tree.folder, asked, listGit))) continue;
       if (torn === "due") startTeardown(tree.folder);
       if (torn === "due" || torn === "running") continue;
       const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName, watch.kill ?? killProcess);
@@ -99,6 +96,45 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
   } catch {
   }
   return reaped.map((tree) => tree.folder);
+}
+
+function inMain(folder: string, main: string, git: (cwd: string, ...args: string[]) => string): boolean {
+  try {
+    git(folder, "merge-base", "--is-ancestor", "HEAD", main);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function idleLongEnough(folder: string, git: Git): boolean {
+  return Date.now() - headMovedAt(folder, git) >= UNMERGED_IDLE_MS;
+}
+
+function originTips(folder: string, git: Git): () => readonly string[] {
+  let tips: readonly string[] | undefined;
+  let failure: unknown;
+  return () => {
+    if (failure !== undefined) throw failure;
+    if (tips === undefined) {
+      try {
+        const lines = git(folder, ["ls-remote", "--heads", "origin"]).split(/\r?\n/);
+        const shas = [...new Set(lines.map((line) => line.split("\t")[0] ?? "").filter((sha) => /^[0-9a-f]{40,64}$/.test(sha)))];
+        const checked = shas.length === 0 ? [] : git(folder, ["cat-file", "--batch-check"], shas.join("\n") + "\n").split(/\r?\n/);
+        tips = shas.filter((_, index) => / commit /.test(checked[index] ?? ""));
+      } catch (error) {
+        failure = error;
+        throw error;
+      }
+    }
+    return tips;
+  };
+}
+
+function onOrigin(folder: string, tips: () => readonly string[], git: Git): boolean {
+  const known = tips();
+  if (known.length === 0) return false;
+  return git(folder, ["rev-list", "--count", "HEAD", "--not", ...known]) === "0";
 }
 
 async function sweepLeftovers(context: MergeContext, folders: readonly string[], pass: { checkout: string; trash: string; deadline: number; budgetMs: number; idleMs: number }): Promise<Worktree[]> {
@@ -225,22 +261,6 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function mainCheckout(listing: string): string | undefined {
-  const fields = (listing.split(/\r?\n\r?\n/)[0] ?? "").split(/\r?\n/);
-  const folder = fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length);
-  return folder === undefined || fields.includes("bare") ? undefined : path.resolve(folder);
-}
-
-function linkedWorktrees(listing: string): Worktree[] {
-  return listing.split(/\r?\n\r?\n/).slice(1).flatMap((block) => {
-    const fields = block.split(/\r?\n/);
-    const folder = fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length);
-    if (folder === undefined || fields.includes("bare")) return [];
-    const branch = fields.find((field) => field.startsWith("branch refs/heads/"))?.slice("branch refs/heads/".length);
-    return [{ folder: path.resolve(folder), ...(branch === undefined ? {} : { branch }), locked: fields.some((field) => field === "locked" || field.startsWith("locked ")) }];
-  });
-}
-
 function mainLine(cwd: string, git: (cwd: string, ...args: string[]) => string): string {
   for (const line of ["origin/HEAD", "origin/main"]) {
     try {
@@ -249,11 +269,6 @@ function mainLine(cwd: string, git: (cwd: string, ...args: string[]) => string):
     }
   }
   return "main";
-}
-
-function inside(parent: string, child: string): boolean {
-  const relative = path.relative(parent, path.resolve(child));
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
 function defaultProtected(): string[] {

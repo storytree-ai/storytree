@@ -279,7 +279,7 @@ test("17.16 · library edit --live, run by a session holding an increment, edits
   assert.equal((await pendingOf()).length, 1, "without --live the edit still waits on the increment");
 });
 
-test("17.20 · library edit's answer for an edit held on the caller's increment says the way out when that increment will have no branch (arc increment drop-pending of that increment and record, then the edit again with --live) in its text, and offers neither as a next step (friction_2c24f3dcea45)", async (t) => {
+test("17.20 · library edit's answer for an edit held on the caller's increment says it applies when that increment lands, at its pull request's merge or, for one that lands with no storytree pull request (a factory increment), when it closes landed, never that it waits on a branch; it names arc increment drop-pending of that increment and record, then the edit again with --live, only as the way to apply it now, and offers neither as a next step (friction_2c24f3dcea45, friction_67e6bcb7ee21)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -305,6 +305,10 @@ test("17.20 · library edit's answer for an edit held on the caller's increment 
   const held = await edit.act({ "<id>": form.id, "<fields>": { description: "Where they type it" }, live: false }, context, WORDS);
   const dropPending = `arc increment drop-pending ${increment.id} ${form.id}`;
   assert.ok(held.text.includes(dropPending) && held.text.includes("--live"), held.text);
+  assert.doesNotMatch(held.text, /until its branch merges/, held.text);
+  assert.doesNotMatch(held.text, /will have no branch/, held.text);
+  assert.match(held.text, /applies .*when .*closes landed/s, held.text);
+  assert.match(held.text, /pull request/, held.text);
   const next = (held.next ?? []).map((step) => step.command ?? "");
   assert.ok(!next.some((command) => command.startsWith("arc increment drop-pending")), JSON.stringify(next));
   assert.ok(!next.some((command) => command.startsWith("library edit") && command.includes("--live")), JSON.stringify(next));

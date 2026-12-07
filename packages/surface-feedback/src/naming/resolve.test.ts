@@ -1,18 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium, errors, type Browser } from "playwright-core";
-
-import { bundled, pageWith } from "../testing/page.js";
-
-async function launchChrome(): Promise<Browser> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await chromium.launch({ channel: "chrome", headless: true, timeout: 60_000 });
-    } catch (error) {
-      if (attempt === 3 || !(error instanceof errors.TimeoutError)) throw error;
-    }
-  }
-}
+import { bundled, closeChrome, launchChrome, pageWith } from "../testing/page.js";
 
 const PAGE = `
   <style>[data-surface-id] { min-width: 10px; min-height: 10px; }</style>
@@ -26,10 +14,7 @@ const PAGE = `
 
 test("2.1 · the top-most named surface on show is recorded: an open popover or dialog, then an overlay, then a side panel, then the main view; none on show names none", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => {
-    setTimeout(() => process.exit(), 5_000).unref();
-    return browser.close();
-  });
+  t.after(() => closeChrome(browser));
   const page = await pageWith(browser, PAGE, [await bundled({ entryPoints: [new URL("./resolve.ts", import.meta.url)] }, "naming")]);
   const front = () => page.evaluate("naming.surfaceInFront(document)");
   const show = (selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).hidden = false`);

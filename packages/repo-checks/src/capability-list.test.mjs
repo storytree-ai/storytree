@@ -87,6 +87,55 @@ test("4.1 a file whose only change rewrites an import of a package the branch re
     "a rewritten import of an unrenamed module, a rewrite with another change, and a new file each still change their capability");
 });
 
+test("4.1 a file whose only change rewrites a relative import to follow a file the branch moves changes no capability", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "capability-list-move-"));
+  t.after(() => removeTemp(root));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "pipe" });
+  const write = (files) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+  };
+  git("init", "-q", "-b", "main");
+  write({
+    "packages/till/src/decisions/supersede.test.ts": "import { librarian } from \"../librarian/index.js\";\nexport const supersede = librarian;\n",
+    "packages/till/src/decisions/wrong.test.ts": "import { librarian } from \"../librarian/index.js\";\nexport const wrong = librarian;\n",
+    "packages/till/src/librarian/index.ts": "export const librarian = 1;\n",
+    "packages/till/src/librarian/other.ts": "export const other = 2;\n",
+    "packages/till/src/a.ts": "export const a = 1;\n",
+    "packages/till/src/b.ts": "export const b = 2;\n",
+    "packages/till/src/c.ts": "export const c = 3;\n",
+    "packages/till/src/follows.ts": "import { a } from \"./a.js\";\nexport const follows = a;\n",
+    "packages/till/src/elsewhere.ts": "import { b } from \"./b.js\";\nexport const elsewhere = b;\n",
+    "packages/till/src/extra.ts": "import { a } from \"./a.js\";\nexport const extra = a;\n",
+  });
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  mkdirSync(path.join(root, "packages/till/src/knowledge/decisions"), { recursive: true });
+  mkdirSync(path.join(root, "packages/till/src/moved"), { recursive: true });
+  git("mv", "packages/till/src/decisions/supersede.test.ts", "packages/till/src/knowledge/decisions/supersede.test.ts");
+  git("mv", "packages/till/src/decisions/wrong.test.ts", "packages/till/src/knowledge/decisions/wrong.test.ts");
+  git("mv", "packages/till/src/a.ts", "packages/till/src/moved/a.ts");
+  write({
+    "packages/till/src/knowledge/decisions/supersede.test.ts": "import { librarian } from \"../../librarian/index.js\";\nexport const supersede = librarian;\n",
+    "packages/till/src/knowledge/decisions/wrong.test.ts": "import { librarian } from \"../../librarian/other.js\";\nexport const wrong = librarian;\n",
+    "packages/till/src/follows.ts": "import { a } from \"./moved/a.js\";\nexport const follows = a;\n",
+    "packages/till/src/elsewhere.ts": "import { b } from \"./c.js\";\nexport const elsewhere = b;\n",
+    "packages/till/src/extra.ts": "import { a } from \"./moved/a.js\";\nexport const extra = a + 1;\n",
+  });
+  const changed = [
+    "packages/till/src/knowledge/decisions/supersede.test.ts",
+    "packages/till/src/knowledge/decisions/wrong.test.ts",
+    "packages/till/src/follows.ts",
+    "packages/till/src/elsewhere.ts",
+    "packages/till/src/extra.ts",
+  ];
+  assert.deepEqual([...importRewritesOnly(root, changed)].sort(), ["packages/till/src/follows.ts", "packages/till/src/knowledge/decisions/supersede.test.ts"],
+    "a moved importer and an unmoved importer of a moved file each change no capability; a specifier pointed at a file nothing moved to, and a rewrite with another change, still do");
+});
+
 test("4.1 a branch naming no increment leaves the check NOT RUN with its reason; the gate runs it on an increment's branch", async (t) => {
   assert.equal(incrementOfBranch("claude/increment-ca8ba53211b7-f8f424"), "increment_ca8ba53211b7");
   assert.equal(incrementOfBranch("claude/dazzling-jones-f96c61"), undefined);

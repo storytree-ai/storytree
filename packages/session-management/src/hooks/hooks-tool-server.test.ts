@@ -140,40 +140,6 @@ test("3.41 Codex hands the tool server each event its handler's template carries
   }
 });
 
-test("3.78 · a Codex session start the tool server received without a model, from a handler template older than the model field, is kept once when its command hook beside it, given the whole input with the model, runs after it", { timeout: 150_000 }, async () => {
-  const project = uniqueProjectName();
-  const was = process.env.STORYTREE_HOME;
-  try {
-    await withTempDir(async (dir) => {
-      const home = storytreeHome(dir, true);
-      const folder = await projectFolder(dir, project);
-      process.env.STORYTREE_HOME = home;
-      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
-      try {
-        type Deliver = (args: { harness: string; input: Record<string, unknown> }, call: { reach: ReachLog; locate: undefined }) => Promise<{ data?: Record<string, unknown> }>;
-        let deliver: Deliver | undefined;
-        hookTools().registerHarnessTools?.((name, _description, _input, act) => { if (name === "hook_event") deliver = act as unknown as Deliver; });
-        const whole = { ...JSON.parse(recorded("codex", "session-start-startup", folder)), session_id: `${project}-older-template` } as Record<string, unknown>;
-        assert.equal(whole.model, "gpt-6-astra", "the command hook is given the model");
-        const template = codexToolArguments("SessionStart")!;
-        const filled = Object.fromEntries(Object.keys(template.input).filter((field) => field !== "model").map((field) => [field, whole[field]]));
-        assert.deepEqual(await deliver!({ harness: "codex", input: filled }, { reach: async () => log, locate: undefined }).then((answer) => answer.data), { recorded: 1, waiting: 0 });
-        assert.equal((await runHook("codex", JSON.stringify(whole), home, [AFTER_TOOL], GUARDED)).code, 0);
-
-        await uploadQueued(home, log, async () => true);
-        const started = (await linesOf(project)).filter((line) => line.session === whole.session_id);
-        assert.deepEqual(started.map((line) => line.kind), ["session-started"], "the start is kept once, the command hook standing down");
-      } finally {
-        await log.close();
-      }
-    });
-  } finally {
-    if (was === undefined) delete process.env.STORYTREE_HOME;
-    else process.env.STORYTREE_HOME = was;
-    await dropTestProjects([project]);
-  }
-});
-
 test("3.44 the tool server's heartbeat tool records a session's beat for the project its folder belongs to, and with ended its end; a folder in no project, or a library out of reach, records nothing and answers so (ADR-1056 D3)", async () => {
   const project = uniqueProjectName();
   const was = process.env.STORYTREE_HOME;

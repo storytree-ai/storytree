@@ -1,4 +1,4 @@
-import { methodOf, regexOf, repoFile, unchained } from "./nodes.mjs";
+import { literal, methodOf, regexOf, repoFile, unchained } from "./nodes.mjs";
 
 const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
@@ -6,6 +6,7 @@ const READS = new Set(["exec", "match", "matchAll"]);
 const QUANTIFIERS = new Set(["*", "+", "?", "{"]);
 const BOUNDED = /^\{\d+(?:,\d*)?\}/;
 const WORD = /[A-Za-z]{3,}/;
+const PROSE = new Set(["note", "what", "body"]);
 
 function tokens(source) {
   const out = [];
@@ -63,6 +64,17 @@ function templateContexts(node, into) {
   node.expressions.forEach((_, at) => into.push({ before: node.quasis[at].value.cooked ?? "", after: node.quasis[at + 1].value.cooked ?? "" }));
 }
 
+const propertyOf = (member) => (member.computed ? literal(member.property) : member.property.name);
+
+function proseField(subject) {
+  let node = unchained(subject);
+  while (node?.type === "LogicalExpression" && node.operator === "??") node = unchained(node.left);
+  if (node?.type !== "MemberExpression") return false;
+  if (!node.computed && PROSE.has(node.property.name)) return true;
+  const owner = unchained(node.object);
+  return owner?.type === "MemberExpression" && propertyOf(owner) === "fields";
+}
+
 const writtenBy = (templates, { before, after }) => templates.some((template) => template.before.endsWith(before) && template.after.startsWith(after));
 
 export default {
@@ -93,9 +105,10 @@ export default {
       "Program:exit"() {
         const resolve = (node) => regexOf(node) ?? (node?.type === "Identifier" ? regexOf(bound.get(node.name)) : undefined);
         for (const call of reads) {
-          const subject = methodOf(call) === "exec" ? unchained(call.callee).object : call.arguments[0];
-          const regex = resolve(subject);
-          if (regex !== undefined && groupContexts(regex.source).some((group) => writtenBy(templates, group))) context.report({ node: call, messageId: "readback" });
+          const execs = methodOf(call) === "exec";
+          const callee = unchained(call.callee);
+          const regex = resolve(execs ? callee.object : call.arguments[0]);
+          if (regex !== undefined && proseField(execs ? call.arguments[0] : callee.object) && groupContexts(regex.source).some((group) => writtenBy(templates, group))) context.report({ node: call, messageId: "readback" });
         }
       },
     };

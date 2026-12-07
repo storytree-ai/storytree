@@ -222,18 +222,21 @@ test("3.77 a session id that is not a plain file name (a path out of the folder,
     const outside = path.join(dir, "elsewhere");
     mkdirSync(outside);
     const home = storytreeHome(dir, true);
-    const sessions = ["../escape", "a/b", ".hidden"];
+    const sessions = [`../escape-${project}`, `a/${project}`, `.hidden-${project}`];
     for (const session of sessions) {
       const [start, command] = START_FROM_OUTSIDE(folder, outside, session);
+      let afterStart = 0;
       for (const [what, input] of [["session start", start], ["command from outside", command]] as const) {
         const ran = await runHook("claude-code", input, home, [], GUARDED);
         assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, `${session}: ${what}`);
+        if (what === "session start") afterStart = await linesAnywhereFor(session, ["hook-times"]);
       }
+      assert.equal(await linesAnywhereFor(session, ["hook-times"]), afterStart, `${session}: nothing more written anywhere`);
     }
     assert.deepEqual((await linesOf(project)).map((line) => [line.session, line.kind]), sessions.map((session) => [session, "session-started"]));
-    assert.equal(existsSync(path.join(home, "escape")), false, "nothing written outside session-folders");
+    assert.equal(existsSync(path.join(home, `escape-${project}`)), false, "nothing written outside session-folders");
     assert.equal(existsSync(path.join(home, "session-folders", "a")), false, "no folder made for a slash in the id");
-    assert.equal(existsSync(path.join(home, "session-folders", ".hidden")), false, "no dot file made for a leading dot");
+    assert.equal(existsSync(path.join(home, "session-folders", `.hidden-${project}`)), false, "no dot file made for a leading dot");
   });
 });
 
@@ -250,16 +253,18 @@ test("3.3 a session whose remembered folder is empty, only blank, or unreadable 
       ["unreadable", (file) => { rmSync(file); mkdirSync(file); }],
     ];
     for (const [what, spoil] of spoilt) {
-      const session = `remembered-${what}`;
+      const session = `remembered-${what}-${project}`;
       const [start, command] = START_FROM_OUTSIDE(folder, outside, session);
       await runHook("claude-code", start, home, [], GUARDED);
+      const afterStart = await linesAnywhereFor(session, ["hook-times"]);
       spoil(path.join(home, "session-folders", session));
       const ran = await runHook("claude-code", command, home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, what);
+      assert.equal(await linesAnywhereFor(session, ["hook-times"]), afterStart, `${what}: nothing more written anywhere`);
       assert.deepEqual(hookFailures(home, session), [], `${what}: no failure traced`);
     }
     assert.deepEqual((await linesOf(project)).map((line) => [line.session, line.kind]),
-      spoilt.map(([what]) => [`remembered-${what}`, "session-started"]));
+      spoilt.map(([what]) => [`remembered-${what}-${project}`, "session-started"]));
   });
 });
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { VerbRefusal, type DoorWords, type Verb } from "@storytree/library/verbs";
+import { removeTemp } from "@storytree/test-waits";
 
 import { SETUP_FAMILIES, type SetupVerbContext } from "../verbs.js";
 
@@ -27,9 +28,9 @@ test("8.10 · the app setup declares doctor, setup, project and import at their 
   await assert.rejects(setup.act({ action: "install" } as never, { folder: dir }, WORDS), /runs from an installed storytree/);
 });
 
-function standIn(t: { after: (fn: () => void) => void }, source: string): { setup: Verb<never, SetupVerbContext>; context: SetupVerbContext } {
+function standIn(t: { after: (fn: () => void | Promise<void>) => void }, source: string): { setup: Verb<never, SetupVerbContext>; context: SetupVerbContext } {
   const dir = mkdtempSync(path.join(tmpdir(), "setup-verbs-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   writeFileSync(path.join(dir, "storytree-setup.mjs"), source);
   const setup = SETUP_FAMILIES.find((family) => family.name === "setup")!.bare! as Verb<never, SetupVerbContext>;
   return { setup, context: { folder: dir, script: path.join(dir, "storytree.mjs") } };
@@ -56,7 +57,7 @@ for (const action of ["install", "remove"]) {
   });
 }
 
-test("8.49 · a setup script killed by a signal is refused naming SIGTERM, that it had no exit status, a run time and what it printed", { skip: process.platform === "win32" ? "windows has no POSIX signals (platform)" : false }, async (t) => {
+test("8.49 · a setup script killed by a signal is refused naming SIGTERM, that it had no exit status, a run time and what it printed", { skip: process.platform === "win32" ? "platform: windows has no POSIX signals" : false }, async (t) => {
   const { setup, context } = standIn(t, 'console.log("before-kill"); process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 60000);');
   const message = await refusalOf(setup.act({ action: "install" } as never, context, WORDS));
   assert.match(message, /before-kill/);

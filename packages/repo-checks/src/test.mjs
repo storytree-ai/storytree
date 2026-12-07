@@ -7,7 +7,8 @@ import { testCommand } from "@storytree/base-dev-loop/test";
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
 export const ALONE = ["packages/forest/src/view/desktop-renderer-smoke.test.ts", "packages/forest-world/src/planet/road-reveal.test.ts",
-  "packages/knowledge-core/src/traversal-smoke.test.ts", "apps/desktop/src/renderer/named-surfaces.test.ts"];
+  "packages/knowledge-core/src/traversal-smoke.test.ts", "apps/desktop/src/renderer/named-surfaces.test.ts",
+  "packages/session-management/src/hooks/hooks-recording.test.ts"];
 
 export function storytreeTest(argv = process.argv.slice(2)) {
   testCommand({ argv, root, hold: contributedHold({ root }), alone: ALONE });

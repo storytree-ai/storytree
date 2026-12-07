@@ -22,6 +22,11 @@ test("8.2 storytree's pnpm test runs its browser proofs alone", (t) => {
   assert.ok(run.stdout.split("\n").includes(`units: packages/forest, ${proof}`), run.stdout);
 });
 
+test("8.2 · packages/session-management/src/hooks/hooks-recording.test.ts is an ALONE unit", () => {
+  const proof = "packages/session-management/src/hooks/hooks-recording.test.ts";
+  assert.ok(ALONE.includes(proof), ALONE.join(", "));
+});
+
 test("8.3 storytree's pnpm test takes the run hold a plugin this computer names contributes, past its scope decision, and lets it go once its run has ended", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "test-hold-"));
   t.after(() => removeTemp(dir));

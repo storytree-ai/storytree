@@ -106,7 +106,9 @@ test("1.2 cancelling the foreground gate's Windows path gives taskkill a three-s
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { value: "win32" });
   const calls = [];
+  const original = childProcess.execFileSync;
   const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+    if (command !== "taskkill") return original(command, args, options);
     calls.push({ command, args, options });
     process.kill(Number(args[1]), "SIGKILL");
     return Buffer.alloc(0);

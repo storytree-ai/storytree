@@ -125,7 +125,9 @@ test("4.1 killTree's Windows path gives taskkill a three-second timeout", (t) =>
   Object.defineProperty(process, "platform", { value: "win32" });
   t.after(() => Object.defineProperty(process, "platform", platform));
   const calls = [];
+  const original = childProcess.execFileSync;
   const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+    if (command !== "taskkill") return original(command, args, options);
     calls.push({ command, args, options });
     return Buffer.alloc(0);
   });

@@ -128,7 +128,9 @@ test("3.4 · On Windows, install and uninstall manage the scheduled task", async
 
 test("3.4 · endTree gives taskkill a three-second timeout", (t) => {
   const calls: unknown[] = [];
+  const original = childProcess.execFileSync;
   const kill = ((command: string, args: string[], options: object) => {
+    if (command !== "taskkill.exe") return original(command, args, options as never);
     calls.push({ command, args, options });
     return Buffer.alloc(0);
   }) as unknown as typeof execFileSync;
@@ -143,7 +145,9 @@ test("3.4 · endTree gives taskkill a three-second timeout", (t) => {
 
 test("3.4 · endTree treats taskkill's timeout as ended and rethrows any other failure", (t) => {
   const calls: string[] = [];
-  const kill = ((command: string, args: string[]): never => {
+  const original = childProcess.execFileSync;
+  const kill = ((command: string, args: string[]) => {
+    if (command !== "taskkill.exe") return original(command, args);
     calls.push(args[1]!);
     const code = calls.length === 1 ? "ETIMEDOUT" : "EPERM";
     throw Object.assign(new Error(code), { code });

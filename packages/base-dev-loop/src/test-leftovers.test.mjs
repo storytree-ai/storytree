@@ -147,9 +147,11 @@ test("4.20 · stopping a leftover Windows Postgres gives taskkill a three-second
     return true;
   });
   const calls = [];
+  const original = childProcess.execFileSync;
   const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
     if (command === "tasklist") return '"postgres.exe","42"';
     if (command === "powershell.exe") return '"C:\\postgres\\bin\\postgres.exe"';
+    if (command !== "taskkill") return original(command, args, options);
     calls.push({ command, args, options });
     living = false;
     return Buffer.alloc(0);

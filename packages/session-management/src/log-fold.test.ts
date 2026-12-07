@@ -174,3 +174,23 @@ test("4.48 · the open pull requests in CI and in the merge queue are counted fr
   assert.equal(inCi({ checks: "failing", queued: false }), false);
   assert.equal(inCi({ queued: false }), false, "no checks said");
 });
+
+const modelStart = (seq: number, session: string, model?: string) =>
+  ({ seq, project: "p", at: new Date(START + seq * 60_000).toISOString(), session, source: "hook", kind: "session-started", ...(model === undefined ? {} : { model }) }) as Line;
+
+test("7.36 · a fold kept as a plain snapshot and restored still gives each session the model its start recorded, then takes later starts on top; a snapshot written before models were kept restores with none", () => {
+  const first = new LogFold();
+  first.add([modelStart(1, "a", "claude-opus-5-5"), modelStart(2, "b", "k3.1-pro"), modelStart(3, "c")]);
+  const restored = LogFold.fromSnapshot(JSON.parse(JSON.stringify(first.snapshot())));
+  assert.deepEqual([...restored.models()], [["a", "claude-opus-5-5"], ["b", "k3.1-pro"]]);
+  restored.add([modelStart(4, "a", "claude-sonnet-5-5")]);
+  assert.equal(restored.models().get("a"), "claude-sonnet-5-5");
+  const { models: _kept, ...old } = JSON.parse(JSON.stringify(first.snapshot()));
+  assert.deepEqual([...LogFold.fromSnapshot(old).models()], []);
+});
+
+test("7.36 · a session a fold first meets through its earlier lines reads the model of the latest start among them, and a session the fold already knows keeps the model it had", () => {
+  const fold = LogFold.fromBounded([modelStart(5, "here", "claude-opus-5-5")], []);
+  fold.foldEarlier([modelStart(1, "back", "claude-sonnet-5-5"), modelStart(3, "back", "k3.1-pro"), modelStart(2, "here", "gpt-5.5"), modelStart(4, "quiet")]);
+  assert.deepEqual([...fold.models()].sort(), [["back", "k3.1-pro"], ["here", "claude-opus-5-5"]]);
+});

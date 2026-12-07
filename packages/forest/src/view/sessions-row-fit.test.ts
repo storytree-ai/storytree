@@ -2,11 +2,14 @@ import { createElement } from "react";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chromium } from "playwright-core";
 import { SessionsList } from "./sessions-list.js";
 import type { SessionRow } from "../sessions-list/sessions-list.js";
+
+const FORCE_EXIT_AFTER_MS = 5000;
+after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const row: SessionRow = { id: "lane", label: "Session row labels where owner chose", agent: "Claude Code", state: "working", idle: false,
   lastSeenAt: "2026-11-04T12:00:00Z", totalTokens: 120_000, stories: [], worktrees: [], description: [], children: [], machine: "mint" };

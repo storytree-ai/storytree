@@ -117,7 +117,7 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     };
     const trees = path.join(repo, ".claude", "worktrees");
     const commit = (folder: string, count: number) => {
-      for (let n = 0; n < count; n++) git(folder, "commit", "-q", "--allow-empty", "-m", `work ${n}`);
+      for (let n = 0; n < count; n++) git(folder, "commit", "-q", "--allow-empty", "-m", `work ${n} on ${path.basename(folder)}`);
     };
 
     const ahead = tree(trees, "ahead");

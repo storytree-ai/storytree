@@ -301,6 +301,27 @@ test("2.11 a line appended for a hook event is not added again when the log hold
   });
 });
 
+test("2.11 · a command-run delivered one way and stored without its command, its started line being held, is not added again when the same event comes the other way, and the same holds when the first was stored with its command before the started line came", async () => {
+  const project = uniqueProjectName();
+  await withLog(async (log) => {
+    const base = { session: "s1", harness: "claude-code", source: "hook", folder: "/site" } as const;
+    const command = "pnpm gate --reason a-long-reason-for-this-run";
+    const started = (call: string): NewLine => ({ ...base, kind: "command-started", command, call });
+    const run = (call: string): NewLine => ({ ...base, kind: "command-run", command, call });
+
+    await log.append(project, started("c1"));
+    const stripped = await log.append(project, run("c1"), { event: { key: "event-1", via: "command" } });
+    assert.equal((await log.append(project, run("c1"), { event: { key: "event-1", via: "tool" } })).seq, stripped.seq, "the other way's delivery is the stored line");
+
+    const whole = await log.append(project, run("c2"), { event: { key: "event-2", via: "command" } });
+    await log.append(project, started("c2"));
+    assert.equal((await log.append(project, run("c2"), { event: { key: "event-2", via: "tool" } })).seq, whole.seq, "stored whole, delivered again once its started line is held");
+
+    const runs = (await log.lines(project, { kinds: ["command-run"] })).map((one) => (one.kind === "command-run" ? [one.call, one.command] : []));
+    assert.deepEqual(runs, [["c1", command], ["c2", command]], "one run each");
+  });
+});
+
 async function countingRoundTrips(body: () => Promise<void>): Promise<number> {
   const query = pg.Client.prototype.query;
   let sent = 0;

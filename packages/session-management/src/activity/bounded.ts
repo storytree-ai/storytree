@@ -21,6 +21,14 @@ const COLUMN_FIELDS = new Set(["session", "harness", "source", "kind", "folder"]
 const ABOUT_OTHERS = ["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered"];
 const PLACING_ONLY = ["command", "files", "transcript", "task"];
 
+export function withCommand(a: string): string {
+  return `CASE WHEN ${a}.kind = 'command-run' AND NOT (${a}.detail ? 'command') AND ${a}.detail ? 'call'
+    THEN ${a}.detail || coalesce((SELECT jsonb_build_object('command', s.detail->'command') FROM activity s
+      WHERE s.project = ${a}.project AND s.session = ${a}.session AND s.kind = 'command-started' AND s.detail->>'call' = ${a}.detail->>'call' AND s.detail ? 'command'
+      ORDER BY s.seq DESC LIMIT 1), '{}'::jsonb)
+    ELSE ${a}.detail END`;
+}
+
 const FOLDER_KEY = "lower(replace(a.folder, '\\', '/'))";
 
 function field(name: string): string {
@@ -57,7 +65,8 @@ export function selectLines(project: string, filter: LineFilter): { text: string
   const picked = latest === undefined
     ? `SELECT * FROM activity WHERE ${where.join(" AND ")}`
     : `SELECT DISTINCT ON (${latest}) * FROM activity WHERE ${where.join(" AND ")} ORDER BY ${latest}, seq DESC`;
-  const detail = filter.omit === undefined || filter.omit.length === 0 ? "detail" : `detail - ${param([...filter.omit])}::text[] AS detail`;
+  const whole = filter.omit?.includes("command") === true ? "picked.detail" : withCommand("picked");
+  const detail = filter.omit === undefined || filter.omit.length === 0 ? `${whole} AS detail` : `${whole} - ${param([...filter.omit])}::text[] AS detail`;
   const order = filter.newest !== undefined ? `ORDER BY seq DESC LIMIT ${param(filter.newest)}`
     : filter.oldest !== undefined ? `ORDER BY seq LIMIT ${param(filter.oldest)}`
     : "ORDER BY seq";

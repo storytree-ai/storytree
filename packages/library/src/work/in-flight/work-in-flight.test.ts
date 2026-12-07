@@ -286,4 +286,81 @@ for (const backend of BACKENDS) {
     assert.deepEqual(refixed?.fields.escape, { causedBy: "#4", commit: "415afe5", story: story.id }, "a named escape is kept");
   });
 
+  contract("10.73", "an increment made read-only work by its own rules, its arc's rules or its needs clause is refused a capabilities list, naming what makes it read-only and pointing to links, and nothing is written", async ({ work, flight, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments\n- Read-only: this arc studies, it never writes." });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const history = await transactions.history();
+    const refused = async (fields: NewIncrement, makes: string): Promise<void> => {
+      await assert.rejects(
+        flight.addIncrement({ ...fields, capabilities: [capability.id] }),
+        (error: unknown) => error instanceof Error && error.message.includes(makes) && error.message.includes("links"),
+        `refused, naming ${makes} and links`,
+      );
+    };
+    await refused({ arc: arc.id, ...WORK, rules: "Read-only: study the form, claim nothing." }, "Read-only: study the form, claim nothing.");
+    await refused({ arc: arc.id, ...WORK, rules: "- Code carries no comments\n- library-only: reads the library." }, "library-only: reads the library.");
+    await refused({ arc: readOnlyArc.id, ...WORK }, "Read-only: this arc studies, it never writes.");
+    await refused({ arc: arc.id, ...WORK, body: "needs: read-only. Then read the form." }, "needs: read-only");
+    assert.deepEqual(await transactions.history(), history, "nothing was written");
+
+    const studied = await flight.addIncrement({ arc: readOnlyArc.id, ...WORK, links: [capability.id] });
+    assert.deepEqual([studied.fields.capabilities, studied.fields.links], [undefined, [capability.id]], "a read-only increment is parked with an empty list and names what it studies on its links");
+  });
+
+  contract("10.73", "an edit that would leave an increment read-only work with a capabilities list is refused and writes nothing, while an edit emptying the list is never refused", async ({ work, flight, records, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const listing = await flight.addIncrement({ arc: arc.id, ...WORK, capabilities: [capability.id] });
+    const bare = await flight.addIncrement({ arc: readOnlyArc.id, ...WORK });
+    const history = await transactions.history();
+    await assert.rejects(
+      flight.editIncrement(listing.id, { rules: "Read-only: study the form." }),
+      (error: unknown) => error instanceof Error && error.message.includes("Read-only: study the form.") && error.message.includes("links"),
+      "a rules edit that makes a listing increment read-only is refused",
+    );
+    await assert.rejects(
+      flight.editIncrement(listing.id, { body: "needs: read-only." }),
+      (error: unknown) => error instanceof Error && error.message.includes("needs: read-only"),
+      "so is a body edit whose needs clause says read-only",
+    );
+    await assert.rejects(
+      flight.editIncrement(bare.id, { capabilities: [capability.id] }),
+      (error: unknown) => error instanceof Error && error.message.includes("Read-only: this arc studies, it never writes.") && error.message.includes("links"),
+      "listing a capability on a read-only increment is refused",
+    );
+    assert.deepEqual(await transactions.history(), history, "the refused edits wrote nothing");
+
+    await records.edit(listing.id, { rules: "Read-only: study the form." });
+    const emptied = await flight.editIncrement(listing.id, { capabilities: [] });
+    assert.equal(emptied?.fields.rules, "Read-only: study the form.");
+    assert.deepEqual(emptied?.fields.capabilities ?? [], [], "emptying the list is allowed");
+    const again = await flight.editIncrement(bare.id, { links: [capability.id] });
+    assert.deepEqual(again?.fields.links, [capability.id], "an edit naming what it studies on links is allowed");
+  });
+
+  contract("10.73", "an increment whose rules, arc rules or needs clause only mention read-only elsewhere is ordinary work and keeps its capabilities list", async ({ work, flight }) => {
+    const arc = await flight.createArc({ ...ARC, rules: "- Never break a read-only rule\n- Not Read-only: this arc writes." });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const fieldsFor = [
+      { rules: "Code carries no comments" },
+      { rules: "Never break a read-only rule" },
+      { body: "needs: the form capability. This part is read-only." },
+      { body: "Study it. Read-only reading comes later; needs: nothing." },
+      {},
+    ];
+    for (const [n, fields] of fieldsFor.entries()) {
+      const listed = await work.addCapability({ title: `Capability ${n}`, story: story.id });
+      const ordinary = await flight.addIncrement({ arc: arc.id, ...WORK, ...fields, capabilities: [listed.id] });
+      assert.deepEqual(ordinary.fields.capabilities, [listed.id], JSON.stringify(fields));
+    }
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const plain = await flight.addIncrement({ arc: arc.id, ...WORK });
+    const edited = await flight.editIncrement(plain.id, { capabilities: [capability.id], rules: "Slow growth" });
+    assert.deepEqual(edited?.fields.capabilities, [capability.id], "an edit listing a capability on ordinary work is allowed");
+  });
+
 }

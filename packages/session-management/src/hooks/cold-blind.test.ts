@@ -1,6 +1,6 @@
 // Capability 3 · Hooks
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -130,6 +130,63 @@ test("3.68 the library's old non-test source is refused by Read, Grep, shell and
     }
     assert.ok(refusedWith(coldBlindRefusal("codex", call(rebuild, "Bash", { command: "git diff main" }, "builder"), fence), "codex: git diff main").includes("git diff main"));
     assert.equal(coldBlindRefusal("codex", call(rebuild, "Bash", { command: `git diff ${base}` }, "builder"), fence), undefined, "codex: git diff of the base passes");
+  });
+});
+
+test("3.68 a git history read of old library source, including an absent path, from a symlinked checkout alias is refused for the session and each subagent, exactly as from the real checkout", async () => {
+  await withTempDir((dir) => {
+    const rebuild = path.join(dir, "rebuild");
+    const old = path.join(dir, "old");
+    const alias = path.join(dir, "old-alias");
+    mkdirSync(rebuild);
+    git(rebuild, "init", "-q", "-b", "polish");
+    write(rebuild, "packages/library/src/store.ts", "export const store = 'old';\n");
+    commitAll(rebuild, "old library");
+    git(rebuild, "branch", "main");
+    write(rebuild, "packages/library/src/store.ts", "export const store = 'rebuilt';\n");
+    const base = commitAll(rebuild, "rebuild's search-fix green");
+    git(rebuild, "worktree", "add", "-q", old, "main");
+    symlinkSync(old, alias, "dir");
+
+    const fence: Fence = { base, pilot: path.join(dir, "pilot"), records: [] };
+    const command = "git log -p -- packages/library";
+    for (const agent of AGENTS) {
+      const who = agent ?? "the session";
+      const direct = refusedWith(coldBlindRefusal("claude-code", call(old, "Bash", { command }, agent), fence), `${who}: real checkout`);
+      const aliased = refusedWith(coldBlindRefusal("claude-code", call(alias, "Bash", { command }, agent), fence), `${who}: symlinked alias`);
+      assert.equal(aliased, direct, `${who}: the alias gives the real checkout's refusal`);
+    }
+
+    const rebuildAlias = path.join(dir, "rebuild-alias");
+    symlinkSync(rebuild, rebuildAlias, "dir");
+    const absentCommand = "git log -p -- packages/library/src/deleted.ts";
+    for (const agent of AGENTS) {
+      const who = agent ?? "the session";
+      const directAbsent = refusedWith(coldBlindRefusal("claude-code", call(rebuild, "Bash", { command: absentCommand }, agent), fence), `${who}: absent path from the real rebuild checkout`);
+      const aliasedAbsent = refusedWith(coldBlindRefusal("claude-code", call(rebuildAlias, "Bash", { command: absentCommand }, agent), fence), `${who}: absent path from the symlinked rebuild alias`);
+      assert.equal(aliasedAbsent, directAbsent, `${who}: the rebuild alias gives the real checkout's refusal for the absent path`);
+    }
+  });
+});
+
+test("3.68 a cwd-relative git history pathspec from a checkout subdirectory reaches old library source rather than missing it at the Git root", async () => {
+  await withTempDir((dir) => {
+    const rebuild = path.join(dir, "rebuild");
+    const old = path.join(dir, "old");
+    mkdirSync(rebuild);
+    git(rebuild, "init", "-q", "-b", "polish");
+    write(rebuild, "packages/library/src/store.ts", "export const store = 'old';\n");
+    commitAll(rebuild, "old library");
+    git(rebuild, "branch", "main");
+    write(rebuild, "packages/library/src/store.ts", "export const store = 'rebuilt';\n");
+    const base = commitAll(rebuild, "rebuild's search-fix green");
+    git(rebuild, "worktree", "add", "-q", old, "main");
+
+    const fence: Fence = { base, pilot: path.join(dir, "pilot"), records: [] };
+    const packages = path.join(old, "packages");
+    const command = "git log -p -- library/src/deleted.ts";
+    const reason = refusedWith(coldBlindRefusal("claude-code", call(packages, "Bash", { command }), fence), "cwd-relative pathspec from packages");
+    assert.match(reason, /reads the library's old source from git history/, "the refusal is for the cwd-relative history read, not a later shell-path check");
   });
 });
 

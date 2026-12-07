@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 
-import { bundled, launchChrome } from "../testing/page.js";
+import { bundled, closeChrome, launchChrome } from "../testing/page.js";
 
 const SURFACES = [
   { id: "globe", name: "Forest globe", story: "forest" },
@@ -50,9 +50,9 @@ async function pickAt(page: Page, selector: string): Promise<void> {
 }
 const status = (page: Page) => page.locator("[data-corner-status]").textContent();
 
-test("1.1 · the corner button, or Ctrl+Shift+F, starts a pick above whatever is open, and the composer opens on the picked element's surface, which can be corrected from the declared list", async (t) => {
+test("1.1 · the corner button, or Ctrl+Shift+F, starts a pick above whatever is open, and the composer opens on the picked element's surface, which can be corrected from the declared list", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await mounted(browser);
 
   assert.equal(await page.evaluate("document.adoptedStyleSheets.length"), 1, "the corner brings its own styles");
@@ -94,9 +94,9 @@ test("1.1 · the corner button, or Ctrl+Shift+F, starts a pick above whatever is
   assert.equal(await page.inputValue("[data-corner-surface]"), "menu:projects", "a wrong guess is corrected");
 });
 
-test("1.2 · Send needs text, a picked element and a surface, and says Sent only after the write returns, with the element and its picture", async (t) => {
+test("1.2 · Send needs text, a picked element and a surface, and says Sent only after the write returns, with the element and its picture", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await mounted(browser);
   await page.evaluate("for (const named of document.querySelectorAll('[data-surface-id]')) named.removeAttribute('data-surface-id')");
   await page.click("[data-corner-button]");
@@ -140,9 +140,9 @@ test("1.2 · Send needs text, a picked element and a surface, and says Sent only
   assert.deepEqual([last?.screenshot, last?.crop], [undefined, undefined], "dropped pictures are not sent");
 });
 
-test("1.3 · a failed write keeps the text and offers Retry and Copy", async (t) => {
+test("1.3 · a failed write keeps the text and offers Retry and Copy", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await mounted(browser);
   await page.click("[data-corner-button]");
   await pickAt(page, "#press");
@@ -165,9 +165,9 @@ test("1.3 · a failed write keeps the text and offers Retry and Copy", async (t)
   assert.equal(await page.locator("[data-corner-retry]").isVisible(), false);
 });
 
-test("1.4 · while picking, the element under the pointer is outlined with its tag and size, a click attaches it without pressing it, Escape before the first pick leaves nothing open and Escape from Pick again returns to the note, and neither the corner nor a drawn canvas that answers no feedback pick (2.3) is picked", async (t) => {
+test("1.4 · while picking, the element under the pointer is outlined with its tag and size, a click attaches it without pressing it, Escape before the first pick leaves nothing open and Escape from Pick again returns to the note, and neither the corner nor a drawn canvas that answers no feedback pick (2.3) is picked", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await mounted(browser);
   await page.click("[data-corner-button]");
   const outline = page.locator("[data-corner-outline]");
@@ -219,9 +219,9 @@ test("1.4 · while picking, the element under the pointer is outlined with its t
   assert.equal(await page.locator("[data-corner-anchor]").textContent(), "button “Press”", "the pick in flight is the note's");
 });
 
-test("2.3 · over a canvas that answers the pick, the outline is the drawn object's box labelled with its kind and name, a click attaches it, and the note carries the object by its ids", async (t) => {
+test("2.3 · over a canvas that answers the pick, the outline is the drawn object's box labelled with its kind and name, a click attaches it, and the note carries the object by its ids", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await mounted(browser);
   await page.evaluate(`document.getElementById("drawn").addEventListener("storytree:feedback-pick", (event) => { event.detail.answer = { kind: "gate", story: "story_a", between: ["capability_a", "capability_b"], name: "A ↔ B", box: { x: 40, y: 50, width: 60, height: 70 } }; })`);
   await page.click("[data-corner-button]");

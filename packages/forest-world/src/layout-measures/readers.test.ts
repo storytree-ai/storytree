@@ -12,12 +12,9 @@ const MEASURES = [
   "code-survey layout measure_5e0f0af82978",
   "code-survey peak measure_470bbaf83dff",
   "code-survey routing measure_316e2411e9c5",
-  "five-story-row layout measure_fe58fd315131",
-  "five-story-row peak measure_c185097e7d91",
-  "five-story-row routing measure_5d39f4cea1f8",
 ];
 const tree = { arcs: [], stories: [] } as unknown as At["tree"];
-const SEED_BASE: Readonly<Record<string, number>> = { "five-story-row": 0, "code-survey": 50 };
+const SEED_BASE: Readonly<Record<string, number>> = { "code-survey": 50 };
 const MEDIAN: Readonly<Record<string, number>> = { layout: 1, routing: 2, peak: 3 };
 const SPREAD: Readonly<Record<string, number>> = { layout: 4, routing: 5, peak: 6 };
 
@@ -47,38 +44,33 @@ const expected = (call: number, seed: string, quantity: string, runs: number) =>
 
 const named = (list: readonly Reader[]) => list.map(({ seed, quantity, measure }) => `${seed} ${quantity} ${measure}`).sort();
 
-test("6.2 · layoutMeasureReaders gives six readers, one per seed and quantity, each reading its own measure record at a positive whole version", () => {
+test("6.2 · layoutMeasureReaders gives three full-code-survey readers, one per quantity, each reading its own measure record at a positive whole version", () => {
   const readers = layoutMeasureReaders({ runs: 3, benchmark: fakeBenchmark().benchmark });
   assert.deepEqual(named(readers), MEASURES);
   for (const { version } of readers) assert.ok(Number.isInteger(version) && version > 0, `version ${version} is a positive whole number`);
 });
 
-test("6.2 · each reader answers its quantity's median as value, with its spread and the runs, and a seed's three readers share one benchmark per folder and commit, a new commit or folder benchmarking afresh", async () => {
+test("6.2 · each full-code-survey reader answers its quantity's median as value, with its spread and the runs, and the three readers share one benchmark per folder and commit, a new commit or folder benchmarking afresh", async () => {
   const { asked, benchmark } = fakeBenchmark();
   const readers = layoutMeasureReaders({ runs: 3, benchmark });
-  const row = readers.filter(({ seed }) => seed === "five-story-row");
   const survey = readers.filter(({ seed }) => seed === "code-survey");
 
-  const rowAnswers = await Promise.all(row.map((reader) => reader.sample({ folder: "/checkout", commit: "aaa", tree })));
-  assert.deepEqual(rowAnswers, row.map(({ quantity }) => expected(1, "five-story-row", quantity, 3)), "each five-story row reader answers its own quantity from the one benchmark");
-  assert.deepEqual(asked, [{ seed: "five-story-row", runs: 3 }], "the five-story row's three readers share one benchmark");
+  const answers = await Promise.all(survey.map((reader) => reader.sample({ folder: "/checkout", commit: "aaa", tree })));
+  assert.deepEqual(answers, survey.map(({ quantity }) => expected(1, "code-survey", quantity, 3)), "each reader answers its own quantity from the one benchmark");
+  assert.deepEqual(asked, [{ seed: "code-survey", runs: 3 }], "the three readers share one benchmark");
 
-  for (const reader of survey) {
-    assert.deepEqual(await reader.sample({ folder: "/checkout", commit: "aaa", tree }), expected(2, "code-survey", reader.quantity, 3), `code-survey ${reader.quantity} answers the code survey's ${reader.quantity}`);
-  }
-  assert.deepEqual(asked.slice(1), [{ seed: "code-survey", runs: 3 }], "the code survey's three readers share one benchmark of their own seed");
-
-  const rowPeak = row.find(({ quantity }) => quantity === "peak")!;
-  assert.deepEqual(await rowPeak.sample({ folder: "/checkout", commit: "aaa", tree }), expected(1, "five-story-row", "peak", 3), "the same folder and commit is not benchmarked again");
-  assert.deepEqual(await rowPeak.sample({ folder: "/checkout", commit: "bbb", tree }), expected(3, "five-story-row", "peak", 3), "a new commit is benchmarked afresh");
-  assert.deepEqual(await rowPeak.sample({ folder: "/elsewhere", commit: "bbb", tree }), expected(4, "five-story-row", "peak", 3), "a new folder is benchmarked afresh");
-  assert.deepEqual(asked.slice(2), [{ seed: "five-story-row", runs: 3 }, { seed: "five-story-row", runs: 3 }]);
+  const peak = survey.find(({ quantity }) => quantity === "peak")!;
+  assert.deepEqual(await peak.sample({ folder: "/checkout", commit: "aaa", tree }), expected(1, "code-survey", "peak", 3), "the same folder and commit is not benchmarked again");
+  assert.deepEqual(await peak.sample({ folder: "/checkout", commit: "bbb", tree }), expected(2, "code-survey", "peak", 3), "a new commit is benchmarked afresh");
+  assert.deepEqual(await peak.sample({ folder: "/elsewhere", commit: "bbb", tree }), expected(3, "code-survey", "peak", 3), "a new folder is benchmarked afresh");
+  assert.deepEqual(asked.slice(1), [{ seed: "code-survey", runs: 3 }, { seed: "code-survey", runs: 3 }]);
 });
 
-test("6.2 · the drawing engine's manifest exports ./measures from the readers and names LAYOUT_MEASURE_READERS under storytree.measures, the same six measures at the same versions that layoutMeasureReaders makes", () => {
+test("6.2 · the drawing engine's manifest exports ./measures from the readers and names only LAYOUT_MEASURE_READERS under storytree.measures, the same three measures at the same versions that layoutMeasureReaders makes, with no retired lag reader", () => {
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { exports: Record<string, string>; storytree?: { measures?: { from: string; export: string }[] } };
-  assert.deepEqual(manifest.storytree?.measures?.filter(({ from }) => from === "./measures"), [{ from: "./measures", export: "LAYOUT_MEASURE_READERS" }]);
+  assert.deepEqual(manifest.storytree?.measures, [{ from: "./measures", export: "LAYOUT_MEASURE_READERS" }]);
   assert.equal(manifest.exports["./measures"], "./src/layout-measures/readers.ts");
+  assert.equal(manifest.exports["./lag-measures"], undefined, "the retired lag reader has no manifest export");
   assert.deepEqual(named(LAYOUT_MEASURE_READERS), MEASURES);
   const versions = (list: readonly Reader[]) => list.map(({ measure, version }) => `${measure} ${version}`).sort();
   assert.deepEqual(versions(LAYOUT_MEASURE_READERS), versions(layoutMeasureReaders({ runs: 5 })));

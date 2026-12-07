@@ -201,6 +201,21 @@ for (const backend of [memory, postgres]) {
     assert.equal((await flight.arcView(arc.id))?.increments.length, 1, "no residue: the half-applied change was already applied");
   });
 
+  contract("10.56", "an increment closed landed with no pull request (a factory increment) applies its pending change, the history entry marked with its landing, leaving nothing pending", async ({ work, flight, records, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ title: "Email form", story: story.id });
+    const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+    await flight.advanceIncrement(increment.id, "active");
+    await flight.pendChange(increment.id, { record: form.id, fields: { title: "Address form" } });
+
+    const closed = await flight.closeIncrement(increment.id, { disposition: "landed", note: "landed in the factory" });
+    assert.equal(closed?.fields.status, "closed");
+    assert.equal(closed?.fields.pending, undefined, "nothing stays pending");
+    assert.equal(((await records.get(form.id)) as SchemaRecord<"capability">).fields.title, "Address form", "the live record is edited");
+    assert.equal((await transactions.history({ id: form.id, newest: 1 }))[0]!.reason, `applied at the landing of ${increment.id}`);
+  });
+
   contract("10.56", "a second change pended to a record on top of the increment's own earlier apply applies at the next merge, not counted applied while the record stays as it was", async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });

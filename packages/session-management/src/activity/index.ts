@@ -5,6 +5,7 @@ export { cachedLines } from "./lines-cache.js";
 export type { LinesCache } from "./lines-cache.js";
 export type { ActivityLog, AppendOptions, BranchFacts, DeliveredEvent, DoorTally, Earlier, LinesStart, LockedLog, MachineTally, OpenOptions, StartOptions } from "./activity-log.js";
 export type { LineFilter } from "./bounded.js";
+export type { Pruned } from "./prune.js";
 export type { StampedRecord, StoredSession, TranscriptRecord, TranscriptRecords } from "./transcript-records.js";
 export type { SessionBeats } from "./session-beats.js";
 export { TAKE_MARGIN_MS } from "./lane-messages.js";

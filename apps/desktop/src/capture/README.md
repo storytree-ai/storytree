@@ -55,6 +55,12 @@ latest later change. `project` is the library's first when not named. Every othe
 bridge method keeps the stand-in's quiet answer, so no change the page asks for
 reaches the library.
 
+Hand `runCapture` the whole of `live` (`{ answers: live.answers, live, ... }`) and the
+page also opens with the island layouts and roads the last live captures of that
+project settled to, kept per computer in `captures/layouts/<project>.json` under the
+storytree home (`liveLayoutsFile`), and each settling writes its territory and road
+entries back to it; a live settling waits up to an hour, not three minutes.
+
 Shared seeds: `captureSeed('code-rows')` returns storytree's own library snapshot
 and its code survey; `captureSeed('forest')` returns the eight-story forest
 snapshot. Each call is a fresh copy. Refresh one with the script beside it:

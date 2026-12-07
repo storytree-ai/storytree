@@ -1,5 +1,6 @@
 import type { Harness } from "@storytree/project-and-caller/caller";
 import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -179,14 +180,46 @@ interface Prepared {
 }
 
 async function place(made: HookLines, locate: LocateOptions | undefined): Promise<Placed | undefined> {
-  const where = route(made.folder, locate);
-  if (where.status === "not-a-project") return undefined;
+  const session = made.lines[0]?.session;
+  const home = homeOf(locate);
+  let where = route(made.folder, locate);
+  if (where.status === "not-a-project") {
+    const remembered = session === undefined ? undefined : recalledFolder(home, session);
+    if (remembered === undefined) return undefined;
+    where = route(remembered, locate);
+    if (where.status === "not-a-project") return undefined;
+    made = { folder: remembered, lines: made.lines.map((line) => ({ ...line, folder: remembered })) };
+  }
   const { worktreeRoot } = await import("../activity/branch.js");
   const root = worktreeRoot(made.folder);
   const marker = root === undefined ? findProject(made.folder) : undefined;
   const recordAt = root ?? (marker?.project === undefined ? undefined : marker.folder);
   if (recordAt !== undefined && recordAt !== path.resolve(made.folder)) made = { ...made, lines: made.lines.map((line) => (line.folder === made.folder ? { ...line, folder: recordAt } : line)) };
+  if (session !== undefined) rememberFolder(home, session, recordAt ?? path.resolve(made.folder));
   return { where, made, root };
+}
+
+function sessionFolderFile(home: string, session: string): string | undefined {
+  return /^[\w.-]+$/.test(session) && !session.startsWith(".") ? path.join(home, "session-folders", session) : undefined;
+}
+
+function recalledFolder(home: string, session: string): string | undefined {
+  const file = sessionFolderFile(home, session);
+  try {
+    return file === undefined ? undefined : readFileSync(file, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberFolder(home: string, session: string, folder: string): void {
+  const file = sessionFolderFile(home, session);
+  if (file === undefined || recalledFolder(home, session) === folder) return;
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, folder);
+  } catch {
+  }
 }
 
 async function prepare({ where, made, root }: Placed, locate: LocateOptions | undefined, failed: (stage: HookFailure["stage"], error: unknown) => void, guarded: boolean, git: Git = runGit): Promise<Prepared> {

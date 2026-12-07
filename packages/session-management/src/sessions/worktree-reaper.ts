@@ -63,7 +63,7 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
   const deadline = Date.now() + budgetMs;
   const reaped: Worktree[] = [];
   const listGit = gitWithin(budgetMs);
-  const asked = originTips(context.folder, listGit);
+  const asked = originTips(context.folder, deadline);
   for (const tree of candidates) {
     if (Date.now() > deadline) break;
     looked[tree.folder] = Date.now();
@@ -111,13 +111,14 @@ function idleLongEnough(folder: string, git: Git): boolean {
   return Date.now() - headMovedAt(folder, git) >= UNMERGED_IDLE_MS;
 }
 
-function originTips(folder: string, git: Git): () => readonly string[] {
+function originTips(folder: string, deadline: number): () => readonly string[] {
   let tips: readonly string[] | undefined;
   let failure: unknown;
   return () => {
     if (failure !== undefined) throw failure;
     if (tips === undefined) {
       try {
+        const git = gitWithin(Math.max(1, deadline - Date.now()));
         const lines = git(folder, ["ls-remote", "--heads", "origin"]).split(/\r?\n/);
         const shas = [...new Set(lines.map((line) => line.split("\t")[0] ?? "").filter((sha) => /^[0-9a-f]{40,64}$/.test(sha)))];
         const checked = shas.length === 0 ? [] : git(folder, ["cat-file", "--batch-check"], shas.join("\n") + "\n").split(/\r?\n/);
@@ -132,6 +133,7 @@ function originTips(folder: string, git: Git): () => readonly string[] {
 }
 
 function onOrigin(folder: string, tips: () => readonly string[], git: Git): boolean {
+  if (git(folder, ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"]) !== "0") return false;
   const known = tips();
   if (known.length === 0) return false;
   return git(folder, ["rev-list", "--count", "HEAD", "--not", ...known]) === "0";

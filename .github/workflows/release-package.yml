@@ -326,7 +326,7 @@ jobs:
         with:
           name: windows-update-over-tools-${{ matrix.runner }}-${{ matrix.session }}
           path: ${{ runner.temp }}/windows-update-over-tools
-          retention-days: 14
+          retention-days: 1
 
   # Each platform's upload into the draft, or in a rehearsal the check that its set is complete, from the build's
   # artifact alone: no dependency is installed here, and only this job holds the caller's token, contents: write in a

@@ -29,6 +29,54 @@ test('1.8 · the 06:00 UTC backup dumps every selected core database in order an
   assert.deepEqual(entries, core.map(name => ({ name, file: `${name}.dump` })));
 });
 
+test('1.8 · the 06:00 UTC backup owns each 0.3 database, dumps and scratch-restores every selected entry in order, and returns them all', async () => {
+  assert.equal(typeof host.backupEntries, 'function', 'backupEntries is exported for the full per-database backup loop');
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  const directory = '/backups/20261207T060000000Z-deadbeef';
+  const entries = core.map(name => ({ name, file: `${name}.dump`, rows: { 'public.record': '17' } }));
+  const calls = [];
+  const returned = await host.backupEntries(new Date('2026-12-07T06:00:00Z'), directory, {
+    ownedDatabase: async name => { calls.push(['ownedDatabase', name]); },
+    dump: async (name, dumpDirectory) => {
+      calls.push(['dump', name, dumpDirectory]);
+      return entries[core.indexOf(name)];
+    },
+    scratchRestore: async (restoreDirectory, entry) => { calls.push(['scratchRestore', restoreDirectory, entry]); },
+    log: message => { calls.push(['log', message]); },
+  });
+  assert.deepEqual(calls, [
+    ['ownedDatabase', 'storytree_storytree'],
+    ['dump', 'storytree_storytree', directory],
+    ['scratchRestore', directory, entries[0]],
+    ['log', 'Dumped, restored and checked storytree_storytree'],
+    ['ownedDatabase', 'storytree-trunks'],
+    ['dump', 'storytree-trunks', directory],
+    ['scratchRestore', directory, entries[1]],
+    ['log', 'Dumped, restored and checked storytree-trunks'],
+    ['dump', 'storytree-lag', directory],
+    ['scratchRestore', directory, entries[2]],
+    ['log', 'Dumped, restored and checked storytree-lag'],
+    ['dump', 'storytree-quality', directory],
+    ['scratchRestore', directory, entries[3]],
+    ['log', 'Dumped, restored and checked storytree-quality'],
+  ]);
+  assert.deepEqual(returned, entries);
+});
+
+test('1.7 · a backup dry-run prints the four core databases at 06:00 UTC and the full five-database list at midnight UTC', async () => {
+  const dryRun = async now => {
+    const lines = [];
+    const original = console.log;
+    console.log = (...args) => { lines.push(args.join(' ')); };
+    try { await host.main(['backup', '--dry-run'], now); } finally { console.log = original; }
+    return lines;
+  };
+  const atSix = await dryRun(new Date('2026-12-07T06:00:00Z'));
+  const atMidnight = await dryRun(new Date('2026-12-08T00:00:00Z'));
+  assert.equal(atSix[0], "DRY RUN backup: databases storytree_storytree, storytree-trunks, storytree-lag, storytree-quality; local socket /var/run/postgresql:5432; bucket gs://<the Mint service account's project>-library-backups.");
+  assert.equal(atMidnight[0], "DRY RUN backup: databases storytree_storytree, storytree-activity, storytree-trunks, storytree-lag, storytree-quality; local socket /var/run/postgresql:5432; bucket gs://<the Mint service account's project>-library-backups.");
+});
+
 test('1.1 · a backup is refused when a restore loses copied rows, adds tables, or omits tables', () => {
   const source = { 'public.record': '17', 'public.record_event': '43' };
   assert.doesNotThrow(() => checkedCounts(source, { ...source }));

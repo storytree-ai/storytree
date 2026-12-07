@@ -215,6 +215,15 @@ test("2.27 · the kept forest is drawn at once, marked not fresh; a first read t
   none.last().reading!.onError(new Error("the tree could not be read"));
   assert.equal(none.body.dataset.state, "error");
   assert.equal(none.document.getElementById("read-error")?.textContent, "The forest could not be readthe tree could not be read. Retrying…");
+  project.reading!.onError(new Error("the tree could not be read."));
+  none.last().reading!.onError(new Error("the tree could not be read."));
+  assert.deepEqual(
+    { kept: kept.document.getElementById("freshness")?.textContent, none: none.document.getElementById("read-error")?.textContent },
+    {
+      kept: "The forest could not be read: the tree could not be read. Showing it as last read; retrying…",
+      none: "The forest could not be readthe tree could not be read. Retrying…",
+    },
+  );
   none.land();
   assert.equal(none.body.dataset.state, "ready");
   assert.ok(none.document.getElementById("read-error") === null, "no read error is said");

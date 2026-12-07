@@ -1,6 +1,7 @@
 import { byCreation, checkReference, checkReferences, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import { handedClosingSteps } from "./closing-steps.js";
+import { readOnlyListingRefusal, readOnlyReason } from "./read-only-work.js";
 import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
@@ -60,6 +61,7 @@ export class WorkInFlight {
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
       await this.#checkLeftOut(fields.leavesOut);
+      await this.#checkReadOnlyListing(fields.arc, fields);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
       if (outcome === undefined) {
         const follows = new Set((fields.waits ?? []).map(({ on }) => on));
@@ -185,6 +187,7 @@ export class WorkInFlight {
       const recorded = increment.fields.escape === "none" ? undefined : increment.fields.escape?.story;
       await this.#checkNames(fields, recorded);
       await this.#checkLeftOut(fields.leavesOut);
+      await this.#checkReadOnlyListing(increment.fields.arc, { ...increment.fields, ...fields });
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"increment"> | null;
     });
   }
@@ -573,6 +576,13 @@ export class WorkInFlight {
       const parkedUntil = parked === undefined ? undefined : options?.until;
       return (await this.#records.edit(id, { parked, parkedUntil }, options)) as SchemaRecord<"arc"> | null;
     });
+  }
+
+  async #checkReadOnlyListing(arc: string, fields: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly capabilities?: readonly string[] | undefined }): Promise<void> {
+    if ((fields.capabilities ?? []).length === 0) return;
+    const owner = await liveRecord(this.#records, arc, ["arc"]);
+    const reason = readOnlyReason({ rules: fields.rules, body: fields.body, arcRules: owner?.fields.rules });
+    if (reason !== undefined) throw new RangeError(readOnlyListingRefusal(reason));
   }
 
   async #checkNames(fields: { readonly capabilities?: unknown; readonly links?: unknown; readonly remedies?: unknown; readonly heldOn?: unknown; readonly escape?: Escape | undefined }, recordedStory?: string): Promise<void> {

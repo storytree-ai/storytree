@@ -334,7 +334,7 @@ test("2.21 with a Codex that runs tool handlers (0.148 or later), each event the
     const delivered = { SessionStart: events.SessionStart?.[0], PreToolUse: events.PreToolUse?.find((group) => group.matcher === "^Bash$"), PostToolUse: events.PostToolUse?.[0], Stop: events.Stop?.[0] };
     const common = ["session_id", "cwd", "hook_event_name", "transcript_path"];
     const fields: Record<string, string[]> = {
-      SessionStart: [...common, "source"],
+      SessionStart: [...common, "source", "model"],
       PreToolUse: [...common, "tool_name", "tool_input", "tool_use_id"],
       PostToolUse: [...common, "tool_name", "tool_input", "tool_response", "tool_use_id"],
       Stop: common,

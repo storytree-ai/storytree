@@ -2,6 +2,7 @@
   "capability": "2 · Waiting for a check",
   "exceptions": {
     "factor.ts": "1 · The environment's factor",
-    "remove.ts": "3 · Removing a test's folders"
+    "remove.ts": "3 · Removing a test's folders",
+    "retry.ts": "4 · Retrying a test's step"
   }
 }

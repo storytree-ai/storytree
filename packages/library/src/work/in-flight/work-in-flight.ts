@@ -351,6 +351,9 @@ export class WorkInFlight {
       if (dependents.length > 0) throw new questions.RetireRefusedError(id, dependents, "dependsOn");
       const covers = await this.#knowledge.frontCovers(id);
       if (covers.length > 0) throw new questions.RetireRefusedError(id, covers.map((cover) => cover.id), "frontCoverOf");
+      for (const edge of await this.#records.list("edge")) {
+        if (edge.fields.from === id) await this.#records.retire(edge.id, reason, options);
+      }
     }
     await this.#records.retire(id, reason, options);
   }

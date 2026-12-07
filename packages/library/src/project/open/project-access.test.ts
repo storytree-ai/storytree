@@ -356,6 +356,28 @@ test("1.52 · merged code opened as an account that may write records but only r
   }
 });
 
+test("1.52 · when settling a shared library's record versions fails, that write fails and the next write through the same open project settles again", async () => {
+  const writer = `${uniqueProjectName()}-writer`;
+  try {
+    await withRaisedKind(async (name, database, opened) => {
+      await createReader(writer, database);
+      await withTestClient((client) => client.query(`GRANT INSERT, UPDATE ON record, record_event TO "${writer}"; GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO "${writer}"`), database);
+      const project = await openAs(opened, name, mergedSeams, as(writer));
+      const stored = (id: string) => withTestClient(async (client) => (await client.query("SELECT 1 FROM record WHERE id = $1", [id])).rowCount, database);
+
+      await withTestClient((client) => client.query(`REVOKE SELECT ON library_meta FROM "${writer}"`), database);
+      await assert.rejects(project.transactions.save({ id: "first", type: "decision", version: CODE_DECISION!, fields: decisionFields("Refused while it cannot read.") }), /permission denied/);
+      assert.equal(await stored("first"), 0, "the failed write stored nothing");
+
+      await withTestClient((client) => client.query(`GRANT SELECT ON library_meta TO "${writer}"`), database);
+      const second = await project.transactions.save({ id: "second", type: "decision", version: CODE_DECISION!, fields: decisionFields("Written once it can.") });
+      assert.deepEqual(await project.transactions.get("second"), second, "the next write through the same project settles again and is stored");
+    });
+  } finally {
+    await dropTestRoles([writer]);
+  }
+});
+
 test("1.29 · a shared library gets an own database's table statements only from merged code: a branch-only statement is not applied there, and is applied to a throwaway one", async (t) => {
   const own = `storytree-own-${uniqueProjectName()}`;
   const fresh = `storytree-own-${uniqueProjectName()}`;

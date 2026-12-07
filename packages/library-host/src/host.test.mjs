@@ -8,7 +8,16 @@ import { promisify } from 'node:util';
 import { bundleRuntime, checkedCounts, checkedManifest, checkedPrefix, dumpCommand, dumpRole, lastDigest, mintProject, nextDigest, restoreCommand, restorer, saveDigest, timerUnits } from './host.mjs';
 import * as host from './host.mjs';
 
-test('1.1 · a backup is refused when a restore loses rows, adds tables, or omits tables', () => {
+test('1.8 · every six-hourly backup carries the four core databases, and only midnight UTC adds storytree-activity', () => {
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  assert.deepEqual(host.backedDatabases(new Date('2026-12-07T00:00:00Z')),
+    ['storytree_storytree', 'storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality']);
+  for (const hour of ['06', '12', '18']) {
+    assert.deepEqual(host.backedDatabases(new Date(`2026-12-07T${hour}:00:00Z`)), core);
+  }
+});
+
+test('1.1 · a backup is refused when a restore loses copied rows, adds tables, or omits tables', () => {
   const source = { 'public.record': '17', 'public.record_event': '43' };
   assert.doesNotThrow(() => checkedCounts(source, { ...source }));
   for (const restored of [{ ...source, 'public.record': '16' }, { ...source, extra: '0' }, { 'public.record': '17' }]) {
@@ -16,10 +25,33 @@ test('1.1 · a backup is refused when a restore loses rows, adds tables, or omit
   }
 });
 
+test('1.9 · only the storytree_storytree dump excludes public.embedding rows', () => {
+  const server = { host: '/var/run/postgresql', port: 5432, user: 'operator' };
+  const excluded = '--exclude-table-data=public.embedding';
+  const library = dumpCommand(server, 'storytree_storytree', 'snap', 'storytree_library', '/d/storytree_storytree.dump');
+  assert.equal(library.args.filter(arg => arg === excluded).length, 1);
+  for (const database of ['storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality']) {
+    assert.ok(!dumpCommand(server, database, 'snap', 'storytree_library', `/d/${database}.dump`).args.includes(excluded), database);
+  }
+});
+
+test('1.9 · restore row counts ignore public.embedding on either side and still reject copied-row differences', () => {
+  const copied = { 'public.record': '17' };
+  assert.doesNotThrow(() => checkedCounts({ ...copied, 'public.embedding': '120' }, copied));
+  assert.doesNotThrow(() => checkedCounts(copied, { ...copied, 'public.embedding': '0' }));
+  assert.throws(() => checkedCounts({ ...copied, 'public.embedding': '120' }, { 'public.record': '16', 'public.embedding': '120' }), /row counts/);
+});
+
 test('1.1 · a restore accepts only a complete manifest with safe dump names and hashes', () => {
   const databases = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
   const good = { format: 1, databases: databases.map(name => ({ name, file: `${name}.dump`, sha256: 'a'.repeat(64), bytes: 123, rows: { 'public.record': '1' } })) };
   assert.doesNotThrow(() => checkedManifest(good));
+  const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+  const current = { ...good, databases: core.map(name => ({ ...good.databases[0], name, file: `${name}.dump` })) };
+  assert.doesNotThrow(() => checkedManifest(current));
+  for (const name of core) {
+    assert.throws(() => checkedManifest({ ...current, databases: current.databases.filter(d => d.name !== name) }), /manifest/);
+  }
   const lag = { ...good.databases[0], name: 'storytree-lag', file: 'storytree-lag.dump' };
   assert.doesNotThrow(() => checkedManifest({ ...good, databases: [...good.databases, lag] }));
   assert.throws(() => checkedManifest({ ...good, databases: [...good.databases.slice(1), lag] }), /manifest/);

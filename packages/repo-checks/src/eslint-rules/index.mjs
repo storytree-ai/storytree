@@ -9,6 +9,7 @@ import noHappyDomEqual from "./no-happy-dom-equal.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
 import noPartialRegexpEscape from "./no-partial-regexp-escape.mjs";
+import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
@@ -46,5 +47,6 @@ export default {
     "one-form-command-line": oneFormCommandLine,
     "gh-number-names-repo": ghNumberNamesRepo,
     "diff-follows-renames": diffFollowsRenames,
+    "no-sentence-readback": noSentenceReadback,
   },
 };

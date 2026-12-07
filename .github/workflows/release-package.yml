@@ -127,7 +127,8 @@ jobs:
       - if: matrix.check
         run: ${{ matrix.check }}
       # Every file `deliver` may upload or check (release-assets.mjs picks this platform's set).
-      # A rehearsal keeps it for a day, so one of its installers can be tried (label a pull request `rehearse` to start one).
+      # A rehearsal keeps it for a day, so one of its installers can be tried (label a pull request `rehearse` to start one);
+      # a real release deletes it once its packaging passed (release.yml's drop-builds).
       - name: Keep this platform's build for delivery
         if: matrix.system != 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

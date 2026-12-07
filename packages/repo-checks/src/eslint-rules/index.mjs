@@ -13,6 +13,7 @@ import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
+import noUnboundedSyncKill from "./no-unbounded-sync-kill.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
 import numberedTestAsserts from "./numbered-test-asserts.mjs";
 import oneFormCommandLine from "./one-form-command-line.mjs";
@@ -48,5 +49,6 @@ export default {
     "gh-number-names-repo": ghNumberNamesRepo,
     "diff-follows-renames": diffFollowsRenames,
     "no-sentence-readback": noSentenceReadback,
+    "no-unbounded-sync-kill": noUnboundedSyncKill,
   },
 };

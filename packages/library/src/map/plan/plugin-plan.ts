@@ -268,6 +268,11 @@ async function retireDropped(run: PlanImport, storyId: string, capabilities: Rea
       await run.records.retire(contract.id, `${run.plugin}'s plan no longer holds its capability`, run.options);
       run.done.retired.push(contract.id);
     }
+    for (const edge of await run.records.list("edge")) {
+      if (edge.fields.from !== gone.id && edge.fields.to !== gone.id) continue;
+      await run.records.retire(edge.id, `${run.plugin}'s plan no longer holds its capability`, run.options);
+      run.done.retired.push(edge.id);
+    }
     await run.records.retire(gone.id, `${run.plugin}'s plan no longer holds it`, run.options);
     run.done.retired.push(gone.id);
   }

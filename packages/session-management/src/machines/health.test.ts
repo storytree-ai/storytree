@@ -1,9 +1,11 @@
 // Capability 11 · Machines
 import assert from "node:assert/strict";
+import { utimesSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
 import { setSetting } from "@storytree/project-and-caller";
-import { withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 
 import { concernsOf, healthSaid, linuxReadings, windowsReadings, type DiskBlocks, type LinuxSources, type WindowsSources } from "./health.js";
@@ -84,4 +86,77 @@ test("11.7 · `storytree machine health` reads the machine against the limits in
     assert.deepEqual(answer.data?.concerns, []);
   });
   assert.equal(healthSaid(linuxReadings(linux(20, 3, 40)), [], "mint").split("\n")[0], "No concerns on mint.");
+});
+
+const DAY_MS = 24 * 60 * 60_000;
+
+function ago(file: string, ms: number): void {
+  const then = new Date(Date.now() - ms);
+  utimesSync(file, then, then);
+}
+
+function idleReflog(folder: string, ms: number): void {
+  ago(path.resolve(folder, git(folder, "rev-parse", "--git-path", "logs/HEAD").trim()), ms);
+}
+
+test("11.9 · `storytree machine health` lists each worktree under the main checkout's .claude/worktrees idle 7 days that has commits on no origin branch or uncommitted or untracked files, with its path, branch, unpushed commit count, uncommitted file count and idle days, and the listing alone does not refuse", async () => {
+  await withTempDir(async (dir) => {
+    const repo = path.join(dir, "site");
+    const origin = path.join(dir, "origin.git");
+    git(dir, "init", "-q", "-b", "main", repo);
+    writeFileSync(path.join(repo, "a.txt"), "a\n");
+    git(repo, "add", "a.txt");
+    git(repo, "commit", "-q", "-m", "first");
+    git(dir, "init", "-q", "--bare", "-b", "main", origin);
+    git(repo, "remote", "add", "origin", origin);
+    git(repo, "push", "-q", "origin", "main");
+    const tree = (parent: string, name: string) => {
+      const folder = path.join(parent, name);
+      git(repo, "worktree", "add", "-q", "-b", `claude/${name}`, folder, "main");
+      return folder;
+    };
+    const trees = path.join(repo, ".claude", "worktrees");
+    const commit = (folder: string, count: number) => {
+      for (let n = 0; n < count; n++) git(folder, "commit", "-q", "--allow-empty", "-m", `work ${n}`);
+    };
+
+    const ahead = tree(trees, "ahead");
+    commit(ahead, 2);
+    const dirty = tree(trees, "dirty");
+    commit(dirty, 1);
+    git(dirty, "push", "-q", "origin", "HEAD:refs/heads/claude/dirty");
+    writeFileSync(path.join(dirty, "a.txt"), "changed\n");
+    writeFileSync(path.join(dirty, "one.txt"), "1\n");
+    writeFileSync(path.join(dirty, "two.txt"), "2\n");
+    const pushed = tree(trees, "pushed");
+    commit(pushed, 1);
+    git(pushed, "push", "-q", "origin", "HEAD:refs/heads/claude/pushed");
+    const recent = tree(trees, "recent");
+    commit(recent, 1);
+    const outside = tree(dir, "outside");
+    commit(outside, 1);
+
+    idleReflog(ahead, 9 * DAY_MS);
+    idleReflog(dirty, 12 * DAY_MS);
+    ago(path.join(dirty, "a.txt"), 9 * DAY_MS);
+    ago(path.join(dirty, "one.txt"), 8 * DAY_MS + 2 * 60 * 60_000);
+    ago(path.join(dirty, "two.txt"), 11 * DAY_MS);
+    idleReflog(pushed, 8 * DAY_MS);
+    idleReflog(recent, DAY_MS);
+    idleReflog(outside, 8 * DAY_MS);
+
+    const answer = await healthVerb(() => linuxReadings(linux(20, 3, 40))).act({}, { folder: pushed, home: dir }, WORDS);
+
+    assert.deepEqual(answer.data?.concerns, [], "a listing is not a concern");
+    assert.match(answer.text, /^No concerns on [^\n]+\./);
+    const listed = answer.text.split("\n").filter((line) => line.includes(path.join(".claude", "worktrees"))).map((line) => line.trim().split(/\s{2,}/));
+    assert.deepEqual(
+      listed.sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      [
+        [ahead, "claude/ahead", "2 unpushed", "0 uncommitted", "idle 9 days"],
+        [dirty, "claude/dirty", "0 unpushed", "3 uncommitted", "idle 8 days"],
+      ],
+    );
+    assert.equal(answer.text.includes(outside), false, "a worktree outside .claude/worktrees is not listed");
+  });
 });

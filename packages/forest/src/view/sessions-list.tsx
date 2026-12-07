@@ -349,7 +349,7 @@ export function SessionsList({ rows, loading = false, refreshing = false, error,
         onClick={() => onSelect?.(clickedSelection(rows, row.id, selected))}
         onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault(); onSelect?.(clickedSelection(rows, row.id, selected)); } }}
-        aria-label={`${row.label} · ${row.agent}${row.machine === undefined ? "" : ` on ${row.machine}`}`}
+        aria-label={`${row.label} · ${row.agent}${row.machine === undefined ? "" : ` on ${row.machine}`}${row.model === undefined ? "" : ` · ${row.model}`}`}
         onPointerEnter={() => setHovered(row.id)} onPointerLeave={() => setHovered(undefined)}
         onFocus={() => setFocused(row.id)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}>
         <button type="button" className="session-children-toggle" aria-expanded={isOpen(row.id)}
@@ -357,8 +357,9 @@ export function SessionsList({ rows, loading = false, refreshing = false, error,
           onClick={event => { event.stopPropagation(); onToggle(row.id); }} />
         <span className="session-dot" data-dot={dotOf(row)} title={dotWords(row)} aria-hidden="true" />
         {depth === 0 && <span className="session-colour" style={{ background: sessionColour(row.id) }} aria-hidden="true" />}
-        <span className="session-name-fit"><span className="session-label" title={`${row.label}\n${row.agent} · ${row.id}${row.machine === undefined ? "" : ` · on ${row.machine}`}${row.state === "observed" ? "\nSubagent observed; current state unavailable" : ""}${row.worktrees.length > 0 ? `\n${row.worktrees.map(tree => tree.path).join("\n")}` : ""}`}>{row.label}</span>
-        {row.machine !== undefined && <span className="session-machine" title={`Runs on ${row.machine}`}>{row.machine}</span>}</span>
+        <span className="session-name-fit"><span className="session-label" title={`${row.label}\n${row.agent} · ${row.id}${row.machine === undefined ? "" : ` · on ${row.machine}`}${row.model === undefined ? "" : ` · ${row.model}`}${row.state === "observed" ? "\nSubagent observed; current state unavailable" : ""}${row.worktrees.length > 0 ? `\n${row.worktrees.map(tree => tree.path).join("\n")}` : ""}`}>{row.label}</span>
+        {row.machine !== undefined && <span className="session-machine" title={`Runs on ${row.machine}`}>{row.machine}</span>}
+        {row.model !== undefined && <span className="session-model" title={`Runs ${row.model}`}>{row.model}</span>}</span>
         {row.children.length > 0 && !isOpen(row.id) && <span className="session-children" aria-hidden="true">+{row.children.length}</span>}
         {row.worktrees.length > 1 && <span className="session-worktrees" title={row.worktrees.map(tree => tree.path).join("\n")}
           aria-label={`works in ${row.worktrees.length} worktrees`}><WorktreeIcon />{row.worktrees.length}</span>}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -128,6 +129,38 @@ test("4.20 · a unit's end stops every Postgres server running on a data folder 
       assert.equal(removed, true, `the unit's temp folder (${ending || "pass"}) is removed with the data folder in it`);
     }
   }
+});
+
+test("4.20 · stopping a leftover Windows Postgres gives taskkill a three-second timeout", (t) => {
+  const steps = cleanups(t);
+  const root = folder(steps, "leftovers-windows-");
+  const dataDir = path.join(root, "db");
+  mkdirSync(dataDir);
+  writeFileSync(path.join(dataDir, "PG_VERSION"), "17\n");
+  writeFileSync(path.join(dataDir, "postmaster.pid"), `42\n${dataDir}\n`);
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  let living = true;
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (pid === 42 && signal === 0 && !living) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+    return true;
+  });
+  const calls = [];
+  const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+    if (command === "tasklist") return '"postgres.exe","42"';
+    if (command === "powershell.exe") return '"C:\\postgres\\bin\\postgres.exe"';
+    calls.push({ command, args, options });
+    living = false;
+    return Buffer.alloc(0);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+
+  const stopped = stopServersUnder(root);
+
+  assert.deepEqual(stopped, [{ dataDir, pid: 42 }]);
+  assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", "42", "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
 });
 
 test("4.21 · a run's start stops any Postgres server in Temp left by a run that has gone, and removes that run's temp folders", { timeout: 300_000 }, async (t) => {

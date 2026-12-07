@@ -4,10 +4,8 @@ import { test } from "node:test";
 import * as oxlint from "../oxlint.mjs";
 import plugin from "./index.mjs";
 
-const rule = plugin.rules["no-unbounded-sync-kill"];
 const RULE = "storytree/no-unbounded-sync-kill";
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const shaped = (messageId, data = {}) => new RegExp(`^${rule.meta.messages[messageId].split(/\{\{\s*(\w+)\s*\}\}/).map((part, at) => at % 2 === 0 ? escaped(part) : data[part] === undefined ? "[\\s\\S]+?" : escaped(String(data[part]))).join("")}$`);
+const DIAGNOSTIC = "runs a synchronous kill command without a timeout, which can block a forced-exit timer indefinitely (escape_495a23bd47db): add timeout: 3_000 to the call's options";
 const lint = ({ valid, invalid }) => {
   const cases = [...valid.map((code) => ({ code, errors: [] })), ...invalid];
   const results = oxlint.ruleHits(cases.map(({ code }) => ({ file: "packages/x/src/case.mjs", text: code })));
@@ -16,19 +14,13 @@ const lint = ({ valid, invalid }) => {
     const { code, errors } = cases[index];
     const hits = all.filter(({ rule: id }) => id === RULE);
     assert.deepEqual(hits.map(({ line }) => line), errors.map(({ line }) => line), `case ${index}: ${code}`);
-    hits.forEach((hit, at) => {
-      const { messageId, data, message } = errors[at];
-      assert.match(hit.message, message ?? shaped(messageId, data), `case ${index}: ${code}`);
-    });
+    hits.forEach((hit, at) => assert.equal(hit.message, errors[at].message, `case ${index}: ${code}`));
   });
 };
 const IMPORT = `import * as childProcess from "node:child_process";\nimport { exec, execFile, execFileSync, execSync, spawn, spawnSync } from "node:child_process";\n`;
-const refused = (line) => ({ code: IMPORT + line, errors: [{ messageId: "unbounded", line: 3 }] });
+const refused = (line) => ({ code: IMPORT + line, errors: [{ message: DIAGNOSTIC, line: 3 }] });
 
 test("8.48 · storytree/no-unbounded-sync-kill refuses direct and member execFileSync, execSync and spawnSync of taskkill, taskkill.exe, kill and pkill without a timeout, including Playwright's shell taskkill, its message naming escape_495a23bd47db and the timeout fix; timeout-bearing, asynchronous, non-kill and kill-prefixed commands pass", () => {
-  assert.match(rule?.meta?.messages?.unbounded ?? "", /escape_495a23bd47db/);
-  assert.match(rule.meta.messages.unbounded, /timeout/, "names the fix: add a timeout");
-
   lint({
     valid: [
       `execFileSync("taskkill", ["/pid", "42", "/T", "/F"], { stdio: "ignore", timeout: 3_000 });`,

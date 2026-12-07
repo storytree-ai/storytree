@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -89,6 +91,44 @@ test("1.2 cancelling the foreground gate stops the typecheck process and its com
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   await waitUntil(() => !pids.some(alive), 10_000, `the typecheck children (${pids.join(", ")}) to exit after the gate completed`);
   pids.length = 0;
+});
+
+test("1.2 cancelling the foreground gate's Windows path gives taskkill a three-second timeout", { timeout: 60_000 }, async (t) => {
+  const root = project(t);
+  writeFileSync(path.join(root, "manager.mjs"), `
+    import { writeFileSync } from 'node:fs';
+    writeFileSync('manager.pid', String(process.pid));
+    setInterval(() => {}, 1000);
+  `);
+  const previous = process.env.npm_execpath;
+  process.env.npm_execpath = path.join(root, "manager.mjs");
+  const controller = new AbortController();
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const calls = [];
+  const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+    calls.push({ command, args, options });
+    process.kill(Number(args[1]), "SIGKILL");
+    return Buffer.alloc(0);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    controller.abort();
+    if (previous === undefined) delete process.env.npm_execpath;
+    else process.env.npm_execpath = previous;
+    Object.defineProperty(process, "platform", platform);
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  });
+
+  const running = gate({ root, signal: controller.signal, log: () => {} });
+  const pidFile = path.join(root, "manager.pid");
+  await waitUntil(() => existsSync(pidFile), 10_000, "the gate's child to start");
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  controller.abort();
+
+  assert.equal(await running, 130);
+  assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", String(pid), "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
 });
 
 test("1.4 a factory plugin's gate steps run where this computer names it, in its part's place or as a part it adds, and one that cannot be loaded is NOT RUN with why", async (t) => {

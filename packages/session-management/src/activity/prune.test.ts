@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect, type Line, type NewLine } from "@storytree/library";
+import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
+import { withLibrary } from "../friction/testing/pg.js";
 import { laneRows } from "../measures/lanes.js";
 import { openActivityLog } from "./index.js";
+import { ACTIVITY_FAMILIES } from "./verbs.js";
 
 const BEFORE = "2026-11-20T00:00:00.000Z";
+const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+const DAY = 86_400_000;
+const prune = ACTIVITY_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "prune")!;
 const COMMANDS_SINCE = "2026-11-19T00:00:00.000Z";
 
 test("2.20 · a prune deletes the old history-kind lines of a finished session and keeps every other kind, a session in view, a claim holder's session, a branch's first, last and last-in-a-folder lines; a dry run tallies by kind the rows and bytes and deletes nothing; the reads that decide standing claims, sessions in view, folds, branch facts and lane rows are the same after it", async () => {
@@ -122,6 +128,84 @@ test("2.20 · a prune deletes the old history-kind lines of a finished session a
     try {
       await log.close();
       await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("2.20 · a command-started line of a finished session stays while its command-run is kept, whose command reads back from it; a started line whose run goes too, goes", async () => {
+  const project = uniqueProjectName();
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const base = { source: "hook", session: "finished" } as const;
+    const write = (at: string, line: Record<string, unknown>): Promise<Line> => log.append(project, { ...base, ...line } as NewLine, { at });
+    const first = await write("2026-11-01T00:00:00.000Z", { kind: "session-started" });
+    const kept = await write("2026-11-01T00:01:00.000Z", { kind: "command-started", command: "git push origin feat-y", call: "c1" });
+    const keptRun = await write("2026-11-01T00:02:00.000Z", { kind: "command-run", command: "git push origin feat-y", call: "c1", branch: "feat-y", folder: "/w1", machine: "m1" });
+    const goneStarted = await write("2026-11-01T00:03:00.000Z", { kind: "command-started", command: "pnpm test", call: "c2" });
+    const goneRun = await write("2026-11-01T00:04:00.000Z", { kind: "command-run", command: "pnpm test", call: "c2" });
+
+    const last = await write("2026-11-01T00:05:00.000Z", { kind: "session-ended", reason: "done" });
+    const merged = await log.append(project, { source: "tool", session: "watcher", kind: "branch-state", of: "feat-y", open: false, how: "merged" } as NewLine, { at: "2026-11-01T00:06:00.000Z" });
+
+    const dry = await log.prune(project, { before: BEFORE });
+    assert.deepEqual(dry.kinds.map(({ kind, rows }) => [kind, rows]), [["command-run", 1], ["command-started", 1]], "only the second call's pair would go");
+    await log.prune(project, { before: BEFORE, apply: true });
+
+    const left = (await log.since(project, 0)).lines;
+    assert.deepEqual(left.map((one) => one.seq), [first.seq, kept.seq, keptRun.seq, last.seq, merged.seq], `the kept run and its started line stay, ${goneStarted.seq} and ${goneRun.seq} go`);
+    const run = left.find((one) => one.kind === "command-run");
+    assert.equal(run?.kind === "command-run" ? run.command : undefined, "git push origin feat-y", "the kept run still reads back with its command");
+  } finally {
+    try {
+      await log.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("2.20 · `activity prune` says nothing is old enough when no line is, refuses a --keep-days below 1, and on old history a dry run says the lines by kind and deletes none while --apply deletes them", async () => {
+  const project = uniqueProjectName();
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withLibrary(async (library) => {
+      const context = { library, log, project, session: "watcher", folder: process.cwd() };
+      const run = async (input: { "keep-days"?: number; apply?: boolean }) => {
+        const answer = await prune.act(input, context, WORDS);
+        assert.ok(answer.data !== undefined, `not refused: ${answer.text}`);
+        return { text: answer.text, data: answer.data };
+      };
+      const now = Date.now();
+      const at = (days: number): string => new Date(now - days * DAY).toISOString();
+      await log.append(project, { source: "hook", session: "recent", kind: "command-run", command: "ls" }, { at: at(1) });
+
+      const none = await run({});
+      assert.match(none.text, /^Activity lines before \S+ \(180 days back\): nothing is old enough to prune\.$/);
+      assert.equal(none.data?.rows, 0);
+
+      for (const bad of [0, -3]) {
+        await assert.rejects(prune.act({ "keep-days": bad }, context, WORDS), (error: unknown) => error instanceof VerbRefusal && error.misuse && error.message === `--keep-days takes a whole number of days, 1 or more, not ${bad}.`);
+      }
+
+      await log.append(project, { source: "hook", session: "old", kind: "command-run", command: "pnpm gate" }, { at: at(40) });
+      await log.append(project, { source: "hook", session: "old", kind: "file-edited", files: ["a.ts"] }, { at: at(40) });
+      await log.append(project, { source: "hook", session: "old", kind: "session-ended", reason: "done" }, { at: at(40) });
+      const before = (await log.since(project, 0)).lines;
+
+      const dry = await run({ "keep-days": 30 });
+      assert.match(dry.text, /^Activity lines before \S+ \(30 days back\): a dry run, would delete 2 lines, \d+ B\.\n {2}command-run: 1 lines, \d+ B\n {2}file-edited: 1 lines, \d+ B$/);
+      assert.deepEqual([dry.data?.applied, dry.data?.rows], [false, 2]);
+      assert.deepEqual((await log.since(project, 0)).lines, before, "a dry run deletes nothing");
+
+      const applied = await run({ "keep-days": 30, apply: true });
+      assert.match(applied.text, /: deleted 2 lines, /);
+      assert.deepEqual((await log.since(project, 0)).lines.map((one) => one.kind), ["command-run", "session-ended"], "only the old history lines are gone");
+    });
+  } finally {
+    try {
+      await log.close();
     } finally {
       await dropTestProjects([project]);
     }

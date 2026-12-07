@@ -14,6 +14,7 @@ async function storedDetail(seq: number): Promise<Record<string, unknown>> {
   const url = new URL(testServerUrl());
   url.pathname = `/${ACTIVITY_DATABASE}`;
   const client = new pg.Client({ connectionString: url.href });
+  client.on("error", () => undefined);
   await client.connect();
   try {
     const { rows } = await client.query<{ detail: Record<string, unknown> }>("SELECT detail FROM activity WHERE seq = $1", [seq]);

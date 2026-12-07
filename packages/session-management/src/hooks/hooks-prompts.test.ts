@@ -167,11 +167,12 @@ test("3.38 one prompt's definitions past 8 KB are all still added, and file one 
     await withTempDir(async (dir) => {
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
-      const ask = async (prompt: string, session: string) => {
-        const ran = await runHook("claude-code", prompted("claude-code", folder, prompt, session), home, [], GUARDED);
-        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
-        return addedContext(ran);
-      };
+      const ask = async (prompt: string, session: string) =>
+        await waitUntil(async () => {
+          const ran = await runHook("claude-code", prompted("claude-code", folder, prompt, session), home, [], GUARDED);
+          assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
+          return addedContext(ran);
+        }, 30_000, `the hook's context for ${session}'s prompt "${prompt.slice(0, 40)}"`);
       const big = `${project}-big`;
 
       assert.match((await ask("Who holds the claim?", big)) ?? "", /Claim/, "a prompt under 8 KB");

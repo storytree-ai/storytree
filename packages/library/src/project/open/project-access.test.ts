@@ -8,6 +8,7 @@ import type { Client } from "pg";
 import { createReader, databaseOf, withStorytree } from "../../testing/project-libraries.js";
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient, withTestClientAs } from "../../testing/pg.js";
 import { ConnectionError, connect, type Storytree } from "../index.js";
+import { SCHEMA_VERSIONS } from "./record-schemas.js";
 import { PROJECT_SCHEMA } from "./schema.js";
 
 test("1.10 opening a project whose tables are current runs no table setup, so it needs no owner's rights", async () => {
@@ -192,6 +193,79 @@ test("1.29 · a shared library gets schema statements only from merged code: a b
     });
   } finally {
     await shared?.close();
+    await dropTestDatabases([database]);
+  }
+});
+
+test("1.52 · a shared library takes a kind's raised record version only from merged code: merged code publishes its versions and never lowers one, unmerged code's write above the published version is refused with nothing stored, and a throwaway library takes it", async () => {
+  const name = uniqueProjectName();
+  const database = databaseOf(name);
+  const code = SCHEMA_VERSIONS.decision;
+  assert.ok(code !== undefined && code > 1, "the decision kind has been raised above 1, so a write at its version can sit above a lowered published one");
+  const merged = { sharedLibrary: true, schemaMerged: () => ({ merged: true as const }) };
+  const unmerged = { sharedLibrary: true, schemaMerged: () => ({ merged: false as const, why: "a record-version file is a test branch's" }) };
+  const published = () => withTestClient(async (client) => (await client.query<{ value: string }>("SELECT value FROM library_meta WHERE key = 'record-versions'")).rows[0]?.value, database);
+  const publish = (versions: Record<string, number>) => withTestClient((client) => client.query("UPDATE library_meta SET value = $1 WHERE key = 'record-versions'", [JSON.stringify(versions)]), database);
+  const decision = (text: string) => ({ title: "A decision", text });
+  const opened: Storytree[] = [];
+  const open = async (seams: typeof merged | { schemaMerged: typeof unmerged.schemaMerged }) => {
+    const storytree = await connect({ url: testServerUrl() }, seams);
+    opened.push(storytree);
+    return storytree.openProject(name);
+  };
+  try {
+    await withStorytree([database], async (storytree) => {
+      await (await storytree.openProject(name)).close();
+
+      await (await open(merged)).close();
+      const row = await published();
+      assert.notEqual(row, undefined, "merged code publishes record-versions in library_meta");
+      const first = JSON.parse(row!) as Record<string, number>;
+      assert.deepEqual(Object.fromEntries(Object.keys(SCHEMA_VERSIONS).map((kind) => [kind, first[kind]])), { ...SCHEMA_VERSIONS }, "merged code publishes every kind's version");
+
+      await publish({ ...first, decision: code + 40, ghost: 7 });
+      await (await open(merged)).close();
+      const kept = JSON.parse((await published())!) as Record<string, number>;
+      assert.deepEqual({ decision: kept.decision, ghost: kept.ghost }, { decision: code + 40, ghost: 7 }, "a merged open never lowers a published version");
+
+      await publish({ ...first, decision: code - 1 });
+      const standing = await published();
+      const branch = await open(unmerged);
+      const refused = (action: Promise<unknown>, id: string) => assert.rejects(action, (error: unknown) => {
+        const message = String((error as Error).message);
+        assert.match(message, new RegExp(id), "naming the record");
+        assert.match(message, new RegExp(`\\b${code}\\b`), "naming the record's version");
+        assert.match(message, new RegExp(`\\b${code - 1}\\b`), "naming the published version");
+        assert.match(message, /origin\/main/, "and the way out");
+        assert.match(message, /throwaway library/, "and the other way out");
+        return true;
+      });
+
+      const old = await branch.transactions.save({ id: "old", type: "decision", version: code - 1, fields: decision("As it was.") });
+      await refused(branch.transactions.save({ id: "raised", type: "decision", version: code, fields: decision("Raised.") }), "raised");
+      assert.equal(await branch.transactions.get("raised"), null, "the refused save stored nothing");
+
+      const raise = (current: { version: number }) => ({ ...current, version: code }) as never;
+      await refused(branch.transactions.edit({ id: "old", fields: { text: "Edited." }, upgrade: raise }), "old");
+      assert.deepEqual(await branch.transactions.get("old"), old, "the refused edit left the stored record as it was");
+
+      await branch.transactions.edit({ id: "old", fields: { text: "Edited." }, actor: "second" });
+      const [created, edited] = (await branch.transactions.history({ id: "old" })).map((entry) => entry.seq);
+      const stored = await branch.transactions.get("old");
+      await refused(branch.transactions.revert({ id: "old", to: created!, read: edited!, upgrade: raise }), "old");
+      await refused(branch.transactions.revertWrites({ of: "second", upgrade: raise }), "old");
+      assert.deepEqual(await branch.transactions.get("old"), stored, "the refused reverts left the stored record as it was");
+      assert.equal(await published(), standing, "unmerged code leaves the published versions as they were");
+      await branch.close();
+
+      const throwaway = await open({ schemaMerged: unmerged.schemaMerged });
+      const taken = await throwaway.transactions.save({ id: "raised", type: "decision", version: code, fields: decision("Raised.") });
+      assert.equal(taken.version, code, "a throwaway library takes the write");
+      assert.deepEqual(await throwaway.transactions.get("raised"), taken);
+      assert.equal(await published(), standing, "and publishes nothing");
+    });
+  } finally {
+    await Promise.all(opened.map((storytree) => storytree.close()));
     await dropTestDatabases([database]);
   }
 });

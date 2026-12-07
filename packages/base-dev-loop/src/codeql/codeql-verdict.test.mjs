@@ -81,8 +81,8 @@ test("5.4 · every page of a ref's open CodeQL alerts is read with the bearer to
   await assert.rejects(readAlerts("refs/heads/main", { fetch: refused, token: "t", api: "https://a.test", repo: "o/r" }), /403/);
 });
 
-const run = (args, env) => new Promise((resolve) => {
-  execFile(process.execPath, [script, ...args], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" }, (error, stdout, stderr) => {
+const run = (args, env, entry = script) => new Promise((resolve) => {
+  execFile(process.execPath, [entry, ...args], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" }, (error, stdout, stderr) => {
     resolve({ code: error ? error.code : 0, out: stdout, err: stderr });
   });
 });
@@ -154,13 +154,11 @@ test("5.4 · the command line's judge prints the reason and exits 1 on a new hig
   assert.equal((await run(["judge", dir], { ...env, CODEQL_REF: "refs/heads/main" })).code, 0);
 });
 
-test("5.4 · importing the module as a library runs no command: it prints nothing and exits 0 even with the job's environment set", async () => {
+test("5.4 · importing the module from another script runs no command: it prints nothing and exits 0 even with the job's environment set", async () => {
   const href = new URL("./codeql-verdict.mjs", import.meta.url).href;
-  const done = await new Promise((resolve) => {
-    execFile(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(href)});`],
-      { env: { PATH: process.env.PATH, CODEQL_ADVANCED_SETUP: "true", CODEQL_REF: "refs/pull/9/merge" }, encoding: "utf8" },
-      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, out: stdout, err: stderr }));
-  });
+  const importer = join(await mkdtemp(join(tmpdir(), "codeql-import-")), "importer.mjs");
+  await writeFile(importer, `await import(${JSON.stringify(href)});\n`);
+  const done = await run([], { CODEQL_ADVANCED_SETUP: "true", CODEQL_REF: "refs/pull/9/merge" }, importer);
   assert.equal(done.code, 0, done.out + done.err);
   assert.equal(done.out, "");
 });

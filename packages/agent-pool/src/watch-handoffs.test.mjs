@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
 import { countEngines } from "./queue.mjs";
-import { adoptRequests, ensureWatcher, hand, handOver, handThroughLibrary, main, remoteCommand, watchOnce } from "./watch.mjs";
+import { adoptRequests, boxDefaults, ensureWatcher, hand, handOver, handThroughLibrary, main, remoteCommand, watchOnce } from "./watch.mjs";
 import { at, minutes, SESSION, box, pull, view, red, handOff, saved } from "./testing/watch-box.mjs";
 
 test("4.1 · a handed-over pull request that merges closes its increment, releases its session's claims and is forgotten", async (t) => {
@@ -326,6 +326,94 @@ test("4.68 · a watched hand-off whose increment is not withdrawn is watched as 
   assert.equal(w.fixes.length, 0, "no fix session");
   assert.deepEqual(w.calls, [], "no claims let go while the pull request is not held");
   assert.ok(w.lines.some((line) => /PR #41/.test(line) && /rate limited/.test(line)), "said why");
+});
+
+test("4.68 · a hand-over of a withdrawn increment with no earlier record saves none and says the pull request is left to the owner", async (t) => {
+  const b = await box(t);
+  closedIncrement(b);
+  b.options.disposition = async () => "withdrawn";
+  b.options.withhold = async () => {};
+  const result = await hand({ ...b.options, pr: 43, increment: "increment_one", session: SESSION, branch: "claude/pr-43", startWatcher: async () => {} });
+  assert.equal(result.withdrawn, true);
+  assert.deepEqual(await readdir(b.dir), []);
+});
+
+test("4.68 · the hand command for a withdrawn increment says its pull request is not watched, is held and is left to the owner, and never says it was handed to the watcher", async (t) => {
+  const b = await box(t);
+  closedIncrement(b);
+  b.options.disposition = async () => "withdrawn";
+  const withheld = [], lines = [];
+  b.options.withhold = async (pr) => { withheld.push(pr); };
+  let started = 0;
+  const code = await main(["hand", "41", "increment_one", "--session", SESSION], { ...b.options, dir: b.dir, out: (line) => lines.push(line),
+    pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } });
+  assert.equal(code, 0);
+  assert.deepEqual(withheld, [41]);
+  assert.equal(started, 0, "no watcher started");
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(lines[0], /^PR #41 is not watched: increment_one closed withdrawn.*hold label.*left to the owner/);
+  assert.doesNotMatch(lines.join("\n"), /handed to the watcher/);
+  assert.deepEqual(await readdir(b.dir), [], "no record");
+});
+
+test("4.68 · the box's disposition reads a closed increment's outcome from the library and says nothing when it cannot", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lane-watch-disposition-"));
+  t.after(() => removeTemp(dir));
+  const asked = [];
+  let answer = { stdout: JSON.stringify({ disposition: "withdrawn", pr: null }) };
+  const box2 = boxDefaults({ home: dir, env: { LANES_DIR: dir }, exec: async (command, args) => {
+    asked.push([command, ...args]);
+    if (answer instanceof Error) throw answer;
+    return answer;
+  } });
+  assert.equal(await box2.disposition("increment_one"), "withdrawn");
+  assert.deepEqual(asked[0].slice(-5), ["library", "read", "increment_one", "--field", "outcome"]);
+  answer = { stdout: JSON.stringify({ disposition: "landed", pr: 41 }) };
+  assert.equal(await box2.disposition("increment_one"), "landed");
+  for (const unread of [new Error("no such increment"), { stdout: "not json" }, { stdout: "{}" }]) {
+    answer = unread;
+    assert.equal(await box2.disposition("increment_one"), undefined);
+  }
+});
+
+test("4.68 · the box's withhold puts the hold label on the pull request, takes it out of the merge queue, and is satisfied by one that was not queued", { skip: process.platform !== "linux" && "platform:linux: the fake gh is a bash script" }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lane-watch-withhold-"));
+  t.after(() => removeTemp(dir));
+  const bin = join(dir, "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "gh"), `#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/calls"
+case "$1 $2" in
+  "pr view") echo '{"id":"PR_node_7"}';;
+  "api graphql")
+    case "$(cat "$(dirname "$0")/mode")" in
+      queued) echo '{}';;
+      unqueued) echo "GraphQL: Pull request is not in the merge queue" >&2; exit 1;;
+      *) echo "boom: rate limited" >&2; exit 1;;
+    esac;;
+esac
+`);
+  await chmod(join(bin, "gh"), 0o755);
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = [bin, path].join(delimiter);
+  const mode = (name) => writeFile(join(bin, "mode"), name);
+  const calls = async () => (await readFile(join(bin, "calls"), "utf8")).trim().split("\n");
+  const box2 = boxDefaults({ home: dir, env: { LANES_DIR: dir } });
+
+  await mode("queued");
+  await box2.withhold(7);
+  assert.deepEqual(await calls(), [
+    "pr edit 7 -R storytree-ai/storytree --add-label hold",
+    "pr view 7 -R storytree-ai/storytree --json id",
+    "api graphql -f id=PR_node_7 -f query=mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { position } } }",
+  ]);
+  await writeFile(join(bin, "calls"), "");
+  await mode("unqueued");
+  await box2.withhold(8, "acme/site");
+  assert.deepEqual((await calls()).slice(0, 2), ["pr edit 8 -R acme/site --add-label hold", "pr view 8 -R acme/site --json id"]);
+  await mode("broken");
+  await assert.rejects(box2.withhold(9), /boom: rate limited/, "any other refusal of the dequeue is not swallowed");
 });
 
 test("4.22 · a hand-over holds the session's claims for its pull request on its branch, and those for its increment on none, until it merges or closes, says when it could not, and a pull request closed unmerged lets them go", async (t) => {

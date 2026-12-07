@@ -4,12 +4,15 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync, writeFileS
 import path from "node:path";
 import { test } from "node:test";
 
+import type { Library } from "@storytree/library";
+import type { DoorWords } from "@storytree/library/verbs";
 import pg from "pg";
 
 import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { contextReading, readingLines } from "../context/index.js";
+import { SESSION_VERBS, type SessionVerbContext } from "../sessions/verbs.js";
 import { pruneTranscripts, scrub, shipTranscript, storedContextReading, storedSessionWindow, TranscriptCache } from "./index.js";
 
 const fake = (...parts: string[]) => parts.join("");
@@ -49,6 +52,43 @@ test("9.13 raw records older than 180 days are deleted by the retention pass, an
       await shipTranscript(log, project, "fresh", fresh);
       await storeAgo(project, "old", 181 * 24 * 60 * 60 * 1000);
       await pruneTranscripts(log);
+      assert.equal(await log.transcripts.text(project, "old"), undefined, "its raw records are gone");
+      assert.notEqual(await log.transcripts.text(project, "fresh"), undefined, "a record stored within the limit stays");
+      const reading = await storedContextReading(log, project, [line], "old");
+      assert.equal("tokens" in reading && reading.tokens, 4_000, "its reading remains");
+      const window = await storedSessionWindow(log, project, [line], "old");
+      assert.equal("absent" in window, false, "and so does its window");
+    });
+  } finally {
+    await log.close();
+  }
+});
+
+test("9.13 storytree session prune-transcripts runs the retention pass on the log: raw records older than 180 days are gone, a fresh one stays, the reading is kept, and the answer says how many records it deleted", async () => {
+  const prune = SESSION_VERBS.find((one) => "name" in one.command && one.command.name === "prune-transcripts");
+  assert.ok(prune, "the session family has a prune-transcripts verb");
+  const door: DoorWords = { door: "command", say: (step) => `storytree ${step.command ?? step.tool!}` };
+  const project = uniqueProjectName();
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (dir) => {
+      const transcript = path.join(dir, "old.jsonl");
+      writeFileSync(transcript, [
+        { type: "user", message: { content: "first" } },
+        { type: "assistant", requestId: "r1", message: { model: "claude-opus-5-5", usage: { input_tokens: 4_000 } } },
+        { type: "user", message: { content: "second" } },
+      ].map((record) => `${JSON.stringify(record)}\n`).join(""));
+      const line = await log.append(project, { session: "old", harness: "claude-code", source: "hook", kind: "session-started", transcript });
+      await shipTranscript(log, project, "old", transcript);
+      const fresh = path.join(dir, "fresh.jsonl");
+      writeFileSync(fresh, `${JSON.stringify({ type: "user", message: { content: "still fresh" } })}\n`);
+      await shipTranscript(log, project, "fresh", fresh);
+      await storeAgo(project, "old", 181 * 24 * 60 * 60 * 1000);
+
+      const context: SessionVerbContext = { log, library: {} as Library, project, session: "pruner", harness: "claude-code", folder: dir };
+      const answer = await prune.act({}, context, door);
+      const deleted = Number(/\b(\d+)\b/.exec(answer.text)?.[1]);
+      assert.ok(deleted >= 3, `the answer names how many records it deleted, at least the three old ones: ${answer.text}`);
       assert.equal(await log.transcripts.text(project, "old"), undefined, "its raw records are gone");
       assert.notEqual(await log.transcripts.text(project, "fresh"), undefined, "a record stored within the limit stays");
       const reading = await storedContextReading(log, project, [line], "old");

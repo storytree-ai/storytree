@@ -123,7 +123,7 @@ test("8.59 a file whose statements are only re-exports is placed in no capabilit
   }
 });
 
-test("8.38 each path given is placed in its checkout: its story and package, the desktop app's apps/desktop too, a file the survey does not read included, its capability when it declares one, and a path in no story's package nowhere", async () => {
+test("8.38 each path given is placed in its checkout: its story and package, the desktop app's apps/desktop too, a file the survey does not read included, its capability when it declares one, a path not yet written included, and a path in no story's package nowhere", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "code-survey-places-"));
   const shop = { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "4 · Cart" }] };
   const app = { id: "story_a93c6fb1a257", title: "Desktop app", capabilities: [{ id: "cap-packaged", title: "2 · Packaged app" }] };
@@ -143,8 +143,26 @@ test("8.38 each path given is placed in its checkout: its story and package, the
       { file: cart, path: "packages/shop/src/cart.ts", story: story(shop), package: "packages/shop", capability: "cap-cart", inferred: false },
       { file: "packages/shop/scripts/run.mjs", path: "packages/shop/scripts/run.mjs", story: story(shop), package: "packages/shop" },
       { file: "apps/desktop/packaged-app.mjs", path: "apps/desktop/packaged-app.mjs", story: story(app), package: "apps/desktop" },
-      { file: "packages/shop/src/new.ts", path: "packages/shop/src/new.ts", story: story(shop), package: "packages/shop" },
+      { file: "packages/shop/src/new.ts", path: "packages/shop/src/new.ts", story: story(shop), package: "packages/shop", capability: "cap-cart", inferred: false },
       { file: "README.md", path: "README.md" },
+    ]);
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
+test("8.38 a path not yet written under a story package's src is placed by its nearest capability.json: the exception naming it, else the folder's capability", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-unwritten-"));
+  const shop = { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "4 · Cart" }, { id: "cap-refunds", title: "2 · Refunds" }] };
+  const plan = { arcs: [], stories: [shop] } as unknown as AnnotatedTree;
+  try {
+    await mkdir(path.join(folder, "packages/shop/src/cart"), { recursive: true });
+    await writeFile(path.join(folder, "packages/shop/src/cart/capability.json"), JSON.stringify({ capability: "4 · Cart", exceptions: { "refund.ts": "2 · Refunds" } }));
+    const story = { id: shop.id, title: shop.title };
+    const places = await placeFiles(folder, ["packages/shop/src/cart/refund.ts", "packages/shop/src/cart/total.ts"], plan, { survey: async () => ({}) });
+    assert.deepEqual(places, [
+      { file: "packages/shop/src/cart/refund.ts", path: "packages/shop/src/cart/refund.ts", story, package: "packages/shop", capability: "cap-refunds", inferred: false },
+      { file: "packages/shop/src/cart/total.ts", path: "packages/shop/src/cart/total.ts", story, package: "packages/shop", capability: "cap-cart", inferred: false },
     ]);
   } finally {
     await removeTemp(folder);
@@ -171,7 +189,7 @@ test("8.38 a path inside a worktree nested in the folder's checkout is placed in
     const story = { id: shop.id, title: shop.title };
     assert.deepEqual(places, [
       { file: cart, path: "packages/shop/src/cart.ts", story, package: "packages/shop", capability: "cap-cart", inferred: false },
-      { file: made, path: "packages/shop/src/new.ts", story, package: "packages/shop" },
+      { file: made, path: "packages/shop/src/new.ts", story, package: "packages/shop", capability: "cap-cart", inferred: false },
       { file: "packages/shop/src/cart.ts", path: "packages/shop/src/cart.ts", story, package: "packages/shop", capability: "cap-cart", inferred: false },
     ]);
   } finally {

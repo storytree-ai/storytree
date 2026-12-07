@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -8,7 +9,7 @@ import { test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/caller";
 
-import { CAPTURE_LIMIT_MS, runUnit, unitReason } from "./unit-run.mjs";
+import { CAPTURE_LIMIT_MS, killTree, runUnit, unitReason } from "./unit-run.mjs";
 import { captured, fixture } from "./testing/unit-run-fixtures.mjs";
 
 test("4.8 CI evidence keeps each unit and repeated run separately, without leaking its destination to nested runs", async (t) => {
@@ -117,6 +118,27 @@ test("unwanted", () => appendFileSync("RAN", "unwanted\\n"));`,
   const run = await runUnit({ root, files: [], env: process.env, args: ["named.test.mjs", "--test-name-pattern=^wanted$"], stdio: "ignore" });
   assert.equal(run.code, 0);
   assert.equal(readFileSync(path.join(root, "RAN"), "utf8"), "wanted\n");
+});
+
+test("4.1 killTree's Windows path gives taskkill a three-second timeout", (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const calls = [];
+  const original = childProcess.execFileSync;
+  const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+    if (command !== "taskkill") return original(command, args, options);
+    calls.push({ command, args, options });
+    return Buffer.alloc(0);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  const fallback = [];
+
+  killTree({ pid: 42, exitCode: null, kill: (signal) => fallback.push(signal) });
+
+  assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", "42", "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
+  assert.deepEqual(fallback, []);
 });
 
 test("4.1 a test that fails leaving a handle open ends its unit with that failure, not a hang", async (t) => {

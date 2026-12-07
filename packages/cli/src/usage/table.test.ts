@@ -41,7 +41,7 @@ test("15.3 · each command and tool is printed with its consumers, an unused one
   assert.deepEqual(row(table, "retire"), ["retire", "agent", "0", "0", "0", "0", "unused"]);
   assert.deepEqual(row(table, "storytree settings show"), ["storytree settings show", "agent, user", "0", "0", "0", "0", "not judged"]);
   assert.deepEqual(row(table, "storytree feedback show"), ["storytree feedback show", "agent", "0", "0", "0", "0", `not judged: ${baseSet}`]);
-  assert.match(table, /Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session\./);
+  assert.match(table, /Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session; or it is in the base set, with the reason it stays\./);
   assert.match(table, /Not judged:.*base set.*reason it stays\./);
 });
 

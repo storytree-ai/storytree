@@ -315,6 +315,31 @@ test("4.56 · a code-scanning red that analysed nothing is rerun below three att
   assert.equal(both.runs, undefined, "a check naming no Actions run names no runs");
 });
 
+test("4.56 · the advanced-setup CodeQL verdict's reds that analysed nothing (CodeQL analysed, Read the alerts) are rerun as setup reds; its Judge new alerts red, or any analysis red beside it that is not a setup step, stays a security red", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const check = (name, run) => ({ ...failed, name, detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/${run}0` });
+  const jobOf = (name, step) => ({ name, conclusion: "failure", steps: 6, failed: step });
+  const runsOf = (...jobs) => [{ id: 7, attempt: 1, status: "completed", repo: "storytree-ai/storytree", jobs }];
+
+  const both = readPull(pull({ checks: [passed, check("CodeQL analyze (c-cpp)", 7), check("CodeQL verdict", 7)] }), options);
+  assert.deepEqual(both.security, ["CodeQL analyze (c-cpp)", "CodeQL verdict"]);
+  const unrun = scanSetup(both, runsOf(jobOf("CodeQL analyze (c-cpp)", "Initialize CodeQL"), jobOf("CodeQL verdict", "CodeQL analysed")), undefined);
+  assert.equal(unrun.security, undefined, "an analysis that failed in setup and the verdict that saw it is no security finding");
+  assert.deepEqual(unrun.runner.runs.map((one) => [one.id, one.attempt]), [[7, 1]]);
+  assert.match(unrun.why, /CodeQL analysed/);
+
+  const verdictOnly = readPull(pull({ checks: [passed, check("CodeQL verdict", 7)] }), options);
+  const unread = scanSetup(verdictOnly, runsOf(jobOf("CodeQL verdict", "Read the alerts")), undefined);
+  assert.equal(unread.security, undefined);
+  assert.deepEqual(unread.runner.runs.map((one) => one.id), [7]);
+  assert.match(unread.why, /Read the alerts/);
+
+  assert.deepEqual(scanSetup(verdictOnly, runsOf(jobOf("CodeQL verdict", "Judge new alerts")), undefined), verdictOnly, "a verdict that judged a new alert stays a security red");
+  assert.deepEqual(scanSetup(both, runsOf(jobOf("CodeQL analyze (c-cpp)", "Initialize CodeQL"), jobOf("CodeQL verdict", "Judge new alerts")), undefined), both);
+  assert.deepEqual(scanSetup(both, runsOf(jobOf("CodeQL analyze (c-cpp)", "Perform CodeQL Analysis"), jobOf("CodeQL verdict", "CodeQL analysed")), undefined), both, "a failed analysis proper stays a security red");
+  assert.deepEqual(scanSetup(verdictOnly, runsOf(jobOf("CodeQL verdict", "Read the alerts")), 2), verdictOnly, "an open alert on the merge ref stays a security red");
+});
+
 test("4.56 · a code-scanning red is read from its runs' jobs, each named by its first failed step, and the open alerts on its merge ref; a secret check or one with no runs is read no further", async () => {
   const scan = { state: "red", head: "h1", why: "Analyze (c-cpp) failed", logs: [], checks: ["Analyze (c-cpp)"], security: ["Analyze (c-cpp)"], runs: [7] };
   const job = jobFields({ id: 70, name: "Analyze (c-cpp)", conclusion: "failure", runner_name: "GitHub Actions 1",

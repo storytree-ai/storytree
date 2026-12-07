@@ -1,4 +1,3 @@
-// Capability 28 · Shared library
 import assert from "node:assert/strict";
 import { createServer, type Socket } from "node:net";
 import { test } from "node:test";

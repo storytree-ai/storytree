@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1960" height="1042" viewBox="0 0 1960 1042" font-family="Segoe UI, Helvetica, Arial, sans-serif"><rect width="100%" height="100%" fill="white"/>
+<text x="30" y="45" font-size="18" font-weight="700">Context today (5 capabilities, all at the top)</text>
+<rect x="30" y="70" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="92" font-size="14.5" font-weight="700">2 · Settings<tspan fill="#678" font-weight="400" font-size="11">  settings/, view/, index.ts, routing/project-choice.ts</tspan></text>
+<rect x="30" y="118" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="140" font-size="14.5" font-weight="700">1 · Project routing<tspan fill="#678" font-weight="400" font-size="11">  routing/</tspan></text>
+<rect x="30" y="166" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="188" font-size="14.5" font-weight="700">3 · The caller<tspan fill="#678" font-weight="400" font-size="11">  caller/</tspan></text>
+<rect x="30" y="214" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="236" font-size="14.5" font-weight="700">5 · Portable user identity<tspan fill="#678" font-weight="400" font-size="11">  identity/: service, store, http, index</tspan></text>
+<rect x="30" y="262" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="44" y="284" font-size="14.5" font-weight="700">6 · Social sign-in and session<tspan fill="#678" font-weight="400" font-size="11">  identity/: client, session, command, verbs</tspan></text>
+<text x="30" y="318" font-size="12" fill="#b44">Cycle gate fails: 2 · Settings and 1 · Project routing import each other.</text>
+<text x="670" y="45" font-size="18" font-weight="700">Context by rules v3 (6 capabilities, 4 at the top)</text>
+<rect x="670" y="70" width="600" height="72" rx="8" fill="#fff7e6" stroke="#c80" stroke-width="1.6"/>
+<text x="684" y="92" font-size="14.5" font-weight="700">Offer the front door<tspan fill="#a60" font-weight="400" font-size="11">  new parent · index.ts only, interface</tspan></text>
+<rect x="696" y="104" width="564" height="24" rx="5" fill="#e3f4e3" stroke="#393" stroke-width="1"/>
+<text x="704" y="121" font-size="13" font-weight="400">Show the settings view<tspan fill="#363" font-weight="400" font-size="11">  view/ · from 2</tspan></text>
+<rect x="670" y="152" width="600" height="72" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="174" font-size="14.5" font-weight="700">Keep settings<tspan fill="#678" font-weight="400" font-size="11">  settings/ · from 2</tspan></text>
+<rect x="696" y="186" width="564" height="24" rx="5" fill="#e3f4e3" stroke="#393" stroke-width="1"/>
+<text x="704" y="203" font-size="13" font-weight="400">Find the project<tspan fill="#363" font-weight="400" font-size="11">  routing/, project-choice.ts with it · from 1, nested</tspan></text>
+<rect x="670" y="234" width="600" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="684" y="256" font-size="14.5" font-weight="700">Name the calling session<tspan fill="#678" font-weight="400" font-size="11">  caller/ · from 3</tspan></text>
+<rect x="670" y="282" width="600" height="38" rx="8" fill="#f3eefb" stroke="#74a" stroke-width="1.6"/>
+<text x="684" y="304" font-size="14.5" font-weight="700">Sign in users<tspan fill="#548" font-weight="400" font-size="11">  identity/ whole · 5 and 6 merged, command files kept in</tspan></text>
+<text x="670" y="338" font-size="12" fill="#363">Cycle gate passes. All three v3 runs gave this structure; names picked from their wordings.</text>
+<text x="1310" y="45" font-size="18" font-weight="700">The library as built on main (23, 8 at the top)</text>
+<rect x="1310" y="70" width="620" height="132" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="92" font-size="14.5" font-weight="700">36 · Keep records<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="104" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="121" font-size="13" font-weight="400">2 · Store and revert records<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="134" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="151" font-size="13" font-weight="400">3 · Check records<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="164" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="181" font-size="13" font-weight="400">27 · Answer fixed questions<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="212" width="620" height="102" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="234" font-size="14.5" font-weight="700">37 · Keep the map<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="246" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="263" font-size="13" font-weight="400">4 · Shape the plan<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="276" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="293" font-size="13" font-weight="400">5 · Record contract health<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="324" width="620" height="102" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="346" font-size="14.5" font-weight="700">32 · Coordinate the work<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="358" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="375" font-size="13" font-weight="400">10 · Carry arcs and increments<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="388" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="405" font-size="13" font-weight="400">12 · Ask and tell the owner<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="436" width="620" height="132" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="458" font-size="14.5" font-weight="700">33 · Keep the memory graph<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="470" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="487" font-size="13" font-weight="400">6 · Keep notes<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="500" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="517" font-size="13" font-weight="400">31 · Record decisions<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="530" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="547" font-size="13" font-weight="400">14 · Rank records by meaning and words<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="578" width="620" height="72" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="600" font-size="14.5" font-weight="700">35 · Tend the library<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="612" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="629" font-size="13" font-weight="400">26 · Run curation rounds<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="660" width="620" height="102" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="682" font-size="14.5" font-weight="700">34 · Host project libraries<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="694" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="711" font-size="13" font-weight="400">1 · Open a project<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="724" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="741" font-size="13" font-weight="400">28 · Reach a shared server<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="772" width="620" height="102" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="794" font-size="14.5" font-weight="700">38 · Offer the front door<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="806" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="823" font-size="13" font-weight="400">7 · Expose the API<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1336" y="836" width="584" height="24" rx="5" fill="#eef3fb" stroke="#8aa" stroke-width="1"/>
+<text x="1344" y="853" font-size="13" font-weight="400">17 · Run the library’s commands<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<rect x="1310" y="884" width="620" height="38" rx="8" fill="#fafafa" stroke="#456" stroke-width="1.6"/>
+<text x="1324" y="906" font-size="14.5" font-weight="700">16 · Define the command shape<tspan fill="#678" font-weight="400" font-size="11">  </tspan></text>
+<text x="1310" y="940" font-size="12" fill="#363">Built by reshape steps 1 to 8 (last PR #1537); the rules v3 tree, cycle gate passing.</text>
+<text x="30" y="962" font-size="13" font-weight="700">Context drawing’s colours:</text>
+<rect x="230" y="949" width="16" height="16" rx="3" fill="#fff7e6" stroke="#c80"/>
+<text x="252" y="962" font-size="13">new parent</text>
+<rect x="372" y="949" width="16" height="16" rx="3" fill="#e3f4e3" stroke="#393"/>
+<text x="394" y="962" font-size="13">moved from where it sits today</text>
+<rect x="674" y="949" width="16" height="16" rx="3" fill="#f3eefb" stroke="#74a"/>
+<text x="696" y="962" font-size="13">two of today’s capabilities made one</text>
+<text x="30" y="988" font-size="13">"from N" names the capability of today’s Context a part is made from. A drawing only, for the owner’s look (increment_b3ffe111981a): no plan, contract or code changed.</text>
+<text x="30" y="1012" font-size="13">Same rules on both stories: docs/research/capability-tree-rules/rules-v3.md. The library’s tree is what main holds today; Context’s is what the rules would give it.</text>
+</svg>

@@ -166,8 +166,12 @@ Passwords are generated on Mint, never supplied in argv or printed:
 
 Backups use `pg_dump -Fc`, not the library's project snapshot. The project
 snapshot covers records/history only; a server backup must also preserve
-activity, trunks, schemas, indexes, sequences and embedding caches. Each dump and
-its row counts share an exported repeatable-read snapshot. The box's own account,
+activity, trunks, schemas, indexes and sequences. The `storytree_storytree` dump
+keeps the `public.embedding` table's schema but excludes its reproducible rows;
+the existing meaning-search path embeds missing text again on the first search.
+Row-count proofs leave that cache out on both sides, so an older manifest with
+embedding counts still checks against a new cache-free restore. Each dump and
+its remaining row counts share an exported repeatable-read snapshot. The box's own account,
 a superuser, dumps as itself, so row-level security forced on the owner (library
 contract 1.28) cannot fail the dump; any other account acts as the owner, with
 `row_security` off so a policy that would hide rows is an error. Restores use
@@ -194,8 +198,12 @@ node packages/library-host/src/host.mjs backup
 node packages/library-host/src/host.mjs backup
 ```
 
-All five dumps (the three 0.3 databases, `storytree-lag` and `storytree-quality`) must restore into new scratch databases and match their source
-snapshot's per-table row counts before **any** upload. Every restore, here and in
+Every dump in a run must restore into a new scratch database and match its source
+snapshot's per-table row counts, apart from the excluded `public.embedding`
+cache, before **any** upload. The 00:00 UTC run carries all five databases (the
+three 0.3 databases, `storytree-lag` and `storytree-quality`); the 06:00, 12:00
+and 18:00 UTC runs carry the four core databases and skip `storytree-activity`.
+Every restore, here and in
 the proof below, runs `pg_restore` and reads its counts as `storytree_library` over
 `127.0.0.1` with the password in `~/.storytree/library-host/postgres-password`,
 never as the superuser; the superuser only creates and drops the scratch database
@@ -252,9 +260,12 @@ node --import tsx packages/library-host/src/verify-offbox.mjs [--project <cloud 
 It checks the chain from the last digest it verified (refusing a break, a gap, two digests
 with one seq, or a chain that no longer passes through that digest), then the newest backup
 by its manifest's creation time: its digest is the chain's tip and names its manifest's
-hash, all five dumps are in the bucket at the manifest's sizes, its objects were created in
+hash, every core database's dump is in the bucket at the manifest's size (with
+`storytree-activity` allowed to be absent), its objects were created in
 the upload window after its name's time, and each dump is within 0.8 to 2 times the
-previous backup's. Then it records the manifest's hash in the verified list `restore-backup
+previous backup's. The lower size bound yields only for the intentional transition
+where the previous `storytree_storytree` manifest counts `public.embedding` rows
+and the new one omits them. Then it records the manifest's hash in the verified list `restore-backup
 --verified` takes. Once a week (or with `--restore`) it first downloads every dump, checks
 its hash, restores each into its own database on a throwaway local server
 (`packages/local-postgres`) with `pg_restore` (PostgreSQL 16 or later; `--pg-restore` names

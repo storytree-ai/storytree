@@ -1,4 +1,3 @@
-// Capability 14 · Search
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";

@@ -95,6 +95,31 @@ jobs:
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
+  # The platforms' builds pass between package's jobs as this run's artifacts (release-*, unsigned-macOS, signed-macOS);
+  # once every platform is in the draft no job reads them again, and kept for their day, one per push to main, they filled
+  # the account's free 500 MB of Actions storage a hundred times over (arc_2c1b0ec57063). So a release whose packaging
+  # passed deletes them; one that failed keeps them for its day, so the Mint watcher's rerun of the failed jobs can still
+  # download them. A rehearsal never runs this workflow and keeps its builds, so one of its installers can be tried.
+  drop-builds:
+    needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete this run's installer artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name | test("^(release|unsigned|signed)-")) | .id')
+          for id in $ids; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            echo "Deleted artifact $id"
+          done
+
   # Published with every platform whose build is in the draft, even when another platform's job failed (contract 4.6):
   # a platform whose build is not keeps its last good build's feed and delivery entry, carried from the earlier release.
   # Publishing is the release's last write: nothing is uploaded to it afterwards, so its assets can never change. The

@@ -1,4 +1,3 @@
-// Capability 3 · Library
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -120,6 +119,26 @@ test("3.22 `read --field --out` writes the one field to the file exactly as stor
     assert.notEqual(alone.code, 0);
     assert.match(alone.stderr, /--field/);
     assert.ok(!existsSync(path.join(world.folder, "whole.txt")));
+  });
+});
+
+test("6.37 · `library read --field` captured from the real command line and written back with `library edit --<field> @file` leaves a field ending in one newline, and one ending in two, byte for byte as stored", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const values = ["The owner’s call: it isn’t ‘settled’ yet.\n\n  Indented line.\n", "The owner’s call: it isn’t ‘settled’ yet.\n\n  Indented line.\n\n"];
+    for (const [index, meaning] of values.entries()) {
+      const note = await library.defineTerm({ term: `Raw ${index}`, meaning });
+      const read = await world.run(["library", "read", note.id, "--field", "meaning"]);
+      assert.equal(read.code, 0, read.stderr);
+      assert.equal(read.stdout, meaning);
+      writeFileSync(path.join(world.folder, "meaning.txt"), read.stdout);
+      const written = await world.run(["library", "edit", note.id, "--meaning", "@meaning.txt", "--project", world.project]);
+      assert.equal(written.code, 0, written.stderr);
+      assert.equal(((await library.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, meaning);
+      const again = await world.run(["library", "read", note.id, "--field", "meaning"]);
+      assert.equal(again.code, 0, again.stderr);
+      assert.equal(again.stdout, meaning);
+    }
   });
 });
 

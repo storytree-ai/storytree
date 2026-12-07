@@ -32,6 +32,7 @@ export interface SaveInput {
   readonly fields: Record<string, unknown>;
   readonly version?: number;
   readonly actor?: string;
+  readonly history?: boolean;
   readonly outsideRead?: OutsideRead;
   readonly validate?: Validate;
   readonly sequence?: string;

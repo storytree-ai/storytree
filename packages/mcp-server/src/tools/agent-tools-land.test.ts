@@ -1,4 +1,3 @@
-// Capability 6 · Tool server (the MCP server)
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -257,6 +256,46 @@ test("9.28 plan_contract names a test numbered for an untested contract that sit
       assert.match(planned.text, /test "1\.1 · adds an item through checkout" in packages\/checkout\/src\/checkout\.test\.js sits in another story's package/, planned.text);
       assert.match(planned.text, /prefix its title with shopping-cart/, planned.text);
       assert.deepEqual(planned.data.elsewhere, { "1.1 · Adds an item": [{ path: "packages/checkout/src/checkout.test.js", title: "1.1 · adds an item through checkout", prefix: "shopping-cart" }] });
+    });
+  });
+});
+
+test("9.13 · plan_contract on a capability whose untested contracts have many tests in other stories' packages counts them, names none, and keeps the new contract's id near the start", async () => {
+  await withProject(async ({ folder }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const story = idOf(await agent.call("plan_story", { title: "Shopping cart", ...FOUNDED }));
+      idOf(await agent.call("plan_story", { title: "Checkout", ...FOUNDED }));
+      const capability = idOf(await agent.call("plan_capability", { story, title: "Adding", ...FOUNDED }));
+      for (const name of ["shopping-cart", "checkout"]) mkdirSync(path.join(folder, `packages/${name}/src`), { recursive: true });
+      writeFileSync(path.join(folder, "packages/shopping-cart/package.json"), JSON.stringify({ name: "shopping-cart" }));
+      writeFileSync(path.join(folder, "packages/shopping-cart/src/cart.js"), "export const add = 1;\n");
+      writeFileSync(path.join(folder, "packages/checkout/package.json"), JSON.stringify({ name: "checkout", dependencies: { "shopping-cart": "workspace:*" } }));
+      writeFileSync(
+        path.join(folder, "packages/checkout/src/checkout.test.js"),
+        [
+          'import { test } from "node:test";',
+          'import { add } from "shopping-cart";',
+          'test("1.1 · adds an item through checkout", () => add);',
+          'test("1.1 · adds a second item through checkout", () => add);',
+          'test("1.2 · refuses a sold-out item through checkout", () => add);',
+          'test("1.3 · keeps the cart through checkout", () => add);',
+          "",
+        ].join("\n"),
+      );
+      await agent.call("plan_contract", { capability, title: "1.1 · Adds an item" });
+      await agent.call("plan_contract", { capability, title: "1.2 · Refuses a sold-out item" });
+      await agent.call("plan_contract", { capability, title: "1.3 · Keeps the cart across visits" });
+
+      const planned = await agent.call("plan_contract", { capability, title: "Removes an item" });
+      assert.equal(planned.isError, false, planned.text);
+      assert.match(planned.text, /^Planned contract "1\.4 · Removes an item" \(contract_\w+\)/, planned.text);
+      assert.ok(planned.text.indexOf(String(planned.data.id)) < 200, planned.text);
+      assert.match(planned.text, /3 other contracts of this capability have no test yet/, planned.text);
+      assert.doesNotMatch(planned.text, /not credited/, planned.text);
+      assert.doesNotMatch(planned.text, /checkout\.test\.js|through checkout/, planned.text);
+      const counted = planned.text.split(/(?<=\.) /).find((sentence) => /other stories' packages/.test(sentence) && /\b4\b/.test(sentence) && /\b3\b/.test(sentence) && /`focus`/.test(sentence));
+      assert.ok(counted !== undefined, planned.text);
+      assert.equal(planned.data.elsewhere, undefined);
     });
   });
 });

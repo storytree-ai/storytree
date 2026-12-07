@@ -5,9 +5,18 @@ import { app } from "electron";
 import { ReleaseUpdater, installation, releaseChannel, releaseChannelChoice, stableBuild, type InstallChoice, type Installation, type ReleaseOptions } from "@storytree/app";
 import { channelOffered, installationFolder, keepCheckingReleases, refreshAgentTools } from "@storytree/app/updates/follow-releases";
 import { followBuildTools, refreshTools } from "@storytree/app-setup/deliver";
+import { setInstalledAppUpdate } from "@storytree/library";
 
 import { appHome } from "../home.js";
 import { releasesLog, waitingLine } from "./releases-log.js";
+
+export function registerInstalledAppUpdate({ packaged, version, next }: { packaged: boolean; version: () => string; next: () => string | undefined }): void {
+  if (!packaged) return;
+  setInstalledAppUpdate(() => {
+    const pending = next();
+    return { version: version(), ...(pending === undefined ? {} : { next: pending }) };
+  });
+}
 
 function thisInstallation(): Installation {
   return installation({

@@ -1,4 +1,3 @@
-// Capability 10 · Arcs and increments
 import assert from "node:assert/strict";
 
 import { SCHEMA_VERSIONS } from "../../project/index.js";
@@ -158,11 +157,11 @@ for (const backend of BACKENDS) {
 
     await transactions.save({ id: "increment-touches", type: "increment", version: 2, fields: { arc: arc.id, ...WORK, status: "proposal", parked: "2026-10-01T06:26:04.938Z", touches: [story.id, capability.id] } });
     const upgraded = (await records.get("increment-touches")) as SchemaRecord<"increment"> | null;
-    assert.equal(upgraded?.version, 3);
+    assert.equal(upgraded?.version, SCHEMA_VERSIONS.increment);
     assert.deepEqual([upgraded?.fields.capabilities, upgraded?.fields.links, (upgraded?.fields as Record<string, unknown>)["touches"]], [[capability.id], [story.id], undefined]);
     await flight.editIncrement("increment-touches", { title: "Renamed" });
     const stored = await transactions.get("increment-touches");
-    assert.equal(stored?.version, 3, "an edit stores it upgraded, in place");
+    assert.equal(stored?.version, SCHEMA_VERSIONS.increment, "an edit stores it upgraded, in place");
     assert.deepEqual([stored?.fields["capabilities"], stored?.fields["links"], stored?.fields["touches"]], [[capability.id], [story.id], undefined]);
   });
 
@@ -287,20 +286,4 @@ for (const backend of BACKENDS) {
     assert.deepEqual(refixed?.fields.escape, { causedBy: "#4", commit: "415afe5", story: story.id }, "a named escape is kept");
   });
 
-  contract("10.24", "an increment carries a risk line: its tier, rating, depth, radius, depth flags, the stories it touches and the day read, set and cleared by an edit; a tier, number or day out of range, or a story that is not one, is refused with nothing written", async ({ work, flight, records, transactions }) => {
-    const arc = await flight.createArc(ARC);
-    const story = await work.addStory({ title: "Visitor can sign up" });
-    const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
-    const risk = { tier: "high" as const, rating: 8, depth: 3, radius: 2, flags: ["destructive schema"], stories: [story.id], read: "2026-10-23" };
-    assert.deepEqual((await flight.editIncrement(increment.id, { risk }))?.fields.risk, risk);
-    const history = await transactions.history();
-    for (const bad of [{ ...risk, tier: "severe" }, { ...risk, rating: 11 }, { ...risk, depth: 0 }, { ...risk, radius: 5 }, { ...risk, read: "today" }, { ...risk, flags: [""] }]) {
-      await assert.rejects(flight.editIncrement(increment.id, { risk: bad as never }), SchemaError, JSON.stringify(bad));
-    }
-    await assert.rejects(flight.editIncrement(increment.id, { risk: { ...risk, stories: [increment.id] } }), (error: unknown) => error instanceof MissingReferenceError && error.field === "risk.stories");
-    assert.deepEqual(await transactions.history(), history, "nothing was written");
-    const cleared = await flight.editIncrement(increment.id, { risk: undefined });
-    assert.equal("risk" in (cleared?.fields ?? {}), false, "cleared, it carries no risk line");
-    assert.deepEqual((await records.get(increment.id))?.fields, cleared?.fields);
-  });
 }

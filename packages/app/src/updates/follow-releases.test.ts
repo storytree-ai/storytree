@@ -1,4 +1,3 @@
-// Capability 4 · Updates
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import path from "node:path";

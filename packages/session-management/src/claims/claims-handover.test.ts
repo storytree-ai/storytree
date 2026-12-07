@@ -65,6 +65,30 @@ test("5.45 a session on a handed-over pull request's branch, its fix session, ta
   });
 });
 
+test("5.45 a hold recorded on a branch other than the one its handing session held the claims on (a cloud lane's harness branch, before the hold's branch was the pull request's head) is still taken over, increment and capability, by a session on the handing session's branch; a session on another branch or the main checkout is refused by it (ADR-1037 D2)", async () => {
+  await withWorld(async ({ log, library, project, emailForm, as }) => {
+    const { park } = await arcOf(library);
+    const work = await park("email form", [emailForm]);
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok, true);
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), emailForm, "building the email form")).ok, true);
+    assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/harness-branch", work), [work, emailForm]);
+
+    const elsewhere = await claim(as("B", { branch: "feature/other" }), work, "I need the email form");
+    assert.ok(!elsewhere.ok && elsewhere.refused === "held" && elsewhere.holder.session === "pull-request-12", "a session on another branch is refused");
+    const fromMain = await claim(as("E"), emailForm, "I need the email form");
+    assert.ok(!fromMain.ok && fromMain.refused === "held" && fromMain.holder.session === "pull-request-12", "the main checkout is refused");
+    assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["pull-request-12", "pull-request-12"]);
+
+    const fixer = as("D", { branch: "feature/signup" });
+    assert.equal(await claimRefusal(fixer, work), undefined, "its workspace is not refused");
+    const increment = await claim(fixer, work, "fix PR #12");
+    assert.ok(increment.ok && increment.takenOverFrom?.session === "pull-request-12", increment.ok ? "taken over" : `refused by ${increment.refused === "held" ? increment.holder.session : increment.refused}`);
+    const capability = await claim(fixer, emailForm, "fix PR #12");
+    assert.ok(capability.ok && capability.takenOverFrom?.session === "pull-request-12", capability.ok ? "taken over" : `refused by ${capability.refused === "held" ? capability.holder.session : capability.refused}`);
+    assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["D", "D"]);
+  });
+});
+
 test("5.68 an increment that waits on a capability's claim is not held by the claims its own pull request holds for it: its fix session claims it, and a session on another branch is still refused (ADR-1228 D1, ADR-1037 D2)", async () => {
   await withWorld(async ({ library, emailForm, as }) => {
     const { park } = await arcOf(library);
@@ -269,6 +293,26 @@ test("5.84 a fix session the watcher dispatched records the red's fix key as a f
     const started = (await log.lines(project, { kinds: ["fix-started"] } as never)) as unknown as Record<string, unknown>[];
     assert.deepEqual(started.map((line) => [line.session, line.harness, line.pr, line.increment, line.fix]), [["D", "codex", 12, "increment_signup", "12-abc"]], "under the calling session and its harness, not the pull request's holder");
     assert.deepEqual((await log.lines(project, { sessions: ["pull-request-12"], kinds: ["fix-started"] } as never)), [], "nothing is written under the holder");
+  });
+});
+
+test("5.88 · workspace red accepts --review and --head beside --fix, writes review only on a review line and head when given, and keeps an older unmarked line a valid fix line", async () => {
+  await withWorld(async ({ log, project, as }) => {
+    const red = WORKSPACE_FAMILIES[0]!.verbs.find((verb) => (verb.command as { name?: string }).name === "red")!;
+    const words = { door: "command" as const, say: (step: { command?: string; tool?: string }) => step.command ?? step.tool! };
+    await red.act({ pr: "12", increment: "increment_signup", conflict: false, check: ["verify"], fix: "12-abc", head: "aaa111" }, as("C") as never, words);
+    await red.act({ pr: "12", increment: "increment_signup", conflict: false, check: [], review: true, head: "bbb222" }, as("C") as never, words);
+    await red.act({ pr: "12", increment: "increment_signup", conflict: false, check: [] }, as("C") as never, words);
+
+    const reds = (await log.lines(project, { kinds: ["pr-red"] })) as unknown as Record<string, unknown>[];
+    assert.deepEqual(reds.map((line) => [line.fix, line.review, line.head]), [
+      ["12-abc", undefined, "aaa111"],
+      [undefined, true, "bbb222"],
+      [undefined, undefined, undefined],
+    ]);
+    assert.equal("review" in reds[0]!, false, "a fix line carries no review field");
+    assert.equal("review" in reds[2]!, false, "an older unmarked line remains a fix line");
+    assert.equal("head" in reds[2]!, false, "an older line carries no head field");
   });
 });
 

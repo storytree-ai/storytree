@@ -1,6 +1,6 @@
 export { Knowledge, KNOWLEDGE_KINDS, knowledgeGuidance, noteTypes, RANK_LIMIT, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "./notes/knowledge.js";
 export type { Findable, NewDefinition, NewKnowledge, Note, NoteEdit, NoteType, PhraseKind, PhraseOptions, PhrasePage, NarrowingDecision, PlanKind, Ranked, Ranking, RankOptions } from "./notes/knowledge.js";
-export { ARTIFACT_KINDS, capturedOf, stateOf, WRITTEN_KINDS, writtenKinds } from "./notes/kinds.js";
+export { ARTIFACT_KINDS, capturedOf, stateOf, WRITTEN_KINDS, writtenKinds } from "./kinds.js";
 export type { KnowledgeKind } from "./schema.js";
 export { MemoryVectors } from "./search/embedding.js";
 export type { Embedder, EmbedderSource, VectorStore } from "./search/embedding.js";
@@ -17,4 +17,4 @@ export type { TreeHit } from "./notes/tree.js";
 export { refuseStaleEdit } from "./notes/stale-edit.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "./notes/elsewhere.js";
 export { ADR_FAMILY, annotate, correct, editDecision, justificationSaid, recordDecision, supersede, supersededLines } from "./decisions/index.js";
-export type { Annotation, Correction, DecisionLibrary, DecisionNumberPlan, DecisionStatus, DecisionView, NewDecision, Successor } from "./decisions/index.js";
+export type { Annotation, Correction, DecisionLibrary, DecisionStatus, DecisionView, NewDecision, Successor } from "./decisions/index.js";

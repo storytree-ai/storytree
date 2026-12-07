@@ -25,8 +25,8 @@ function fakeBucket(objects) {
     async download(name, file) { downloads.push(name); await writeFile(file, objects[name].body); },
   };
 }
-function backup(objects, prefix, created, { manifest, dump = name => `${prefix} ${name}` } = {}) {
-  const databases = DBS.map(name => ({ name, file: `${name}.dump`, sha256: sha(`${prefix} ${name}`), bytes: Buffer.byteLength(`${prefix} ${name}`), rows: { 'public.record': '1' } }));
+function backup(objects, prefix, created, { manifest, dump = name => `${prefix} ${name}`, dbs = DBS } = {}) {
+  const databases = dbs.map(name => ({ name, file: `${name}.dump`, sha256: sha(`${prefix} ${name}`), bytes: Buffer.byteLength(`${prefix} ${name}`), rows: { 'public.record': '1' } }));
   for (const d of databases) objects[`backups/${prefix}/${d.file}`] = { body: dump(d.name), created };
   objects[`backups/${prefix}/manifest.json`] = { body: manifest ?? JSON.stringify({ format: 1, databases }), created: created + 1 };
 }
@@ -63,6 +63,23 @@ test('2.4 · pull-offline encrypts the newest backup by creation time whose mani
   await assert.rejects(readdir(seen.folder), /ENOENT/, 'the unencrypted staging folder is removed');
 
   await assert.rejects(pullOffline({ out, bucket, encrypt: fakeEncrypt({}), log: () => {} }), /already exists/);
+});
+
+test('2.4 · pull-offline accepts the newest valid four-core manifest and encrypts exactly its files without storytree-activity', async () => {
+  const core = DBS.filter(name => name !== 'storytree-activity');
+  const objects = { 'archive/storytree-pg-0.2.sql.gz': { body: 'frozen 0.2', created: 1 } };
+  backup(objects, 'full-older', 100);
+  backup(objects, 'core-newest', 200, { dbs: core });
+  const bucket = fakeBucket(objects);
+  const out = await mkdtemp(path.join(tmpdir(), 'offline-disk-'));
+  const seen = {};
+  const { prefix, target } = await pullOffline({ out, bucket, encrypt: fakeEncrypt(seen), log: () => {}, recipient: 'owner@example.com' });
+
+  assert.equal(prefix, 'backups/core-newest');
+  assert.deepEqual(seen.files, ['archive/storytree-pg-0.2.sql.gz', 'backups/core-newest/manifest.json', ...core.map(d => `backups/core-newest/${d}.dump`).sort()]);
+  assert.equal(target, path.join(out, 'storytree-library-core-newest.tar.gpg'));
+  assert.deepEqual(await readdir(out), ['storytree-library-core-newest.tar.gpg']);
+  assert.ok(!bucket.downloads.some(name => name.startsWith('backups/full-older/')), 'the older complete backup is not fetched');
 });
 
 test('2.4 · pull-offline stops, leaving nothing unencrypted, when a dump does not match its manifest hash', async () => {

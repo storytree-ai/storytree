@@ -1,4 +1,3 @@
-// Capability 3 · Dropping a throwaway test database
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import net from "node:net";

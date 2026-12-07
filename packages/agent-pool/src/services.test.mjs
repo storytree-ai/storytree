@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 
+import { fc, propertyCheck } from "@storytree/property-checks";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { alive, keepRunning, laneEnv, outsideHost, poolService, stoppedOn75 } from "./services.mjs";
@@ -78,6 +79,30 @@ test("3.33 · the service starts its process with node and ~/.local/bin first on
   assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined, "what it starts belongs to no agent session");
   assert.equal(env.HOME, "/home/me", "a HOME the manager leaves unset is the user's");
   assert.equal(laneEnv({ HOME: "/h" }, { home: "/home/me", nodeBin: "/n/bin" }).HOME, "/h");
+});
+
+test("3.33 · for any service-shaped caller PATH, unset included, the lane's PATH holds ~/.local/bin and the node bin once each and keeps every caller entry (escape_ffbe4eb3b781)", async (t) => {
+  const user = fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/);
+  const servicePaths = user.chain((name) => {
+    const home = `/home/${name}`;
+    const nodeBin = `${home}/.nvm/versions/node/v24.19.0/bin`;
+    const folders = ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin", nodeBin, join(home, ".local", "bin")];
+    return fc.record({
+      home: fc.constant(home),
+      nodeBin: fc.constantFrom(nodeBin, "/opt/node/bin"),
+      kept: fc.option(fc.uniqueArray(fc.constantFrom(...folders), { maxLength: folders.length }), { nil: undefined }),
+      gaps: fc.array(fc.boolean(), { minLength: folders.length + 1, maxLength: folders.length + 1 }),
+    });
+  });
+  await propertyCheck(t, { why: { pattern: "escape_ffbe4eb3b781" } }, fc.property(servicePaths, ({ home, nodeBin, kept, gaps }) => {
+    const env = kept === undefined ? {} : { PATH: kept.flatMap((entry, i) => (gaps[i] ? ["", entry] : [entry])).join(delimiter) };
+    const entries = laneEnv(env, { home, nodeBin, uid: 1000, exists: () => false }).PATH.split(delimiter);
+    for (const wanted of [join(home, ".local", "bin"), nodeBin]) {
+      assert.equal(entries.filter((entry) => entry === wanted).length, 1, `${wanted} is on the lane's PATH once: ${entries.join(delimiter)}`);
+    }
+    for (const entry of kept ?? ["/usr/local/bin", "/usr/bin", "/bin"]) assert.ok(entries.includes(entry), `the caller's ${entry} stays`);
+    assert.ok(!entries.includes(""), "no empty entry");
+  }));
 });
 
 test("3.33 · stopping the dispatcher's service ends the dispatcher and leaves its running lane running", async (t) => {

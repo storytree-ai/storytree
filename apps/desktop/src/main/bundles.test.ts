@@ -21,10 +21,10 @@ async function bundled(options: BuildOptions): Promise<{ text: string; outside: 
   return { text: output.text, outside };
 }
 
-function run(text: string, electron: object): Record<string, unknown> {
+function run(text: string, electron: object, mainProcess: NodeJS.Process = process): Record<string, unknown> {
   const real = createRequire(import.meta.url);
   const module = { exports: {} as Record<string, unknown> };
-  new Function("require", "module", "exports", "__filename", "__dirname", text)((id: string) => id === "electron" ? electron : real(id), module, module.exports, path.join(dist, "bundle.cjs"), dist);
+  new Function("require", "module", "exports", "__filename", "__dirname", "process", text)((id: string) => id === "electron" ? electron : real(id), module, module.exports, path.join(dist, "bundle.cjs"), dist, mainProcess);
   return module.exports;
 }
 
@@ -106,4 +106,92 @@ test("4.10 · in a copy that does not install releases, the main process makes n
   assert.equal(releases.releasesInstall(), false);
   assert.equal(releases.followReleases({}, home, () => "ask"), undefined);
   assert.deepEqual(quitting, [], "nothing checks for releases until the app quits");
+});
+
+test("library 3.5 · packaged desktop registration names the running version and current pending release in newer-schema refusals, while an unpackaged run keeps checkout advice", { timeout: 120_000 }, async () => {
+  const { text } = await bundled({
+    ...mainBuild(dist),
+    entryPoints: [],
+    stdin: {
+      contents: `
+        import * as releases from "./releases.ts";
+        import { NewerSchemaError } from "@storytree/library";
+        export { releases, NewerSchemaError };
+      `,
+      resolveDir: import.meta.dirname,
+      sourcefile: "installed-app-update.test.ts",
+      loader: "ts",
+    },
+  });
+  const { releases, NewerSchemaError } = run(text, {
+    app: { isPackaged: false, getAppPath: () => dist, commandLine: { hasSwitch: () => false }, once: () => {} },
+  }) as {
+    releases: {
+      registerInstalledAppUpdate?: (options: { packaged: boolean; version: () => string; next: () => string | undefined }) => void;
+    };
+    NewerSchemaError: new (id: string, type: string, version: number, knownVersion: number) => Error;
+  };
+  const register = releases.registerInstalledAppUpdate ?? (() => {});
+  const message = () => new NewerSchemaError("increment_1", "increment", 4, 3).message;
+  const source = "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. The running code's distance from locally fetched origin/main is unknown. Update the storytree checkout with `git pull` and `pnpm install`; restart the MCP server from a current worktree if it is running.";
+  register({ packaged: false, version: () => "0.3.3545", next: () => "0.3.3556" });
+  assert.equal(message(), source, "an unpackaged run registers no installed-app update reader");
+
+  let next: string | undefined = "0.3.3556";
+  register({ packaged: true, version: () => "0.3.3545", next: () => next });
+  const pending = message();
+  next = undefined;
+  const newest = message();
+  assert.deepEqual(
+    { pending, newest },
+    {
+      pending: "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545; version 0.3.3556 is ready to install. Quit and reopen storytree to install the update.",
+      newest: "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545. Quit and reopen storytree to install the newest release.",
+    },
+  );
+});
+
+test("library 3.5 · the packaged main process registers the running version for newer-schema refusals before release polling starts", { timeout: 120_000 }, async () => {
+  const { text } = await bundled({
+    ...mainBuild(dist),
+    entryPoints: [],
+    stdin: {
+      contents: `
+        import "./main.ts";
+        export { NewerSchemaError } from "@storytree/library";
+      `,
+      resolveDir: import.meta.dirname,
+      sourcefile: "installed-app-main.test.ts",
+      loader: "ts",
+    },
+  });
+  const isolated = new Proxy(process, {
+    get(target, property) {
+      if (property === "argv") return [process.execPath, path.join(dist, "main.cjs"), "--callback-check", "--quit"];
+      if (property === "env") return { ...process.env, CI: "1", STORYTREE_HOME: dist };
+      if (property === "on" || property === "once") return () => isolated;
+      const value = Reflect.get(target, property, target) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const exitCodes: unknown[] = [];
+  const { NewerSchemaError } = run(text, {
+    app: {
+      isPackaged: true,
+      getVersion: () => "0.3.3545",
+      getAppPath: () => dist,
+      setPath: () => {},
+      disableDomainBlockingFor3DAPIs: () => {},
+      commandLine: { appendSwitch: () => {}, hasSwitch: () => false },
+      requestSingleInstanceLock: () => true,
+      exit: (code: unknown) => { exitCodes.push(code); },
+    },
+  }, isolated) as {
+    NewerSchemaError: new (id: string, type: string, version: number, knownVersion: number) => Error;
+  };
+  assert.deepEqual(exitCodes, [0]);
+  assert.equal(
+    new NewerSchemaError("increment_1", "increment", 4, 3).message,
+    "record \"increment_1\" (increment) was written on schema version 4, which is newer than version 3, the newest increment version this code knows: it is refused rather than guessed at. This installed storytree is version 0.3.3545. Quit and reopen storytree to install the newest release.",
+  );
 });

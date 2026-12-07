@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Group } from "three";
-import type { ClaimTint, PointerTint } from "@storytree/forest";
+import type { ClaimTint } from "@storytree/forest";
 import { islandNormal, onIslandSurface, sheetEyeZoom, usePlanetGrowth, type IslandDock } from "@storytree/forest-world/planet";
 import type { Island } from "@storytree/forest";
 import { IslandOpenWork, openWorkMarks, sizeOpenWork } from "./open-work.js";
@@ -16,7 +16,7 @@ import { islandLayoutSteps, type Link } from "../territories/link-layout.js";
 import { useLayingOut } from "./layout-progress.js";
 import { awaitingLayout, keptVersion, pageTerritorySearcher, searchIsland, subscribeKept } from "../territories/kept-layout.js";
 import { reducedMotion } from "./island-overlays.js";
-import { claimsInside, claimsOn, gatePosts, pointersOn } from "./planet-update.js";
+import { claimsInside, claimsOn } from "./planet-update.js";
 import { besideOpen } from "./top-marks.js";
 import { growLand, IslandOpening, presentDetail, TerritoryDrawOn, type GlobeSurfaces } from "./globe-surfaces.js";
 import type { DetailStore } from "./zoom-detail.js";
@@ -52,20 +52,18 @@ type TerritoriesProps = {
   links: readonly Link[];
   docks: readonly IslandDock[] | undefined;
   claimed: ReadonlyMap<string, ClaimTint>;
-  pointed: ReadonlyMap<string, PointerTint>;
   radius: number;
   lighting: Lighting;
   surfaces: GlobeSurfaces;
 };
 
 export function Territories(props: TerritoriesProps) {
-  const { story, land: given, coast: givenCoast, links, docks: givenDocks, claimed, pointed: allPointed } = props;
+  const { story, land: given, coast: givenCoast, links, docks: givenDocks, claimed } = props;
   const { clock } = useThree();
   const land = useKept(given, JSON.stringify), coast = useKept(givenCoast, JSON.stringify), docks = useKept(givenDocks, (docks) => JSON.stringify(docks ?? null));
   const parts = useKept(props.parts, (parts) => JSON.stringify(parts ?? null));
   const tints = useKept(claimed, tints => claimsOn(tints, land));
   const inside = useKept(claimed, tints => claimsInside(tints, parts ?? []));
-  const pointed = useKept(useMemo(() => pointersOn(allPointed, land), [allPointed, land]), (here) => JSON.stringify([...here]));
   const [joined] = useState(() => sinceFirstIsland(clock));
   const kept = useSyncExternalStore(subscribeKept, keptVersion);
   const searcher = useMemo(() => pageTerritorySearcher(), []);
@@ -77,7 +75,7 @@ export function Territories(props: TerritoriesProps) {
   const map = built?.map;
   useLayingOut(story, docks !== undefined && built?.asked === asked && map !== undefined);
   useEffect(() => { if (docks !== undefined) searchIsland(story, { shares: land.territories, coast, links, docks }, searcher); }, [story, land, coast, links, docks, searcher]);
-  return map === undefined || awaiting ? null : <IslandLand {...props} land={land} coast={coast} docks={docks} parts={parts} tints={tints} inside={inside} pointed={pointed} map={map} joined={waited ? Infinity : joined} />;
+  return map === undefined || awaiting ? null : <IslandLand {...props} land={land} coast={coast} docks={docks} parts={parts} tints={tints} inside={inside} map={map} joined={waited ? Infinity : joined} />;
 }
 
 const firstIsland = new WeakMap<object, number>();
@@ -128,7 +126,7 @@ function IslandLand(props: IslandLandProps) {
   return drawn === undefined ? null : <DrawnIsland {...props} drawn={drawn} />;
 }
 
-function DrawnIsland({ story, drawn, land, coast, docks, tints: allTints, inside, pointed, radius, lighting, surfaces, gate, picked: allPicked, selection, circled: allCircled, rung, detail, joined, opened, parts }: IslandLandProps & { drawn: DrawnLand }) {
+function DrawnIsland({ story, drawn, land, coast, docks, tints: allTints, inside, radius, lighting, surfaces, gate, picked: allPicked, selection, circled: allCircled, rung, detail, joined, opened, parts }: IslandLandProps & { drawn: DrawnLand }) {
   const { invalidate, clock, camera, size, gl, scene } = useThree();
   const relief = drawn.relief, onLand = drawn.onLand;
   const level = useSyncExternalStore(detail.subscribe, detail.get);
@@ -162,7 +160,7 @@ function DrawnIsland({ story, drawn, land, coast, docks, tints: allTints, inside
   useEffect(() => () => marks.dispose(), [marks]);
   const first = useRef(true);
   useEffect(() => {
-    marks.setLand(drawn.map, onLand, islandNormal(radius), land.files.length === 0, coast, drawn.roads === undefined ? undefined : gatePosts(drawn.roads.gates));
+    marks.setLand(drawn.map, onLand, islandNormal(radius), land.files.length === 0, coast);
     invalidate();
   }, [marks, drawn, land.files.length, coast, radius, onLand, invalidate]);
   useEffect(() => {
@@ -170,10 +168,6 @@ function DrawnIsland({ story, drawn, land, coast, docks, tints: allTints, inside
     first.current = false;
     invalidate();
   }, [marks, tints, clock, invalidate]);
-  useEffect(() => {
-    marks.pointers(pointed);
-    invalidate();
-  }, [marks, pointed, invalidate]);
   useFrame(() => {
     const zoom = sheetEyeZoom(camera, size);
     if (marks.frame(clock.getElapsedTime(), { zoom, eye: camera.quaternion, reduced: reducedMotion() })) invalidate();

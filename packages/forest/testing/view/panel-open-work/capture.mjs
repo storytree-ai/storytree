@@ -39,7 +39,7 @@ const live = await liveAnswers({ storytree, project: routed.project });
 const results = { story: story.title, capability: capability.title, library: expected };
 try {
   await runCapture({
-    folder: pictures, dist, answers: live.answers,
+    folder: pictures, dist, answers: live.answers, live,
     prepare: async ({ page, settle }) => {
       await page.waitForFunction(() => document.body.dataset.state === 'ready', undefined, { timeout: 180_000, polling: 200 });
       for (const button of ['Close help', 'Close app menu']) { const b = page.getByRole('button', { name: button, exact: true }); if (await b.isVisible().catch(() => false)) await b.click(); }

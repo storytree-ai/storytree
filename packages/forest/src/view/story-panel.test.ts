@@ -1,4 +1,3 @@
-// Capability 4 · Drill-down
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -300,7 +299,7 @@ test("4.15 an imported story's panel says it was here before storytree, assumed 
   }
 });
 
-test("4.36 a story's panel lists its extra checks with what sets each off, and shows no risk rating and no graph; a story without extra checks shows none", () => {
+test("4.36 a story's panel lists its extra checks with what sets each off, and shows no graph; a story without extra checks shows none", () => {
   const checks: NonNullable<StoryPanel["checks"]> = [
     { check: "a real-app run", trigger: "change" },
     { check: "a fresh-install sweep", trigger: "release", capability: "Install & update" },

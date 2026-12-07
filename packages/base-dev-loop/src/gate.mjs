@@ -153,7 +153,7 @@ function runCheck(step, { root, signal, forceSignal, env, command: { command, ar
     const terminate = (signal) => {
       if (!child.pid) return;
       try {
-        if (windows) execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+        if (windows) execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
         else process.kill(-child.pid, signal);
       } catch (error) {
         if (error.code !== "ESRCH" && child.exitCode === null) child.kill(signal);

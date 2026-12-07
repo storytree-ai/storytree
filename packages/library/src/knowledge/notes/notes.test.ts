@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +8,7 @@ import { z } from "zod";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../commands/index.js";
+import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
@@ -18,6 +17,25 @@ import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { RECENT_MS, refuseStaleEdit } from "./stale-edit.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+
+async function blankNoteWriter(t: { after(fn: () => Promise<void>): void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const write = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note")! as Verb<VerbInputs, NoteToolContext>;
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => [], notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  };
+  return { library, write, context };
+}
 
 test("6.36 · The library declares search_notes, find_text, open, write_note and correct_note as tools and none as a command; each artifact they show is handed to the door as a read, found as the session last saw it, and an artifact written with no place goes onto the shelf of the capability the session claimed last, inside the cover it opened last", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
@@ -29,6 +47,12 @@ test("6.36 · The library declares search_notes, find_text, open, write_note and
       await storytree.close();
     }
   });
+  useStoryKinds([{
+    kind: "sighting",
+    version: 1,
+    schema: z.object({ title: z.string().min(1), description: z.string().min(1), links: z.array(z.string()).optional() }).strict(),
+    note: { name: "Sighting" },
+  }]);
   const library = await storytree.openProject(project);
 
   const tools = NOTE_TOOLS.map((one) => mounted(one.tool) ? one.tool.name : undefined);
@@ -64,20 +88,13 @@ test("6.36 · The library declares search_notes, find_text, open, write_note and
 
   await assert.rejects(toolOf("write_note").act({ kind: "memory", fields: {}, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS), VerbRefusal);
 
-  const pattern = { title: "A window's end treated as inclusive", description: "Found by the CI harvest", instance: { run: 7, test: "2.1 · totals" }, caughtAt: "ci", reasoning: "It passed only once its pull request changed the window" };
-  const escaped = await toolOf("write_note").act({ kind: "escape", fields: pattern, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS);
-  assert.deepEqual(await library.get((escaped.data as { id: string }).id).then((record) => [record?.type, (record?.fields as { caughtAt?: string } | undefined)?.caughtAt]), ["escape", "ci"], "an escape pattern is written through the door");
-  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
-  const made = await create.act({ "<kind>": "escape", "<fields>": { ...pattern, title: "A retry counted as a pass", instance: JSON.stringify({ run: 8, test: "2.2 · retries" }) } }, { ...context, testedNumbers: async () => ({ tested: [], untested: [] }) }, WORDS);
-  assert.match(made.text, /^Wrote escape escape_[0-9a-f]{12}\./, "and through library new");
-  const narrowed = await toolOf("search_notes").act({ query: "retry counted as a pass", limit: undefined, history: false, kinds: ["escape"], projects: undefined }, context, WORDS);
-  assert.match(narrowed.text, /A retry counted as a pass/, "a search narrows to escape patterns");
-  const layers = ["test-writer", "builder", "lint", "tests", "mutation", "test-reviewer", "code-reviewer", "ci-linux", "ci-windows"].map((layer) => ({ layer, result: ["test-writer", "builder", "ci-windows"].includes(layer) ? "not-run" : "missed", evidence: `${layer} ran on the scratch branch and said nothing` }));
-  const drill = { title: "Drill: a retry tallied twice", description: "The window pattern replanted in the retry tally", pattern: (escaped.data as { id: string }).id, plant: { story: story.id, capability: form.id, file: "packages/form/src/tally.ts", shape: "a retry's end counted as inside its window" }, mode: "defect", layers, caughtBy: "none", fixer: "escaped", session: "red-team-lane", date: "2026-11-18" };
-  await toolOf("write_note").act({ kind: "drill", fields: drill, links: [], title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined }, context, WORDS);
-  const drills = await toolOf("search_notes").act({ query: "retry tallied", limit: undefined, history: false, kinds: ["drill"], projects: undefined }, context, WORDS);
-  assert.match(drills.text, /Drill: a retry tallied twice/, "a red-team drill is written through the door, and a search narrows to drills");
-  assert.doesNotMatch(drills.text, /A retry counted as a pass/, "and finds no escape pattern there");
+  const noPlace = { title: undefined, text: undefined, term: undefined, meaning: undefined, front_cover_of: undefined };
+  const written = await toolOf("write_note").act({ kind: "sighting", fields: { title: "A retry counted as a pass", description: "Found by the CI harvest" }, links: [], ...noPlace }, context, WORDS);
+  assert.equal((await library.get((written.data as { id: string }).id))?.type, "sighting", written.text);
+  await library.writeKnowledge("principle", { title: "A retry counted as a pass is a lie", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
+  const sightings = await toolOf("search_notes").act({ query: "retry counted as a pass", limit: undefined, history: false, kinds: ["sighting"], projects: undefined }, context, WORDS);
+  assert.match(sightings.text, /A retry counted as a pass\b/, "a sighting is written through the door, and a search narrows to sightings");
+  assert.doesNotMatch(sightings.text, /is a lie/, "and finds no principle there");
 });
 
 test("6.37 · One field round-trips byte for byte: library read --field and the open tool's field give a record's stored value exactly, and library edit @file writes it back unchanged", async (t) => {
@@ -383,4 +400,87 @@ test("6.43 · The open tool reads a question with an Evidence line naming each r
   assert.doesNotMatch((await open.act({ id: plain.id }, context, WORDS)).text, /Evidence/);
   await library.retire(research.id, "overtaken");
   assert.match((await open.act({ id: question.id }, context, WORDS)).text, new RegExp(`Evidence: ${research.id} \\(no longer live\\)$`), "a link whose record was retired says so");
+});
+
+test("6.51 · write_note refuses non-empty fields on a decision or definition, naming the direct arguments and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const direct = { links: [], front_cover_of: undefined };
+
+  await assert.rejects(
+    write.act({ kind: "decision", fields: { title: "Nested" }, title: "Direct", text: "Passed directly.", term: undefined, meaning: undefined, ...direct }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "A decision takes title and text directly.",
+  );
+  await assert.rejects(
+    write.act({ kind: "definition", fields: { term: "Nested" }, term: "Direct", meaning: "Passed directly.", title: undefined, text: undefined, ...direct }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "A definition takes term and meaning directly.",
+  );
+  assert.deepEqual(await library.list("decision"), [], "no decision was written");
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.52 · write_note refuses links or frontCoverOf nested in fields, requiring direct placement arguments and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const direct = { kind: "principle", title: undefined, text: undefined, term: undefined, meaning: undefined, links: [], front_cover_of: undefined };
+
+  await assert.rejects(
+    write.act({ ...direct, fields: { title: "Nested links", links: ["decision_nested"] } }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Give links or front_cover_of directly to name the artifact's place.",
+  );
+  await assert.rejects(
+    write.act({ ...direct, fields: { title: "Nested cover", frontCoverOf: "capability_nested" } }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Give links or front_cover_of directly to name the artifact's place.",
+  );
+  assert.deepEqual(await library.list("principle"), [], "no principle was written");
+});
+
+test("6.53 · write_note refuses a decision or definition with a required direct argument missing or another kind's direct argument, naming the exact arguments and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const cases = [
+    {
+      input: { kind: "decision", title: "Missing text", text: undefined, term: undefined, meaning: undefined },
+      message: "A decision is written with title and text.",
+    },
+    {
+      input: { kind: "definition", term: "Missing meaning", meaning: undefined, title: undefined, text: undefined },
+      message: "A definition is written with term and meaning.",
+    },
+    {
+      input: { kind: "decision", title: "Extra term", text: "A decision's text.", term: "Not a decision argument", meaning: undefined },
+      message: "A decision is written with title and text, not term.",
+    },
+    {
+      input: { kind: "definition", term: "Extra title", meaning: "A definition's meaning.", title: "Not a definition argument", text: undefined },
+      message: "A definition is written with term and meaning, not title.",
+    },
+  ] as const;
+
+  for (const one of cases) {
+    await assert.rejects(
+      write.act({ ...one.input, fields: {}, links: [], front_cover_of: undefined }, context, WORDS),
+      (error: unknown) => error instanceof VerbRefusal && error.message === one.message,
+      one.message,
+    );
+  }
+  assert.deepEqual(await library.list("decision"), [], "no decision was written");
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.54 · write_note refuses front_cover_of on a definition, saying only a decision can be a front cover and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+
+  await assert.rejects(
+    write.act({ kind: "definition", fields: {}, term: "Misplaced", meaning: "Not a front cover.", title: undefined, text: undefined, links: [], front_cover_of: "capability_unneeded" }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision can be a front cover.",
+  );
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.55 · write_note refuses justifications on a definition, saying only a decision carries them and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+
+  await assert.rejects(
+    write.act({ kind: "definition", fields: {}, term: "Unjustified", meaning: "Not a decision link.", title: undefined, text: undefined, links: [], justifications: { decision_unneeded: "Not allowed here." }, front_cover_of: undefined }, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision carries justifications, of the decisions it links to.",
+  );
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
 });

@@ -1,5 +1,5 @@
 export { addedEdges, checkClauseSupersession, checkFrontCover, decisionEdgeTargets, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, withClauses } from "./decision-log.js";
-export type { ArchivedDecisionLink, ArchivedLink, ClauseSupersession, DecisionLinkBacklog, DecisionLinkChanges, DecisionLinkCounts, DecisionLinkDay, DecisionLinkSpan, DecisionNumberPlan, DecisionStatus, DecisionView, NarrowsMove, NewDecision, SupersessionPair, SupersessionPairs } from "./decision-log.js";
+export type { ArchivedDecisionLink, ArchivedLink, ClauseSupersession, DecisionLinkBacklog, DecisionLinkChanges, DecisionLinkCounts, DecisionLinkDay, DecisionLinkSpan, DecisionStatus, DecisionView, NarrowsMove, NewDecision, SupersessionPair, SupersessionPairs } from "./decision-log.js";
 export { annotate, correct } from "./corrections.js";
 export type { Annotation, Correction } from "./corrections.js";
 export { DecisionRefusal, editDecision, justificationSaid, recordDecision, supersede, supersededLines } from "./supersede.js";

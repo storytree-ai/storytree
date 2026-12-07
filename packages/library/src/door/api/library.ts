@@ -1,0 +1,142 @@
+import type { AnnotatedTree, ChangedOnMain, HealthWorkItem, NamedOnMain, PluginOnMain } from "../../map/index.js";
+import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
+import type { Pool } from "pg";
+import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+
+import { fyiMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../../work/index.js";
+
+export interface Storytree {
+  openProject(name: string, options?: OpenOptions): Promise<Library>;
+  listProjects(): Promise<string[]>;
+  projectIdentities(): Promise<Record<string, string>>;
+  snapshot(name: string): Promise<ProjectSnapshot>;
+  restore(name: string, snapshot: ProjectSnapshot): Promise<void>;
+  dropProject(name: string): Promise<void>;
+  ownDatabase(name: string, options?: OwnDatabaseOptions): Promise<Pool>;
+  close(): Promise<void>;
+}
+
+const FROM_RECORDS = ["get", "history", "revert", "revertWrites", "writtenBy"] as const satisfies readonly (keyof Project["records"])[];
+const FROM_WORK = [
+  "addStory", "editStory", "mapStories", "importPluginPlan", "addCapability", "editCapability", "setProposed", "addContract", "editContract", "addEdge", "editEdge", "dependsOn", "moveDependsOnToEdges", "anchor", "setAnchor", "prCutover", "setPrCutover",
+] as const satisfies readonly (keyof Project["work"])[];
+const FROM_FLIGHT = [
+  "addIncrement", "advanceIncrement", "returnIncrement", "closeIncrement", "correctIncrementClosure", "moveIncrement", "editIncrement", "pendChange", "stalePending", "applyPending", "dropPending", "settleClosedPending", "openListing",
+  "createArc", "editArc", "arcsFor", "parkArc", "unparkArc", "arcView", "arcViews", "boardArcs", "closedArcs",
+  "addWait", "removeWait", "waitHolds", "addWaitFor", "removeWaitFor", "waitsFor", "holds", "tellUntold", "investigateFlake",
+  "raiseQuestion", "settleQuestion", "questions", "heldOnQuestion", "checkQuestion", "renewQuestion", "editQuestion", "linkNamedEvidence", "moveQuestion", "lapsedQuestions",
+  "predictQuestion", "questionPrediction", "scoreQuestion", "prepQuestion", "questionDeviation",
+] as const satisfies readonly (keyof Project["flight"])[];
+const FROM_HEALTH = ["reportHealth", "recordVerified", "recordVerifiedAll", "recordObserved", "recordUnclaimed", "markVerifiedPending", "health", "healthHistory"] as const satisfies readonly (keyof Project["health"])[];
+const FROM_KNOWLEDGE = [
+  "recordDecision", "setDecisionNumberFloor",
+  "writeKnowledge", "defineTerm", "editNote", "search", "searchEach", "rank", "rankAll", "findPhrase",
+  "relatedNotes", "related", "relatedEach", "definitions", "frontCovers", "decision", "decisions", "composeStatement", "moveNarrowsToClauses", "supersessionPairs", "decisionLinkBacklog", "decisionLinkChanges", "archivedLinks", "pruneLink", "restoreLink", "refile",
+] as const satisfies readonly (keyof Project["knowledge"])[];
+const FROM_LINEAGE = ["factory", "markFactory", "recordFactory"] as const satisfies readonly (keyof Project["lineage"])[];
+const FROM_DATA = ["counts", "latestChanges", "findByTitle", "decisionNumbered"] as const satisfies readonly (keyof DataQuestions)[];
+
+export interface Library
+  extends Pick<Project["records"], (typeof FROM_RECORDS)[number]>,
+    Pick<Project["work"], (typeof FROM_WORK)[number]>,
+    Pick<Project["flight"], (typeof FROM_FLIGHT)[number]>,
+    Pick<Project["health"], (typeof FROM_HEALTH)[number]>,
+    Pick<Project["knowledge"], (typeof FROM_KNOWLEDGE)[number]>,
+    Pick<Project["lineage"], (typeof FROM_LINEAGE)[number]>,
+    Pick<DataQuestions, (typeof FROM_DATA)[number]>,
+    PluginRecordMethods,
+    MediaMethods {
+  readonly name: string;
+  readonly identity: string;
+  list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
+  inherited(): Promise<SchemaRecord[]>;
+  naming(id: string): Promise<SchemaRecord[]>;
+  linkingIn(id: string): Promise<SchemaRecord[]>;
+  factoryLibrary(): Library | undefined;
+  reach(name: string): Promise<Library>;
+  reachAll(): Promise<Reached<Library>[]>;
+  workSurvey(at?: Date, options?: Omit<SurveyOptions, "empty">): Promise<WorkSurvey>;
+  projectTree(options?: { readonly pendingOf?: string | undefined }): Promise<AnnotatedTree>;
+  healthWorklist(options?: { readonly changed?: ReadonlyMap<string, ChangedOnMain>; readonly named?: NamedOnMain; readonly plugins?: ReadonlyMap<string, PluginOnMain> }): Promise<HealthWorkItem[]>;
+  retireQuestion(id: string, reason: string, options?: WriteOptions): Promise<string[] | null>;
+  retire(id: string, reason: string, options?: WriteOptions): Promise<void>;
+  inOneWrite<T>(work: () => Promise<T>, options?: { readonly signal?: AbortSignal }): Promise<T>;
+  changesSince(cursor: number, filter?: ChangesFilter): Promise<Changes>;
+  recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
+  unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
+  markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  close(): Promise<void>;
+}
+
+const FROM_SERVER = ["close", "dropProject", "listProjects", "ownDatabase", "projectIdentities", "restore", "snapshot"] as const satisfies readonly (keyof Server)[];
+
+export async function connect(options: ConnectOptions): Promise<Storytree> {
+  const server = await connectServer(options);
+  return { ...take(server, FROM_SERVER), openProject: async (name, opened) => libraryOf(await server.openProject(name, opened)) };
+}
+
+async function emptyArcs(pool: Project["pool"], arcs: readonly string[]): Promise<ReadonlySet<string>> {
+  const { rows } = await pool.query<{ id: string }>(
+    "SELECT a.id FROM unnest($1::text[]) AS a(id) WHERE NOT EXISTS (SELECT 1 FROM record WHERE type = 'increment' AND fields->>'arc' = a.id)",
+    [arcs],
+  );
+  return new Set(rows.map(({ id }) => id));
+}
+
+function libraryOf(project: Project): Library {
+  let factory: Library | undefined;
+  const reached = new Map<Project, Library>();
+  const other = (opened: Project): Library => {
+    if (opened === project) return library;
+    let found = reached.get(opened);
+    if (found === undefined) reached.set(opened, (found = { ...libraryOf(opened), close: async () => undefined }));
+    return found;
+  };
+  const library: Library = {
+    name: project.name,
+    identity: project.identity,
+    ...take(project.records, FROM_RECORDS),
+    ...take(project.work, FROM_WORK),
+    ...take(project.flight, FROM_FLIGHT),
+    ...take(project.health, FROM_HEALTH),
+    ...take(project.knowledge, FROM_KNOWLEDGE),
+    ...take(project.lineage, FROM_LINEAGE),
+    ...take(new DataQuestions(project.pool), FROM_DATA),
+    list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]> {
+      return project.records.list(kind);
+    },
+    naming: (id) => naming(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
+    linkingIn: (id) => linkingIn(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
+    inherited: async () => (project.records instanceof InheritedRecords ? project.records.inherited() : []),
+    factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= { ...libraryOf(project.factory), close: async () => undefined })),
+    reach: async (name) => other(await project.reach(name)),
+    reachAll: async () => (await project.reachAll()).map((each) => (each.opened === undefined ? each : { project: each.project, opened: other(each.opened) })),
+    workSurvey: (at, options) => project.flight.workSurvey(at, { ...options, empty: (arcs) => emptyArcs(project.pool, arcs) }),
+    async projectTree(options) {
+      const parked = await project.flight.parkedCapabilities();
+      if (options?.pendingOf === undefined || !couldBeId(options.pendingOf)) return project.health.annotate(undefined, parked);
+      const tree = await project.work.projectTree();
+      return project.health.annotate((await project.flight.withPending(options.pendingOf, tree)) ?? tree, parked);
+    },
+    healthWorklist: (options) => project.health.worklist({ ...(options?.changed === undefined ? {} : { changed: options.changed }), ...(options?.named === undefined ? {} : { named: options.named }), ...(options?.plugins === undefined ? {} : { plugins: options.plugins }) }),
+    ...pluginRecordMethods(project),
+    inOneWrite: (work, options) => project.transactions.inOneWrite(work, options?.signal),
+    async retireQuestion(id, reason, options) {
+      if (!couldBeId(id)) return null;
+      return project.flight.retireQuestion(id, reason, options);
+    },
+    async retire(id, reason, options) {
+      if (!couldBeId(id)) return;
+      await project.flight.retire(id, reason, options);
+    },
+    changesSince: (cursor, filter) => changesSince(project.records, cursor, filter),
+    ...fyiMethods(project.records),
+    ...mediaMethods(project),
+    close: () => project.close(),
+  };
+  return library;
+}
+
+function take<Part extends object, Name extends keyof Part>(part: Part, names: readonly Name[]): Pick<Part, Name> {
+  return Object.fromEntries(names.map((name) => [name, (part[name] as (...args: never[]) => unknown).bind(part)])) as Pick<Part, Name>;
+}

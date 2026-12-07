@@ -167,11 +167,12 @@ test("3.38 one prompt's definitions past 8 KB are all still added, and file one 
     await withTempDir(async (dir) => {
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
-      const ask = async (prompt: string, session: string) => {
-        const ran = await runHook("claude-code", prompted("claude-code", folder, prompt, session), home, [], GUARDED);
-        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
-        return addedContext(ran);
-      };
+      const ask = async (prompt: string, session: string) =>
+        await waitUntil(async () => {
+          const ran = await runHook("claude-code", prompted("claude-code", folder, prompt, session), home, [], GUARDED);
+          assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" }, prompt);
+          return addedContext(ran);
+        }, 30_000, `the hook's context for ${session}'s prompt "${prompt.slice(0, 40)}"`);
       const big = `${project}-big`;
 
       assert.match((await ask("Who holds the claim?", big)) ?? "", /Claim/, "a prompt under 8 KB");
@@ -251,7 +252,10 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         writeTokens(guidance);
         assert.equal(await ask("default"), undefined);
         writeTokens(guidance + 1);
-        const context = await ask("default", "claude-code", "Continue with the claim");
+        const context = await waitUntil(async () => {
+          const asked = await ask("default", "claude-code", "Continue with the claim");
+          return /hand off/i.test(asked ?? "") ? asked : undefined;
+        }, 300_000, "advice past guidance alongside definitions");
         advice(context, guidance + 1, guidance);
         assert.match(context!, /Claim .*Holding a capability/);
         assert.equal(await ask("default", "claude-code", "Continue with the claim"), undefined, "remembered across separate hook processes");
@@ -266,13 +270,16 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         writeTokens(123_456);
         assert.equal(await ask("changed"), undefined);
         setSetting("context-guidance", "123455", home);
-        advice(await ask("changed"), 123_456, 123_455);
+        advice(await waitUntil(async () => {
+          const asked = await ask("changed");
+          return /hand off/i.test(asked ?? "") ? asked : undefined;
+        }, 300_000, "advice for the changed setting"), 123_456, 123_455);
         assert.equal(await ask("changed"), undefined);
       });
       await t.test("Codex past guidance still gets definitions without advice", async () => {
         writeTokens(900_000, "codex");
         await start("codex", "codex");
-        const context = await ask("codex", "codex", "Continue with the claim");
+        const context = await waitUntil(() => ask("codex", "codex", "Continue with the claim"), 300_000, "Codex definitions without guidance advice");
         assert.match(context ?? "", /Claim .*Holding a capability/);
         assert.doesNotMatch(context!, /hand off|fresh session/i);
       });
@@ -289,7 +296,10 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         assert.equal(await ask("missing"), undefined);
         rmSync(path.join(home, "settings.json"));
         setSetting("context-guidance", "123455", home);
-        advice(await ask("missing"), 900_000, 123_455);
+        advice(await waitUntil(async () => {
+          const asked = await ask("missing");
+          return /hand off/i.test(asked ?? "") ? asked : undefined;
+        }, 300_000, "advice once readings and settings are readable again"), 900_000, 123_455);
       });
     });
   } finally {

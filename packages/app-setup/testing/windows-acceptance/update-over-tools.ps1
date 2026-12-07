@@ -311,15 +311,19 @@ $null = Step 'version' {
 # The candidate's app, started by the setup, points the agents at its own build's copy (contract 4.42).
 $null = Step 'repoint' {
   $deadline = (Get-Date).AddSeconds($RepointSeconds)
+  $now = $null
+  $hookRuns = $false
   while ((Get-Date) -lt $deadline) {
     $now = Get-McpScript
+    $hookRuns = $false
     if ($now -ne $fromMcp -and -not $now.StartsWith($installDir, [StringComparison]::OrdinalIgnoreCase)) {
       $hooks = (Get-Content -LiteralPath $claudeSettings -Raw -Encoding UTF8)
-      if ($hooks.Contains((Split-Path $fromMcp).Replace('\', '\\'))) { throw "the registration moved to $now, but a hook still runs $(Split-Path $fromMcp)" }
-      return "registered $now"
+      $hookRuns = $hooks.Contains((Split-Path $fromMcp).Replace('\', '\\'))
+      if (-not $hookRuns) { return "registered $now" }
     }
     Start-Sleep -Seconds 5
   }
+  if ($hookRuns) { throw "the registration moved to $now, but a hook still runs $(Split-Path $fromMcp) after $RepointSeconds s" }
   throw "the registration still runs $(Get-McpScript) after $RepointSeconds s"
 }
 

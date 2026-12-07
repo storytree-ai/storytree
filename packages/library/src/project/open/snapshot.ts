@@ -118,9 +118,6 @@ export async function readSnapshot(pool: Pool, project: string): Promise<Project
              FROM media ORDER BY record_id COLLATE "C", name COLLATE "C"`,
         )).rows
         : [];
-      const embeddings = (await client.query<SnapshotEmbedding>(
-        `SELECT model, key, encode(vector, 'base64') AS vector FROM embedding ORDER BY model, key COLLATE "C"`,
-      )).rows;
       return {
         format: "storytree-project-snapshot",
         version: 1,
@@ -151,9 +148,6 @@ export async function readSnapshot(pool: Pool, project: string): Promise<Project
             ...(row.added_by === null ? {} : { addedBy: row.added_by }),
             bytes: row.bytes.replaceAll("\n", ""),
           })),
-        }),
-        ...(embeddings.length === 0 ? {} : {
-          embeddings: embeddings.map((row) => ({ model: row.model, key: row.key, vector: row.vector.replaceAll("\n", "") })),
         }),
       };
     } finally {

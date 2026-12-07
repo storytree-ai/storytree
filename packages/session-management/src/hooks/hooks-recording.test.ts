@@ -1,7 +1,7 @@
 // Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import { before, test } from "node:test";
@@ -187,6 +187,84 @@ test("3.3 with storytree stopped, with garbage input, or outside a storytree pro
     }
     assert.deepEqual(await linesOf(project), [], "nothing written for the project");
     assert.equal(await linesAnywhereFor(session), 0, "nothing written anywhere for the session");
+  });
+});
+
+test("3.77 a session started in a project whose shell then runs a command from a folder outside it has that command recorded in the project, under the project's folder", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  await withTempDir(async (dir) => {
+    const folder = await projectFolder(dir, project);
+    const outside = path.join(dir, "elsewhere");
+    mkdirSync(outside);
+    const home = storytreeHome(dir, true);
+    const session = "b2ef2128-23c1-4a1e-b126-4fa79b2c2a97";
+    const started = await runHook("claude-code", recorded("claude-code", "session-start-startup", folder), home, [], GUARDED);
+    assert.deepEqual({ code: started.code, stdout: started.stdout, stderr: started.stderr }, { code: 0, stdout: "", stderr: "" }, "session start");
+    const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", outside), home, [], GUARDED);
+    assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, "command from outside");
+    const common = { project, session, harness: "claude-code", source: "hook", folder, machine: MACHINE } as const;
+    assert.deepEqual((await linesOf(project)).map(written), [
+      { ...common, kind: "session-started", how: "startup" },
+      { ...common, kind: "command-run", command: "echo probe-command", call: "toolu_0198fGg1AbRnVBG34suBFFTy" },
+    ]);
+  });
+});
+
+const START_FROM_OUTSIDE = (folder: string, outside: string, session: string): [string, string] => [
+  JSON.stringify({ ...JSON.parse(recorded("claude-code", "session-start-startup", folder)), session_id: session }),
+  JSON.stringify({ ...JSON.parse(recorded("claude-code", "post-tool-use-bash", outside)), session_id: session }),
+];
+
+test("3.77 a session id that is not a plain file name (a path out of the folder, a slash, a leading dot) is not remembered, so its command from outside the project writes nothing and nothing is made beside the remembered folders", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  await withTempDir(async (dir) => {
+    const folder = await projectFolder(dir, project);
+    const outside = path.join(dir, "elsewhere");
+    mkdirSync(outside);
+    const home = storytreeHome(dir, true);
+    const sessions = [`../escape-${project}`, `a/${project}`, `.hidden-${project}`];
+    for (const session of sessions) {
+      const [start, command] = START_FROM_OUTSIDE(folder, outside, session);
+      let afterStart = 0;
+      for (const [what, input] of [["session start", start], ["command from outside", command]] as const) {
+        const ran = await runHook("claude-code", input, home, [], GUARDED);
+        assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, `${session}: ${what}`);
+        if (what === "session start") afterStart = await linesAnywhereFor(session, ["hook-times"]);
+      }
+      assert.equal(await linesAnywhereFor(session, ["hook-times"]), afterStart, `${session}: nothing more written anywhere`);
+    }
+    assert.deepEqual((await linesOf(project)).map((line) => [line.session, line.kind]), sessions.map((session) => [session, "session-started"]));
+    assert.equal(existsSync(path.join(home, `escape-${project}`)), false, "nothing written outside session-folders");
+    assert.equal(existsSync(path.join(home, "session-folders", "a")), false, "no folder made for a slash in the id");
+    assert.equal(existsSync(path.join(home, "session-folders", `.hidden-${project}`)), false, "no dot file made for a leading dot");
+  });
+});
+
+test("3.3 a session whose remembered folder is empty, only blank, or unreadable writes nothing for its command from outside the project, and traces no failure", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  await withTempDir(async (dir) => {
+    const folder = await projectFolder(dir, project);
+    const outside = path.join(dir, "elsewhere");
+    mkdirSync(outside);
+    const home = storytreeHome(dir, true);
+    const spoilt: [string, (file: string) => void][] = [
+      ["empty", (file) => writeFileSync(file, "")],
+      ["blank", (file) => writeFileSync(file, " \n")],
+      ["unreadable", (file) => { rmSync(file); mkdirSync(file); }],
+    ];
+    for (const [what, spoil] of spoilt) {
+      const session = `remembered-${what}-${project}`;
+      const [start, command] = START_FROM_OUTSIDE(folder, outside, session);
+      await runHook("claude-code", start, home, [], GUARDED);
+      const afterStart = await linesAnywhereFor(session, ["hook-times"]);
+      spoil(path.join(home, "session-folders", session));
+      const ran = await runHook("claude-code", command, home, [], GUARDED);
+      assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, what);
+      assert.equal(await linesAnywhereFor(session, ["hook-times"]), afterStart, `${what}: nothing more written anywhere`);
+      assert.deepEqual(hookFailures(home, session), [], `${what}: no failure traced`);
+    }
+    assert.deepEqual((await linesOf(project)).map((line) => [line.session, line.kind]),
+      spoilt.map(([what]) => [`remembered-${what}-${project}`, "session-started"]));
   });
 });
 

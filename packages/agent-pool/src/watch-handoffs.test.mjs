@@ -341,6 +341,58 @@ test("4.30 · a hand-over that finds no machine names the file to set it in; on 
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
 });
 
+test("4.67 · a hand-over off the box where GitHub's GraphQL is refused holds the session's claims on the pull request's own head branch, read through the REST API, never on the branch of the folder it runs from", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-rest-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const pull = { number: 41, state: "open", head: { ref: "claude/pr-41", repo: { name: "storytree", full_name: "storytree-ai/storytree", owner: { login: "storytree-ai" } } },
+    base: { repo: { full_name: "storytree-ai/storytree" } } };
+  const lines = [], stories = [];
+  const exec = async (command, args) => {
+    const words = args.join(" ");
+    if (command === "git") return { stdout: "claude/cloud-harness\n" };
+    if (command === "gh" && /\bgraphql\b|\bpr view\b/.test(words)) throw Object.assign(new Error(`gh ${words}`), { stderr: "HTTP 403: GraphQL is not available" });
+    if (command === "gh" && words.includes("repos/storytree-ai/storytree/pulls/41")) return { stdout: JSON.stringify(pull) };
+    if (command === "gh") throw new Error(`unexpected gh ${words}`);
+    stories.push(args.slice(2));
+    return { stdout: "" };
+  };
+  assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "linux", exec, out: (line) => lines.push(line) }), 0, lines.join("\n"));
+  assert.deepEqual(stories.find((args) => args[0] === "workspace" && args[1] === "hold"),
+    ["workspace", "hold", "41", "--holder", SESSION, "--branch", "claude/pr-41", "--increment", "increment_one"], lines.join("\n"));
+});
+
+test("4.32 · a hand-over read through the REST API refuses a pull request whose head is on a fork or that has merged, and holds nothing for it", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-rest-refused-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const repo = (full) => ({ name: full.split("/")[1], full_name: full, owner: { login: full.split("/")[0] } });
+  const refuse = async (pull) => {
+    const lines = [], commands = [];
+    const exec = async (command, args) => {
+      if (command === "gh") return { stdout: JSON.stringify(pull) };
+      if (command === "git") return { stdout: "claude/cloud-harness\n" };
+      commands.push(args.slice(2));
+      return { stdout: "" };
+    };
+    const code = await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "linux", exec, out: (line) => lines.push(line) });
+    return { code, text: lines.join("\n"), commands };
+  };
+  const base = { full_name: "storytree-ai/storytree" };
+
+  const fork = await refuse({ state: "open", head: { ref: "claude/pr-41", repo: repo("mallory/storytree") }, base: { repo: base } });
+  assert.equal(fork.code, 1, fork.text);
+  assert.match(fork.text, /^not handed over: PR #41's head is not on storytree-ai\/storytree/, fork.text);
+  assert.deepEqual(fork.commands, [], "no wait and no hold is written for a fork's pull request");
+
+  const merged = await refuse({ state: "closed", merged_at: "2026-12-04T10:00:00Z", head: { ref: "claude/pr-41", repo: repo("storytree-ai/storytree") }, base: { repo: base } });
+  assert.equal(merged.code, 1, merged.text);
+  assert.match(merged.text, /^not handed over: PR #41 on storytree-ai\/storytree is merged, not open/, merged.text);
+  assert.deepEqual(merged.commands, [], "no wait and no hold is written for a merged pull request");
+});
+
 test("4.44 · a hand-over GitHub cannot be asked about names why, a missing shared checkout or gh's own error, never a fork's refusal", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "lane-watch-"));
   t.after(() => removeTemp(dir));

@@ -1,4 +1,3 @@
-// Capability 10 · Plan view
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";

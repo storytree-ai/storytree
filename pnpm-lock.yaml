@@ -357,6 +357,9 @@ importers:
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
     devDependencies:
       '@storytree/test-waits':
         specifier: workspace:*
@@ -523,6 +526,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/ci-harvest':
+        specifier: workspace:*
+        version: link:../ci-harvest
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -916,6 +922,9 @@ importers:
       '@storytree/arc-surface':
         specifier: workspace:*
         version: link:../arc-surface
+      '@storytree/ci-harvest':
+        specifier: workspace:*
+        version: link:../ci-harvest
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:../code-measures
@@ -1138,6 +1147,9 @@ importers:
       '@storytree/agent-pool':
         specifier: workspace:*
         version: link:../agent-pool
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../property-checks
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -1172,6 +1184,9 @@ importers:
       '@storytree/local-postgres':
         specifier: workspace:*
         version: link:../local-postgres
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../property-checks
       '@storytree/surface-feedback':
         specifier: workspace:*
         version: link:../surface-feedback

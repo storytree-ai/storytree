@@ -1,4 +1,3 @@
-// Capability 16 · The command schema: the shapes a story declares its verbs with, which every story downstream imports
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -102,6 +102,9 @@ let queueVersion = 0, queueSeen = "[]";
 export function islandsSearching(): ReadonlySet<string> {
   return new Set([...(inFlight === undefined ? [] : [inFlight.story]), ...waiting.keys()]);
 }
+export function activeIslandSearch(): string | undefined {
+  return inFlight?.story;
+}
 export function subscribeSearching(listener: () => void): () => void {
   queueListeners.add(listener);
   return () => { queueListeners.delete(listener); };

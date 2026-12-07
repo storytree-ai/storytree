@@ -89,7 +89,9 @@ export class PgTransactions implements Transactions {
       const current = await lockCurrent(client, input.id);
       const record = savedRecord(await numberedIn(client, input), current, now());
       check(record, input.validate);
-      await appendEvent(client, current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, await this.#mark(input.outsideRead, record.type));
+      if (current === undefined || input.history !== false) {
+        await appendEvent(client, current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, await this.#mark(input.outsideRead, record.type));
+      }
       await putRecord(client, record);
       return record;
     }, input.signal);
@@ -102,15 +104,16 @@ export class PgTransactions implements Transactions {
       const { rows } = await client.query<RecordRow>(`SELECT ${RECORD_COLUMNS} FROM record WHERE id = ANY($1::text[]) FOR UPDATE`, [inputs.map(({ id }) => id)]);
       const current = new Map(rows.map((row) => [row.id, recordOf(row)]));
       const at = now();
-      const writes: { action: HistoryEntry["action"]; record: RecordEnvelope; actor: string | undefined; mark: string[] | undefined }[] = [];
+      const writes: { action: HistoryEntry["action"]; record: RecordEnvelope; actor: string | undefined; history: boolean | undefined; mark: string[] | undefined }[] = [];
       for (const input of inputs) {
         const record = savedRecord(input, current.get(input.id), at);
         check(record, input.validate);
-        writes.push({ action: current.has(input.id) ? "updated" : "created", record, actor: input.actor, mark: await this.#mark(input.outsideRead, record.type) });
+        writes.push({ action: current.has(input.id) ? "updated" : "created", record, actor: input.actor, history: input.history, mark: await this.#mark(input.outsideRead, record.type) });
       }
       for (let start = 0; start < writes.length; start += SAVE_CHUNK) {
         const chunk = writes.slice(start, start + SAVE_CHUNK);
-        await appendEvents(client, chunk, chunk.some(({ mark }) => mark !== undefined));
+        const events = chunk.filter(({ action, history }) => action === "created" || history !== false);
+        if (events.length > 0) await appendEvents(client, events, events.some(({ mark }) => mark !== undefined));
         await putRecords(client, chunk.map(({ record }) => record));
       }
       return writes.map(({ record }) => record);
@@ -126,6 +129,8 @@ export class PgTransactions implements Transactions {
 
   async list(type: string | readonly string[], filter: ListFilter = {}): Promise<RecordEnvelope[]> {
     filter = listFilter(filter);
+    if (filter.names?.includes("\u0000")) return [];
+    if (filter.ids !== undefined) filter = { ...filter, ids: filter.ids.filter((id) => !id.includes("\u0000")) };
     const params: unknown[] = [type];
     const bind = (value: unknown): string => { params.push(value); return `$${params.length}`; };
     const clauses = [typeof type === "string" ? "type = $1" : "type = ANY($1::text[])"];
@@ -188,7 +193,7 @@ export class PgTransactions implements Transactions {
     const input = revertInput(given);
     return this.#write(async (client) => {
       const current = await lockCurrent(client, input.id);
-      const { rows } = await client.query<{ action: HistoryEntry["action"]; record: RecordEnvelope; newest: string }>(
+      const { rows } = input.id.includes("\u0000") ? { rows: [] } : await client.query<{ action: HistoryEntry["action"]; record: RecordEnvelope; newest: string }>(
         `SELECT action, record, (SELECT MAX(seq) FROM record_event WHERE record_id = $1) AS newest
          FROM record_event WHERE record_id = $1 AND seq = $2`,
         [input.id, input.to],
@@ -228,6 +233,7 @@ export class PgTransactions implements Transactions {
 
   async history(given: HistoryFilter = {}): Promise<HistoryEntry[]> {
     const filter = historyFilter(given);
+    if (filter.id?.includes("\u0000")) return [];
     const conditions: string[] = [];
     const params: unknown[] = [];
     const narrow = (condition: (param: string) => string, value: unknown) => {

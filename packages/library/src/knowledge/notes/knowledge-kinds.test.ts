@@ -1,4 +1,3 @@
-// Capability 6 · Notes
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -41,7 +40,7 @@ for (const backend of BACKENDS) {
     });
   };
 
-  contract("6.6", "each of the six kinds is saved with its required fields, and refused, naming the field, without one", async ({ knowledge, transactions }) => {
+  contract("33.2", "each of the six kinds is saved with its required fields, and refused, naming the field, without one", async ({ knowledge, transactions }) => {
     const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
     const kinds = fullKinds(reading.id);
     assert.deepEqual(Object.keys(kinds).sort(), Object.keys(REQUIRED).sort());

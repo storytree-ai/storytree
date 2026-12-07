@@ -1,8 +1,8 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, loopThrough, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
-import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "./kinds.js";
-import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionNumberPlan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
+import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
+import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
 import { MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";
 import { relatedEach, relatedTo, type Related, type RelatedOptions, type SimilarityDoc } from "./similarity.js";
@@ -121,7 +121,6 @@ function refuseFrozenEdit(note: Note, change: object): void {
 
 const NOTE: Expected = artifactsOnly(noteTypes);
 const ENFORCEABLE: Expected = { name: "principle or guardrail", types: ["principle", "guardrail"], why: "a check enforces the principle or guardrail note that carries its rule's reason" };
-const REPLANTABLE: Expected = { name: "escape pattern", types: ["escape"], why: "a drill replants a harvested escape pattern" };
 
 export class Knowledge {
   readonly #records: SchemaRecords;
@@ -140,22 +139,6 @@ export class Knowledge {
 
   setDecisionNumberFloor(floor: number, options: WriteOptions & { readonly apply?: boolean } = {}): Promise<number> {
     return this.#log.setDecisionNumberFloor(floor, options);
-  }
-
-  numberDecision(id: string, number: number, options?: WriteOptions): Promise<SchemaRecord<"decision">> {
-    return this.#log.numberDecision(id, number, options);
-  }
-
-  decisionNumberPlan(): Promise<DecisionNumberPlan[]> {
-    return this.#log.decisionNumberPlan();
-  }
-
-  numberDecisionsFromFullRecord(options: WriteOptions & { readonly apply?: boolean } = {}): Promise<DecisionNumberPlan[]> {
-    return this.#log.numberDecisionsFromFullRecord(options);
-  }
-
-  numberFoundingDecisions(options: WriteOptions & { readonly apply?: boolean } = {}): Promise<DecisionNumberPlan[]> {
-    return this.#log.numberFoundingDecisions(options);
   }
 
   decision(id: string): Promise<DecisionView | null> {
@@ -384,16 +367,16 @@ export class Knowledge {
     const graph = new Map<string, readonly unknown[]>();
     for (const decision of await this.#records.list("decision")) graph.set(decision.id, decision.fields.supersedes ?? []);
     graph.set(id, supersedes);
-    const path = loopThrough(graph, id);
-    if (path !== null) throw new SupersessionLoopError(path);
+    const path = loopThrough(id, (at) => graph.get(at) ?? []);
+    if (path !== undefined) throw new SupersessionLoopError(path);
   }
 
   async #refuseLinkLoop(id: string, fields: object): Promise<void> {
     const graph = new Map<string, readonly unknown[]>();
     for (const note of await this.#notes()) graph.set(note.id, linksOf(note.fields));
     graph.set(id, linksOf(fields));
-    const path = loopThrough(graph, id);
-    if (path !== null) throw new LinkLoopError(path);
+    const path = loopThrough(id, (at) => graph.get(at) ?? []);
+    if (path !== undefined) throw new LinkLoopError(path);
   }
 
   async #notes(): Promise<Note[]> {
@@ -409,7 +392,6 @@ export class Knowledge {
     for (const step of listOf(at["stepRefs"])) await checkReferences(this.#records, "stepRefs", fieldOf(step, "refs"), NOTE);
     for (const edge of listOf(at["branchEdges"])) await checkReference(this.#records, "branchEdges", fieldOf(edge, "to"), NOTE);
     await checkReferences(this.#records, "enforces", at["enforces"], ENFORCEABLE);
-    await checkReference(this.#records, "pattern", at["pattern"], REPLANTABLE);
     for (const { field, types, why } of handedNoteKind(kind)?.note.references ?? []) {
       await checkReference(this.#records, field, at[field], { name: types.join(" or "), types: types as RecordType[], why });
     }
@@ -507,25 +489,6 @@ export function referenceEdgesOf(fields: object): { field: string; to: string }[
 
 function linksOf(fields: object): string[] {
   return referenceEdgesOf(fields).flatMap(({ field, to }) => (SUPERSESSION_FIELDS.includes(field) ? [] : [to]));
-}
-
-function loopThrough(graph: ReadonlyMap<string, readonly unknown[]>, id: string): string[] | null {
-  const path = [id];
-  const seen = new Set([id]);
-  const walk = (at: string): boolean => {
-    for (const next of graph.get(at) ?? []) {
-      if (typeof next !== "string") continue;
-      path.push(next);
-      if (next === id) return true;
-      if (!seen.has(next)) {
-        seen.add(next);
-        if (walk(next)) return true;
-      }
-      path.pop();
-    }
-    return false;
-  };
-  return walk(id) ? path : null;
 }
 
 function listOf(value: unknown): unknown[] {

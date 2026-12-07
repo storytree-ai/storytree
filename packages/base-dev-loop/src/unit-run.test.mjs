@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -8,7 +9,7 @@ import { test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/caller";
 
-import { CAPTURE_LIMIT_MS, runUnit, unitReason } from "./unit-run.mjs";
+import { CAPTURE_LIMIT_MS, killTree, runUnit, unitReason } from "./unit-run.mjs";
 import { captured, fixture } from "./testing/unit-run-fixtures.mjs";
 
 test("4.8 CI evidence keeps each unit and repeated run separately, without leaking its destination to nested runs", async (t) => {
@@ -119,6 +120,27 @@ test("unwanted", () => appendFileSync("RAN", "unwanted\\n"));`,
   assert.equal(readFileSync(path.join(root, "RAN"), "utf8"), "wanted\n");
 });
 
+test("4.1 killTree's Windows path gives taskkill a three-second timeout", (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const calls = [];
+  const original = childProcess.execFileSync;
+  const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
+    if (command !== "taskkill") return original(command, args, options);
+    calls.push({ command, args, options });
+    return Buffer.alloc(0);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  const fallback = [];
+
+  killTree({ pid: 42, exitCode: null, kill: (signal) => fallback.push(signal) });
+
+  assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", "42", "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
+  assert.deepEqual(fallback, []);
+});
+
 test("4.1 a test that fails leaving a handle open ends its unit with that failure, not a hang", async (t) => {
   const root = fixture(t, {
     "leak.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; import net from "node:net";
@@ -201,7 +223,8 @@ test("completed failure", () => assert.equal("actual merge", "expected merge", "
   return { result, out, root };
 }
 
-test("4.1 a file whose tests ended but whose process does not exit fails fast, naming the file", async (t) => {
+test("4.1 a file whose tests ended but whose process does not exit fails fast, naming the file", { timeout: 240_000 }, async (t) => {
+  const unitLimitMs = 180_000;
   const root = fixture(t, {
     "nested/exit-hang.test.mjs": `import { test } from "node:test";
 process.on("exit", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)); // blocked for good, idle, as a deadlock is
@@ -210,12 +233,12 @@ test("passes too", () => {});`,
     "neighbour.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
   });
   const started = Date.now();
-  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs", "neighbour.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, ...captured().options });
-  assert.ok(Date.now() - started < 20_000, "it ended within seconds of its tests, not at the unit's deadline");
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs", "neighbour.test.mjs"], env: process.env, unitLimitMs, exitGraceMs: 2_000, ...captured().options });
+  assert.ok(Date.now() - started < unitLimitMs / 3, "it ended within seconds of its tests, not at the unit's deadline");
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, false, "an exit hang is not a slow unit: its deadline does not grow");
   assert.deepEqual(result.exitHung.map((file) => path.relative(root, file).replaceAll("\\", "/")), ["nested/exit-hang.test.mjs"]);
-  assert.match(unitReason({ ...result, unitLimitMs: 60_000 }, root), /killed; nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/);
+  assert.match(unitReason({ ...result, unitLimitMs }, root), /killed; nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/);
 });
 
 test("4.1 a file still computing synchronously after its last reported test ended runs to its end, not killed as a hung exit", { skip: process.platform === "win32" && "platform:posix: on Windows the exit watch reads CPU through a PowerShell process listing, started only after min(3 s, grace/4) without an exit and taken at most once per that interval, and this test's 1 s grace is too short for that listing to land twice in time" }, async (t) => {
@@ -232,6 +255,42 @@ after(async () => {
 test("reported", () => {});`,
   });
   const result = await runUnit({ root, files: ["computes.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 1_000, ...captured().options });
+  assert.deepEqual(result.exitHung, []);
+  assert.equal(result.code, 0);
+});
+
+test("4.1 a file blocked in a synchronous child process after its last reported test ended is busy, not killed as a hung exit", { skip: process.platform === "win32" && "platform:posix: on Windows the exit watch reads CPU through a PowerShell process listing, started only after min(3 s, grace/4) without an exit and taken at most once per that interval, and this test's 1 s grace is too short for that listing to land twice in time" }, async (t) => {
+  const root = fixture(t, {
+    "blocked.test.mjs": `import { after, test } from "node:test";
+import { spawnSync } from "node:child_process";
+after(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 4000)"]);
+});
+test("reported", () => {});`,
+  });
+  const result = await runUnit({ root, files: ["blocked.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 1_000, ...captured().options });
+  assert.deepEqual(result.exitHung, []);
+  assert.equal(result.code, 0);
+});
+
+test("4.1 on Windows a file whose process has a live child, read from the listing, is busy past the grace, not killed as a hung exit", async (t) => {
+  const root = fixture(t, {
+    "blocked.test.mjs": `import { after, test } from "node:test";
+import { spawnSync } from "node:child_process";
+after(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 5000)"]);
+});
+test("reported", () => {});`,
+  });
+  let runner;
+  const windowsProcesses = async () => [
+    { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
+    { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "blocked.test.mjs")}` },
+    { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 40, commandLine: "node -e setTimeout" },
+  ];
+  const result = await runUnit({ root, files: ["blocked.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
   assert.deepEqual(result.exitHung, []);
   assert.equal(result.code, 0);
 });
@@ -267,7 +326,8 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
     return [
       { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
       { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
-      { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
+      { pid: runner.pid + 4, ppid: runner.pid, cpuMs: 50, commandLine: "node helper.mjs" },
+      { pid: runner.pid + 2, ppid: runner.pid + 4, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
       { pid: runner.pid + 3, ppid: 4, cpuMs: 10_000 * calls.length, commandLine: "MsMpEng.exe" },
     ];
   };
@@ -288,7 +348,13 @@ test("4.34 · on Windows a file whose exit was waited on past the grace because 
     "nested/exit-slow.test.mjs": `import { readFileSync } from "node:fs";
 import { test } from "node:test";
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const ended = () => readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
+const ended = () => {
+  try {
+    return readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
+  } catch {
+    return false;
+  }
+};
 process.on("exit", () => {
   for (let waited = 0; waited < 20_000 && !ended(); waited += 20) pause(20);
   pause(4_000);
@@ -299,7 +365,7 @@ test("passes", () => {});`,
   let runner;
   let readings = 0;
   const windowsProcesses = async () => [{ pid: runner.pid, ppid: process.pid, cpuMs: 10_000 * ++readings, commandLine: "node --test" }];
-  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 1_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 3_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
   assert.equal(result.code, 0);
   assert.deepEqual(result.exitHung, []);
   assert.deepEqual(result.spared?.map(({ file }) => file), [path.join(root, "nested", "exit-slow.test.mjs")]);

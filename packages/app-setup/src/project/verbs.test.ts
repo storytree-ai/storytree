@@ -1,4 +1,3 @@
-// Capability 3 · First-run guide and capability 12 · Import an existing project.
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import path from "node:path";

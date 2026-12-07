@@ -328,7 +328,7 @@ test("5.89 · a workspace for work made read-only by its arc's rules claims the 
       assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
       assert.deepEqual(await claimed("A"), [increment], "the increment alone");
       assert.deepEqual(await claimed("B"), [mail], "the other session still holds its capability");
-      assert.deepEqual(((await library.get(increment))?.fields as { capabilities?: string[] }).capabilities, [form, mail].sort(), "its list is left as it is");
+      assert.deepEqual(((await library.get(increment))?.fields as { capabilities?: string[] }).capabilities, [form, mail], "its list is left as it is");
       await release(as("A"), increment);
     }
   });

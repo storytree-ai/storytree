@@ -582,7 +582,7 @@ test("1.7 · The harvest tallies each test's retry rescues in the green runs of 
 
   const first = await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
 
-  const calls = flakes.map(({ test, of, by, seen, evidence }) => ({ test, of, by, seen, evidence })).sort((a, b) => a.test.localeCompare(b.test));
+  const calls = flakes.map(({ test, of, by, seen, evidence }) => ({ test, of, by, seen, evidence })).sort((a, b) => String(a.test).localeCompare(String(b.test)));
   const entry = (test: string, of: string, text: string) => ({ test, of, by: "storytree redblue ci", seen: text, evidence: text });
   assert.deepEqual(calls, [
     entry(FRONT_DOOR, "packages/cli", "2026-11-16: 1 retry rescue in green runs (runs 81)"),

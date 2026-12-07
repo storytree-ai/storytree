@@ -110,8 +110,9 @@ export function importRewritesOnly(root, files, base = "origin/main") {
   const normalised = (text, file, follow) => {
     const named = specifier === undefined ? text : text.replace(specifier, "$1\0renamed");
     return named.replace(/(["'`])(\.{1,2}\/[^"'`\n]*)\1/g, (_, quote, relative) => {
-      const target = unextended(path.posix.join(path.posix.dirname(file), relative));
-      return `${quote}\0${follow ? followed.get(target) ?? target : target}${quote}`;
+      const full = path.posix.join(path.posix.dirname(file), relative);
+      const target = unextended(full);
+      return `${quote}\0${follow ? followed.get(target) ?? target : target}${full.slice(target.length)}${quote}`;
     });
   };
   const rewrites = new Set();
@@ -152,7 +153,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     const touched = changedFiles(root);
     const rewrites = importRewritesOnly(root, touched);
     const changed = touched.filter((file) => !rewrites.has(file));
-    if (rewrites.size > 0) console.log(`${rewrites.size} file${rewrites.size === 1 ? "" : "s"} only rewrite an import of a package this branch renames, so change no capability`);
+    if (rewrites.size > 0) console.log(`${rewrites.size} file${rewrites.size === 1 ? "" : "s"} only rewrite an import to follow a package or file this branch renames or moves, so change no capability`);
     const verdict = await withLibrary((library) => branchVerdict(library, root, branch, changed, { readText: textReader(root) }),
       "node --import tsx packages/repo-checks/src/capability-list.mjs");
     if (verdict === undefined) process.exitCode = 1;

@@ -25,6 +25,7 @@ import type { FeedbackRoute } from "@storytree/library";
 // @ts-expect-error a pin note is Code map's
 import type { PinNote } from "@storytree/library";
 
+import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { assertIncreasing, at, healthRecord, surface, untyped, withoutSeq, withStorytree, type ErrorClass } from "../../testing/library-api.js";
 import { testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 
@@ -409,7 +410,7 @@ test("38.1, 7.3 the package's public entry exports exactly the API and nothing e
     await withTestClient(async (client) => {
       await client.query(
         `INSERT INTO record (id, type, version, fields, created_at, updated_at)
-         VALUES ('story-future', 'story', 2, '{"title": "From the future"}', now(), now())`,
+         VALUES ('story-future', 'story', ${SCHEMA_VERSIONS.story + 1}, '{"title": "From the future"}', now(), now())`,
       );
     }, `storytree_${name}`);
     await assert.rejects(lib.createStoryRecord(untyped("widget"), untyped({ title: "From elsewhere" })), errorClass("UnknownTypeError"));

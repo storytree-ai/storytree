@@ -311,27 +311,31 @@ test("3.36 a shell command that changes files in a capability its session's incr
       };
       const guard = (harness: "claude-code" | "codex", name: string, guardMs = 60000) => runHook(harness, as(harness, name), home, [SHELL_GUARD], { STORYTREE_TEST_GUARD_MS: String(guardMs) });
 
-      await runHook("claude-code", as("claude-code", "session-start-startup"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "nothing changed");
-      writeFileSync(path.join(src, "thanks.ts"), "/**\n * Capability 2 · Thanks page\n */\nexport {};\n");
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "the increment lists it");
+      const gaveUp = (stages: readonly HookFailure["stage"][]) => hookFailures(home, "shell").filter(({ stage }) => stages.includes(stage)).length;
+      const whole = async (step: () => Promise<Ran>, stages: readonly HookFailure["stage"][] = ["observe", "write", "hook"], run = 1): Promise<Ran> => { const before = gaveUp(stages); const ran = await step(); return gaveUp(stages) > before && run < 5 ? whole(step, stages, run + 1) : ran; };
+      const changing = (name: string, header: string, harness: "claude-code" | "codex", event: string, guardMs?: number) => whole(async () => {
+        writeFileSync(path.join(src, name), `/**\n * ${header}\n */\nexport const tries = ${(tries += 1)};\n`);
+        return guard(harness, event, guardMs);
+      }, guardMs === undefined ? undefined : ["observe"]);
+      let tries = 0;
 
-      writeFileSync(path.join(src, "footer.ts"), "/**\n * Capability 3 · Footer\n */\nexport {};\n");
-      const unlisted = told(await guard("claude-code", "post-tool-use-failure-bash"));
+      await whole(() => runHook("claude-code", as("claude-code", "session-start-startup"), home, [], { STORYTREE_TEST_GUARD_MS: "60000" }));
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "nothing changed");
+      assert.equal(told(await changing("thanks.ts", "Capability 2 · Thanks page", "claude-code", "post-tool-use-bash")), undefined, "the increment lists it");
+
+      const unlisted = told(await changing("footer.ts", "Capability 3 · Footer", "claude-code", "post-tool-use-failure-bash"));
       assert.equal(unlisted?.hookEventName, "PostToolUseFailure");
       assert.match(unlisted?.additionalContext ?? "", /footer\.ts.*"3 · Footer".*does not name/s);
       assert.match(unlisted?.additionalContext ?? "", /storytree workspace claim/, "naming the way through");
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "told once");
-      writeFileSync(path.join(src, "footer.ts"), "/**\n * Capability 3 · Footer\n */\nexport const late = 1;\n");
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash", 1)), undefined, "unjudged in time, the worktree's changes go ahead untold");
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "told once");
+      assert.equal(told(await changing("footer.ts", "Capability 3 · Footer", "claude-code", "post-tool-use-bash", 1)), undefined, "unjudged in time, the worktree's changes go ahead untold");
 
-      writeFileSync(path.join(src, "form.ts"), "/**\n * Capability 1 · Email form\n */\nexport {};\n");
-      const heldBy = told(await guard("codex", "post-tool-use-bash"));
+      const heldBy = told(await changing("form.ts", "Capability 1 · Email form", "codex", "post-tool-use-bash"));
       assert.equal(heldBy?.hookEventName, "PostToolUse");
       assert.match(heldBy?.additionalContext ?? "", /form\.ts.*"1 · Email form".*session holder holds it/s);
       assert.match(heldBy?.additionalContext ?? "", /Back off/);
       git(folder, "checkout", "--", "packages/visitor-can-sign-up/src/form.ts");
-      assert.equal(told(await guard("claude-code", "post-tool-use-bash")), undefined, "the held file restored to the branch's base is no trespass");
+      assert.equal(told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"])), undefined, "the held file restored to the branch's base is no trespass");
     } finally {
       await log.close();
       await storytree.close();

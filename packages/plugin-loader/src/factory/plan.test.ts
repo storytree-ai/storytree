@@ -232,6 +232,51 @@ test("5.24 · `plugin import-plan` from a git checkout edits a kept capability's
   }
 });
 
+test("5.29 · `plugin import-plan` that retires a capability its plan no longer holds retires every live edge from or to that capability in the same import, so no live edge names a retired capability, and leaves the edges between the capabilities it keeps live", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "storytree-home-"));
+  const saved = process.env.STORYTREE_HOME;
+  process.env.STORYTREE_HOME = home;
+  t.after(async () => {
+    if (saved === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = saved;
+    await removeTemp(home);
+  });
+  const plugin = path.join(home, "your-factory", "plugins", "voice");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "voice", storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }));
+  const capability = (number: number, title: string, dependsOn?: string[]) => ({ title: `${number} · ${title}`, proposed: false, ...(dependsOn === undefined ? {} : { dependsOn }), contracts: [{ title: `${number}.1 · ${title} holds` }] });
+  const writePlan = (capabilities: unknown[]) => writeFileSync(path.join(plugin, "plan.json"), JSON.stringify({ story: { title: "Voice" }, capabilities }));
+
+  const { PLUGIN_FAMILIES } = await import("./verbs.js");
+  const importVerb = PLUGIN_FAMILIES[0]!.verbs.find((each) => "name" in each.command && each.command.name === "import-plan")!;
+  const words = { door: "command" as const, say: (step: { command?: string }) => `storytree ${step.command}` };
+  const run = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const library = await storytree.openProject(run);
+    const importPlan = () => importVerb.act({ plugin: "voice" } as never, { folder: home, project: run, library, session: "test" } as never, words);
+    const capabilityIds = async () => new Map((await library.projectTree()).stories.find(({ plugin: named }) => named === "voice")!.capabilities.map(({ id, title }) => [Number.parseInt(title, 10), id] as const));
+    const liveEdges = async () => (await library.list("edge")).map(({ fields }) => `${fields.from}>${fields.to}`).sort();
+
+    writePlan([capability(1, "The address"), capability(2, "The tools"), capability(3, "The guards")]);
+    await importPlan();
+    const ids = await capabilityIds();
+    const [one, two, three] = [ids.get(1)!, ids.get(2)!, ids.get(3)!];
+    writePlan([capability(1, "The address", [two, three]), capability(2, "The tools", [three]), capability(3, "The guards")]);
+    await importPlan();
+    assert.deepEqual(await liveEdges(), [`${one}>${two}`, `${one}>${three}`, `${two}>${three}`].sort());
+
+    writePlan([capability(1, "The address", [two, three]), capability(3, "The guards")]);
+    await importPlan();
+
+    assert.deepEqual([...(await capabilityIds()).keys()].sort(), [1, 3], "capability 2 is retired");
+    assert.deepEqual(await liveEdges(), [`${one}>${three}`], "the edge to 2 and the edge from 2 are retired with it; the edge between the kept capabilities stays");
+  } finally {
+    await storytree.close();
+    await dropTestDatabases([`storytree_${run}`]);
+  }
+});
+
 test("5.27 · `plugin import-plan` refuses, writing nothing, when any contract it would add, edit or retire is on a capability another live session holds (by claim, or on the capabilities list of the increment it holds), naming the contract, the capability, the holder and the wait to set, as `library edit` does; the importing session's own claims, and a person's import, are not refused", async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "storytree-home-"));
   const saved = process.env.STORYTREE_HOME;

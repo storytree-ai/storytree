@@ -112,6 +112,26 @@ test("4.9 · retiring a capability refuses live dependents without writing, then
   });
 });
 
+test("4.65 · retiring a capability with no live dependents retires every live edge from it in the same write, leaving other capabilities' edges live, so no live edge names a retired capability", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const story = await lib.addStory({ title: "The plan" });
+    const target = await lib.addCapability({ story: story.id, title: "Source" });
+    const unrelated = await lib.addCapability({ story: story.id, title: "Other source" });
+    const leaving = await lib.addCapability({ story: story.id, title: "Leaving", dependsOn: [target.id, unrelated.id] });
+    const staying = await lib.addCapability({ story: story.id, title: "Staying", dependsOn: [target.id] });
+    const liveEdges = async () => (await lib.list("edge")).map(({ fields }) => `${fields.from}>${fields.to}`).sort();
+    assert.deepEqual(await liveEdges(), [`${leaving.id}>${target.id}`, `${leaving.id}>${unrelated.id}`, `${staying.id}>${target.id}`].sort());
+
+    await lib.retire(leaving.id, "No longer needed");
+
+    assert.equal(await lib.get(leaving.id), null);
+    assert.deepEqual(await liveEdges(), [`${staying.id}>${target.id}`]);
+    assert.deepEqual(await lib.dependsOn(staying.id), [target.id]);
+  });
+});
+
 test("4.61 · retiring a capability live decisions name as frontCoverOf is refused naming each and frontCoverOf, nothing written, superseded and retired covers left out; succeeds once each is moved to a capability or a story", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {

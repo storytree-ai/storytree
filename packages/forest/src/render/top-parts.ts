@@ -3,7 +3,7 @@ import type { StorySurvey } from "@storytree/library";
 
 export type Explored = { readonly id: string; readonly title: string; readonly description?: string; readonly status: CapabilityWord; readonly parkedOn?: readonly unknown[]; readonly covers?: readonly string[] };
 
-export type TopPart = { readonly id: string; readonly folder: string; readonly members: readonly (Explored & { readonly lines: number })[] };
+export type TopPart = { readonly id: string; readonly folder: string; readonly members: readonly (Explored & { readonly lines: number })[]; readonly within?: Readonly<Record<string, string>> };
 
 const TOP = "top:";
 
@@ -32,6 +32,29 @@ export function topParts(story: string, capabilities: readonly Explored[], surve
   }
   return [...byFolder].filter(([, members]) => members.length >= 2).sort(([a], [b]) => byText(a, b))
     .map(([folder, members]) => ({ id: topId(story, folder), folder, members }));
+}
+
+export const insideOf = (top: TopPart): string[] => [...top.members.map(({ id }) => id), ...Object.keys(top.within ?? {})];
+
+export function plannedTops(story: string, capabilities: readonly (Explored & { readonly parent?: string })[], survey: StorySurvey | undefined): TopPart[] {
+  const files = survey?.files ?? [];
+  const known = new Set(capabilities.map(({ id }) => id));
+  const kids = new Map<string, (typeof capabilities)[number][]>();
+  for (const capability of capabilities) if (capability.parent !== undefined && known.has(capability.parent)) kids.set(capability.parent, [...kids.get(capability.parent) ?? [], capability]);
+  const subtree = (capability: (typeof capabilities)[number]): (typeof capabilities)[number][] => [capability, ...(kids.get(capability.id) ?? []).flatMap(subtree)];
+  const own = (id: string) => Math.max(1, files.filter((file) => file.capability === id).reduce((sum, file) => sum + file.lines, 0));
+  return capabilities.flatMap((root) => {
+    const children = kids.get(root.id);
+    if (children === undefined || (root.parent !== undefined && known.has(root.parent))) return [];
+    const share = (capability: (typeof capabilities)[number]) => {
+      const all = subtree(capability);
+      const { status, parked } = rolledWord(all.map((each) => ({ ...each, lines: 0 })));
+      const { parkedOn, ...rest } = capability;
+      return { ...rest, status, lines: all.reduce((sum, { id }) => sum + own(id), 0), ...(parked === undefined ? {} : { parkedOn: parkedOn ?? [] }) };
+    };
+    const within = Object.fromEntries(children.flatMap((child) => subtree(child).slice(1).map(({ id }) => [id, child.id] as const)));
+    return [{ id: topId(story, root.id), folder: root.title, members: [{ ...root, lines: own(root.id) }, ...children.map(share)], within }];
+  });
 }
 
 export function rolledWord(members: TopPart["members"]): { status: CapabilityWord; parked?: true } {

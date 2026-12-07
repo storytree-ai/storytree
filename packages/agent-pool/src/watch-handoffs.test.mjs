@@ -222,8 +222,9 @@ test("4.11 · a pull request handed over again through the library to keep its i
   assert.match(b.lines.at(-1), /PR #41 merged: increment_one stays open/);
 });
 
-test("4.13 · a pull request handed over after its increment closed on an earlier one is watched, fixed and released, with no wait or close", async (t) => {
+test("4.13 · a pull request handed over after its increment closed landed on an earlier one is watched, fixed and released, with no wait or close", async (t) => {
   const b = await box(t);
+  b.options.disposition = async () => "landed";
   const storytree = b.options.storytree;
   b.options.storytree = async (args) => {
     if (args[2] === "wait" || args[2] === "unwait" || args[2] === "close") throw new Error(`increment "increment_one" is closed, and waits for nothing`);
@@ -249,6 +250,82 @@ test("4.13 · a pull request handed over after its increment closed on an earlie
 
   await assert.rejects(hand({ ...b.options, storytree: async () => { throw new Error("increment_nope is not a live increment"); },
     pr: 43, increment: "increment_nope", session: SESSION, startWatcher: async () => {} }), /not a live increment/, "any other refusal still stops the hand-off");
+});
+
+const closedIncrement = (b) => {
+  const storytree = b.options.storytree;
+  b.options.storytree = async (args) => {
+    if (args[2] === "wait" || args[2] === "unwait" || args[2] === "close") throw new Error(`increment "increment_one" is closed, and waits for nothing`);
+    return storytree(args);
+  };
+};
+
+test("4.68 · a hand-over whose increment closed withdrawn saves no record, holds the pull request off the merge queue, lets its claims go and starts no watcher", async (t) => {
+  const b = await box(t);
+  await handOff(b, 42);
+  assert.equal((await saved(b, 42)).pr, 42, "an earlier hand-off of the pull request");
+  closedIncrement(b);
+  const asked = [], withheld = [];
+  b.options.disposition = async (increment, project) => { asked.push([increment, project]); return "withdrawn"; };
+  b.options.withhold = async (pr, repo) => { withheld.push([pr, repo]); };
+  b.calls.length = 0;
+  let started = 0;
+  const result = await hand({ ...b.options, pr: 42, increment: "increment_one", session: SESSION, branch: "claude/pr-42", refused: true, startWatcher: async () => { started++; } });
+  assert.deepEqual(asked, [["increment_one", undefined]], "the closed increment's outcome is read once");
+  assert.deepEqual(withheld, [[42, "storytree-ai/storytree"]], "the pull request is held and dequeued");
+  assert.equal(result.closed, true);
+  assert.equal(result.withdrawn, true);
+  assert.match(result.held, /owner/, "it says the pull request is left to the owner");
+  assert.deepEqual(await readdir(b.dir), [], "no record, the earlier one gone");
+  assert.equal(started, 0, "no watcher started for it");
+  assert.equal(b.calls.filter((args) => args[0] === "workspace").length, 1, "one workspace call");
+  assert.deepEqual(b.calls.find((args) => args[0] === "workspace").slice(0, 3), ["workspace", "let-go", "42"], "its claims let go, none held");
+});
+
+test("4.68 · a watched hand-off whose increment closes withdrawn is dropped at the next look, whatever its pull request reads, with no fix, review or enqueue", async (t) => {
+  for (const look of [red, { state: "pending", head: "h1" }, { state: "pending", head: "h1", stranded: "PR_41" }]) {
+    const b = await box(t);
+    await handOff(b);
+    const withheld = [], enqueued = [], asked = [];
+    b.options.disposition = async (increment, project) => { asked.push([increment, project]); return "withdrawn"; };
+    b.options.withhold = async (pr, repo) => { withheld.push([pr, repo]); };
+    b.options.enqueue = async (id, head) => { enqueued.push([id, head]); };
+    b.looks[41] = look;
+    b.calls.length = 0;
+    await watchOnce(b.options);
+    assert.deepEqual(asked, [["increment_one", undefined]], `${look.state}: asked once`);
+    assert.deepEqual(withheld, [[41, "storytree-ai/storytree"]], `${look.state}: held and dequeued`);
+    assert.deepEqual(b.calls.map((args) => args.slice(0, 3)), [["workspace", "let-go", "41"]], `${look.state}: claims let go, nothing else`);
+    assert.deepEqual([b.fixes.length, b.reviews.length, enqueued.length], [0, 0, 0], `${look.state}: no session, no enqueue`);
+    assert.deepEqual(await readdir(b.dir), [], `${look.state}: forgotten`);
+    assert.match(b.lines.at(-1), /PR #41.*increment_one.*withdrawn.*owner/, `${look.state}: said in the log`);
+  }
+});
+
+test("4.68 · a watched hand-off whose increment is not withdrawn is watched as before, and a hold that failed keeps the record and starts nothing", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  const asked = [], withheld = [];
+  b.options.disposition = async (increment) => { asked.push(increment); return "landed"; };
+  b.options.withhold = async (pr) => { withheld.push(pr); };
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.deepEqual(asked, ["increment_one"]);
+  assert.deepEqual(withheld, [], "a landed outcome is no withdrawal");
+  assert.equal(b.fixes.length, 1, "its red gets a fix session");
+
+  const w = await box(t);
+  await handOff(w);
+  w.options.disposition = async () => "withdrawn";
+  w.options.withhold = async () => { throw new Error("gh: rate limited"); };
+  w.options.enqueue = async () => { throw new Error("must not enqueue"); };
+  w.looks[41] = red;
+  w.calls.length = 0;
+  await watchOnce(w.options);
+  assert.equal((await saved(w)).pr, 41, "the record is kept for the next look");
+  assert.equal(w.fixes.length, 0, "no fix session");
+  assert.deepEqual(w.calls, [], "no claims let go while the pull request is not held");
+  assert.ok(w.lines.some((line) => /PR #41/.test(line) && /rate limited/.test(line)), "said why");
 });
 
 test("4.22 · a hand-over holds the session's claims for its pull request on its branch, and those for its increment on none, until it merges or closes, says when it could not, and a pull request closed unmerged lets them go", async (t) => {

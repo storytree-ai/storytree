@@ -213,6 +213,7 @@ const RUNTIME_EXPORTS = [
   "pluginSchema",
   "pullSaid",
   "referenceEdgesOf",
+  "setInstalledAppUpdate",
   "useStoryKinds",
   "wordAndWhy",
 ];

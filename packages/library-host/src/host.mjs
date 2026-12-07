@@ -27,6 +27,11 @@ const DBS = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
 const BACKED = [...DBS, 'storytree-lag', 'storytree-quality'];
 const CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
 export const backedDatabases = date => date.getUTCHours() === 0 ? BACKED : CORE;
+export async function backupSelected(date, dumpOne) {
+  const entries = [];
+  for (const name of backedDatabases(date)) entries.push(await dumpOne(name));
+  return entries;
+}
 const MARK = 'storytree library-host increment_b3ccd17ff113';
 const PASSWORD = path.join(ROOT, 'postgres-password');
 const CI_PASSWORD = path.join(ROOT, 'ci-health-password');
@@ -287,13 +292,13 @@ async function backup() {
   const directory = path.join(LOGS, stamp());
   await mkdir(directory, { mode: 0o700 });
   const manifest = { format: 1, at: new Date().toISOString(), source: 'mint', databases: [] };
-  for (const name of backedDatabases(new Date())) {
+  manifest.databases = await backupSelected(new Date(), async name => {
     if (DBS.includes(name)) await ownedDatabase(LOCAL, name);
     const entry = await dump(LOCAL, name, directory);
     await scratchRestore(directory, entry);
-    manifest.databases.push(entry);
     console.log(`Dumped, restored and checked ${name}`);
-  }
+    return entry;
+  });
   checkedManifest(manifest);
   await exclusive(path.join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2));
   const prefix = `${bucketOf(await cloudProject())}/backups/${path.basename(directory)}`;

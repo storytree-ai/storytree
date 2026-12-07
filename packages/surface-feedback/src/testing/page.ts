@@ -17,6 +17,16 @@ export async function launchChrome(): Promise<Browser> {
   }
 }
 
+export async function closeChrome(browser: Browser): Promise<void> {
+  const timer = setTimeout(() => process.exit(), 5_000);
+  timer.unref();
+  try {
+    await browser.close();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function pageWith(browser: Browser, html: string, scripts: readonly string[] = []): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await page.setContent(`<!doctype html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`);

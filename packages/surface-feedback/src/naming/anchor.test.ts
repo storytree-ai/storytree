@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { FeedbackAnchor } from "../record/bridge.js";
-import { bundled, launchChrome, pageWith } from "../testing/page.js";
+import { bundled, closeChrome, launchChrome, pageWith } from "../testing/page.js";
 
 const PAGE = `
   <section data-surface-id="arcs" data-arc="arc_000000000001" style="padding: 20px">
@@ -18,7 +18,7 @@ const PAGE = `
 
 test("2.2 · the element pointed at is recorded with a selector only it matches, its tag, role, accessible name, text, marks, React components, box, styles and markup capped at 2 KB with only allowlisted attributes and secrets redacted, in its nearest surface; an icon is picked as its control, and a drawn canvas that answers no feedback pick (2.3) and the corner never are", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await pageWith(browser, PAGE, [await bundled({ entryPoints: [new URL("./anchor.ts", import.meta.url)] }, "anchor")]);
   const anchor = (selector: string) => page.evaluate(`anchor.anchorOf(document.querySelector(${JSON.stringify(selector)}))`) as Promise<FeedbackAnchor>;
 
@@ -73,7 +73,7 @@ test("2.2 · the element pointed at is recorded with a selector only it matches,
 
 test("2.3 · a canvas is asked what it draws under the pointer by a synchronous storytree:feedback-pick event, is picked with the object it answers, whose box stands for the element's in the anchor, and is not picked when it answers nothing", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
-  t.after(() => browser.close());
+  t.after(() => closeChrome(browser));
   const page = await pageWith(browser, PAGE, [await bundled({ entryPoints: [new URL("./anchor.ts", import.meta.url)] }, "anchor")]);
   const globe = (await page.locator("#globe").boundingBox())!;
   const corner = "document.getElementById('corner')";

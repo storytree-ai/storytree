@@ -7,7 +7,7 @@ import { grove, type PartStates } from "../capability-tree/capability-tree.js";
 import { islandArea, mappedArea, MIN_ISLAND_AREA, unsurveyedArea } from "../planet-places/island-growth.js";
 import { storyNodes } from "../story-nodes/story-nodes.js";
 import { sceneParts, type SceneParts } from "./scene-parts.js";
-import { rolledWord, topParts, type TopPart } from "./top-parts.js";
+import { insideOf, plannedTops, rolledWord, topParts, type TopPart } from "./top-parts.js";
 
 export { PLACE_WIDTH };
 export type { Island, PlacedTree };
@@ -27,7 +27,7 @@ export interface ForestDrawn {
 
 export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, "type" | "action" | "recordId">[], states: PartStates, survey: Readonly<Record<string, StorySurvey>> = {}, pins: readonly PinReading[] = []): ForestScene {
   const nodes = new Map(storyNodes(tree, history, survey).map((node) => [node.id, node]));
-  const tops = new Map(tree.stories.flatMap((story) => story.mapped === undefined ? [] : [[story.id, topParts(story.id, story.capabilities, survey[story.id])] as const]));
+  const tops = new Map(tree.stories.flatMap((story) => [[story.id, (story.mapped === undefined ? plannedTops : topParts)(story.id, story.capabilities, survey[story.id])] as const]));
   const islands = tree.stories.map((story): Island => {
     const node = nodes.get(story.id);
     const trees = grove(story, states);
@@ -40,28 +40,29 @@ export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, 
       ...(status === undefined ? {} : { status }),
       contracts: capability === undefined ? 0 : (contractsOf.get(capability) ?? 0),
     }));
-    const land = story.mapped === undefined ? landOf(story.capabilities, survey[story.id]) : mappedLand(story.capabilities, survey[story.id], tops.get(story.id) ?? []);
+    const land = story.mapped === undefined ? landOf(story.capabilities, survey[story.id], tops.get(story.id) ?? []) : mappedLand(story.capabilities, survey[story.id], tops.get(story.id) ?? []);
     const area = story.mapped !== undefined ? mappedArea(land!.territories.reduce((sum, { lines }) => sum + lines, 0)) : land === undefined || land.files.length === 0 ? unsurveyedArea(story.capabilities.length) : islandArea(land.files.reduce((sum, { lines }) => sum + lines, 0));
     const key = JSON.stringify([story.title, x, z, placed.map(({ capability, form, status, contracts }) => [capability, form, status, contracts]), land?.territories, area]);
     return { story: story.id, title: story.title, x, z, trees: placed, ...(land === undefined ? {} : { land }), area, key };
   });
   const plumbing = plumbingCalls(tree, survey);
-  const topOf = new Map([...tops.values()].flat().flatMap(({ id, members }) => members.map((member) => [member.id, id] as const)));
+  const topOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).map((member) => [member, top.id] as const)));
   const edges = rolledEdges(tree.stories.flatMap(({ edges = [] }) => edges.flatMap(({ from, to, contracts }): SceneEdge[] => contracts.length === 0 ? [] : [{ from, to, contracts: contracts.map(({ id }) => id) }])), topOf);
   const deepest = capabilityLinks(tree, survey);
   const contracts = tree.stories.flatMap(({ capabilities }) => capabilities.flatMap(({ id, contracts }): SceneContracts[] => contracts.length === 0 ? [] : [{ capability: id, contracts: contracts.map(({ id }) => id) }]));
   const drawn = linkedStores(tree.stories).map(({ address, medium, tables }) => ({ address, medium, tables: tables.map(({ name }) => name) }));
   const parts = [...sceneParts(survey, new Map(tree.stories.flatMap(({ capabilities }) => capabilities.map(({ id, title }) => [id, title] as const)))),
     ...[...tops].flatMap(([story, own]) => own.map((top) => topScene(story, top, deepest, topOf)))];
-  const pinned = pins.map((reading) => inTopPart(reading, topOf));
+  const shareOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).map((member) => [member, top.within?.[member] ?? member] as const)));
+  const pinned = pins.map((reading) => inTopPart(reading, topOf, shareOf));
   return { islands, links: rolledLinks(deepest, topOf), ...(plumbing.length === 0 ? {} : { plumbing }), ...(edges.length === 0 ? {} : { edges }), ...(contracts.length === 0 ? {} : { contracts }), ...(drawn.length === 0 ? {} : { stores: drawn }), ...(parts.length === 0 ? {} : { parts }), ...(pinned.length === 0 ? {} : { pins: pinned }) };
 }
 
-function inTopPart(reading: PinReading, topOf: ReadonlyMap<string, string>): PinReading {
+function inTopPart(reading: PinReading, topOf: ReadonlyMap<string, string>, shareOf: ReadonlyMap<string, string>): PinReading {
   const { anchor } = reading.pin.fields;
   const top = "capability" in anchor ? topOf.get(anchor.capability) : undefined;
   if (top === undefined || !("capability" in anchor)) return reading;
-  return { ...reading, pin: { ...reading.pin, fields: { ...reading.pin.fields, anchor: { capability: top, part: anchor.capability } } } };
+  return { ...reading, pin: { ...reading.pin, fields: { ...reading.pin.fields, anchor: { capability: top, part: shareOf.get(anchor.capability) ?? anchor.capability } } } };
 }
 
 function plumbingCalls(tree: AnnotatedTree, survey: Readonly<Record<string, StorySurvey>>): Plumbing[] {
@@ -140,18 +141,19 @@ function rolledEdges(edges: readonly SceneEdge[], topOf: ReadonlyMap<string, str
 
 function topScene(story: string, top: TopPart, links: readonly { from: string; to: string }[], topOf: ReadonlyMap<string, string>): SceneParts {
   const inside = new Set(top.members.map(({ id }) => id));
+  const share = (id: string) => top.within?.[id] ?? id;
   const lanes = new Map<string, Set<string>>();
   for (const { from, to } of links) {
     const [a, b] = [drawnAt(from, topOf), drawnAt(to, topOf)];
     if (a === b || (a !== top.id && b !== top.id)) continue;
     const key = `${a}->${b}`;
-    lanes.set(key, (lanes.get(key) ?? new Set()).add(a === top.id ? from : to));
+    lanes.set(key, (lanes.get(key) ?? new Set()).add(share(a === top.id ? from : to)));
   }
   return {
     story,
     capability: top.id,
     shares: top.members.map(({ id, title, description, status, parkedOn, lines }) => ({ capability: id, title, lines, status, ...(parkedOn === undefined ? {} : { parked: true as const }), ...(description === undefined ? {} : { description }) })),
-    links: links.filter(({ from, to }) => from !== to && inside.has(from) && inside.has(to)).map(({ from, to }) => ({ from, to })),
+    links: [...new Map(links.map(({ from, to }) => ({ from: share(from), to: share(to) })).filter(({ from, to }) => from !== to && inside.has(from) && inside.has(to)).map((link) => [`${link.from}->${link.to}`, link] as const)).values()],
     lanes: Object.fromEntries([...lanes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, set]) => [key, [...set].sort()])),
   };
 }
@@ -159,7 +161,7 @@ function topScene(story: string, top: TopPart, links: readonly { from: string; t
 function mappedLand(capabilities: readonly { id: string; title: string; description?: string; status: CapabilityWord; parkedOn?: readonly unknown[] }[], survey: StorySurvey | undefined, tops: readonly TopPart[]): NonNullable<Island["land"]> {
   const files = survey?.files ?? [];
   const linesOf = (capability: string | undefined) => files.filter((file) => file.capability === capability).reduce((sum, file) => sum + file.lines, 0);
-  const topOf = new Map(tops.flatMap((top) => top.members.map(({ id }) => [id, top] as const)));
+  const topOf = new Map(tops.flatMap((top) => insideOf(top).map((id) => [id, top] as const)));
   const territories = [
     ...capabilities.flatMap(({ id, title, description, status, parkedOn }) => {
       const top = topOf.get(id);
@@ -172,16 +174,22 @@ function mappedLand(capabilities: readonly { id: string; title: string; descript
   return { territories: territories.length > 0 ? territories : [{ mapped: true, lines: 1 }], files: [] };
 }
 
-function landOf(capabilities: readonly { id: string; title: string; description?: string; status: CapabilityWord; parkedOn?: readonly unknown[] }[], survey: StorySurvey | undefined): Island["land"] {
+function landOf(capabilities: readonly { id: string; title: string; description?: string; status: CapabilityWord; parkedOn?: readonly unknown[] }[], survey: StorySurvey | undefined, tops: readonly TopPart[]): Island["land"] {
+  const topOf = new Map(tops.flatMap((top) => insideOf(top).map((id) => [id, top] as const)));
+  const part = (top: TopPart) => ({ capability: top.id, title: top.folder, ...rolledWord(top.members), lines: top.members.reduce((sum, { lines }) => sum + lines, 0) });
+  const drawnOf = (capability: (typeof capabilities)[number], lines: number) => {
+    const top = topOf.get(capability.id);
+    return top === undefined ? [territory(capability, lines)] : top.members[0]!.id === capability.id ? [part(top)] : [];
+  };
   const territory = ({ id, title, description, status, parkedOn }: (typeof capabilities)[number], lines: number) =>
     ({ capability: id, title, ...(description === undefined ? {} : { description }), status, ...(parkedOn === undefined ? {} : { parked: true as const }), lines });
   if (survey === undefined || survey.files.length === 0) return capabilities.length === 0 ? undefined : {
-    territories: capabilities.map((capability) => territory(capability, 1)),
+    territories: capabilities.flatMap((capability) => drawnOf(capability, 1)),
     files: [],
   };
   const linesOf = (capability: string | undefined) => survey.files.filter((file) => file.capability === capability).reduce((sum, file) => sum + file.lines, 0);
   return {
-    territories: [...capabilities.map((capability) => territory(capability, Math.max(1, linesOf(capability.id)))), { lines: linesOf(undefined) }].filter(({ lines }) => lines > 0),
+    territories: [...capabilities.flatMap((capability) => drawnOf(capability, Math.max(1, linesOf(capability.id)))), { lines: linesOf(undefined) }].filter(({ lines }) => lines > 0),
     files: survey.files,
   };
 }

@@ -140,7 +140,7 @@ async function answerHook({ argv, input: given, handOff: handing, merges, locate
     const asked = promptIn(harness, parsed);
     if (asked !== undefined) {
       const said = isHarnessNotice(asked.prompt) ? undefined : yesSaid(harness, asked, locate, homeOf(locate), failed, guardMs);
-      const [looked, yes] = await Promise.all([givenWithinTime(asked.session, contextForPrompt(asked), guardMs), said, made === undefined ? undefined : writeLines(harness, input, flags, made, delivered, handOff, merges, locate, failed, declaredCapabilities !== undefined, clock, git)]);
+      const [looked, yes] = await Promise.all([givenWithinTime(asked.session, contextForPrompt(asked), guardMs, failed), said, made === undefined ? undefined : writeLines(harness, input, flags, made, delivered, handOff, merges, locate, failed, declaredCapabilities !== undefined, clock, git)]);
       const context = looked?.context;
       if (looked?.report !== undefined) {
         const handed = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: asked.session, cwd: asked.folder, report: looked.report });
@@ -596,14 +596,25 @@ async function approved(storytree: Storytree, project: string, folder: string, h
   }
 }
 
-function withinTime<T>(work: Promise<T | undefined>, limitMs = CONNECT_TIMEOUT_MS): Promise<T | undefined> {
+function withinTime<T>(work: Promise<T | undefined>, limitMs = CONNECT_TIMEOUT_MS, failed?: HookFailed): Promise<T | undefined> {
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), limitMs)));
-  return Promise.race([work.catch(() => undefined), late]).finally(() => clearTimeout(timer));
+  let cutOff = false;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      cutOff = true;
+      failed?.("prompt-lookup", new Error(`the prompt's lookup took longer than its ${limitMs} ms limit`));
+      resolve(undefined);
+    }, limitMs);
+  });
+  const looked = work.catch((error: unknown) => {
+    if (!cutOff) failed?.("prompt-lookup", error);
+    return undefined;
+  });
+  return Promise.race([looked, late]).finally(() => clearTimeout(timer));
 }
 
-export async function givenWithinTime<L extends { readonly given?: readonly Given[] }>(session: string, lookup: Promise<L | undefined>, limitMs?: number): Promise<L | undefined> {
-  const looked = await withinTime(lookup, limitMs);
+export async function givenWithinTime<L extends { readonly given?: readonly Given[] }>(session: string, lookup: Promise<L | undefined>, limitMs?: number, failed?: HookFailed): Promise<L | undefined> {
+  const looked = await withinTime(lookup, limitMs, failed);
   try {
     for (const given of looked?.given ?? []) markGiven(session, given);
   } catch {

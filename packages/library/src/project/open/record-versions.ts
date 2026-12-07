@@ -18,17 +18,16 @@ const VERSION_FILES = [
 
 const HERE = import.meta.url === undefined ? undefined : path.dirname(fileURLToPath(import.meta.url));
 
-export type RecordVersionFence = { readonly published: Readonly<Record<string, number>>; readonly why: string };
+type RecordVersionFence = { readonly published: Readonly<Record<string, number>>; readonly why: string };
 
-export function recordVersionsMerged(merged: (file: string) => SchemaMerged): SchemaMerged {
+function recordVersionsMerged(merged: (file: string) => SchemaMerged): SchemaMerged {
   if (HERE === undefined) return { merged: true };
   return VERSION_FILES.map((file) => merged(path.join(HERE, file))).find((one) => !one.merged) ?? { merged: true };
 }
 
-export async function settleRecordVersions(pool: Pool, standing: () => SchemaMerged): Promise<RecordVersionFence | undefined> {
-  const state = standing();
+async function settleRecordVersions(pool: Pool, standing: SchemaMerged): Promise<RecordVersionFence | undefined> {
   const stored = await publishedVersions(pool);
-  if (!state.merged) return stored === undefined ? undefined : { published: stored, why: state.why };
+  if (!standing.merged) return stored === undefined ? undefined : { published: stored, why: standing.why };
   const own: Record<string, number> = LIBRARY_SCHEMA.versions;
   if (stored !== undefined && Object.entries(own).every(([kind, version]) => (stored[kind] ?? 0) >= version)) return undefined;
   try {
@@ -62,34 +61,56 @@ async function publishedVersions(pool: Pool): Promise<Record<string, number> | u
   }
 }
 
-export class FencedTransactions implements Transactions {
-  readonly #inner: Transactions;
-  readonly #fence: RecordVersionFence;
+export function recordVersioned(inner: Transactions, pool: Pool, merged: ((file: string) => SchemaMerged) | undefined): Transactions {
+  return merged === undefined ? inner : new VersionedTransactions(inner, pool, () => recordVersionsMerged(merged));
+}
 
-  constructor(inner: Transactions, fence: RecordVersionFence) {
+class VersionedTransactions implements Transactions {
+  readonly #inner: Transactions;
+  readonly #pool: Pool;
+  readonly #standing: () => SchemaMerged;
+  #settled: Promise<RecordVersionFence | undefined> | undefined;
+
+  constructor(inner: Transactions, pool: Pool, standing: () => SchemaMerged) {
     this.#inner = inner;
-    this.#fence = fence;
+    this.#pool = pool;
+    this.#standing = standing;
   }
 
-  #guard(validate: Validate | undefined): Validate {
+  #fence(): Promise<RecordVersionFence | undefined> {
+    this.#settled ??= settleRecordVersions(this.#pool, this.#standing()).catch((error: unknown) => {
+      this.#settled = undefined;
+      throw error;
+    });
+    return this.#settled;
+  }
+
+  #guard(fence: RecordVersionFence | undefined, validate: Validate | undefined): Validate | undefined {
+    if (fence === undefined) return validate;
     return (candidate: RecordEnvelope) => {
-      const published = this.#fence.published[candidate.type];
+      const published = fence.published[candidate.type];
       if (typeof published === "number" && candidate.version > published) {
         throw new Error(
           `Record "${candidate.id}" (${candidate.type}) would be written at version ${candidate.version}, but the shared library has published version ${published} for ${candidate.type}, ` +
-            `and this storytree's record-version files are not merged (${this.#fence.why}). Run from a checkout of origin/main, or against a throwaway library.`,
+            `and this storytree's record-version files are not merged (${fence.why}). Run from a checkout of origin/main, or against a throwaway library.`,
         );
       }
       validate?.(candidate);
     };
   }
 
-  save(input: SaveInput): Promise<RecordEnvelope> {
-    return this.#inner.save({ ...input, validate: this.#guard(input.validate) });
+  async #guarded<T extends { readonly validate?: Validate }>(input: T): Promise<T> {
+    const validate = this.#guard(await this.#fence(), input.validate);
+    return validate === undefined ? input : { ...input, validate };
   }
 
-  saveAll(inputs: readonly SaveInput[], signal?: AbortSignal): Promise<RecordEnvelope[]> {
-    return this.#inner.saveAll(inputs.map((input) => ({ ...input, validate: this.#guard(input.validate) })), signal);
+  async save(input: SaveInput): Promise<RecordEnvelope> {
+    return this.#inner.save(await this.#guarded(input));
+  }
+
+  async saveAll(inputs: readonly SaveInput[], signal?: AbortSignal): Promise<RecordEnvelope[]> {
+    const fence = await this.#fence();
+    return this.#inner.saveAll(inputs.map((input) => { const validate = this.#guard(fence, input.validate); return validate === undefined ? input : { ...input, validate }; }), signal);
   }
 
   get(id: string): Promise<RecordEnvelope | null> {
@@ -100,20 +121,21 @@ export class FencedTransactions implements Transactions {
     return this.#inner.list(type, filter);
   }
 
-  edit(input: EditInput): Promise<RecordEnvelope | null> {
-    return this.#inner.edit({ ...input, validate: this.#guard(input.validate) });
+  async edit(input: EditInput): Promise<RecordEnvelope | null> {
+    return this.#inner.edit(await this.#guarded(input));
   }
 
-  retire(input: RetireInput): Promise<void> {
+  async retire(input: RetireInput): Promise<void> {
+    await this.#fence();
     return this.#inner.retire(input);
   }
 
-  revert(input: RevertInput): Promise<RecordEnvelope> {
-    return this.#inner.revert({ ...input, validate: this.#guard(input.validate) });
+  async revert(input: RevertInput): Promise<RecordEnvelope> {
+    return this.#inner.revert(await this.#guarded(input));
   }
 
-  revertWrites(input: RevertWritesInput): Promise<RevertedWrite[]> {
-    return this.#inner.revertWrites({ ...input, validate: this.#guard(input.validate) });
+  async revertWrites(input: RevertWritesInput): Promise<RevertedWrite[]> {
+    return this.#inner.revertWrites(await this.#guarded(input));
   }
 
   history(filter?: HistoryFilter): Promise<HistoryEntry[]> {

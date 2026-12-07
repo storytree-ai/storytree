@@ -232,7 +232,7 @@ test("2.27 · the kept forest is drawn at once, marked not fresh; a first read t
   none.last().reading!.onError(new Error("the library stopped answering"));
   assert.equal(none.body.dataset.state, "ready");
   assert.ok(none.document.getElementById("read-error") === null, "no read error is said");
-  assert.equal(none.failures.filter((line) => line.startsWith("the forest of site could not be read")).length, 2);
+  assert.equal(none.failures.filter((line) => line.startsWith("the forest of site could not be read")).length, 3);
 });
 
 test("2.28 · a territory click opens its story on that capability and hands the drawn panel to its folds; a redraw keeps the capability and hands them nothing new", async (t) => {

@@ -78,3 +78,29 @@ test("4.32 a session in a harness storytree has no hooks for reads as connected,
     await log.close();
   }
 });
+
+test("4.60 · the sessions listing prints a session's model by its short label from the latest session-started line that records one, and no model line for a session with none", async () => {
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const project = uniqueProjectName();
+    const at = (session: string) => ({ session, harness: "claude-code", source: "hook", folder: `/work/${session}` }) as const;
+    await log.append(project, { ...at("lane-opus"), kind: "session-started", model: "claude-sonnet-4-5" });
+    await log.append(project, { ...at("lane-opus"), kind: "session-started", model: "claude-opus-5-5" });
+    await log.append(project, { ...at("lane-kimi"), kind: "session-started", model: "k3.1-pro" });
+    await log.append(project, { ...at("lane-odd"), kind: "session-started", model: "gpt-5.5" });
+    const last = await log.append(project, { ...at("lane-none"), kind: "session-started" });
+    const now = new Date(Date.parse(last.at) + 1_000);
+
+    const blocks = (await sessionsListing(log, project, { now })).split(/\n(?=\S)/);
+    const block = (session: string) => blocks.find((one) => one.includes(session)) ?? "";
+    assert.match(block("lane-opus"), /^ {2}model: opus$/m);
+    assert.match(block("lane-kimi"), /^ {2}model: k3$/m);
+    assert.match(block("lane-odd"), /^ {2}model: gpt-5\.5$/m, "a model with no short label is printed as recorded");
+    assert.doesNotMatch(block("lane-none"), /model:/);
+
+    const json = JSON.parse(await sessionsListing(log, project, { now, json: true })) as { session: string; model?: string }[];
+    assert.deepEqual(Object.fromEntries(json.map((one) => [one.session, one.model])), { "lane-opus": "claude-opus-5-5", "lane-kimi": "k3.1-pro", "lane-odd": "gpt-5.5", "lane-none": undefined });
+  } finally {
+    await log.close();
+  }
+});

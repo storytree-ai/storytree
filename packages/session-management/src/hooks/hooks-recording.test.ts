@@ -66,7 +66,7 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
     const session = "01a0dc55-55fe-7b01-a0ea-cebc2d4a4267";
     const common = { project, session, harness: "codex", source: "hook", folder, machine: MACHINE } as const;
     assert.deepEqual((await linesOf(project)).map(written), [
-      { ...common, kind: "session-started", how: "startup" },
+      { ...common, kind: "session-started", how: "startup", model: "gpt-6-astra" },
       { ...common, kind: "file-edited", files: ["hello.txt"] },
       { ...common, kind: "command-run", command: "echo probe-command", call: "exec-5a31d7cf-344a-4477-8f26-e0780d799779" },
       { ...common, kind: "session-ended", reason: "other" },

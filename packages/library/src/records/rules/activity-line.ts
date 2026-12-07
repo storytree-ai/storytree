@@ -34,7 +34,7 @@ const ONE_PART = { message: "a claim is on a capability or an increment, exactly
 const QUIET_BECAUSE = ["idle", "gone", "restart", "closed-out", "stopped"] as const;
 
 export const NEW_LINE = z.discriminatedUnion("kind", [
-  z.object({ ...common, kind: z.literal("session-started"), how: z.string().min(1).optional() }).strict(),
+  z.object({ ...common, kind: z.literal("session-started"), how: z.string().min(1).optional(), model: z.string().min(1).optional() }).strict(),
   z.object({ ...common, kind: z.literal("session-ended"), reason: z.string().min(1).optional() }).strict(),
   z.object({ ...common, kind: z.literal("subagent-started"), subagent: z.string().min(1), type: z.string().min(1).optional(), task: z.string().min(1).optional() }).strict(),
   z.object({ ...common, kind: z.literal("subagent-ended"), subagent: z.string().min(1) }).strict(),

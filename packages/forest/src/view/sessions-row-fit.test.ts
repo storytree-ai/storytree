@@ -2,11 +2,14 @@ import { createElement } from "react";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chromium } from "playwright-core";
 import { SessionsList } from "./sessions-list.js";
 import type { SessionRow } from "../sessions-list/sessions-list.js";
+
+const FORCE_EXIT_AFTER_MS = 5000;
+after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const row: SessionRow = { id: "lane", label: "Session row labels where owner chose", agent: "Claude Code", state: "working", idle: false,
   lastSeenAt: "2026-11-04T12:00:00Z", totalTokens: 120_000, stories: [], worktrees: [], description: [], children: [], machine: "mint" };
@@ -45,6 +48,34 @@ test("7.13 · a row's machine label shows beside its name at every width the rai
   const narrowest = await fit(240);
   assert.ok(narrowest.machineShown, "even the narrowest row keeps the machine label inside it");
   assert.ok(narrowest.machineWhole, "and whole");
+});
+
+test("7.36 · a row's model label shows beside its name at every width the rail takes; on a narrow row the name is cut to make room for it and the model label stays whole at its size", async t => {
+  const { machine: _machine, ...bare } = row;
+  const modelled: SessionRow = { ...bare, model: "opus" };
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  const css = await readFile(path.join(import.meta.dirname, "styles.css"), "utf8");
+  await page.setContent(`<style>${css}</style><div id="rail" style="width:384px;height:400px">${renderToStaticMarkup(createElement(SessionsList, { rows: [modelled, { ...bare, id: "plain" }], onHighlight() {} }))}</div>`);
+  const fit = (width: number) => page.evaluate(width => {
+    document.querySelector<HTMLElement>("#rail")!.style.width = `${width}px`;
+    const element = document.querySelector<HTMLElement>(".session-model")!;
+    const [rowBox, model, label, plainLabel] = [".session-row", ".session-model", ".session-label", '[data-session-id="plain"] .session-label'].map(selector => document.querySelector(selector)!.getBoundingClientRect());
+    return { shown: model!.width > 0 && model!.top >= rowBox!.top && model!.bottom <= rowBox!.bottom && model!.right <= rowBox!.right && model!.left >= rowBox!.left,
+      whole: element.scrollWidth <= element.clientWidth && element.textContent === "opus", width: model!.width, label: label!.width, plainLabel: plainLabel!.width };
+  }, width);
+  const wide = await fit(384);
+  assert.ok(wide.shown, "the rail at its widest has room for the model label");
+  assert.ok(wide.label >= 100, `the name keeps its room beside it (${wide.label}px)`);
+  for (const width of [360, 320, 290, 240]) {
+    const narrow = await fit(width);
+    assert.ok(narrow.shown, `a ${width}px row still shows the model label inside it`);
+    assert.ok(narrow.whole, `a ${width}px row shows the model label whole, not cut`);
+    assert.equal(narrow.width, wide.width, `the model label keeps its size at ${width}px`);
+  }
+  const narrow = await fit(290);
+  assert.ok(narrow.label < narrow.plainLabel, `the name is cut to give the model room (${narrow.label}px against ${narrow.plainLabel}px for a row with none)`);
 });
 
 test("7.1, 7.13 a row working in two worktrees counts them by a number beside a small icon, so at the rail's default width its machine name still shows", async t => {

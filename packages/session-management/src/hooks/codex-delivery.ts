@@ -8,7 +8,7 @@ export { AFTER_TOOL } from "./at-once.js";
 const COMMON = ["session_id", "cwd", "hook_event_name", "transcript_path"] as const;
 
 export const CODEX_TOOL_EVENTS: Readonly<Record<string, readonly string[]>> = {
-  SessionStart: [...COMMON, "source"],
+  SessionStart: [...COMMON, "source", "model"],
   PreToolUse: [...COMMON, "tool_name", "tool_input", "tool_use_id"],
   PostToolUse: [...COMMON, "tool_name", "tool_input", "tool_response", "tool_use_id"],
   Stop: [...COMMON],

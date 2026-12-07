@@ -1,4 +1,3 @@
-// Capability 4 · Triage
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";

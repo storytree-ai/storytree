@@ -43,10 +43,11 @@ async function recordLaneExit(line, project) {
 
 const HARNESSES = { claude: "claude-code", codex: "codex" };
 const sessionFile = (log) => `${log.replace(/\.log$/, "")}.session`;
-function engineEnvironment(engine, login, log) {
-  const { AGENT_POOL_CONFIG: _config, ...lane } = login;
-  if (engine === "claude") return { ...lane, ...FUNCTION_HOOKS, [SESSION_FILE]: sessionFile(log) };
-  const codex = { ...lane };
+function engineEnvironment(engine, login, log, model) {
+  const { AGENT_POOL_CONFIG: _config, STORYTREE_MODEL: _model, ...lane } = login;
+  const told = model ? { STORYTREE_MODEL: model } : {};
+  if (engine === "claude") return { ...lane, ...told, ...FUNCTION_HOOKS, [SESSION_FILE]: sessionFile(log) };
+  const codex = { ...lane, ...told };
   for (const name of MOD_VARIABLES) delete codex[name];
   return codex;
 }
@@ -385,7 +386,7 @@ async function launchEngine(lane, engine, text, { session, files, watched = true
     return true;
   };
   const result = await runEngineOnce(commands[engine], argumentsFor(engine, text, addDirs, session, settings.models[engine]),
-    { cwd, env: engineEnvironment(engine, login, files.log), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, memoryMax,
+    { cwd, env: engineEnvironment(engine, login, files.log, settings.models[engine]), log: files.log, err: files.err, ...(watched ? { watch } : {}), dated, reap, holdersEveryMs, onSpawn, memoryMax,
       ...(fix ? { poll: { everyMs: sessionEveryMs, tick: recordFix } } : {}) });
   await recordFix();
   await lane.fixLine;
@@ -407,7 +408,7 @@ async function beginLane(options) {
     if (error.code === "lane-token") await askForToken({ lanesDir: settings.lanesDir, increment, storytree, dated });
     throw error;
   });
-  const refresh = () => probeCodex(commands.codex, { cwd, env: engineEnvironment("codex", login, log), model: settings.models.codex, log: `${log.replace(/\.log$/, "")}.probe.log` });
+  const refresh = () => probeCodex(commands.codex, { cwd, env: engineEnvironment("codex", login, log, settings.models.codex), model: settings.models.codex, log: `${log.replace(/\.log$/, "")}.probe.log` });
   const picked = await pickFresh({ ...settings, now: now() / 1000, refresh });
   dated(`engine ${picked.engine} ${picked.reason}`);
   const began = new Date(now()).toISOString();

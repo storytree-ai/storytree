@@ -1,14 +1,20 @@
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, errors, type Browser, type Page } from "playwright-core";
 
 export async function bundled({ entryPoints: [entry] }: { entryPoints: [URL] }, name: string): Promise<string> {
   const result = await build({ entryPoints: [fileURLToPath(entry)], bundle: true, write: false, format: "iife", globalName: name, platform: "browser", target: "es2023", logLevel: "silent" });
   return result.outputFiles[0]!.text;
 }
 
-export function launchChrome(): Promise<Browser> {
-  return chromium.launch({ channel: "chrome", headless: true });
+export async function launchChrome(): Promise<Browser> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await chromium.launch({ channel: "chrome", headless: true, timeout: 60_000 });
+    } catch (error) {
+      if (attempt === 3 || !(error instanceof errors.TimeoutError)) throw error;
+    }
+  }
 }
 
 export async function pageWith(browser: Browser, html: string, scripts: readonly string[] = []): Promise<Page> {

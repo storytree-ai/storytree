@@ -1,18 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium, errors, type Browser } from "playwright-core";
-
-import { bundled, pageWith } from "../testing/page.js";
-
-async function launchChrome(): Promise<Browser> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await chromium.launch({ channel: "chrome", headless: true, timeout: 60_000 });
-    } catch (error) {
-      if (attempt === 3 || !(error instanceof errors.TimeoutError)) throw error;
-    }
-  }
-}
+import { bundled, launchChrome, pageWith } from "../testing/page.js";
 
 const PAGE = `
   <style>[data-surface-id] { min-width: 10px; min-height: 10px; }</style>

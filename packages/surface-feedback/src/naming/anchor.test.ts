@@ -16,7 +16,7 @@ const PAGE = `
   <div id="corner" style="position: fixed; right: 0; bottom: 0; width: 50px; height: 50px">corner</div>
 `;
 
-test("2.2 · the element pointed at is recorded with a selector only it matches, its tag, role, accessible name, text, marks, React components, box, styles and markup capped at 2 KB with only allowlisted attributes and secrets redacted, in its nearest surface; an icon is picked as its control, and a drawn canvas that answers no feedback pick (2.3) and the corner never are", async (t) => {
+test("2.2 · the element pointed at is recorded with a selector only it matches, its tag, role, accessible name, text, marks, React components, box, styles and markup capped at 2 KB with only allowlisted attributes and secrets redacted, in its nearest surface; an icon is picked as its control, and a drawn canvas that answers no feedback pick (2.3) and the corner never are", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const page = await pageWith(browser, PAGE, [await bundled({ entryPoints: [new URL("./anchor.ts", import.meta.url)] }, "anchor")]);
@@ -71,7 +71,7 @@ test("2.2 · the element pointed at is recorded with a selector only it matches,
   assert.equal(await at(who.x + 2, who.y + 2), "who", "the corner's own elements are looked through");
 });
 
-test("2.3 · a canvas is asked what it draws under the pointer by a synchronous storytree:feedback-pick event, is picked with the object it answers, whose box stands for the element's in the anchor, and is not picked when it answers nothing", async (t) => {
+test("2.3 · a canvas is asked what it draws under the pointer by a synchronous storytree:feedback-pick event, is picked with the object it answers, whose box stands for the element's in the anchor, and is not picked when it answers nothing", { timeout: 240_000 }, async (t) => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const page = await pageWith(browser, PAGE, [await bundled({ entryPoints: [new URL("./anchor.ts", import.meta.url)] }, "anchor")]);

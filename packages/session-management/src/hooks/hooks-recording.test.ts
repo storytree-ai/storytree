@@ -190,6 +190,26 @@ test("3.3 with storytree stopped, with garbage input, or outside a storytree pro
   });
 });
 
+test("3.77 a session started in a project whose shell then runs a command from a folder outside it has that command recorded in the project, under the project's folder", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  await withTempDir(async (dir) => {
+    const folder = await projectFolder(dir, project);
+    const outside = path.join(dir, "elsewhere");
+    mkdirSync(outside);
+    const home = storytreeHome(dir, true);
+    const session = "b2ef2128-23c1-4a1e-b126-4fa79b2c2a97";
+    const started = await runHook("claude-code", recorded("claude-code", "session-start-startup", folder), home, [], GUARDED);
+    assert.deepEqual({ code: started.code, stdout: started.stdout, stderr: started.stderr }, { code: 0, stdout: "", stderr: "" }, "session start");
+    const ran = await runHook("claude-code", recorded("claude-code", "post-tool-use-bash", outside), home, [], GUARDED);
+    assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, "command from outside");
+    const common = { project, session, harness: "claude-code", source: "hook", folder, machine: MACHINE } as const;
+    assert.deepEqual((await linesOf(project)).map(written), [
+      { ...common, kind: "session-started", how: "startup" },
+      { ...common, kind: "command-run", command: "echo probe-command", call: "toolu_0198fGg1AbRnVBG34suBFFTy" },
+    ]);
+  });
+});
+
 test("a folder set up for a project that was then deleted writes no lines under its name: not while it is gone, nor into a new project of that name set up since (app setup 3.6)", async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {

@@ -1,6 +1,6 @@
 // Capability 11 · Machines
 import assert from "node:assert/strict";
-import { utimesSync, writeFileSync } from "node:fs";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -128,6 +128,10 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     writeFileSync(path.join(dirty, "a.txt"), "changed\n");
     writeFileSync(path.join(dirty, "one.txt"), "1\n");
     writeFileSync(path.join(dirty, "two.txt"), "2\n");
+    const deleted = tree(trees, "deleted");
+    commit(deleted, 1);
+    git(deleted, "push", "-q", "origin", "HEAD:refs/heads/claude/deleted");
+    rmSync(path.join(deleted, "a.txt"));
     const pushed = tree(trees, "pushed");
     commit(pushed, 1);
     git(pushed, "push", "-q", "origin", "HEAD:refs/heads/claude/pushed");
@@ -141,6 +145,7 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     ago(path.join(dirty, "a.txt"), 9 * DAY_MS);
     ago(path.join(dirty, "one.txt"), 8 * DAY_MS + 2 * 60 * 60_000);
     ago(path.join(dirty, "two.txt"), 11 * DAY_MS);
+    idleReflog(deleted, 10 * DAY_MS);
     idleReflog(pushed, 8 * DAY_MS);
     idleReflog(recent, DAY_MS);
     idleReflog(outside, 8 * DAY_MS);
@@ -154,6 +159,7 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
       listed.sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
       [
         [ahead, "claude/ahead", "2 unpushed", "0 uncommitted", "idle 9 days"],
+        [deleted, "claude/deleted", "0 unpushed", "1 uncommitted", "idle 10 days"],
         [dirty, "claude/dirty", "0 unpushed", "3 uncommitted", "idle 8 days"],
       ],
     );

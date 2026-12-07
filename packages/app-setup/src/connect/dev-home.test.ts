@@ -139,7 +139,7 @@ for (const crashed of [false, true]) {
       await exited;
       if (existsSync(path.join(dataDir, "PG_VERSION")) && await serverCtl("status") === 0) await serverCtl("-m", "immediate", "-w", "stop");
       if (postgresPid !== undefined && postgresStart !== undefined && started(postgresPid) === postgresStart) {
-        if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(postgresPid), "/T", "/F"], { stdio: "ignore" });
+        if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(postgresPid), "/T", "/F"], { stdio: "ignore", timeout: 3_000 });
         else process.kill(postgresPid, "SIGQUIT");
       }
       await removeTemp(root);

@@ -153,6 +153,14 @@ test("7.13 · a row names its machine by the short name the machines store gives
   assert.deepEqual(sessionRows(tree, everyOnOne, [], now, new Map(), undefined, undefined, names).map(row => row.machine), ["mint", "mint"], "an all-mint list says mint on every row");
 });
 
+test("7.36 · every row carries the short label of the model its session's latest session-started line records: a Claude model's family, a Kimi model's generation, else the name as recorded, and none for a session that records none", () => {
+  const started = (session: string, model?: string): Partial<Line> & NewLine => ({ session, harness: "claude-code", source: "hook", kind: "session-started", ...(model === undefined ? {} : { model }) });
+  const lines = log(started("a", "claude-opus-5-5"), started("b", "claude-sonnet-5-5"), started("c", "claude-haiku-4-5"), started("d", "claude-fable-5"), started("e", "k3.1-pro"),
+    started("f", "kimi-k3-0905"), started("g", "gpt-5.5"), started("h"), started("i", "claude-sonnet-5-5"), started("i", "claude-opus-5-5"));
+  assert.deepEqual(sessionRows(tree, lines, [], now).map(row => [row.id, row.model]),
+    [["a", "opus"], ["b", "sonnet"], ["c", "haiku"], ["d", "fable"], ["e", "k3"], ["f", "k3"], ["g", "gpt-5.5"], ["h", undefined], ["i", "opus"]]);
+});
+
 test("a session whose hooks report no turns is judged by the idle-after setting the list is given, not a fixed 30 minutes", () => {
   const lines = log({ ...off, kind: "claimed", increment: "tidy", reason: "Tidy", at: "2026-09-28T11:45:00Z" });
   assert.equal(sessionRows(tree, lines, [], now)[0]?.state, "working", "15 minutes quiet is working at the 30-minute default");

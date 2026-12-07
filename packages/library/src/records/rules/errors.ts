@@ -5,6 +5,12 @@ const runningCodeDistance = import.meta.url === undefined
   ? () => undefined
   : codeDistance(fileURLToPath(import.meta.url));
 
+let installedAppUpdate: (() => { readonly version: string; readonly next?: string }) | undefined;
+
+export function setInstalledAppUpdate(reader: (() => { readonly version: string; readonly next?: string }) | undefined): void {
+  installedAppUpdate = reader;
+}
+
 export interface FieldProblem {
   readonly field: string | undefined;
   readonly problem: string;
@@ -53,14 +59,17 @@ export class NewerSchemaError extends Error {
   readonly knownVersion: number;
 
   constructor(id: string, type: string, version: number, knownVersion: number) {
-    const behind = runningCodeDistance();
+    const installed = installedAppUpdate?.();
+    const behind = installed === undefined ? runningCodeDistance() : undefined;
     const distance = behind === undefined
       ? "The running code's distance from locally fetched origin/main is unknown."
       : `The running code is ${behind} commit${behind === 1 ? "" : "s"} behind locally fetched origin/main.`;
+    const update = installed === undefined
+      ? `${distance} Update the storytree checkout with \`git pull\` and \`pnpm install\`; restart the MCP server from a current worktree if it is running.`
+      : `This installed storytree is version ${installed.version}${installed.next === undefined ? "" : `; version ${installed.next} is ready to install`}. Quit and reopen storytree to install ${installed.next === undefined ? "the newest release" : "the update"}.`;
     super(
       `record ${JSON.stringify(id)} (${type}) was written on schema version ${version}, which is newer than ` +
-        `version ${knownVersion}, the newest ${type} version this code knows: it is refused rather than guessed at. ` +
-        `${distance} Update the storytree checkout with \`git pull\` and \`pnpm install\`; restart the MCP server from a current worktree if it is running.`,
+        `version ${knownVersion}, the newest ${type} version this code knows: it is refused rather than guessed at. ${update}`,
     );
     this.name = "NewerSchemaError";
     this.id = id;

@@ -56,7 +56,7 @@ import { restartAllowed } from "@storytree/app/updates/restart-allowed";
 import { PROJECTS_CHANNELS } from "@storytree/app/projects/bridge";
 import { UPDATES_CHANNELS } from "@storytree/app/updates/bridge";
 import { appVersion as runningVersion } from "@storytree/app/version";
-import { connect, useStoryKinds, type AnnotatedTree, type Storytree } from "@storytree/library";
+import { connect, setInstalledAppUpdate, useStoryKinds, type AnnotatedTree, type Storytree } from "@storytree/library";
 import { asReader, nameReader } from "@storytree/library/reads";
 import { findBinaries, start, type LocalPostgres } from "@storytree/local-postgres";
 import {
@@ -166,6 +166,10 @@ const stopping = appShutdown({
 let partsOff: readonly string[] = [];
 let parts = windowStandIns({ surfaces: SURFACES, pageAnswers: PAGE_ANSWERS, pageChannels: PAGE_CHANNELS }, { plugins: {} }, []);
 let releases: ReturnType<typeof followReleases>;
+if (app.isPackaged) setInstalledAppUpdate(() => {
+  const next = releases?.request("status").nextBuild;
+  return { version: app.getVersion(), ...(next === undefined ? {} : { next }) };
+});
 let windowQuery: WindowQuery = {};
 let tray: Tray | undefined;
 const lifecycle = background({

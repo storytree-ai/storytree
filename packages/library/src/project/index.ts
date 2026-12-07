@@ -13,7 +13,7 @@ export type { ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, 
 export { connect } from "./open/storytree.js";
 export { LIBRARY_SCHEMA, pluginSchema, RECORD_SCHEMAS, SCHEMA_VERSIONS, useStoryKinds } from "./open/record-schemas.js";
 export type { StoryPart } from "./open/record-schemas.js";
-export { UPGRADES } from "./open/upgrades.js";
+export { UPGRADES } from "./open/record-schemas.js";
 export type { ConnectOptions, OpenOptions, OwnDatabaseOptions, Project, Storytree } from "./open/storytree.js";
 export { mediaMethods } from "./open/media.js";
 export type { AttachedMedia, MediaEntry, MediaFile, MediaMethods, NewMedia } from "./open/media.js";

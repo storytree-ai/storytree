@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ids, nonEmpty } from "../../records/rules/fields.js";
+import type { UpgradeStep } from "../../records/index.js";
 
 const justification = z
   .string()
@@ -82,3 +83,13 @@ export const DECISION_SCHEMA_VERSIONS: Readonly<Record<keyof typeof DECISION_REC
   decision: 2,
   decisionNumbering: 1,
 };
+
+export const DECISION_UPGRADES: readonly UpgradeStep[] = [
+  {
+    type: "decision",
+    from: 1,
+    name: "decision-status",
+    reads: [],
+    up: (fields) => ({ ...fields, status: "accepted" }),
+  },
+];

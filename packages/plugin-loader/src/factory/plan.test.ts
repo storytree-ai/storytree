@@ -267,7 +267,8 @@ test("5.29 · `plugin import-plan` that retires a capability its plan no longer 
     assert.deepEqual(await liveEdges(), [`${one}>${two}`, `${one}>${three}`, `${two}>${three}`].sort());
 
     writePlan([capability(1, "The address", [two, three]), capability(3, "The guards")]);
-    await importPlan();
+    const dropped = await importPlan();
+    assert.match(dropped.text, /: 0 added, 0 edited, 4 retired, \d+ kept\.$/, "it retires the capability, its contract and the two edges");
 
     assert.deepEqual([...(await capabilityIds()).keys()].sort(), [1, 3], "capability 2 is retired");
     assert.deepEqual(await liveEdges(), [`${one}>${three}`], "the edge to 2 and the edge from 2 are retired with it; the edge between the kept capabilities stays");

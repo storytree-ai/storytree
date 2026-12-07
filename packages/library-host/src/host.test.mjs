@@ -42,6 +42,19 @@ test('1.9 · restore row counts ignore public.embedding on either side and still
   assert.throws(() => checkedCounts({ ...copied, 'public.embedding': '120' }, { 'public.record': '16', 'public.embedding': '120' }), /row counts/);
 });
 
+test('1.9 · row counts omit public.embedding without querying it and still count other tables', async () => {
+  const queries = [];
+  const client = {
+    query: async sql => {
+      queries.push(sql);
+      if (sql.includes('FROM pg_tables')) return { rows: [{ schemaname: 'public', tablename: 'record' }, { schemaname: 'public', tablename: 'embedding' }] };
+      return { rows: [{ n: sql.includes('FROM "public"."record"') ? '17' : '120' }] };
+    },
+  };
+  assert.deepEqual(await host.operator.counts(client), { 'public.record': '17' });
+  assert.ok(!queries.some(sql => sql.includes('FROM "public"."embedding"')));
+});
+
 test('1.1 · a restore accepts only a complete manifest with safe dump names and hashes', () => {
   const databases = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
   const good = { format: 1, databases: databases.map(name => ({ name, file: `${name}.dump`, sha256: 'a'.repeat(64), bytes: 123, rows: { 'public.record': '1' } })) };

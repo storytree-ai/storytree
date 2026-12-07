@@ -299,3 +299,95 @@ test("5.85 · attaching a Codex workspace whose increment body names only an amb
     assert.deepEqual(attached.ambiguous, [{ number: "18.7", contracts: [firstContract, secondContract].sort() }]);
   });
 });
+
+test("5.89 · a workspace for work made read-only by its arc's rules claims the increment alone: a listed capability another live session holds refuses nothing and none on the list is claimed", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = (await library.addCapability({ title: "Form", story: story.id })).id;
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const arcs = await Promise.all(["Plain", "Reading", "Library"].map(async (title) => (await library.createArc({ title, intent: "Many parts", endState: "All built" })).id));
+    const [plain, reading, libraryOnly] = arcs as [string, string, string];
+    const listing = async (arc: string, title: string) => {
+      const { id } = await library.addIncrement({ arc, title, objective: title, body: `${title}, read` });
+      await library.editIncrement(id, { capabilities: [form, mail] });
+      return id;
+    };
+    const ordinary = await listing(plain, "ordinary");
+    const byReading = await listing(reading, "by reading");
+    const byLibrary = await listing(libraryOnly, "by library");
+    await library.editArc(reading, { rules: "- Code carries no comments\n- Read-only: study the form, claim nothing." });
+    await library.editArc(libraryOnly, { rules: "library-only: this arc reads the library." });
+    const claimed = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
+
+    assert.equal((await claim({ ...as("B"), branch: "codex/mail" }, mail, "the mail")).ok, true);
+    const refused = await makeWorkspace(as("A"), ordinary, "building the ordinary one");
+    assert.ok(!refused.ok && refused.refused === "held" && "listed" in refused && refused.listed === mail, `the held capability does refuse ordinary work: ${JSON.stringify(refused)}`);
+
+    for (const increment of [byReading, byLibrary]) {
+      const made = await makeWorkspace(as("A"), increment, "studying it");
+      assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+      assert.deepEqual(await claimed("A"), [increment], "the increment alone");
+      assert.deepEqual(await claimed("B"), [mail], "the other session still holds its capability");
+      assert.deepEqual(((await library.get(increment))?.fields as { capabilities?: string[] }).capabilities, [form, mail].sort(), "its list is left as it is");
+      await release(as("A"), increment);
+    }
+  });
+});
+
+test("5.89 · an attached Codex workspace for read-only work claims the increment alone, though a listed capability is held by another live session", async () => {
+  await withWorld(async ({ dir, log, library, project, site, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const arc = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied" })).id;
+    const { id: increment } = await library.addIncrement({ arc, title: "study the mail", objective: "study", body: "Read the mail" });
+    await library.editIncrement(increment, { capabilities: [mail] });
+    await library.editArc(arc, { rules: "- Read-only: study the mail." });
+    assert.equal((await claim({ ...as("A"), branch: "claude/mail" }, mail, "the mail")).ok, true);
+
+    const prepared = await makeWorkspace(as("B"), increment, "studying the mail");
+    assert.ok(prepared.ok && prepared.status === "prepared", JSON.stringify(prepared));
+    const folder = path.join(dir, "app-worktree");
+    git(site, "worktree", "add", "--detach", folder, prepared.ref);
+    const attached = await workspace.attachWorkspace(as("B"), increment, "studying the mail", { folder, ref: prepared.ref, name: prepared.name });
+    assert.ok(attached.ok, JSON.stringify(attached));
+    const claims = await readClaims(log, project);
+    assert.deepEqual(claims.filter((one) => one.session === "B").map((one) => one.increment ?? one.capability), [increment]);
+    assert.deepEqual(claims.filter((one) => one.session === "A").map((one) => one.capability), [mail]);
+  });
+});
+
+test("5.89 · a workspace for read-only work fills no empty capabilities list from the capability ids, contract ids, contract numbers or contract links its text names, where the same text on ordinary work fills it", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = (await library.addCapability({ title: "Form", story: story.id })).id;
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const sends = (await library.addContract({ title: "7.1 · Sends the welcome", capability: mail })).id;
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const reading = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied", rules: "- Read-only: this arc studies." })).id;
+    const text = `Studies ${form}, the contract ${sends} and its number 7.1.`;
+    type Fields = { arc?: string; rules?: string; body: string; links?: string[] };
+    const increment = async (title: string, fields: Fields) => (await library.addIncrement({ arc, title, objective: title, ...fields })).id;
+    const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
+    const claimed = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    const ordinary = await increment("ordinary", { body: text, links: [sends] });
+    const made = await makeWorkspace(as("A"), ordinary, "building it");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(await listOf(ordinary), [form, mail].sort(), "the same text fills ordinary work");
+    await release(as("A"), ordinary);
+
+    const readOnly: Array<[string, Fields]> = [
+      ["by own rules", { rules: "Read-only: study them.", body: text, links: [sends] }],
+      ["by needs clause", { body: `needs: read-only. ${text}`, links: [sends] }],
+      ["by arc rules", { arc: reading, body: text, links: [sends] }],
+    ];
+    for (const [title, fields] of readOnly) {
+      const id = await increment(title, fields);
+      const studied = await makeWorkspace(as("A"), id, "studying them");
+      assert.ok(studied.ok && studied.status === "ready", JSON.stringify(studied));
+      assert.deepEqual(await listOf(id), [], title);
+      assert.deepEqual(await claimed(), [id], title);
+      await release(as("A"), id);
+    }
+  });
+});

@@ -80,9 +80,12 @@ export function healthVerb(read?: () => MachineReadings): Verb<VerbInputs, Healt
       const settings = readSettings(context.home);
       const readings = (read ?? thisMachine)();
       const concerns = concernsOf(readings, { memoryGB: settings["health-memory"].value, load: settings["health-load"].value, diskPercent: settings["health-disk"].value });
-      const text = healthSaid(readings, concerns);
+      const { keptWorktrees, worktreesSaid } = await import("./worktree-listing.js");
+      const kept = keptWorktrees(context.folder);
+      const listing = worktreesSaid(kept);
+      const text = [healthSaid(readings, concerns), ...(listing === "" ? [] : ["", listing])].join("\n");
       if (concerns.length > 0) throw new VerbRefusal(text);
-      return { text, data: { ...readings, concerns } };
+      return { text, data: { ...readings, concerns, worktrees: kept } };
     },
   });
 }

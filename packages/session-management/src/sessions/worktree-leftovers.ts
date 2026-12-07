@@ -4,6 +4,12 @@ import path from "node:path";
 
 import { runGit } from "../activity/git.js";
 
+export interface Worktree {
+  folder: string;
+  branch?: string;
+  locked: boolean;
+}
+
 export type Git = (cwd: string, args: readonly string[], input?: string) => string;
 
 export function gitWithin(timeoutMs: number): Git {
@@ -98,4 +104,29 @@ function ignoredPaths(paths: readonly string[], folder: string, main: string, gi
     }
   };
   return new Set([...ask(main, []), ...ask(folder, [`--git-dir=${gitDir}`, `--work-tree=${folder}`])].filter((line) => line !== ""));
+}
+
+export function mainCheckout(listing: string): string | undefined {
+  const fields = (listing.split(/\r?\n\r?\n/)[0] ?? "").split(/\r?\n/);
+  const folder = fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length);
+  return folder === undefined || fields.includes("bare") ? undefined : path.resolve(folder);
+}
+
+export function linkedWorktrees(listing: string): Worktree[] {
+  return listing.split(/\r?\n\r?\n/).slice(1).flatMap((block) => {
+    const fields = block.split(/\r?\n/);
+    const folder = fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length);
+    if (folder === undefined || fields.includes("bare")) return [];
+    const branch = fields.find((field) => field.startsWith("branch refs/heads/"))?.slice("branch refs/heads/".length);
+    return [{ folder: path.resolve(folder), ...(branch === undefined ? {} : { branch }), locked: fields.some((field) => field === "locked" || field.startsWith("locked ")) }];
+  });
+}
+
+export function inside(parent: string, child: string): boolean {
+  const relative = path.relative(parent, path.resolve(child));
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+export function headMovedAt(folder: string, git: Git): number {
+  return statSync(path.resolve(folder, git(folder, ["rev-parse", "--git-path", "logs/HEAD"]))).mtimeMs;
 }

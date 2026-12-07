@@ -60,12 +60,14 @@ export class NewerSchemaError extends Error {
 
   constructor(id: string, type: string, version: number, knownVersion: number) {
     const installed = installedAppUpdate?.();
-    const behind = installed === undefined ? runningCodeDistance() : undefined;
-    const distance = behind === undefined
-      ? "The running code's distance from locally fetched origin/main is unknown."
-      : `The running code is ${behind} commit${behind === 1 ? "" : "s"} behind locally fetched origin/main.`;
     const update = installed === undefined
-      ? `${distance} Update the storytree checkout with \`git pull\` and \`pnpm install\`; restart the MCP server from a current worktree if it is running.`
+      ? (() => {
+          const behind = runningCodeDistance();
+          const distance = behind === undefined
+            ? "The running code's distance from locally fetched origin/main is unknown."
+            : `The running code is ${behind} commit${behind === 1 ? "" : "s"} behind locally fetched origin/main.`;
+          return `${distance} Update the storytree checkout with \`git pull\` and \`pnpm install\`; restart the MCP server from a current worktree if it is running.`;
+        })()
       : `This installed storytree is version ${installed.version}${installed.next === undefined ? "" : `; version ${installed.next} is ready to install`}. Quit and reopen storytree to install ${installed.next === undefined ? "the newest release" : "the update"}.`;
     super(
       `record ${JSON.stringify(id)} (${type}) was written on schema version ${version}, which is newer than ` +

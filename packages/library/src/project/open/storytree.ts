@@ -17,12 +17,12 @@ import { assertProjectName, ProjectGoneError } from "./names.js";
 import { FactoryCircle, InheritedRecords, OutsideCircleError, ProjectLineage, type Reached } from "./factory.js";
 import { SwitchedRecords, type SystemSwitches } from "./switches.js";
 import { PROJECT_SCHEMA } from "./schema.js";
+import { recordVersioned } from "./record-versions.js";
 import { schemaMerged, type SchemaMerged } from "./schema-merged.js";
 import { readSnapshot, writeSnapshot, type ProjectSnapshot } from "./snapshot.js";
 import { localServer, PROJECT_DATABASE_PREFIX, projectDatabase, type ServerAccess, type WaitBounds } from "../shared/server.js";
 
 export type { ConnectOptions };
-
 export interface OpenOptions {
   readonly create?: boolean;
   readonly identity?: string;
@@ -183,7 +183,7 @@ class ServerConnection implements Storytree {
       open: (other: string) => this.openProject(other, { create: false, ...(options.system === undefined ? {} : { system: options.system }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) }),
       list: () => this.listProjects(),
     };
-    const project = new ProjectLibrary(name, identity, pool, () => this.#projects.delete(project), this.#vectorCache, domain, this.#embedder, factory, options.system, options.kinds, this.#recordCache, others);
+    const project = new ProjectLibrary(name, identity, pool, () => this.#projects.delete(project), this.#vectorCache, domain, this.#embedder, factory, options.system, options.kinds, this.#recordCache, others, this.#merged);
     this.#projects.add(project);
     return project;
   }
@@ -389,12 +389,12 @@ class ProjectLibrary implements Project {
 
   readonly #cache: CachedTransactions | undefined;
 
-  constructor(name: string, identity: string, pool: Pool, forget: () => void, vectorCache: string | null, domain: VectorDomain, embedder?: EmbedderSource, factory?: Project, system?: SystemSwitches, kinds: readonly PluginRecordKind[] = [], recordCache: string | null = null, others?: { open(name: string): Promise<Project>; list(): Promise<string[]> }) {
+  constructor(name: string, identity: string, pool: Pool, forget: () => void, vectorCache: string | null, domain: VectorDomain, embedder?: EmbedderSource, factory?: Project, system?: SystemSwitches, kinds: readonly PluginRecordKind[] = [], recordCache: string | null = null, others?: { open(name: string): Promise<Project>; list(): Promise<string[]> }, merged?: (file: string) => SchemaMerged) {
     this.name = name;
     this.identity = identity;
     this.pool = pool;
     this.#cache = recordCache === null ? undefined : new CachedTransactions(new PgTransactions(pool), pool, recordCache, domain);
-    this.transactions = this.#cache ?? new PgTransactions(pool);
+    this.transactions = recordVersioned(this.#cache ?? new PgTransactions(pool), pool, merged);
     const schema = pluginSchema(kinds, storySchema());
     const records = factory === undefined ? new SchemaRecords(this.transactions, schema) : new InheritedRecords(this.transactions, factory.records, schema);
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);

@@ -149,11 +149,22 @@ const reads = verb({
   },
 });
 
-export const SESSION_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [list, show, name, message, closeOut, hookTimes, reads];
+const pruneTranscripts = verb({
+  command: { family: "session", name: "prune-transcripts", summary: "delete the raw transcript records stored more than 180 days ago, keeping the readings worked out from them" },
+  tool: { absent: "the retention pass is the box's scheduled chore, not an agent's step" },
+  inputs: {},
+  async act(_inputs, { log }: SessionVerbContext) {
+    const { pruneTranscripts: prune } = await import("../transcripts/stored.js");
+    const deleted = await prune(log);
+    return { text: `Deleted ${deleted} raw transcript record${deleted === 1 ? "" : "s"} stored more than 180 days ago.`, data: { deleted } };
+  },
+});
+
+export const SESSION_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [list, show, name, message, closeOut, hookTimes, reads, pruneTranscripts];
 
 export const SESSION_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
   { name: "noticeboard", summary: "who is on what right now (read only)", order: 5, verbs: NOTICEBOARD_VERBS, bare: NOTICEBOARD_BOARD },
   { name: "context", summary: "how full this session's context is (Session management's)", order: 31, verbs: [], bare: CONTEXT_READING },
-  { name: "session", summary: "list the running sessions, show one, name this one, message a running lane, close it out, or read how long hooks took and what the library sent each reader (Session management's)", order: 33, verbs: SESSION_VERBS },
+  { name: "session", summary: "list the running sessions, show one, name this one, message a running lane, close it out, read how long hooks took and what the library sent each reader, or prune old raw transcripts (Session management's)", order: 33, verbs: SESSION_VERBS },
   { name: "machine", summary: "the computers that work on this project, and this one's short name (Session management's)", order: 34, verbs: MACHINE_VERBS },
 ];

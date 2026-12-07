@@ -17,6 +17,8 @@
 # First, every tick, it tells the owner by FYI each verdict turn CI's role could not (CI may write only health, 3.20):
 # `storytree health tell`, as the library's owner, on the answer to question_67e971f31102 (option A). A telling that
 # fails is said in the log and tried again on the next tick, which looks back twelve hours; it never stops the recording.
+# Then, from the same checkout, the transcript retention pass (contract 7.22): `storytree session prune-transcripts` deletes
+# the raw transcript records stored more than 180 days ago. A pass that fails is said in the log and tried again on the next tick.
 set -euo pipefail
 command -v node >/dev/null || PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$PATH"
 
@@ -32,6 +34,7 @@ pnpm install --frozen-lockfile --prefer-offline >/dev/null
 TELL_FROM=${STORYTREE_TELL_FROM:-$FACTORY/storytree}
 if [ -d "$TELL_FROM" ]; then
   (cd "$TELL_FROM" && pnpm -s storytree health tell) || echo "factory-health: telling the verdict turns CI could not failed; the next tick tries again"
+  (cd "$TELL_FROM" && pnpm -s storytree session prune-transcripts) || echo "factory-health: the transcript retention pass (storytree session prune-transcripts) failed; the next tick tries again"
 else
   echo "factory-health: no storytree checkout at $TELL_FROM to tell the verdict turns CI could not from; the next tick tries again"
 fi

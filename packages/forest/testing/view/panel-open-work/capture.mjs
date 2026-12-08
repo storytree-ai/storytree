@@ -19,9 +19,9 @@ if (routed.status !== 'routed') throw new Error(`no library to read: ${routed.me
 const storytree = await connect(routed.library);
 const tree = await (await storytree.openProject(routed.project)).projectTree();
 const [story, capability] = tree.stories.flatMap(each => each.capabilities.map(one => [each, one]))
-  .filter(([, one]) => (one.openWork?.length ?? 0) >= 2)
+  .filter(([, one]) => one.parent === undefined && (one.openWork?.length ?? 0) >= 2)
   .sort(([, a], [, b]) => Number(b.openWork.some(({ active }) => active)) - Number(a.openWork.some(({ active }) => active)) || b.openWork.length - a.openWork.length)[0] ?? [];
-assert.ok(capability !== undefined, 'some capability has two or more open increments to list');
+assert.ok(capability !== undefined, 'some top-level capability (one with ground of its own) has two or more open increments to list');
 const expected = capability.openWork;
 
 const listed = page => page.evaluate(() => [...document.querySelectorAll('.story-panel .panel-open-work li')].map(li => ({

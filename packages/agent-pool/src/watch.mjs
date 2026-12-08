@@ -119,8 +119,18 @@ function watcherDoors(d) {
   };
 }
 
-function githubDoors({ repo, exec }) {
+function githubDoors({ repo, exec, storytree }) {
   return {
+    disposition: async (increment, project) => {
+      try { return JSON.parse(await storytree(["library", "read", increment, "--field", "outcome"], project)).disposition; } catch { return undefined; }
+    },
+    withhold: async (pr, on = HOME) => {
+      await run("gh", ["pr", "edit", String(pr), "-R", on, "--add-label", "hold"], { cwd: repo });
+      const { id } = JSON.parse((await run("gh", ["pr", "view", String(pr), "-R", on, "--json", "id"], { cwd: repo })).stdout);
+      await run("gh", ["api", "graphql", "-f", `id=${id}`, "-f",
+        "query=mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { mergeQueueEntry { position } } }"], { cwd: repo })
+        .catch((error) => { if (!/not in the merge queue/i.test(`${error.stderr ?? ""}${error.message}`)) throw error; });
+    },
     stateOf: async (pr, record) => (await run("gh", ["pr", "view", String(pr), "-R", repoOf(record), "--json", "state", "--jq", ".state"], { cwd: repo })).stdout.trim(),
     look: (pr, record) => lookOnGitHub(pr, { repo, since: record.fixes.at(-1)?.at ?? record.handedAt, home: repoOf(record),
       seen: new Set((record.queueReds ?? []).map((red) => red.at)) }),
@@ -272,8 +282,13 @@ async function handCommand(args, b, { out, keepOpen, refused, named }) {
     return 1;
   }
   try { branch = ownBranch(args[1], view, project?.repo); } catch (error) { out(error.message); return 1; }
-  const { closed, held } = await hand({ dir: b.dir, pr: Number(args[1]), increment: args[2], session, branch, keepOpen, refused, holder, project, storytree: b.storytree, now: b.now,
+  const { closed, held, withdrawn } = await hand({ dir: b.dir, pr: Number(args[1]), increment: args[2], session, branch, keepOpen, refused, holder, project, storytree: b.storytree, now: b.now,
+    disposition: b.disposition, withhold: b.withhold,
     startWatcher: () => ensureWatcher({ pidFile: b.pidFile, argsOf: b.argsOf, spawn: () => b.startWatcher(b.log) }) });
+  if (withdrawn) {
+    out(`PR #${args[1]} is not watched: ${args[2]} closed withdrawn, so the watcher neither fixes nor lands it; it carries the hold label and is left to the owner.`);
+    return 0;
+  }
   out(`PR #${args[1]} handed to the watcher (${join(b.dir, `${args[1]}.json`)}); `
     + (closed ? `${args[2]} had already closed, so the watcher watches and fixes it to its merge and closes nothing.`
       : `${args[2]} waits on it until it merges${keepOpen ? ", then stays open for its next pull request." : "."}`));

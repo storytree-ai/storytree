@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const scope = await import("@storytree/base-dev-loop/test-scope").then(
   (loaded) => ({ changedFiles: loaded.changedFiles }),
@@ -65,7 +65,7 @@ function judge(files, which, { log, error }) {
   return 0;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = process.argv.includes("--staged")
     ? checkStaged({ root: execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim() })
     : checkEvidence({ root: fileURLToPath(new URL("../../..", import.meta.url)) });

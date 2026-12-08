@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -79,6 +79,82 @@ test("7.22 · the factory-health tick runs the transcript retention pass from th
   assert.deepEqual(none.prunes, []);
   assert.match(none.out, /no storytree checkout at .*missing/);
   assert.match(none.out, /no factory clone/);
+});
+
+test("7.23 · the factory-health tick runs the activity log's prune from the box's approved storytree checkout at most weekly, only after a verified backup holding the activity log was uploaded within a day, logging each tally dated and naming that backup; with no such backup it says the prune waits, a failed prune is said and leaves no last file, and the tick goes on", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-activity-prune-")));
+  t.after(() => removeTemp(root));
+  const runner = path.join(root, "runner");
+  const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
+  mkdirSync(path.dirname(tick), { recursive: true });
+  copyFileSync(script, tick);
+  const checkout = path.join(root, "storytree");
+  mkdirSync(checkout);
+  const bin = path.join(root, "bin");
+  mkdirSync(bin);
+  const calls = path.join(root, "calls.log");
+  const apply = "-s storytree activity prune --apply --project storytree";
+  writeFileSync(path.join(bin, "pnpm"), `#!/usr/bin/env bash\necho "$PWD: $*" >> "${calls}"\nif [ "$*" = "${apply}" ]; then echo "pruned 42 activity rows older than 180 days"; [ -z "$ACTIVITY_PRUNE_FAILS" ] || exit 1; fi\n`);
+  chmodSync(path.join(bin, "pnpm"), 0o755);
+
+  const backups = path.join(root, "backups");
+  const backup = (name, { databases = ["storytree", "storytree-activity"], uploadedAt = new Date(Date.now() - 3600 * 1000) } = {}) => {
+    const dir = path.join(backups, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ format: 1, at: uploadedAt.toISOString(), databases: databases.map((db) => ({ name: db })) }));
+    if (uploadedAt) writeFileSync(path.join(dir, "uploaded.json"), JSON.stringify({ prefix: `gs://bucket/backups/${name}`, at: uploadedAt.toISOString() }));
+  };
+  const log = path.join(root, "activity-prune.log");
+  const run = (last, extra = {}) => {
+    writeFileSync(calls, "");
+    const out = execFileSync("bash", [tick], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "health-last"), STORYTREE_TELL_FROM: checkout, STORYTREE_LIBRARY_BACKUPS: backups, STORYTREE_ACTIVITY_PRUNE_LAST: last, STORYTREE_ACTIVITY_PRUNE_LOG: log, ...extra },
+    });
+    return { out, prunes: readFileSync(calls, "utf8").split("\n").filter((line) => line.includes("activity prune")) };
+  };
+
+  const good = "20261208T000035290Z-d2659451";
+  backup("20261207T000035290Z-aaaa1111");
+  backup(good);
+  backup("20261208T120000000Z-ffffffff", { databases: ["storytree"] });
+  rmSync(path.join(backups, "20261208T120000000Z-ffffffff", "uploaded.json"));
+
+  const last = path.join(root, "prune-last");
+  const pruned = run(last);
+  assert.deepEqual(pruned.prunes, [`${checkout}: ${apply}`]);
+  assert.match(pruned.out, /no factory clone/);
+  assert.match(readFileSync(last, "utf8"), new RegExp(`^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z ${good}\\n?$`));
+  const logged = readFileSync(log, "utf8");
+  assert.ok(logged.includes(good), logged);
+  assert.ok(logged.includes(new Date().toISOString().slice(0, 10)), logged);
+  assert.ok(logged.includes("pruned 42 activity rows older than 180 days"), logged);
+
+  const again = run(last);
+  assert.deepEqual(again.prunes, []);
+
+  const noActivity = path.join(root, "no-activity");
+  backup("20261208T000100000Z-bbbb2222", { databases: ["storytree"] });
+  const lacking = run(noActivity);
+  assert.deepEqual(lacking.prunes, []);
+  assert.match(lacking.out, /activity prune[^\n]*waits? for a backup/i);
+  assert.match(lacking.out, /no factory clone/);
+  assert.equal(existsSync(noActivity), false);
+
+  rmSync(backups, { recursive: true });
+  backup("20261208T000035290Z-cccc3333", { uploadedAt: new Date(Date.now() - 48 * 3600 * 1000) });
+  const stale = run(path.join(root, "stale-last"));
+  assert.deepEqual(stale.prunes, []);
+  assert.match(stale.out, /activity prune[^\n]*waits? for a backup/i);
+
+  rmSync(backups, { recursive: true });
+  backup(good);
+  const failedLast = path.join(root, "failed-last");
+  const failed = run(failedLast, { ACTIVITY_PRUNE_FAILS: "1" });
+  assert.deepEqual(failed.prunes, [`${checkout}: ${apply}`]);
+  assert.match(failed.out, /activity prune[^\n]*fail/i);
+  assert.match(failed.out, /no factory clone/);
+  assert.equal(existsSync(failedLast), false);
 });
 
 const alive = (pid) => {

@@ -317,44 +317,44 @@ export async function backupEntries(date, directory, operations = {}) {
   });
 }
 
-async function backup() {
-  const at = new Date();
-  const folder = backupFolder(at, randomBytes(4).toString('hex'));
-  const directory = path.join(LOGS, path.posix.basename(folder));
+export async function backup({ at = new Date(), id = randomBytes(4).toString('hex'), logs = LOGS, digests = DIGESTS,
+  entries = backupEntries, project = cloudProject, storage: storageOperation = storage } = {}) {
+  const folder = backupFolder(at, id);
+  const directory = path.join(logs, path.posix.basename(folder));
   await mkdir(directory, { mode: 0o700 });
   const manifest = { format: 1, at: at.toISOString(), source: 'mint', databases: [] };
-  manifest.databases = await backupEntries(at, directory);
+  manifest.databases = await entries(at, directory);
   checkedManifest(manifest);
   await exclusive(path.join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  const prefix = `${bucketOf(await cloudProject())}/${folder}`;
+  const prefix = `${bucketOf(await project())}/${folder}`;
   await uploadOrStrand(async () => {
-    for (const entry of manifest.databases) await storage(['cp', path.join(directory, entry.file), `${prefix}/${entry.file}`, '--if-generation-match=0']);
-    await storage(['cp', path.join(directory, 'manifest.json'), `${prefix}/manifest.json`, '--if-generation-match=0']);
-    const digest = nextDigest(await lastDigest(DIGESTS), folder.slice('backups/'.length), await sha256(path.join(directory, 'manifest.json')));
+    for (const entry of manifest.databases) await storageOperation(['cp', path.join(directory, entry.file), `${prefix}/${entry.file}`, '--if-generation-match=0']);
+    await storageOperation(['cp', path.join(directory, 'manifest.json'), `${prefix}/manifest.json`, '--if-generation-match=0']);
+    const digest = nextDigest(await lastDigest(digests), folder.slice('backups/'.length), await sha256(path.join(directory, 'manifest.json')));
     await exclusive(path.join(directory, 'digest.json'), JSON.stringify(digest));
-    await storage(['cp', path.join(directory, 'digest.json'), `${prefix}/digest.json`, '--if-generation-match=0']);
-    await saveDigest(DIGESTS, digest);
-    console.log(await storage(['ls', prefix + '/']));
+    await storageOperation(['cp', path.join(directory, 'digest.json'), `${prefix}/digest.json`, '--if-generation-match=0']);
+    await saveDigest(digests, digest);
+    console.log(await storageOperation(['ls', prefix + '/']));
     await exclusive(path.join(directory, 'uploaded.json'), JSON.stringify({ prefix, at: new Date().toISOString() }));
-  }, LOGS);
+  }, logs);
   for (const entry of manifest.databases) await unlink(path.join(directory, entry.file));
-  const stranded = strandedLine(await strandedBackups(LOGS));
+  const stranded = strandedLine(await strandedBackups(logs));
   if (stranded) console.log(stranded);
   console.log(`Verified backup: ${prefix}`);
   return { directory, manifest, prefix };
 }
-async function download(prefix, verifiedFile) {
-  checkedRestorePrefix(prefix, await cloudProject());
+export async function download(prefix, verifiedFile, { project = cloudProject, storage: storageOperation = storage, logs = LOGS } = {}) {
+  checkedRestorePrefix(prefix, await project());
   if (!verifiedFile) throw new Error('Give the off-box verified list with --verified <file>');
   const verified = await readFile(verifiedFile, 'utf8');
-  const directory = path.join(LOGS, 'download-' + stamp());
+  const directory = path.join(logs, 'download-' + stamp());
   await mkdir(directory, { mode: 0o700 });
-  const objects = JSON.parse(await storage(['objects', 'list', `${prefix}/*`, '--format=json(name,creation_time)']));
-  await storage(['cp', `${prefix}/manifest.json`, path.join(directory, 'manifest.json')]);
+  const objects = JSON.parse(await storageOperation(['objects', 'list', `${prefix}/*`, '--format=json(name,creation_time)']));
+  await storageOperation(['cp', `${prefix}/manifest.json`, path.join(directory, 'manifest.json')]);
   checkedPrefix({ prefix, manifestHash: await sha256(path.join(directory, 'manifest.json')), verified, objects });
   const manifest = checkedManifest(await json(path.join(directory, 'manifest.json')));
   for (const entry of manifest.databases) {
-    await storage(['cp', `${prefix}/${entry.file}`, path.join(directory, entry.file)]);
+    await storageOperation(['cp', `${prefix}/${entry.file}`, path.join(directory, entry.file)]);
     if ((await stat(path.join(directory, entry.file))).size !== entry.bytes || await sha256(path.join(directory, entry.file)) !== entry.sha256) throw new Error('Downloaded dump size/hash mismatch');
   }
   return { directory, manifest };

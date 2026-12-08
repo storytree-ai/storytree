@@ -9,7 +9,8 @@ import { withDeadline } from "./deadlines.js";
 
 const WAIT_MS = 2_000;
 
-export async function statusLine(input: string): Promise<string> {
+export async function statusLine(input: string, guardMs = 0): Promise<string> {
+  const window = Math.max(WAIT_MS, guardMs);
   try {
     const parsed: unknown = JSON.parse(input);
     const { session, folder } = sessionIn(parsed);
@@ -17,7 +18,7 @@ export async function statusLine(input: string): Promise<string> {
     const where = route(folder);
     if (where.status === "not-a-project") return "";
     if (where.status === "not-running") return "storytree isn't running";
-    return printable((await withinTime(lineFor(where.library, where.project, session, folder, where.identity, where.folder, parsed))) ?? "");
+    return printable((await withinTime(lineFor(where.library, where.project, session, folder, where.identity, where.folder, parsed, window), window)) ?? "");
   } catch {
     return "";
   }
@@ -31,7 +32,7 @@ function sessionIn(input: unknown): { session?: string; folder?: string } {
   return { ...(typeof session === "string" && session !== "" ? { session } : {}), ...(folder === undefined ? {} : { folder }) };
 }
 
-async function lineFor(where: ConnectOptions, project: string, session: string, folder: string, identity: string | undefined, checkout: string, input: unknown): Promise<string> {
+async function lineFor(where: ConnectOptions, project: string, session: string, folder: string, identity: string | undefined, checkout: string, input: unknown, window: number): Promise<string> {
   const [{ openActivityLog }, { connect }, { readClaims }, { readSessionStates }, { planUsageStore, recordClaudeStatusLine }] = await Promise.all([
     import("../activity/index.js"),
     import("@storytree/library"),
@@ -39,13 +40,13 @@ async function lineFor(where: ConnectOptions, project: string, session: string, 
     import("../sessions/index.js"),
     import("@storytree/plan-usage"),
   ]);
-  const storytree = await connect(withDeadline(where, WAIT_MS));
+  const storytree = await connect(withDeadline(where, window));
   await requireApproval(storytree, project, checkout).catch(async (error: unknown) => {
     await storytree.close();
     throw error;
   });
   const recorded = planUsageStore(storytree).then((db) => recordClaudeStatusLine(db, input)).catch(() => undefined);
-  const log = await openActivityLog(storytree, { connectTimeoutMs: WAIT_MS });
+  const log = await openActivityLog(storytree, { connectTimeoutMs: window });
   try {
     const now = Date.now();
     const quietMs = idleAfterMs();
@@ -99,8 +100,8 @@ function shown(file: string, folder: string): string {
   return (relative.startsWith("..") || path.isAbsolute(relative) ? file : relative).split(path.sep).join("/");
 }
 
-function withinTime<T>(work: Promise<T>): Promise<T | undefined> {
+function withinTime<T>(work: Promise<T>, window: number): Promise<T | undefined> {
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), WAIT_MS)));
+  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), window)));
   return Promise.race([work.catch(() => undefined), late]).finally(() => clearTimeout(timer));
 }

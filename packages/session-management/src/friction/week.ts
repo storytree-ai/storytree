@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import type { Library } from "@storytree/library";
 
 import { frictionHome } from "./filing/capture.js";

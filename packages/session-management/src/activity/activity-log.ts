@@ -4,9 +4,11 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
+import { leasesPool } from "@storytree/leases";
 import { leaveAfterMs, readExperiment } from "@storytree/project-and-caller";
 
 import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, FOLD_LINES, foldValues, inViewValues, selectLines, SESSION_COUNT, SESSIONS_IN_VIEW, STANDING_CLAIMS, STATE_LINES, stateValues, withCommand, type LineFilter } from "./bounded.js";
+import { EVENT_WINDOW, insertMany } from "./append-many.js";
 import { pruneHistory, type Pruned } from "./prune.js";
 import { holdersOf, LONGEST_COMMAND_MS, type Beat } from "../readings.js";
 import { PgLibraryReads, READS_SCHEMA, READS_SCHEMA_FILE, type LibraryReads } from "./library-reads.js";
@@ -47,6 +49,7 @@ export interface ActivityLog {
   machineTally(project: string, since: string, recentSince: string): Promise<MachineTally[]>;
   locked<T>(project: string, work: (log: LockedLog) => Promise<T>): Promise<T>;
   prune(project: string, options: { before: string; apply?: boolean }): Promise<Pruned>;
+  leases(): Promise<Pool>;
   readonly transcripts: TranscriptRecords;
   readonly beats: SessionBeats;
   readonly messages: LaneMessages;
@@ -95,7 +98,7 @@ export interface DeliveredEvent {
   readonly via: "command" | "tool";
 }
 
-export const EVENT_WINDOW = "2 minutes";
+export { EVENT_WINDOW } from "./append-many.js";
 
 const LOCKED_WRITE_IDLE_LIMIT = "60s";
 
@@ -164,10 +167,10 @@ interface ActivityRow {
 export async function openActivityLog(server: string | Storytree, options: OpenOptions = {}): Promise<ActivityLog> {
   const experiment = readExperiment(options.home);
   const stamp: Stamp = { machine: options.machine, branchOf: options.branchOf, ...(experiment === undefined ? {} : { labels: { experiment: experiment.name, arm: experiment.arm } }) };
-  if (typeof server !== "string") return new PgActivityLog(await activityPool(server), stamp);
+  if (typeof server !== "string") return new PgActivityLog(await activityPool(server), stamp, server);
   const own = await connect({ url: server, connectTimeoutMs: options.connectTimeoutMs ?? 5_000 });
   try {
-    return new PgActivityLog(await activityPool(own), stamp, own);
+    return new PgActivityLog(await activityPool(own), stamp, own, own);
   } catch (error) {
     await own.close();
     throw error;
@@ -208,7 +211,9 @@ class PgActivityLog implements ActivityLog {
   readonly #pool: Pool;
   readonly #stamp: Stamp;
   #closing: Promise<void> | undefined;
+  #leases: Promise<Pool> | undefined;
 
+  readonly #server: Storytree;
   readonly #owner: Storytree | undefined;
 
   readonly transcripts: TranscriptRecords;
@@ -216,9 +221,10 @@ class PgActivityLog implements ActivityLog {
   readonly messages: LaneMessages;
   readonly reads: PgLibraryReads;
 
-  constructor(pool: Pool, stamp: Stamp, owner?: Storytree) {
+  constructor(pool: Pool, stamp: Stamp, server: Storytree, owner?: Storytree) {
     this.#pool = pool;
     this.#stamp = stamp;
+    this.#server = server;
     this.#owner = owner;
     this.transcripts = new PgTranscriptRecords(pool);
     this.beats = new PgSessionBeats(pool);
@@ -370,6 +376,11 @@ class PgActivityLog implements ActivityLog {
     });
   }
 
+  leases(): Promise<Pool> {
+    this.#leases ??= leasesPool(this.#server);
+    return this.#leases;
+  }
+
   #stamped(line: NewLine): NewLine {
     const { machine: ownMachine, branchOf, labels } = this.#stamp;
     const machine = line.machine !== undefined || ownMachine === undefined ? line : { ...line, machine: ownMachine };
@@ -495,86 +506,6 @@ async function startedAlready(client: PoolClient, project: string, session: stri
 function withoutCommand(detail: Record<string, unknown>): Record<string, unknown> {
   const { command: _command, ...rest } = detail;
   return rest;
-}
-
-function sameKey(line: NewLine): string {
-  const { session, harness, source, kind, folder, ...detail } = line;
-  const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted)
-    : value !== null && typeof value === "object" ? Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, field]) => [key, sorted(field)])) : value;
-  return JSON.stringify([session, harness ?? null, source, kind, folder ?? null, sorted(detail)]);
-}
-
-async function insertMany(client: PoolClient, project: string, earlier: readonly Earlier[]): Promise<void> {
-  const causes = [...new Set(earlier.flatMap(({ line }) => (line.causedBy === undefined ? [] : [line.causedBy])))];
-  if (causes.length > 0) {
-    const { rows } = await client.query<{ seq: string }>("SELECT seq FROM activity WHERE project = $1 AND seq = ANY($2::bigint[])", [project, causes]);
-    const found = new Set(rows.map((row) => Number(row.seq)));
-    const missing = causes.find((cause) => !found.has(cause));
-    if (missing !== undefined) throw new Error(`the activity log refused a line: its cause, line ${missing}, is not a line of ${project}'s log`);
-  }
-  let run: Earlier[] = [];
-  const seen = new Set<string>();
-  const ways = new Map<string, Set<string>>();
-  for (const entry of earlier) {
-    const same = `${sameKey(entry.line)}@${Date.parse(entry.at)}`;
-    const other = entry.event === undefined ? false : [...(ways.get(entry.event.key) ?? [])].some((via) => via !== entry.event!.via);
-    if (seen.has(same) || other) {
-      await insertRun(client, project, run);
-      run = [];
-      seen.clear();
-      ways.clear();
-    }
-    run.push(entry);
-    seen.add(same);
-    if (entry.event !== undefined) ways.set(entry.event.key, (ways.get(entry.event.key) ?? new Set()).add(entry.event.via));
-  }
-  await insertRun(client, project, run);
-}
-
-async function insertRun(client: PoolClient, project: string, run: readonly Earlier[]): Promise<void> {
-  if (run.length === 0) return;
-  const column = (pick: (entry: Earlier) => string | null) => run.map(pick);
-  const detail = (line: NewLine): string => {
-    const { session: _session, harness: _harness, source: _source, kind: _kind, folder: _folder, ...rest } = line;
-    return JSON.stringify(rest);
-  };
-  const like = (a: string) => `${a}.session = b.session AND ${a}.harness IS NOT DISTINCT FROM b.harness AND ${a}.source = b.source AND ${a}.kind = b.kind
-    AND ${a}.folder IS NOT DISTINCT FROM b.folder AND ${a}.detail IN (b.detail, b.stored)`;
-  const started = new Set<string>();
-  const strip = run.map(({ line }) => {
-    const { call, command } = line as { call?: unknown; command?: unknown };
-    if (typeof call !== "string" || typeof command !== "string") return false;
-    const key = JSON.stringify([line.session, call, command]);
-    if (line.kind === "command-started") started.add(key);
-    return line.kind === "command-run" && started.has(key);
-  });
-  await client.query(
-    `INSERT INTO activity (project, session, harness, source, kind, folder, detail, at, event, event_via)
-     SELECT $1, b.session, b.harness, b.source, b.kind, b.folder, b.stored, b.at, b.event, b.event_via
-       FROM (SELECT u.*, CASE WHEN u.strip OR (u.kind = 'command-run' AND u.detail ? 'call' AND u.detail ? 'command' AND EXISTS (
-                SELECT 1 FROM activity s WHERE s.project = $1 AND s.session = u.session AND s.kind = 'command-started'
-                  AND s.detail->>'call' = u.detail->>'call' AND s.detail->>'command' = u.detail->>'command'))
-              THEN u.detail - 'command'::text ELSE u.detail END AS stored
-              FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::jsonb[], $8::timestamptz[], $9::text[], $10::text[], $11::boolean[])
-                WITH ORDINALITY AS u(session, harness, source, kind, folder, detail, at, event, event_via, strip, ord)) AS b
-      WHERE NOT EXISTS (SELECT 1 FROM activity a WHERE a.project = $1 AND ${like("a")} AND a.at = b.at)
-        AND (b.event IS NULL OR NOT EXISTS (SELECT 1 FROM activity a WHERE a.project = $1 AND a.event = b.event AND a.event_via <> b.event_via AND ${like("a")}
-          AND a.at BETWEEN b.at - interval '${EVENT_WINDOW}' AND b.at + interval '${EVENT_WINDOW}'))
-      ORDER BY b.ord`,
-    [
-      project,
-      column(({ line }) => line.session),
-      column(({ line }) => line.harness ?? null),
-      column(({ line }) => line.source),
-      column(({ line }) => line.kind),
-      column(({ line }) => line.folder ?? null),
-      column(({ line }) => detail(line)),
-      column(({ at }) => at),
-      column(({ event }) => event?.key ?? null),
-      column(({ event }) => event?.via ?? null),
-      strip,
-    ],
-  );
 }
 
 function lineOf(row: ActivityRow): Line {

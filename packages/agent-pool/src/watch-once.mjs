@@ -209,6 +209,20 @@ async function finished(c, record, pull) {
   return true;
 }
 
+async function withdrawn(c, record, pull) {
+  const { dated, letGo, disposition, withhold } = c;
+  const { pr, increment } = record;
+  if (record.closed || await disposition?.(increment, libraryOf(record)) !== "withdrawn") return false;
+  try { await withhold(pr, repoOf(record)); } catch (error) {
+    dated(`PR #${pr}: ${increment} closed withdrawn, but the pull request could not be held (${error.message.split("\n")[0]}); looking again next time`);
+    return true;
+  }
+  await letGo(record, `PR #${pr} is not watched: ${increment} closed withdrawn; released by the watcher`);
+  await ended(c, record, pull);
+  dated(`PR #${pr}: ${increment} closed withdrawn, so no fix session and no landing: it is held with the hold label and left to the owner`);
+  return true;
+}
+
 async function idle(c, record) {
   if (c.running.has(record.pr)) return true;
   if (record.fixing) { record.fixing = null; await save(c.dir, record); }
@@ -408,7 +422,7 @@ async function launch(c, record, pull, { failures, allowed, counted, verdict, re
     : `PR #${pr} red (${pull.why}): fix session ${counted + 1}${verdict ? ", after its review," : ` of ${allowed}`} started, log ${session.log}`);
 }
 
-const BEFORE_TALLY = [foreign, finished, idle, overHeld, stranded, notRed, runnerOnly, flaked];
+const BEFORE_TALLY = [foreign, finished, withdrawn, idle, overHeld, stranded, notRed, runnerOnly, flaked];
 const AFTER_TALLY = [spentClosed, spentConflict, atCap, ownerVerdict, flakeVerdict, heldBack, notOpen];
 
 async function watchRecord(c, record) {

@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -7,6 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { connect, type Line, type NewLine } from "@storytree/library";
+import { leasesPool, queueOf, takeLease } from "@storytree/leases";
 import pg from "pg";
 
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
@@ -217,6 +217,38 @@ test("2.4 the log never shows up in the library's list of projects, and writing 
   } finally {
     await storytree.close();
     await dropTestProjects([project]);
+  }
+});
+
+test("2.22 · ActivityLog.leases returns the lease pool on its own server whether the log was opened with the test server URL or an existing Storytree server, and an independent pool sees each lease written", async () => {
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    for (const openedWith of ["url", "server"] as const) {
+      const log = await openActivityLog(openedWith === "url" ? testServerUrl() : storytree);
+      try {
+        const key = `activity-leases-${openedWith}-${uniqueProjectName()}`;
+        const session = `activity-${openedWith}`;
+        const lease = await takeLease({
+          db: await log.leases(),
+          key,
+          capacity: 1,
+          holder: { reason: "activity lease pool", machine: "mint", pid: process.pid, session },
+          alive: () => true,
+        });
+        const independent = await leasesPool(storytree);
+        assert.deepEqual(
+          (await queueOf(independent, key)).map((entry) => ({ key: entry.key, session: entry.session, ticket: entry.ticket })),
+          [{ key, session, ticket: lease.ticket }],
+          `${openedWith}: the independently opened lease pool sees the ticket written through the log`,
+        );
+        await lease.release();
+        assert.deepEqual(await queueOf(independent, key), []);
+      } finally {
+        await log.close();
+      }
+    }
+  } finally {
+    await storytree.close();
   }
 });
 

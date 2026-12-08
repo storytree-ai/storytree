@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, writeFile, rm } from "node:fs/promises";
@@ -6,15 +5,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { useStoryKinds, type Library } from "@storytree/library";
+import * as leaseCore from "@storytree/leases";
+import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-feedback/kinds";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
+import pg from "pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { withLibrary } from "../friction/testing/pg.js";
 import type { SessionVerbContext } from "../sessions/verbs.js";
+import type { PrepRun } from "./question-prep.js";
+import { Q, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";
 import { SCHEDULE_FAMILIES } from "./verbs.js";
 
 useStoryKinds(feedbackKinds);
@@ -30,15 +33,40 @@ const prepWake = verbNamed("prep-wake");
 const NOTE = { text: "The arcs drawer hides the island I clicked", surface: "arcs", version: "0.3.99", window: { width: 1440, height: 960 }, theme: "dark" as const, at: "2026-10-21T12:00:00.000Z" };
 const PROCESS = { description: "A routine", statement: "S", trigger: "When due", steps: "1. Do it", surfaces: "The box", failureModes: "None" };
 
-async function withRunner(body: (context: SessionVerbContext, library: Library, log: ActivityLog) => Promise<void>): Promise<void> {
-  await withLibrary(async (library) => {
-    const log = await openActivityLog(testServerUrl());
-    try {
-      await body({ library, log, project: library.name, session: "runner", harness: "claude-code", folder: process.cwd() }, library, log);
-    } finally {
-      await log.close();
-    }
-  });
+async function withRunner(body: (context: SessionVerbContext & { server: NonNullable<SessionVerbContext["server"]> }, library: Library, log: ActivityLog) => Promise<void>): Promise<void> {
+  const server = await connect({ url: testServerUrl() });
+  try {
+    await withLibrary(async (library) => {
+      const log = await openActivityLog(testServerUrl());
+      try {
+        await body({ library, log, server, project: library.name, session: "runner", harness: "claude-code", folder: process.cwd() }, library, log);
+      } finally {
+        await log.close();
+        const db = await leaseCore.leasesPool(server);
+        await db.query("DELETE FROM lease_tickets WHERE key = 'question-prep'");
+      }
+    });
+  } finally {
+    await server.close();
+  }
+}
+
+function realLeaseGuard(db: pg.Pool, machine: string, beforeRelease?: (ticket: string) => Promise<void>): PrepLeaseGuard {
+  return {
+    takeLease: (run) => leaseCore.takeLease({
+      db,
+      key: "question-prep",
+      capacity: 1,
+      policy: "refuse",
+      reap: false,
+      holder: { reason: run.unit ?? run.name, machine, pid: process.pid, session: `${machine}-prep` },
+      alive: () => true,
+    }),
+    releaseLease: async (ticket) => {
+      await beforeRelease?.(ticket);
+      await leaseCore.releaseLease(db, ticket);
+    },
+  };
 }
 
 function nextUtcTime(from: Date, ahead: number): { words: string; at: Date } {
@@ -221,14 +249,218 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
   });
 });
 
+test("18.6 · a live attempt held through real shared Postgres makes another machine's wake keep its ids pending with the existing running response and launch nothing; exact-unit success records before release, then the other machine starts one coalesced run", async () => {
+  await withRunner(async (context) => {
+    const db = await leaseCore.leasesPool(context.server);
+    let holder: Box | undefined;
+    let attempt: PrepRun | undefined;
+    const released: string[] = [];
+    const at = new Date(T0.getTime() + 180 * SECOND).toISOString();
+    const mint = realLeaseGuard(db, "mint", async (ticket) => {
+      const journal = await holder!.journal(attempt!);
+      assert.equal(journal.leaseTicket, ticket);
+      assert.equal(journal.outcome?.state, "succeeded");
+      assert.equal(journal.recordedAt, at, "the successful attempt's scheduled outcome is durable before release");
+      assert.deepEqual(holder!.recorded.map(({ process, outcome, attempt: name }) => ({ process, outcome, attempt: name })), [{ process: PREP_PROCESS, outcome: "ok", attempt: attempt!.name }]);
+      released.push(ticket);
+    });
+
+    await withBox(async (box) => {
+      holder = box;
+      const started = await box.wake([Q[0]]);
+      assert.equal(started.state, "started");
+      attempt = box.launched[0]!;
+      const ticket = (await box.journal(attempt)).leaseTicket;
+      assert.ok(ticket, "the successful launch journals its lease ticket");
+      const held = await db.query<{ ticket: number; key: string; reason: string }>("SELECT ticket, key, reason FROM lease_tickets WHERE key = 'question-prep'");
+      assert.deepEqual(held.rows.map((row) => ({ ticket: String(row.ticket), key: row.key, reason: row.reason })), [{ ticket, key: "question-prep", reason: unitOf(attempt!) }]);
+      await box.unitStarts(attempt, 4242);
+
+      await withBox(async (other) => {
+        const running = await other.wake([Q[1]], { at: 60 });
+        assert.deepEqual({ state: running.state, run: running.run, pending: running.pending, failed: running.failed }, { state: "running", run: undefined, pending: [Q[1]], failed: [] });
+        assert.equal(running.said, "question prep: a session is running; 1 question pending for its follow-on.");
+        assert.equal(other.launched.length, 0, "the other machine launches nothing while the ticket is held");
+        assert.deepEqual(await other.pending(), [Q[1]]);
+
+        const coalesced = await other.wake([Q[2]], { at: 120 });
+        assert.equal(coalesced.state, "running");
+        assert.deepEqual(await other.pending(), [Q[1], Q[2]]);
+        assert.equal(other.launched.length, 0);
+
+        await box.unitEnds(attempt!, 0);
+        const reconciled = await box.wake([], { at: 180 });
+        assert.equal(reconciled.state, "idle");
+        assert.equal((await box.journal(attempt!)).outcome?.state, "succeeded");
+        assert.deepEqual(released, [ticket]);
+        assert.deepEqual(await leaseCore.queueOf(db, "question-prep"), [], "reconciliation released the holder's ticket");
+
+        const follow = await other.wake([], { at: 240 });
+        assert.equal(follow.state, "started");
+        assert.deepEqual(other.launched.map(({ questions }) => questions), [[Q[1], Q[2]]]);
+        assert.deepEqual(await other.pending(), []);
+        const followTicket = (await other.journal(other.launched[0]!)).leaseTicket;
+        assert.ok(followTicket);
+        assert.notEqual(followTicket, ticket);
+      }, realLeaseGuard(db, "laptop"));
+    }, mint);
+  });
+});
+
+test("18.6 · a dead attempt keeps its real lease when record or tell fails once; a later wake finishes its attempt-provenanced outcome and FYI records, then releases before pid cleanup without launching", async () => {
+  await withRunner(async (context) => {
+    const db = await leaseCore.leasesPool(context.server);
+    let holder: Box | undefined;
+    let attempt: PrepRun | undefined;
+    const released: string[] = [];
+    const recordedAt = new Date(T0.getTime() + 120 * SECOND).toISOString();
+    const guard = realLeaseGuard(db, "mint", async (ticket) => {
+      const journal = await holder!.journal(attempt!);
+      assert.equal(journal.leaseTicket, ticket);
+      assert.equal(journal.outcome?.state, "failed");
+      assert.equal(journal.outcome?.code, 3);
+      assert.equal(journal.recordedAt, recordedAt);
+      assert.deepEqual(journal.surfacedQuestions, [Q[0], Q[1]]);
+      assert.equal(journal.surfacedAt, new Date(T0.getTime() + 180 * SECOND).toISOString());
+      assert.equal(await holder!.exists(pidOf(attempt!)), true, "the attempt pid remains until after lease release");
+      assert.match(holder!.recorded[0]?.note ?? "", new RegExp(`\\[attempt=${attempt!.name}\\]$`));
+      assert.ok(holder!.told.every((fyi) => fyi.attempt === attempt!.name));
+      released.push(ticket);
+    });
+
+    await withBox(async (box) => {
+      holder = box;
+      await box.wake([Q[0], Q[1]]);
+      attempt = box.launched[0]!;
+      const ticket = (await box.journal(attempt)).leaseTicket;
+      assert.ok(ticket);
+      await box.unitStarts(attempt, 4242);
+      await box.unitEnds(attempt, 3);
+
+      await assert.rejects(box.wake([], { at: 60, record: async () => { throw new Error("scheduled-process store unavailable"); } }), /scheduled-process store unavailable/);
+      assert.equal((await box.journal(attempt)).outcome?.state, "failed");
+      assert.equal((await box.journal(attempt)).recordedAt, undefined);
+      assert.deepEqual((await leaseCore.queueOf(db, "question-prep")).map(({ ticket: held }) => held), [ticket], "the failed outcome write cannot free the guard");
+      assert.equal(box.launched.length, 1);
+
+      await assert.rejects(box.wake([], { at: 120, tell: async () => { throw new Error("FYI store unavailable"); } }), /FYI store unavailable/);
+      assert.equal((await box.journal(attempt)).recordedAt, recordedAt);
+      assert.equal((await box.journal(attempt)).surfacedQuestions, undefined);
+      assert.deepEqual((await leaseCore.queueOf(db, "question-prep")).map(({ ticket: held }) => held), [ticket], "the failed FYI write cannot free the guard");
+      assert.equal(box.launched.length, 1);
+
+      const settled = await box.wake([], { at: 180 });
+      assert.equal(settled.state, "idle");
+      assert.deepEqual(released, [ticket]);
+      assert.equal(box.launched.length, 1, "no new launch occurs while records fail or when their retry completes");
+      assert.equal(box.recorded.length, 1, "the durable scheduled outcome is not repeated");
+      assert.deepEqual(box.told.map(({ title, about, attempt: name }) => ({ title, about, attempt: name })), [Q[0], Q[1]].map((about) => ({ title: "Question prep failed", about, attempt: attempt!.name })));
+      assert.equal(await box.exists(pidOf(attempt)), false, "pid cleanup follows release");
+      assert.equal(await box.exists(path.join(box.dir, "prep.pid")), false);
+      assert.deepEqual(await leaseCore.queueOf(db, "question-prep"), []);
+    }, guard);
+  });
+});
+
+test("18.6 · a real lease outage starts nothing, retains the raised ids pending and names the outage with two questions remaining in the returned said line", async (t) => {
+  const db = new pg.Pool({ connectionString: "postgres://127.0.0.1:1/x" });
+  db.on("error", () => undefined);
+  t.after(() => db.end());
+  const guard: PrepLeaseGuard = {
+    takeLease: (run) => leaseCore.takeLease({
+      db,
+      key: "question-prep",
+      capacity: 1,
+      policy: "refuse",
+      reap: false,
+      holder: { reason: run.unit ?? run.name, machine: "mint", pid: process.pid },
+      alive: () => true,
+    }),
+    releaseLease: (ticket) => leaseCore.releaseLease(db, ticket),
+  };
+
+  await withBox(async (box) => {
+    const woke = await box.wake([Q[0], Q[1]]);
+    assert.equal(woke.state, "failed");
+    assert.deepEqual({ run: woke.run, pending: woke.pending, failed: woke.failed }, { run: undefined, pending: [Q[0], Q[1]], failed: [] });
+    assert.match(woke.said, /library cannot be reached/i);
+    assert.match(woke.said, /lease/i);
+    assert.match(woke.said, /; 2 questions remain pending\.$/);
+    assert.equal(box.launched.length, 0);
+    assert.deepEqual(await box.pending(), [Q[0], Q[1]]);
+    assert.deepEqual((await readdir(box.dir)).filter((file) => file.endsWith(".questions.json")), [], "no attempt intent is journalled without its lease");
+  }, guard);
+});
+
+test("18.6 · a pre-launch attempt-file write failure releases the acquired real lease ticket and launches nothing", async () => {
+  await withRunner(async (context) => {
+    const db = await leaseCore.leasesPool(context.server);
+    const released: string[] = [];
+    const guard = realLeaseGuard(db, "mint", async (ticket) => {
+      assert.deepEqual((await leaseCore.queueOf(db, "question-prep")).map(({ ticket: held }) => held), [ticket], "the acquired ticket remains held when its cleanup starts");
+      released.push(ticket);
+    });
+
+    await withBox(async (box) => {
+      await mkdir(path.join(box.dir, "prep-2026-12-04-09-1.brief.md"));
+      await assert.rejects(box.wake([Q[0]]), { code: "EISDIR" });
+      assert.equal(released.length, 1, "the acquired ticket is released after the brief write fails");
+      assert.deepEqual(await leaseCore.queueOf(db, "question-prep"), []);
+      assert.equal(box.launched.length, 0);
+    }, guard);
+  });
+});
+
+test("18.6 · a launch failure keeps its real ticket through the durable failed outcome and attempt-provenanced FYI, then releases it", async () => {
+  await withRunner(async (context) => {
+    const db = await leaseCore.leasesPool(context.server);
+    let holder: Box | undefined;
+    let attempt: PrepRun | undefined;
+    const released: string[] = [];
+    const guard = realLeaseGuard(db, "mint", async (ticket) => {
+      const journal = await holder!.journal(attempt!);
+      assert.equal(journal.leaseTicket, ticket);
+      assert.equal(journal.outcome?.state, "failed");
+      assert.equal(journal.outcome?.reason, "launch: spawn EAGAIN");
+      assert.equal(journal.recordedAt, T0.toISOString());
+      assert.deepEqual(journal.surfacedQuestions, [Q[0]]);
+      assert.equal(holder!.recorded[0]?.attempt, attempt!.name);
+      assert.equal(holder!.told[0]?.attempt, attempt!.name);
+      released.push(ticket);
+    });
+
+    await withBox(async (box) => {
+      holder = box;
+      const woke = await box.wake([Q[0]], {
+        launch: (run) => {
+          box.launched.push(run);
+          attempt = run;
+          throw new Error("spawn EAGAIN");
+        },
+      });
+      assert.equal(woke.state, "failed");
+      assert.deepEqual(woke.failed, [Q[0]]);
+      assert.ok((await box.journal(attempt!)).leaseTicket);
+      assert.deepEqual(released, [(await box.journal(attempt!)).leaseTicket]);
+      assert.deepEqual(await leaseCore.queueOf(db, "question-prep"), []);
+      assert.deepEqual(box.recorded.map(({ outcome, attempt: name }) => ({ outcome, attempt: name })), [{ outcome: "failed", attempt: attempt!.name }]);
+      assert.deepEqual(box.told.map(({ about, attempt: name }) => ({ about, attempt: name })), [{ about: Q[0], attempt: attempt!.name }]);
+    }, guard);
+  });
+});
+
 const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;
 const PREP_PROCESS = "process_04f988e3237f";
 
-async function withFakeSystemdRun(script: string, body: (box: { dir: string; argv: () => Promise<string[]>; home: string; path: string }) => Promise<void>): Promise<void> {
+async function withFakeSystemdRun(script: string, body: (box: { dir: string; argv: () => Promise<string[]>; home: string; path: string }) => Promise<void>, onTheBox = true): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), "prep-wake-fake-"));
   const bin = path.join(root, "bin");
   const dir = path.join(root, "prep");
   await mkdir(bin);
+  if (onTheBox) {
+    await mkdir(path.join(root, "storytree-lanes"));
+    await writeFile(path.join(root, "storytree-lanes", "run-lane.sh"), "#!/bin/sh\n");
+  }
   await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\n${script}\n`);
   await chmod(path.join(bin, "systemd-run"), 0o755);
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
@@ -246,6 +478,52 @@ async function withFakeSystemdRun(script: string, body: (box: { dir: string; arg
 }
 
 const RECORD_ARGV = 'printf \'%s\\n\' "$@" > "$HOME/argv"';
+
+test("18.6 · the production prep-wake door takes the shared question-prep capacity-1 refusal lease without process reaping, journals its exact-unit ticket, refuses another prep directory and leaves that ticket held after launch", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const first = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);
+      assert.equal(first.data?.state, "started");
+      const run = first.data?.run as string;
+      const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit: string; leaseTicket?: string };
+      assert.ok(journal.leaseTicket, "the production attempt journals its lease ticket");
+      const db = await leaseCore.leasesPool(context.server);
+      const held = await db.query<{ ticket: number; reason: string; held_at: Date | null }>("SELECT ticket, reason, held_at FROM lease_tickets WHERE key = 'question-prep'");
+      assert.equal(held.rows.length, 1);
+      assert.equal(String(held.rows[0]!.ticket), journal.leaseTicket);
+      assert.ok(held.rows[0]!.reason.includes(journal.unit), "the lease holder is keyed by the attempt's exact systemd unit");
+      assert.ok(held.rows[0]!.held_at instanceof Date);
+
+      const exited = spawnSync(process.execPath, ["-e", ""]).pid!;
+      await db.query("UPDATE lease_tickets SET pid = $1 WHERE ticket = $2", [exited, journal.leaseTicket]);
+      const otherDir = path.join(box.home, "other-prep");
+      const second = await prepWake.act({ questions: [Q[1]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
+
+      assert.deepEqual({ state: second.data?.state, run: second.data?.run, pending: second.data?.pending, failed: second.data?.failed }, { state: "running", run: undefined, pending: [Q[1]], failed: [] });
+      assert.deepEqual(JSON.parse(await readFile(path.join(otherDir, "pending.json"), "utf8")), [Q[1]]);
+      assert.deepEqual((await readdir(otherDir)).filter((file) => file.endsWith(".questions.json")), [], "the refused directory journals and launches no attempt");
+      const remaining = await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = 'question-prep'");
+      assert.deepEqual(remaining.rows.map(({ pid }) => pid), [exited], "production's reap:false keeps the ticket though its process reads dead");
+    });
+  });
+});
+
+test("18.6 · `schedule prep-wake` without a shared library server refuses with its missing-server message and launches and journals nothing", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, _library, log) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await mkdir(box.dir);
+      const { server: _server, ...withoutServer } = context;
+      await assert.rejects(prepWake.act({ questions: [Q[0]], dir: box.dir }, withoutServer, WORDS), (error: unknown) => {
+        assert.ok(error instanceof VerbRefusal);
+        assert.equal(error.message, "question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");
+        return true;
+      });
+      assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+      assert.deepEqual(await readdir(box.dir), [], "no attempt intent or other attempt journal is written");
+      assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
+    });
+  });
+});
 
 test("18.5 · `schedule prep-wake` given a held reason still starts the run for the questions it names: systemd-run runs, the state is started, nothing waits in pending, and the printed line names the reason", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
@@ -290,6 +568,82 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
       const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
       for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
     });
+  });
+});
+
+test("18.7 · `schedule prep-wake --precheck` adds every question the questions-to-prep precheck selects, those to prep and those to score, to the ids it is given and starts the one launcher attempt for them: journal, brief, lease ticket and systemd-run, leaving out a prepped question", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const ask = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const unprepped = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
+      const prepped = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
+      await library.predictQuestion(prepped, { pick: 1, confidence: "high", why: "Simplest" });
+      await library.prepQuestion(prepped, { stance: "agrees" });
+      const unscored = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
+      await library.predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
+      await library.settleQuestion(unscored, { answer: "Mailgun" });
+
+      const woke = await prepWake.act({ questions: [Q[0]], precheck: true, dir: box.dir }, context, WORDS);
+
+      assert.equal(woke.data?.state, "started", woke.text);
+      const run = woke.data?.run as string;
+      const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { questions: string[]; unit: string; leaseTicket?: string };
+      assert.deepEqual([...journal.questions].sort(), [Q[0], unprepped, unscored].sort(), "the given id and each id the precheck selects, and no prepped question");
+      assert.ok(journal.leaseTicket, "the attempt takes the shared lease as an on-raise prep does");
+      const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+      for (const named of [PREP_PROCESS, Q[0], unprepped, unscored]) assert.ok(brief.includes(named), `the brief names ${named}`);
+      assert.equal(brief.includes(prepped), false, "the brief leaves out the prepped question");
+      const argv = await box.argv();
+      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=${journal.unit}`]);
+    });
+  });
+});
+
+test("18.7 · `schedule prep-wake --precheck` with no question selected and none pending starts nothing, says the precheck found nothing and leaves the prep folder untouched", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, _library, log) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await mkdir(box.dir);
+      const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: woke.data?.state, run: woke.data?.run, pending: woke.data?.pending }, { state: "idle", run: undefined, pending: [] }, woke.text);
+      assert.match(woke.text, /precheck found nothing/i);
+      assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+      assert.deepEqual(await readdir(box.dir), [], "no attempt, journal or pending file is written");
+      assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
+    });
+  });
+});
+
+test("18.8 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `schedule prep-wake` refuses before reconciling, taking the lease, journalling or launching, and says to run the same command on the box over ssh", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, _library, log) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await mkdir(box.dir);
+      await writeFile(path.join(box.dir, "pending.json"), JSON.stringify([Q[1]]));
+      const refusal = async (inputs: Record<string, unknown>): Promise<string> => {
+        let said = "";
+        await assert.rejects(prepWake.act({ ...inputs, dir: box.dir }, context, WORDS), (error: unknown) => {
+          assert.ok(error instanceof VerbRefusal);
+          said = error.message;
+          return true;
+        });
+        return said;
+      };
+
+      const named = await refusal({ questions: [Q[0]] });
+      assert.match(named, /ssh/);
+      assert.ok(named.includes(`storytree schedule prep-wake ${Q[0]}`), named);
+      const prechecked = await refusal({ precheck: true });
+      assert.match(prechecked, /ssh/);
+      assert.ok(prechecked.includes("storytree schedule prep-wake --precheck"), prechecked);
+
+      assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+      assert.deepEqual(await readdir(box.dir), ["pending.json"], "no attempt journal or other file is written");
+      assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, "pending.json"), "utf8")), [Q[1]], "the pending ids are untouched");
+      assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
+      const db = await leaseCore.leasesPool(context.server);
+      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key = 'question-prep'")).rows, [], "no lease ticket is taken");
+    }, false);
   });
 });
 

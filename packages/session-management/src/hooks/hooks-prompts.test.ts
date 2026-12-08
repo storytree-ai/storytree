@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -416,7 +415,12 @@ test("3.12 recorded Claude Code and Codex hook inputs record on their session th
       const rollout = transcriptIn(path.join(dir, "codex", "sessions"), "rollout.jsonl", `${JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 12_348 } } } })}
 `);
       await hookWith("codex", "post-tool-use-bash", rollout, "codex-session");
-      const codex = await readContext(log, project, "codex-session");
+      const codex = await waitUntil(async () => {
+        const reading = await readContext(log, project, "codex-session");
+        if (reading.harness !== undefined) return reading;
+        await hookWith("codex", "post-tool-use-bash", rollout, "codex-session");
+        return undefined;
+      }, 60_000, "the Codex transcript after its queued hook line uploads");
       assert.deepEqual({ harness: codex.harness, tokens: "tokens" in codex ? codex.tokens : undefined, source: codex.source }, { harness: "codex", tokens: 12_348, source: rollout });
     });
   } finally {

@@ -150,6 +150,27 @@ test("3.94 a new link or a lane moved to another dock keeps the island's kept se
   assert.equal(keptArrangement("t")?.key, structureKey(shares.filter((s) => s.capability !== "d")), "kept again under the new structure");
 });
 
+test("3.94 a planned island whose capabilities nest keeps its place: a top part with no seed of its own is placed by the kept seed of the capability it is named after, awaits no layout, asks no search, is kept again under the new structure and is drawn from that seed", () => {
+  shelveOn(undefined);
+  const asked: SearchAsk[] = [];
+  const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise(() => {}); };
+  const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
+  keepArrangement("s", { key: structureKey(shares), seeds });
+  const top = "top:s:a", into = (id: string | undefined) => (id === "a" || id === "b" ? top : id);
+  const folded = [{ capability: top, lines: 1600 }, ...shares.slice(2)];
+  const foldedLinks = links.map((l) => ({ from: into(l.from)!, to: into(l.to)! })), foldedDocks = docks.map((d) => ({ ...d, links: d.links.map((l) => l.split("->").map((id) => into(id)).join("->")) }));
+  assert.equal(awaitingLayout("s", folded, searcher), false, "the top part is placed by the kept seed of the capability it holds, so the island awaits no layout");
+  searchIsland("s", { ...ask, shares: folded, links: foldedLinks, docks: foldedDocks }, searcher);
+  assert.equal(asked.length, 0, "every territory placed, so no search is asked");
+  const now = keptArrangement("s");
+  assert.equal(now?.key, structureKey(folded), "kept again under the new structure");
+  const placed = { [top]: seeds.a, c: seeds.c, d: seeds.d, "": seeds[""] };
+  for (const [id, at] of Object.entries(placed)) assert.deepEqual(now?.seeds[id], at, `${id || "the Unclaimed code"} keeps its seed`);
+  const map = islandLayout("s", folded, coast, foldedLinks, foldedDocks);
+  assert.ok(grownFrom(map, placed), "the island is drawn grown from the top part's seed, the one of the capability it is named after");
+  assert.equal(awaitingLayout("s", [{ capability: "top:s:zzz", lines: 1600 }, ...shares.slice(2)], searcher), true, "a top part named after a capability with no kept seed is still searched");
+});
+
 test("3.95 an island whose kept arrangement does not place every territory awaits its search where the page offers one, until the search keeps what it found; one that fails or finds nothing ends the wait, and an island with a territory dropped awaits nothing", async () => {
   shelveOn(undefined);
   const asked: { story: string; answer: (a: SearchAnswer) => void }[] = [];

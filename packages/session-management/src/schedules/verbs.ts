@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import type { Line, SchemaRecord } from "@storytree/library";
+import type { Line, SchemaRecord, Storytree } from "@storytree/library";
+import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { dueAt } from "./due.js";
-import { readPrecheck } from "./prechecks.js";
+import { questionsToPrep, readPrecheck } from "./prechecks.js";
 import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
 
 const OUTCOMES = ["ok", "concern", "failed", "missed", "skipped"] as const;
@@ -167,18 +169,30 @@ const prepWake = verb({
   command: {
     family: "schedule",
     name: "prep-wake",
-    summary: "hand the questions just raised (and any waiting) to the question prep launcher: it starts one detached prep session, or keeps them pending while one runs",
-    usage: "schedule prep-wake [<question>…] [--held <why>] [--dir <folder>]",
+    summary: "hand the questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session on the Mint box, or keeps them pending while one runs",
+    usage: "schedule prep-wake [<question>…] [--precheck] [--held <why>] [--dir <folder>]",
   },
-  tool: { absent: "the prep launcher runs from the box's listener and the session manager's subagent, on the command line" },
+  tool: {
+    name: "prep_questions",
+    description: "The one front door to question prep, by hand or automatic: hands the named question ids, or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session (or keeps them pending while one runs) as the same attempt an on-raise or scheduled prep is: the shared lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
+  },
   inputs: {
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised; none for an end-mark wake" },
+    precheck: { kind: "switch", describe: "also prep and score every question the questions-to-prep precheck selects" },
     held: { kind: "text", optional: true, describe: "why the box is held, named in the line; prep still starts" },
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
-  async act({ questions = [], held, dir }, context: SessionVerbContext) {
+  async act({ questions: given = [], precheck, held, dir }, context: SessionVerbContext) {
     const home = process.env.HOME ?? os.homedir();
     const lanes = path.join(home, "storytree-lanes");
+    if (!existsSync(path.join(lanes, "run-lane.sh"))) {
+      const asked = [...given, ...(precheck === true ? ["--precheck"] : [])].join(" ");
+      throw new VerbRefusal(`Question prep starts only on the Mint box, whose lane runner (${path.join(lanes, "run-lane.sh")}) starts its session, and this computer has none. Run it there over ssh: ssh mint 'cd ~/code/storytree03 && pnpm -s storytree schedule prep-wake ${asked}'`);
+    }
+    const server = context.server as Storytree | undefined;
+    if (server === undefined) throw new VerbRefusal("question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");
+    const selected = precheck === true ? await questionsToPrep(context.library) : undefined;
+    const questions = [...new Set([...given, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
     const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
     const recorded = new Set(runs.flatMap((line) => {
       if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
@@ -218,6 +232,15 @@ const prepWake = verb({
         if (reading === "inactive" || reading === "failed") return "terminal";
         return undefined;
       },
+      takeLease: async (run) => takeLease({
+        db: await leasesPool(server),
+        key: "question-prep",
+        capacity: 1,
+        policy: "refuse",
+        reap: false,
+        holder: { reason: run.unit ?? run.name, machine: os.hostname(), pid: process.pid, session: context.session },
+      }),
+      releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
       async record(outcome) {
         const key = `${outcome.attempt}:${outcome.outcome}`;
         if (recorded.has(key)) return;
@@ -237,12 +260,14 @@ const prepWake = verb({
       },
       ...(held === undefined ? {} : { held }),
     });
-    return { text: woke.said, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
+    const text = precheck === true && woke.state === "idle" ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
+    return { text, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
   },
 });
 
 export const scheduleGuidance: readonly string[] = [
   "Asked to run the factory's routines, `schedule_due` lists the scheduled processes due now: run each through a subagent, then record it with `schedule_ran` and its outcome.",
+  "`prep_questions` preps the owner's open questions on the Mint box: name their ids, or pass precheck for whatever waits.",
 ];
 
 export const SCHEDULE_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [due, ran, prepWake];

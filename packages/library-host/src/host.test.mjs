@@ -1,12 +1,95 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { removeTemp } from '@storytree/test-waits';
 import { bundleRuntime, checkedCounts, checkedManifest, checkedPrefix, dumpCommand, dumpRole, lastDigest, mintProject, nextDigest, restoreCommand, restorer, saveDigest, timerUnits } from './host.mjs';
 import * as host from './host.mjs';
+
+const TEST_CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
+const testSha = text => createHash('sha256').update(text).digest('hex');
+
+async function monthlyBackup(t) {
+  const at = new Date('2026-11-01T00:00:00Z');
+  const id = '20261101T000000000Z-deadbeef';
+  const folder = `backups/monthly/${id}`;
+  const prefix = `gs://example-project-library-backups/${folder}`;
+  const root = await mkdtemp(path.join(tmpdir(), 'library-host-backup-workflow-'));
+  t.after(() => removeTemp(root));
+  const logs = path.join(root, 'logs');
+  const digests = path.join(root, 'digests');
+  await mkdir(logs);
+  await mkdir(digests);
+  const previous = { format: 1, seq: 1, prefix: '20261031T000000000Z-aaaaaaaa', manifest: 'a'.repeat(64), previous: '0'.repeat(64), chain: 'f'.repeat(64) };
+  await writeFile(path.join(digests, '00000001.json'), JSON.stringify(previous));
+  const bodies = new Map(TEST_CORE.map(name => [`${name}.dump`, `${name} dump\n`]));
+  const calls = [];
+  let uploadedDigest;
+  const result = await host.backup({
+    at,
+    id: 'deadbeef',
+    logs,
+    digests,
+    entries: async (receivedAt, directory) => {
+      assert.equal(receivedAt, at);
+      assert.equal(directory, path.join(logs, id));
+      const entries = [];
+      for (const name of TEST_CORE) {
+        const file = `${name}.dump`;
+        const body = bodies.get(file);
+        await writeFile(path.join(directory, file), body);
+        entries.push({ name, file, sha256: testSha(body), bytes: Buffer.byteLength(body), rows: { 'public.record': '1' } });
+      }
+      return entries;
+    },
+    project: async () => 'example-project',
+    storage: async args => {
+      calls.push([...args]);
+      if (args[0] === 'cp' && args[2] === `${prefix}/digest.json`) uploadedDigest = await readFile(args[1], 'utf8');
+      return args[0] === 'ls' ? 'listed' : '';
+    },
+  });
+  const manifestText = await readFile(path.join(result.directory, 'manifest.json'), 'utf8');
+  const digest = JSON.parse(await readFile(path.join(result.directory, 'digest.json'), 'utf8'));
+  return { result, calls, uploadedDigest, manifestText, digest, digests, previous, folder, prefix, id };
+}
+
+test('1.8 · the monthly backup workflow uploads every dump, manifest and digest exactly once into the monthly tier', async (t) => {
+  assert.equal(typeof host.backup, 'function', 'backup is exported with injectable operations for its workflow');
+  const run = await monthlyBackup(t);
+  assert.equal(run.result.prefix, run.prefix);
+  assert.equal(run.result.directory, path.join(path.dirname(run.digests), 'logs', run.id));
+  const files = [...TEST_CORE.map(name => `${name}.dump`), 'manifest.json', 'digest.json'];
+  const cpCalls = run.calls.filter(call => call[0] === 'cp');
+  const destinations = cpCalls.map(call => call[2]);
+  assert.deepEqual(destinations, files.map(file => `${run.prefix}/${file}`));
+  assert.deepEqual(cpCalls.map(call => call[1]), files.map(file => path.join(run.result.directory, file)));
+  assert.ok(cpCalls.every(call => call[3] === '--if-generation-match=0'));
+  assert.equal(new Set(destinations).size, files.length);
+  assert.deepEqual(run.calls.filter(call => call[0] !== 'cp'), [['ls', `${run.prefix}/`]]);
+});
+
+test('1.5 · the monthly backup workflow uploads and saves the next digest with its tier prefix and previous chain', async (t) => {
+  assert.equal(typeof host.backup, 'function', 'backup is exported with injectable operations for its workflow');
+  const run = await monthlyBackup(t);
+  const manifestHash = testSha(run.manifestText);
+  const prefix = run.folder.slice('backups/'.length);
+  const expected = {
+    format: 1,
+    seq: 2,
+    prefix,
+    manifest: manifestHash,
+    previous: run.previous.chain,
+    chain: '6788c12d49c607fe7fbb0c7ddba531ddf2b4cac5f908bbcdc1ea8da21a4d0f1a',
+  };
+  assert.deepEqual(JSON.parse(run.uploadedDigest), expected);
+  assert.deepEqual(run.digest, expected);
+  assert.deepEqual(JSON.parse(await readFile(path.join(run.digests, '00000002.json'), 'utf8')), expected);
+});
 
 test('1.8 · every six-hourly backup carries the four core databases, and only midnight UTC adds storytree-activity', () => {
   const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
@@ -15,6 +98,20 @@ test('1.8 · every six-hourly backup carries the four core databases, and only m
   for (const hour of ['06', '12', '18']) {
     assert.deepEqual(host.backedDatabases(new Date(`2026-12-07T${hour}:00:00Z`)), core);
   }
+});
+
+test('1.8 · month-start midnight selects monthly, other Sunday midnight weekly, and every other run the frequent path', () => {
+  assert.equal(typeof host.backupFolder, 'function', 'backupFolder is exported for the backup upload path');
+  const cases = [
+    ['2026-11-01T00:00:00Z', 'backups/monthly/20261101T000000000Z-deadbeef'],
+    ['2026-12-01T00:00:00Z', 'backups/monthly/20261201T000000000Z-deadbeef'],
+    ['2026-12-06T00:00:00Z', 'backups/weekly/20261206T000000000Z-deadbeef'],
+    ['2026-12-07T00:00:00Z', 'backups/20261207T000000000Z-deadbeef'],
+    ['2026-12-01T06:00:00Z', 'backups/20261201T060000000Z-deadbeef'],
+    ['2026-12-06T06:00:00Z', 'backups/20261206T060000000Z-deadbeef'],
+    ['2026-12-06T18:00:00Z', 'backups/20261206T180000000Z-deadbeef'],
+  ];
+  for (const [at, expected] of cases) assert.equal(host.backupFolder(new Date(at), 'deadbeef'), expected, at);
 });
 
 test('1.8 · the 06:00 UTC backup dumps every selected core database in order and returns every entry', async () => {
@@ -189,6 +286,75 @@ test('1.1 · a restore refuses a backup the off-box check never verified, one st
   assert.throws(() => checkedPrefix({ ...good, objects: [...objects, { name: 'backups/20261023T180036163Z-9995f059/x', creation_time: '2026-10-23T17:59:00+0000' }] }), /creation/);
   assert.throws(() => checkedPrefix({ ...good, objects: [] }), /creation/);
   assert.throws(() => checkedPrefix({ ...good, prefix: 'gs://example-project-library-backups/backups/latest' }), /timestamp/);
+});
+
+test('1.1 · restore-backup accepts exactly frequent, weekly and monthly bucket prefixes and rejects paths outside them', () => {
+  assert.equal(typeof host.checkedRestorePrefix, 'function', 'checkedRestorePrefix is exported for the restore-backup prefix guard');
+  const id = '20261023T180036163Z-9995f059';
+  for (const folder of [id, `weekly/${id}`, `monthly/${id}`]) {
+    const prefix = `gs://example-project-library-backups/backups/${folder}`;
+    assert.equal(host.checkedRestorePrefix(prefix, 'example-project'), prefix);
+  }
+  for (const prefix of [
+    'gs://example-project-library-backups/backups/yearly/' + id,
+    'gs://example-project-library-backups/backups/weekly/monthly/' + id,
+    `gs://example-project-library-backups/backups/weekly/${id}/manifest.json`,
+    `gs://example-project-library-backups/backups/weekly/../${id}`,
+    `gs://other-project-library-backups/backups/weekly/${id}`,
+    `gs://example-project-library-backups/archive/${id}`,
+  ]) assert.throws(() => host.checkedRestorePrefix(prefix, 'example-project'), /Give one backup prefix/, prefix);
+});
+
+test('1.1 · download drives a monthly restore prefix through storage and refuses an outside prefix before any storage call', async (t) => {
+  assert.equal(typeof host.download, 'function', 'download is exported with injectable operations for the restore workflow');
+  const id = '20261101T000000000Z-deadbeef';
+  const prefix = `gs://example-project-library-backups/backups/monthly/${id}`;
+  const root = await mkdtemp(path.join(tmpdir(), 'library-host-download-workflow-'));
+  t.after(() => removeTemp(root));
+  const logs = path.join(root, 'logs');
+  await mkdir(logs);
+  const bodies = new Map(TEST_CORE.map(name => [`${name}.dump`, `${name} downloaded\n`]));
+  const databases = TEST_CORE.map(name => {
+    const file = `${name}.dump`;
+    const body = bodies.get(file);
+    return { name, file, sha256: testSha(body), bytes: Buffer.byteLength(body), rows: { 'public.record': '1' } };
+  });
+  const manifestText = JSON.stringify({ format: 1, databases }, null, 2);
+  const manifestHash = testSha(manifestText);
+  const verifiedFile = path.join(root, 'verified.txt');
+  await writeFile(verifiedFile, `${manifestHash} monthly/${id} 2026-11-02T00:00:00.000Z\n`);
+  const objects = [...databases.map(entry => entry.file), 'manifest.json'].map(file => ({
+    name: `backups/monthly/${id}/${file}`,
+    creation_time: '2026-11-01T00:01:00.000Z',
+  }));
+  const calls = [];
+  const storage = async args => {
+    calls.push([...args]);
+    if (args[0] === 'objects') return JSON.stringify(objects);
+    assert.equal(args[0], 'cp');
+    const file = args[1].split('/').at(-1);
+    if (file === 'manifest.json') await writeFile(args[2], manifestText);
+    else {
+      assert.ok(bodies.has(file), args[1]);
+      await writeFile(args[2], bodies.get(file));
+    }
+    return '';
+  };
+  const operations = { project: async () => 'example-project', storage, logs };
+  const result = await host.download(prefix, verifiedFile, operations);
+
+  assert.deepEqual(result.manifest, JSON.parse(manifestText));
+  assert.deepEqual(calls, [
+    ['objects', 'list', `${prefix}/*`, '--format=json(name,creation_time)'],
+    ['cp', `${prefix}/manifest.json`, path.join(result.directory, 'manifest.json')],
+    ...TEST_CORE.map(name => ['cp', `${prefix}/${name}.dump`, path.join(result.directory, `${name}.dump`)]),
+  ]);
+  for (const [file, body] of bodies) assert.equal(await readFile(path.join(result.directory, file), 'utf8'), body);
+
+  calls.length = 0;
+  const outside = `gs://example-project-library-backups/backups/yearly/${id}`;
+  await assert.rejects(host.download(outside, verifiedFile, operations), /Give one backup prefix/);
+  assert.deepEqual(calls, []);
 });
 
 test('1.4 · the backup timer runs on a PATH of /usr/bin and /bin alone, from a runtime that needs no node_modules', async () => {

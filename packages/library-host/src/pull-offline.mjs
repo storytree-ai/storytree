@@ -61,7 +61,7 @@ export async function gpgEncrypt(folder, file, recipient) {
 export async function newestVerified(bucket, folder) {
   const objects = await bucket.list('backups/**');
   const sizes = new Map(objects.map(o => [o.name, o.bytes]));
-  const manifests = objects.filter(o => /^backups\/[A-Za-z0-9-]+\/manifest\.json$/.test(o.name)).sort((a, b) => b.created - a.created);
+  const manifests = objects.filter(o => /^backups\/(?:(?:weekly|monthly)\/)?[A-Za-z0-9-]+\/manifest\.json$/.test(o.name)).sort((a, b) => b.created - a.created);
   for (const object of manifests) {
     const prefix = path.posix.dirname(object.name);
     const file = path.join(folder, 'manifest.json');

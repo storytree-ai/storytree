@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect } from "@storytree/library";

@@ -17,8 +17,8 @@ export async function buildCapture({ dist, root = path.resolve(import.meta.dirna
     await build({ ...roadWorkerBuild(dist, path.join(root, "apps/desktop")), absWorkingDir: path.join(root, "apps/desktop"), logLevel: "warning" });
     await build({ ...territoryWorkerBuild(dist, path.join(root, "apps/desktop")), absWorkingDir: path.join(root, "apps/desktop"), logLevel: "warning" });
     for (const name of ["index.html", "styles.css"]) copyFileSync(path.join(root, "apps/desktop/src/renderer", name), path.join(dist, name));
-    for (const [pkg, name] of [["arc-surface", "arc-surface.css"], ["app-setup", "app-setup.css"], ["forest", "forest.css"]] as const) {
-      copyFileSync(require.resolve(`@storytree/${pkg}/view/styles.css`), path.join(dist, name));
+    for (const [pkg, file, name] of [["arc-surface", "styles.css", "arc-surface.css"], ["app-setup", "styles.css", "app-setup.css"], ["forest", "styles.css", "forest.css"], ["forest", "sessions-list.css", "sessions-list.css"]] as const) {
+      copyFileSync(require.resolve(`@storytree/${pkg}/view/${file}`), path.join(dist, name));
     }
     console.log(`Built ${root}'s desktop page into ${dist}.`);
   } finally { stop(); }

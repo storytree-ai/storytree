@@ -136,4 +136,14 @@ export const PROJECT_SCHEMA: readonly string[] = [
     UNION ALL
     SELECT record_id, 'element.jpg', 'image/jpeg', length(element_jpeg), encode(sha256(element_jpeg), 'hex'), element_jpeg FROM feedback_screenshot WHERE element_jpeg IS NOT NULL
     ON CONFLICT (record_id, name) DO NOTHING`,
+
+  `CREATE TABLE IF NOT EXISTS health_run (
+    seq      bigserial PRIMARY KEY,
+    commit   text NOT NULL,
+    at       timestamptz NOT NULL DEFAULT now(),
+    by       text NOT NULL,
+    source   text,
+    run      text,
+    verdicts jsonb NOT NULL
+  )`,
 ];

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { CATALOGUE } from "@storytree/forest/actions";
-import type { Library } from "@storytree/library";
+import type { HealthRun, Library } from "@storytree/library";
 import { frictionRecords } from "@storytree/session-management/friction";
 import { STABLE_BRANCH } from "./release-channel.js";
 import { type Git, versionAt } from "./release-source.js";
@@ -176,6 +176,15 @@ export function lagVerdicts(contract: string, history: readonly { column: string
   });
 }
 
+export function lagReadings(contracts: readonly string[], histories: ReadonlyMap<string, readonly { column: string; state: LagVerdict["state"]; note?: string; at: string }[]>, runs: readonly HealthRun[]): LagVerdict[] {
+  const asked = new Set(contracts);
+  const readings = [
+    ...[...histories].flatMap(([contract, history]) => history.flatMap(entry => lagVerdicts(contract, [entry]).map(verdict => ({ verdict, at: entry.at })))),
+    ...runs.flatMap(({ commit, at, verdicts }) => verdicts.filter(({ contract }) => asked.has(contract)).map(({ contract, state, note }) => ({ verdict: { contract, state, note: note ?? "", commit }, at }))),
+  ];
+  return readings.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map(({ verdict }) => verdict);
+}
+
 export function sameAppCode(git: Git): (commit: string, later: string) => Promise<boolean> {
   let fetched = false;
   const apps = new Map<string, (path: string) => boolean>();
@@ -202,7 +211,7 @@ export function sameAppCode(git: Git): (commit: string, later: string) => Promis
   };
 }
 
-export async function findStableCandidate(options: { library: Pick<Library, "list" | "prCutover" | "healthHistory">; cwd: string }): Promise<StableCandidate> {
+export async function findStableCandidate(options: { library: Pick<Library, "list" | "prCutover" | "healthHistory" | "healthRuns">; cwd: string }): Promise<StableCandidate> {
   const api = github(options.cwd);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: options.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 }).trim();
   const commits = new Map<string, Promise<string>>();
@@ -253,8 +262,11 @@ export async function findStableCandidate(options: { library: Pick<Library, "lis
     },
     async lag() {
       const contracts = [...new Set(CATALOGUE.map(action => action.owner.contract))];
-      const histories = await Promise.all(contracts.map(async contract => lagVerdicts(contract, await options.library.healthHistory(contract))));
-      return { contracts, verdicts: histories.flat() };
+      const [histories, runs] = await Promise.all([
+        Promise.all(contracts.map(async contract => [contract, await options.library.healthHistory(contract)] as const)),
+        options.library.healthRuns(contracts),
+      ]);
+      return { contracts, verdicts: lagReadings(contracts, new Map(histories), runs) };
     },
     commit: build => commitOf(build.version),
     sameApp,

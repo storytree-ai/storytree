@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +10,8 @@ import { hookFailures, hookFailuresFile } from "./failures.js";
 import { hookLines } from "./hooks.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, markedProject, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { openActivityLog } from "../activity/index.js";
+import { uploadQueued } from "./queue.js";
 import { MACHINE, recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, linesAnywhereFor, written, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
@@ -59,12 +60,21 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
+    const drainQueued = async (): Promise<void> => {
+      const log = await openActivityLog(testServerUrl());
+      try {
+        await uploadQueued(home, log, async () => true);
+      } finally {
+        await log.close();
+      }
+    };
     for (const name of ["session-start-startup", "post-tool-use-apply-patch", "post-tool-use-bash", "session-end"]) {
       const ran = await runHook("codex", recorded("codex", name, folder), home, [], GUARDED);
       assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
     }
     const session = "01a0dc55-55fe-7b01-a0ea-cebc2d4a4267";
     const common = { project, session, harness: "codex", source: "hook", folder, machine: MACHINE } as const;
+    await drainQueued();
     assert.deepEqual((await linesOf(project)).map(written), [
       { ...common, kind: "session-started", how: "startup", model: "gpt-6-astra" },
       { ...common, kind: "file-edited", files: ["hello.txt"] },
@@ -72,11 +82,13 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
       { ...common, kind: "session-ended", reason: "other" },
     ]);
 
+    await drainQueued();
     const before = (await linesOf(project)).length;
     await runHook("codex", recorded("codex", "post-tool-use-apply-patch-move", folder), home, [], GUARDED);
     const patch = (JSON.parse(recorded("codex", "post-tool-use-apply-patch-move", folder)) as { tool_input: { command: string } }).tool_input.command;
     const shell = { ...JSON.parse(recorded("codex", "post-tool-use-bash", folder)), tool_input: { command: `apply_patch <<'EOF'\n${patch}\nEOF` } };
     await runHook("codex", JSON.stringify(shell), home, [], GUARDED);
+    await drainQueued();
     assert.deepEqual((await linesOf(project)).slice(before).map(written), [
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },

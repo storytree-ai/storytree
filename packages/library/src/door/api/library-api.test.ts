@@ -113,6 +113,8 @@ const LIBRARY_API = [
   "investigateFlake",
   "health",
   "healthHistory",
+  "recordHealthRun",
+  "healthRuns",
   "healthWorklist",
   "recordDecision",
   "setDecisionNumberFloor",

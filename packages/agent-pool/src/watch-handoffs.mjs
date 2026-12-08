@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { writeWhole } from "./release-watch.mjs";
@@ -55,7 +55,7 @@ export async function handedOff(dir) {
     note: `PR #${record.pr} is with the pool's watcher${record.fixing ? ", and a fix session works it" : ""}` }));
 }
 
-export async function hand({ dir, pr, increment, session, branch, keepOpen = false, refused = false, holder, project, storytree: everywhere, startWatcher, now = Date.now }) {
+export async function hand({ dir, pr, increment, session, branch, keepOpen = false, refused = false, holder, project, storytree: everywhere, disposition, withhold, startWatcher, now = Date.now }) {
   await mkdir(dir, { recursive: true });
   const storytree = (args) => everywhere(args, libraryOf({ project }));
   const old = (await records(dir)).find((record) => record.pr === pr);
@@ -64,6 +64,12 @@ export async function hand({ dir, pr, increment, session, branch, keepOpen = fal
     `PR #${pr} is open and green and handed to the pool's watcher, which ${keepOpen ? "leaves this open (more pull requests are to come) on its merge" : "closes this on its merge"} or starts a fix session on a red.`,
     "--check-back", new Date(now() + HELD_MS).toISOString().slice(0, 10)])
     .catch((error) => { if (/ is closed, and waits for nothing/.test(error.message)) closed = true; else throw error; });
+  if (closed && await disposition?.(increment, libraryOf({ project })) === "withdrawn") {
+    await withhold(pr, repoOf({ project }));
+    await rm(recordPath(dir, pr), { force: true });
+    await storytree(["workspace", "let-go", String(pr), "--reason", `PR #${pr} is not watched: ${increment} closed withdrawn; released by the watcher`]);
+    return { closed: true, withdrawn: true, held: `PR #${pr} is held with the hold label and left to the owner` };
+  }
   const last = old?.fixes?.at(-1);
   if (refused && last) Object.assign(last, { refused: true, refusedAt: new Date(now()).toISOString() }, holder ? { holder } : {});
   const held = !session ? "no session id, so no claims are held for it"

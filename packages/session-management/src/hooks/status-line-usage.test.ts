@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { hostname } from "node:os";
 import { test } from "node:test";
@@ -36,6 +35,7 @@ test("3.76 · the status line in a project records the Claude weekly reading its
       const { seenAt, ...rest } = reading!;
       assert.deepEqual(rest, {
         engine: "claude",
+        window: "week",
         percent: 63,
         resetsAt: new Date(resets * 1000).toISOString(),
         source: "Claude Code status line",

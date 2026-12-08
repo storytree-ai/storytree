@@ -44,3 +44,29 @@ test("8.48 · storytree/no-unbounded-sync-kill refuses direct and member execFil
     ],
   });
 });
+
+const PATH_IMPORT = `import path from "node:path";\n`;
+const refusedAt = (code, line) => ({ code: IMPORT + code, errors: [{ message: DIAGNOSTIC, line }] });
+
+test("8.48 · storytree/no-unbounded-sync-kill refuses a timeout-less kill whose command is a same-file const (string or path join), a full-path taskkill.exe, or systemctl stop in array or shell form; the same with a timeout, systemctl is-active or a spread, an unbound identifier and a non-kill const pass", () => {
+  lint({
+    valid: [
+      PATH_IMPORT + `const TASKKILL = path.win32.join(SystemRoot, "System32", "taskkill.exe");\nexecFileSync(TASKKILL, ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", timeout: 3_000 });`,
+      `const KILL = "pkill";\nspawnSync(KILL, ["-f", "node"], { timeout: 3_000 });`,
+      `execFileSync("C:\\\\Windows\\\\System32\\\\taskkill.exe", ["/pid", "42"], { timeout: 3_000 });`,
+      `execFileSync("systemctl", ["--user", "stop", unit], { timeout: 3_000 });`,
+      "execSync(`systemctl --user stop ${unit}`, { timeout: 3_000 });",
+      `execFileSync("systemctl", ["--user", "is-active", unit]);`,
+      `execFileSync("systemctl", ["--user", ...args]);`,
+      `execFileSync(cmd, ["42"]);`,
+      `const GIT = "git";\nexecFileSync(GIT, ["status"]);`,
+    ].map((code) => IMPORT + code),
+    invalid: [
+      refusedAt(PATH_IMPORT + `const TASKKILL = path.win32.join(SystemRoot, "System32", "taskkill.exe");\nexecFileSync(TASKKILL, ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });`, 5),
+      refusedAt(`const KILL = "pkill";\nspawnSync(KILL, ["-f", "node"]);`, 4),
+      refusedAt(`execFileSync("C:\\\\Windows\\\\System32\\\\taskkill.exe", ["/pid", "42", "/T", "/F"]);`, 3),
+      refusedAt(`execFileSync("systemctl", ["--user", "stop", unit]);`, 3),
+      refusedAt("execSync(`systemctl --user stop ${unit}`);", 3),
+    ],
+  });
+});

@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { removeTemp } from "@storytree/test-waits";
+import type { HealthRun } from "@storytree/library";
 import { type CandidatePorts, type LagVerdict, type PublishedBuild, stableCandidate } from "./stable-candidate.js";
 import { appCode, lagVerdicts, releaseCommit, releasePlatforms, releaseRunPassed, sameAppCode } from "./stable-github.js";
+import * as stableGithub from "./stable-github.js";
 import type { StableManifest } from "./stable-pin.js";
 
 const NOW = "2026-10-16T12:00:00.000Z";
@@ -221,4 +223,90 @@ test("4.23 a later main commit measures the same app only when it follows the bu
   assert.equal(await same(build, forest), false);
   assert.equal(await same(cliOnly, build), false);
   assert.equal(await same(build, offMain), false);
+});
+
+const CONTRACTS = ["contract_island", "contract_start"];
+const sha = (build: number): string => build.toString(16).padStart(40, "0");
+const hourOf = (build: number): string => new Date(Date.parse(NOW) - (100 - build) * 3600_000).toISOString();
+const lagNote = (build: number, what: string): string => `${what}, evidence pnpm lag:box, run ${build}, at commit ${sha(build)}`;
+const SLOWER = "open-most-island slower than its baseline";
+
+function perCommit(build: number, slower = false): { contract: string; state: "passing" | "failing"; note: string }[] {
+  return CONTRACTS.map(contract => slower && contract === "contract_island"
+    ? { contract, state: "failing", note: lagNote(build, SLOWER) }
+    : { contract, state: "passing", note: lagNote(build, `${contract === "contract_island" ? "open-most-island" : "open-app-kept"} within the margin of its baseline`) });
+}
+
+function runOf(build: number, slower = false): HealthRun {
+  return { commit: sha(build), at: hourOf(build), by: "pnpm lag:box", source: "local", run: String(build), verdicts: perCommit(build, slower) };
+}
+
+function stateChanges(builds: readonly { build: number; slower?: boolean }[]): Map<string, { column: string; state: LagVerdict["state"]; note: string; at: string }[]> {
+  return new Map(CONTRACTS.map(contract => [contract, builds.map(({ build, slower }) => {
+    const { state, note } = perCommit(build, slower).find(v => v.contract === contract)!;
+    return { column: "verified", state, note, at: hourOf(build) };
+  })]));
+}
+
+function withLag(state: ReturnType<typeof fixture>["state"], verdicts: readonly LagVerdict[]): CandidatePorts {
+  const { ports } = fixture();
+  return { ...ports, builds: async () => state.builds, commit: async build => sha(Number(build.version.slice(4))), lag: async () => ({ contracts: CONTRACTS, verdicts }), sameApp: async (commit, later) => commit === later || state.sameApp.has(`${commit}>${later}`) };
+}
+
+const perCommitHistory = (slowAt?: number): LagVerdict[] => [11, 12, 13, 14, 15].flatMap(build => perCommit(build, build === slowAt).map(v => ({ ...v, commit: sha(build) })));
+
+test("4.52 the lag verdicts are the verified history entries carrying a commit plus each run's verdicts for the asked contracts, the run's commit and the note as stored, in time order", () => {
+  const history = new Map([
+    ["contract_island", [
+      { column: "verified", state: "passing" as const, at: hourOf(11), note: lagNote(11, "island within") },
+      { column: "reported", state: "passing" as const, at: hourOf(11), note: `reported, at commit ${sha(11)}` },
+      { column: "verified", state: "failing" as const, at: hourOf(13), note: lagNote(13, "island slower") },
+      { column: "verified", state: "not-checked" as const, at: hourOf(13), note: "NOT RUN: the box is busy" },
+    ]],
+    ["contract_start", []],
+  ]);
+  const runs: HealthRun[] = [
+    { commit: sha(14), at: hourOf(14), by: "pnpm lag:box", source: "local", run: "14", verdicts: [{ contract: "contract_start", state: "passing", note: "start ok, run 14" }] },
+    { commit: sha(12), at: hourOf(12), by: "pnpm lag:box", source: "local", run: "12", verdicts: [
+      { contract: "contract_island", state: "passing", note: "island ok, run 12" },
+      { contract: "contract_other", state: "failing", note: "someone else's" },
+      { contract: "contract_start", state: "passing", note: "start ok, run 12" },
+    ] },
+  ];
+  assert.deepEqual(stableGithub.lagReadings(CONTRACTS, history, runs), [
+    { contract: "contract_island", state: "passing", commit: sha(11), note: lagNote(11, "island within") },
+    { contract: "contract_island", state: "passing", commit: sha(12), note: "island ok, run 12" },
+    { contract: "contract_start", state: "passing", commit: sha(12), note: "start ok, run 12" },
+    { contract: "contract_island", state: "failing", commit: sha(13), note: lagNote(13, "island slower") },
+    { contract: "contract_start", state: "passing", commit: sha(14), note: "start ok, run 14" },
+  ]);
+});
+
+test("4.52 the stable picker names the same candidate and evidence from the lag run's health runs and a history of only its state changes as from the full per-commit history", async () => {
+  const { state } = fixture();
+  const fromFull = await stableCandidate(withLag(state, perCommitHistory()));
+  const changes = stateChanges([{ build: 11 }]);
+  const fromRuns = await stableCandidate(withLag(state, stableGithub.lagReadings(CONTRACTS, changes, [12, 13, 14, 15].map(build => runOf(build)))));
+  assert.equal(fromFull.candidate?.version, "0.3.12");
+  assert.match(fromFull.candidate!.evidence.join("\n"), new RegExp(`run 12, at commit ${sha(12)}`));
+  assert.deepEqual(fromRuns, fromFull, "the same candidate, evidence and builds passed over");
+  const changesOnly = await stableCandidate(withLag(state, stableGithub.lagReadings(CONTRACTS, changes, [])));
+  assert.equal(changesOnly.candidate?.version, "0.3.11", "control: the changes alone say nothing of the later builds");
+});
+
+test("4.52 a build the lag run found slower, recorded in its health runs, is passed over naming that action as from the full per-commit history, and a later same-app build's passing run stands over it", async () => {
+  const { state } = fixture();
+  const changes = stateChanges([{ build: 11 }, { build: 12, slower: true }, { build: 13 }]);
+  const runs = [11, 12, 13, 14, 15].map(build => runOf(build, build === 12));
+  const fromFull = await stableCandidate(withLag(state, perCommitHistory(12)));
+  const fromRuns = await stableCandidate(withLag(state, stableGithub.lagReadings(CONTRACTS, changes, runs)));
+  assert.equal(fromFull.candidate?.version, "0.3.11");
+  assert.match(fromFull.passedOver.find(b => b.version === "0.3.12")!.reasons.join(" "), /lag run found an action slower: open-most-island slower than its baseline.*run 12/);
+  assert.deepEqual(fromRuns, fromFull);
+
+  state.sameApp.add(`${sha(12)}>${sha(13)}`);
+  const clearedFull = await stableCandidate(withLag(state, perCommitHistory(12)));
+  const clearedRuns = await stableCandidate(withLag(state, stableGithub.lagReadings(CONTRACTS, changes, runs)));
+  assert.equal(clearedFull.candidate?.version, "0.3.12", "control: build 13 passing over 12's slower reading");
+  assert.deepEqual(clearedRuns, clearedFull);
 });

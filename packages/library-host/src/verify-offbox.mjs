@@ -12,7 +12,8 @@ const CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'story
 const SHRINK = 0.8, GROWTH = 2;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const HEX = /^[a-f0-9]{64}$/;
-const FOLDER = /^backups\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/;
+const FOLDER = /^backups\/((?:(?:weekly|monthly)\/)?[A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/;
+const stagedName = folder => folder.replaceAll('/', '.');
 
 const { sha256 } = operator;
 async function readJson(file) { return JSON.parse(await readFile(file, 'utf8')); }
@@ -111,7 +112,7 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
     for (const [folder, files] of byFolder) {
       const object = files.get('digest.json');
       if (!object || (saved.anchor && object.created < saved.anchor.created)) continue;
-      const file = path.join(staging, `${folder}.digest.json`);
+      const file = path.join(staging, `${stagedName(folder)}.digest.json`);
       await bucket.download(object.name, file);
       let digest;
       try { digest = JSON.parse(await readFile(file, 'utf8')); } catch { digest = undefined; }
@@ -125,7 +126,7 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
     const [newest, files] = complete[0];
     if (tip.prefix !== newest) throw new Error(`The newest backup, ${newest}, carries no digest at the chain's tip (seq ${tip.seq} is ${tip.prefix})`);
     const backup = path.join(staging, newest);
-    await mkdir(backup);
+    await mkdir(backup, { recursive: true });
     await bucket.download(`backups/${newest}/manifest.json`, path.join(backup, 'manifest.json'));
     const manifestHash = await sha256(path.join(backup, 'manifest.json'));
     if (manifestHash !== tip.manifest) throw new Error(`${newest}'s manifest is not the one its digest names`);
@@ -138,7 +139,7 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
     checkedCreation({ prefix: newest, objects: [...files.values()].map(o => ({ creation_time: new Date(o.created).toISOString() })), now });
 
     for (const [folder] of complete.slice(1)) {
-      const file = path.join(staging, `${folder}.manifest.json`);
+      const file = path.join(staging, `${stagedName(folder)}.manifest.json`);
       await bucket.download(`backups/${folder}/manifest.json`, file);
       let previous;
       try { previous = checkedManifest(await readJson(file)); } catch { continue; }
@@ -166,11 +167,11 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
     if (!listed.split('\n').some(line => line.split(/\s+/)[0] === manifestHash)) {
       await appendFile(listFile, `${manifestHash} ${newest} ${now.toISOString()}\n`, { mode: 0o600 });
     }
-    if (proof) await writeFile(path.join(state, `restore-${newest}.json`), JSON.stringify(proof, null, 2), { flag: 'wx', mode: 0o600 });
+    if (proof) await writeFile(path.join(state, `restore-${path.basename(newest)}.json`), JSON.stringify(proof, null, 2), { flag: 'wx', mode: 0o600 });
     const anchor = { seq: tip.seq, chain: tip.chain, prefix: tip.prefix, created: tip.created };
     await writeFile(path.join(state, 'state.json'), JSON.stringify({ anchor, restoredAt: proof ? proof.at : saved.restoredAt }, null, 2), { mode: 0o600 });
     log(`Verified ${newest}: digest seq ${tip.seq}, manifest sha256 ${manifestHash}, recorded in ${listFile}`);
-    if (proof) log(`Restore proof: ${path.join(state, `restore-${newest}.json`)}`);
+    if (proof) log(`Restore proof: ${path.join(state, `restore-${path.basename(newest)}.json`)}`);
     return { prefix: newest, manifest: manifestHash, seq: tip.seq, restored: Boolean(proof) };
   } finally {
     await rm(staging, { recursive: true, force: true });

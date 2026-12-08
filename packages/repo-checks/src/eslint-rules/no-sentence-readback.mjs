@@ -69,6 +69,7 @@ const propertyOf = (member) => (member.computed ? literal(member.property) : mem
 function proseField(subject) {
   let node = unchained(subject);
   while (node?.type === "LogicalExpression" && node.operator === "??") node = unchained(node.left);
+  if (node?.type === "Identifier") return PROSE.has(node.name);
   if (node?.type !== "MemberExpression") return false;
   if (!node.computed && PROSE.has(node.property.name)) return true;
   const owner = unchained(node.object);

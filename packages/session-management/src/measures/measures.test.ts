@@ -1,4 +1,3 @@
-// Capability 20 · Lane measures
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

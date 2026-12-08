@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
 import { readFile, writeFile, utimes } from "node:fs/promises";
 import path from "node:path";
@@ -39,7 +38,7 @@ test("18.5 · a committed question creation notifies question_raised with its id
   });
 });
 
-test("18.5 · a raise with nothing running atomically journals the whole attempt before one launch, then records its launch outcome, names the process and questions in its brief, and leaves nothing pending", async () => {
+test("18.5, 18.6 · a raise with nothing running atomically journals the whole attempt and its lease ticket before one launch, then records its launch outcome, names the process and questions in its brief, and leaves nothing pending", async () => {
   await withBox(async (box) => {
     let observed: AttemptJournal | undefined;
     const woke = await box.wake([Q[0], Q[1]], {
@@ -64,7 +63,7 @@ test("18.5 · a raise with nothing running atomically journals the whole attempt
       pid: pidOf(run),
     };
     assert.deepEqual(run.files, files);
-    assert.deepEqual(observed, { questions: [Q[0], Q[1]], startedAt: T0.toISOString(), unit: unitOf(run), files }, "the launcher can observe a complete journal before systemd-run");
+    assert.deepEqual(observed, { questions: [Q[0], Q[1]], startedAt: T0.toISOString(), unit: unitOf(run), files, leaseTicket: "1" }, "the launcher can observe a complete journal, including its lease ticket, before systemd-run");
     assert.deepEqual(await box.journal(run), { ...observed, launch: { state: "succeeded", at: T0.toISOString() } });
     const brief = await readFile(run.files.brief, "utf8");
     for (const named of [PROCESS, Q[0], Q[1], files.report]) assert.ok(brief.includes(named), `the brief names ${named}`);

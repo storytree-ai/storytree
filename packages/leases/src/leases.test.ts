@@ -33,13 +33,17 @@ interface TakeOptions {
   sleep?: (ms: number) => Promise<void>;
   pollMs?: number;
   onWait?: (inUse: number) => void;
+  policy?: "queue" | "refuse";
+  reap?: boolean;
 }
 
 interface LeasesSeam {
   LEASES_DATABASE: string;
   LeaseOutage: new (...args: never[]) => Error;
   leasesPool(server: Pick<Storytree, "ownDatabase">): Promise<pg.Pool>;
+  takeLease(options: TakeOptions & { policy: "refuse" }): Promise<Lease | undefined>;
   takeLease(options: TakeOptions): Promise<Lease>;
+  releaseLease(db: pg.Pool, ticket: string | number): Promise<void>;
 }
 
 const seam = leases as unknown as LeasesSeam;
@@ -112,6 +116,59 @@ const holder = (pid: number, machine = MACHINE): Holder => ({ reason: "test", ma
 const pidsOf = async (db: pg.Pool, key: string): Promise<number[]> =>
   (await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key])).rows.map(({ pid }) => pid);
 const looks = (g: ReturnType<typeof gate>, n: number) => waitUntil(() => g.calls() >= n, 10_000, `${n} look(s) that slept`);
+
+test("1.10 · a full refusal-policy take returns undefined at once, reports the one place in use once and leaves no waiting ticket; once released, the same policy grants the free place", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.takeLease({ db, key, capacity: 1, holder: holder(5001), alive: () => true });
+  const waits: number[] = [];
+  const refused = await seam.takeLease({
+    db,
+    key,
+    capacity: 1,
+    policy: "refuse",
+    holder: holder(5002),
+    alive: () => true,
+    sleep: async () => { throw new Error("a refusal-policy take waited"); },
+    onWait: (inUse) => waits.push(inUse),
+  });
+
+  assert.equal(refused, undefined);
+  assert.deepEqual(waits, [1]);
+  assert.deepEqual(await pidsOf(db, key), [5001], "only the holder's ticket remains; the refusal inserted no waiter");
+
+  await first.release();
+  const free = await seam.takeLease({ db, key, capacity: 1, policy: "refuse", holder: holder(5002), alive: () => true });
+  assert.ok(free, "a free place is granted under the refusal policy");
+  assert.equal(free.inUse, 0);
+  await free.release();
+  assert.deepEqual(await pidsOf(db, key), []);
+});
+
+test("1.11 · a same-machine ticket with reaping disabled survives dead process liveness and still refuses another taker; releaseLease deletes its journaled ticket id and frees the place", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.takeLease({ db, key, capacity: 1, reap: false, holder: holder(6001), alive: () => true });
+  const refused = await seam.takeLease({
+    db,
+    key,
+    capacity: 1,
+    policy: "refuse",
+    reap: false,
+    holder: holder(6002),
+    alive: (pid) => pid !== 6001,
+    sleep: async () => { throw new Error("a refusal-policy take waited"); },
+  });
+
+  assert.equal(refused, undefined, "the dead process reading does not reap a manual-liveness holder");
+  assert.deepEqual(await pidsOf(db, key), [6001]);
+
+  await seam.releaseLease(db, first.ticket);
+  assert.deepEqual(await pidsOf(db, key), [], "a later caller can release the ticket by its id");
+  const freed = await seam.takeLease({ db, key, capacity: 1, policy: "refuse", holder: holder(6002), alive: () => true });
+  assert.ok(freed, "the explicitly released place is grantable");
+  await freed.release();
+});
 
 test("1.1 · the oldest live ticket gets the next freed place, a later ticket is not granted while an older one waits, and each waiter says it waits once", async (t) => {
   assert.equal(seam.LEASES_DATABASE, "storytree-leases", "the tickets are kept in a database of their own");

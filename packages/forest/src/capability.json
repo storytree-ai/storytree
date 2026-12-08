@@ -13,6 +13,7 @@
     "view/panel-folds.ts": "4 · Drill-down",
     "view/session-emphasis.tsx": "7 · Running sessions",
     "view/sessions-list.tsx": "7 · Running sessions",
+    "view/sessions-list.css": "7 · Running sessions",
     "view/story-panel.ts": "4 · Drill-down"
   }
 }

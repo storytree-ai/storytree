@@ -27,4 +27,5 @@ for (const name of ['index.html', 'styles.css']) {
 copyFileSync(require.resolve('@storytree/arc-surface/view/styles.css'), path.join(out, 'arc-surface.css'));
 copyFileSync(require.resolve('@storytree/app-setup/view/styles.css'), path.join(out, 'app-setup.css'));
 copyFileSync(require.resolve('@storytree/forest/view/styles.css'), path.join(out, 'forest.css'));
+copyFileSync(require.resolve('@storytree/forest/view/sessions-list.css'), path.join(out, 'sessions-list.css'));
 console.log('Built the actual desktop page with read-only scene observation hooks.');

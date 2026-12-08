@@ -920,66 +920,6 @@
   color: #a61b1b;
 }
 
-/* The Sessions tab of the app's left rail (7.17, ADR-1219): the list fills the tab, scrolling inside. */
-.sessions-list { height:100%; display:flex; flex-direction:column; box-sizing:border-box; color:#d9dedb; font:13px/1.45 system-ui,sans-serif; }
-.sessions-list { --group-injected:#8d9794; --group-grounding:#5c9fd6; --group-implementation:#e0a84a; --group-other:#566260; }
-.sessions-list[data-fresh="no"] header { border-bottom-color:#b5771980; }
-.sessions-list header { flex:0 0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:6px 12px; font-size:11px; letter-spacing:.06em; color:#abb4b1; border-bottom:1px solid #3d4748; }
-.sessions-name { font-size:13px; font-weight:600; letter-spacing:.02em; color:#eceae3; }
-.sessions-list .session-legend { flex-basis:100%; }
-.sessions-body { flex:1 1 auto; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding:4px 8px 10px; }
-.sessions-count { margin-left:6px; }
-.session-legend { display:flex; flex-wrap:wrap; gap:2px 9px; letter-spacing:.02em; }
-.session-legend > span { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
-.session-swatch { width:8px; height:7px; border-radius:1px; background:var(--swatch); }
-.sessions-list ul { list-style:none; margin:0; padding:0; }
-.sessions-list p { margin:4px 0; font-size:12px; color:#abb4b1; }
-.session-row { display:flex; align-items:center; gap:8px; min-height:29px; border-radius:4px; padding:0 4px; }
-.session-row:hover,.session-row:focus-within { background:#ffffff0b; }
-.session-colour { width:8px; height:8px; flex-shrink:0; border-radius:2px; }
-/* A row's status dot (7.9): green at work, amber waiting for you, a hollow ring idle; the colour swatch beside it is a square so the two never read as one. */
-.session-dot { width:7px; height:7px; flex-shrink:0; border-radius:50%; box-sizing:border-box; }
-.session-dot[data-dot="working"] { background:#5fd38d; box-shadow:0 0 0 2px #5fd38d33; }
-.session-dot[data-dot="waiting"] { background:#f2b84b; }
-.session-dot[data-dot="idle"] { border:1.5px solid #8a948f; }
-.session-row { cursor:pointer; }
-.session-row[data-selected] { background:#ffffff17; }
-/* A finished child of a parent still at work stays listed, greyed, until the parent ends and its tree folds into it (7.2). */
-.session-row[data-done] { opacity:.5; }
-.session-row[data-selected] .session-colour { box-shadow:0 0 0 2px #ffffffcc; }
-.session-row:focus-visible,.sessions-list button:focus-visible { outline:1px solid #d9dedb; outline-offset:2px; }
-/* A row's name and machine (7.13): the machine label never wraps away or shrinks; the name is cut by an ellipsis to give it room, at every width the rail takes. */
-.session-name-fit { flex:1; min-width:min-content; display:flex; flex-wrap:nowrap; align-items:center; column-gap:8px; height:19px; overflow:hidden; }
-.session-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1 1 0; min-width:0; contain:inline-size; line-height:19px; }
-.sessions-list button { font:inherit; cursor:pointer; background:none; color:inherit; border:0; border-radius:3px; padding:1px 3px; white-space:nowrap; }
-.session-children-toggle { font-size:11px !important; color:#b3bdb9 !important; flex-shrink:0; padding:1px 2px !important; }
-/* The chevron is a border-drawn triangle, not "▸" / "▾": Segoe UI lacks those, so Windows would search three fallback fonts for them inside the click that first shows one. */
-.session-children-toggle::before { content:""; display:inline-block; width:0; height:0; margin-right:4px; vertical-align:middle; border-style:solid; border-color:transparent transparent transparent currentColor; border-width:3.5px 0 3.5px 5px; }
-.session-children-toggle[aria-expanded="true"]::before { transform:rotate(90deg); }
-.session-detail { margin:1px 0 6px 20px; padding-left:8px; border-left:1px solid #3d4748; font-size:11px; line-height:1.5; color:#b3bdb9; display:grid; grid-template-columns:minmax(0, 1fr); gap:4px; align-items:start; }
-.session-detail .session-description { grid-column:1 / -1; }
-.sessions-list .session-description { margin:0 0 4px; color:#d9dedb; }
-.sessions-list .session-description p { margin:0; font-size:12px; color:inherit; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-.sessions-list .session-detail-label { margin:0; font-size:10px; color:#7f8a87; }
-.session-detail li { overflow-wrap:anywhere; }
-.session-detail-worktrees li { color:#d9dedb; }
-.session-worktrees,.session-children { font-size:11px; color:#b3bdb9; white-space:nowrap; }
-.session-worktrees { display:inline-flex; align-items:center; gap:2px; flex-shrink:0; font-variant-numeric:tabular-nums; }
-.session-worktrees-icon { flex:none; }
-.session-machine { font-size:10px; line-height:15px; color:#b3bdb9; white-space:nowrap; border:1px solid #4a5654; border-radius:3px; padding:0 4px; flex:none; }
-/* Work on main, in a session's detail (7.20): a warning outside a workspace, neutral while a first commit is pending. */
-.session-context-slot { position:relative; display:flex; overflow:hidden; width:72px; height:7px; flex-shrink:0; border:1px solid #65716d; border-radius:2px; box-sizing:border-box; margin-left:8px; }
-.session-segment { height:100%; flex-shrink:0; }
-.sessions-list [data-group="injected"],.sessions-list [data-group="raw"] { --swatch:var(--group-injected); }
-.sessions-list [data-group="grounding"] { --swatch:var(--group-grounding); }
-.sessions-list [data-group="implementation"] { --swatch:var(--group-implementation); }
-.sessions-list [data-group="other"] { --swatch:var(--group-other); }
-.session-segment { background:var(--swatch); }
-.session-tick { position:absolute; top:-1px; bottom:-1px; width:1px; background:#d9dedb; opacity:.7; }
-.session-total { font-variant-numeric:tabular-nums; font-size:11px; width:38px; text-align:right; color:#abb4b1; flex-shrink:0; }
-@media(max-width:600px) { .session-row { gap:4px; } .session-context-slot { width:59px; margin-left:0; } .session-detail { margin-left:6px; } }
-.session-worktree-state { margin-left:8px; font-size:10px; border:1px solid #4a5654; border-radius:3px; padding:0 4px; color:#b3bdb9; white-space:nowrap; }
-.session-worktree-state[data-state="unmerged"] { color:#e8a07a; border-color:#8a5a43; }
 /* The globe's nameplates (arc north-up): a story's hangs from its top edge at a fixed point south of its island; a capability's is smaller, on its territory. */
 .planet-nameplate { display:inline-block; transform:translateX(-50%); opacity:var(--plate-opacity, 1); transition:opacity .18s ease-out; }
 @media (prefers-reduced-motion: reduce) { .planet-nameplate { transition:none; } }

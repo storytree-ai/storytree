@@ -20,6 +20,48 @@ function answeredBy(increments: readonly { id: string; fields: { title: string; 
   return increments.find(({ fields }) => (fields.title.includes(test) || named?.test(fields.title) === true) && ran.test(`${fields.title}\n${fields.body ?? ""}`))?.id;
 }
 const BY = "storytree redblue ci";
+const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /;
+const FAILED = /^\s*✖ (.*) \(\d+(?:\.\d+)?ms\)$/;
+const FRAME = /^\s+at (?:async )?(.+?) \((.+):(\d+):\d+\)$/;
+const BODY = "TestContext.<anonymous>";
+const REPO_FILE = /(?:^|\/)((?:packages|apps)\/[^/]+)\/.+$/;
+
+type Frame = { readonly name: string; readonly file: string; readonly line: number };
+export type Fixture = { readonly key: string; readonly unit: string };
+
+function stacksOf(log: string, test: string): Frame[][] {
+  const stacks: Frame[][] = [];
+  let frames: Frame[] | undefined;
+  for (const raw of log.split("\n")) {
+    const line = raw.replace(/\r$/, "").replace(STAMP, "");
+    if (FAILED.test(line)) {
+      frames = FAILED.exec(line)![1] === test ? [] : undefined;
+      if (frames !== undefined) stacks.push(frames);
+    } else if (frames !== undefined) {
+      const frame = FRAME.exec(line);
+      if (frame !== null) frames.push({ name: frame[1]!, file: frame[2]!, line: Number(frame[3]) });
+      else if (!/^\s/.test(line)) frames = undefined;
+    }
+  }
+  return stacks;
+}
+
+function fixtureOf(jobs: readonly RunJob[], test: string): Fixture | null | undefined {
+  for (const { log } of jobs) {
+    for (const frames of stacksOf(log, test)) {
+      const at = frames.findIndex(({ name }) => name === BODY);
+      if (at < 1) continue;
+      const body = frames[at]!;
+      const fixture = frames[at - 1]!;
+      if (frames.slice(0, at - 1).some(({ file, line }) => file === body.file && line >= body.line)) return null;
+      const path = fixture.file.replaceAll("\\", "/");
+      const unit = REPO_FILE.exec(path)?.[1];
+      if (unit === undefined) return undefined;
+      return { key: `${path.slice(path.indexOf(unit))} › ${fixture.name}`, unit };
+    }
+  }
+  return undefined;
+}
 
 export interface FailedRun {
   readonly id: number;
@@ -58,7 +100,7 @@ export interface WatcherReading {
   onMain(status: string): boolean;
 }
 
-export type SortedTest = { readonly test: string; readonly unit?: string } & (
+export type SortedTest = { readonly test: string; readonly unit?: string; readonly fixture?: Fixture | null } & (
   | { readonly verdict: "flake" | "real"; readonly why: string }
   | { readonly verdict: "undecided" }
 );
@@ -87,7 +129,8 @@ export function sortRun(run: FailedRun, facts: RunFacts, watcher: WatcherReading
   if (failures.tests.length === 0) return { kind: "no-test", units: failures.units };
   const tests = failures.tests.map((test): SortedTest => {
     const unit = failures.where[test];
-    const placed = unit === undefined ? {} : { unit };
+    const fixture = fixtureOf(facts.jobs, test);
+    const placed = { ...(unit === undefined ? {} : { unit }), ...(fixture === undefined ? {} : { fixture }) };
     if (run.workflow === PROPERTY_NIGHTLY) return { test, ...placed, verdict: "real", why: "a property check found a counterexample on a fresh seed" };
     if (failures.outside) return { test, ...placed, verdict: "flake", why: "it failed outside what its pull request changes" };
     if (facts.passedSameHead) return { test, ...placed, verdict: "flake", why: `its head ${run.head.slice(0, 12)} passed on a rerun, unchanged` };
@@ -195,11 +238,14 @@ async function flakyTests(library: HarvestLibrary, increments: Increments, sorte
 
 async function routeFlake(routing: Routing, run: FailedRun, where: string, one: Decided): Promise<void> {
   const { library, write, counts, investigations, increments } = routing;
-  const earlier = answeredBy(increments, one.test, run.id);
+  const { fixture } = one;
+  const earlier = (fixture === undefined || fixture === null ? undefined : answeredBy(increments, fixture.key, run.id)) ?? answeredBy(increments, one.test, run.id);
   if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
+  const unit = fixture?.unit ?? one.unit;
+  const named = fixture === undefined ? "" : `"${one.test}" failed ${fixture === null ? "in its body" : `in ${fixture.key}'s setup`}; `;
   const id = await investigateFlakyTest(library as Library, {
-    test: one.test, ...(one.unit === undefined ? {} : { unit: one.unit }), seen: `run ${run.id}`, by: BY,
-    evidence: `${where} (${run.event}): the harvest read it as a flake, since ${one.why}.`,
+    test: fixture?.key ?? one.test, ...(unit === undefined ? {} : { unit }), seen: `run ${run.id}`, by: BY,
+    evidence: `${where} (${run.event}): ${named}the harvest read it as a flake, since ${one.why}.`,
     found: `The daily harvest of failed CI runs found it failing ${where}`,
   }, write);
   counts.flakes++;

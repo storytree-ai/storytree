@@ -168,9 +168,23 @@ test("5.90 · presentQuestion drops a directly inserted sessionless ticket throu
       [key],
     );
     await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
+    let fallbackQueueRead = false;
+    const pool = Object.assign(Object.create(db) as pg.Pool, { connect: db.connect.bind(db) });
+    pool.query = (async (text: string, values: unknown[]) => {
+      if (text.includes("FROM lease_tickets") && text.includes("WHERE ($1::text IS NULL OR key = $1)")) fallbackQueueRead = true;
+      return db.query(text, values);
+    }) as pg.Pool["query"];
+    const livenessLog = new Proxy(log, {
+      get(target, property) {
+        if (property === "leases") return async () => pool;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
 
-    const answer = await presentQuestion({ log, library, project, session: "A" }, question);
+    const answer = await presentQuestion({ log: livenessLog, library, project, session: "A" }, question);
     assert.ok(answer.ok, JSON.stringify(answer));
+    assert.equal(fallbackQueueRead, false, "the liveness check dropped the sessionless ticket before any presentersOf fallback");
     const standing = await queueOf(db, key);
     assert.equal(standing.length, 1, JSON.stringify(standing));
     assert.equal(standing[0]!.session, "A");

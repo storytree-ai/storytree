@@ -1,7 +1,6 @@
 import type { Library, SchemaRecord } from "@storytree/library";
 import { holdLease, queueOf, releaseLease } from "@storytree/leases";
 
-import { thisMachine } from "../activity/index.js";
 import { readSessions } from "../sessions/sessions.js";
 import type { ClaimContext } from "./claims.js";
 
@@ -27,7 +26,7 @@ export async function presentQuestion(context: PresentContext, id: string): Prom
   const answer = await holdLease({
     db: await context.log.leases(),
     key: keyOf(context.project, id),
-    holder: { session: context.session, reason: "presenting", machine: thisMachine() ?? "unknown", pid: process.pid },
+    holder: { session: context.session, reason: "presenting", machine: "unknown", pid: process.pid },
     live: (entry) => liveSession(context.log, context.project, entry.session),
   });
   if (answer.ok) return { ok: true, since: answer.held.since.toISOString() };

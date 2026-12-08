@@ -391,7 +391,7 @@ test("38.1, 7.3 the package's public entry exports exactly the API and nothing e
 
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
-    assert.deepEqual(surface(storytree), ["close", "dropProject", "listProjects", "openProject", "ownDatabase", "projectIdentities", "restore", "snapshot"]);
+    assert.deepEqual(surface(storytree), ["close", "dropProject", "listProjects", "openProject", "ownDatabase", "projectIdentities", "restore", "snapshot", "snapshotPages"]);
     const lib = await storytree.openProject(name);
     assert.deepEqual(surface(lib), [...LIBRARY_API].sort());
     assert.deepEqual(await lib.inherited(), [], "a project with no factory inherits nothing");

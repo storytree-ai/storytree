@@ -69,16 +69,18 @@ test("3.19 a Claude Code session's end is recorded though Claude Code stops its 
           const cut = setTimeout(() => child.kill("SIGKILL"), 1_500);
           ended.push(await new Promise<string>((resolve) => {
             child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`));
-            child.stdin.end(recorded("claude-code", "session-end", folder));
+            child.stdin.end(JSON.stringify({ ...JSON.parse(recorded("claude-code", "session-end", folder)), session_id: `${project}-run-${run}` }));
           }));
           clearTimeout(cut);
         }
         const how = () => `attempt ${attempt}: the hook's runs ended: ${ended.join(", ")}; its failures: ${failures()}`;
 
         await waitUntil(async () => (await kinds()).includes("session-ended") || ((await copies()) ?? 0) > 0, 30_000, `the handed-on copy's session-ended line or its end (attempt ${attempt}: the hook's runs ended: ${ended.join(", ")})`);
-        const landed = await kinds();
-        if (landed.includes("session-ended")) {
-          assert.deepEqual(landed, ["session-ended"], how());
+        const landed = await linesOf(project);
+        if (landed.some((line) => line.kind === "session-ended")) {
+          assert.deepEqual(landed.filter((line) => line.kind !== "session-ended").map((line) => line.kind), [], `nothing but session-ended lines may be in the project's log (${how()})`);
+          const perSession = landed.map((line) => line.session);
+          assert.deepEqual(perSession.filter((session, at) => perSession.indexOf(session) !== at), [], `no session has more than one session-ended line (${how()})`);
           return;
         }
         assert.ok(waiting(), `the copy ended without its line landing and left nothing waiting on this machine (${how()})`);

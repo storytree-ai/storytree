@@ -6,6 +6,7 @@ import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
 import noComments from "./no-comments.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
+import noNonExcludingLock from "./no-non-excluding-lock.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
 import noPartialRegexpEscape from "./no-partial-regexp-escape.mjs";
@@ -52,5 +53,6 @@ export default {
     "no-sentence-readback": noSentenceReadback,
     "no-unbounded-sync-kill": noUnboundedSyncKill,
     "no-whole-list-process-mock": noWholeListProcessMock,
+    "no-non-excluding-lock": noNonExcludingLock,
   },
 };

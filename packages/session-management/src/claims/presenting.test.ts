@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect } from "@storytree/library";
-import { queueOf } from "@storytree/leases";
-import type pg from "pg";
+import { createTestRole, dropTestRoles, testRoleUrl, withTestClient } from "@storytree/library/testing/pg";
+import { LEASES_DATABASE, queueOf } from "@storytree/leases";
+import pg from "pg";
 
 import { openActivityLog } from "../activity/index.js";
 import { closeOut } from "../sessions/index.js";
@@ -222,6 +223,55 @@ test("5.90 · presentersOf returns no presenter for a directly inserted sessionl
     assert.deepEqual(await queueOf(db, key), [], `sessionless ticket ${inserted.rows[0]!.ticket} was deleted`);
   } finally {
     try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("5.91 · presentersOf under a role granted only SELECT on lease_tickets lists no presenter for an ended session's stale ticket and leaves that ticket standing", async () => {
+  const project = uniqueProjectName();
+  const reader = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  let readOnly: pg.Pool | undefined;
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
+    const presented = await presentQuestion({ log, library, project, session: "A" }, question);
+    assert.ok(presented.ok, JSON.stringify(presented));
+    await log.append(project, { session: "A", source: "hook", kind: "session-ended" });
+    const key = `presenting:${project}/${question}`;
+    const owner = await log.leases();
+    const before = await queueOf(owner, key);
+    assert.equal(before.length, 1, JSON.stringify(before));
+
+    await createTestRole(reader, { createdb: false });
+    await withTestClient((client) => client.query(`GRANT CONNECT ON DATABASE "${LEASES_DATABASE}" TO "${reader}"`));
+    await withTestClient((client) => client.query(`GRANT USAGE ON SCHEMA public TO "${reader}"; GRANT SELECT ON lease_tickets TO "${reader}"`), LEASES_DATABASE);
+    readOnly = new pg.Pool({ connectionString: testRoleUrl(reader, LEASES_DATABASE), max: 1 });
+    const pool = readOnly;
+    const readingLog = new Proxy(log, {
+      get(target, property) {
+        if (property === "leases") return async () => pool;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const answer = await presentersOf(readingLog, project, await library.list("question"));
+    assert.deepEqual([...answer.entries()], [], "an ended session's ticket is no presenter");
+    assert.deepEqual((await queueOf(owner, key)).map((entry) => entry.ticket), before.map((entry) => entry.ticket), "the read left the stale ticket for a writer to drop");
+  } finally {
+    try {
+      await readOnly?.end();
+      await withTestClient((client) => client.query(`DROP OWNED BY "${reader}"`), LEASES_DATABASE).catch(() => undefined);
+      await dropTestRoles([reader]);
       await log.close();
       await storytree.close();
     } finally {

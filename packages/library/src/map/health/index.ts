@@ -1,5 +1,7 @@
 export { capabilityStatus, capabilityWhy, entryOf, healthId, heldBack, NOT_VERIFIED, verdictOf, wordAndWhy } from "./health-reading.js";
 export { HealthRecord } from "./health-record.js";
+export { healthPruneMethods } from "./health-prune.js";
+export type { HealthPruneCall, HealthPruned, HealthPruneMethods } from "./health-prune.js";
 export { healthRunMethods } from "./health-runs.js";
 export type { HealthRun, HealthRunMethods, HealthRunVerdict, NewHealthRun } from "./health-runs.js";
 export type {

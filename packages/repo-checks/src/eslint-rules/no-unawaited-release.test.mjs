@@ -9,6 +9,7 @@ const SOURCE = "packages/x/src/case.mjs";
 const lineOf = (code, needle) => code.split("\n").findIndex((line) => line.includes(needle)) + 1;
 const source = (code, file = SOURCE) => ({ code, file });
 const refused = (code, needles = ["release();"]) => ({ code, lines: needles.map((needle) => lineOf(code, needle)) });
+const hitLines = (code) => oxlint.ruleHits([{ file: SOURCE, text: code }])[0].filter(({ rule: id }) => id === RULE).map(({ line }) => line);
 
 test("8.52 · in non-test source storytree/no-unawaited-release refuses bare local release, unlock, close, stop and dispose calls in finally when their binding came from an awaited acquisition, including a conditional awaited branch, and calls in release loops; awaited, returned, unbound, synchronous, member, test-file and non-release-loop calls pass", () => {
   const valid = [
@@ -71,4 +72,28 @@ async function synchronous() {
     assert.deepEqual(hits.map(({ line }) => line), lines, `case ${index} (${file}): ${code}`);
     hits.forEach((hit) => assert.equal(hit.message, DIAGNOSTIC, `case ${index} (${file}): ${code}`));
   });
+});
+
+test("8.52 · a synchronous block-scoped release shadows an awaited outer release only within its block", () => {
+  const code = `async function run() {
+  const release = await acquireHeavyLock();
+  {
+    const release = acquireHeavyLock();
+    try { work(); } finally { release(); }
+  }
+  try { await work(); } finally { release(); }
+}`;
+  assert.deepEqual(hitLines(code), [7], code);
+});
+
+test("8.52 · an awaited block-scoped release shadows a synchronous outer release only within its block", () => {
+  const code = `async function run() {
+  const release = acquireHeavyLock();
+  {
+    const release = await acquireHeavyLock();
+    try { await work(); } finally { release(); }
+  }
+  try { work(); } finally { release(); }
+}`;
+  assert.deepEqual(hitLines(code), [5], code);
 });

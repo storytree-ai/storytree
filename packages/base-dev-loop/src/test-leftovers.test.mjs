@@ -17,6 +17,7 @@ import { killTree, runUnit } from "./unit-run.mjs";
 const localPostgres = pathToFileURL(fileURLToPath(import.meta.resolve("@storytree/local-postgres"))).href;
 const DAY = 24 * 60 * 60 * 1000;
 const SLOW_START_MS = 300_000;
+const START_TRIES = 3;
 
 function cleanups(t) {
   const steps = [];
@@ -49,14 +50,35 @@ function deadPid() {
   return 2 ** 31 - 1;
 }
 
-function abandoned(dataDir) {
+function showFailedStart(t, dataDir, at, error) {
+  const shown = [`starting a server on ${dataDir} failed on try ${at} of ${START_TRIES}: ${error?.message ?? error}`];
+  for (const log of [`${dataDir}.log`, `${dataDir}.tools.log`]) {
+    if (existsSync(log)) shown.push(`${log} ends:\n${readFileSync(log, "utf8").slice(-2000)}`);
+  }
+  t.diagnostic(shown.join("\n"));
+}
+
+async function startTried(t, dataDir, attempt) {
+  for (let at = 1; ; at++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      showFailedStart(t, dataDir, at, error);
+      if (at === START_TRIES) throw error;
+    }
+  }
+}
+
+async function abandoned(t, dataDir) {
   mkdirSync(path.dirname(dataDir), { recursive: true });
   const script = path.join(path.dirname(dataDir), `${path.basename(dataDir)}.abandon.mjs`);
   writeFileSync(script, `import { start } from ${JSON.stringify(localPostgres)};
 await start({ dataDir: ${JSON.stringify(dataDir)} });
 process.exit(0);`);
-  const run = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8", cwd: fileURLToPath(new URL(".", import.meta.url)) });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+  await startTried(t, dataDir, () => {
+    const run = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8", cwd: fileURLToPath(new URL(".", import.meta.url)) });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
   return postmaster(dataDir);
 }
 
@@ -169,13 +191,14 @@ test("4.21 · a run's start stops any Postgres server in Temp left by a run that
   const steps = cleanups(t);
   const temp = folder(steps, "leftovers-temp-");
   const deadRun = path.join(temp, `st-unit-${deadPid()}-AbC123`);
-  const orphan = abandoned(path.join(deadRun, "db"));
+  const orphan = await abandoned(t, path.join(deadRun, "db"));
   const orphanStopped = stopLater(steps, orphan);
   const legacy = path.join(temp, "storytree-local-postgres-Xy9876");
-  const stale = abandoned(path.join(legacy, "stale"));
+  const stale = await abandoned(t, path.join(legacy, "stale"));
   const staleStopped = stopLater(steps, stale);
   goneOwner(path.join(legacy, "stale"));
-  const owned = await start({ dataDir: path.join(legacy, "owned") });
+  const ownedDir = path.join(legacy, "owned");
+  const owned = await startTried(t, ownedDir, () => start({ dataDir: ownedDir }));
   steps.push(() => owned.stop());
   const liveRun = path.join(temp, `st-unit-${process.pid}-LiVe99`);
   mkdirSync(liveRun);

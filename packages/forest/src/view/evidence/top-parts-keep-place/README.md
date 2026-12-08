@@ -22,3 +22,5 @@ Renderer: the resident size of the page's renderer process (its workers included
 The pictures go to the evidence bucket under the pull request and are linked from its body (ADR-1234):
 `before-library-laying-out.png`, `before-library-settled-whole-globe.png`, `after-library-settled-whole-globe.png`,
 `after-library-close-x3.png`, `after-library-close-x6.png`, `before-readings.json`, `after-readings.json`.
+
+In the evidence bucket for #1654, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1654/before-library-laying-out.png`, `1654/before-library-settled-whole-globe.png`, `1654/after-library-settled-whole-globe.png`, `1654/after-library-close-x3.png`, `1654/after-library-close-x6.png`, `1654/before-readings.json`, `1654/after-readings.json`.

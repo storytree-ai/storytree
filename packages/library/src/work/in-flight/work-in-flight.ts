@@ -170,6 +170,7 @@ export class WorkInFlight {
             `move open increments before closed ones; to reopen this one for it, \`arc park ${arc}\`, move it, then \`arc unpark ${arc}\``,
         );
       }
+      await this.#checkMovedListing(increment, arc);
       const moved = (await this.#records.edit(id, { arc }, { ...options, reason })) as SchemaRecord<"increment"> | null;
       await this.#clearAfter(() => this.#clearIfClosed(increment.fields.arc, options));
       return moved;
@@ -372,9 +373,11 @@ export class WorkInFlight {
 
   editArc(id: string, fields: ArcEdit, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
     return this.#serially(async () => {
-      if ((await liveRecord(this.#records, id, ["arc"])) === null) return null;
+      const arc = await liveRecord(this.#records, id, ["arc"]);
+      if (arc === null) return null;
       await checkReferences(this.#records, "stories", fields.stories, "story");
       await checkReferences(this.#records, "links", fields.links, "record");
+      if (fields.rules !== undefined && fields.rules !== arc.fields.rules) await this.#checkArcRules(id, fields.rules);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc"> | null;
     });
   }
@@ -576,6 +579,19 @@ export class WorkInFlight {
       const parkedUntil = parked === undefined ? undefined : options?.until;
       return (await this.#records.edit(id, { parked, parkedUntil }, options)) as SchemaRecord<"arc"> | null;
     });
+  }
+
+  async #checkArcRules(arc: string, rules: string): Promise<void> {
+    const reason = readOnlyReason({ arcRules: rules });
+    if (reason === undefined) return;
+    const listing = (await this.#records.list("increment", { where: { arc } })).filter((increment) => increment.fields.status !== "closed" && (increment.fields.capabilities ?? []).length > 0);
+    if (listing.length > 0) throw new RangeError(`${readOnlyListingRefusal(reason)}; open increments listing capabilities: ${listing.map((increment) => increment.id).join(", ")}`);
+  }
+
+  async #checkMovedListing(increment: SchemaRecord<"increment">, arc: string): Promise<void> {
+    if (increment.fields.status === "closed" || (increment.fields.capabilities ?? []).length === 0) return;
+    const reason = readOnlyReason({ arcRules: (await liveRecord(this.#records, arc, ["arc"]))?.fields.rules });
+    if (reason !== undefined) throw new RangeError(`${readOnlyListingRefusal(reason)}; increment: ${increment.id}`);
   }
 
   async #checkReadOnlyListing(arc: string, fields: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly capabilities?: readonly string[] | undefined }): Promise<void> {

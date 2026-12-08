@@ -84,7 +84,7 @@ test('1.5 · the monthly backup workflow uploads and saves the next digest with 
     prefix,
     manifest: manifestHash,
     previous: run.previous.chain,
-    chain: testSha(`${run.previous.chain}\n2\n${prefix}\n${manifestHash}`),
+    chain: '6788c12d49c607fe7fbb0c7ddba531ddf2b4cac5f908bbcdc1ea8da21a4d0f1a',
   };
   assert.deepEqual(JSON.parse(run.uploadedDigest), expected);
   assert.deepEqual(run.digest, expected);

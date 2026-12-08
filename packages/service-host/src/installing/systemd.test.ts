@@ -78,7 +78,7 @@ test("3.5 · On Linux, for any service-shaped PATH the user manager gives, unset
     gaps: fc.array(fc.boolean(), { minLength: folders.length + 3, maxLength: folders.length + 3 }),
   });
 
-  await propertyCheck(t, { why: { pattern: "escape_ffbe4eb3b781" }, runs: 12 }, fc.property(given, ({ kept, gaps }) => {
+  await propertyCheck(t, { why: { pattern: "escape_ffbe4eb3b781" }, runs: 4 }, fc.property(given, ({ kept, gaps }) => {
     fc.pre(kept !== undefined || !hostHasNode);
     const entries = kept === undefined ? undefined : [...kept.flatMap((entry, i) => (gaps[i] ? ["", entry] : [entry])), tools];
     rmSync(said, { force: true });

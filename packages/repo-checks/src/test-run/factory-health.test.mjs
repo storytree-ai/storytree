@@ -119,6 +119,7 @@ test("7.23 · the factory-health tick runs the activity log's prune from the box
   backup(good);
   backup("20261208T120000000Z-ffffffff", { databases: ["storytree"] });
   rmSync(path.join(backups, "20261208T120000000Z-ffffffff", "uploaded.json"));
+  backup("rehearsal-20261207T013110629Z-3445addf", { databases: ["storytree"] });
 
   const last = path.join(root, "prune-last");
   const pruned = run(last);

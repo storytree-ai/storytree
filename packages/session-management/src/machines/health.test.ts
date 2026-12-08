@@ -1,4 +1,3 @@
-// Capability 11 · Machines
 import assert from "node:assert/strict";
 import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";

@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { mock, test } from "node:test";

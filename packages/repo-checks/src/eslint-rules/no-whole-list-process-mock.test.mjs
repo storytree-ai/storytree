@@ -122,6 +122,18 @@ test("8.50 · storytree/no-whole-list-process-mock refuses a process-wide mock o
   t.mock.method(fs, "writeFileSync", impl as typeof fs.writeFileSync);
   assert.deepStrictEqual(writes, ["a"]);
 });`),
+      typed(`function killOnWindows(t, kill) {
+  const asked: string[] = [];
+  t.mock.method(childProcess, "spawnSync", (command: string) => {
+    asked.push(command);
+    return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+  });
+  return { asked, ended: kill() };
+}
+test("returned member", async (t) => {
+  const onLive = killOnWindows(t, async () => {});
+  assert.deepEqual(onLive.asked, ["taskkill /pid 1 /T /F"]);
+});`),
       body(`test("length assert", async (t) => {
   const calls = [];
   t.mock.method(childProcess, "execSync", (command) => {

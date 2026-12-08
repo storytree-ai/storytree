@@ -21,8 +21,9 @@ const reading = {
   friction: { filed: 7, recurrences: 12 },
   now: { inCi: 2, inQueue: 1 },
   usage: [
-    { engine: 'claude', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
-    { engine: 'kimi', percent: 7, resetsAt: new Date(Date.now() + 6 * 86_400_000).toISOString(), source: 'Kimi usage page', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+    { engine: 'claude', window: 'week', percent: 42, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), source: 'Claude Code status line', machine: 'mint', session: 'capture', seenAt: new Date(Date.now() - 5 * 60_000).toISOString() },
+    { engine: 'kimi', window: 'month', percent: 7, resetsAt: new Date(Date.now() + 20 * 86_400_000).toISOString(), source: 'Kimi Code CLI usage route', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+    { engine: 'kimi', window: 'five-hours', percent: 61, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), source: 'Kimi Code CLI usage route', machine: 'mint', seenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() },
   ],
 };
 
@@ -42,11 +43,18 @@ const inCorner = found => {
   assert.equal(found.lines[1], '2.3 runs to merge, 0.6 failed');
   assert.equal(found.lines[2], '3.4 reviews to merge');
   assert.equal(found.lines[3], 'Friction 7 this week');
-  assert.match(found.lines[4], /^Claude 42% · resets \w{3}$/);
-  assert.match(found.lines[5], /^Kimi 7% · resets \w{3}$/);
+  assert.match(found.lines[4], /^Claude\b/);
+  assert.match(found.lines[5], /^Kimi\b/);
+  assert.doesNotMatch(found.lines.slice(4).join(' '), /resets|week|month|hour/i);
   assert.equal(found.rows, 1, 'one line');
   assert.deepEqual(found.clipped, [false, false, false, false, false, false], 'every figure whole');
-  assert.equal(found.hover.split('\n').length, 7, 'hover: repository, meaning, runs-to-merge meaning, reviews-to-merge meaning, friction meaning, one line per reading');
+  const hover = found.hover.split('\n');
+  assert.equal(hover.length, 8, 'hover: repository, time-to-merge meaning, runs-to-merge meaning, reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
+  assert.equal(hover[3], "Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over 31 pull requests, the most 9; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.");
+  assert.equal(hover[4], 'Friction: the friction reports filed in the last 7 days, 7, and the recurrences added to any report in those 7 days, 12.');
+  assert.match(hover[5], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, \d+ min ago$/);
+  assert.match(hover[6], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
+  assert.match(hover[7], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
   assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
 

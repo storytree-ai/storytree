@@ -1,4 +1,4 @@
-import { ciTimesLines } from "./lines.js";
+import { ciTimesLines, type UsageGauge } from "./lines.js";
 import type { CiTimesReading } from "./reading.js";
 
 export const READ_EVERY_MS = 60 * 1000;
@@ -14,9 +14,18 @@ const STYLES = `
 .ci-times-item + .ci-times-item { margin-left: 14px; }
 .ci-times-spark { letter-spacing: 1px; color: #a9b3af; }
 .ci-times-spark-before { opacity: .45; }
+.ci-times-gauge { width: 34px; height: 5px; margin-left: 6px; vertical-align: middle; }
+.ci-times-track { fill: #2b3330; }
+.ci-times-fill { fill: #8d9693; }
 `;
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (one) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[one]!);
+
+function gauge({ engine, name, percent }: UsageGauge): string {
+  const shown = Math.min(100, Math.max(0, percent));
+  const bar = `<svg class="ci-times-gauge" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="ci-times-track" width="100" height="5"/><rect class="ci-times-fill" width="${Number(shown.toFixed(1))}" height="5"/></svg>`;
+  return `<span class="ci-times-item" data-ci-times="usage" data-engine="${engine}" role="meter" aria-label="${escape(name)}" aria-valuenow="${Math.round(shown)}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${Math.round(shown)}% used">${escape(name)}${bar}</span>`;
+}
 
 export function renderCiTimes(reading: CiTimesReading, now = new Date()): string {
   const lines = ciTimesLines(reading, now);
@@ -24,7 +33,7 @@ export function renderCiTimes(reading: CiTimesReading, now = new Date()): string
   const cycles = lines.cycles === undefined ? "" : `<span class="ci-times-item" data-ci-times="cycles">${escape(lines.cycles)}</span>`;
   const reviews = lines.reviews === undefined ? "" : `<span class="ci-times-item" data-ci-times="reviews">${escape(lines.reviews)}</span>`;
   const friction = lines.friction === undefined ? "" : `<span class="ci-times-item" data-ci-times="friction">${escape(lines.friction)}</span>`;
-  const usage = lines.usage.map((line) => `<span class="ci-times-item" data-ci-times="usage">${escape(line)}</span>`).join("");
+  const usage = lines.gauges.map(gauge).join("");
   return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${cycles}${reviews}${friction}${usage}`;
 }
 

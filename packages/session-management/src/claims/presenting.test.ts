@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { connect } from "@storytree/library";
 import { queueOf } from "@storytree/leases";
+import type pg from "pg";
 
 import { openActivityLog } from "../activity/index.js";
 import { closeOut } from "../sessions/index.js";
@@ -78,6 +79,7 @@ test("5.90 · presenting is listed as the one-place lease keyed by project and q
     assert.equal(standing.length, 1, JSON.stringify(standing));
     assert.equal(standing[0]!.key, key);
     assert.equal(standing[0]!.session, "A");
+    assert.equal(standing[0]!.machine, "unknown");
     assert.ok(standing[0]!.heldAt instanceof Date, "the presenting session holds the only place");
     const endedTicket = standing[0]!.ticket;
 
@@ -87,9 +89,88 @@ test("5.90 · presenting is listed as the one-place lease keyed by project and q
     const replaced = await queueOf(await log.leases(), key);
     assert.equal(replaced.length, 1, JSON.stringify(replaced));
     assert.equal(replaced[0]!.session, "B");
+    assert.equal(replaced[0]!.machine, "unknown");
     assert.notEqual(replaced[0]!.ticket, endedTicket, "the ended session's ticket was dropped rather than reused");
     assert.equal(((await library.get(question))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "the replacement also writes no question field");
     assert.deepEqual([...(await presentersOf(log, project, await library.list("question"))).entries()].map(([id, by]) => [id, by.session, by.label]), [[question, "B", "Codex"]]);
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("5.90 · when holdLease refuses but presentersOf finds that the presenter ended during its queue read, presentQuestion retries and the other session owns the only ticket", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const as = (session: "A" | "B") => ({ log, library, project, session, harness: session === "A" ? "claude-code" : "codex" });
+    for (const session of ["A", "B"] as const) await log.append(project, { session, harness: as(session).harness, source: "hook", kind: "session-started" });
+    assert.ok((await presentQuestion(as("A"), question)).ok);
+
+    const real = await log.leases();
+    const pool = Object.assign(Object.create(real) as pg.Pool, { connect: real.connect.bind(real) });
+    let endedDuringQueueRead = false;
+    pool.query = (async (text: string, values: unknown[]) => {
+      if (!endedDuringQueueRead && text.includes("FROM lease_tickets") && text.includes("WHERE ($1::text IS NULL OR key = $1)")) {
+        endedDuringQueueRead = true;
+        await log.append(project, { session: "A", source: "hook", kind: "session-ended" });
+      }
+      return real.query(text, values);
+    }) as pg.Pool["query"];
+    const racingLog = new Proxy(log, {
+      get(target, property) {
+        if (property === "leases") return async () => pool;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const answer = await presentQuestion({ ...as("B"), log: racingLog }, question);
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.equal(endedDuringQueueRead, true, "the presenter's session ended during presentersOf's queue read");
+    const key = `presenting:${project}/${question}`;
+    const standing = await queueOf(real, key);
+    assert.equal(standing.length, 1, JSON.stringify(standing));
+    assert.equal(standing[0]!.session, "B");
+    assert.ok(standing[0]!.heldAt instanceof Date);
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("5.90 · presentersOf returns no presenter for a directly inserted sessionless presenting ticket and deletes that ticket", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const key = `presenting:${project}/${question}`;
+    const db = await log.leases();
+    const inserted = await db.query<{ ticket: number }>(
+      "INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at) VALUES ($1, NULL, 'presenting', 'unknown', 0, now()) RETURNING ticket",
+      [key],
+    );
+    assert.equal((await queueOf(db, key))[0]?.session, undefined);
+
+    assert.deepEqual([...(await presentersOf(log, project, await library.list("question"))).entries()], []);
+    assert.deepEqual(await queueOf(db, key), [], `sessionless ticket ${inserted.rows[0]!.ticket} was deleted`);
   } finally {
     try {
       await log.close();

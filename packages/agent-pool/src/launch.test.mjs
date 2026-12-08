@@ -15,10 +15,10 @@ import { box, folder, now, poolWork } from "./testing/launch-box.mjs";
 
 const run = promisify(execFile);
 test("3.5 · each lane waits for a slot and updates the checkout under the shared lock, then runs its brief through the lane runner", async (t) => {
-  let locked = false, waited = false;
+  let locked = false, waited = false, tail = Promise.resolve();
   const b = await box(t, {
     survey: async () => poolWork(["increment_one"]), rules: async () => "Pool rules.\n",
-    lock: async (fn) => { b.events.push("lock"); locked = true; await fn(); locked = false; b.events.push("unlock"); },
+    lock: (fn) => { const run = tail.then(async () => { b.events.push("lock"); locked = true; await fn(); locked = false; b.events.push("unlock"); }); tail = run.catch(() => {}); return run; },
     count: async () => { if (!locked || waited || !new Error().stack.includes("reserveSlot")) return 0; waited = true; return 5; },
     sleep: async () => { b.events.push("sleep"); await new Promise((go) => setImmediate(go)); if (b.briefs.length) await writeFile(join(b.lanesDir, "pool-stop"), ""); },
   });

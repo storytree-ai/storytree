@@ -16,6 +16,7 @@ export async function box(t, extra = {}) {
   const lanesDir = await folder(t);
   const events = [], lines = [], briefs = [];
   const counts = [5, 4];
+  let tail = Promise.resolve();
   return {
     lanesDir, events, lines, briefs, repo: join(lanesDir, "repo"), addDirs: ["/wt", lanesDir], pid: 4242, now,
     home: lanesDir, env: {},
@@ -23,7 +24,7 @@ export async function box(t, extra = {}) {
     pace: async () => undefined, briefPaths: undefined, laneRepo: undefined, projects: () => [{ name: "storytree" }],
     power: async () => "Online", refusals: async () => [], policy: async () => {},
     count: async () => { events.push("count"); return counts.length ? counts.shift() : 0; },
-    lock: async (fn) => { events.push("lock"); await fn(); events.push("unlock"); },
+    lock: (fn) => { const run = tail.then(async () => { events.push("lock"); await fn(); events.push("unlock"); }); tail = run.catch(() => {}); return run; },
     prepare: async () => { events.push("prepare"); },
     sleep: async () => { events.push("sleep"); if (events.filter((one) => one === "sleep").length === 2) await writeFile(join(lanesDir, "pool-stop"), ""); },
     survey: async () => ({ increments: [], holds: { waits: {}, heldOn: {} }, claims: [] }),

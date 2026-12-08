@@ -363,7 +363,7 @@ test("18.6 · a dead attempt keeps its real lease when record or tell fails once
   });
 });
 
-test("18.6 · a real lease outage starts nothing, retains the raised ids pending and names the outage in the returned said line", async (t) => {
+test("18.6 · a real lease outage starts nothing, retains the raised ids pending and names the outage with two questions remaining in the returned said line", async (t) => {
   const db = new pg.Pool({ connectionString: "postgres://127.0.0.1:1/x" });
   db.on("error", () => undefined);
   t.after(() => db.end());
@@ -386,10 +386,30 @@ test("18.6 · a real lease outage starts nothing, retains the raised ids pending
     assert.deepEqual({ run: woke.run, pending: woke.pending, failed: woke.failed }, { run: undefined, pending: [Q[0], Q[1]], failed: [] });
     assert.match(woke.said, /library cannot be reached/i);
     assert.match(woke.said, /lease/i);
+    assert.match(woke.said, /; 2 questions remain pending\.$/);
     assert.equal(box.launched.length, 0);
     assert.deepEqual(await box.pending(), [Q[0], Q[1]]);
     assert.deepEqual((await readdir(box.dir)).filter((file) => file.endsWith(".questions.json")), [], "no attempt intent is journalled without its lease");
   }, guard);
+});
+
+test("18.6 · a pre-launch attempt-file write failure releases the acquired real lease ticket and launches nothing", async () => {
+  await withRunner(async (context) => {
+    const db = await leaseCore.leasesPool(context.server);
+    const released: string[] = [];
+    const guard = realLeaseGuard(db, "mint", async (ticket) => {
+      assert.deepEqual((await leaseCore.queueOf(db, "question-prep")).map(({ ticket: held }) => held), [ticket], "the acquired ticket remains held when its cleanup starts");
+      released.push(ticket);
+    });
+
+    await withBox(async (box) => {
+      await mkdir(path.join(box.dir, "prep-2026-12-04-09-1.brief.md"));
+      await assert.rejects(box.wake([Q[0]]), { code: "EISDIR" });
+      assert.equal(released.length, 1, "the acquired ticket is released after the brief write fails");
+      assert.deepEqual(await leaseCore.queueOf(db, "question-prep"), []);
+      assert.equal(box.launched.length, 0);
+    }, guard);
+  });
 });
 
 test("18.6 · a launch failure keeps its real ticket through the durable failed outcome and attempt-provenanced FYI, then releases it", async () => {

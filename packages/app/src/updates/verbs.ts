@@ -1,4 +1,7 @@
-import { verb, type VerbFamily } from "@storytree/library/verbs";
+import type { Library } from "@storytree/library";
+import { verb, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
+
+type ReleaseContext = Omit<VerbContext, "library"> & { readonly library: Pick<Library, "pruneHealthRepeats"> };
 
 const pin = verb({
   baseSet: "process_79d46c9c757d · Moving stable",
@@ -36,6 +39,23 @@ const candidate = verb({
   },
 });
 
-export const RELEASE_FAMILIES: readonly VerbFamily[] = [
-  { name: "release", summary: "find, pin or move back the build stable installations take", order: 12, verbs: [candidate, pin] },
+const pruneHistory = verb({
+  baseSet: "process_79d46c9c757d · Moving stable",
+  command: { family: "release", name: "prune-history", summary: "count, or with --apply delete, the repeated health rows older than 24 hours the library keeps, leaving every contract the action catalogue names", usage: "release prune-history [--apply]" },
+  tool: { absent: "pruning the library's history is the owner's own act, taken from his shell" },
+  inputs: {
+    apply: { kind: "switch", describe: "delete the rows; without it only count them" },
+  },
+  async act(input, context) {
+    const { CATALOGUE } = await import("@storytree/forest/actions");
+    const keep = [...new Set(CATALOGUE.map(action => action.owner.contract))];
+    const { rows, bytes } = await context.library.pruneHealthRepeats({ keep, apply: input.apply });
+    return { text: input.apply
+      ? `Pruned history: deleted ${rows} repeated health rows (${bytes} bytes).`
+      : `Dry run: ${rows} repeated health rows (${bytes} bytes) would go. Nothing was changed; run with --apply to remove them.` };
+  },
+});
+
+export const RELEASE_FAMILIES: readonly VerbFamily<ReleaseContext>[] = [
+  { name: "release", summary: "find, pin or move back the build stable installations take", order: 12, verbs: [candidate, pin, pruneHistory] },
 ];

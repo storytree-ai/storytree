@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { removeTemp } from '@storytree/test-waits';
 import { gcloudBucket, gpgEncrypt, pullOffline } from './pull-offline.mjs';
 
 const DBS = ['storytree_storytree', 'storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
@@ -80,6 +81,27 @@ test('2.4 · pull-offline accepts the newest valid four-core manifest and encryp
   assert.equal(target, path.join(out, 'storytree-library-core-newest.tar.gpg'));
   assert.deepEqual(await readdir(out), ['storytree-library-core-newest.tar.gpg']);
   assert.ok(!bucket.downloads.some(name => name.startsWith('backups/full-older/')), 'the older complete backup is not fetched');
+});
+
+test('2.4 · pull-offline selects the newest monthly manifest across tiers and stages its nested path under a slash-free output name', async (t) => {
+  const monthly = 'monthly/20261101T000000000Z-aaaaaaaa';
+  const frequent = '20261031T000000000Z-bbbbbbbb';
+  const objects = { 'archive/storytree-pg-0.2.sql.gz': { body: 'frozen 0.2', created: 1 } };
+  backup(objects, 'weekly/20261025T000000000Z-cccccccc', 300);
+  backup(objects, frequent, 400);
+  backup(objects, monthly, 500);
+  const bucket = fakeBucket(objects);
+  const out = await mkdtemp(path.join(tmpdir(), 'offline-disk-'));
+  t.after(() => removeTemp(out));
+  const seen = {};
+  const { prefix, target } = await pullOffline({ out, bucket, encrypt: fakeEncrypt(seen), log: () => {}, recipient: 'owner@example.com' });
+
+  assert.equal(prefix, `backups/${monthly}`);
+  assert.deepEqual(seen.files, ['archive/storytree-pg-0.2.sql.gz', `backups/${monthly}/manifest.json`, ...DBS.map(d => `backups/${monthly}/${d}.dump`).sort()]);
+  assert.equal(target, path.join(out, 'storytree-library-20261101T000000000Z-aaaaaaaa.tar.gpg'));
+  assert.deepEqual(await readdir(out), ['storytree-library-20261101T000000000Z-aaaaaaaa.tar.gpg']);
+  assert.ok(!bucket.downloads.some(name => name.startsWith(`backups/${frequent}/`)), 'the older frequent backup is not fetched');
+  await assert.rejects(readdir(seen.folder), /ENOENT/, 'the unencrypted staging folder is removed');
 });
 
 test('2.4 · pull-offline stops, leaving nothing unencrypted, when a dump does not match its manifest hash', async () => {

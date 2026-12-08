@@ -32,8 +32,8 @@ function fakeBucket(objects) {
     async download(name, file) { downloads.push(name); await writeFile(file, objects[name].body); },
   };
 }
-function backup(objects, last, at, tag, { size = 100, digest = true, alter = d => d, dbs = DBS, sizes = {}, rows = {} } = {}) {
-  const prefix = nameAt(at, tag);
+function backup(objects, last, at, tag, { size = 100, digest = true, alter = d => d, dbs = DBS, sizes = {}, rows = {}, tier } = {}) {
+  const prefix = `${tier ? tier + '/' : ''}${nameAt(at, tag)}`;
   const databases = dbs.map(name => {
     const body = `${prefix} ${name} `.padEnd(sizes[name] ?? size, '.');
     objects[`backups/${prefix}/${name}.dump`] = { body, created: at + 60_000 };
@@ -82,6 +82,29 @@ test('2.1 · the newest backup is verified with all four core databases and with
   const result = await verifyOffbox({ bucket: fakeBucket(objects), state, now: new Date(T0 + DAY), restore: async () => ({}), log: () => {} });
   assert.equal(result.prefix, a.prefix);
   assert.match(await readFile(path.join(state, 'verified.txt'), 'utf8'), new RegExp(`^${a.manifestHash} ${a.prefix} `, 'm'));
+});
+
+test('2.1 · the newest monthly backup is verified through frequent and weekly digests and recorded by its tier-qualified path', async (t) => {
+  const objects = {};
+  const a = backup(objects, undefined, T0, 'aaaaaaaa');
+  const b = backup(objects, a.digest, T0 + 5 * DAY, 'bbbbbbbb', { tier: 'weekly' });
+  const c = backup(objects, b.digest, T0 + 12 * DAY, 'cccccccc', { tier: 'monthly' });
+  const state = await stateDir(t);
+  const now = new Date(T0 + 13 * DAY);
+  const bucket = fakeBucket(objects);
+  const result = await verifyOffbox({ bucket, state, now, restoreDue: false, restore: noRestore, log: () => {} });
+
+  assert.equal(result.prefix, c.prefix);
+  assert.equal(result.seq, 3);
+  assert.ok(bucket.downloads.includes(`backups/${c.prefix}/digest.json`), bucket.downloads.join(', '));
+  assert.ok(bucket.downloads.includes(`backups/${c.prefix}/manifest.json`), bucket.downloads.join(', '));
+  const verified = await readFile(path.join(state, 'verified.txt'), 'utf8');
+  assert.match(verified, new RegExp(`^${c.manifestHash} ${c.prefix} `, 'm'));
+  const anchor = JSON.parse(await readFile(path.join(state, 'state.json'), 'utf8')).anchor;
+  assert.equal(anchor.prefix, c.prefix);
+  assert.equal(anchor.seq, 3);
+  assert.doesNotThrow(() => checkedPrefix({ prefix: `gs://p-library-backups/backups/${c.prefix}`, manifestHash: c.manifestHash, verified, now,
+    objects: Object.entries(objects).filter(([n]) => n.startsWith(`backups/${c.prefix}/`)).map(([name, o]) => ({ name, creation_time: new Date(o.created).toISOString() })) }));
 });
 
 const refusals = [
@@ -144,6 +167,24 @@ for (const [what, make, error] of refusals) {
   });
 }
 
+for (const [what, tier, wrongPrefix] of [
+  ['only its basename', 'weekly', prefix => prefix.split('/').at(-1)],
+  ['the wrong tier', 'monthly', prefix => `weekly/${prefix.split('/').at(-1)}`],
+]) {
+  test(`2.1 · verification refuses a nested backup whose digest names ${what}, and records nothing`, async (t) => {
+    const objects = {};
+    const a = backup(objects, undefined, T0, 'aaaaaaaa');
+    const at = tier === 'weekly' ? T0 + 5 * DAY : T0 + 12 * DAY;
+    backup(objects, a.digest, at, 'bbbbbbbb', { tier, alter: d => {
+      const prefix = wrongPrefix(d.prefix);
+      return { ...d, prefix, chain: chainOf(d.previous, d.seq, prefix, d.manifest) };
+    } });
+    const state = await stateDir(t);
+    await assert.rejects(verifyOffbox({ bucket: fakeBucket(objects), state, now: new Date(at + DAY), restoreDue: false, restore: noRestore, log: () => {} }), /digest/);
+    assert.deepEqual(await readdir(state), []);
+  });
+}
+
 test('2.1 · verification accepts a library dump shrunk by dropping public.embedding rows from the new manifest', async (t) => {
   const objects = {};
   const a = backup(objects, undefined, T0, 'aaaaaaaa', {
@@ -168,6 +209,30 @@ test('2.1 · verification refuses a chain that no longer passes through the dige
   const before = await readFile(path.join(state, 'verified.txt'), 'utf8');
   await assert.rejects(verifyOffbox({ bucket: fakeBucket(objects), state, now: new Date(T0 + DAY), restore: noRestore, log: () => {} }), /last verified/);
   assert.equal(await readFile(path.join(state, 'verified.txt'), 'utf8'), before);
+});
+
+test('2.2 · a weekly restore proof downloads the nested dumps and uses only the timestamp-id in its filename', async (t) => {
+  const objects = {};
+  const a = backup(objects, undefined, T0 + 5 * DAY, 'aaaaaaaa', { tier: 'weekly' });
+  const state = await stateDir(t);
+  const restored = [];
+  const restore = async (directory, manifest) => {
+    for (const entry of manifest.databases) restored.push(sha(await readFile(path.join(directory, entry.file))) === entry.sha256 && entry.name);
+    return Object.fromEntries(manifest.databases.map(d => [d.name, d.rows]));
+  };
+  const bucket = fakeBucket(objects);
+  const result = await verifyOffbox({ bucket, state, now: new Date(T0 + 6 * DAY), restore, log: () => {} });
+
+  assert.equal(result.prefix, a.prefix);
+  assert.equal(result.restored, true);
+  assert.deepEqual(restored, DBS);
+  for (const name of DBS) assert.ok(bucket.downloads.includes(`backups/${a.prefix}/${name}.dump`), bucket.downloads.join(', '));
+  const proofs = (await readdir(state)).filter(f => f.startsWith('restore-'));
+  assert.deepEqual(proofs, [`restore-${path.basename(a.prefix)}.json`]);
+  const proof = JSON.parse(await readFile(path.join(state, proofs[0]), 'utf8'));
+  assert.equal(proof.prefix, a.prefix);
+  assert.equal(proof.manifest, a.manifestHash);
+  assert.deepEqual(Object.keys(proof.databases), DBS);
 });
 
 test('2.2 · a restore proof is due weekly: it restores every dump checked against its manifest, records the proof, and is not repeated within the week', async (t) => {

@@ -15,6 +15,7 @@ import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
 import noUnboundedSyncKill from "./no-unbounded-sync-kill.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
+import noWholeListProcessMock from "./no-whole-list-process-mock.mjs";
 import numberedTestAsserts from "./numbered-test-asserts.mjs";
 import oneFormCommandLine from "./one-form-command-line.mjs";
 import pollSaysOutageOnce from "./poll-says-outage-once.mjs";
@@ -50,5 +51,6 @@ export default {
     "diff-follows-renames": diffFollowsRenames,
     "no-sentence-readback": noSentenceReadback,
     "no-unbounded-sync-kill": noUnboundedSyncKill,
+    "no-whole-list-process-mock": noWholeListProcessMock,
   },
 };

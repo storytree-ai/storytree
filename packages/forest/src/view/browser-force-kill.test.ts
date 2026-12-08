@@ -29,10 +29,12 @@ async function launch(script: string) {
 function killOnWindows(t: TestContext, kill: () => Promise<void>): { asked: string[]; ended: Promise<void> } {
   const asked: string[] = [];
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  const caught = t.mock.method(childProcess, "spawnSync", (command: string) => {
+  const original = childProcess.spawnSync;
+  const caught = t.mock.method(childProcess, "spawnSync", ((command: string, ...rest: unknown[]) => {
+    if (!command.startsWith("taskkill")) return (original as (...call: unknown[]) => unknown)(command, ...rest);
     asked.push(command);
     return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
-  });
+  }) as typeof childProcess.spawnSync);
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {
     return { asked, ended: kill() };

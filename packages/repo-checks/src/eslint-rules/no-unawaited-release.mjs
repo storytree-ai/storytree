@@ -1,11 +1,11 @@
-import { unchained } from "./nodes.mjs";
+import { some, TEST_FILE } from "./assertions.mjs";
+import { repoFile, unchained } from "./nodes.mjs";
 
 const RELEASES = new Set(["release", "unlock", "close", "stop", "dispose"]);
 
-function releaseCall(node) {
+function releaseCall(node, awaited) {
   const callee = unchained(node.callee);
-  if (callee?.type === "Identifier") return RELEASES.has(callee.name);
-  return callee?.type === "MemberExpression" && !callee.computed && RELEASES.has(callee.property.name);
+  return callee?.type === "Identifier" && RELEASES.has(callee.name) && awaited.has(callee.name);
 }
 
 function releaseList(node) {
@@ -20,11 +20,17 @@ function releaseList(node) {
   return callee?.type === "MemberExpression" && !callee.computed && callee.property.name === "splice" && unchained(callee.object)?.name === "releases";
 }
 
-function cleanup(call) {
+function releaseLoop(call, loop) {
+  const callee = unchained(call.callee);
+  const left = loop.left.type === "VariableDeclaration" ? loop.left.declarations[0]?.id : loop.left;
+  return callee?.type === "Identifier" && left?.type === "Identifier" && callee.name === left.name && releaseList(loop.right);
+}
+
+function cleanup(call, awaited) {
   if (call.parent?.type !== "ExpressionStatement") return false;
   for (let child = call, parent = call.parent; parent; child = parent, parent = parent.parent) {
-    if (parent.type === "TryStatement" && parent.finalizer === child) return releaseCall(call);
-    if (parent.type === "ForOfStatement" && parent.body === child && releaseList(parent.right)) return true;
+    if (parent.type === "TryStatement" && parent.finalizer === child) return releaseCall(call, awaited);
+    if (parent.type === "ForOfStatement" && parent.body === child && releaseLoop(call, parent)) return true;
   }
   return false;
 }
@@ -38,9 +44,15 @@ export default {
     },
   },
   create(context) {
+    if (TEST_FILE.test(repoFile(context))) return {};
+    const awaited = new Set();
     return {
+      VariableDeclarator(node) {
+        if (node.id.type !== "Identifier" || !RELEASES.has(node.id.name) || !node.init) return;
+        if (node.init.type === "AwaitExpression" || some(node.init, false, (child) => child.type === "AwaitExpression")) awaited.add(node.id.name);
+      },
       CallExpression(node) {
-        if (cleanup(node)) context.report({ node, messageId: "release" });
+        if (cleanup(node, awaited)) context.report({ node, messageId: "release" });
       },
     };
   },

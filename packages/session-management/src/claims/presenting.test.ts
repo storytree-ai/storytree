@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect } from "@storytree/library";
+import { queueOf } from "@storytree/leases";
 
 import { openActivityLog } from "../activity/index.js";
 import { closeOut } from "../sessions/index.js";
@@ -47,6 +48,48 @@ test("5.36 a question one live session is putting to the owner is refused to ano
     const settled = await presentQuestion(as("B"), other);
     assert.ok(!settled.ok && settled.refused === "settled", "a settled question is no longer put to him");
     assert.ok(!(await presentQuestion(as("B"), "question_000000000000")).ok);
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("5.90 · presenting is listed as the one-place lease keyed by project and question, writes no presenting field, and an ended presenter's ticket is dropped when another session presents", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const as = (session: "A" | "B") => ({ log, library, project, session, harness: session === "A" ? "claude-code" : "codex" });
+    for (const session of ["A", "B"] as const) await log.append(project, { session, harness: as(session).harness, source: "hook", kind: "session-started" });
+
+    const first = await presentQuestion(as("A"), question);
+    assert.ok(first.ok, JSON.stringify(first));
+    assert.equal(((await library.get(question))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "presenting writes no field on the question");
+    const key = `presenting:${project}/${question}`;
+    const standing = await queueOf(await log.leases(), key);
+    assert.equal(standing.length, 1, JSON.stringify(standing));
+    assert.equal(standing[0]!.key, key);
+    assert.equal(standing[0]!.session, "A");
+    assert.ok(standing[0]!.heldAt instanceof Date, "the presenting session holds the only place");
+    const endedTicket = standing[0]!.ticket;
+
+    await log.append(project, { session: "A", source: "hook", kind: "session-ended" });
+    const second = await presentQuestion(as("B"), question);
+    assert.ok(second.ok, JSON.stringify(second));
+    const replaced = await queueOf(await log.leases(), key);
+    assert.equal(replaced.length, 1, JSON.stringify(replaced));
+    assert.equal(replaced[0]!.session, "B");
+    assert.notEqual(replaced[0]!.ticket, endedTicket, "the ended session's ticket was dropped rather than reused");
+    assert.equal(((await library.get(question))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "the replacement also writes no question field");
+    assert.deepEqual([...(await presentersOf(log, project, await library.list("question"))).entries()].map(([id, by]) => [id, by.session, by.label]), [[question, "B", "Codex"]]);
   } finally {
     try {
       await log.close();

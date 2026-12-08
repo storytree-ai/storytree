@@ -37,13 +37,24 @@ interface TakeOptions {
   reap?: boolean;
 }
 
+interface HoldOptions {
+  db: pg.Pool;
+  key: string;
+  holder: Holder & { session: string };
+  live: (entry: QueueEntry) => boolean | Promise<boolean>;
+}
+
+type HoldResult = { ok: true; held: QueueEntry } | { ok: false; holder: QueueEntry };
+
 interface LeasesSeam {
   LEASES_DATABASE: string;
   LeaseOutage: new (...args: never[]) => Error;
   leasesPool(server: Pick<Storytree, "ownDatabase">): Promise<pg.Pool>;
   takeLease(options: TakeOptions & { policy: "refuse" }): Promise<Lease | undefined>;
   takeLease(options: TakeOptions): Promise<Lease>;
+  holdLease(options: HoldOptions): Promise<HoldResult>;
   releaseLease(db: pg.Pool, ticket: string | number): Promise<void>;
+  releaseLease(options: { db: pg.Pool; key: string; session: string }): Promise<boolean>;
 }
 
 const seam = leases as unknown as LeasesSeam;
@@ -113,6 +124,7 @@ function gate() {
 const MACHINE = "mint";
 const newKey = (): string => `k-${randomBytes(6).toString("hex")}`;
 const holder = (pid: number, machine = MACHINE): Holder => ({ reason: "test", machine, pid });
+const sessionHolder = (pid: number, session: string): Holder & { session: string } => ({ ...holder(pid), session });
 const pidsOf = async (db: pg.Pool, key: string): Promise<number[]> =>
   (await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key])).rows.map(({ pid }) => pid);
 const looks = (g: ReturnType<typeof gate>, n: number) => waitUntil(() => g.calls() >= n, 10_000, `${n} look(s) that slept`);
@@ -168,6 +180,82 @@ test("1.11 · a same-machine ticket with reaping disabled survives dead process 
   const freed = await seam.takeLease({ db, key, capacity: 1, policy: "refuse", holder: holder(6002), alive: () => true });
   assert.ok(freed, "the explicitly released place is grantable");
   await freed.release();
+});
+
+test("1.12 · a one-place hold grants its first caller, returns the same ticket and original since to that session again, and refuses another live session with the standing holder without inserting its ticket", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.holdLease({ db, key, holder: sessionHolder(7001, "session-a"), live: () => true });
+  assert.ok(first.ok, JSON.stringify(first));
+  const [standing] = await moves.queueOf(db, key);
+  assert.ok(standing, "the first hold has a queue entry");
+  assert.deepEqual(
+    { ticket: first.held.ticket, session: first.held.session, since: first.held.since },
+    { ticket: standing.ticket, session: standing.session, since: standing.since },
+  );
+  assert.ok(standing.heldAt instanceof Date, "the only place is held");
+
+  const again = await seam.holdLease({ db, key, holder: sessionHolder(7001, "session-a"), live: () => true });
+  assert.ok(again.ok, JSON.stringify(again));
+  assert.equal(again.held.ticket, first.held.ticket);
+  assert.equal(again.held.since.getTime(), first.held.since.getTime(), "the same hold keeps its original since");
+
+  const refused = await seam.holdLease({ db, key, holder: sessionHolder(7002, "session-b"), live: () => true });
+  assert.ok(!refused.ok, JSON.stringify(refused));
+  assert.deepEqual(
+    { ticket: refused.holder.ticket, session: refused.holder.session, since: refused.holder.since },
+    { ticket: first.held.ticket, session: "session-a", since: first.held.since },
+  );
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => [entry.session, entry.ticket]), [["session-a", first.held.ticket]], "the refusal inserted no ticket");
+  await seam.releaseLease(db, first.held.ticket);
+});
+
+test("1.13 · an async liveness reader drops a standing ticket whose session is gone and grants the new holder, while a ticket it reads as live still refuses another session", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.holdLease({ db, key, holder: sessionHolder(7101, "session-a"), live: () => true });
+  assert.ok(first.ok, JSON.stringify(first));
+
+  const checked: string[] = [];
+  const second = await seam.holdLease({
+    db,
+    key,
+    holder: sessionHolder(7102, "session-b"),
+    live: async (entry) => {
+      checked.push(entry.session!);
+      await Promise.resolve();
+      return false;
+    },
+  });
+  assert.ok(second.ok, JSON.stringify(second));
+  assert.notEqual(second.held.ticket, first.held.ticket);
+  assert.deepEqual(checked, ["session-a"]);
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => [entry.session, entry.ticket]), [["session-b", second.held.ticket]], "the ended holder's ticket was deleted");
+
+  const third = await seam.holdLease({ db, key, holder: sessionHolder(7103, "session-c"), live: async () => true });
+  assert.ok(!third.ok, JSON.stringify(third));
+  assert.equal(third.holder.ticket, second.held.ticket);
+  assert.equal(third.holder.session, "session-b");
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => entry.ticket), [second.held.ticket], "the live holder's ticket remains alone");
+  await seam.releaseLease(db, second.held.ticket);
+});
+
+test("1.14 · releasing by key and session deletes only that session's ticket for that key, reports whether one was deleted, and cannot release another session's hold", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const otherKey = newKey();
+  const held = await seam.holdLease({ db, key, holder: sessionHolder(7201, "session-a"), live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+  const other = await seam.holdLease({ db, key: otherKey, holder: sessionHolder(7201, "session-a"), live: () => true });
+  assert.ok(other.ok, JSON.stringify(other));
+
+  assert.equal(await seam.releaseLease({ db, key, session: "session-b" }), false, "another session releases nothing");
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => entry.ticket), [held.held.ticket]);
+  assert.equal(await seam.releaseLease({ db, key, session: "session-a" }), true);
+  assert.deepEqual(await moves.queueOf(db, key), []);
+  assert.deepEqual((await moves.queueOf(db, otherKey)).map((entry) => entry.ticket), [other.held.ticket], "the same session's hold on another key remains");
+  assert.equal(await seam.releaseLease({ db, key, session: "session-a" }), false, "a second release reports no deleted ticket");
+  await seam.releaseLease(db, other.held.ticket);
 });
 
 test("1.1 · the oldest live ticket gets the next freed place, a later ticket is not granted while an older one waits, and each waiter says it waits once", async (t) => {
@@ -329,6 +417,26 @@ test("1.4 · a library that cannot be reached at the take refuses with an error 
     (error: unknown) => error instanceof seam.LeaseOutage && /library cannot be reached/.test(error.message),
   );
   assert.equal(granted, false);
+});
+
+test("1.4 · a one-place hold on an unreachable library rejects with LeaseOutage naming the outage, never reports a hold and leaves no ticket", async (t) => {
+  const db = new pg.Pool({ connectionString: "postgres://127.0.0.1:1/x" });
+  db.on("error", () => undefined);
+  t.after(() => db.end());
+  const observer = await seam.leasesPool(await server(t));
+  const key = newKey();
+  let held = false;
+  await assert.rejects(
+    Promise.resolve()
+      .then(() => seam.holdLease({ db, key, holder: sessionHolder(7301, "session-a"), live: () => true }))
+      .then((answer) => {
+        held = answer.ok;
+        return answer;
+      }),
+    (error: unknown) => error instanceof seam.LeaseOutage && /library cannot be reached/.test(error.message),
+  );
+  assert.equal(held, false);
+  assert.deepEqual(await moves.queueOf(observer, key), [], "the outage left no ticket");
 });
 
 test("1.4 · a library that cannot be reached at a later look while waiting refuses with an error naming the outage, never granting", async (t) => {

@@ -28,7 +28,7 @@ test("7.18 · the factory-health tick tells the verdict turns from the box's app
     writeFileSync(calls, "");
     const out = execFileSync("bash", [tick], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
     });
     return { out, tells: readFileSync(calls, "utf8").split("\n").filter((line) => line.endsWith("storytree health tell")) };
   };
@@ -61,7 +61,7 @@ test("7.22 · the factory-health tick runs the transcript retention pass from th
     writeFileSync(calls, "");
     const out = execFileSync("bash", [tick], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, ...extra },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STORYTREE_FACTORY: path.join(root, "no-factory"), STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log"), ...extra },
     });
     return { out, prunes: readFileSync(calls, "utf8").split("\n").filter((line) => line.endsWith("storytree session prune-transcripts")) };
   };
@@ -127,11 +127,19 @@ test("7.23 · the factory-health tick runs the activity log's prune from the box
   assert.match(readFileSync(last, "utf8"), new RegExp(`^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z ${good}\\n?$`));
   const logged = readFileSync(log, "utf8");
   assert.ok(logged.includes(good), logged);
-  assert.ok(logged.includes(new Date().toISOString().slice(0, 10)), logged);
+  assert.ok(logged.includes(readFileSync(last, "utf8").slice(0, 10)), logged);
   assert.ok(logged.includes("pruned 42 activity rows older than 180 days"), logged);
 
   const again = run(last);
   assert.deepEqual(again.prunes, []);
+
+  const recorded = (daysAgo) => {
+    const file = path.join(root, `last-${daysAgo}-days`);
+    writeFileSync(file, `${new Date(Date.now() - daysAgo * 24 * 3600 * 1000).toISOString()} 20261201T000035290Z-0ld00000\n`);
+    return file;
+  };
+  assert.deepEqual(run(recorded(3)).prunes, []);
+  assert.deepEqual(run(recorded(8)).prunes, [`${checkout}: ${apply}`]);
 
   const noActivity = path.join(root, "no-activity");
   backup("20261208T000100000Z-bbbb2222", { databases: ["storytree"] });
@@ -244,7 +252,7 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
   tick = spawn("bash", [tickScript], {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOLDER_DIR: root, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_FACTORY_HEALTH_LIMIT: "2s", STORYTREE_TELL_FROM: tellFrom },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOLDER_DIR: root, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: last, STORYTREE_FACTORY_HEALTH_LIMIT: "2s", STORYTREE_TELL_FROM: tellFrom, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
   });
   tick.stdout.on("data", (chunk) => (output += chunk));
   tick.stderr.on("data", (chunk) => (output += chunk));

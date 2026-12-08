@@ -59,6 +59,7 @@ export const TOOLS = [
   "plan_edge",
   "plan_story",
   "plugin_contract",
+  "prep_questions",
   "present_question",
   "raise_question",
   "read_context",

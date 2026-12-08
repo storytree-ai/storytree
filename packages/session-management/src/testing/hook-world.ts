@@ -35,7 +35,7 @@ export function runHook(harness: string, input: string, storytreeHome: string, f
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const child = spawn(process.execPath, [hook, harness, ...flags], {
-      env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: undefined, ...env, STORYTREE_HOME: storytreeHome },
+      env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: undefined, STORYTREE_MODEL: undefined, ANTHROPIC_MODEL: undefined, ...env, STORYTREE_HOME: storytreeHome },
       stdio: ["pipe", "pipe", "pipe"],
       shell: false,
     });

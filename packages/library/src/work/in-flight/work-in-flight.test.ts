@@ -392,11 +392,11 @@ for (const backend of BACKENDS) {
       "a library-only rule is refused the same way",
     );
     assert.deepEqual(await transactions.history(), history, "the refused edits wrote nothing");
-    assert.equal((await records.get(arc.id))?.fields.rules, "- Code carries no comments", "the arc keeps its rules");
+    assert.equal(((await records.get(arc.id))?.fields as { rules?: unknown }).rules, "- Code carries no comments", "the arc keeps its rules");
 
     const closedEdit = await flight.editArc(closedOnly.id, { rules: "Read-only: this arc studies." });
     assert.equal(closedEdit?.fields.rules, "Read-only: this arc studies.", "a closed increment's list is never judged");
-    assert.deepEqual((await records.get(onlyClosed.id))?.fields.capabilities, [first.id]);
+    assert.deepEqual(((await records.get(onlyClosed.id))?.fields as { capabilities?: unknown }).capabilities, [first.id]);
 
     const ordinary = await flight.editArc(arc.id, { rules: "- Slow growth\n- Never break a read-only rule" });
     assert.equal(ordinary?.fields.rules, "- Slow growth\n- Never break a read-only rule", "ordinary rules mentioning read-only elsewhere are allowed");
@@ -433,7 +433,7 @@ for (const backend of BACKENDS) {
       "a move that makes a listing open increment read-only is refused, naming the rule and the increment",
     );
     assert.deepEqual(await transactions.history(), history, "the refused move wrote nothing");
-    assert.equal((await records.get(listing.id))?.fields.arc, arc.id, "the increment stays on its arc");
+    assert.equal(((await records.get(listing.id))?.fields as { arc?: unknown }).arc, arc.id, "the increment stays on its arc");
 
     assert.equal((await flight.moveIncrement(bare.id, readOnlyArc.id, "study it"))?.fields.arc, readOnlyArc.id, "an increment listing nothing moves onto a read-only arc");
     assert.equal((await flight.moveIncrement(closedListing.id, readOnlyArc.id, "split the arc"))?.fields.arc, readOnlyArc.id, "a closed increment's list is never judged");

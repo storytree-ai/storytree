@@ -270,6 +270,90 @@ test("1.53 a caller that stops reading after the head leaves the project readabl
   });
 });
 
+test("1.54 a snapshot carries the project's health runs, and a restore into an empty project puts them back, so healthRuns reads the same runs, oldest first, with their commits, times, writers, sources and verdicts", async () => {
+  const [name, copy] = [uniqueProjectName(), uniqueProjectName()];
+  await withServer([name, copy], async (storytree) => {
+    const library = await storytree.openProject(name);
+    const story = await library.addStory({ title: "The kettle", description: "It boils water." });
+    const capability = await library.addCapability({ story: story.id, title: "1 · Heating" });
+    const boil = await library.addContract({ capability: capability.id, title: "1.1 · It reaches the boil" });
+    const quiet = await library.addContract({ capability: capability.id, title: "1.2 · It clicks off" });
+    await library.recordHealthRun({
+      commit: "a".repeat(40),
+      by: "storytree test run on CI",
+      source: "ci",
+      run: "https://github.com/acme/kettle/actions/runs/7",
+      verdicts: [{ contract: boil.id, state: "passing", note: "2/2 tests passed" }, { contract: quiet.id, state: "failing", note: "1/2 tests passed" }],
+    });
+    await library.recordHealthRun({ commit: "b".repeat(40), by: "a local test run", verdicts: [{ contract: quiet.id, state: "passing" }] });
+    const ids = [boil.id, quiet.id];
+    const before = await library.healthRuns(ids);
+    assert.equal(before.length, 2, "the two runs were recorded");
+
+    const snapshot = await storytree.snapshot(name);
+    assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot, "still plain data, as a file holds it");
+    await storytree.restore(copy, JSON.parse(JSON.stringify(snapshot)) as ProjectSnapshot);
+
+    const restored = await storytree.openProject(copy);
+    assert.deepEqual(await restored.healthRuns(ids), before, "the same runs, oldest first, with their commits, times, writers, sources, run names and verdicts");
+    assert.deepEqual((await storytree.snapshot(copy)).healthRuns, snapshot.healthRuns, "a snapshot of the restored project carries them again");
+
+    const next = await restored.recordHealthRun({ commit: "c".repeat(40), by: "a local test run", verdicts: [{ contract: boil.id, state: "passing" }] });
+    assert.deepEqual((await restored.healthRuns(ids)).map(({ commit }) => commit), ["a".repeat(40), "b".repeat(40), next.commit], "the next run is read after the restored ones");
+    await library.close();
+    await restored.close();
+  });
+});
+
+test("1.54 snapshotPages yields the project's health runs in a page of their own after the history pages and before any media page, bounded by pageSize, and the snapshot equals the pages together; a project with no health runs yields none", async () => {
+  const [name, bare] = [uniqueProjectName(), uniqueProjectName()];
+  await withServer([name, bare], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+    const note = await library.defineTerm({ term: "Approved look", meaning: "The kettle, as approved." });
+    await library.attachMedia(note.id, { name: "kettle.png", type: "image/png", bytes: Uint8Array.from([0x89, 0x50, 1, 2, 3]) }, { actor: "tester" });
+    const story = await library.addStory({ title: "The toaster", description: "It browns bread." });
+    const capability = await library.addCapability({ story: story.id, title: "1 · Browning" });
+    const brown = await library.addContract({ capability: capability.id, title: "1.1 · It browns" });
+    const pop = await library.addContract({ capability: capability.id, title: "1.2 · It pops up" });
+    for (const [at, commit] of ["a", "b", "c"].entries()) {
+      await library.recordHealthRun({
+        commit: commit.repeat(40),
+        by: "storytree test run on CI",
+        source: "ci",
+        run: `https://github.com/acme/toaster/actions/runs/${at}`,
+        verdicts: [{ contract: brown.id, state: "passing" }, { contract: pop.id, state: at === 1 ? "failing" : "passing", note: `${at}/3` }],
+      });
+    }
+
+    const pages = await pagesOf(storytree, name, 2);
+    const whole = await storytree.snapshot(name);
+
+    const kinds = pages.map(kindOf);
+    const rank = { head: 0, records: 1, history: 2, healthRuns: 3, media: 4 } as const;
+    assert.deepEqual(kinds, [...kinds].sort((a, b) => rank[a as keyof typeof rank] - rank[b as keyof typeof rank]), `head, records, history, healthRuns, media in that order, got ${kinds.join(" ")}`);
+    assert.ok(kinds.includes("media"), "the project's media is yielded");
+    assert.ok(kinds.includes("healthRuns"), `a healthRuns page is yielded, got ${kinds.join(" ")}`);
+    const runPages = pages.filter((page) => "healthRuns" in page) as unknown as { healthRuns: { commit: string }[] }[];
+    assert.equal(runPages.length, 2, "three runs at pageSize 2 fill two pages");
+    assert.deepEqual(runPages.map(({ healthRuns }) => healthRuns.length), [2, 1]);
+    assert.deepEqual(runPages.flatMap(({ healthRuns }) => healthRuns.map(({ commit }) => commit)), ["a", "b", "c"].map((commit) => commit.repeat(40)), "oldest first");
+
+    const head = (pages[0] as { head: Record<string, unknown> }).head;
+    assert.deepEqual(Object.keys(head).sort(), ["format", "project", "takenAt", "version"], "the head carries no rows");
+    const joined = (key: "records" | "history" | "media" | "healthRuns") => pages.flatMap((page) => key in page ? (page as unknown as Record<string, unknown[]>)[key]! : []);
+    assert.deepEqual({ ...head, records: joined("records"), history: joined("history"), media: joined("media"), healthRuns: joined("healthRuns") }, { ...whole, takenAt: head.takenAt }, "the pages together are the snapshot, health runs included");
+
+    const empty = await storytree.openProject(bare);
+    await fill(empty);
+    const bareKinds = (await pagesOf(storytree, bare, 2)).map(kindOf);
+    assert.ok(!bareKinds.includes("healthRuns"), `no healthRuns page, got ${bareKinds.join(" ")}`);
+    assert.equal((await storytree.snapshot(bare)).healthRuns, undefined, "and the snapshot carries none");
+    await library.close();
+    await empty.close();
+  });
+});
+
 async function slowLink(delayMs: number): Promise<{ url: string; close(): Promise<void> }> {
   const target = new URL(testServerUrl());
   const sockets = new Set<Socket>();

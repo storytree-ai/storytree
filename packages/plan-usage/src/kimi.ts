@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { delimiter, join } from "node:path";
-import { createInterface } from "node:readline";
 
 import { connect } from "@storytree/library";
 import { locateLibrary } from "@storytree/project-and-caller";
@@ -57,7 +56,14 @@ export async function readKimiUsage({ command, signal }: { command: string; sign
     const ready = await new Promise<{ origin: string; token: string }>((resolve, reject) => {
       child.once("error", () => reject(new Error("kimi could not be started")));
       child.once("close", () => reject(new Error("kimi ended before it was ready")));
-      createInterface({ input: child.stdout! }).once("line", (line) => {
+      let pending = "";
+      child.stdout!.setEncoding("utf8");
+      const take = (chunk: string) => {
+        pending += chunk;
+        const end = pending.indexOf("\n");
+        if (end === -1) return;
+        child.stdout!.off("data", take);
+        const line = pending.slice(0, end).replace(/\r$/, "");
         try {
           const parsed: unknown = JSON.parse(line);
           const origin = objectIn(parsed, "origin");
@@ -67,7 +73,8 @@ export async function readKimiUsage({ command, signal }: { command: string; sign
         } catch {
           reject(new Error("kimi's ready line was not the origin and token expected"));
         }
-      });
+      };
+      child.stdout!.on("data", take);
     });
     const answer = await fetch(new URL("/api/v1/oauth/usage", ready.origin), { headers: { authorization: `Bearer ${ready.token}` }, signal: AbortSignal.timeout(ANSWER_WITHIN_MS) }).catch(() => {
       throw new Error("kimi's usage route could not be reached");

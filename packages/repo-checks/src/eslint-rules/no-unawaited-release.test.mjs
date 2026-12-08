@@ -5,43 +5,54 @@ import * as oxlint from "../oxlint.mjs";
 
 const RULE = "storytree/no-unawaited-release";
 const DIAGNOSTIC = "an asynchronous release called without await lets the work finish while the resource is still held (escape_60677c3729bd): await or return it";
+const SOURCE = "packages/x/src/case.mjs";
 const lineOf = (code, needle) => code.split("\n").findIndex((line) => line.includes(needle)) + 1;
-const refused = (code, needles = ["release("]) => ({ code, lines: needles.map((needle) => lineOf(code, needle)) });
+const source = (code, file = SOURCE) => ({ code, file });
+const refused = (code, needles = ["release();"]) => ({ code, lines: needles.map((needle) => lineOf(code, needle)) });
 
-test("8.52 · storytree/no-unawaited-release refuses bare release, unlock, close, stop and dispose identifiers and members in finally and calls in release loops, naming escape_60677c3729bd and to await or return them; awaited, returned, unrelated and non-release-loop calls pass", () => {
+test("8.52 · in non-test source storytree/no-unawaited-release refuses bare local release, unlock, close, stop and dispose calls in finally when their binding came from an awaited acquisition, including a conditional awaited branch, and calls in release loops; awaited, returned, unbound, synchronous, member, test-file and non-release-loop calls pass", () => {
   const valid = [
-    `async function run() { try { await work(); } finally { await release(); } }`,
-    `function run() { try { work(); } finally { return release(); } }`,
-    `async function run() { try { await work(); } finally { await resource.unlock(); } }`,
-    `function run() { try { work(); } finally { return resource.close(); } }`,
-    `async function run() { try { await work(); } finally { refresh(); } }`,
-    `async function run() { try { await work(); } finally { releaseAll(); } }`,
-    `function run() { release(); }`,
-    `for (const one of tasks) one();`,
-    `async function run() { for (const one of releases) await one(); }`,
-    `function run() { for (const one of releases) return one(); }`,
+    source(`async function run() { const release = await acquireHeavyLock(); try { await work(); } finally { await release(); } }`),
+    source(`async function run() { const release = await acquireHeavyLock(); try { await work(); } finally { return release(); } }`),
+    source(`async function run() { try { await work(); } finally { release(); } }`),
+    source(`async function run() { const release = acquireHeavyLock(); try { await work(); } finally { release(); } }`),
+    source(`async function run() { const client = acquireClient(); try { await work(); } finally { client.release(); } }`),
+    source(`async function run() { const resource = await acquireResource(); try { await work(); } finally { resource.stop(); } }`),
+    source(`async function run() { const release = await acquireHeavyLock(); try { await work(); } finally { release(); } }`, "packages/x/src/case.test.mjs"),
+    source(`async function run() { try { await work(); } finally { releaseAll(); } }`),
+    source(`for (const one of tasks) one();`),
+    source(`async function run() { for (const one of releases) await one(); }`),
+    source(`function run() { for (const one of releases) return one(); }`),
   ];
   const invalid = [
-    refused(`async function run() { try { await work(); } finally { release(); } }`),
-    ...["unlock", "close", "stop", "dispose"].map((name) => refused(`async function run() { try { await work(); } finally { ${name}(); } }`, [`${name}();`])),
-    ...["release", "unlock", "close", "stop", "dispose"].map((name) => refused(`async function run() { try { await work(); } finally { resource.${name}(); } }`, [`resource.${name}();`])),
+    refused(`async function runHeavyCommand(what) {
+  const release = await acquireHeavyLock({ what });
+  try { await work(); } finally { release(); }
+}`),
+    ...["unlock", "close", "stop", "dispose"].map((name) => refused(`async function run() { const ${name} = await acquireHold(); try { await work(); } finally { ${name}(); } }`, [`${name}();`])),
+    refused(`async function runGate({ unready, hold, root, stopped }) {
+  const release = unready ? () => {} : await hold({ root, what: "pnpm gate", stopped });
+  try { return await work(); } finally { release(); }
+}`),
     refused(`async function run() {
+  const stop = await acquireStop();
+  const dispose = await acquireDispose();
   try { await work(); } finally {
-    if (failed) { resource.stop(); }
+    if (failed) { stop(); }
     else { try { await cleanup(); } finally { dispose(); } }
   }
-}`, ["resource.stop();", "dispose();"]),
+}`, ["if (failed) { stop(); }", "dispose();"]),
     refused(`for (const one of releases) one();`, ["one();"]),
     refused(`for (const one of releases.splice(0).reverse()) one();`, ["one();"]),
     refused(`for (const release of releases) { if (release) release(); }`, ["release(); }"]),
   ];
-  const cases = [...valid.map((code) => ({ code, lines: [] })), ...invalid];
-  const results = oxlint.ruleHits(cases.map(({ code }) => ({ file: "packages/x/src/case.mjs", text: code })));
+  const cases = [...valid.map((entry) => ({ ...entry, lines: [] })), ...invalid.map((entry) => ({ file: SOURCE, ...entry }))];
+  const results = oxlint.ruleHits(cases.map(({ code, file }) => ({ file, text: code })));
   assert.equal(results.length, cases.length);
   results.forEach((all, index) => {
-    const { code, lines } = cases[index];
+    const { code, file, lines } = cases[index];
     const hits = all.filter(({ rule: id }) => id === RULE);
-    assert.deepEqual(hits.map(({ line }) => line), lines, `case ${index}: ${code}`);
-    hits.forEach((hit) => assert.equal(hit.message, DIAGNOSTIC, `case ${index}: ${code}`));
+    assert.deepEqual(hits.map(({ line }) => line), lines, `case ${index} (${file}): ${code}`);
+    hits.forEach((hit) => assert.equal(hit.message, DIAGNOSTIC, `case ${index} (${file}): ${code}`));
   });
 });

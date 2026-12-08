@@ -1,4 +1,3 @@
-// Capability 2 · Escape pattern record
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -6,7 +6,6 @@ import { repoFile } from "./nodes.mjs";
 
 export const RECORD = "STORYTREE_LINT_RECORD";
 const RULE = "storytree/no-comments";
-const CAPABILITY = /^Capability \d+ ·/;
 const KEPT = [/^(?:(?:the|this|a)\s+)?(?:wait|sleep|pause|delay)\b.*\bunder test\b/i, /^@ts-(?:expect-error|ignore)\b/, /^\/\s*<reference\b.*\/>$/];
 const REFUSED = "This comment's content goes to a decision or the library, not the code (ADR-1366, ADR-1369).";
 const NEEDS_REASON = "This next-line disable of storytree/no-comments needs a reason: end it with -- <reason>.";
@@ -46,10 +45,9 @@ export default {
         }
         const kept = new Set(directives.map(({ node }) => node));
         const comments = sourceCode.getAllComments().filter((comment) => comment.type !== "Shebang" && !sourceCode.text.startsWith("#!", comment.range[0]));
-        comments.forEach((comment, index) => {
+        comments.forEach((comment) => {
           const text = comment.value.trim();
           if (kept.has(comment) || KEPT.some((pattern) => pattern.test(text))) return;
-          if (index === 0 && CAPABILITY.test(text) && sourceCode.getTokenBefore(comment) === null) return;
           const { start, end } = comment.loc;
           if (reasons.has(start.line)) hatches.push({ line: start.line, endLine: end.line, comment: text, reason: reasons.get(start.line) });
           context.report({ loc: comment.loc, messageId: reasons.has(start.line) ? "hatched" : "comment" });

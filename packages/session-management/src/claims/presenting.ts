@@ -55,13 +55,20 @@ export async function presentersOf(log: ClaimContext["log"], project: string, qu
     const session = entry.session;
     const presenting = session === undefined ? undefined : live.get(session);
     if (question.fields.lifecycle !== "open" || session === undefined || presenting === undefined) {
-      if (session === undefined) await releaseLease(db, entry.ticket);
-      else await releaseLease({ db, key: entry.key, session });
+      await dropStale(() => session === undefined ? releaseLease(db, entry.ticket) : releaseLease({ db, key: entry.key, session }));
       continue;
     }
     presented.set(question.id, { session, label: presenting.label, since: entry.since.toISOString() });
   }
   return presented;
+}
+
+async function dropStale(drop: () => Promise<unknown>): Promise<void> {
+  try {
+    await drop();
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "42501") throw error;
+  }
 }
 
 async function liveSession(log: ClaimContext["log"], project: string, session: string | undefined): Promise<boolean> {

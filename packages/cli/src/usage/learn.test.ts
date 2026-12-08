@@ -84,6 +84,30 @@ test("14.11 · an agent-only verb, never one the watcher runs, with no call acro
   assert.equal(learnDoors(lines.slice(3), surfaces, SINCE, [], OLD).cuts, undefined, "99 sessions are too few");
 });
 
+test("14.7 · base-set commands, tools and twinned pairs are never cut candidates: storytree feedback show with consumers ['agent'] and no calls stays", () => {
+  const baseSet = "process_49535f785dc6 · Routing feedback notes, step 2";
+  const kept: Surfaces = {
+    commands: [
+      { verb: "storytree feedback show", consumers: agent, baseSet },
+      { verb: "storytree quality risk", consumers: agent, baseSet: "the accepted quality-risk decision keeps it" },
+      { verb: "storytree adr list", consumers: agent },
+    ],
+    tools: [
+      { verb: "story_risks", consumers: agent, baseSet: "the accepted quality-risk decision keeps it" },
+      { verb: "kept_tool", consumers: agent, baseSet: "the owner's word keeps it" },
+      { verb: "check_setup", consumers: agent },
+    ],
+    twins: [{ command: "storytree quality risk", tool: "story_risks" }],
+  };
+  const mounted = new Map([...kept.commands, ...kept.tools].map(({ verb: name }) => [name, "2026-09-30T00:00:00.000Z"] as const));
+  const lesson = learnDoors(Array.from({ length: 100 }, (_, index) => line(`s${index}`, "storytree adr pull")), kept, SINCE, [], mounted);
+  assert.deepEqual(lesson.cuts, [
+    { group: "storytree adr", verbs: [{ command: "storytree adr list" }] },
+    { group: TOOLS_ALONE, verbs: [{ tool: "check_setup" }] },
+  ]);
+  assert.deepEqual(lesson.gaps, []);
+});
+
 test("14.14 · a guessed word whose follows clear the bar is pointed to its leading target, once; a pointer its pointed calls mostly leave falls back, and only follows after a fallback count again", () => {
   const show = refusals("storytree adr", "show", 12, (index) => (index < 8 ? line("", "storytree adr pull") : index === 8 ? line("", "storytree adr list") : undefined));
   const focus = refusals("storytree", "focus", 12, () => line("", "storytree map"));

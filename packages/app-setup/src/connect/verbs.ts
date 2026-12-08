@@ -18,6 +18,7 @@ async function installed(args: string[], context: SetupVerbContext): Promise<{ t
 }
 
 const connect = verb({
+  baseSet: "process_81a7122f6849 · Windows test machine",
   consumers: ["user"],
   command: { family: "setup", name: "connect", summary: "connect the installed tools to your chosen agents; hooks are checked in their next session" },
   tool: NO_TOOL,
@@ -51,6 +52,7 @@ const disconnect = verb({
 });
 
 const uninstall = verb({
+  baseSet: "process_81a7122f6849 · Windows test machine",
   consumers: ["user"],
   command: {
     family: "setup", name: "uninstall", usage: "setup uninstall [--keep-library|--remove-library]",

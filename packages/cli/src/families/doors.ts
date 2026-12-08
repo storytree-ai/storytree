@@ -11,7 +11,7 @@ const usage = "doors [--days <n>] [--trend <n>] [--json]";
 export function commandsOf(families: readonly Family[], path = "storytree"): DeclaredVerb[] {
   return families.filter((family) => family.waitsOn === undefined).flatMap((family) => {
     const at = `${path} ${family.name}`;
-    const named = (verb: string, declared: Verb) => ({ verb, consumers: consumersOf(declared) });
+    const named = (verb: string, declared: Verb) => ({ verb, consumers: consumersOf(declared), ...(declared.baseSet === undefined ? {} : { baseSet: declared.baseSet }) });
     return [...(family.bare === undefined ? [] : [named(at, family.bare)]), ...family.verbs.map((verb) => named(`${at} ${verb.name}`, verb)), ...commandsOf(family.families ?? [], at)];
   });
 }
@@ -35,7 +35,7 @@ const read: Verb = {
     const [{ FAMILIES }, { servedTools }, { readDoors }, { doorsJson, doorsTable }] = await Promise.all([
       import("./index.js"), import("@storytree/mcp-server"), import("../usage/read.js"), import("../usage/table.js"),
     ]);
-    const tools = (await servedTools(context.cwd)).map(({ name, consumers }) => ({ verb: name, consumers }));
+    const tools = (await servedTools(context.cwd)).map(({ name, consumers, baseSet }) => ({ verb: name, consumers, ...(baseSet === undefined ? {} : { baseSet }) }));
     const declared = { commands: commandsOf(FAMILIES), tools };
     const [short, long] = await readDoors(log, project, declared, new Date(), [days, trend]);
     return args.has("json") ? { text: doorsJson(short!, long!), raw: true } : { text: doorsTable(short!, long!) };

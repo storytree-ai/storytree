@@ -90,6 +90,7 @@ const sizeSaid = (count: number): string => {
 };
 
 export const status = verb({
+  baseSet: "process_3d19996227c2 · Recent work by arc",
   command: {
     family: "arc",
     name: "status",

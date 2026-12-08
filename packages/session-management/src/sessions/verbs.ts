@@ -34,6 +34,7 @@ const name = verb({
 });
 
 const closeOut = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   command: { family: "session", name: "close-out", summary: "say whether this session is safe to close, and why: the sessions list checks a yes" },
   tool: {
     name: "close_out",

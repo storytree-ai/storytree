@@ -1,4 +1,3 @@
-// Capability 11 · Machines
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";

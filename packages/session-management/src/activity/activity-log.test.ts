@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";

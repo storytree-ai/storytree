@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -130,6 +130,36 @@ test("1.16 · the commit check judges the staged changes in a checkout whose pac
   assert.match(passed.stdout, /1 staged file, no evidence media among them/);
 
   write(root, "docs/design/rail/stills/new.png");
+  git("add", "docs/design/rail/stills/new.png");
+  const refused = runHook();
+  assert.equal(refused.status, 1, `a staged evidence picture is refused: ${refused.stderr}`);
+  assert.match(refused.stderr, /docs\/design\/rail\/stills\/new\.png/, "the refusal names the file");
+  assert.match(refused.stderr, /pnpm evidence:upload/, "the refusal names the upload command");
+});
+
+test("1.16 · the commit check judges the staged changes of a checkout reached through a symlinked path, printing its staged-file line and refusing a staged evidence picture", (t) => {
+  const parent = mkdtempSync(path.join(tmpdir(), "evidence-symlinked-"));
+  t.after(() => removeTemp(parent));
+  const real = path.join(parent, "real");
+  const linked = path.join(parent, "linked");
+  mkdirSync(real);
+  symlinkSync(real, linked, "dir");
+  const git = (...args) => execFileSync("git", args, { cwd: linked, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q");
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@example.com");
+  const checkFile = path.join(linked, "packages/repo-checks/src/evidence-check.mjs");
+  mkdirSync(path.dirname(checkFile), { recursive: true });
+  copyFileSync(new URL("./evidence-check.mjs", import.meta.url), checkFile);
+  const runHook = () => spawnSync(process.execPath, [checkFile, "--staged"], { cwd: linked, encoding: "utf8" });
+
+  write(linked, "README.md", "# scratch\n");
+  git("add", "README.md");
+  const passed = runHook();
+  assert.equal(passed.status, 0, `a staged file that is not evidence passes: ${passed.stderr}`);
+  assert.match(passed.stdout, /1 staged file, no evidence media among them/, `the check ran: stdout was ${JSON.stringify(passed.stdout)}`);
+
+  write(linked, "docs/design/rail/stills/new.png");
   git("add", "docs/design/rail/stills/new.png");
   const refused = runHook();
   assert.equal(refused.status, 1, `a staged evidence picture is refused: ${refused.stderr}`);

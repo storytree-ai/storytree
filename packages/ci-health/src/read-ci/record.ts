@@ -32,7 +32,7 @@ export async function recordHealth(
   verdicts: ReadonlyMap<string, RecordedVerdict>,
   writer: Writer,
   { platformsSeen }: { platformsSeen?: ReadonlySet<string> } = {},
-): Promise<{ passing: number; failing: number; notChecked: number; marked: number; retired?: string[]; untold?: string[] }> {
+): Promise<{ passing: number; failing: number; notChecked: number; marked: number; retired?: string[]; untold?: string[]; run?: { kept: false; why: string } }> {
   const written = { passing: 0, failing: 0, notChecked: 0, marked: 0 };
   const retired: string[] = [];
   const untold: string[] = [];
@@ -87,14 +87,25 @@ export async function recordHealth(
       retired.push(`${number} (${id})`);
     }
   }
+  let run: { kept: false; why: string } | undefined;
   if (writer.commit !== undefined && held.length > 0) {
-    await library.recordHealthRun({ commit: writer.commit, by: writer.by, source: writer.source, ...(writer.run === undefined ? {} : { run: writer.run }), verdicts: held });
+    try {
+      await library.recordHealthRun({ commit: writer.commit, by: writer.by, source: writer.source, ...(writer.run === undefined ? {} : { run: writer.run }), verdicts: held });
+    } catch (error) {
+      if (!isRunRefusal(error)) throw error;
+      run = { kept: false, why: error instanceof Error ? error.message : String(error) };
+    }
   }
-  return { ...written, ...(retired.length === 0 ? {} : { retired }), ...(untold.length === 0 ? {} : { untold }) };
+  return { ...written, ...(retired.length === 0 ? {} : { retired }), ...(untold.length === 0 ? {} : { untold }), ...(run === undefined ? {} : { run }) };
 }
 
 function isPrivilegeRefusal(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "42501";
+}
+
+function isRunRefusal(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === "42501" || code === "42P01";
 }
 
 async function kept(library: Pick<Library, "health">, id: string, state: string, by: string, note: string | undefined): Promise<boolean> {

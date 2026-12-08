@@ -160,7 +160,7 @@ const ROLLED_UP: Partial<Readonly<Record<RecordType, string>>> = {
 };
 
 function repeats(current: FieldsOf<"health"> | undefined, state: HealthState, { tests, source }: HealthOptions): boolean {
-  return current !== undefined && current.state === state && current.source === source && (current.tests ?? []).join("\n") === (tests ?? []).join("\n");
+  return current !== undefined && state !== "failing" && current.state === state && current.source === source && (current.tests ?? []).join("\n") === (tests ?? []).join("\n");
 }
 
 export interface ParkedOn {

@@ -19,10 +19,6 @@
 # fails is said in the log and tried again on the next tick, which looks back twelve hours; it never stops the recording.
 # Then, from the same checkout, the transcript retention pass (contract 7.22): `storytree session prune-transcripts` deletes
 # the raw transcript records stored more than 180 days ago. A pass that fails is said in the log and tried again on the next tick.
-# Then the activity log's prune (contract 7.23): `storytree activity prune --apply` at most once a week, and only after the
-# newest backup under STORYTREE_LIBRARY_BACKUPS that reached the bucket (its uploaded.json) holds the activity log and was
-# uploaded within a day; each run's tally is appended, dated and naming that backup, to STORYTREE_ACTIVITY_PRUNE_LOG. With no such
-# backup it says the prune waits for one; a prune that fails is said in the log and tried again on the next tick.
 set -euo pipefail
 command -v node >/dev/null || PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$PATH"
 

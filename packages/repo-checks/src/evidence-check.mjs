@@ -3,7 +3,10 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { changedFiles } from "@storytree/base-dev-loop/test-scope";
+const scope = await import("@storytree/base-dev-loop/test-scope").then(
+  (loaded) => ({ changedFiles: loaded.changedFiles }),
+  (failure) => ({ failure }),
+);
 
 const MEDIA = /\.(png|webm|json\.gz)$/i;
 const FOLDERS = /(^|\/)evidence\/|^docs\/design\//;
@@ -18,7 +21,8 @@ export function checkEvidence({ root, log = console.log, error = console.error }
   let files;
   try {
     const untracked = new Set(execFileSync("git", ["ls-files", "--others", "--exclude-standard", "-z"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\0"));
-    files = changedFiles(root).filter((file) => !untracked.has(file));
+    if (scope.failure) throw scope.failure;
+    files = scope.changedFiles(root).filter((file) => !untracked.has(file));
   } catch (failure) {
     error(`check:evidence: the changes against origin/main could not be read (${String(failure.stderr ?? failure.message).trim().split("\n")[0]})`);
     return 1;

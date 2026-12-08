@@ -1,15 +1,52 @@
-import { some, TEST_FILE } from "./assertions.mjs";
+import { FUNCTIONS, some, TEST_FILE } from "./assertions.mjs";
 import { repoFile, unchained } from "./nodes.mjs";
 
 const RELEASES = new Set(["release", "unlock", "close", "stop", "dispose"]);
+const LEXICAL = new Set(["BlockStatement", "ForStatement", "ForInStatement", "ForOfStatement", "SwitchStatement", "Program"]);
+
+function ownerFunction(node) {
+  for (let parent = node.parent; parent; parent = parent.parent) if (FUNCTIONS.has(parent.type)) return parent;
+  return undefined;
+}
+
+function bindPattern(pattern, scope, fn, acquisition, at, bindings) {
+  if (!pattern || !scope) return;
+  if (pattern.type === "Identifier") {
+    if (!RELEASES.has(pattern.name)) return;
+    const awaited = acquisition?.type === "AwaitExpression" || (acquisition != null && some(acquisition, false, (child) => child.type === "AwaitExpression"));
+    bindings.push({ name: pattern.name, scope, fn, awaited, at });
+    return;
+  }
+  if (pattern.type === "RestElement") return bindPattern(pattern.argument, scope, fn, acquisition, at, bindings);
+  if (pattern.type === "AssignmentPattern") return bindPattern(pattern.left, scope, fn, acquisition, at, bindings);
+  if (pattern.type === "ArrayPattern") {
+    for (const element of pattern.elements) bindPattern(element, scope, fn, acquisition, at, bindings);
+  }
+  if (pattern.type === "ObjectPattern") {
+    for (const property of pattern.properties) bindPattern(property.type === "Property" ? property.value : property, scope, fn, acquisition, at, bindings);
+  }
+}
+
+function variableScope(declaration, fn) {
+  if (declaration.kind === "var" && fn) return fn;
+  for (let parent = declaration.parent; parent; parent = parent.parent) {
+    if (declaration.kind === "var" ? parent.type === "Program" : LEXICAL.has(parent.type)) return parent;
+  }
+  return undefined;
+}
 
 function releaseCall(node, bindings) {
   const callee = unchained(node.callee);
   if (callee?.type !== "Identifier" || !RELEASES.has(callee.name)) return false;
-  for (let at = bindings.length - 1; at >= 0; at -= 1) {
-    if (bindings[at].has(callee.name)) return bindings[at].get(callee.name);
+  const fn = ownerFunction(node);
+  let found;
+  for (const binding of bindings) {
+    if (binding.name !== callee.name || binding.fn !== fn) continue;
+    const [start, end] = binding.scope.range;
+    if (start > node.range[0] || end < node.range[1]) continue;
+    if (found === undefined || start > found.scope.range[0] || (start === found.scope.range[0] && (end < found.scope.range[1] || (end === found.scope.range[1] && binding.at > found.at)))) found = binding;
   }
-  return false;
+  return found?.awaited === true;
 }
 
 function releaseList(node) {
@@ -49,23 +86,27 @@ export default {
   },
   create(context) {
     if (TEST_FILE.test(repoFile(context))) return {};
-    const bindings = [new Map()];
-    const enter = () => bindings.push(new Map());
-    const leave = () => bindings.pop();
+    const bindings = [];
+    const calls = [];
+    const parameters = (node) => {
+      for (const parameter of node.params) bindPattern(parameter, node, node, null, parameter.range[0], bindings);
+    };
     return {
-      FunctionDeclaration: enter,
-      FunctionExpression: enter,
-      ArrowFunctionExpression: enter,
-      "FunctionDeclaration:exit": leave,
-      "FunctionExpression:exit": leave,
-      "ArrowFunctionExpression:exit": leave,
+      FunctionDeclaration: parameters,
+      FunctionExpression: parameters,
+      ArrowFunctionExpression: parameters,
+      CatchClause(node) {
+        bindPattern(node.param, node, ownerFunction(node), null, node.param?.range[0] ?? node.range[0], bindings);
+      },
       VariableDeclarator(node) {
-        if (node.id.type !== "Identifier" || !RELEASES.has(node.id.name)) return;
-        const awaited = node.init?.type === "AwaitExpression" || (node.init !== null && some(node.init, false, (child) => child.type === "AwaitExpression"));
-        bindings.at(-1).set(node.id.name, awaited);
+        const fn = ownerFunction(node);
+        bindPattern(node.id, variableScope(node.parent, fn), fn, node.init, node.range[0], bindings);
       },
       CallExpression(node) {
-        if (cleanup(node, bindings)) context.report({ node, messageId: "release" });
+        calls.push(node);
+      },
+      "Program:exit"() {
+        for (const call of calls) if (cleanup(call, bindings)) context.report({ node: call, messageId: "release" });
       },
     };
   },

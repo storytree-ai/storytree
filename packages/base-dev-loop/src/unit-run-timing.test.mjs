@@ -368,6 +368,42 @@ test("4.29 · a run of files named on the command line tells its hold its scope 
   assert.match(run.output, /hold taken for scope: files/);
 });
 
+test("4.41 · a test command's completion waits for its asynchronous run-hold release to finish", { timeout: 60_000 }, (t) => {
+  const dir = fixture(t, { "passes.test.mjs": `import { test } from "node:test";\ntest("passes", () => {});` });
+  const entry = path.join(dir, "entry.mjs");
+  const repo = fileURLToPath(new URL("../../..", import.meta.url));
+  writeFileSync(entry, `
+import assert from "node:assert/strict";
+import { testCommand } from ${JSON.stringify(pathToFileURL(path.join(repo, "packages/base-dev-loop/src/test.mjs")).href)};
+let releaseStarted;
+const started = new Promise((resolve) => { releaseStarted = resolve; });
+let finishRelease;
+const finishing = new Promise((resolve) => { finishRelease = resolve; });
+const events = [];
+const running = testCommand({ argv: [${JSON.stringify(path.join(dir, "passes.test.mjs"))}], root: ${JSON.stringify(repo)}, hold: async () => async () => {
+  events.push("release started");
+  releaseStarted();
+  await finishing;
+  events.push("release finished");
+} });
+const completion = Promise.resolve(running).then(() => events.push("completed"));
+await started;
+await new Promise((resolve) => setImmediate(resolve));
+assert.deepEqual(events, ["release started"], "the test command completed while its run-hold release was pending");
+finishRelease();
+await completion;
+assert.deepEqual(events, ["release started", "release finished", "completed"]);
+console.log(JSON.stringify(events));
+`);
+  const env = { ...process.env, STORYTREE_HOME: path.join(dir, "home"), STORYTREE_TEST_PG_URL: "postgres://unused", STORYTREE_TEST_DEADLINE: String(Math.floor(Date.now() / 1000) + 45) };
+  delete env.STORYTREE_HEAVY_LOCK_HOLDER;
+  delete env.NODE_TEST_CONTEXT;
+  const run = spawnSync(process.execPath, ["--import", "tsx", entry], { cwd: repo, env, encoding: "utf8", timeout: 40_000 });
+  const output = `${run.stdout}${run.stderr}`;
+  assert.equal(run.status, 0, output);
+  assert.match(output, /\["release started","release finished","completed"\]/, output);
+});
+
 test("4.30 · on macOS a unit killed at its own deadline runs once more, and its row says its first try timed out", async () => {
   const killed = { code: 1, ms: 360_200, timedOut: true, running: [{ file: "/r/forest/planet-turn.test.ts", name: "3.86 · turns" }], exitHung: [], unitLimitMs: 257_000, limitSource: "learned", tests: [{ name: "3.85", result: "fail" }], unloaded: ["forest/a.test.ts"], output: "first\n" };
   const passed = { code: 0, ms: 90_000, timedOut: false, running: [], exitHung: [], unitLimitMs: 257_000, limitSource: "learned", tests: [{ name: "3.86", result: "pass" }], unloaded: [], output: "second\n" };

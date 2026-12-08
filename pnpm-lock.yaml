@@ -1162,6 +1162,9 @@ importers:
 
   packages/session-management:
     dependencies:
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../leases
       '@storytree/library':
         specifier: workspace:*
         version: link:../library

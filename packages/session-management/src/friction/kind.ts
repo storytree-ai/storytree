@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import { z } from "zod";
 
 import type { FieldsOf, Library, SchemaRecord, StoryRecordKind } from "@storytree/library";

@@ -29,6 +29,22 @@ test("8.52 · in non-test source storytree/no-unawaited-release refuses bare loc
   const release = await acquireHeavyLock({ what });
   try { await work(); } finally { release(); }
 }`),
+    refused(`async function asynchronous() {
+  const release = await acquireHeavyLock();
+  try { await work(); } finally { release(); }
+}
+async function synchronous() {
+  const release = acquireHeavyLock();
+  try { await work(); } finally { release(); }
+}`),
+    refused(`async function outer() {
+  const release = await acquireHeavyLock();
+  try { await work(); } finally { release(); }
+  function inner() {
+    const release = acquireHeavyLock();
+    try { work(); } finally { release(); }
+  }
+}`),
     ...["unlock", "close", "stop", "dispose"].map((name) => refused(`async function run() { const ${name} = await acquireHold(); try { await work(); } finally { ${name}(); } }`, [`${name}();`])),
     refused(`async function runGate({ unready, hold, root, stopped }) {
   const release = unready ? () => {} : await hold({ root, what: "pnpm gate", stopped });

@@ -150,7 +150,7 @@ test("10.2 a daily snapshot carries the project's media, a line per file after i
   }
 });
 
-test("10.4 · PLACEHOLDER TITLE a daily snapshot carries the project's health runs, and the backup file restores them, so healthRuns reads the same runs", { timeout: 300_000 }, async () => {
+test("10.4 · a daily snapshot carries the project's health runs and restores them exactly; a snapshot holding none is written as before", { timeout: 300_000 }, async () => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`");
   const [site, copy, bare] = [`t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`];

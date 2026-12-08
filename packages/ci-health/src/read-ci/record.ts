@@ -27,7 +27,7 @@ function seenAt(writer: Writer): string {
 }
 
 export async function recordHealth(
-  library: Pick<Library, "recordVerified" | "recordVerifiedAll" | "health">,
+  library: Pick<Library, "recordVerified" | "recordVerifiedAll" | "recordHealthRun" | "health">,
   contractIds: ReadonlyMap<string, string>,
   verdicts: ReadonlyMap<string, RecordedVerdict>,
   writer: Writer,
@@ -36,6 +36,8 @@ export async function recordHealth(
   const written = { passing: 0, failing: 0, notChecked: 0, marked: 0 };
   const retired: string[] = [];
   const untold: string[] = [];
+  const held: { contract: string; state: RecordedVerdict["state"]; note?: string }[] = [];
+  const hold = (contract: string, state: RecordedVerdict["state"], note: string | undefined): number => held.push({ contract, state, ...(note === undefined || note === "" ? {} : { note }) });
   const judged = [...verdicts].flatMap(([number, verdict]) => {
     if (verdict.state === "not-checked") return [];
     const id = contractIds.get(number);
@@ -53,6 +55,7 @@ export async function recordHealth(
   for (const [index, { number, id, state, note, options }] of judged.entries()) {
     if (together[index] !== undefined) {
       written[state]++;
+      hold(id, state, note);
       continue;
     }
     try {
@@ -63,6 +66,7 @@ export async function recordHealth(
         untold.push(`${number} (${id})`);
       }
       written[state]++;
+      hold(id, state, note);
     } catch (error) {
       if (!(error instanceof MissingReferenceError && error.field === "node" && error.id === id && error.found === undefined)) throw error;
       retired.push(`${number} (${id})`);
@@ -72,12 +76,19 @@ export async function recordHealth(
     if (verdict.state !== "not-checked") continue;
     const id = contractIds.get(number);
     try {
-      if (id !== undefined && (await markNotChecked(library, id, verdict, writer, platformsSeen))) written.marked++;
+      const marked = id === undefined ? undefined : await markNotChecked(library, id, verdict, writer, platformsSeen);
+      if (id !== undefined && marked !== undefined) {
+        written.marked++;
+        hold(id, "not-checked", marked);
+      }
       written.notChecked++;
     } catch (error) {
       if (!(error instanceof MissingReferenceError && error.field === "node" && error.id === id && error.found === undefined)) throw error;
       retired.push(`${number} (${id})`);
     }
+  }
+  if (writer.commit !== undefined && held.length > 0) {
+    await library.recordHealthRun({ commit: writer.commit, by: writer.by, source: writer.source, ...(writer.run === undefined ? {} : { run: writer.run }), verdicts: held });
   }
   return { ...written, ...(retired.length === 0 ? {} : { retired }), ...(untold.length === 0 ? {} : { untold }) };
 }
@@ -91,18 +102,18 @@ async function kept(library: Pick<Library, "health">, id: string, state: string,
   return verified.state === state && verified.by === by && (verified.note ?? "") === (note ?? "");
 }
 
-async function markNotChecked(library: Pick<Library, "recordVerified" | "health">, id: string, verdict: RecordedVerdict, writer: Writer, platformsSeen: ReadonlySet<string> | undefined): Promise<boolean> {
-  if (verdict.skip === undefined && verdict.crashed !== true) return false;
+async function markNotChecked(library: Pick<Library, "recordVerified" | "health">, id: string, verdict: RecordedVerdict, writer: Writer, platformsSeen: ReadonlySet<string> | undefined): Promise<string | undefined> {
+  if (verdict.skip === undefined && verdict.crashed !== true) return undefined;
   const earlier = (await library.health(id)).verified;
-  if ((verdict.unrun === true || unseenPlatform(verdict.skip, platformsSeen)) && earlier.state === "passing") return false;
+  if ((verdict.unrun === true || unseenPlatform(verdict.skip, platformsSeen)) && earlier.state === "passing") return undefined;
   const was: EarlierVerdict | undefined = earlier.state === "not-checked" ? earlier.was : { state: earlier.state, at: earlier.at! };
   const same = earlier.state === "not-checked" && earlier.skip === verdict.skip && earlier.was?.state === was?.state && earlier.was?.at === was?.at;
-  if (same) return false;
+  if (same) return undefined;
   const at = seenAt(writer);
   const reason = verdict.reason ?? verdict.note ?? "";
   const note = was === undefined ? `${reason}${at === "" ? "" : `,${at}`}` : `not re-run${at}: ${reason}`;
   await library.recordVerified(id, "not-checked", { by: writer.by, source: writer.source, note, ...(verdict.skip === undefined ? {} : { skip: verdict.skip }), ...(was === undefined ? {} : { was }) });
-  return true;
+  return note;
 }
 
 export async function recordUnclaimed(library: Pick<Library, "recordUnclaimed">, tree: Awaited<ReturnType<Library["projectTree"]>>, reached: ReadonlyMap<string, Verdict>, writer: Writer): Promise<void> {

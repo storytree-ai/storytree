@@ -332,6 +332,46 @@ test("1.1 · the oldest live ticket gets the next freed place, a later ticket is
   assert.deepEqual(waitsC, [1], "the later waiter said it waits once, though it looked three times");
 });
 
+test("1.15 · a queue-policy taker whose sleep throws to stop waiting rejects with that same error, leaves no ticket, and a later ticket then takes the freed place", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const alive = (): boolean => true;
+  const first = await seam.takeLease({ db, key, capacity: 1, holder: holder(7001), alive });
+
+  const stop = new Error("the wait limit ran out");
+  let stopWaiting: () => void = () => undefined;
+  let slept = 0;
+  const stopped = seam.takeLease({
+    db,
+    key,
+    capacity: 1,
+    holder: holder(7002),
+    alive,
+    sleep: () => {
+      slept += 1;
+      return new Promise<void>((_, reject) => { stopWaiting = () => reject(stop); });
+    },
+  });
+  const outcome = stopped.then(() => undefined, (error: unknown) => error);
+  await waitUntil(() => slept >= 1, 10_000, "the taker asleep");
+  const gateLater = gate();
+  const later = seam.takeLease({ db, key, capacity: 1, holder: holder(7003), alive, sleep: gateLater.sleep });
+  await looks(gateLater, 1);
+  assert.deepEqual(await pidsOf(db, key), [7001, 7002, 7003], "both takers hold tickets while they wait");
+
+  await first.release();
+  stopWaiting();
+  const error = await outcome;
+  assert.equal(error, stop, "the sleep's own error reaches the caller, not wrapped in a LeaseOutage");
+  assert.deepEqual(await pidsOf(db, key), [7003], "the taker that stopped waiting left the queue while its process lives");
+
+  gateLater.open();
+  const lease = await later;
+  assert.equal(lease.inUse, 0);
+  assert.deepEqual(await pidsOf(db, key), [7003]);
+  await lease.release();
+});
+
 test("1.2 · a ticket whose holder's process on this machine is dead is dropped: a dead holder's place is free and a dead waiter no longer holds a later ticket back", async (t) => {
   const db = await seam.leasesPool(await server(t));
   const dead = new Set<number>();

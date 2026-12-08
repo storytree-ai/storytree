@@ -9,7 +9,7 @@ export { fenceOutsideWriter } from "./shared/outside-writer.js";
 export type { OutsideWriter } from "./shared/outside-writer.js";
 export { RestoreRefusedError } from "./open/snapshot.js";
 export { CONNECT_TIMEOUT_MS, explainConnectTimeout } from "./shared/server.js";
-export type { ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord } from "./open/snapshot.js";
+export type { ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotHead, SnapshotMedia, SnapshotPage, SnapshotRecord } from "./open/snapshot.js";
 export { connect } from "./open/storytree.js";
 export { LIBRARY_SCHEMA, pluginSchema, RECORD_SCHEMAS, SCHEMA_VERSIONS, useStoryKinds } from "./open/record-schemas.js";
 export type { StoryPart } from "./open/record-schemas.js";

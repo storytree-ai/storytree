@@ -241,7 +241,6 @@ test("3.29 · a recordHealth at another commit with the same verdicts adds a sec
 
 test("3.29 · a health run the library refuses, for want of a grant on the run table (42501) or of the table (42P01), fails nothing recorded: recordHealth returns, says the run was not kept and why, and the verdicts stand; any other error still throws", async (t) => {
   const { lib, contractIds } = await kettle(t);
-  const id = (number: string): string => contractIds.get(number)!;
   const commit = "d".repeat(40);
   const writer = { by: "storytree test run on CI", source: "ci" as const, commit };
   const verdicts = new Map<string, RecordedVerdict>([
@@ -249,26 +248,28 @@ test("3.29 · a health run the library refuses, for want of a grant on the run t
     ["1.2", { state: "failing", note: "1/2 tests passed" }],
     ["1.3", { state: "not-checked", skip: "owner", reason: "1 of 1 tests skipped" }],
   ]);
-  const refusing = (error: Error): Pick<Library, "recordVerified" | "recordVerifiedAll" | "recordHealthRun" | "health"> => ({
-    health: (contract) => lib.health(contract),
-    recordVerified: (contract, state, options) => lib.recordVerified(contract, state, options),
-    recordVerifiedAll: (all) => lib.recordVerifiedAll(all),
+  const refusing = (library: Library, error: Error): Pick<Library, "recordVerified" | "recordVerifiedAll" | "recordHealthRun" | "health"> => ({
+    health: (contract) => library.health(contract),
+    recordVerified: (contract, state, options) => library.recordVerified(contract, state, options),
+    recordVerifiedAll: (all) => library.recordVerifiedAll(all),
     recordHealthRun: () => Promise.reject(error),
   });
 
   for (const [code, message] of [["42501", 'permission denied for table health_run'], ["42P01", 'relation "health_run" does not exist']] as const) {
-    const written = await recordHealth(refusing(Object.assign(new Error(message), { code })), contractIds, verdicts, writer);
+    const fresh = await kettle(t);
+    const id = (number: string): string => fresh.contractIds.get(number)!;
+    const written = await recordHealth(refusing(fresh.lib, Object.assign(new Error(message), { code })), fresh.contractIds, verdicts, writer);
     assert.deepEqual({ ...written, run: undefined }, { passing: 1, failing: 1, notChecked: 1, marked: 1, run: undefined }, `${code}: the verdicts are counted as ever`);
     assert.equal(written.run?.kept, false, `${code}: the result says the run was not kept`);
     assert.ok(written.run?.kept === false && written.run.why.includes(message), `${code}: and why, with the library's own words: ${JSON.stringify(written.run)}`);
-    assert.equal((await lib.health(id("1.1"))).verified.state, "passing", `${code}: the verdicts it recorded stand`);
-    assert.equal((await lib.health(id("1.2"))).verified.state, "failing");
-    assert.equal((await lib.health(id("1.3"))).verified.state, "not-checked");
-    assert.deepEqual(await lib.healthRuns([...contractIds.values()]), [], `${code}: no run was written`);
+    assert.equal((await fresh.lib.health(id("1.1"))).verified.state, "passing", `${code}: the verdicts it recorded stand`);
+    assert.equal((await fresh.lib.health(id("1.2"))).verified.state, "failing");
+    assert.equal((await fresh.lib.health(id("1.3"))).verified.state, "not-checked");
+    assert.deepEqual(await fresh.lib.healthRuns([...fresh.contractIds.values()]), [], `${code}: no run was written`);
   }
 
-  await assert.rejects(recordHealth(refusing(Object.assign(new Error("connection terminated"), { code: "08006" })), contractIds, verdicts, writer), /connection terminated/);
-  await assert.rejects(recordHealth(refusing(new Error("no code at all")), contractIds, verdicts, writer), /no code at all/);
+  await assert.rejects(recordHealth(refusing(lib, Object.assign(new Error("connection terminated"), { code: "08006" })), contractIds, verdicts, writer), /connection terminated/);
+  await assert.rejects(recordHealth(refusing(lib, new Error("no code at all")), contractIds, verdicts, writer), /no code at all/);
 
   const kept = await recordHealth(lib, contractIds, verdicts, { ...writer, commit: "e".repeat(40) });
   assert.equal(kept.run, undefined, "a run that was written says nothing of it");

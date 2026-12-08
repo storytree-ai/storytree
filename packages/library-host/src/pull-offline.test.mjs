@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { removeTemp } from '@storytree/test-waits';
 import { gcloudBucket, gpgEncrypt, pullOffline } from './pull-offline.mjs';
 
 const DBS = ['storytree_storytree', 'storytree-activity', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
@@ -91,7 +92,7 @@ test('2.4 · pull-offline selects the newest monthly manifest across tiers and s
   backup(objects, monthly, 500);
   const bucket = fakeBucket(objects);
   const out = await mkdtemp(path.join(tmpdir(), 'offline-disk-'));
-  t.after(() => rm(out, { recursive: true, force: true }));
+  t.after(() => removeTemp(out));
   const seen = {};
   const { prefix, target } = await pullOffline({ out, bucket, encrypt: fakeEncrypt(seen), log: () => {}, recipient: 'owner@example.com' });
 

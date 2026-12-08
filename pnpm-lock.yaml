@@ -1150,6 +1150,9 @@ importers:
       '@storytree/agent-pool':
         specifier: workspace:*
         version: link:../agent-pool
+      '@storytree/ci-health':
+        specifier: workspace:*
+        version: link:../ci-health
       '@storytree/property-checks':
         specifier: workspace:*
         version: link:../property-checks

@@ -46,6 +46,7 @@ function stateOf({ state, wakes }: Pick<ArcView, "state" | "wakes">): string {
 }
 
 const show = verb({
+  baseSet: "process_2fba4f97e275 · Keeping owner actions current",
   command: { family: "arc", name: "show", summary: "one arc whole: intent, end state, increments, what each waits for, and your questions" },
   tool: { absent: "the MCP server's own show_plan shows the plan" },
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" } },
@@ -101,6 +102,7 @@ const ARC_INPUTS = {
 } as const;
 
 const create = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "arc", name: "new", summary: "a new arc, whole: its intent and end state", usage: "arc new --title <t> --intent <text|@file> --end-state <text|@file> [--stories a,b] [--rules <text|@file>]" },
   tool: { absent: NO_TOOL },
   inputs: ARC_INPUTS,
@@ -131,6 +133,7 @@ const edit = verb({
 });
 
 const park = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "arc", name: "park", summary: "hold an arc: it reads parked until unparked, or until the day given (UTC midnight)", usage: "arc park <arc> [--until YYYY-MM-DD]" },
   tool: { absent: NO_TOOL },
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" }, until: { kind: "text", optional: true, describe: "the day it wakes" } },
@@ -262,6 +265,7 @@ function closedRangeOf(closed: string | undefined, from: string | undefined, to:
 }
 
 const list = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   command: {
     family: "arc",
     name: "list",
@@ -300,6 +304,7 @@ const actionRank = (wait: NoteWait): number => wait.rank ?? Infinity;
 const REVIEW_DAYS = 7;
 
 const waits = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "arc",
     name: "waits",

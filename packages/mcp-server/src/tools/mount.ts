@@ -85,6 +85,6 @@ export function mountTools(define: Define, verbs: readonly Verb<VerbInputs, Tool
         if (error instanceof VerbRefusal) return { text: error.message, refused: true };
         throw error;
       }
-    }, { consumers: consumersOf(declared), ...(declared.writes ? { writes: true } : {}) });
+    }, { consumers: consumersOf(declared), ...(declared.baseSet === undefined ? {} : { baseSet: declared.baseSet }), ...(declared.writes ? { writes: true } : {}) });
   }
 }

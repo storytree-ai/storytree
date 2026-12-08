@@ -5,8 +5,9 @@ import { countDoors, type DoorLine } from "./reading.js";
 import { doorsJson, doorsTable } from "./table.js";
 
 const agent = ["agent"] as const;
+const baseSet = "process_49535f785dc6 · Routing feedback notes, step 2";
 const declared = {
-  commands: [{ verb: "storytree arc show", consumers: agent }, { verb: "storytree arc list", consumers: agent }, { verb: "storytree settings show", consumers: ["agent", "user"] as const }],
+  commands: [{ verb: "storytree arc show", consumers: agent }, { verb: "storytree arc list", consumers: agent }, { verb: "storytree settings show", consumers: ["agent", "user"] as const }, { verb: "storytree feedback show", consumers: agent, baseSet }],
   tools: [{ verb: "show_plan", consumers: agent }, { verb: "retire", consumers: agent }],
 };
 const line = (session: string, door: DoorLine["door"], verb: string, at: string, more: Partial<DoorLine> = {}): DoorLine =>
@@ -35,11 +36,13 @@ test("15.1 · every command and tool is printed with its calls and sessions in t
   assert.deepEqual(row(table, "show_plan TypeError"), ["show_plan TypeError", "1", "1"], "failures by class, the short window and the long");
 });
 
-test("15.3 · each command and tool is printed with its consumers, and one with no call is marked unused, or not judged when a person or the watcher may call it", () => {
+test("15.3 · each command and tool is printed with its consumers, an unused one marked unused, or not judged with any base-set reason", () => {
   const table = doorsTable(week, month);
   assert.deepEqual(row(table, "retire"), ["retire", "agent", "0", "0", "0", "0", "unused"]);
   assert.deepEqual(row(table, "storytree settings show"), ["storytree settings show", "agent, user", "0", "0", "0", "0", "not judged"]);
-  assert.match(table, /Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session\./);
+  assert.deepEqual(row(table, "storytree feedback show"), ["storytree feedback show", "agent", "0", "0", "0", "0", `not judged: ${baseSet}`]);
+  assert.match(table, /Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session; or it is in the base set, with the reason it stays\./);
+  assert.match(table, /Not judged:.*base set.*reason it stays\./);
 });
 
 test("15.2 · the JSON carries both readings as the reading returns them", () => {

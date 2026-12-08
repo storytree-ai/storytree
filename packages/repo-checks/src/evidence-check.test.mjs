@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -109,4 +109,30 @@ test("1.13 · the commit check fails when the staged changes cannot be read, say
   const errors = [];
   assert.equal(evidenceCheck.checkStaged({ root, log: () => {}, error: (line) => errors.push(line) }), 1);
   assert.match(errors.join("\n"), /staged changes could not be read \((?!Command failed)\S/, "the reason given is git's own, not node's wrapper around the failed command");
+});
+
+test("1.16 · the commit check judges the staged changes in a checkout whose packages were never installed, refusing evidence media and passing the rest as it does in an installed one", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "evidence-uninstalled-"));
+  t.after(() => removeTemp(root));
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q");
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@example.com");
+  const checkFile = path.join(root, "packages/repo-checks/src/evidence-check.mjs");
+  mkdirSync(path.dirname(checkFile), { recursive: true });
+  copyFileSync(new URL("./evidence-check.mjs", import.meta.url), checkFile);
+  const runHook = () => spawnSync(process.execPath, [checkFile, "--staged"], { cwd: root, encoding: "utf8" });
+
+  write(root, "README.md", "# scratch\n");
+  git("add", "README.md");
+  const passed = runHook();
+  assert.equal(passed.status, 0, `a staged file that is not evidence passes: ${passed.stderr}`);
+  assert.match(passed.stdout, /1 staged file, no evidence media among them/);
+
+  write(root, "docs/design/rail/stills/new.png");
+  git("add", "docs/design/rail/stills/new.png");
+  const refused = runHook();
+  assert.equal(refused.status, 1, `a staged evidence picture is refused: ${refused.stderr}`);
+  assert.match(refused.stderr, /docs\/design\/rail\/stills\/new\.png/, "the refusal names the file");
+  assert.match(refused.stderr, /pnpm evidence:upload/, "the refusal names the upload command");
 });

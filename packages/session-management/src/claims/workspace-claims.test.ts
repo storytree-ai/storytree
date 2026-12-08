@@ -307,16 +307,20 @@ test("5.89 · a workspace for work made read-only by its arc's rules claims the 
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
     const arcs = await Promise.all(["Plain", "Reading", "Library"].map(async (title) => (await library.createArc({ title, intent: "Many parts", endState: "All built" })).id));
     const [plain, reading, libraryOnly] = arcs as [string, string, string];
-    const listing = async (arc: string, title: string) => {
+    const listing = async (arc: string, title: string, rules?: string) => {
       const { id } = await library.addIncrement({ arc, title, objective: title, body: `${title}, read` });
       await library.editIncrement(id, { capabilities: [form, mail] });
+      if (rules !== undefined) {
+        const listed = (await library.history({ id })).at(-1)!.seq;
+        await library.editIncrement(id, { capabilities: [] });
+        await library.editArc(arc, { rules });
+        await library.revert(id, listed, (await library.history({ id })).at(-1)!.seq);
+      }
       return id;
     };
     const ordinary = await listing(plain, "ordinary");
-    const byReading = await listing(reading, "by reading");
-    const byLibrary = await listing(libraryOnly, "by library");
-    await library.editArc(reading, { rules: "- Code carries no comments\n- Read-only: study the form, claim nothing." });
-    await library.editArc(libraryOnly, { rules: "library-only: this arc reads the library." });
+    const byReading = await listing(reading, "by reading", "- Code carries no comments\n- Read-only: study the form, claim nothing.");
+    const byLibrary = await listing(libraryOnly, "by library", "library-only: this arc reads the library.");
     const claimed = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
 
     assert.equal((await claim({ ...as("B"), branch: "codex/mail" }, mail, "the mail")).ok, true);
@@ -341,7 +345,10 @@ test("5.89 · an attached Codex workspace for read-only work claims the incremen
     const arc = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied" })).id;
     const { id: increment } = await library.addIncrement({ arc, title: "study the mail", objective: "study", body: "Read the mail" });
     await library.editIncrement(increment, { capabilities: [mail] });
+    const listed = (await library.history({ id: increment })).at(-1)!.seq;
+    await library.editIncrement(increment, { capabilities: [] });
     await library.editArc(arc, { rules: "- Read-only: study the mail." });
+    await library.revert(increment, listed, (await library.history({ id: increment })).at(-1)!.seq);
     assert.equal((await claim({ ...as("A"), branch: "claude/mail" }, mail, "the mail")).ok, true);
 
     const prepared = await makeWorkspace(as("B"), increment, "studying the mail");

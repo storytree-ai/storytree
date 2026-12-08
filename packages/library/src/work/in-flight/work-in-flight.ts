@@ -1,7 +1,7 @@
 import { byCreation, checkReference, checkReferences, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import { handedClosingSteps } from "./closing-steps.js";
-import { readOnlyListingRefusal, readOnlyReason } from "./read-only-work.js";
+import { checkArcRules, checkMovedListing, checkReadOnlyListing } from "./read-only-work.js";
 import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
@@ -61,7 +61,7 @@ export class WorkInFlight {
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
       await this.#checkLeftOut(fields.leavesOut);
-      await this.#checkReadOnlyListing(fields.arc, fields);
+      await checkReadOnlyListing(this.#records, fields.arc, fields);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
       if (outcome === undefined) {
         const follows = new Set((fields.waits ?? []).map(({ on }) => on));
@@ -170,6 +170,7 @@ export class WorkInFlight {
             `move open increments before closed ones; to reopen this one for it, \`arc park ${arc}\`, move it, then \`arc unpark ${arc}\``,
         );
       }
+      await checkMovedListing(this.#records, increment, arc);
       const moved = (await this.#records.edit(id, { arc }, { ...options, reason })) as SchemaRecord<"increment"> | null;
       await this.#clearAfter(() => this.#clearIfClosed(increment.fields.arc, options));
       return moved;
@@ -187,7 +188,7 @@ export class WorkInFlight {
       const recorded = increment.fields.escape === "none" ? undefined : increment.fields.escape?.story;
       await this.#checkNames(fields, recorded);
       await this.#checkLeftOut(fields.leavesOut);
-      await this.#checkReadOnlyListing(increment.fields.arc, { ...increment.fields, ...fields });
+      await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...fields });
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"increment"> | null;
     });
   }
@@ -372,9 +373,11 @@ export class WorkInFlight {
 
   editArc(id: string, fields: ArcEdit, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
     return this.#serially(async () => {
-      if ((await liveRecord(this.#records, id, ["arc"])) === null) return null;
+      const arc = await liveRecord(this.#records, id, ["arc"]);
+      if (arc === null) return null;
       await checkReferences(this.#records, "stories", fields.stories, "story");
       await checkReferences(this.#records, "links", fields.links, "record");
+      if (fields.rules !== undefined && fields.rules !== arc.fields.rules) await checkArcRules(this.#records, id, fields.rules);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc"> | null;
     });
   }
@@ -576,13 +579,6 @@ export class WorkInFlight {
       const parkedUntil = parked === undefined ? undefined : options?.until;
       return (await this.#records.edit(id, { parked, parkedUntil }, options)) as SchemaRecord<"arc"> | null;
     });
-  }
-
-  async #checkReadOnlyListing(arc: string, fields: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly capabilities?: readonly string[] | undefined }): Promise<void> {
-    if ((fields.capabilities ?? []).length === 0) return;
-    const owner = await liveRecord(this.#records, arc, ["arc"]);
-    const reason = readOnlyReason({ rules: fields.rules, body: fields.body, arcRules: owner?.fields.rules });
-    if (reason !== undefined) throw new RangeError(readOnlyListingRefusal(reason));
   }
 
   async #checkNames(fields: { readonly capabilities?: unknown; readonly links?: unknown; readonly remedies?: unknown; readonly heldOn?: unknown; readonly escape?: Escape | undefined }, recordedStory?: string): Promise<void> {

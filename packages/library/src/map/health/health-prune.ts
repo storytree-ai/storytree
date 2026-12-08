@@ -49,6 +49,11 @@ export function healthPruneMethods(pool: Pool): HealthPruneMethods {
         return totals(rows[0]!);
       }
       const client = await pool.connect();
+      let dropped: Error | undefined;
+      const onError = (error: Error): void => {
+        dropped = error;
+      };
+      client.on("error", onError);
       try {
         await client.query("BEGIN");
         await client.query("SELECT record_event_repair($1)", [REASON]);
@@ -60,10 +65,11 @@ export function healthPruneMethods(pool: Pool): HealthPruneMethods {
         await client.query("COMMIT");
         return totals(rows[0]!);
       } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw dropped ?? error;
       } finally {
-        client.release();
+        client.off("error", onError);
+        client.release(dropped);
       }
     },
   };

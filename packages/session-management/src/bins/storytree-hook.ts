@@ -30,7 +30,7 @@ export function hookCommand({ declaredCapabilities, readsCode, isCode, guardMs }
   process.stdin.on("end", () => {
     clock.add("startup", performance.now());
     if (process.argv[2] === "statusline") {
-      void statusLine(input).then((line) => process.stdout.write(line, () => process.exit(0)));
+      void statusLine(input, guardMs).then((line) => process.stdout.write(line, () => process.exit(0)));
       return;
     }
     if (atOnce) {

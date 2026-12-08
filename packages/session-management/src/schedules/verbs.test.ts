@@ -34,7 +34,7 @@ const prepWake = verbNamed("prep-wake");
 const NOTE = { text: "The arcs drawer hides the island I clicked", surface: "arcs", version: "0.3.99", window: { width: 1440, height: 960 }, theme: "dark" as const, at: "2026-10-21T12:00:00.000Z" };
 const PROCESS = { description: "A routine", statement: "S", trigger: "When due", steps: "1. Do it", surfaces: "The box", failureModes: "None" };
 
-async function withRunner(body: (context: SessionVerbContext, library: Library, log: ActivityLog) => Promise<void>): Promise<void> {
+async function withRunner(body: (context: SessionVerbContext & { server: NonNullable<SessionVerbContext["server"]> }, library: Library, log: ActivityLog) => Promise<void>): Promise<void> {
   const server = await connect({ url: testServerUrl() });
   try {
     await withLibrary(async (library) => {

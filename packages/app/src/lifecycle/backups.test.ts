@@ -201,7 +201,7 @@ test("10.3 · backUp writes each page into the partial file before asking for th
     for (const [at, page] of script.entries()) {
       if (at > 0) {
         const written = readFileSync(partial, "utf8");
-        const last = JSON.stringify(rowsOf(script[at - 1]!).at(-1));
+        const last = at === 1 ? JSON.stringify(head).slice(0, -1) : JSON.stringify(rowsOf(script[at - 1]!).at(-1));
         seen.push(`${at}:${written.includes(last)}`);
       }
       yield page;

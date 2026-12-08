@@ -196,6 +196,41 @@ test("1.34 a snapshot leaves the embedding cache out, a restore of one that carr
   }
 });
 
+test("1.54 a snapshot carries the project's health runs, and a restore into an empty project puts them back, so healthRuns reads the same runs, oldest first, with their commits, times, writers, sources and verdicts", async () => {
+  const [name, copy] = [uniqueProjectName(), uniqueProjectName()];
+  await withServer([name, copy], async (storytree) => {
+    const library = await storytree.openProject(name);
+    const story = await library.addStory({ title: "The kettle", description: "It boils water." });
+    const capability = await library.addCapability({ story: story.id, title: "1 · Heating" });
+    const boil = await library.addContract({ capability: capability.id, title: "1.1 · It reaches the boil" });
+    const quiet = await library.addContract({ capability: capability.id, title: "1.2 · It clicks off" });
+    await library.recordHealthRun({
+      commit: "a".repeat(40),
+      by: "storytree test run on CI",
+      source: "ci",
+      run: "https://github.com/acme/kettle/actions/runs/7",
+      verdicts: [{ contract: boil.id, state: "passing", note: "2/2 tests passed" }, { contract: quiet.id, state: "failing", note: "1/2 tests passed" }],
+    });
+    await library.recordHealthRun({ commit: "b".repeat(40), by: "a local test run", verdicts: [{ contract: quiet.id, state: "passing" }] });
+    const ids = [boil.id, quiet.id];
+    const before = await library.healthRuns(ids);
+    assert.equal(before.length, 2, "the two runs were recorded");
+
+    const snapshot = await storytree.snapshot(name);
+    assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot, "still plain data, as a file holds it");
+    await storytree.restore(copy, JSON.parse(JSON.stringify(snapshot)) as ProjectSnapshot);
+
+    const restored = await storytree.openProject(copy);
+    assert.deepEqual(await restored.healthRuns(ids), before, "the same runs, oldest first, with their commits, times, writers, sources, run names and verdicts");
+    assert.deepEqual((await storytree.snapshot(copy)).healthRuns, snapshot.healthRuns, "a snapshot of the restored project carries them again");
+
+    const next = await restored.recordHealthRun({ commit: "c".repeat(40), by: "a local test run", verdicts: [{ contract: boil.id, state: "passing" }] });
+    assert.deepEqual((await restored.healthRuns(ids)).map(({ commit }) => commit), ["a".repeat(40), "b".repeat(40), next.commit], "the next run is read after the restored ones");
+    await library.close();
+    await restored.close();
+  });
+});
+
 async function slowLink(delayMs: number): Promise<{ url: string; close(): Promise<void> }> {
   const target = new URL(testServerUrl());
   const sockets = new Set<Socket>();

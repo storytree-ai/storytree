@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { leasesPool } from "@storytree/leases";
+import { connect } from "@storytree/library";
 import { SESSION_ENV, WATCHED_HARNESSES, type WatchedHarness } from "@storytree/project-and-caller/caller";
+import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { SCHEDULE_FAMILIES } from "@storytree/session-management/schedules/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
@@ -14,10 +17,21 @@ import { family } from "./mount.js";
 
 const prepWake = family(SCHEDULE_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
 
-const listener: Context = (() => {
-  const caller = { library: { name: "p", list: async () => [] }, project: "p", session: "listener", folder: "/work", log: { lines: async () => [] } } as unknown as Awaited<ReturnType<Context["activityContext"]>>;
-  return { cwd: "/work", out: () => {}, activityContext: async () => caller } as unknown as Context;
-})();
+async function withListener(work: (listener: Context) => Promise<void>): Promise<void> {
+  const server = await connect({ url: testServerUrl() });
+  try {
+    const caller = { library: { name: "p", list: async () => [] }, project: "p", session: "listener", folder: "/work", log: { lines: async () => [] }, server } as unknown as Awaited<ReturnType<Context["activityContext"]>>;
+    const listener = { cwd: "/work", out: () => {}, activityContext: async () => caller } as unknown as Context;
+    await work(listener);
+  } finally {
+    try {
+      const db = await leasesPool(server);
+      await db.query("DELETE FROM lease_tickets WHERE key = 'question-prep'");
+    } finally {
+      await server.close();
+    }
+  }
+}
 
 async function fromTheListener<T>(work: () => Promise<T>): Promise<T> {
   const names = [...(WATCHED_HARNESSES as readonly WatchedHarness[]).flatMap((harness) => harness.shellSession === undefined ? [] : [harness.shellSession]), SESSION_ENV];
@@ -56,21 +70,23 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
 test("18.5 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts the prep run for the ids and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
-    await withFakeSystemdRun(async (argv) => {
-      const ids = ["question_000000000001", "question_000000000002"];
-      const woke = await fromTheListener(() => prepWake.act(parseArgs([...ids, "--held", "voice run 7 holds the box", "--dir", dir], [], "/work"), listener));
+    await withListener(async (listener) => {
+      await withFakeSystemdRun(async (argv) => {
+        const ids = ["question_000000000001", "question_000000000002"];
+        const woke = await fromTheListener(() => prepWake.act(parseArgs([...ids, "--held", "voice run 7 holds the box", "--dir", dir], [], "/work"), listener));
 
-      assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
-      assert.match(woke.text, /question prep: started prep-\d{4}-\d\d-\d\d-\d\d-1 for /, woke.text);
-      const run = /started (prep-[\d-]+) for/.exec(woke.text)![1]!;
-      assert.deepEqual((await readdir(dir)).includes("pending.json") ? JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) : [], [], "nothing is left pending");
-      const asked = await argv();
-      const unit = (JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
-      assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
-      assert.deepEqual(asked.slice(0, 3), ["--user", "--collect", `--unit=${unit}`]);
-      assert.ok(asked.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
-      const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
-      for (const id of ids) assert.ok(brief.includes(id), `the brief names ${id}`);
+        assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
+        assert.match(woke.text, /question prep: started prep-\d{4}-\d\d-\d\d-\d\d-1 for /, woke.text);
+        const run = /started (prep-[\d-]+) for/.exec(woke.text)![1]!;
+        assert.deepEqual((await readdir(dir)).includes("pending.json") ? JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) : [], [], "nothing is left pending");
+        const asked = await argv();
+        const unit = (JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
+        assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+        assert.deepEqual(asked.slice(0, 3), ["--user", "--collect", `--unit=${unit}`]);
+        assert.ok(asked.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
+        const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
+        for (const id of ids) assert.ok(brief.includes(id), `the brief names ${id}`);
+      });
     });
   } finally {
     await removeTemp(dir);
@@ -80,12 +96,14 @@ test("18.5 · the voice listener, which has no agent session in its environment,
 test("18.5 · the voice listener's end-mark wake, `schedule prep-wake` with no ids and no agent session in its environment, is not refused: with nothing raised, pending or running it says there is nothing to start and starts nothing", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
-    await withFakeSystemdRun(async (argv) => {
-      const woke = await fromTheListener(() => prepWake.act(parseArgs(["--dir", dir], [], "/work"), listener));
+    await withListener(async (listener) => {
+      await withFakeSystemdRun(async (argv) => {
+        const woke = await fromTheListener(() => prepWake.act(parseArgs(["--dir", dir], [], "/work"), listener));
 
-      assert.equal(woke.text, "question prep: nothing to start.");
-      assert.deepEqual(await readdir(dir), [], "no run was started and nothing is pending");
-      assert.deepEqual(await argv(), [], "systemd-run was not run");
+        assert.equal(woke.text, "question prep: nothing to start.");
+        assert.deepEqual(await readdir(dir), [], "no run was started and nothing is pending");
+        assert.deepEqual(await argv(), [], "systemd-run was not run");
+      });
     });
   } finally {
     await removeTemp(dir);

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import * as leaseCore from "../../../leases/src/index.js";
+import * as leaseCore from "@storytree/leases";
 import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-feedback/kinds";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";

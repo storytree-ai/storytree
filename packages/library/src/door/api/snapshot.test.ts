@@ -4,7 +4,7 @@ import { connect as dial, createServer, type AddressInfo, type Socket } from "no
 import { test } from "node:test";
 
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
-import { connect, RestoreRefusedError, type Library, type ProjectSnapshot, type Storytree } from "../../index.js";
+import { connect, RestoreRefusedError, type Library, type ProjectSnapshot, type SnapshotPage, type Storytree } from "../../index.js";
 import { connect as connectWithSeams } from "../../project/open/storytree.js";
 
 async function withServer(projects: readonly string[], body: (storytree: Storytree) => Promise<void>): Promise<void> {
@@ -194,6 +194,80 @@ test("1.34 a snapshot leaves the embedding cache out, a restore of one that carr
       await dropTestDatabases([`storytree_${name}`, `storytree_${copy}`, `storytree_${old}`]);
     }
   }
+});
+
+async function pagesOf(storytree: Storytree, name: string, pageSize: number): Promise<SnapshotPage[]> {
+  const pages: SnapshotPage[] = [];
+  for await (const page of storytree.snapshotPages(name, { pageSize })) pages.push(page);
+  return pages;
+}
+
+const kindOf = (page: SnapshotPage): string => Object.keys(page)[0]!;
+
+test("1.53 snapshotPages yields one head, then bounded records, history and media pages, which together equal the snapshot", async () => {
+  const name = uniqueProjectName();
+  await withServer([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+    const note = await library.defineTerm({ term: "Approved look", meaning: "The kettle, as approved." });
+    await library.attachMedia(note.id, { name: "kettle.png", type: "image/png", bytes: Uint8Array.from([0x89, 0x50, 1, 2, 3]) }, { actor: "tester" });
+    await library.attachMedia(note.id, { name: "kettle.webm", type: "video/webm", bytes: Uint8Array.from([4, 5, 6, 7]) }, { actor: "tester" });
+
+    const pages = await pagesOf(storytree, name, 2);
+    const whole = await storytree.snapshot(name);
+
+    const kinds = pages.map(kindOf);
+    assert.equal(kinds[0], "head");
+    assert.equal(kinds.filter((kind) => kind === "head").length, 1, "exactly one head");
+    const rank = { head: 0, records: 1, history: 2, media: 3 } as const;
+    assert.deepEqual(kinds, [...kinds].sort((a, b) => rank[a as keyof typeof rank] - rank[b as keyof typeof rank]), `head, records, history, media in that order, got ${kinds.join(" ")}`);
+    assert.ok(kinds.filter((kind) => kind === "records").length > 1, "the records span more than one page at pageSize 2");
+    assert.ok(kinds.filter((kind) => kind === "history").length > 1, "the history spans more than one page at pageSize 2");
+    assert.ok(kinds.includes("media"), "the project's media is yielded");
+    for (const page of pages) {
+      const rows = Object.values(page)[0] as unknown;
+      if (!Array.isArray(rows)) continue;
+      assert.ok(rows.length >= 1 && rows.length <= 2, `a ${kindOf(page)} page holds 1 to 2 rows, got ${rows.length}`);
+    }
+
+    const head = (pages[0] as { head: Record<string, unknown> }).head;
+    assert.deepEqual(Object.keys(head).sort(), ["format", "project", "takenAt", "version"], "the head carries no rows");
+    const joined = (key: "records" | "history" | "media") => pages.flatMap((page) => key in page ? (page as unknown as Record<string, unknown[]>)[key]! : []);
+    assert.deepEqual({ ...head, records: joined("records"), history: joined("history"), media: joined("media") }, { ...whole, takenAt: head.takenAt }, "the pages together are the snapshot");
+    await library.close();
+  });
+});
+
+test("1.53 snapshotPages yields no media page for a project holding no media", async () => {
+  const name = uniqueProjectName();
+  await withServer([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+
+    const kinds = (await pagesOf(storytree, name, 2)).map(kindOf);
+
+    assert.ok(kinds.includes("records") && kinds.includes("history"));
+    assert.ok(!kinds.includes("media"), `no media page, got ${kinds.join(" ")}`);
+    await library.close();
+  });
+});
+
+test("1.53 a caller that stops reading after the head leaves the project readable and the connection closable", async () => {
+  const name = uniqueProjectName();
+  await withServer([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+    const before = await storytree.snapshot(name);
+
+    for await (const page of storytree.snapshotPages(name, { pageSize: 2 })) {
+      assert.equal(kindOf(page), "head");
+      break;
+    }
+
+    const after = await storytree.snapshot(name);
+    assert.deepEqual({ ...after, takenAt: "" }, { ...before, takenAt: "" });
+    await library.close();
+  });
 });
 
 async function slowLink(delayMs: number): Promise<{ url: string; close(): Promise<void> }> {

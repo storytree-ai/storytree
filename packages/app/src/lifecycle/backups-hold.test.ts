@@ -9,7 +9,7 @@ test("10.1 a failed snapshot releases the restart hold, and stopping prevents la
   const logs: string[] = [];
   const backups = keepBackups({ dir: "/unused", log: line => logs.push(line), storytree: {
     listProjects: async () => { reads++; return projects.promise; },
-    snapshot: async () => { throw new Error("snapshot interrupted"); },
+    snapshotPages: async function* () { throw new Error("snapshot interrupted"); },
   } });
   t.after(() => backups.stop());
   assert.equal(backups.canRestart(), false, "the hold starts before even the project list returns");

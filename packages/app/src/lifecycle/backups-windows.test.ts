@@ -5,8 +5,19 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { ProjectSnapshot } from "@storytree/library";
+import type { ProjectSnapshot, SnapshotPage } from "@storytree/library";
 import { backUp, keepBackups } from "./backups.js";
+
+function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
+  return async function* () {
+    const { records, history, media, ...head } = snapshot;
+    yield { head };
+    const lists = [["records", records], ["history", history], ["media", media ?? []]] as const;
+    for (const [key, rows] of lists) {
+      for (let at = 0; at < rows.length; at += pageSize) yield { [key]: rows.slice(at, at + pageSize) } as SnapshotPage;
+    }
+  };
+}
 
 const snapshot: ProjectSnapshot = {
   format: "storytree-project-snapshot", version: 1, project: "synthetic", takenAt: "2026-10-08T00:00:00.000Z",
@@ -52,7 +63,7 @@ for (const existing of [false, true]) {
     }) as typeof write);
     syncBuiltinESMExports();
     t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-    const written = await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshot: async () => snapshot } });
+    const written = await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshotPages: pagesOf(snapshot) } });
     assert.equal(observed, true);
     assert.deepEqual(written, [path.join(folder, stamp)]);
     assertPrivate(written);
@@ -91,7 +102,7 @@ test("10.1 · Windows repairs retained snapshots before freshness reuse, includi
   let taken = 0;
   const backups = keepBackups({ dir, log: line => logs.push(line), storytree: {
     listProjects: async () => { assertPrivate(owned); return ["fresh"]; },
-    snapshot: async () => { taken++; return snapshot; },
+    snapshotPages: async function* () { taken++; yield* pagesOf(snapshot)(); },
   } });
   t.after(() => backups.stop());
   await new Promise(resolve => setImmediate(resolve));
@@ -110,12 +121,12 @@ test("10.1 · a Windows permission failure prevents snapshot bytes and freshness
   const mock = t.mock.method(childProcess, "execFileSync", () => { throw new Error("synthetic ACL refusal"); });
   syncBuiltinESMExports();
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-  await assert.rejects(backUp({ dir, projects: ["synthetic"], storytree: { snapshot: async () => snapshot } }), /synthetic ACL refusal/);
+  await assert.rejects(backUp({ dir, projects: ["synthetic"], storytree: { snapshotPages: pagesOf(snapshot) } }), /synthetic ACL refusal/);
   assert.deepEqual(fs.readdirSync(dir), [], "no snapshot bytes are written when privacy could not be established");
   const logs: string[] = [];
   let listed = false;
   const backups = keepBackups({ dir, log: line => logs.push(line), storytree: {
-    listProjects: async () => { listed = true; return []; }, snapshot: async () => snapshot,
+    listProjects: async () => { listed = true; return []; }, snapshotPages: pagesOf(snapshot),
   } });
   t.after(() => backups.stop());
   await new Promise(resolve => setImmediate(resolve));

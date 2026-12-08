@@ -45,7 +45,7 @@ if [ -d "$TELL_FROM" ]; then
   backup=$(node -e '
     const fs = require("fs"), path = require("path");
     const dir = process.argv[1];
-    const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => fs.existsSync(path.join(dir, n, "uploaded.json"))).sort() : [];
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{8}$/.test(n) && fs.existsSync(path.join(dir, n, "uploaded.json"))).sort() : [];
     const name = names[names.length - 1];
     if (!name) process.exit(0);
     const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, name, f), "utf8"));

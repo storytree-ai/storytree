@@ -47,14 +47,19 @@ test("3.12 · phrase returns complete JSON records, selections and a continuatio
 
 test("3.1 `read` returns the whole body", async () => {
   await inWorld(command, async (world) => {
+    const run = async (args: string[]): Promise<Awaited<ReturnType<World["run"]>>> => {
+      let ran = await world.run(args);
+      for (let tries = 1; tries < 3 && /isn't reachable: its database took longer than/.test(ran.stderr); tries++) ran = await world.run(args);
+      return ran;
+    };
     const library = await world.library();
     const body = "First paragraph.\n\n" + "A long record keeps all of its words. ".repeat(80) + "\nLast paragraph.";
     const note = await library.defineTerm({ term: "Long record", meaning: body });
-    const ran = await world.run(["library", "read", note.id]);
+    const ran = await run(["library", "read", note.id]);
     assert.equal(ran.code, 0, ran.stderr);
     assert.ok(ran.stdout.includes(body), ran.stdout);
     assert.ok(ran.stdout.includes(note.id));
-    const missing = await world.run(["library", "read", "definition_missing"]);
+    const missing = await run(["library", "read", "definition_missing"]);
     assert.equal(missing.code, 1);
     assert.match(missing.stderr, /no record/);
   });

@@ -48,12 +48,16 @@ const execFileAsync = promisify(execFile);
 async function privatePath(file: string, directory: boolean): Promise<void> {
   if (process.platform !== "win32") return chmodSync(file, directory ? 0o700 : 0o600);
   const run = async (command: string, args: string[]) => {
-    try {
-      const ran = await execFileAsync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", command), args, { encoding: "utf8", timeout: 10_000, windowsHide: true });
-      return ran.stdout;
-    } catch (error) {
-      const failed = error as { message?: string; stderr?: string };
-      throw new Error(`${command} ${args.join(" ")} failed: ${failed.stderr || failed.message}`);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const ran = await execFileAsync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", command), args, { encoding: "utf8", timeout: 10_000, windowsHide: true });
+        return ran.stdout;
+      } catch (error) {
+        const failed = error as { message?: string; stderr?: string; killed?: boolean; signal?: string | null; code?: unknown };
+        const timedOut = failed.killed === true || (failed.signal !== undefined && failed.signal !== null) || failed.code === "ETIMEDOUT";
+        if (timedOut && attempt < 3) continue;
+        throw new Error(`${command} ${args.join(" ")} failed: ${failed.stderr || failed.message}`);
+      }
     }
   };
   const sid = currentSid ??= (await run("whoami.exe", ["/user", "/fo", "csv", "/nh"])).match(/,"(S-1-\d+(?:-\d+)+)"\s*$/)?.[1];

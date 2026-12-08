@@ -191,7 +191,12 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
       onWait?.(seen.inUse);
     }
     if (policy === "refuse") return undefined;
-    await sleep(pollMs);
+    try {
+      await sleep(pollMs);
+    } catch (error) {
+      await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
+      throw error;
+    }
   }
 }
 

@@ -35,6 +35,43 @@ TELL_FROM=${STORYTREE_TELL_FROM:-$FACTORY/storytree}
 if [ -d "$TELL_FROM" ]; then
   (cd "$TELL_FROM" && pnpm -s storytree health tell) || echo "factory-health: telling the verdict turns CI could not failed; the next tick tries again"
   (cd "$TELL_FROM" && pnpm -s storytree session prune-transcripts) || echo "factory-health: the transcript retention pass (storytree session prune-transcripts) failed; the next tick tries again"
+  BACKUPS=${STORYTREE_LIBRARY_BACKUPS:-$HOME/storytree-lanes/library-backups}
+  PRUNE_LAST=${STORYTREE_ACTIVITY_PRUNE_LAST:-$HOME/storytree-lanes/factory-health/activity-prune.last}
+  PRUNE_LOG=${STORYTREE_ACTIVITY_PRUNE_LOG:-$HOME/storytree-lanes/factory-health/activity-prune.log}
+  backup=$(node -e '
+    const fs = require("fs"), path = require("path");
+    const dir = process.argv[1];
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{8}$/.test(n) && fs.existsSync(path.join(dir, n, "uploaded.json"))).sort() : [];
+    const name = names[names.length - 1];
+    if (!name) process.exit(0);
+    const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, name, f), "utf8"));
+    const holds = (read("manifest.json").databases || []).some((d) => d.name === "storytree-activity");
+    const at = Date.parse(read("uploaded.json").at);
+    if (holds && Date.now() - at <= 24 * 3600 * 1000) console.log(name);
+  ' "$BACKUPS" 2>/dev/null) || backup=""
+  if [ -z "$backup" ]; then
+    echo "factory-health: the activity prune waits for a backup holding the activity log, uploaded within a day"
+  else
+    due=$(node -e '
+      const fs = require("fs");
+      const [file, backup] = process.argv.slice(1);
+      if (!fs.existsSync(file)) { console.log("yes"); process.exit(0); }
+      const [at, last] = fs.readFileSync(file, "utf8").trim().split(" ");
+      const old = Date.now() - Date.parse(at) >= 7 * 24 * 3600 * 1000;
+      console.log(last !== backup && (old || Number.isNaN(Date.parse(at))) ? "yes" : "no");
+    ' "$PRUNE_LAST" "$backup" 2>/dev/null) || due="yes"
+    if [ "$due" = "yes" ]; then
+      if tally=$(cd "$TELL_FROM" && pnpm -s storytree activity prune --apply --project storytree); then
+        mkdir -p "$(dirname "$PRUNE_LOG")" "$(dirname "$PRUNE_LAST")"
+        now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        printf '%s activity prune after backup %s\n%s\n' "$now" "$backup" "$tally" >> "$PRUNE_LOG"
+        echo "$now $backup" > "$PRUNE_LAST"
+        echo "factory-health: the activity prune ran after backup $backup"
+      else
+        echo "factory-health: the activity prune (storytree activity prune --apply) failed; the next tick tries again"
+      fi
+    fi
+  fi
 else
   echo "factory-health: no storytree checkout at $TELL_FROM to tell the verdict turns CI could not from; the next tick tries again"
 fi

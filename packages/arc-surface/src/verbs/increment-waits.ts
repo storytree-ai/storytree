@@ -4,6 +4,7 @@ import { releasedAsking, type ArcVerbContext } from "./context.js";
 import { NO_TOOL, actionRankOf, fieldsOf, needed, releasedBy, releaserOf } from "./verb-fields.js";
 
 export const incrementWait = verb({
+  baseSet: "process_2fba4f97e275 · Keeping owner actions current",
   command: {
     family: "arc increment",
     name: "wait",
@@ -39,6 +40,7 @@ export const incrementWait = verb({
 });
 
 export const incrementUnwait = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "arc increment",
     name: "unwait",

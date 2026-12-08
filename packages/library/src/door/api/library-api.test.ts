@@ -212,6 +212,7 @@ const RUNTIME_EXPORTS = [
   "planGuidance",
   "pluginSchema",
   "pullSaid",
+  "readOnlyReason",
   "referenceEdgesOf",
   "setInstalledAppUpdate",
   "useStoryKinds",

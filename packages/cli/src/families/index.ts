@@ -123,6 +123,6 @@ export function inOrder(placed: readonly Placed[]): Family[] {
 
 export async function surfaces(cwd: string) {
   const { servedTools } = await import("@storytree/mcp-server");
-  const tools = (await servedTools(cwd)).map(({ name, consumers }) => ({ verb: name, consumers }));
+  const tools = (await servedTools(cwd)).map(({ name, consumers, baseSet }) => ({ verb: name, consumers, ...(baseSet === undefined ? {} : { baseSet }) }));
   return { commands: commandsOf(FAMILIES), tools, twins: twinsOf(declared.parts) };
 }

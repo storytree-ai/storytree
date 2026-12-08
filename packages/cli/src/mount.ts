@@ -138,6 +138,7 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
     summary: face.summary,
     switches,
     consumers: consumersOf(declared),
+    ...(declared.baseSet === undefined ? {} : { baseSet: declared.baseSet }),
     async act(args, context) {
       try {
         const given = commandInput(taking, { word: (index) => args.words[index], flag: (name) => args.text(name), flags: (name) => args.texts(name), has: (name) => args.has(name), names: () => args.names });

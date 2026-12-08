@@ -6,6 +6,7 @@ import { CLOSE_INPUTS, INCREMENT_USAGE, PLAN_INPUTS, closeOf, incrementOf, machi
 import { NO_TOOL, actionRankOf, fieldsOf } from "./verb-fields.js";
 
 export const incrementNew = verb({
+  baseSet: "process_49535f785dc6 · Routing feedback notes",
   command: { family: "arc increment", name: "new", summary: "park an increment on an arc, as a proposal", usage: `arc increment new ${INCREMENT_USAGE} [--waits-on a,b --wait-reason <why>] [--wait-for owner --wait-note <text|@file> --wait-why <text|@file> [--wait-rank <n>]]` },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -55,6 +56,7 @@ export const incrementAdd = verb({
 });
 
 export const incrementClose = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   command: {
     family: "arc increment",
     name: "close",
@@ -95,6 +97,7 @@ export const incrementUnstart = verb({
 });
 
 export const incrementEdit = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "arc increment",
     name: "edit",

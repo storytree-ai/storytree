@@ -15,12 +15,12 @@ export function doorsTable(short: Reading, long: Reading): string {
     const near = short.surfaces.find((other) => other.door === door && other.verb === one.verb);
     const use = [String(near?.calls ?? 0), String(near?.sessions ?? 0), String(one.calls), String(one.sessions)];
     if (!declared) return [one.verb, ...use];
-    return [one.verb, (one.consumers ?? []).join(", "), ...use, !one.judged ? "not judged" : one.calls === 0 ? "unused" : ""];
+    return [one.verb, (one.consumers ?? []).join(", "), ...use, !one.judged ? `not judged${one.baseSet === undefined ? "" : `: ${one.baseSet}`}` : one.calls === 0 ? "unused" : ""];
   });
   const heads = [`calls ${sd}d`, `sessions ${sd}d`, `calls ${ld}d`, `sessions ${ld}d`];
   section(out, "Commands", ["consumers", ...heads, ""], surface("command", true));
   section(out, "Tools", ["consumers", ...heads, ""], surface("tool", true));
-  out.push(`Unused: no call in ${ld} days. Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session.`);
+  out.push(`Unused: no call in ${ld} days. Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session; or it is in the base set, with the reason it stays.`);
   section(out, "Answered by neither door's list (help, a family a word was refused in)", heads, [...surface("command", false), ...surface("tool", false)]);
 
   section(out, "Words refused as unknown", [`${sd}d`, `${ld}d`, "the refusal named"], long.misses.map((miss) => {

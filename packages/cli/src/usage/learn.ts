@@ -181,7 +181,7 @@ function fallbacks(lines: readonly DoorLine[], pointers: readonly Pointer[]): Fa
 }
 
 function disuse(calls: ReadonlyMap<string, number>, { commands, tools, twins }: Surfaces, old: (...verbs: string[]) => boolean): { cuts: CutGroup[]; gaps: Gap[] } {
-  const agentOnly = new Set([...commands, ...tools].filter(({ consumers }) => judgedByLines(consumers)).map(({ verb }) => verb));
+  const agentOnly = new Set([...commands, ...tools].filter(({ consumers, baseSet }) => judgedByLines(consumers, baseSet)).map(({ verb }) => verb));
   const unused = (verb: string) => agentOnly.has(verb) && (calls.get(verb) ?? 0) === 0;
   const groups = new Map<string, Candidate[]>();
   const add = (group: string, candidate: Candidate) => groups.set(group, [...(groups.get(group) ?? []), candidate]);

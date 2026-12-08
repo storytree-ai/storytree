@@ -6,6 +6,7 @@ import type { WatcherReading } from "./harvest.js";
 type HarvestPlace = VerbContext & { watcher?(): Promise<WatcherReading> };
 
 const ci = verb({
+  baseSet: "process_fa3bd3b16561 · Failed CI harvest",
   command: { family: "redblue", name: "ci", summary: "sort every failed CI run of the last days once: infra counted, each flaky test to its one investigation, each real failure and escape to an escape pattern for you to judge" },
   tool: { absent: "a step for the Mint box's daily scheduled process, whose agent then judges the escape patterns it recorded" },
   inputs: { days: { kind: "count", optional: true, describe: "how many days back to list failed runs; 7 when not given" } },

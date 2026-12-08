@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
+import { readOnlyReason } from "@storytree/library";
 import { NO_REPOSITORY_COMMANDS } from "../activity/git.js";
 import { claim, claimAll, claimRefusal, readClaim, readClaims, release, type Claim, type ClaimAllAnswer, type ClaimAnswer, type ClaimContext, type Held } from "./claims.js";
 import { endIfMerged, ghAllOpenPulls, inMergeQueue, type MergeWatch } from "./merges.js";
@@ -256,7 +257,10 @@ async function workspaceRefusal(context: WorkspaceContext, id: string, reason: s
 async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[] } | ListedHeld> {
   const work = await context.library.get(id);
   if (work?.type !== "increment") return { capabilities: [], ambiguous: [] };
-  const fields = work.fields as { capabilities?: string[]; body?: string; links?: string[] };
+  const fields = work.fields as { arc?: string; capabilities?: string[]; body?: string; rules?: string; links?: string[] };
+  const arc = fields.arc === undefined ? undefined : await context.library.get(fields.arc);
+  const arcRules = (arc?.fields as { rules?: string } | undefined)?.rules;
+  if (readOnlyReason({ rules: fields.rules, body: fields.body, arcRules }) !== undefined) return { capabilities: [], ambiguous: [] };
   const listed = [...new Set(fields.capabilities ?? [])].sort();
   const filled = listed.length === 0 ? await fillCapabilities(context, id, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
   const free: string[] = [];

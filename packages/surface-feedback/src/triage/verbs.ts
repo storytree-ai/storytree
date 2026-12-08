@@ -28,6 +28,7 @@ async function noteOf(context: VerbContext, id: string): Promise<Note> {
 }
 
 const list = verb({
+  baseSet: "process_49535f785dc6 · Routing feedback notes",
   consumers: ["agent"],
   command: { family: "feedback", name: "list", summary: "the owner's feedback notes waiting to be routed, oldest first; with --all, the routed ones too, each with its route", usage: "feedback list [--all]" },
   tool: { absent: NO_TOOL },
@@ -47,6 +48,7 @@ const list = verb({
 });
 
 const show = verb({
+  baseSet: "process_49535f785dc6 · Routing feedback notes, step 2",
   consumers: ["agent"],
   command: { family: "feedback", name: "show", summary: "read one feedback note whole, with the element it points at, and, given a file, save the picture of the window it was sent from and the one cut to its element beside it", usage: "feedback show <feedback> [--screenshot <file.jpg>]" },
   tool: { absent: NO_TOOL },
@@ -112,6 +114,7 @@ function anchorLines(anchor: NonNullable<Note["fields"]["anchor"]>): string[] {
 }
 
 const route = verb({
+  baseSet: "process_49535f785dc6 · Routing feedback notes",
   consumers: ["agent"],
   command: {
     family: "feedback",

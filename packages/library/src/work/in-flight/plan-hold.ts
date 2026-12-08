@@ -86,7 +86,7 @@ export async function holdPlanChange(library: PlanEditors, claims: readonly Plan
 }
 
 export function heldSaid(increment: string): string {
-  return `pending on increment ${increment} until its branch merges; the live plan is unchanged. Reading the increment lists it.`;
+  return `pending on increment ${increment}; the live plan is unchanged until it applies when ${increment} lands, at its pull request's merge or, for one that lands with no storytree pull request, when it closes landed. Reading the increment lists it.`;
 }
 
 export async function heldPending(library: PlanEditors, claims: readonly PlanClaim[], session: string): Promise<readonly PendingChange[]> {
@@ -107,7 +107,7 @@ async function refuseSplitNest(library: PlanEditors, claims: readonly PlanClaim[
   const increment = heldIncrement(claims, session);
   if (increment === undefined || (await plannedBy(library, increment, id))) return undefined;
   const parent = typeof fields["parent"] === "string" ? `parent ${fields["parent"]}` : "parent (cleared)";
-  return `Refused, nothing written: the ${parent} of capability ${id} goes to the live plan at once, but its ${others.join(", ")} would wait on increment ${increment} until its branch merges, so one edit cannot carry both. Give --parent alone (applied to the live plan at once), the ${others.join(", ")} in an edit of their own (pending on ${increment}), or the whole edit with --live.`;
+  return `Refused, nothing written: the ${parent} of capability ${id} goes to the live plan at once, but its ${others.join(", ")} would wait on increment ${increment} until it lands, so one edit cannot carry both. Give --parent alone (applied to the live plan at once), the ${others.join(", ")} in an edit of their own (pending on ${increment}), or the whole edit with --live.`;
 }
 
 function namedHold(claims: readonly PlanClaim[], session: string, named: string | undefined): { readonly pend?: string; readonly refused?: string } {

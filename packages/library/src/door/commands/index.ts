@@ -16,6 +16,7 @@ export type { LibraryVerbContext } from "./inputs.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "../../knowledge/index.js";
 
 const search = verb({
+  baseSet: "process_693209c6a91a · Library edit ceremony",
   command: {
     family: "library",
     name: "search",
@@ -116,6 +117,7 @@ const exact = verb({
 });
 
 const links = verb({
+  baseSet: "process_693209c6a91a · Library edit ceremony",
   command: { family: "library", name: "links", summary: "the artifacts that link to an artifact", usage: "library links <artifact>" },
   tool: NOT_A_TOOL,
   inputs: { artifact: { kind: "text", word: 0, optional: true, describe: "the artifact's id" } },
@@ -153,6 +155,7 @@ const related = verb({
 });
 
 const create = verb({
+  baseSet: "process_693209c6a91a · Library edit ceremony",
   command: { family: "library", name: "new", summary: "write a new record of any kind, the library judging its fields", usage: "library new <kind> --<field> <value|@file> …" },
   tool: NOT_A_TOOL,
   writes: true,
@@ -242,6 +245,7 @@ export function wholeRecord(record: Stored): string {
 }
 
 const read = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: { family: "library", name: "read", summary: "records, whole, in one start (--linked adds the records their id lists name); or one record's field exactly as stored; --project reads its factory's library or a project it builds", usage: "library read <id|decision number> [<id>…] [--linked] [--field <name> [--out <file>]] [--project <project>]" },
   tool: NOT_A_TOOL,
   inputs: {
@@ -299,6 +303,7 @@ function pendingSaid(pending: readonly PendingChange[]): string[] {
 }
 
 const edit = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
   tool: NOT_A_TOOL,
   writes: true,
@@ -348,7 +353,7 @@ const edit = verb({
     if ("held" in done) {
       const drop = `arc increment drop-pending ${done.held} ${id} --reason <why>`;
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} If ${done.held} will have no branch, run ${drop}, then this edit again with --live.`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run ${drop}, then this edit again with --live.`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }
@@ -438,6 +443,7 @@ function matches(stored: unknown, value: unknown): boolean {
 }
 
 const list = verb({
+  baseSet: "process_693209c6a91a · Library edit ceremony",
   command: { family: "library", name: "list", summary: "every live record of a kind, optionally filtered by fields (a list field matches when its list holds the value, or equals a whole list given as JSON); a kind that declares a state leaves its settled records out unless --all or a --where on that state field; --open keeps only open increments", usage: "library list <kind> [--where <field>=<value>]… [--all] [--open]" },
   tool: NOT_A_TOOL,
   inputs: {
@@ -474,6 +480,7 @@ const list = verb({
 });
 
 const history = verb({
+  baseSet: "process_693209c6a91a · Library edit ceremony",
   command: { family: "library", name: "history", summary: "every write with its writer; --fields includes stored fields after each write (last state for retirement)", usage: "library history <id> [--fields]" },
   tool: NOT_A_TOOL,
   inputs: {

@@ -63,22 +63,28 @@ test("3.19 a Claude Code session's end is recorded though Claude Code stops its 
         const kinds = async () => (await linesOf(project)).map((line) => line.kind);
 
         const ended: string[] = [];
+        const sessions: string[] = [];
         for (let run = 0; run < 10 && (ended.length === 0 || ended.at(-1) === "SIGKILL"); run++) {
           const child = spawn(command, args, { env: { ...process.env, STORYTREE_HOME: home }, stdio: ["pipe", "ignore", "ignore"], shell: false });
           child.stdin.on("error", () => undefined);
+          const session = `${project}-run-${run}`;
+          sessions.push(session);
           const cut = setTimeout(() => child.kill("SIGKILL"), 1_500);
           ended.push(await new Promise<string>((resolve) => {
             child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`));
-            child.stdin.end(recorded("claude-code", "session-end", folder));
+            child.stdin.end(JSON.stringify({ ...JSON.parse(recorded("claude-code", "session-end", folder)), session_id: session }));
           }));
           clearTimeout(cut);
         }
         const how = () => `attempt ${attempt}: the hook's runs ended: ${ended.join(", ")}; its failures: ${failures()}`;
 
         await waitUntil(async () => (await kinds()).includes("session-ended") || ((await copies()) ?? 0) > 0, 30_000, `the handed-on copy's session-ended line or its end (attempt ${attempt}: the hook's runs ended: ${ended.join(", ")})`);
-        const landed = await kinds();
-        if (landed.includes("session-ended")) {
-          assert.deepEqual(landed, ["session-ended"], how());
+        const landed = await linesOf(project);
+        if (landed.some((line) => line.kind === "session-ended")) {
+          assert.deepEqual(landed.filter((line) => line.kind !== "session-ended").map((line) => line.kind), [], `nothing but session-ended lines may be in the project's log (${how()})`);
+          const perSession = landed.map((line) => line.session);
+          assert.deepEqual(perSession.filter((session) => !sessions.includes(session as string)), [], `every landed line belongs to one of the attempt's runs (${how()})`);
+          assert.deepEqual(perSession.filter((session, at) => perSession.indexOf(session) !== at), [], `no session has more than one session-ended line (${how()})`);
           return;
         }
         assert.ok(waiting(), `the copy ended without its line landing and left nothing waiting on this machine (${how()})`);
@@ -322,4 +328,28 @@ test("3.14 a hook cut off at its deadline while it still asks the library whethe
       await dropTestProjects([project]);
     }
   });
+});
+
+test("3.79 · the status line waits as long as the hook's guard time: a guarded status run whose library answers after two seconds still prints its line", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  const slow = await slowStore(2_500);
+  let reached = 0;
+  slow.on("connection", () => {
+    reached += 1;
+  });
+  try {
+    await withTempDir(async (dir) => {
+      const home = path.join(dir, "slow-home");
+      const folder = await projectFolder(dir, project, home);
+      placeTestServer(path.join(home, "pgdata"), { port: (slow.address() as AddressInfo).port });
+      const input = JSON.stringify({ hook_event_name: "Status", session_id: "cc-1", cwd: folder, workspace: { current_dir: folder, project_dir: folder } });
+      const ran = await runHook("statusline", input, home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
+      assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+      assert.equal(ran.stdout, "storytree · holds nothing · no other agents working");
+      assert.ok(reached > 0, "the line was drawn from the library behind the delayed connection");
+    });
+  } finally {
+    slow.close();
+    await dropTestProjects([project]);
+  }
 });

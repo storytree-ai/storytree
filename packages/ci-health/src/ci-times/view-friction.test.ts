@@ -19,7 +19,7 @@ const BASE: CiTimesReading = {
 const FRICTION = { filed: 3, recurrences: 5 };
 const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const CYCLES_LINE = "2.3 runs to merge, 0.7 failed";
-const USAGE = [{ engine: "claude" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
+const USAGE = [{ engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
 
 const lines = (html: string) => html.split("</span><span class=\"ci-times-item\"").map((line) => line.split(/<[^<>]*>/).join("").replace(/^[^>]*>/, ""));
 
@@ -40,8 +40,11 @@ test("6.21 · the strip shows the friction reading as its own item 'Friction <fi
 
 test("6.21 · the friction item sits after the CI and review cycle counts and before the plan usage items", () => {
   const html = renderCiTimes({ ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: FRICTION, usage: USAGE }, NOW);
-  assert.deepEqual(lines(html), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Friction 3 this week", "Claude 42% · resets Thu"]);
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, friction: FRICTION, usage: USAGE }, NOW)), [MERGE, "Friction 3 this week", "Claude 42% · resets Thu"]);
+  assert.deepEqual(lines(renderCiTimes({ ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: FRICTION, usage: USAGE }, NOW)), [MERGE, CYCLES_LINE, "2.5 reviews to merge", "Friction 3 this week", "Claude"]);
+  assert.match(html, /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
+  const withoutCycles = renderCiTimes({ ...BASE, friction: FRICTION, usage: USAGE }, NOW);
+  assert.deepEqual(lines(renderCiTimes({ ...BASE, friction: FRICTION, usage: USAGE }, NOW)), [MERGE, "Friction 3 this week", "Claude"]);
+  assert.match(withoutCycles, /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
 });
 
 test("6.21 · the hover adds a friction line after the review line and before the usage lines, saying it counts the friction reports filed in the last 7 days and the recurrences added in them, with both figures", async () => {
@@ -52,7 +55,7 @@ test("6.21 · the hover adds a friction line after the review line and before th
   const hover = shown.title.split("\n");
   assert.equal(hover.length, 6);
   assert.match(hover[3]!, /^Reviews to merge: /);
-  assert.match(hover[5]!, /^Claude: /);
+  assert.match(hover[5]!, /^Claude week: /);
   for (const part of [/friction reports/, /filed/, /last 7 days/, /recurrences/, /\b3\b/, /\b5\b/]) assert.match(hover[4]!, part);
 
   const zero = host();

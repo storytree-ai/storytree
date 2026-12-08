@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import type { ClosedIncrement, FieldsOf, StoryPart } from "@storytree/library";
 
 import { frictionKinds } from "./kind.js";

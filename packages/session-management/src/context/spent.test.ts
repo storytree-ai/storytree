@@ -1,4 +1,3 @@
-// Capability 9 · Context readings
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

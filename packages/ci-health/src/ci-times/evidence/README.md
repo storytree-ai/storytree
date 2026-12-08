@@ -1,4 +1,4 @@
-# The map's bottom-left strip: median time to merge, CI cycle count, review cycle count and weekly plan usage (contracts 6.6, 6.19, 6.20, 6.12, 2.55)
+# The map's bottom-left strip: median time to merge, CI and review cycle counts, friction count and one plan-usage gauge per engine (contracts 6.6, 6.19, 6.20, 6.21, 6.12, 2.55)
 
 ADR-1444 trims the map's bottom-left corner to the factory's median time to merge and its sparkline: one small dim
 figure (since joined by the cycle count and plan usage), read when wanted and never asking for attention. Last week's median, CI run time and slowest system, queue reds,
@@ -31,13 +31,17 @@ factory's, for a product project) and shown at 0 too. Its hover line gives both 
 recurrences added in the same 7 days. With the friction unreadable there is no friction count and the strip is as before.
 The capture's reading carries `friction: { filed: 7, recurrences: 12 }`.
 
-After the friction count the strip shows each engine's live weekly plan reading (contract 6.12, plan usage 1.2), Claude before Kimi, as
-`Claude 42% · resets Mon`; an engine with no live reading shows nothing. The hover gains a line per reading naming its
-source, machine and how long ago it was seen. The capture's CI times answer carries a Claude reading (42%, resets in
-3 days, seen 5 minutes ago on `mint`) and a Kimi one (7%, resets in 6 days, seen 3 hours ago on `mint`); it asserts the
-strip has six items (time to merge, cycles, reviews, friction, Claude, Kimi), one row, every figure whole (none clipped), a seven-line
-hover (repository, the median's meaning, the runs-to-merge meaning, the reviews-to-merge meaning, the friction meaning, one line per reading) and sits inside the clear band (top at or below the window's
-height minus 45, bottom within the window). The close-up and both maps are taken in one run.
+After the friction count the strip shows one small gauge per engine with a live headline reading (contract 6.12, plan usage 1.2),
+Claude before Kimi: the engine's name and a 34 x 5 px bar filled to the percent used, Claude's week and Kimi's month, with no
+window name, number or reset day written on the strip (the gauge is `role="meter"`, labelled by its engine, with its percent as
+`aria-valuenow`). An engine whose headline window is not live shows no gauge. The hover gives one line per live window after
+the count explanations, Claude week, Kimi month, Kimi five hours: the percent of that window's limit, its reset (a date for the
+month, a day and time for the others), source, machine and how long ago it was seen. The capture's CI times answer carries a
+Claude week reading (42%, seen 5 minutes ago on `mint`), a Kimi month one (7%, resets in 20 days, seen 3 hours ago) and a
+Kimi five-hour one (61%); it asserts the strip has six items (time to merge, cycles, reviews, friction, Claude, Kimi), one row,
+every figure whole (none clipped), an eight-line hover (repository, the median's meaning, the runs-to-merge meaning, the
+reviews-to-merge meaning, the friction meaning, and one line per live window) and sits inside the clear band (top at or below
+the window's height minus 45, bottom within the window). The close-up and both maps are taken in one run.
 
 Why one line: the first drive's four-line block (review 1's reading, failed) covered the southmost island and its name
 with the rail open. The map opens with a 45 px band clear below its south edge (forest's sheet-navigation, CLEAR_BOTTOM);

@@ -65,8 +65,13 @@ the box's own account over the local socket. The Mint ADC service account must h
 Creator and Object Viewer on the cloud project's `gs://<project>-library-backups`, without
 Object Admin or delete permission, and only on objects under **backups/**: the
 condition in `backups-only.yaml` (a list counts when its prefix is under
-backups/). The owner configures the bucket's 30-day expiry on **backups/** only
-and seven-day soft delete; archive/ never expires.
+backups/). Cloud Storage lifecycle rules, never the box, delete backups: frequent
+`backups/2` after 30 days, `backups/weekly/` after 56 days and `backups/monthly/`
+after 365 days. `backups/2` is deliberately the owner's selected frequent prefix.
+These three rules replace the former broad 30-day `backups/` rule, which would
+otherwise catch the weekly and monthly copies. Seven-day soft delete stays;
+`archive/` never expires. The owner-only commands are under **Backup and restore
+proof** below; a lane never runs them or changes the bucket.
 
 The owner sets that condition from the repository root on the laptop, with his
 own login. Conditions need the bucket's uniform access, so the first command must
@@ -99,12 +104,14 @@ The owner keeps a copy off every cloud: on the laptop, with his own gcloud login
 node packages/library-host/src/pull-offline.mjs --out E:\ --recipient <his gpg key> [--project <cloud project id>]
 ```
 
-It takes the newest backup whose manifest checks out and whose every dump is in
-the bucket at the manifest's size, newest by when its manifest was written (a
-manifest is uploaded last), not by its name. It checks each dump's size and
-SHA-256, adds every object under archive/, and writes one gpg-encrypted tar,
-`storytree-library-<backup>.tar.gpg`, into the `--out` folder, printing its path,
-size and SHA-256. The bucket is the cloud project's `<project>-library-backups`, the
+It takes the newest backup across `backups/`, `backups/weekly/` and
+`backups/monthly/` whose manifest checks out and whose every dump is in the
+bucket at the manifest's size, newest by when its manifest was written, not by
+its name. It checks each dump's size and SHA-256, adds every object under
+archive/, and writes one gpg-encrypted tar, `storytree-library-<timestamp-id>.tar.gpg`,
+into the `--out` folder, printing its path, size and SHA-256. The encrypted tar
+keeps the backup's tier-qualified folder; the output filename uses only its
+timestamp-id basename. The bucket is the cloud project's `<project>-library-backups`, the
 project given with `--project` or else the gcloud login's own. Without `--recipient`, gpg asks for a passphrase instead. The
 unencrypted download is deleted however the run ends, and an existing file is
 never overwritten. `gpg --decrypt <file> | tar -xf -` opens it; each dump is
@@ -203,6 +210,13 @@ snapshot's per-table row counts, apart from the excluded `public.embedding`
 cache, before **any** upload. The 00:00 UTC run carries all five databases (the
 three 0.3 databases, `storytree-lag` and `storytree-quality`); the 06:00, 12:00
 and 18:00 UTC runs carry the four core databases and skip `storytree-activity`.
+The month's first 00:00 UTC run writes directly to
+`backups/monthly/<UTC-compact-timestamp>-<id>`; every other Sunday 00:00 UTC run
+writes directly to `backups/weekly/<UTC-compact-timestamp>-<id>`; every other
+run writes directly to `backups/<UTC-compact-timestamp>-<id>`. Monthly wins when
+month-start falls on a Sunday. A backup is never copied between tiers, so each
+backup and its digest exists exactly once. Local dump directories remain flat
+under `~/storytree-lanes/library-backups/`, whatever cloud tier is selected.
 Every restore, here and in
 the proof below, runs `pg_restore` and reads its counts as `storytree_library` over
 `127.0.0.1` with the password in `~/.storytree/library-host/postgres-password`,
@@ -215,20 +229,47 @@ local Postgres serializes operations and releases automatically after a crash.
 
 Uploads use only the explicitly checked Mint ADC credential, with a create-only
 generation precondition. A manifest records sizes, SHA-256, source PostgreSQL
-versions and row counts. It is uploaded **last**: a prefix without a manifest is
-incomplete. A network failure may leave incomplete objects, which the uploader
-cannot delete. Never treat those as a backup. The bucket lifecycle removes them
-after 30 days. Successful runs delete only their own local dump files; manifests
-and upload receipts stay under `~/storytree-lanes/library-backups/`.
+versions and row counts. A prefix without a manifest is incomplete; its digest
+follows the manifest. A network failure may leave incomplete objects, which the
+uploader cannot delete. Never treat those as a backup. Cloud Storage's three
+lifecycle rules expire objects in incomplete frequent prefixes after 30 days,
+weekly prefixes after 56 days and monthly prefixes after 365 days; no process on
+the box deletes them. Successful runs delete only their own local dump files;
+manifests and upload receipts stay under `~/storytree-lanes/library-backups/`.
 
-Copy the `gs://…/backups/<timestamp>` printed by a successful run. A restore takes
-only a backup verified off the box: `--verified` names the verified list, a text file
-the off-box check writes, one manifest SHA-256 opening each line (`#` lines are
-comments).
+### Bucket retention, owner only
+
+A lane never runs these commands or changes the bucket. The owner runs them with
+his own login to replace the lifecycle rules with the three tier rules above.
+The update replaces lifecycle rules only; it does not change soft delete or IAM.
+The describe command prints the result for his check.
 
 ```sh
-node packages/library-host/src/host.mjs restore-backup gs://<project>-library-backups/backups/TIMESTAMP --verified VERIFIED-LIST --dry-run
-node packages/library-host/src/host.mjs restore-backup gs://<project>-library-backups/backups/TIMESTAMP --verified VERIFIED-LIST
+PROJECT="$(gcloud config get-value project)"
+cat > library-backup-lifecycle.json <<'JSON'
+{
+  "rule": [
+    {"action":{"type":"Delete"},"condition":{"age":30,"matchesPrefix":["backups/2"]}},
+    {"action":{"type":"Delete"},"condition":{"age":56,"matchesPrefix":["backups/weekly/"]}},
+    {"action":{"type":"Delete"},"condition":{"age":365,"matchesPrefix":["backups/monthly/"]}}
+  ]
+}
+JSON
+gcloud storage buckets update "gs://$PROJECT-library-backups" --lifecycle-file=library-backup-lifecycle.json
+gcloud storage buckets describe "gs://$PROJECT-library-backups" --format=json
+rm library-backup-lifecycle.json
+```
+
+Copy the full prefix printed by a successful run. The only accepted locations are
+`gs://<project>-library-backups/backups/<timestamp-id>` and the same prefix with
+`backups/weekly/` or `backups/monthly/` in place of `backups/`. A restore takes
+only a backup verified off the box: `--verified` names the verified list, a text file
+the off-box check writes, one manifest SHA-256 and its tier-qualified path below
+`backups/` opening each line (`#` lines are comments).
+
+```sh
+node packages/library-host/src/host.mjs restore-backup BACKUP-PREFIX --verified VERIFIED-LIST --dry-run
+node packages/library-host/src/host.mjs restore-backup BACKUP-PREFIX --verified VERIFIED-LIST
 ```
 
 Before it downloads any dump it refuses the prefix when its manifest's SHA-256 is not
@@ -244,10 +285,13 @@ touched. Downloaded proof dumps remain private on disk as recovery evidence.
 
 Each backup the box uploads carries `digest.json` beside its manifest, uploaded after it:
 the next sequence number, the manifest's SHA-256 and a running SHA-256 over the previous
-digest's, the backup's name and that hash. The box keeps each digest it uploaded,
+digest's, the backup's whole tier-qualified path below `backups/` and that hash. A frequent
+digest names `<timestamp-id>`; a sparse one names `weekly/<timestamp-id>` or
+`monthly/<timestamp-id>`. One sequence and hash chain crosses all three tiers, with one
+digest for the one backup. The box keeps each digest it uploaded,
 create-only, under `~/storytree-lanes/library-backups/digests/`, the last one holding the
 seq and running hash the next extends. The digest sits inside its backup's prefix because
-the box may write only under backups/; it expires with its backup, and the off-box check
+the box may write only under backups/; it expires with its backup's tier, and the off-box check
 keeps the chain's anchor itself.
 
 The session manager's process "Verifying the library backups from off the box" runs the
@@ -259,20 +303,23 @@ node --import tsx packages/library-host/src/verify-offbox.mjs [--project <cloud 
 
 It checks the chain from the last digest it verified (refusing a break, a gap, two digests
 with one seq, or a chain that no longer passes through that digest), then the newest backup
-by its manifest's creation time: its digest is the chain's tip and names its manifest's
+across the frequent, weekly and monthly tiers by its manifest's creation time: its digest is
+the chain's tip, names that tier-qualified path and its manifest's
 hash, every core database's dump is in the bucket at the manifest's size (with
 `storytree-activity` allowed to be absent), its objects were created in
 the upload window after its name's time, and each dump is within 0.8 to 2 times the
-previous backup's. The lower size bound yields only for the intentional transition
+previous backup's, selected across the same three tiers. The lower size bound yields only for the intentional transition
 where the previous `storytree_storytree` manifest counts `public.embedding` rows
-and the new one omits them. Then it records the manifest's hash in the verified list `restore-backup
---verified` takes. Once a week (or with `--restore`) it first downloads every dump, checks
+and the new one omits them. Then it records the manifest's hash and tier-qualified path in
+the verified list `restore-backup --verified` takes. Once a week (or with `--restore`) it first downloads every dump, checks
 its hash, restores each into its own database on a throwaway local server
 (`packages/local-postgres`) with `pg_restore` (PostgreSQL 16 or later; `--pg-restore` names
 it when it is not on the PATH), checks its row counts, and records the proof. Nothing is
 recorded unless every check passes. The state folder (by default
-`<home>/.storytree/0.3/library-backups`) holds `verified.txt` (`<hash> <backup> <time>`
-lines), `state.json` (the chain's anchor and the last restore) and `restore-<backup>.json`.
+`<home>/.storytree/0.3/library-backups`) holds `verified.txt`
+(`<hash> <tier-qualified-backup> <time>` lines), `state.json` (the chain's tier-qualified
+anchor and the last restore) and `restore-<timestamp-id>.json`; the proof JSON keeps the
+full tier-qualified prefix while its filename uses only the basename.
 A chain that no longer reaches the anchor (for example after a month unchecked, when its
 digest has expired) is the owner's to judge: deleting `state.json` starts a new anchor.
 

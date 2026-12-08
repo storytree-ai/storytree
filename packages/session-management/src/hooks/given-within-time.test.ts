@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";

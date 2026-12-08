@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";

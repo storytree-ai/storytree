@@ -27,6 +27,8 @@
 --     through only for health records. Whether a history entry's id names a record of another kind
 --     is asked of ci_health_record_kind(), which runs as the owner: it sees the records CI cannot,
 --     and answers with a record's kind only;
+--   - it adds rows to health_run (INSERT, and USAGE on its numbering sequence), the per-commit
+--     verdicts of one run, and reads none of them back;
 --   - it deletes nothing, and changes no table: it neither owns them nor may act as their owner, so
 --     every CREATE, ALTER or DROP is refused. storytree opens a project without touching its tables
 --     when they are current (ADR-0747), so it needs none of that; when they are behind, the open is
@@ -70,6 +72,8 @@ GRANT SELECT ON library_meta TO :"ci_role";
 GRANT SELECT, INSERT, UPDATE ON record TO :"ci_role";
 GRANT SELECT, INSERT ON record_event TO :"ci_role";
 GRANT USAGE ON SEQUENCE record_event_seq_seq TO :"ci_role";
+GRANT INSERT ON health_run TO :"ci_role";
+GRANT USAGE ON SEQUENCE health_run_seq_seq TO :"ci_role";
 
 ALTER TABLE record ENABLE ROW LEVEL SECURITY;
 ALTER TABLE record_event ENABLE ROW LEVEL SECURITY;

@@ -225,6 +225,26 @@ test("3.48 · question present refuses an open question whose prep mark is not c
   assert.deepEqual(stopped, [unprepped.id], "--done clears whatever the prep state");
 });
 
+test("3.50 · question list asks sessions for presenters when no open question has a presenting field and prints the existing flag with the lease holder's label and session id", async (t) => {
+  const { library, context } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  assert.equal(question.fields.presenting, undefined, "the open question has no legacy presenting field");
+
+  const asked: string[][] = [];
+  const sessions = stubSessions({
+    async presenters(_context, questions) {
+      asked.push(questions.map((one) => one.id));
+      return new Map([[question.id, { session: "lane-7", label: "Claude Code" }]]);
+    },
+  });
+  const list = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "list") as Verb<VerbInputs, ArcVerbContext>;
+  const listed = (await list.act({ arc: undefined } as never, { ...context, sessions }, WORDS)).text;
+
+  assert.deepEqual(asked, [[question.id]], "the presenters read happens with the open questions despite the absent field");
+  assert.ok(listed.split("\n").includes(`  - ${question.id}  [${arc.id}]  Which mailer?  (being put to the owner by Claude Code session lane-7)`), listed);
+});
+
 test("3.42 · question list and show and arc list and show read the factory's library or a project it builds when --project names one, from either folder, the answer under that project's name; a project outside the circle is refused (ADR-1348 D2)", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");

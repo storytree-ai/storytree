@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { access, mkdtemp, readFile, writeFile, chmod } from "node:fs/promises";

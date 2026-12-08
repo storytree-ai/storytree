@@ -1,4 +1,3 @@
-// Capability 18 · Scheduled processes
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, writeFile, rm } from "node:fs/promises";
@@ -453,11 +452,15 @@ test("18.6 · a launch failure keeps its real ticket through the durable failed 
 const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;
 const PREP_PROCESS = "process_04f988e3237f";
 
-async function withFakeSystemdRun(script: string, body: (box: { dir: string; argv: () => Promise<string[]>; home: string; path: string }) => Promise<void>): Promise<void> {
+async function withFakeSystemdRun(script: string, body: (box: { dir: string; argv: () => Promise<string[]>; home: string; path: string }) => Promise<void>, onTheBox = true): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), "prep-wake-fake-"));
   const bin = path.join(root, "bin");
   const dir = path.join(root, "prep");
   await mkdir(bin);
+  if (onTheBox) {
+    await mkdir(path.join(root, "storytree-lanes"));
+    await writeFile(path.join(root, "storytree-lanes", "run-lane.sh"), "#!/bin/sh\n");
+  }
   await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\n${script}\n`);
   await chmod(path.join(bin, "systemd-run"), 0o755);
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
@@ -565,6 +568,82 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
       const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
       for (const named of [PREP_PROCESS, ...ids]) assert.ok(brief.includes(named), `the brief names ${named}`);
     });
+  });
+});
+
+test("18.7 · `schedule prep-wake --precheck` adds every question the questions-to-prep precheck selects, those to prep and those to score, to the ids it is given and starts the one launcher attempt for them: journal, brief, lease ticket and systemd-run, leaving out a prepped question", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const ask = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const unprepped = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
+      const prepped = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
+      await library.predictQuestion(prepped, { pick: 1, confidence: "high", why: "Simplest" });
+      await library.prepQuestion(prepped, { stance: "agrees" });
+      const unscored = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
+      await library.predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
+      await library.settleQuestion(unscored, { answer: "Mailgun" });
+
+      const woke = await prepWake.act({ questions: [Q[0]], precheck: true, dir: box.dir }, context, WORDS);
+
+      assert.equal(woke.data?.state, "started", woke.text);
+      const run = woke.data?.run as string;
+      const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { questions: string[]; unit: string; leaseTicket?: string };
+      assert.deepEqual([...journal.questions].sort(), [Q[0], unprepped, unscored].sort(), "the given id and each id the precheck selects, and no prepped question");
+      assert.ok(journal.leaseTicket, "the attempt takes the shared lease as an on-raise prep does");
+      const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+      for (const named of [PREP_PROCESS, Q[0], unprepped, unscored]) assert.ok(brief.includes(named), `the brief names ${named}`);
+      assert.equal(brief.includes(prepped), false, "the brief leaves out the prepped question");
+      const argv = await box.argv();
+      assert.deepEqual(argv.slice(0, 3), ["--user", "--collect", `--unit=${journal.unit}`]);
+    });
+  });
+});
+
+test("18.7 · `schedule prep-wake --precheck` with no question selected and none pending starts nothing, says the precheck found nothing and leaves the prep folder untouched", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, _library, log) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await mkdir(box.dir);
+      const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: woke.data?.state, run: woke.data?.run, pending: woke.data?.pending }, { state: "idle", run: undefined, pending: [] }, woke.text);
+      assert.match(woke.text, /precheck found nothing/i);
+      assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+      assert.deepEqual(await readdir(box.dir), [], "no attempt, journal or pending file is written");
+      assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
+    });
+  });
+});
+
+test("18.8 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `schedule prep-wake` refuses before reconciling, taking the lease, journalling or launching, and says to run the same command on the box over ssh", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, _library, log) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await mkdir(box.dir);
+      await writeFile(path.join(box.dir, "pending.json"), JSON.stringify([Q[1]]));
+      const refusal = async (inputs: Record<string, unknown>): Promise<string> => {
+        let said = "";
+        await assert.rejects(prepWake.act({ ...inputs, dir: box.dir }, context, WORDS), (error: unknown) => {
+          assert.ok(error instanceof VerbRefusal);
+          said = error.message;
+          return true;
+        });
+        return said;
+      };
+
+      const named = await refusal({ questions: [Q[0]] });
+      assert.match(named, /ssh/);
+      assert.ok(named.includes(`storytree schedule prep-wake ${Q[0]}`), named);
+      const prechecked = await refusal({ precheck: true });
+      assert.match(prechecked, /ssh/);
+      assert.ok(prechecked.includes("storytree schedule prep-wake --precheck"), prechecked);
+
+      assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+      assert.deepEqual(await readdir(box.dir), ["pending.json"], "no attempt journal or other file is written");
+      assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, "pending.json"), "utf8")), [Q[1]], "the pending ids are untouched");
+      assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
+      const db = await leaseCore.leasesPool(context.server);
+      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key = 'question-prep'")).rows, [], "no lease ticket is taken");
+    }, false);
   });
 });
 

@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -294,6 +293,89 @@ test("4.37 a worktree whose folder cannot be renamed for a moment after its test
   }
 });
 
+test("4.37 a worktree whose test Postgres has already exited, leaving its postmaster.pid, and whose folder cannot be renamed for a moment, as Windows releases handles late, is still removed in one pass", { skip: process.platform === "win32" && "platform:posix: a read-only parent folder does not stop a rename on Windows" }, async () => {
+  const log = await openActivityLog(testServerUrl());
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const repo = path.join(dir, "site");
+      git(dir, "init", "-q", "-b", "main", repo);
+      writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
+      git(repo, "add", ".gitignore");
+      git(repo, "commit", "-q", "-m", "first");
+      const trees = path.join(repo, ".claude", "worktrees");
+      const folder = path.join(trees, "gone-server");
+      git(repo, "worktree", "add", "-q", "-b", "claude/gone-server", folder, "main");
+      const postmaster = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      const exited = new Promise((resolve) => postmaster.once("exit", resolve));
+      await exited;
+      mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
+      writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${postmaster.pid}\n`);
+      chmodSync(trees, 0o555);
+      let release: NodeJS.Timeout | undefined;
+      try {
+        const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+        await log.append(project, { ...here, session: "s-gone", folder, branch: "claude/gone-server", kind: "file-edited", files: ["x.ts"] });
+        await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/gone-server", open: false, how: "not-ahead" });
+        await log.append(project, { ...here, session: "s-gone", folder, branch: "claude/gone-server", kind: "closed-out", safe: true, why: "merged", running: 0 });
+        const watch = { everyMs: 0, budgetMs: 60_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
+        release = setTimeout(() => chmodSync(trees, 0o755), 400);
+        assert.deepEqual(await reapWorktrees({ log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" }, watch), [folder]);
+        assert.equal(existsSync(folder), false);
+      } finally {
+        clearTimeout(release);
+        chmodSync(trees, 0o755);
+      }
+    });
+  } finally {
+    await log.close();
+  }
+});
+
+test("4.37 a worktree whose test Postgres has already exited, leaving its postmaster.pid, and whose folder is still not renamable when the pass's budget ends, is left for a later pass, which removes it", { skip: process.platform === "win32" && "platform:posix: a read-only parent folder does not stop a rename on Windows" }, async () => {
+  const log = await openActivityLog(testServerUrl());
+  const project = uniqueProjectName();
+  try {
+    await withTempDir(async (dir) => {
+      const repo = path.join(dir, "site");
+      git(dir, "init", "-q", "-b", "main", repo);
+      writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
+      git(repo, "add", ".gitignore");
+      git(repo, "commit", "-q", "-m", "first");
+      const trees = path.join(repo, ".claude", "worktrees");
+      const folder = path.join(trees, "late-folder");
+      git(repo, "worktree", "add", "-q", "-b", "claude/late-folder", folder, "main");
+      const postmaster = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      const exited = new Promise((resolve) => postmaster.once("exit", resolve));
+      await exited;
+      mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
+      writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${postmaster.pid}\n`);
+      chmodSync(trees, 0o555);
+      let release: NodeJS.Timeout | undefined;
+      try {
+        const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+        await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "file-edited", files: ["x.ts"] });
+        await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/late-folder", open: false, how: "not-ahead" });
+        await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "closed-out", safe: true, why: "merged", running: 0 });
+        const watch = { everyMs: 0, budgetMs: 1_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
+        release = setTimeout(() => chmodSync(trees, 0o755), 1_900);
+        const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
+        assert.deepEqual(await reapWorktrees(observer, watch), [], "the folder is still held when the pass's budget ends, so the pass leaves it");
+        assert.equal(existsSync(folder), true);
+        clearTimeout(release);
+        chmodSync(trees, 0o755);
+        assert.deepEqual(await reapWorktrees(observer, { ...watch, budgetMs: 60_000 }), [folder]);
+        assert.equal(existsSync(folder), false);
+      } finally {
+        clearTimeout(release);
+        chmodSync(trees, 0o755);
+      }
+    });
+  } finally {
+    await log.close();
+  }
+});
+
 test("4.37 a live process on a worktree's postmaster.pid whose name cannot be read, as a tasklist timing out on a loaded machine, keeps the folder; once its name reads as Postgres, it is stopped and the folder removed", async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
@@ -427,7 +509,7 @@ test("4.37 a postmaster that dies while a remnant of its server still holds its 
         await exited;
         assert.equal(existsSync(folder), true, "the folder stays while a remnant holds the server's port");
         await new Promise<void>((resolve) => remnant.close(() => resolve()));
-        assert.deepEqual(await reapWorktrees(observer, watch), [folder]);
+        assert.deepEqual(await reapWorktrees(observer, { ...watch, budgetMs: 60_000 }), [folder]);
         assert.equal(existsSync(folder), false);
       } finally {
         postmaster.kill("SIGKILL");

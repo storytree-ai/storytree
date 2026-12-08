@@ -17,6 +17,7 @@ import {
   healthFields,
   healthInTree,
   healthRecordsOf,
+  later,
   type Library,
   missingNode,
   NO_CONTRACT,
@@ -463,12 +464,117 @@ for (const backend of BACKENDS) {
       assert.deepEqual(await health.healthHistory(nodeId), [firstWrite, secondWrite], "verified history still holds both writes");
     }
   });
+
+  contract("5.39", "a single write whose state, tests and source equal the column's current ones updates the current entry but adds no history entry; changing any one of the three adds one", async ({ health, work, transactions }) => {
+    const { contract, sibling } = await smallPlan(work);
+    const verifiedRows = async (id: string): Promise<number> => (await transactions.history({ id: healthId(id, "verified") })).length;
+
+    const first = await health.recordVerified(contract.id, "passing", { by: "run 1", note: "2/2 tests passed", source: "local", tests: ["1.1 · a"] });
+    await later();
+    const repeat = await health.recordVerified(contract.id, "passing", { by: "run 2", note: "2/2 tests passed, at commit abc123", source: "local", tests: ["1.1 · a"] });
+    assert.ok(repeat.at > first.at, "the repeat carries its own time");
+    assert.deepEqual(await health.healthHistory(contract.id), [first], "the repeat adds no history entry");
+    assert.equal(await verifiedRows(contract.id), 1, "and no row of the record's history");
+    assert.deepEqual((await health.health(contract.id)).verified, { state: "passing", by: "run 2", at: repeat.at, note: "2/2 tests passed, at commit abc123", source: "local", tests: ["1.1 · a"] }, "the current entry is the newest write");
+    assert.deepEqual(repeat, { column: "verified", state: "passing", by: "run 2", at: repeat.at, note: "2/2 tests passed, at commit abc123", source: "local", tests: ["1.1 · a"] });
+
+    const moreTests = await health.recordVerified(contract.id, "passing", { by: "run 3", source: "local", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests], "other tests: an entry");
+    const fromCi = await health.recordVerified(contract.id, "passing", { by: "run 4", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi], "another source: an entry");
+    const failed = await health.recordVerified(contract.id, "failing", { by: "run 5", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi, failed], "another state: an entry");
+
+    await later();
+    const stillFailing = await health.recordVerified(contract.id, "failing", { by: "run 6", note: "still failing", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi, failed, stillFailing], "a repeated failing verdict adds an entry: 32.6 and 10.44 read it from history");
+    assert.equal(await verifiedRows(contract.id), 5);
+    await later();
+    const failsAgain = await health.recordVerified(contract.id, "failing", { by: "run 7", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi, failed, stillFailing, failsAgain], "and every further failing one adds another");
+    await later();
+    const greenAgain = await health.recordVerified(contract.id, "passing", { by: "run 8", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    await later();
+    const greenOnceMore = await health.recordVerified(contract.id, "passing", { by: "run 9", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual((await health.healthHistory(contract.id)).slice(5), [failsAgain, greenAgain], "a repeated passing one still adds none");
+    assert.equal(await verifiedRows(contract.id), 7);
+    const read = await health.health(contract.id);
+    assert.deepEqual(read.verified, columnOf(greenOnceMore), "the current entry is the newest write");
+    assert.deepEqual({ ...read.ci, at: undefined }, { ...columnOf(greenOnceMore), at: undefined }, "and CI's kept copy beside it");
+
+    const bare = await health.recordVerified(sibling.id, "passing", { by: "run 1" });
+    await health.recordVerified(sibling.id, "passing", { by: "run 2" });
+    assert.deepEqual(await health.healthHistory(sibling.id), [bare], "a write with no tests and no source repeats too");
+    const withTests = await health.recordVerified(sibling.id, "passing", { by: "run 3", tests: ["1.2 · a"] });
+    assert.deepEqual(await health.healthHistory(sibling.id), [bare, withTests], "naming tests where there were none: an entry");
+    const dropped = await health.recordVerified(sibling.id, "passing", { by: "run 4" });
+    assert.deepEqual(await health.healthHistory(sibling.id), [bare, withTests, dropped], "naming none where there were some: an entry");
+  });
+
+  contract("5.39", "a repeated report adds no history entry while the reported column reads the newest, and the other column's entries never count as its current", async ({ health, work }) => {
+    const { contract } = await smallPlan(work);
+    const reported = await health.reportHealth(contract.id, "passing", { by: "agent-a", note: "3 of 3 pass" });
+    await later();
+    const again = await health.reportHealth(contract.id, "passing", { by: "agent-b", note: "3 of 3 pass again" });
+    assert.deepEqual(await health.healthHistory(contract.id), [reported], "the second report is no history entry");
+    assert.deepEqual((await health.health(contract.id)).reported, columnOf(again), "but the column reads it");
+    assert.ok(again.at > reported.at);
+
+    const verified = await health.recordVerified(contract.id, "passing", { by: "storytree" });
+    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified], "a verified write is its own column's first: an entry, whatever was reported");
+    const failing = await health.reportHealth(contract.id, "failing", { by: "agent-b" });
+    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing]);
+    const back = await health.reportHealth(contract.id, "passing", { by: "agent-b" });
+    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back], "passing again after failing is a change");
+    await later();
+    const failingAgain = await health.reportHealth(contract.id, "failing", { by: "agent-c", note: "still failing" });
+    await later();
+    const failingOnceMore = await health.reportHealth(contract.id, "failing", { by: "agent-d", note: "and again" });
+    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back, failingAgain, failingOnceMore], "a repeated failing report adds an entry each time");
+    assert.deepEqual((await health.health(contract.id)).reported, columnOf(failingOnceMore));
+  });
+
+  contract("5.39", "recordVerifiedAll adds a history entry for each verdict that changes its contract's state, tests or source and none for one that repeats them, updating every current entry", async ({ health, work, transactions }) => {
+    const { capability, contract, sibling } = await smallPlan(work);
+    const third = await work.addContract({ title: "Trims the email", capability: capability.id });
+    const ci = { by: "storytree test run on CI", source: "ci" as const };
+    const rows = async (id: string): Promise<number> => (await transactions.history({ id: healthId(id, "verified") })).length;
+
+    const firsts = await health.recordVerifiedAll([
+      { contractId: contract.id, state: "passing", options: { ...ci, note: "first", tests: ["1.1 · a"] } },
+      { contractId: sibling.id, state: "passing", options: { ...ci, note: "first", tests: ["1.2 · a"] } },
+      { contractId: third.id, state: "passing", options: { ...ci, note: "first", tests: ["1.3 · a"] } },
+    ]);
+    assert.deepEqual(firsts.map((entry) => entry?.state), ["passing", "passing", "passing"]);
+    await later();
+    const seconds = await health.recordVerifiedAll([
+      { contractId: contract.id, state: "passing", options: { ...ci, by: "run 2", note: "second", tests: ["1.1 · a"] } },
+      { contractId: sibling.id, state: "not-checked", options: { ...ci, note: "second", skip: "owner" } },
+      { contractId: third.id, state: "passing", options: { ...ci, note: "second", tests: ["1.3 · a", "1.3 · b"] } },
+    ]);
+    assert.deepEqual(seconds.map((entry) => entry?.state), ["passing", "not-checked", "passing"], "a repeat is still written");
+
+    assert.deepEqual((await health.healthHistory(contract.id)).map(({ note }) => note), ["first"], "the repeat adds none");
+    assert.equal(await rows(contract.id), 1);
+    assert.deepEqual((await health.healthHistory(sibling.id)).map(({ state, note }) => [state, note]), [["passing", "first"], ["not-checked", "second"]], "a changed state adds one");
+    assert.deepEqual((await health.healthHistory(third.id)).map(({ tests }) => tests), [["1.3 · a"], ["1.3 · a", "1.3 · b"]], "changed tests add one");
+
+    const read = await health.health(contract.id);
+    assert.deepEqual({ ...read.verified, at: undefined }, { state: "passing", by: "run 2", note: "second", source: "ci", tests: ["1.1 · a"], at: undefined }, "the current entry is the newest write");
+    assert.deepEqual({ ...read.ci, at: undefined }, { ...read.verified, at: undefined }, "and CI's copy");
+    assert.equal(read.verified.at, seconds[0]?.at);
+    assert.ok(read.verified.at! > firsts[0]!.at);
+
+    await later();
+    await health.recordVerifiedAll([{ contractId: contract.id, state: "passing", options: { by: "a local run", source: "local", tests: ["1.1 · a"] } }]);
+    assert.deepEqual((await health.healthHistory(contract.id)).map(({ source }) => source), ["ci", "local"], "a changed source adds one");
+  });
 }
 
 async function raceReports({ health, transactions }: Pick<Library, "health" | "transactions">, contract: { readonly id: string }, history: readonly HealthEntry[]): Promise<HealthEntry[]> {
   await warmUp(transactions);
   const racers = await Promise.all(
-    Array.from({ length: 8 }, (_, n) => health.reportHealth(contract.id, "passing", { by: `racer-${n}` })),
+    Array.from({ length: 8 }, (_, n) => health.reportHealth(contract.id, "passing", { by: `racer-${n}`, tests: [`racer-${n}`] })),
   );
   const everything = await health.healthHistory(contract.id);
   assert.deepEqual(everything.slice(0, history.length), history, "the earlier entries are untouched");

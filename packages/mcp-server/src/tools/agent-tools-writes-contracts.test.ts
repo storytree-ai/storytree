@@ -208,6 +208,29 @@ test("10.13 park_increment and edit_plan set an increment's machine to a machine
   });
 });
 
+test("10.24 · park_increment takes pool \"never\" and stores it in the same write that parks the increment, any other pool value is refused with nothing parked, and an increment parked without it carries no pool", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const fieldsOf = async (id: string) => (await library.get(id))?.fields as { pool?: string };
+      const base = { arc, objective: "Plant", body: "Red then green" };
+
+      const scratch = await agent.call("park_increment", { ...base, title: "Scratch", pool: "never" });
+      assert.equal(scratch.isError, false, scratch.text);
+      assert.equal((await fieldsOf(idOf(scratch))).pool, "never");
+
+      const ordinary = await agent.call("park_increment", { ...base, title: "Ordinary" });
+      assert.equal(ordinary.isError, false, ordinary.text);
+      assert.equal("pool" in (await fieldsOf(idOf(ordinary))), false, "an increment parked without pool carries none");
+
+      const before = (await library.arcView(arc))?.increments.length;
+      const refused = await agent.call("park_increment", { ...base, title: "Sometimes", pool: "sometimes" });
+      assert.equal(refused.isError, true, refused.text);
+      assert.equal((await library.arcView(arc))?.increments.length, before, "nothing parked");
+    });
+  });
+});
+
 test("9.15 edit_plan on project-anchor writes the project's what and audience, a half at a time, and refuses any other field with nothing written; a story takes no audience (ADR-1085 D1, ADR-1096)", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

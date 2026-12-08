@@ -163,8 +163,6 @@ async function prepFailures(library: ArcVerbContext["library"], waiting: Readonl
   return (await library.unheardFyis()).filter(({ fields }) => fields.title === PREP_FAILED && waiting.has(fields.about)).map(({ id }) => id);
 }
 
-type Presenter = { readonly session: string; readonly label: string };
-
 const list = verb({
   baseSet: "process_19b0741af17c · Open questions",
   command: { family: "question", name: "list", summary: "the open questions across arcs, or on one arc; a parked arc's wait until it is unparked, named by its own listing", usage: "question list [--arc <arc>] [--ready]" },
@@ -181,7 +179,7 @@ const list = verb({
     const parkedArcs = new Set(views.flatMap((view) => (view?.state === "parked" ? [view.arc.id] : [])));
     const waiting = open.filter((question) => !parkedArcs.has(question.fields.arc));
     const parked = open.filter((question) => parkedArcs.has(question.fields.arc));
-    const presenters = open.some((question) => question.fields.presenting !== undefined) ? await context.sessions.presenters(context, open) : new Map<string, Presenter>();
+    const presenters = await context.sessions.presenters(context, open);
     const flag = (id: string) => {
       const by = presenters.get(id);
       return by === undefined ? "" : `  (being put to the owner by ${by.label} session ${by.session})`;

@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

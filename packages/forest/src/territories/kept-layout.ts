@@ -66,12 +66,29 @@ export function keepArrangement(story: string, arrangement: KeptArrangement): vo
 }
 
 const unanswered = new Map<string, string>();
+const lent = new WeakMap<readonly TerritoryShare[], { from: Seeds; out: Seeds }>();
+
+function withTops(story: string, shares: readonly TerritoryShare[], seeds: Seeds): Seeds {
+  const known = lent.get(shares);
+  if (known?.from === seeds) return known.out;
+  const prefix = `top:${story}:`, out: Record<string, Seeds[string]> = { ...seeds };
+  for (const { capability: id } of shares) if (id?.startsWith(prefix) && out[id] === undefined && seeds[id.slice(prefix.length)] !== undefined) out[id] = seeds[id.slice(prefix.length)]!;
+  const answer = Object.keys(out).length === Object.keys(seeds).length ? seeds : out;
+  lent.set(shares, { from: seeds, out: answer });
+  return answer;
+}
+
+export function keptSeeds(story: string, shares: readonly TerritoryShare[]): Seeds | undefined {
+  const held = keptArrangement(story);
+  return held && withTops(story, shares, held.seeds);
+}
 
 function placed(story: string, shares: readonly TerritoryShare[]): boolean {
   const held = keptArrangement(story);
   if (held === undefined) return false;
   if (held.key === structureKey(shares) || !sameScore(held.key)) return true;
-  return shares.every((s) => held.seeds[s.capability ?? ""] !== undefined);
+  const seeds = withTops(story, shares, held.seeds);
+  return shares.every((s) => seeds[s.capability ?? ""] !== undefined);
 }
 
 export function awaitingLayout(story: string, shares: readonly TerritoryShare[], searcher: TerritorySearcher | undefined): boolean {
@@ -126,11 +143,12 @@ function asked(story: string, ask: Omit<SearchAsk, "kept">, searcher: TerritoryS
   if (searcher === undefined) return;
   const key = structureKey(ask.shares), held = keptArrangement(story);
   if (held?.key === key) { waiting.delete(story); return; }
-  const fixed = held && sameScore(held.key) ? ask.shares.map((s) => s.capability ?? "").filter((id) => held.seeds[id] !== undefined) : [];
-  if (held && fixed.length === ask.shares.length) {
+  const seeds = held && withTops(story, ask.shares, held.seeds);
+  const fixed = held && seeds && sameScore(held.key) ? ask.shares.map((s) => s.capability ?? "").filter((id) => seeds[id] !== undefined) : [];
+  if (seeds && fixed.length === ask.shares.length) {
     if (inFlight?.story === story) { inFlight.overtaken.abort(); inFlight = undefined; }
     waiting.delete(story);
-    keepArrangement(story, { key, seeds: held.seeds });
+    keepArrangement(story, { key, seeds });
     return;
   }
   if (inFlight?.story === story) {

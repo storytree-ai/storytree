@@ -97,10 +97,15 @@ test("5.8 `question list` across arcs reads every arc in one ask to find the par
       },
     });
     const list = questions.verbs.find((verb) => verb.name === "list")!;
-    const answer = await list.act(parseArgs([], [], world.folder), { cwd: world.folder, activityContext: async () => ({ library: counted }) } as unknown as Context);
-    assert.match(answer.text, /^2 open across arcs:/);
-    assert.match(answer.text, /1 more waits on a parked arc/);
-    assert.deepEqual(asked, { arcView: 0, arcViews: 1 });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const answer = await list.act(parseArgs([], [], world.folder), { cwd: world.folder, activityContext: async () => ({ library: counted, log, project: world.project }) } as unknown as Context);
+      assert.match(answer.text, /^2 open across arcs:/);
+      assert.match(answer.text, /1 more waits on a parked arc/);
+      assert.deepEqual(asked, { arcView: 0, arcViews: 1 });
+    } finally {
+      await log.close();
+    }
   });
 });
 

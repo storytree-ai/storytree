@@ -159,6 +159,10 @@ const ROLLED_UP: Partial<Readonly<Record<RecordType, string>>> = {
   capability: "health is recorded on contracts: a capability's health is rolled up from its contracts",
 };
 
+function repeats(current: FieldsOf<"health"> | undefined, state: HealthState, { tests, source }: HealthOptions): boolean {
+  return current !== undefined && state !== "failing" && current.state === state && current.source === source && (current.tests ?? []).join("\n") === (tests ?? []).join("\n");
+}
+
 export interface ParkedOn {
   arc: string;
   title: string;
@@ -198,10 +202,11 @@ export class HealthRecord {
     if (twice !== undefined) throw new RangeError(`recordVerifiedAll was given contract ${twice} twice`);
     const contracts = new Set((await this.#records.list("contract", { ids: ids.filter(couldBeId) })).map(({ id }) => id));
     for (const id of ids) if (!contracts.has(id)) await this.#contract(id);
-    const earlier = new Map((await this.#records.list("health", { ids: ids.map((id) => healthId(id, "verified")) })).map(({ fields }) => [fields.node, fields.state === "not-checked" ? fields.was : fields.state]));
+    const current = new Map((await this.#records.list("health", { ids: ids.map((id) => healthId(id, "verified")) })).map(({ fields }) => [fields.node, fields]));
+    const earlier = new Map([...current].map(([node, fields]) => [node, fields.state === "not-checked" ? fields.was : fields.state]));
     const quiet = verdicts.map(({ contractId, state }) => state === "not-checked" || (state === "passing" && earlier.get(contractId) !== "failing"));
     const writes = verdicts.flatMap(({ contractId, state, options = {} }, index) => !quiet[index] ? [] : [
-      this.#entry("verified", contractId, state, options, "verified"),
+      this.#entry("verified", contractId, state, options, "verified", repeats(current.get(contractId), state, options)),
       ...(options.source === "ci" ? [this.#entry("verified", contractId, state, options, "ci")] : []),
     ]);
     const saved = new Map((await this.#records.createAll(writes, signal)).map((record) => [record.id, entryOf(record.fields, record.updatedAt)]));
@@ -331,12 +336,13 @@ export class HealthRecord {
   }
 
   async #save(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed"): Promise<HealthEntry> {
-    const { type, fields, options: write } = this.#entry(column, nodeId, state, options, kept);
+    const current = await this.#records.get(healthId(nodeId, kept));
+    const { type, fields, options: write } = this.#entry(column, nodeId, state, options, kept, current?.type === "health" && repeats(current.fields as FieldsOf<"health">, state, options));
     const record = await this.#records.create(type, fields, { ...write, ...(options.signal === undefined ? {} : { signal: options.signal }) });
     return entryOf(record.fields, record.updatedAt);
   }
 
-  #entry(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed"): { type: "health"; fields: FieldsOf<"health">; options: { id: string; actor?: string; history?: boolean } } {
+  #entry(column: HealthColumnName, nodeId: string, state: HealthState, options: HealthOptions, kept: HealthColumnName | "pending" | "unclaimed" | "ci" | "observed", repeat = false): { type: "health"; fields: FieldsOf<"health">; options: { id: string; actor?: string; history?: boolean } } {
     const { by, note, skip, was, source, tests, flaky } = options;
     const actor = options.actor ?? by;
     return {
@@ -353,7 +359,7 @@ export class HealthRecord {
         ...(tests === undefined ? {} : { tests: [...tests] }),
         ...(flaky === undefined || flaky.length === 0 ? {} : { flaky: [...flaky] }),
       },
-      options: { id: healthId(nodeId, kept), ...(actor === undefined ? {} : { actor }), ...(kept === "ci" ? { history: false } : {}) },
+      options: { id: healthId(nodeId, kept), ...(actor === undefined ? {} : { actor }), ...(kept === "ci" || repeat ? { history: false } : {}) },
     };
   }
 

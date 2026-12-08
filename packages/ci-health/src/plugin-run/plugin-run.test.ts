@@ -84,7 +84,7 @@ test("4.1, 3.17 · `health plugin <plugin>`, on the command line only (no record
   writeFileSync(manifest, JSON.stringify(bare));
   assert.match((await record.act({ plugin: "stray" } as never, place as never, WORDS)).text, /no test command/);
   assert.equal((await library.healthHistory(contract.id)).length, 2, "nothing more was written");
-  assert.equal((await library.healthHistory(nested.id)).length, 2);
+  assert.equal((await library.healthHistory(nested.id)).length, 1, "its second passing run repeated the first, so added no history entry (5.39)");
 });
 
 test("4.2 · a factory plugin's run that skips a test for another platform than its own leaves that contract's earlier pass standing; one that skips it for its own platform marks the pass not re-run", async (t) => {

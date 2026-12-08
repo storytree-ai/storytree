@@ -17,6 +17,20 @@ test('1.8 · every six-hourly backup carries the four core databases, and only m
   }
 });
 
+test('1.8 · month-start midnight selects monthly, other Sunday midnight weekly, and every other run the frequent path', () => {
+  assert.equal(typeof host.backupFolder, 'function', 'backupFolder is exported for the backup upload path');
+  const cases = [
+    ['2026-11-01T00:00:00Z', 'backups/monthly/20261101T000000000Z-deadbeef'],
+    ['2026-12-01T00:00:00Z', 'backups/monthly/20261201T000000000Z-deadbeef'],
+    ['2026-12-06T00:00:00Z', 'backups/weekly/20261206T000000000Z-deadbeef'],
+    ['2026-12-07T00:00:00Z', 'backups/20261207T000000000Z-deadbeef'],
+    ['2026-12-01T06:00:00Z', 'backups/20261201T060000000Z-deadbeef'],
+    ['2026-12-06T06:00:00Z', 'backups/20261206T060000000Z-deadbeef'],
+    ['2026-12-06T18:00:00Z', 'backups/20261206T180000000Z-deadbeef'],
+  ];
+  for (const [at, expected] of cases) assert.equal(host.backupFolder(new Date(at), 'deadbeef'), expected, at);
+});
+
 test('1.8 · the 06:00 UTC backup dumps every selected core database in order and returns every entry', async () => {
   assert.equal(typeof host.backupSelected, 'function', 'backupSelected is exported for the backup loop');
   const core = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
@@ -189,6 +203,23 @@ test('1.1 · a restore refuses a backup the off-box check never verified, one st
   assert.throws(() => checkedPrefix({ ...good, objects: [...objects, { name: 'backups/20261023T180036163Z-9995f059/x', creation_time: '2026-10-23T17:59:00+0000' }] }), /creation/);
   assert.throws(() => checkedPrefix({ ...good, objects: [] }), /creation/);
   assert.throws(() => checkedPrefix({ ...good, prefix: 'gs://example-project-library-backups/backups/latest' }), /timestamp/);
+});
+
+test('1.1 · restore-backup accepts exactly frequent, weekly and monthly bucket prefixes and rejects paths outside them', () => {
+  assert.equal(typeof host.checkedRestorePrefix, 'function', 'checkedRestorePrefix is exported for the restore-backup prefix guard');
+  const id = '20261023T180036163Z-9995f059';
+  for (const folder of [id, `weekly/${id}`, `monthly/${id}`]) {
+    const prefix = `gs://example-project-library-backups/backups/${folder}`;
+    assert.equal(host.checkedRestorePrefix(prefix, 'example-project'), prefix);
+  }
+  for (const prefix of [
+    'gs://example-project-library-backups/backups/yearly/' + id,
+    'gs://example-project-library-backups/backups/weekly/monthly/' + id,
+    `gs://example-project-library-backups/backups/weekly/${id}/manifest.json`,
+    `gs://example-project-library-backups/backups/weekly/../${id}`,
+    `gs://other-project-library-backups/backups/weekly/${id}`,
+    `gs://example-project-library-backups/archive/${id}`,
+  ]) assert.throws(() => host.checkedRestorePrefix(prefix, 'example-project'), /Give one backup prefix/, prefix);
 });
 
 test('1.4 · the backup timer runs on a PATH of /usr/bin and /bin alone, from a runtime that needs no node_modules', async () => {

@@ -67,6 +67,7 @@ export interface Verb {
   readonly summary: string;
   readonly switches?: readonly string[];
   readonly consumers?: readonly Consumer[];
+  readonly baseSet?: string;
   act(args: Args, context: Context): Promise<Answer>;
 }
 

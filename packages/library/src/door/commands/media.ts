@@ -12,6 +12,7 @@ const TYPES: Readonly<Record<string, string>> = {
 };
 
 const attach = verb({
+  baseSet: "process_642f0040a5de · Stage the owner's look",
   command: {
     family: "media",
     name: "attach",

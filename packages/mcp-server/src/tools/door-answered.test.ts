@@ -16,7 +16,10 @@ import { withProject } from "../testing/tool-world.js";
 import { mountTools } from "./mount.js";
 import { servedTools, type ToolExtension } from "./server.js";
 
+const baseSet = "the owner's word keeps it";
+
 const offers: Verb = {
+  baseSet,
   command: { family: "thing", name: "show", summary: "show a thing" },
   tool: { name: "show_thing", description: "Show a thing." },
   inputs: { refuse: { kind: "switch", describe: "refuse instead" } },
@@ -130,7 +133,7 @@ test("6.61 a tool whose door-answered line cannot be written still gives its ans
   });
 });
 
-test("6.63 the tool server names every tool it would serve in a folder, the same names its client lists, with who calls each, without a call", async () => {
+test("6.63 the tool server names every tool it would serve in a folder, the same names its client lists, with who calls each and any base-set reason, without a call", async () => {
   await withProject(async ({ folder }) => {
     const served = await servedTools(folder, { dataDir: testServerDataDir(), extensions: [fixtures] });
     const named = served.map(({ name }) => name);
@@ -141,6 +144,7 @@ test("6.63 the tool server names every tool it would serve in a folder, the same
     const consumers = (tool: string) => served.find(({ name }) => name === tool)?.consumers;
     assert.deepEqual(consumers("set_up_project"), ["user"], "each with who calls it");
     assert.deepEqual(consumers("show_thing"), ["agent", "user"], "both, unless defined otherwise");
+    assert.equal(served.find(({ name }) => name === "show_thing")?.baseSet, baseSet, "mountTools and servedTools propagate the declared reason to the tool door");
   });
 });
 

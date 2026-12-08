@@ -19,6 +19,7 @@ const closedSince = (increment: BoardIncrement, since: number): boolean =>
   increment.fields.status === "closed" && (increment.fields.outcome?.date ?? "") >= dayOf(since) && Date.parse(increment.updatedAt) >= since;
 
 export const recent = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "arc",
     name: "recent",

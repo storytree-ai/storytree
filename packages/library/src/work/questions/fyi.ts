@@ -30,6 +30,7 @@ async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi
 }
 
 const create = verb({
+  baseSet: "process_811f4df227bc · Sweeping voice notes",
   command: {
     family: "fyi",
     name: "new",
@@ -52,6 +53,7 @@ const create = verb({
 });
 
 const list = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first", usage: "fyi list" },
   tool: NO_TOOL,
   inputs: {},
@@ -76,6 +78,7 @@ const read = verb({
 });
 
 const heard = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "fyi", name: "heard", summary: "mark FYIs heard, so they are not offered again", usage: "fyi heard <id> [<id> …]" },
   tool: NO_TOOL,
   inputs: { ids: { kind: "text", word: 0, many: true, describe: "the FYIs' ids" } },

@@ -24,6 +24,7 @@ export interface DoorLine {
 export interface DeclaredVerb {
   readonly verb: string;
   readonly consumers: readonly Consumer[];
+  readonly baseSet?: string;
 }
 
 export interface Declared {
@@ -36,7 +37,7 @@ export interface Window {
   readonly until: string;
 }
 
-export interface Surface { readonly door: Door; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly judged: boolean; readonly calls: number; readonly sessions: number }
+export interface Surface { readonly door: Door; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly judged: boolean; readonly calls: number; readonly sessions: number }
 export interface Miss { readonly door: Door; readonly where: string; readonly word: string; readonly named?: string; readonly count: number }
 export interface Follow { readonly step: string; readonly offered: number; readonly answered: number; readonly followed: number; readonly baseline: { readonly calls: number; readonly took: number } }
 export interface Repoint { readonly door: Door; readonly where: string; readonly word: string; readonly offered: number; readonly followed: readonly { readonly target: string; readonly count: number }[]; readonly none: number }

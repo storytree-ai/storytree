@@ -14,6 +14,7 @@ export interface SettingsPlace extends VerbPlace {
 }
 
 const show = verb({
+  baseSet: "process_761459dc626c · Flipping repository",
   consumers: ["user"],
   command: { family: "settings", name: "show", summary: "show each setting's value, type, default and meaning" },
   tool: { absent: "the user's settings are the person's own, read from a terminal" },

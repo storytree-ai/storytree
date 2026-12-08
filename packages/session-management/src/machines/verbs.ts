@@ -70,6 +70,7 @@ export type HealthPlace = VerbPlace & { readonly home?: string };
 
 export function healthVerb(read?: () => MachineReadings): Verb<VerbInputs, HealthPlace> {
   return verb({
+    baseSet: "process_b6070217d03d · Reboot evidence",
     command: { family: "machine", name: "health", summary: "this machine's health: its uptime, memory, load and disk, concerns first; exits 1 on a concern" },
     tool: NO_TOOL,
     inputs: {},

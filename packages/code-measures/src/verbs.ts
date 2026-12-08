@@ -63,6 +63,7 @@ const PAIR = verb({
 });
 
 const RECORD = verb({
+  baseSet: "process_449d9a7f5d1c · Base code measures",
   command: {
     family: "code-measures",
     name: "record",
@@ -84,6 +85,7 @@ const RECORD = verb({
 });
 
 const MUTATION = verb({
+  baseSet: "process_d5327efa9a46 · Mutation score",
   command: {
     family: "code-measures",
     name: "mutation",

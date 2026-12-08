@@ -93,6 +93,7 @@ export interface Verb<I extends VerbInputs = VerbInputs, C extends VerbPlace = V
   readonly inputs: I;
   readonly agentOnly?: string;
   readonly consumers?: readonly Consumer[];
+  readonly baseSet?: string;
   readonly callerless?: true;
   readonly writes?: true | { readonly when: string };
   act(input: InputOf<I>, context: C, words: DoorWords): Promise<VerbAnswer>;
@@ -121,8 +122,8 @@ export function consumersOf(declared: Pick<Verb, "agentOnly" | "consumers">): re
   return declared.consumers ?? (declared.agentOnly === undefined ? ["agent", "user"] : ["agent"]);
 }
 
-export function judgedByLines(consumers: readonly Consumer[]): boolean {
-  return consumers.every((consumer) => consumer === "agent");
+export function judgedByLines(consumers: readonly Consumer[], baseSet?: string): boolean {
+  return baseSet === undefined && consumers.every((consumer) => consumer === "agent");
 }
 
 export function mounted<T extends object>(face: T | Absent): face is T {

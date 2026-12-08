@@ -16,6 +16,7 @@ function sized(bytes: number): string {
 }
 
 const observe = verb({
+  baseSet: "process_0ebec3174f61 · Recording contract 2.5's live reading",
   command: { family: "activity", name: "observe", summary: "whether two or more machines wrote this project's activity log lately and their latest lines read back in order; --record <contract> records it as that contract's live reading", usage: "activity observe [--freshness 2d] [--record <contract>]" },
   tool: { absent: "the Mint box's scheduled run takes it from the command line, as a person checking it does" },
   writes: true,

@@ -166,6 +166,7 @@ const owners = verb({
 });
 
 const releaseClaim = verb({
+  baseSet: "process_0967b1a1d3cb · Merge ceremony",
   consumers: ["agent"],
   command: {
     family: "workspace",
@@ -302,6 +303,7 @@ const holdForPr = verb({
 });
 
 const letGoOfPr = verb({
+  baseSet: "decision_9ea5aed8fe78",
   consumers: ["watcher"],
   command: {
     family: "workspace",
@@ -323,6 +325,7 @@ const letGoOfPr = verb({
 });
 
 const redPr = verb({
+  baseSet: "decision_9ea5aed8fe78",
   consumers: ["watcher"],
   command: {
     family: "workspace",
@@ -369,6 +372,7 @@ const fixStarted = verb({
 });
 
 const rerunCi = verb({
+  baseSet: "decision_9ea5aed8fe78",
   consumers: ["watcher"],
   command: {
     family: "workspace",
@@ -397,6 +401,7 @@ const rerunCi = verb({
 const QUEUE_OUTCOMES = ["real", "flake", "ahead", "unknown"] as const;
 
 const queueRed = verb({
+  baseSet: "decision_9ea5aed8fe78",
   consumers: ["watcher"],
   command: {
     family: "workspace",

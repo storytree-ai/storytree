@@ -530,12 +530,20 @@ test("1.18 storytree doors prints the front-door reading: every command walked f
     assert.equal(Date.parse(long.until) - Date.parse(long.since), 28 * DAY_MS, "and the long one four");
     const of = (verb: string) => short.surfaces.find((surface) => surface.verb === verb);
     const both = ["agent", "user"];
-    assert.deepEqual(of("storytree library search"), { door: "command", verb: "storytree library search", declared: true, consumers: both, judged: false, calls: 1, sessions: 1 });
+    const { baseSet: searchBaseSet, ...searchSurface } = of("storytree library search") ?? {};
+    assert.deepEqual(searchSurface, { door: "command", verb: "storytree library search", declared: true, consumers: both, judged: false, calls: 1, sessions: 1 });
+    assert.ok([
+      "process_2fba4f97e275 · Keeping owner actions current",
+      "process_529c2dd67bbf · Pre-merge librarian pass",
+      "process_693209c6a91a · Library edit ceremony",
+      "process_811f4df227bc · Sweeping voice notes",
+    ].includes(searchBaseSet ?? ""), `library search's base-set reason is a standing process that names it: ${searchBaseSet}`);
     assert.deepEqual(of("storytree noticeboard"), { door: "command", verb: "storytree noticeboard", declared: true, consumers: both, judged: false, calls: 0, sessions: 0 }, "a family's bare command is declared");
     assert.deepEqual(of("check_setup"), { door: "tool", verb: "check_setup", declared: true, consumers: both, judged: false, calls: 0, sessions: 0 });
     assert.deepEqual(of("storytree settings show")?.consumers, ["user"], "a settings verb is a person's");
     assert.deepEqual(of("storytree auth list")?.consumers, ["user"], "a kept family's verb declares its own");
     assert.deepEqual(of("storytree session close-out")?.consumers, ["agent"], "an agent-only verb is an agent's");
+    assert.deepEqual(of("storytree feedback show"), { door: "command", verb: "storytree feedback show", declared: true, consumers: ["agent"], baseSet: "process_49535f785dc6 · Routing feedback notes, step 2", judged: false, calls: 0, sessions: 0 }, "the real declaration reaches the reading with its base-set reason");
     assert.deepEqual(of("close_out")?.consumers, ["agent"], "a tool mounted from a declared verb carries its consumers");
     assert.deepEqual(of("make_workspace")?.consumers, ["agent"], "a tool the server defines declares its own");
     assert.deepEqual(of("set_up_project")?.consumers, ["user"], "setting up a project is a person's");
@@ -545,7 +553,13 @@ test("1.18 storytree doors prints the front-door reading: every command walked f
     assert.equal(printed.code, 0, printed.stderr);
     assert.match(printed.stdout, /\(2 days\), with the 14 days/);
     assert.match(printed.stdout, /storytree arc increment get\s+1\s+1\s+→ storytree library read/);
-    assert.match(printed.stdout, /storytree session close-out\s+agent\s+0\s+0\s+0\s+0\s+unused/, "an agent's verb with no call is unused");
+    const closeOutRow = printed.stdout.split("\n").find((line) => line.trimStart().startsWith("storytree session close-out "));
+    assert.match(closeOutRow ?? "", /storytree session close-out\s+agent\s+0\s+0\s+0\s+0\s+not judged: /, printed.stdout);
+    assert.ok([
+      "process_04f988e3237f · Preparing the owner's open questions",
+      "process_0967b1a1d3cb · Merge ceremony",
+      "process_19b0741af17c · Open questions",
+    ].some((reason) => closeOutRow?.endsWith(`not judged: ${reason}`)), `session close-out's base-set reason is a standing process that names it: ${closeOutRow}`);
     assert.match(printed.stdout, /storytree settings show\s+user\s+0\s+0\s+0\s+0\s+not judged/, "a person's is not judged");
     assert.equal((await world.run(["doors", "--days", "0"])).code, 2, "a window of no days is refused");
   });

@@ -9,6 +9,7 @@ const PREP_FAILED = "Question prep failed";
 const prepCurrent = ({ fields: { prep } }: SchemaRecord<"question">): boolean => prep !== undefined && prep.editedAt === undefined;
 
 const raise = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: {
     family: "question",
     name: "new",
@@ -58,6 +59,7 @@ const raise = verb({
 });
 
 const settle = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "question", name: "settle", summary: "settle a question with the owner's answer, and the decision that carried it", usage: "question settle <question> --answer <the owner's words|@file> [--decision <decision>]" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -76,6 +78,7 @@ const settle = verb({
 });
 
 const retire = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "question", name: "retire", summary: "retire a question that was wrong, releasing the increments held on it; other records use library retire" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -122,6 +125,7 @@ const show = verb({
 });
 
 const present = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "question", name: "present", summary: "mark a question as being put to the owner by this session, so no other asks him at once; --done when you move on" },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -162,6 +166,7 @@ async function prepFailures(library: ArcVerbContext["library"], waiting: Readonl
 type Presenter = { readonly session: string; readonly label: string };
 
 const list = verb({
+  baseSet: "process_19b0741af17c · Open questions",
   command: { family: "question", name: "list", summary: "the open questions across arcs, or on one arc; a parked arc's wait until it is unparked, named by its own listing", usage: "question list [--arc <arc>] [--ready]" },
   tool: { absent: "the MCP server's own show_plan names the open questions" },
   inputs: {
@@ -227,6 +232,7 @@ const check = verb({
 });
 
 const renew = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: { family: "question", name: "renew", summary: "stamp an open question as checked to still hold, starting its lease again" },
   tool: { absent: NO_TOOL },
   inputs: { question: { kind: "text", word: 0, describe: "the question's id" } },
@@ -270,6 +276,7 @@ const STANCES = ["agrees", "differs", "retire"] as const;
 const pickWords = (pick: number | string): string => (typeof pick === "number" ? `option ${pick}` : pick);
 
 const predict = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: {
     family: "question",
     name: "predict",
@@ -313,6 +320,7 @@ const prediction = verb({
 });
 
 const score = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: {
     family: "question",
     name: "score",
@@ -344,6 +352,7 @@ const score = verb({
 });
 
 const prep = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: {
     family: "question",
     name: "prep",
@@ -371,6 +380,7 @@ const STANCE_WORDS: Readonly<Record<(typeof STANCES)[number], string>> = { agree
 const counted = (tally: Readonly<Record<string, number>>): string => VERDICTS.map((verdict) => `${tally[verdict] ?? 0} ${verdict.replaceAll("-", " ")}`).join(", ");
 
 const deviation = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: {
     family: "question",
     name: "deviation",
@@ -398,6 +408,7 @@ const deviation = verb({
 });
 
 const linkNamed = verb({
+  baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: {
     family: "question",
     name: "link-named",

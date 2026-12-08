@@ -41,6 +41,15 @@ export interface SnapshotEmbedding {
   vector: string;
 }
 
+export interface SnapshotHealthRun {
+  commit: string;
+  at: string;
+  by: string;
+  source?: string;
+  run?: string;
+  verdicts: unknown;
+}
+
 export interface ProjectSnapshot {
   format: "storytree-project-snapshot";
   version: 1;
@@ -49,6 +58,7 @@ export interface ProjectSnapshot {
   records: SnapshotRecord[];
   history: SnapshotEvent[];
   media?: SnapshotMedia[];
+  healthRuns?: SnapshotHealthRun[];
   embeddings?: SnapshotEmbedding[];
 }
 
@@ -237,6 +247,15 @@ export async function writeSnapshot(pool: Pool, project: string, snapshot: Proje
       await client.query(
         "INSERT INTO media (record_id, name, type, size, sha256, bytes, added_at, added_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         [file.recordId, file.name, file.type, file.size, file.sha256, bytes, file.addedAt, file.addedBy ?? null],
+      );
+    }
+    for (const batch of batches(snapshot.healthRuns ?? [])) {
+      await client.query(
+        `INSERT INTO health_run (commit, at, by, source, run, verdicts)
+         SELECT e.value->>'commit', (e.value->>'at')::timestamptz, e.value->>'by', e.value->>'source', e.value->>'run', e.value->'verdicts'
+           FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(value, position)
+          ORDER BY e.position`,
+        [JSON.stringify(batch)],
       );
     }
     for (const batch of batches(snapshot.embeddings ?? [])) {

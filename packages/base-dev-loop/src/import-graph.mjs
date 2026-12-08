@@ -139,7 +139,7 @@ function heldVia(nodes, file) {
 
 export function classifyGraph(files, workspace, graph) {
   const changed = normalized(files);
-  if (changed.length === 0) return full("no change against origin/main, so nothing narrows the run");
+  if (changed.length === 0) return { mode: "graph", dirs: [], select: {}, reason: "no change against origin/main was found, so no test can reach one" };
   const docs = changed.filter((file) => file.startsWith(DOCS));
   const select = new Map();
   const whole = new Set();

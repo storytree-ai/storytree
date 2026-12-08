@@ -533,6 +533,61 @@ test("2.12 · pnpm test with no scope chosen prints the graph scope line and run
   assert.deepEqual(envGraph.ran, ["a"]);
 });
 
+test("2.14 · with no change against origin/main, import-graph scope selects no unit and its reason says no change was found", (t) => {
+  const root = workspace(t, {
+    packages: { "packages/site": { name: "@x/site", files: { "src/site.mjs": "", "src/a.test.mjs": 'import "./site.mjs";\n' } } },
+  });
+  const decision = decider(root)();
+  assert.notEqual(decision.mode, "full");
+  assert.deepEqual(decision.dirs, []);
+  assert.match(decision.reason, /no change/);
+  assert.match(scopeLine(decision), /^scope: \S+ — nothing — .*no change/);
+  const plan = planRun({ root, workspace: readWorkspace(root), decision });
+  assert.deepEqual(plan.units, []);
+});
+
+test("2.14 · pnpm test in a checkout with no change against origin/main prints a scope line saying nothing runs and units: none, runs no unit, starts no Postgres and exits 0, by default and by package", (t) => {
+  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const run = (argv) => {
+    const root = branchOfTwoTests(t);
+    git(root, "checkout", "-q", "main");
+    const home = mkdtempSync(path.join(tmpdir(), "test-nochange-run-"));
+    t.after(() => removeTemp(home));
+    const env = { ...process.env, STORYTREE_HOME: home };
+    for (const name of ["STORYTREE_TEST_PG_URL", "STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "STORYTREE_TEST_SCOPE", "NODE_TEST_CONTEXT"]) delete env[name];
+    const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(root)} });`;
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, 0, output);
+    assert.match(output, /^scope: \S+ — nothing — .*no change/m, output);
+    assert.match(output, /^units: none$/m, output);
+    assert.deepEqual(["a", "b"].filter((name) => existsSync(path.join(root, `ran-${name}`))), [], output);
+    assert.equal(existsSync(path.join(root, ".pgtest/data")), false, "no Postgres data directory was made");
+  };
+  run([]);
+  run(["--package"]);
+});
+
+function ciTestStepLine() {
+  const lines = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").split("\n");
+  const start = lines.findIndex((line) => /^\s*- run: pnpm run test\b/.test(line));
+  assert.ok(start >= 0, "ci.yml has a `pnpm run test` step");
+  return { lines, start };
+}
+
+function ciTestStepFlags(event) {
+  const { lines, start } = ciTestStepLine();
+  const command = lines[start].replace(/^\s*- run:\s*/, "");
+  const expressions = (text) => text.replace(/\$\{\{([^}]*)\}\}/g, (_, raw) => {
+    const body = raw.trim();
+    const ternary = body.match(/^github\.event_name\s*(==|!=)\s*'(\w+)'\s*&&\s*'([^']*)'\s*\|\|\s*'([^']*)'$/);
+    if (ternary === null) return "";
+    const [, operator, named, then, otherwise] = ternary;
+    return (operator === "==") === (event === named) ? then : otherwise;
+  });
+  return expressions(command).split(/\s+/).filter((word) => word.startsWith("--") && !word.startsWith("--shard"));
+}
+
 function ciTestStepScope(event) {
   const lines = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").split("\n");
   const start = lines.findIndex((line) => /^\s*- run: pnpm run test\b/.test(line));
@@ -556,4 +611,10 @@ test("2.13 · CI's test step takes the graph scope (or the default) for a pull r
   assert.ok(["graph", ""].includes(ciTestStepScope("pull_request")), ciTestStepScope("pull_request"));
   assert.equal(ciTestStepScope("merge_group"), "package");
   assert.equal(ciTestStepScope("push"), "package");
+});
+
+test("2.13 · CI's test step asks for everything (--full) on the push to main, and for a pull request and the merge group it does not", () => {
+  assert.ok(ciTestStepFlags("push").includes("--full"), `push: ${ciTestStepFlags("push")}`);
+  assert.ok(!ciTestStepFlags("pull_request").includes("--full"), `pull_request: ${ciTestStepFlags("pull_request")}`);
+  assert.ok(!ciTestStepFlags("merge_group").includes("--full"), `merge_group: ${ciTestStepFlags("merge_group")}`);
 });

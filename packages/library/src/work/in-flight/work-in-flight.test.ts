@@ -363,4 +363,81 @@ for (const backend of BACKENDS) {
     assert.deepEqual(edited?.fields.capabilities, [capability.id], "an edit listing a capability on ordinary work is allowed");
   });
 
+  contract("10.73", "an arc edit whose rules would make an open increment listing capabilities read-only is refused, naming the rule and every such increment, and writes nothing", async ({ work, flight, records, transactions }) => {
+    const arc = await flight.createArc({ ...ARC, rules: "- Code carries no comments" });
+    const closedOnly = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const first = await work.addCapability({ title: "Email form", story: story.id });
+    const second = await work.addCapability({ title: "Password form", story: story.id });
+    const listingOne = await flight.addIncrement({ arc: arc.id, ...WORK, capabilities: [first.id] });
+    const listingTwo = await flight.addIncrement({ arc: arc.id, ...WORK, capabilities: [second.id] });
+    const bare = await flight.addIncrement({ arc: arc.id, ...WORK });
+    const closedListing = await flight.addIncrement({ arc: arc.id, ...WORK, capabilities: [first.id], outcome: { pr: "#12", disposition: "landed" } });
+    const onlyClosed = await flight.addIncrement({ arc: closedOnly.id, ...WORK, capabilities: [first.id], outcome: { pr: "#13", disposition: "landed" } });
+    const history = await transactions.history();
+
+    await assert.rejects(
+      flight.editArc(arc.id, { rules: "- Code carries no comments\n- Read-only: this arc studies, it never writes." }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error, "refused with an error");
+        for (const named of ["Read-only: this arc studies, it never writes.", listingOne.id, listingTwo.id, "links"]) assert.ok(error.message.includes(named), `names ${named}: ${error.message}`);
+        for (const left of [bare.id, closedListing.id]) assert.ok(!error.message.includes(left), `does not name ${left}: ${error.message}`);
+        return true;
+      },
+      "a rules edit that makes open listing increments read-only is refused, naming the rule and each of them",
+    );
+    await assert.rejects(
+      flight.editArc(arc.id, { rules: "library-only: reads the library." }),
+      (error: unknown) => error instanceof Error && error.message.includes("library-only: reads the library.") && error.message.includes(listingOne.id),
+      "a library-only rule is refused the same way",
+    );
+    assert.deepEqual(await transactions.history(), history, "the refused edits wrote nothing");
+    assert.equal((await records.get(arc.id))?.fields.rules, "- Code carries no comments", "the arc keeps its rules");
+
+    const closedEdit = await flight.editArc(closedOnly.id, { rules: "Read-only: this arc studies." });
+    assert.equal(closedEdit?.fields.rules, "Read-only: this arc studies.", "a closed increment's list is never judged");
+    assert.deepEqual((await records.get(onlyClosed.id))?.fields.capabilities, [first.id]);
+
+    const ordinary = await flight.editArc(arc.id, { rules: "- Slow growth\n- Never break a read-only rule" });
+    assert.equal(ordinary?.fields.rules, "- Slow growth\n- Never break a read-only rule", "ordinary rules mentioning read-only elsewhere are allowed");
+    const retitled = await flight.editArc(arc.id, { title: "Launch v2" });
+    assert.equal(retitled?.fields.title, "Launch v2", "an edit leaving the rules out is allowed");
+  });
+
+  contract("10.73", "an arc edit leaving its rules unchanged is never refused, even where an open listing increment already sits under a read-only rule", async ({ work, flight, records }) => {
+    const arc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const listing = await flight.addIncrement({ arc: arc.id, ...WORK });
+    await records.edit(listing.id, { capabilities: [capability.id] });
+    const retitled = await flight.editArc(arc.id, { title: "Launch v2" });
+    assert.equal(retitled?.fields.title, "Launch v2", "an edit not touching the rules is allowed");
+    const same = await flight.editArc(arc.id, { rules: "- Read-only: this arc studies, it never writes.", intent: "Study sign-up" });
+    assert.equal(same?.fields.intent, "Study sign-up", "an edit restating the same rules is allowed");
+  });
+
+  contract("10.73", "a move onto an arc whose rules would make an open increment listing capabilities read-only is refused, naming the rule and the increment, and writes nothing", async ({ work, flight, records, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
+    const ordinaryArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments" });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const listing = await flight.addIncrement({ arc: arc.id, ...WORK, capabilities: [capability.id] });
+    const bare = await flight.addIncrement({ arc: arc.id, ...WORK });
+    const closedListing = await flight.addIncrement({ arc: arc.id, ...WORK, capabilities: [capability.id], outcome: { pr: "#12", disposition: "landed" } });
+    const history = await transactions.history();
+
+    await assert.rejects(
+      flight.moveIncrement(listing.id, readOnlyArc.id, "study it"),
+      (error: unknown) => error instanceof Error && error.message.includes("Read-only: this arc studies, it never writes.") && error.message.includes(listing.id) && error.message.includes("links"),
+      "a move that makes a listing open increment read-only is refused, naming the rule and the increment",
+    );
+    assert.deepEqual(await transactions.history(), history, "the refused move wrote nothing");
+    assert.equal((await records.get(listing.id))?.fields.arc, arc.id, "the increment stays on its arc");
+
+    assert.equal((await flight.moveIncrement(bare.id, readOnlyArc.id, "study it"))?.fields.arc, readOnlyArc.id, "an increment listing nothing moves onto a read-only arc");
+    assert.equal((await flight.moveIncrement(closedListing.id, readOnlyArc.id, "split the arc"))?.fields.arc, readOnlyArc.id, "a closed increment's list is never judged");
+    assert.equal((await flight.moveIncrement(listing.id, ordinaryArc.id, "ordinary home"))?.fields.arc, ordinaryArc.id, "a listing increment moves onto an ordinary arc");
+  });
+
 }

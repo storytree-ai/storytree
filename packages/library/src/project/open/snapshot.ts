@@ -107,12 +107,22 @@ interface MediaRow {
   bytes: string;
 }
 
-export type SnapshotHead = Omit<ProjectSnapshot, "records" | "history" | "media" | "embeddings">;
+interface HealthRunRow {
+  commit: string;
+  at: string;
+  by: string;
+  source: string | null;
+  run: string | null;
+  verdicts: unknown;
+}
+
+export type SnapshotHead = Omit<ProjectSnapshot, "records" | "history" | "media" | "healthRuns" | "embeddings">;
 
 export type SnapshotPage =
   | { head: SnapshotHead }
   | { records: SnapshotRecord[] }
   | { history: SnapshotEvent[] }
+  | { healthRuns: SnapshotHealthRun[] }
   | { media: SnapshotMedia[] };
 
 const PAGE_SIZE = 500;
@@ -145,6 +155,15 @@ const mediaOf = (row: MediaRow): SnapshotMedia => ({
   bytes: row.bytes.replaceAll("\n", ""),
 });
 
+const healthRunOf = (row: HealthRunRow): SnapshotHealthRun => ({
+  commit: row.commit,
+  at: row.at,
+  by: row.by,
+  ...(row.source === null ? {} : { source: row.source }),
+  ...(row.run === null ? {} : { run: row.run }),
+  verdicts: row.verdicts,
+});
+
 async function* cursorRows<Row extends QueryResultRow>(client: PoolClient, name: string, query: string, size: number): AsyncGenerator<Row[]> {
   await client.query(`DECLARE ${name} NO SCROLL CURSOR FOR ${query}`);
   for (;;) {
@@ -174,6 +193,10 @@ export async function* readSnapshotPages(pool: Pool, project: string, options: {
            FROM record_event ORDER BY seq`, pageSize)) {
         yield { history: rows.map(eventOf) };
       }
+      for await (const rows of cursorRows<HealthRunRow>(client, "snapshot_health_runs",
+        `SELECT commit, to_json(at) #>> '{}' AS at, by, source, run, verdicts FROM health_run ORDER BY seq`, pageSize)) {
+        yield { healthRuns: rows.map(healthRunOf) };
+      }
       if (hasMedia) {
         for await (const rows of cursorRows<MediaRow>(client, "snapshot_media",
           `SELECT record_id, name, type, size, sha256, to_json(added_at) #>> '{}' AS added_at, added_by, encode(bytes, 'base64') AS bytes
@@ -194,13 +217,19 @@ export async function readSnapshot(pool: Pool, project: string): Promise<Project
   const records: SnapshotRecord[] = [];
   const history: SnapshotEvent[] = [];
   const media: SnapshotMedia[] = [];
+  const healthRuns: SnapshotHealthRun[] = [];
   for await (const page of readSnapshotPages(pool, project)) {
     if ("head" in page) head = page.head;
     else if ("records" in page) records.push(...page.records);
     else if ("history" in page) history.push(...page.history);
+    else if ("healthRuns" in page) healthRuns.push(...page.healthRuns);
     else media.push(...page.media);
   }
-  return { ...head!, records, history, ...(media.length === 0 ? {} : { media }) };
+  return {
+    ...head!, records, history,
+    ...(media.length === 0 ? {} : { media }),
+    ...(healthRuns.length === 0 ? {} : { healthRuns }),
+  };
 }
 
 export async function writeSnapshot(pool: Pool, project: string, snapshot: ProjectSnapshot): Promise<void> {

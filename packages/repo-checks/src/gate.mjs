@@ -26,7 +26,7 @@ export async function runGate({ root = repoRoot, guidance = false, provision = (
       prepare: () => unready,
     });
   } finally {
-    release();
+    await release();
   }
 }
 

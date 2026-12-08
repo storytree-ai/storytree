@@ -60,13 +60,13 @@ export function contributedHold({ root = process.cwd(), compose = (at) => contri
       log(`run holds: none taken, since the parts' run holds could not be read: ${error.message}`);
     }
     const releases = [];
-    const release = () => {
-      for (const one of releases.splice(0).reverse()) one();
+    const release = async () => {
+      for (const one of releases.splice(0).reverse()) await one();
     };
     try {
       for (const hold of holds) releases.push(await hold.take(options));
     } catch (error) {
-      release();
+      await release();
       throw error;
     }
     return release;

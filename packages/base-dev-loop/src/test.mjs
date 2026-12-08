@@ -91,7 +91,7 @@ export function testCommand({ argv: given = process.argv.slice(2), hold: takeHol
     });
   }
 
-  main().then(
+  return main().then(
     (code) => {
       phase = "ending, its results printed, though its process did not exit";
       process.exitCode = interrupted ? 130 : code;
@@ -181,7 +181,7 @@ async function main() {
     }
     return await runHeld(units, worktreeRun);
   } finally {
-    release();
+    await release();
   }
 }
 
@@ -200,7 +200,7 @@ async function runHeld(units, worktreeRun) {
     return await runHeavy(units);
   } finally {
     put?.restore();
-    worktreeRun.release();
+    await worktreeRun.release();
   }
 }
 

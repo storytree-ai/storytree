@@ -279,7 +279,7 @@ jobs:
         run: |
           minutes=$(( (STORYTREE_TEST_DEADLINE + 2 * 60 - $(date +%s)) / 60 ))
           echo "minutes=$(( minutes < 1 ? 1 : minutes ))" >> "$GITHUB_OUTPUT"
-      - run: pnpm run test ${{ matrix.shard && format('--shard={0}/2', matrix.shard) || '' }}
+      - run: pnpm run test ${{ matrix.shard && format('--shard={0}/2', matrix.shard) || '' }} ${{ github.event_name == 'push' && '--full' || '' }}
         timeout-minutes: ${{ fromJSON(steps.test-limit.outputs.minutes) }}
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000

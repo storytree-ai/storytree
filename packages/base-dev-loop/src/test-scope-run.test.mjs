@@ -62,7 +62,18 @@ test("2.2 any file the workspace graph cannot account for runs everything, and s
     assert.equal(decision.mode, "full", file);
     assert.match(decision.reason, reason, file);
   }
-  assert.equal(classify([], ws).mode, "full", "no change at all runs everything rather than nothing");
+});
+
+test("2.14 · with no change against origin/main, package scope selects no unit and its reason says no change was found", (t) => {
+  const root = fixture(t);
+  const ws = readWorkspace(root);
+  const decision = classify([], ws);
+  assert.notEqual(decision.mode, "full");
+  assert.deepEqual(decision.dirs, []);
+  assert.match(decision.reason, /no change/);
+  assert.match(scopeLine(decision), /^scope: \S+ — nothing — .*no change/);
+  const plan = planRun({ root, workspace: ws, decision });
+  assert.deepEqual(plan.units, []);
 });
 
 test("the changes are the branch since it left main plus the working tree, untracked included", (t) => {

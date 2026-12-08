@@ -270,7 +270,7 @@ function reachesOf(pkg, packages, reaching, { reach }) {
 
 export function classify(files, workspace) {
   const changed = normalized(files);
-  if (changed.length === 0) return full("no change against origin/main, so nothing narrows the run");
+  if (changed.length === 0) return { mode: "affected", dirs: [], reason: "no change against origin/main was found, so no test can reach one" };
   const touched = new Set();
   const docs = changed.filter((file) => file.startsWith(DOCS));
   for (const file of changed) {

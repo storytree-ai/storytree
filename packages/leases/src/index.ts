@@ -61,6 +61,15 @@ export interface TakeLeaseOptions {
   readonly reap?: boolean;
 }
 
+export interface HoldLeaseOptions {
+  readonly db: pg.Pool;
+  readonly key: string;
+  readonly holder: LeaseHolder & { readonly session: string };
+  readonly live: (entry: QueueEntry) => boolean | Promise<boolean>;
+}
+
+export type HoldResult = { readonly ok: true; readonly held: QueueEntry } | { readonly ok: false; readonly holder: QueueEntry };
+
 interface TicketRow {
   readonly ticket: number;
   readonly machine: string;
@@ -98,8 +107,18 @@ const ignore = (): void => undefined;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function releaseLease(db: pg.Pool, ticket: string | number): Promise<void> {
-  await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+export function releaseLease(db: pg.Pool, ticket: string | number): Promise<void>;
+export function releaseLease(options: { readonly db: pg.Pool; readonly key: string; readonly session: string }): Promise<boolean>;
+export async function releaseLease(
+  first: pg.Pool | { readonly db: pg.Pool; readonly key: string; readonly session: string },
+  ticket?: string | number,
+): Promise<void | boolean> {
+  if (!("db" in first)) {
+    await first.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+    return;
+  }
+  const { rowCount } = await first.db.query("DELETE FROM lease_tickets WHERE key = $1 AND session = $2", [first.key, first.session]);
+  return rowCount === 1;
 }
 
 export function takeLease(options: TakeLeaseOptions & { readonly policy: "refuse" }): Promise<Lease | undefined>;
@@ -176,6 +195,50 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
   }
 }
 
+export async function holdLease({ db, key, holder, live }: HoldLeaseOptions): Promise<HoldResult> {
+  const client = await db.connect().catch((error: unknown): never => {
+    throw isOutage(error) ? new LeaseOutage(error) : error;
+  });
+  client.on("error", ignore);
+  let failed = false;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [key]);
+    const all = await client.query<QueueRow>(
+      "SELECT ticket, key, reason, machine, pid, session, since, held_at, place, moved_by, moved_reason FROM lease_tickets WHERE key = $1 ORDER BY ticket",
+      [key],
+    );
+    const standing: QueueRow[] = [];
+    const gone: number[] = [];
+    for (const row of all.rows) {
+      if (await live(entryOf(row))) standing.push(row);
+      else gone.push(row.ticket);
+    }
+    if (gone.length > 0) await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [gone]);
+    const mine = standing.find((row) => row.session === holder.session);
+    let result: HoldResult;
+    if (mine !== undefined) result = { ok: true, held: entryOf(mine) };
+    else if (standing[0] !== undefined) result = { ok: false, holder: entryOf(standing[0]) };
+    else {
+      const inserted = await client.query<QueueRow>(
+        `INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at) VALUES ($1, $2, $3, $4, $5, now())
+         RETURNING ticket, key, reason, machine, pid, session, since, held_at, place, moved_by, moved_reason`,
+        [key, holder.session, holder.reason, holder.machine, holder.pid],
+      );
+      result = { ok: true, held: entryOf(inserted.rows[0]!) };
+    }
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    failed = true;
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw isOutage(error) ? new LeaseOutage(error) : error;
+  } finally {
+    client.off("error", ignore);
+    client.release(failed);
+  }
+}
+
 export class MoveRefused extends Error {
   constructor(message: string) {
     super(message);
@@ -224,7 +287,11 @@ export async function queueOf(db: pg.Pool, key?: string): Promise<QueueEntry[]> 
      WHERE ($1::text IS NULL OR key = $1) ORDER BY key, (held_at IS NULL), held_at, COALESCE(place, ticket), ticket`,
     [key ?? null],
   );
-  return rows.map((row) => ({
+  return rows.map(entryOf);
+}
+
+function entryOf(row: QueueRow): QueueEntry {
+  return {
     ticket: String(row.ticket),
     key: row.key,
     reason: row.reason,
@@ -235,7 +302,7 @@ export async function queueOf(db: pg.Pool, key?: string): Promise<QueueEntry[]> 
     ...(row.held_at === null ? {} : { heldAt: row.held_at }),
     ...(row.moved_by === null ? {} : { movedBy: row.moved_by }),
     ...(row.moved_reason === null ? {} : { movedReason: row.moved_reason }),
-  }));
+  };
 }
 
 export async function movesOf(db: pg.Pool, key: string): Promise<Move[]> {

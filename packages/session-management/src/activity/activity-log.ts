@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
+import { leasesPool } from "@storytree/leases";
 import { leaveAfterMs, readExperiment } from "@storytree/project-and-caller";
 
 import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, FOLD_LINES, foldValues, inViewValues, selectLines, SESSION_COUNT, SESSIONS_IN_VIEW, STANDING_CLAIMS, STATE_LINES, stateValues, withCommand, type LineFilter } from "./bounded.js";
@@ -47,6 +48,7 @@ export interface ActivityLog {
   machineTally(project: string, since: string, recentSince: string): Promise<MachineTally[]>;
   locked<T>(project: string, work: (log: LockedLog) => Promise<T>): Promise<T>;
   prune(project: string, options: { before: string; apply?: boolean }): Promise<Pruned>;
+  leases(): Promise<Pool>;
   readonly transcripts: TranscriptRecords;
   readonly beats: SessionBeats;
   readonly messages: LaneMessages;
@@ -164,10 +166,10 @@ interface ActivityRow {
 export async function openActivityLog(server: string | Storytree, options: OpenOptions = {}): Promise<ActivityLog> {
   const experiment = readExperiment(options.home);
   const stamp: Stamp = { machine: options.machine, branchOf: options.branchOf, ...(experiment === undefined ? {} : { labels: { experiment: experiment.name, arm: experiment.arm } }) };
-  if (typeof server !== "string") return new PgActivityLog(await activityPool(server), stamp);
+  if (typeof server !== "string") return new PgActivityLog(await activityPool(server), stamp, server);
   const own = await connect({ url: server, connectTimeoutMs: options.connectTimeoutMs ?? 5_000 });
   try {
-    return new PgActivityLog(await activityPool(own), stamp, own);
+    return new PgActivityLog(await activityPool(own), stamp, own, own);
   } catch (error) {
     await own.close();
     throw error;
@@ -208,7 +210,9 @@ class PgActivityLog implements ActivityLog {
   readonly #pool: Pool;
   readonly #stamp: Stamp;
   #closing: Promise<void> | undefined;
+  #leases: Promise<Pool> | undefined;
 
+  readonly #server: Storytree;
   readonly #owner: Storytree | undefined;
 
   readonly transcripts: TranscriptRecords;
@@ -216,9 +220,10 @@ class PgActivityLog implements ActivityLog {
   readonly messages: LaneMessages;
   readonly reads: PgLibraryReads;
 
-  constructor(pool: Pool, stamp: Stamp, owner?: Storytree) {
+  constructor(pool: Pool, stamp: Stamp, server: Storytree, owner?: Storytree) {
     this.#pool = pool;
     this.#stamp = stamp;
+    this.#server = server;
     this.#owner = owner;
     this.transcripts = new PgTranscriptRecords(pool);
     this.beats = new PgSessionBeats(pool);
@@ -368,6 +373,11 @@ class PgActivityLog implements ActivityLog {
       const holders = holdersOf((await client.query<ActivityRow>(STANDING_CLAIMS, [project])).rows.map(lineOf));
       return pruneHistory(client, project, before, apply, [...new Set([...views, ...holders])]);
     });
+  }
+
+  leases(): Promise<Pool> {
+    this.#leases ??= leasesPool(this.#server);
+    return this.#leases;
   }
 
   #stamped(line: NewLine): NewLine {

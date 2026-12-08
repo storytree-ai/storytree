@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { connect } from "@storytree/library";
-import { queueOf } from "@storytree/leases";
-import type pg from "pg";
+import { createTestRole, dropTestRoles, testRoleUrl } from "@storytree/library/testing/pg";
+import { LEASES_DATABASE, queueOf } from "@storytree/leases";
+import pg from "pg";
 
 import { openActivityLog } from "../activity/index.js";
 import { closeOut } from "../sessions/index.js";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { changeSharedTables } from "../testing/shared-tables.js";
 import { presentQuestion, presentersOf, stopPresenting } from "./presenting.js";
 
 test("5.36 a question one live session is putting to the owner is refused to another, naming it, and listed as presented; it is free again once that session stops, ends or closes out, and settling it clears it", async () => {
@@ -220,6 +222,93 @@ test("5.90 · presentersOf returns no presenter for a directly inserted sessionl
 
     assert.deepEqual([...(await presentersOf(log, project, await library.list("question"))).entries()], []);
     assert.deepEqual(await queueOf(db, key), [], `sessionless ticket ${inserted.rows[0]!.ticket} was deleted`);
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("5.91 · presentersOf under a role granted only SELECT on lease_tickets lists no presenter for an ended session's stale ticket and leaves that ticket standing", async () => {
+  const project = uniqueProjectName();
+  const reader = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  let readOnly: pg.Pool | undefined;
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
+    const presented = await presentQuestion({ log, library, project, session: "A" }, question);
+    assert.ok(presented.ok, JSON.stringify(presented));
+    await log.append(project, { session: "A", source: "hook", kind: "session-ended" });
+    const key = `presenting:${project}/${question}`;
+    const owner = await log.leases();
+    const before = await queueOf(owner, key);
+    assert.equal(before.length, 1, JSON.stringify(before));
+
+    await createTestRole(reader, { createdb: false });
+    await changeSharedTables(undefined, (client) => client.query(`GRANT CONNECT ON DATABASE "${LEASES_DATABASE}" TO "${reader}"`));
+    await changeSharedTables(LEASES_DATABASE, (client) => client.query(`GRANT USAGE ON SCHEMA public TO "${reader}"; GRANT SELECT ON lease_tickets TO "${reader}"`));
+    readOnly = new pg.Pool({ connectionString: testRoleUrl(reader, LEASES_DATABASE), max: 1 });
+    const pool = readOnly;
+    const readingLog = new Proxy(log, {
+      get(target, property) {
+        if (property === "leases") return async () => pool;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const answer = await presentersOf(readingLog, project, await library.list("question"));
+    assert.deepEqual([...answer.entries()], [], "an ended session's ticket is no presenter");
+    assert.deepEqual((await queueOf(owner, key)).map((entry) => entry.ticket), before.map((entry) => entry.ticket), "the read left the stale ticket for a writer to drop");
+  } finally {
+    try {
+      await readOnly?.end();
+      await changeSharedTables(LEASES_DATABASE, (client) => client.query(`DROP OWNED BY "${reader}"`)).catch(() => undefined);
+      await dropTestRoles([reader]);
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
+test("5.91 · presentersOf rejects with the error when dropping a stale presenting ticket fails for any reason but a refused permission", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
+    assert.ok((await presentQuestion({ log, library, project, session: "A" }, question)).ok);
+    await log.append(project, { session: "A", source: "hook", kind: "session-ended" });
+
+    const real = await log.leases();
+    const pool = Object.assign(Object.create(real) as pg.Pool, { connect: real.connect.bind(real) });
+    pool.query = (async (text: string, values: unknown[]) => {
+      if (text.startsWith("DELETE FROM lease_tickets")) throw Object.assign(new Error("the lease database is out of disk"), { code: "53100" });
+      return real.query(text, values);
+    }) as pg.Pool["query"];
+    const failingLog = new Proxy(log, {
+      get(target, property) {
+        if (property === "leases") return async () => pool;
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    await assert.rejects(presentersOf(failingLog, project, await library.list("question")), { message: "the lease database is out of disk", code: "53100" });
   } finally {
     try {
       await log.close();

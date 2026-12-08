@@ -42,7 +42,7 @@ const STRING = String.raw`"It carries (\\d+) still-red verdicts"`;
 const BARE = exec(FULL);
 const INSTANCE = "const count = carried === 1 ? \"\" : ` It carries ${carried} still-red verdicts.`;";
 
-test("8.47 · storytree/no-sentence-readback refuses, in a non-test source file under packages/ or apps/, a capturing regex (a literal, new RegExp or RegExp of a string, directly or through a const) read with exec, match or matchAll over a record's prose field (note, what, body, or a property of fields, with or without ?? \"\") whose literal text around a group is the text around a template literal's interpolation in the same file, its message naming escape_015925541a87 and a field of the record; it passes where no template in the file has that text, a regex with no capturing group, flanking text with no word of three letters, a regex used only by replace, split or test, a regex run over a plain variable, commit.message or another non-prose property, and a test file", () => {
+test("8.47 · storytree/no-sentence-readback refuses, in a non-test source file under packages/ or apps/, a capturing regex (a literal, new RegExp or RegExp of a string, directly or through a const) read with exec, match or matchAll over a record's prose field (note, what, body, or a property of fields) or a plain variable or parameter named note, what or body (each with or without ?? \"\") whose literal text around a group is the text around a template literal's interpolation in the same file, its message naming escape_015925541a87 and a field of the record; it passes where no template in the file has that text, a regex with no capturing group, flanking text with no word of three letters, a regex used only by replace, split or test, a regex run over a plain variable not named note, what or body, commit.message or another non-prose property, and a test file", () => {
   assert.equal(typeof rule?.create, "function");
 
   lint({
@@ -103,6 +103,14 @@ test("8.47 · storytree/no-sentence-readback refuses, in a non-test source file 
       refused(match(FULL, "x.fields.title ?? \"\"")),
       refused(matchAll(global(FULL), "x.fields.title ?? \"\"")),
       refused(exec(FULL, "entry.note ?? \"\"")),
+      refused(exec(FULL, "note")),
+      refused(exec(FULL, "what")),
+      refused(exec(FULL, "body")),
+      refused(exec(FULL, "note ?? ''")),
+      refused(exec(FULL, "body ?? \"\"")),
+      refused(match(FULL, "note ?? ''")),
+      refused(match(FULL, "what")),
+      refused(matchAll(global(FULL), "body ?? \"\"")),
       refused(`new RegExp(${STRING}).exec(${PROSE})`),
       refused(`RegExp(${STRING}).exec(${PROSE})`),
       refused(match(`new RegExp(${STRING})`)),

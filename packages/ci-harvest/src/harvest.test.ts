@@ -535,6 +535,52 @@ test("1.6 · The harvest reads a failed run's facts when one failed job's log Gi
 });
 
 
+const SHAPE_A = "5.47 a worktree git makes its first commit on a fresh bare origin";
+const SHAPE_B = "3.14 · `library edit … --increment <increment>` records the increment";
+const SHAPE_B_OTHER = "4.2 · the front door answers a question from a fresh world";
+const SHAPE_C = "3.15 · `library edit … --increment <increment>` refuses a missing increment";
+
+test("1.8 · The harvest sends a flaky test that failed inside a shared fixture's setup, before its body ran, to one investigation of that fixture, however many test titles it fails under", async () => {
+  const frame = (name: string, file: string, at: string) => `      at ${name} (D:\\a\\storytree\\storytree\\packages\\${file.split("/").join("\\")}:${at})`;
+  const folders = "project-and-caller/src/testing/folders.ts";
+  const workspace = "session-management/src/claims/workspace.test.ts";
+  const fixture = "cli/src/testing/cli.ts";
+  const icacls = ["  Error: icacls.exe D:\\a\\_temp\\pgdata.auth /setowner failed: spawnSync icacls.exe ETIMEDOUT", frame("run", fixture, "49:60"), frame("privatePath", fixture, "54:3"), frame("placeTestServer", fixture, "29:3"), frame("inWorld", fixture, "151:5")];
+  const runner = "      at async Test.run (node:internal/test_runner/test:1409:7)";
+  const failures = (unit: string, some: readonly [string, string, readonly string[]][]) => [`=== ${unit} ===`, ...some.flatMap(([title, ms, stack]) => [`✖ ${title} (${ms}ms)`, ...stack]), `FAIL    ${unit}`].map((line) => `2026-12-03T10:57:37.0998338Z ${line}`).join("\n");
+  const logs: Record<number, string> = {
+    47089609507: failures("packages/session-management", [[SHAPE_A, "2201.4186", [
+      "  Error: Command failed: git init --bare -b main D:\\a\\_temp\\origin.git", frame("execFileSync", folders, "979:15"), frame("git", folders, "20:10"),
+      frame("<anonymous>", workspace, "40:5"), frame("withTempDir", folders, "11:18"), frame("withWorld", workspace, "36:9"), frame("TestContext.<anonymous>", workspace, "599:9"), "      at Test.runInAsyncScope (node:async_hooks:227:14) {", "    status: 1,", "  }",
+    ]]]),
+    47357365019: failures("packages/cli", [
+      [SHAPE_B, "812", [...icacls, frame("async TestContext.<anonymous>", "cli/src/library-writes.test.ts", "197:3"), runner]],
+      [SHAPE_B_OTHER, "790.5512", [...icacls, frame("async TestContext.<anonymous>", "cli/src/front-door.test.ts", "88:3"), runner]],
+    ]),
+    47357365020: failures("packages/cli", [[SHAPE_C, "301", [
+      "  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal", frame("<anonymous>", "cli/src/library-writes.test.ts", "205:7"), frame("async inWorld", fixture, "157:5"), frame("async TestContext.<anonymous>", "cli/src/library-writes.test.ts", "197:3"), runner,
+    ]]]),
+  };
+  const runs = Object.keys(logs).map((id) => failed(Number(id), { event: "push", branch: "main" }));
+  const facts: HarvestSource["facts"] = async (run) => ({
+    jobs: [{ name: "verify on Windows", conclusion: "failure", steps: 2, log: logs[run.id]! }], reach: new Set(), passedSameHead: true,
+  });
+  const base = watcherOf();
+  const watcher = watcherOf({ readFailures: (read, reach) => base.readFailures(read.map((one) => ({ ...one, jobs: one.jobs.map((job) => ({ ...job, log: job.log.replaceAll(/\.\d{4}ms\)/g, "ms)") })) })), reach) });
+  const { library, flakes } = libraryOf();
+
+  const counts = await harvest({ library, source: { failedRuns: async () => runs, facts }, ledger: memoryLedger(), watcher, now: NOW });
+
+  assert.deepEqual(flakes.map(({ test, of, seen }) => ({ test, of, seen })), [
+    { test: "packages/session-management/src/claims/workspace.test.ts › withWorld", of: "packages/session-management", seen: "run 47089609507" },
+    { test: "packages/cli/src/testing/cli.ts › inWorld", of: "packages/cli", seen: "run 47357365019" },
+    { test: "packages/cli/src/testing/cli.ts › inWorld", of: "packages/cli", seen: "run 47357365019" },
+    { test: SHAPE_C, of: "packages/cli", seen: "run 47357365020" },
+  ], "a failure thrown in the fixture's own work is keyed by the fixture frame, whichever test it surfaced under, and one thrown in the body's callback keeps its title");
+  assert.deepEqual(flakes.map(({ evidence }, at) => String(evidence).includes([SHAPE_A, SHAPE_B, SHAPE_B_OTHER, SHAPE_C][at]!)), [true, true, true, true], "each flake's evidence names the test title it surfaced under");
+  assert.equal(counts.flakes, 4);
+});
+
 const OXLINT = "packages/repo-checks/src/oxlint.test.mjs";
 const FRONT_DOOR = "packages/cli/src/front-door.test.ts";
 

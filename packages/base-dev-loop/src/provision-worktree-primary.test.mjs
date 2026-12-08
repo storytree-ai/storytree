@@ -38,6 +38,7 @@ test("3.4 the tool server, started beside the hook, fast-forwards a clean primar
 test("3.4 a held update lock makes the hook wait, then bring the primary up to date", async (t) => {
   const { root, remote } = await repoPair(t);
   await git(remote, "commit", "--allow-empty", "-m", "new record schema");
+  await git(root, "fetch", "origin", "main");
   const before = await git(root, "rev-parse", "HEAD");
   const lock = path.join(root, ".git", "storytree-fast-forward.lock");
   mkdirSync(lock);
@@ -49,7 +50,7 @@ test("3.4 a held update lock makes the hook wait, then bring the primary up to d
   rmSync(lock, { recursive: true });
   const finished = await hook;
   assert.equal(finished.stdout, "", finished.stdout);
-  assert.equal(await git(root, "rev-parse", "HEAD"), await git(remote, "rev-parse", "HEAD"));
+  assert.equal(await git(root, "rev-parse", "HEAD"), await git(remote, "rev-parse", "HEAD"), finished.stderr);
 });
 
 test("3.4 an update lock left by a crashed start is taken over, so the primary is still brought up to date", async (t) => {

@@ -259,3 +259,25 @@ test("10.3 · keepBackups logs a failed page read as one backups: line and the n
   await waitUntil(() => reads >= 2, 10_000, "a later take runs");
   assert.ok(reads >= 2);
 });
+
+test("10.3 · a backup that fails after its first page was read ends the page read it started, and rejects with the failure", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-ended-"));
+  t.after(() => removeTemp(dir));
+  writeFileSync(path.join(dir, "blocked"), "a file where the project's folder belongs");
+  const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "blocked", takenAt: "2026-12-08T00:00:00.000Z" };
+  const events: string[] = [];
+  async function* pages(): AsyncGenerator<SnapshotPage> {
+    try {
+      events.push("opened");
+      yield { head };
+      events.push("second page asked for");
+      yield { records: [] };
+    } finally {
+      events.push("ended");
+    }
+  }
+
+  await assert.rejects(backUp({ storytree: { snapshotPages: () => pages() }, projects: ["blocked"], dir, now: new Date(head.takenAt) }), (error: NodeJS.ErrnoException) => error.code === "EEXIST");
+
+  assert.deepEqual(events, ["opened", "ended"], "the read was started, never asked for a second page, and was ended");
+});

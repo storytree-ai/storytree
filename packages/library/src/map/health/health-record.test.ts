@@ -487,11 +487,20 @@ for (const backend of BACKENDS) {
 
     await later();
     const stillFailing = await health.recordVerified(contract.id, "failing", { by: "run 6", note: "still failing", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
-    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi, failed], "a repeat from CI adds none either");
-    assert.equal(await verifiedRows(contract.id), 4);
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi, failed, stillFailing], "a repeated failing verdict adds an entry: 32.6 and 10.44 read it from history");
+    assert.equal(await verifiedRows(contract.id), 5);
+    await later();
+    const failsAgain = await health.recordVerified(contract.id, "failing", { by: "run 7", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual(await health.healthHistory(contract.id), [first, moreTests, fromCi, failed, stillFailing, failsAgain], "and every further failing one adds another");
+    await later();
+    const greenAgain = await health.recordVerified(contract.id, "passing", { by: "run 8", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    await later();
+    const greenOnceMore = await health.recordVerified(contract.id, "passing", { by: "run 9", source: "ci", tests: ["1.1 · a", "1.1 · b"] });
+    assert.deepEqual((await health.healthHistory(contract.id)).slice(5), [failsAgain, greenAgain], "a repeated passing one still adds none");
+    assert.equal(await verifiedRows(contract.id), 7);
     const read = await health.health(contract.id);
-    assert.deepEqual(read.verified, columnOf(stillFailing), "the current entry is the newest write");
-    assert.deepEqual({ ...read.ci, at: undefined }, { ...columnOf(stillFailing), at: undefined }, "and CI's kept copy beside it");
+    assert.deepEqual(read.verified, columnOf(greenOnceMore), "the current entry is the newest write");
+    assert.deepEqual({ ...read.ci, at: undefined }, { ...columnOf(greenOnceMore), at: undefined }, "and CI's kept copy beside it");
 
     const bare = await health.recordVerified(sibling.id, "passing", { by: "run 1" });
     await health.recordVerified(sibling.id, "passing", { by: "run 2" });
@@ -517,6 +526,12 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing]);
     const back = await health.reportHealth(contract.id, "passing", { by: "agent-b" });
     assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back], "passing again after failing is a change");
+    await later();
+    const failingAgain = await health.reportHealth(contract.id, "failing", { by: "agent-c", note: "still failing" });
+    await later();
+    const failingOnceMore = await health.reportHealth(contract.id, "failing", { by: "agent-d", note: "and again" });
+    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back, failingAgain, failingOnceMore], "a repeated failing report adds an entry each time");
+    assert.deepEqual((await health.health(contract.id)).reported, columnOf(failingOnceMore));
   });
 
   contract("5.39", "recordVerifiedAll adds a history entry for each verdict that changes its contract's state, tests or source and none for one that repeats them, updating every current entry", async ({ health, work, transactions }) => {

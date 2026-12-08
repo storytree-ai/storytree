@@ -174,6 +174,25 @@ test("3.23 · recording a story's verdicts writes every one that tells the owner
   assert.equal((await lib.health(id("1.4"))).verified.state, "passing");
 });
 
+test("3.23 · recordHealth at a second commit with a failing verdict that repeats the first's adds a history entry for it, and none for a passing verdict that repeats beside it, written in the one batch (5.39)", async (t) => {
+  const { lib, contractIds } = await kettle(t);
+  const id = (number: string): string => contractIds.get(number)!;
+  const verdicts = new Map<string, RecordedVerdict>([
+    ["1.1", { state: "failing", note: "1/2 tests passed", tests: ["1.1 · it does a"] }],
+    ["1.2", { state: "passing", note: "2/2 tests passed", tests: ["1.2 · it does b"] }],
+  ]);
+  const first = "a".repeat(40);
+  const second = "b".repeat(40);
+  await recordHealth(lib, contractIds, verdicts, { by: "storytree test run on CI", source: "ci", commit: first });
+  await recordHealth(lib, contractIds, verdicts, { by: "storytree test run on CI", source: "ci", commit: second });
+  assert.deepEqual((await lib.healthHistory(id("1.1"))).map(({ state, note }) => [state, note]), [
+    ["failing", `1/2 tests passed, at commit ${first}`],
+    ["failing", `1/2 tests passed, at commit ${second}`],
+  ], "the red contract's second red run is a history entry: 32.6 and 10.44 read it");
+  assert.deepEqual((await lib.healthHistory(id("1.2"))).map(({ state, note }) => [state, note]), [["passing", `2/2 tests passed, at commit ${first}`]], "the green one's second run is not");
+  assert.equal((await lib.health(id("1.2"))).verified.note, `2/2 tests passed, at commit ${second}`, "though it is the current entry");
+});
+
 test("3.29 · recordHealth at a commit writes one health run holding every verdict it recorded, passing, failing and each not-checked mark it wrote, with its note, commit, by, source and run, and leaves out a verdict it wrote nothing for", async (t) => {
   const { lib, contractIds } = await kettle(t);
   const id = (number: string): string => contractIds.get(number)!;
@@ -218,6 +237,42 @@ test("3.29 · a recordHealth at another commit with the same verdicts adds a sec
     [second, [["passing", `2/2 tests passed, at commit ${second}`]]],
   ], "a run for each commit, oldest first");
   assert.equal((await lib.healthHistory(contractIds.get("1.1")!)).length, 1, "the second verdict changed nothing");
+});
+
+test("3.29 · a health run the library refuses, for want of a grant on the run table (42501) or of the table (42P01), fails nothing recorded: recordHealth returns, says the run was not kept and why, and the verdicts stand; any other error still throws", async (t) => {
+  const { lib, contractIds } = await kettle(t);
+  const id = (number: string): string => contractIds.get(number)!;
+  const commit = "d".repeat(40);
+  const writer = { by: "storytree test run on CI", source: "ci" as const, commit };
+  const verdicts = new Map<string, RecordedVerdict>([
+    ["1.1", { state: "passing", note: "2/2 tests passed" }],
+    ["1.2", { state: "failing", note: "1/2 tests passed" }],
+    ["1.3", { state: "not-checked", skip: "owner", reason: "1 of 1 tests skipped" }],
+  ]);
+  const refusing = (error: Error): Pick<Library, "recordVerified" | "recordVerifiedAll" | "recordHealthRun" | "health"> => ({
+    health: (contract) => lib.health(contract),
+    recordVerified: (contract, state, options) => lib.recordVerified(contract, state, options),
+    recordVerifiedAll: (all) => lib.recordVerifiedAll(all),
+    recordHealthRun: () => Promise.reject(error),
+  });
+
+  for (const [code, message] of [["42501", 'permission denied for table health_run'], ["42P01", 'relation "health_run" does not exist']] as const) {
+    const written = await recordHealth(refusing(Object.assign(new Error(message), { code })), contractIds, verdicts, writer);
+    assert.deepEqual({ ...written, run: undefined }, { passing: 1, failing: 1, notChecked: 1, marked: 1, run: undefined }, `${code}: the verdicts are counted as ever`);
+    assert.equal(written.run?.kept, false, `${code}: the result says the run was not kept`);
+    assert.ok(written.run?.kept === false && written.run.why.includes(message), `${code}: and why, with the library's own words: ${JSON.stringify(written.run)}`);
+    assert.equal((await lib.health(id("1.1"))).verified.state, "passing", `${code}: the verdicts it recorded stand`);
+    assert.equal((await lib.health(id("1.2"))).verified.state, "failing");
+    assert.equal((await lib.health(id("1.3"))).verified.state, "not-checked");
+    assert.deepEqual(await lib.healthRuns([...contractIds.values()]), [], `${code}: no run was written`);
+  }
+
+  await assert.rejects(recordHealth(refusing(Object.assign(new Error("connection terminated"), { code: "08006" })), contractIds, verdicts, writer), /connection terminated/);
+  await assert.rejects(recordHealth(refusing(new Error("no code at all")), contractIds, verdicts, writer), /no code at all/);
+
+  const kept = await recordHealth(lib, contractIds, verdicts, { ...writer, commit: "e".repeat(40) });
+  assert.equal(kept.run, undefined, "a run that was written says nothing of it");
+  assert.equal((await lib.healthRuns([...contractIds.values()])).length, 1);
 });
 
 test("3.29 · recordHealth with a writer that has no commit writes no health run, and a verdict for a retired contract is left out of the run", async (t) => {

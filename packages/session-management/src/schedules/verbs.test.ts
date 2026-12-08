@@ -505,6 +505,23 @@ test("18.6 · the production prep-wake door takes the shared question-prep capac
   });
 });
 
+test("18.6 · `schedule prep-wake` without a shared library server refuses with its missing-server message and launches and journals nothing", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, _library, log) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await mkdir(box.dir);
+      const { server: _server, ...withoutServer } = context;
+      await assert.rejects(prepWake.act({ questions: [Q[0]], dir: box.dir }, withoutServer, WORDS), (error: unknown) => {
+        assert.ok(error instanceof VerbRefusal);
+        assert.equal(error.message, "question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");
+        return true;
+      });
+      assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+      assert.deepEqual(await readdir(box.dir), [], "no attempt intent or other attempt journal is written");
+      assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
+    });
+  });
+});
+
 test("18.5 · `schedule prep-wake` given a held reason still starts the run for the questions it names: systemd-run runs, the state is started, nothing waits in pending, and the printed line names the reason", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });

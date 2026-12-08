@@ -67,6 +67,8 @@ export interface PrepWakeInput {
   readonly tell: (failure: PrepFailure) => Promise<unknown>;
   readonly record: (outcome: ScheduledPrepOutcome) => void | Promise<unknown>;
   readonly unitState?: (unit: string) => "active" | "terminal" | undefined;
+  readonly takeLease: (run: PrepRun) => Promise<{ readonly ticket: string } | undefined>;
+  readonly releaseLease: (ticket: string) => Promise<void>;
   readonly held?: string;
   readonly graceMs?: number;
 }
@@ -88,6 +90,7 @@ interface Attempt {
   readonly unit?: string;
   readonly files?: PrepFiles;
   readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
+  readonly leaseTicket?: string;
   readonly outcome?: AttemptOutcome;
   readonly recordedAt?: string;
   readonly surfacedQuestions?: readonly string[];
@@ -368,6 +371,7 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
     const surfaced = new Set(named.attempt.surfacedQuestions ?? []);
     if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !surfaced.has(question))) current.add(name);
     await publishOutcome(input, named, at);
+    if (named.attempt.leaseTicket !== undefined) await input.releaseLease(named.attempt.leaseTicket);
     await cleanPids(dir, files);
     await atomicWrite(path.join(dir, `${name}.handled`), "");
   }
@@ -385,10 +389,10 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   await mkdir(dir, { recursive: true });
   let settled = await settleEarlierRuns(input, await pidLive(input));
   const pending = unique([...(await readPending(dir)), ...input.raised]);
-  const result = (state: PrepWake["state"], said: string, run?: string, failed: readonly string[] = []): PrepWake => ({
+  const result = (state: PrepWake["state"], said: string, run?: string, failed: readonly string[] = [], keepPending = false): PrepWake => ({
     state,
     ...(run === undefined ? {} : { run }),
-    pending: state === "started" || state === "failed" ? [] : pending,
+    pending: state === "started" || (state === "failed" && !keepPending) ? [] : pending,
     failed,
     concerns: settled.concerns,
     standing: settled.standing,
@@ -403,9 +407,26 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   const name = await nextName(dir, now);
   const unit = attemptUnit(name);
   const run = runOf(dir, name, unit, pending);
-  const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit, files: run.files };
-  await writeFile(run.files.brief, briefOf(run, process));
-  await writeJson(journalOf(dir, run.name), started);
+  let lease: { readonly ticket: string } | undefined;
+  try {
+    lease = await input.takeLease(run);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    await writePending(dir, pending);
+    return result("failed", `question prep: the lease could not be taken (${reason}); ${pending.length} question${pending.length === 1 ? "" : "s"} remain pending.`, undefined, [], true);
+  }
+  if (lease === undefined) {
+    await writePending(dir, pending);
+    return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);
+  }
+  const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
+  try {
+    await writeFile(run.files.brief, briefOf(run, process));
+    await writeJson(journalOf(dir, run.name), started);
+  } catch (error) {
+    await input.releaseLease(lease.ticket);
+    throw error;
+  }
   try {
     await input.launch(run);
   } catch (error) {
@@ -425,6 +446,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     const named: NamedAttempt = { name: run.name, attempt: { ...started, launch: { state: "failed", at, error: reason }, outcome } };
     await saveAttempt(dir, named);
     await publishOutcome(input, named, at);
+    await input.releaseLease(lease.ticket);
     await cleanPids(dir, run.files);
     await atomicWrite(path.join(dir, `${run.name}.handled`), "");
     settled = withConcern(settled, named);

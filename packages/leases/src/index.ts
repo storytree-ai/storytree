@@ -57,6 +57,8 @@ export interface TakeLeaseOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly pollMs?: number;
   readonly onWait?: (inUse: number) => void;
+  readonly policy?: "queue" | "refuse";
+  readonly reap?: boolean;
 }
 
 interface TicketRow {
@@ -96,8 +98,14 @@ const ignore = (): void => undefined;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
-  const { db, key, holder, capacity, outside = () => 0, alive = processAlive, sleep = pause, pollMs = 60_000, onWait } = options;
+export async function releaseLease(db: pg.Pool, ticket: string | number): Promise<void> {
+  await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+}
+
+export function takeLease(options: TakeLeaseOptions & { readonly policy: "refuse" }): Promise<Lease | undefined>;
+export function takeLease(options: TakeLeaseOptions): Promise<Lease>;
+export async function takeLease(options: TakeLeaseOptions): Promise<Lease | undefined> {
+  const { db, key, holder, capacity, outside = () => 0, alive = processAlive, sleep = pause, pollMs = 60_000, onWait, policy = "queue", reap = true } = options;
   let ticket: number | undefined;
 
   const look = async (): Promise<{ granted: boolean; inUse: number }> => {
@@ -115,7 +123,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
         ticket = inserted.rows[0]!.ticket;
       }
       const all = await client.query<TicketRow>("SELECT ticket, machine, pid, held_at, place FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key]);
-      const dead = all.rows.filter((row) => row.machine === holder.machine && row.ticket !== ticket && !alive(row.pid)).map((row) => row.ticket);
+      const dead = reap ? all.rows.filter((row) => row.machine === holder.machine && row.ticket !== ticket && !alive(row.pid)).map((row) => row.ticket) : [];
       if (dead.length > 0) await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [dead]);
       const live = all.rows.filter((row) => !dead.includes(row.ticket));
       const held = live.filter((row) => row.held_at !== null).length;
@@ -125,6 +133,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
       const places = typeof capacity === "number" ? capacity : await capacity();
       const granted = inUse + older < places;
       if (granted) await client.query("UPDATE lease_tickets SET held_at = now() WHERE ticket = $1", [ticket]);
+      else if (policy === "refuse") await client.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
       await client.query("COMMIT");
       return { granted, inUse };
     } catch (error) {
@@ -155,15 +164,14 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease> {
       return {
         ticket: String(mine),
         inUse: seen.inUse,
-        release: async () => {
-          await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [mine]);
-        },
+        release: () => releaseLease(db, mine),
       };
     }
     if (!waited) {
       waited = true;
       onWait?.(seen.inUse);
     }
+    if (policy === "refuse") return undefined;
     await sleep(pollMs);
   }
 }

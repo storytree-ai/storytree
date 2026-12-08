@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@storytree/library": "workspace:*",
+    "@storytree/leases": "workspace:*",
     "pg": "^8.23.0",
     "zod": "^4.6.5",
     "@storytree/project-and-caller": "workspace:*",

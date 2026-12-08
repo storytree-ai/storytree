@@ -27,6 +27,7 @@ export interface AttemptJournal {
   readonly unit: string;
   readonly files: AttemptFiles;
   readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
+  readonly leaseTicket?: string;
   readonly outcome?: {
     readonly state: "failed" | "succeeded";
     readonly at: string;
@@ -88,7 +89,35 @@ export const sessionOf = (run: PrepRun): string => path.join(path.dirname(run.fi
 export const pidOf = (run: PrepRun): string => path.join(path.dirname(run.files.brief), `${run.name}.pid`);
 export const unitOf = (run: PrepRun): string => (run as PrepRun & { readonly unit: string }).unit;
 
-export async function withBox(body: (box: Box) => Promise<void>): Promise<void> {
+export interface PrepLease {
+  readonly ticket: string;
+  readonly inUse: number;
+  release(): Promise<void>;
+}
+
+export interface PrepLeaseGuard {
+  takeLease(run: PrepRun): Promise<PrepLease | undefined>;
+  releaseLease(ticket: string): Promise<void>;
+}
+
+function inMemoryLeaseGuard(): PrepLeaseGuard {
+  let held: string | undefined;
+  let next = 0;
+  const releaseLease = async (ticket: string): Promise<void> => {
+    if (held === ticket) held = undefined;
+  };
+  return {
+    takeLease: async () => {
+      if (held !== undefined) return undefined;
+      const ticket = String(++next);
+      held = ticket;
+      return { ticket, inUse: 0, release: () => releaseLease(ticket) };
+    },
+    releaseLease,
+  };
+}
+
+export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeaseGuard = inMemoryLeaseGuard()): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-"));
   const launched: PrepRun[] = [];
   const told: Told[] = [];
@@ -115,6 +144,8 @@ export async function withBox(body: (box: Box) => Promise<void>): Promise<void> 
         tell: tell ?? (async (fyi) => void told.push(fyi)),
         record: record ?? ((outcome) => void recorded.push(outcome)),
         unitState: unitState ?? ((unit) => units.get(unit)),
+        takeLease: guard.takeLease,
+        releaseLease: guard.releaseLease,
         ...(held === undefined ? {} : { held }),
         ...(graceMs === undefined ? {} : { graceMs }),
       }),

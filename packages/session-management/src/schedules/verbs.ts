@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 
-import type { Line, SchemaRecord } from "@storytree/library";
+import type { Line, SchemaRecord, Storytree } from "@storytree/library";
+import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
@@ -177,6 +178,8 @@ const prepWake = verb({
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
   async act({ questions = [], held, dir }, context: SessionVerbContext) {
+    const server = context.server as Storytree | undefined;
+    if (server === undefined) throw new VerbRefusal("question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");
     const home = process.env.HOME ?? os.homedir();
     const lanes = path.join(home, "storytree-lanes");
     const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
@@ -218,6 +221,15 @@ const prepWake = verb({
         if (reading === "inactive" || reading === "failed") return "terminal";
         return undefined;
       },
+      takeLease: async (run) => takeLease({
+        db: await leasesPool(server),
+        key: "question-prep",
+        capacity: 1,
+        policy: "refuse",
+        reap: false,
+        holder: { reason: run.unit ?? run.name, machine: os.hostname(), pid: process.pid, session: context.session },
+      }),
+      releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
       async record(outcome) {
         const key = `${outcome.attempt}:${outcome.outcome}`;
         if (recorded.has(key)) return;

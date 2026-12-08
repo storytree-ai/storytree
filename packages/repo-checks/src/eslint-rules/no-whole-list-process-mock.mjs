@@ -82,7 +82,11 @@ export default {
           const current = unwrapped(argument);
           const length = current?.type === "MemberExpression" && !current.computed && current.property.name === "length" ? pathOf(current.object) : undefined;
           const callName = current?.type === "CallExpression" && current.arguments.length === 0 ? pathOf(current.callee) : undefined;
-          for (const name of [pathOf(argument), length, callName]) if (name !== undefined) wholeNames.add(name);
+          for (const name of [pathOf(argument), length, callName]) {
+            if (name === undefined) continue;
+            wholeNames.add(name);
+            if (name.includes(".") && !name.includes(".mock.")) wholeNames.add(`.${name.slice(name.lastIndexOf(".") + 1)}`);
+          }
         }
 
         for (const mock of mocks) {
@@ -91,7 +95,7 @@ export default {
           const lists = fn && (FUNCTIONS.has(fn.type) || fn.type === "FunctionDeclaration") ? recordsBeforeGuard(fn) : [];
           const own = bound.get(mock);
           const record = own === undefined ? false : [`${own}.mock.calls`, `${own}.mock.calls.length`, `${own}.mock.callCount`].some((name) => wholeNames.has(name));
-          if (record || lists.some((name) => wholeNames.has(name))) context.report({ node: mock, messageId: "whole" });
+          if (record || lists.some((name) => wholeNames.has(name) || wholeNames.has(`.${name.slice(name.lastIndexOf(".") + 1)}`))) context.report({ node: mock, messageId: "whole" });
         }
       },
     };

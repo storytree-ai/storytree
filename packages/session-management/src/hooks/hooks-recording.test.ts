@@ -11,7 +11,7 @@ import { hookFailures, hookFailuresFile } from "./failures.js";
 import { hookLines } from "./hooks.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, markedProject, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { MACHINE, recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, linesAnywhereFor, written, useHookBuild } from "../testing/hook-world.js";
+import { MACHINE, recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, linesAnywhereFor, waitingLines, written, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
 
@@ -65,19 +65,19 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
     }
     const session = "01a0dc55-55fe-7b01-a0ea-cebc2d4a4267";
     const common = { project, session, harness: "codex", source: "hook", folder, machine: MACHINE } as const;
-    assert.deepEqual((await linesOf(project)).map(written), [
+    assert.deepEqual([...(await linesOf(project)), ...waitingLines(home)].map(written), [
       { ...common, kind: "session-started", how: "startup", model: "gpt-6-astra" },
       { ...common, kind: "file-edited", files: ["hello.txt"] },
       { ...common, kind: "command-run", command: "echo probe-command", call: "exec-5a31d7cf-344a-4477-8f26-e0780d799779" },
       { ...common, kind: "session-ended", reason: "other" },
     ]);
 
-    const before = (await linesOf(project)).length;
+    const before = (await linesOf(project)).length + waitingLines(home).length;
     await runHook("codex", recorded("codex", "post-tool-use-apply-patch-move", folder), home, [], GUARDED);
     const patch = (JSON.parse(recorded("codex", "post-tool-use-apply-patch-move", folder)) as { tool_input: { command: string } }).tool_input.command;
     const shell = { ...JSON.parse(recorded("codex", "post-tool-use-bash", folder)), tool_input: { command: `apply_patch <<'EOF'\n${patch}\nEOF` } };
     await runHook("codex", JSON.stringify(shell), home, [], GUARDED);
-    assert.deepEqual((await linesOf(project)).slice(before).map(written), [
+    assert.deepEqual([...(await linesOf(project)), ...waitingLines(home)].slice(before).map(written), [
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
     ]);

@@ -46,3 +46,5 @@ and its row read "Arc · Storytree is hardened on a local setup" (`arcNamed`). T
 - `open-work-row-opens.png`: the whole page after the row's click, the Arcs tab on show and the opened row naming its arc.
 
 In the evidence bucket for #775, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `775/open-work-row-opens.png`.
+
+In the evidence bucket for #1661, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1661/capability-open-work.png`, `1661/open-work-row-opens.png`.

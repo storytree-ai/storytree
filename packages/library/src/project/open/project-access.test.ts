@@ -64,7 +64,7 @@ test("1.11 an account that may not change a project's tables opens it set up, be
       await opened.close();
       opened = undefined;
 
-      await withTestClient((client) => client.query("DROP TABLE library_meta, record_event, record, feedback_screenshot, media, history_repair CASCADE"), databaseOf(name));
+      await withTestClient((client) => client.query("DROP TABLE library_meta, record_event, record, feedback_screenshot, media, history_repair, health_run CASCADE"), databaseOf(name));
       opened = await connect({ url: as(reader) });
       await assert.rejects(opened.openProject(name), (error: unknown) => {
         assert.ok(error instanceof ConnectionError, `a ConnectionError, not ${String(error)}`);

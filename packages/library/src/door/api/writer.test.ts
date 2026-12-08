@@ -71,7 +71,7 @@ for (const backend of ["memory", "postgres", "public postgres"] as const) {
         await flight.retire(note.id, "Already retired", options);
         assert.deepEqual(await reader.history({ since: before }), entries);
 
-        await health.reportHealth(contract.id, "passing", { by: "test-runner", actor: "session:scribe" });
+        await health.reportHealth(contract.id, "failing", { by: "test-runner", actor: "session:scribe" });
         const report = (await reader.history()).at(-1)!;
         assert.equal(report.actor, "session:scribe");
         assert.equal(report.record.fields.by, "test-runner");

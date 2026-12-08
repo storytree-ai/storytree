@@ -1,6 +1,6 @@
 // Capability 3 · Hooks
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, utimesSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
@@ -11,6 +11,7 @@ import { type ReachLog } from "./hooks.js";
 import { hookTools } from "./tools.js";
 import { uploadQueued } from "./queue.js";
 import { AFTER_TOOL, codexToolArguments } from "./codex-delivery.js";
+import { projectTempFile } from "../claims/merges.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { MACHINE, recorded, runHook, storytreeHome, projectFolder, linesOf, hookReadings, written, useHookBuild } from "../testing/hook-world.js";
@@ -110,9 +111,14 @@ test("3.41 Codex hands the tool server each event its handler's template carries
         const command = async (whole: Record<string, unknown>) => assert.equal((await runHook("codex", JSON.stringify(whole), home, [AFTER_TOOL], GUARDED)).code, 0);
 
         const events = ["session-start-startup", "pre-tool-use-bash", "post-tool-use-bash", "stop"];
-        for (const name of events) {
+        const upkeep = projectTempFile("storytree-merges-", `${project}-after-tool`, ".stamp");
+        for (const [at, name] of events.entries()) {
           const whole = input(name, name);
           assert.deepEqual(await tool(whole), { recorded: 1, waiting: 0 }, name);
+          if (at > 0) {
+            const fresh = new Date(Date.now() + 120_000);
+            utimesSync(upkeep, fresh, fresh);
+          }
           await command(whole);
         }
         await command(input("post-tool-use-bash", "no-tool"));

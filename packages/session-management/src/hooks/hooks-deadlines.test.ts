@@ -323,3 +323,27 @@ test("3.14 a hook cut off at its deadline while it still asks the library whethe
     }
   });
 });
+
+test("3.79 · the status line waits as long as the hook's guard time: a guarded status run whose library answers after two seconds still prints its line", { timeout: 150_000 }, async () => {
+  const project = uniqueProjectName();
+  const slow = await slowStore(2_500);
+  let reached = 0;
+  slow.on("connection", () => {
+    reached += 1;
+  });
+  try {
+    await withTempDir(async (dir) => {
+      const home = path.join(dir, "slow-home");
+      const folder = await projectFolder(dir, project, home);
+      placeTestServer(path.join(home, "pgdata"), { port: (slow.address() as AddressInfo).port });
+      const input = JSON.stringify({ hook_event_name: "Status", session_id: "cc-1", cwd: folder, workspace: { current_dir: folder, project_dir: folder } });
+      const ran = await runHook("statusline", input, home, [], { STORYTREE_TEST_GUARD_MS: "60000" });
+      assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+      assert.equal(ran.stdout, "storytree · holds nothing · no other agents working");
+      assert.ok(reached > 0, "the line was drawn from the library behind the delayed connection");
+    });
+  } finally {
+    slow.close();
+    await dropTestProjects([project]);
+  }
+});

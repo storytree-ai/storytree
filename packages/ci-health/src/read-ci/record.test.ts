@@ -121,8 +121,9 @@ test("3.20 · a verdict kept in its column whose follow-up write the writer's ro
   const { lib, contractIds } = await kettle(t);
   const refused = Object.assign(new Error('new row violates row-level security policy for table "record_event"'), { code: "42501" });
   let refuseVerdict = false;
-  const ci: Pick<Library, "recordVerified" | "recordVerifiedAll" | "health"> = {
+  const ci: Pick<Library, "recordVerified" | "recordVerifiedAll" | "recordHealthRun" | "health"> = {
     health: (id) => lib.health(id),
+    recordHealthRun: (run) => lib.recordHealthRun(run),
     recordVerifiedAll: async (verdicts) => {
       if (refuseVerdict) throw refused;
       return lib.recordVerifiedAll(verdicts);
@@ -152,8 +153,9 @@ test("3.23 · recording a story's verdicts writes every one that tells the owner
   const id = (number: string): string => contractIds.get(number)!;
   await lib.recordVerified(id("1.4"), "failing", { by: "an earlier run" });
   const alone: string[] = [];
-  const counting: Pick<Library, "recordVerified" | "recordVerifiedAll" | "health"> = {
+  const counting: Pick<Library, "recordVerified" | "recordVerifiedAll" | "recordHealthRun" | "health"> = {
     health: (contract) => lib.health(contract),
+    recordHealthRun: (run) => lib.recordHealthRun(run),
     recordVerifiedAll: (verdicts) => lib.recordVerifiedAll(verdicts),
     recordVerified: (contract, state, options) => (alone.push(contract), lib.recordVerified(contract, state, options)),
   };
@@ -170,4 +172,69 @@ test("3.23 · recording a story's verdicts writes every one that tells the owner
   assert.equal(one.verified.note, "2/2 tests passed, at commit abc123", "written as one at a time writes it");
   assert.equal(one.ci?.state, "passing", "with CI's copy");
   assert.equal((await lib.health(id("1.4"))).verified.state, "passing");
+});
+
+test("3.29 · recordHealth at a commit writes one health run holding every verdict it recorded, passing, failing and each not-checked mark it wrote, with its note, commit, by, source and run, and leaves out a verdict it wrote nothing for", async (t) => {
+  const { lib, contractIds } = await kettle(t);
+  const id = (number: string): string => contractIds.get(number)!;
+  const commit = "9f3734a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6";
+  const run = "https://github.com/acme/shop/actions/runs/7";
+  const writer = { by: "storytree test run on CI", source: "ci" as const, commit, run };
+  const start = Date.now();
+  await recordHealth(lib, contractIds, new Map<string, RecordedVerdict>([
+    ["1.1", { state: "passing", note: "2/2 tests passed" }],
+    ["1.2", { state: "failing", note: "1/2 tests passed" }],
+    ["1.3", { state: "not-checked", skip: "owner", reason: "1 of 1 tests skipped" }],
+    ["1.4", { state: "not-checked", reason: "no tests" }],
+  ]), writer);
+
+  const runs = await lib.healthRuns([...contractIds.values()]);
+  assert.equal(runs.length, 1, "one run for the one call");
+  const [written] = runs;
+  assert.ok(Date.parse(written!.at) >= start && Date.parse(written!.at) <= Date.now(), `${written!.at} is when it was written`);
+  const { verdicts, ...rest } = written!;
+  assert.deepEqual(rest, { commit, at: written!.at, by: "storytree test run on CI", source: "ci", run });
+  const seen = ` at commit ${commit}, run ${run}`;
+  assert.deepEqual([...verdicts].sort((a, b) => a.contract.localeCompare(b.contract)), [
+    { contract: id("1.1"), state: "passing", note: `2/2 tests passed,${seen}` },
+    { contract: id("1.2"), state: "failing", note: `1/2 tests passed,${seen}` },
+    { contract: id("1.3"), state: "not-checked", note: `1 of 1 tests skipped,${seen}` },
+  ].sort((a, b) => a.contract.localeCompare(b.contract)), "the three it recorded, each with the note its entry carries; not the one it wrote nothing for");
+  for (const verdict of verdicts) {
+    assert.equal((await lib.health(verdict.contract)).verified.note, verdict.note, "the run's note is the entry's");
+  }
+});
+
+test("3.29 · a recordHealth at another commit with the same verdicts adds a second health run while the contracts' history gains no entry", async (t) => {
+  const { lib, contractIds } = await kettle(t);
+  const verdicts = new Map<string, RecordedVerdict>([["1.1", { state: "passing", note: "2/2 tests passed" }]]);
+  const first = "a".repeat(40);
+  const second = "b".repeat(40);
+  await recordHealth(lib, contractIds, verdicts, { by: "storytree test run on CI", source: "ci", commit: first });
+  await recordHealth(lib, contractIds, verdicts, { by: "storytree test run on CI", source: "ci", commit: second });
+  const runs = await lib.healthRuns([contractIds.get("1.1")!]);
+  assert.deepEqual(runs.map(({ commit, verdicts: held }) => [commit, held.map(({ state, note }) => [state, note])]), [
+    [first, [["passing", `2/2 tests passed, at commit ${first}`]]],
+    [second, [["passing", `2/2 tests passed, at commit ${second}`]]],
+  ], "a run for each commit, oldest first");
+  assert.equal((await lib.healthHistory(contractIds.get("1.1")!)).length, 1, "the second verdict changed nothing");
+});
+
+test("3.29 · recordHealth with a writer that has no commit writes no health run, and a verdict for a retired contract is left out of the run", async (t) => {
+  const { lib, contractIds } = await kettle(t);
+  const all = [...contractIds.values()];
+  await recordHealth(lib, contractIds, new Map<string, RecordedVerdict>([["1.1", { state: "passing", note: "2/2 tests passed" }]]), { by: "a local test run", source: "local" });
+  assert.deepEqual(await lib.healthRuns(all), [], "a writer with no commit: no run");
+
+  await lib.retire(contractIds.get("1.2")!, "out of scope");
+  const commit = "c".repeat(40);
+  const written = await recordHealth(lib, contractIds, new Map<string, RecordedVerdict>([
+    ["1.1", { state: "passing", note: "2/2 tests passed" }],
+    ["1.2", { state: "passing", note: "1/1 tests passed" }],
+  ]), { by: "storytree test run on CI", source: "ci", commit });
+  assert.deepEqual(written.retired, [`1.2 (${contractIds.get("1.2")})`]);
+  const [run, ...others] = await lib.healthRuns(all);
+  assert.deepEqual(others, []);
+  assert.deepEqual(run!.verdicts.map(({ contract }) => contract), [contractIds.get("1.1")], "only the verdict it recorded");
+  assert.equal(run!.commit, commit);
 });

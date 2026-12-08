@@ -201,8 +201,13 @@ test("3.3 a drop whose connection the server ends while it waits to ask again is
     const outcome: { crashed?: Error; dropped?: boolean; refused?: { code?: unknown; message?: unknown } } = await Promise.race([dropping, crashed]);
     assert.equal(outcome.crashed, undefined, `the process did not crash: ${outcome.crashed?.stack}`);
     assert.equal(outcome.dropped, undefined, "the drop did not succeed");
-    assert.equal(outcome.refused?.code, "57P01", `it is refused with the server's terminate error, not ${String(outcome.refused?.message)}`);
-    assert.match(String(outcome.refused.message), /terminating connection due to administrator command/);
+    const resetInPlaceOfTerminate = process.platform === "win32" && outcome.refused?.code === "ECONNRESET";
+    if (resetInPlaceOfTerminate) {
+      assert.match(String(outcome.refused?.message), /ECONNRESET/, "on Windows the reset can arrive in place of the server's terminate message");
+    } else {
+      assert.equal(outcome.refused?.code, "57P01", `it is refused with the server's terminate error, not ${String(outcome.refused?.message)}`);
+      assert.match(String(outcome.refused?.message), /terminating connection due to administrator command/);
+    }
     assert.equal(adminLost, undefined, `the test's own connection was not the one ended: ${adminLost?.message}`);
   } finally {
     if (onCrash !== undefined) process.removeListener("uncaughtException", onCrash);

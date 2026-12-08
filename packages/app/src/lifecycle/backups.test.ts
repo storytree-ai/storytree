@@ -16,9 +16,9 @@ import { BACKUP_EVERY_MS, BACKUPS_KEPT, backUp, keepBackups, readBackup } from "
 
 function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
   return async function* () {
-    const { records, history, media, ...head } = snapshot;
+    const { records, history, media, healthRuns, ...head } = snapshot;
     yield { head };
-    const lists = [["records", records], ["history", history], ["media", media ?? []]] as const;
+    const lists = [["records", records], ["history", history], ["healthRuns", healthRuns ?? []], ["media", media ?? []]] as const;
     for (const [key, rows] of lists) {
       for (let at = 0; at < rows.length; at += pageSize) yield { [key]: rows.slice(at, at + pageSize) } as SnapshotPage;
     }
@@ -239,7 +239,7 @@ test("10.3 · backUp writes each page into the partial file before asking for th
   const now = new Date(head.takenAt);
   const partial = path.join(dir, "paged", `${stampOf(now)}.partial`);
   const seen: string[] = [];
-  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "media" in page ? page.media : [page.head];
+  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "healthRuns" in page ? page.healthRuns : "media" in page ? page.media : [page.head];
   async function* pages(): AsyncGenerator<SnapshotPage> {
     for (const [at, page] of script.entries()) {
       if (at > 0) {

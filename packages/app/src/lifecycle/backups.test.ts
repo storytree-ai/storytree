@@ -188,7 +188,7 @@ test("10.4 · a daily snapshot carries the project's health runs and restores th
     assert.equal((await readBackup(bareFile!)).healthRuns, undefined, "a project holding none is written as before");
   } finally {
     await storytree.close();
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
     await dropTestDatabases([site, copy, bare].map((name) => `storytree_${name}`));
   }
 });

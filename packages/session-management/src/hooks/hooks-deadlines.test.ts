@@ -63,13 +63,16 @@ test("3.19 a Claude Code session's end is recorded though Claude Code stops its 
         const kinds = async () => (await linesOf(project)).map((line) => line.kind);
 
         const ended: string[] = [];
+        const sessions: string[] = [];
         for (let run = 0; run < 10 && (ended.length === 0 || ended.at(-1) === "SIGKILL"); run++) {
           const child = spawn(command, args, { env: { ...process.env, STORYTREE_HOME: home }, stdio: ["pipe", "ignore", "ignore"], shell: false });
           child.stdin.on("error", () => undefined);
+          const session = `${project}-run-${run}`;
+          sessions.push(session);
           const cut = setTimeout(() => child.kill("SIGKILL"), 1_500);
           ended.push(await new Promise<string>((resolve) => {
             child.on("exit", (code, signal) => resolve(signal ?? `exit ${code}`));
-            child.stdin.end(JSON.stringify({ ...JSON.parse(recorded("claude-code", "session-end", folder)), session_id: `${project}-run-${run}` }));
+            child.stdin.end(JSON.stringify({ ...JSON.parse(recorded("claude-code", "session-end", folder)), session_id: session }));
           }));
           clearTimeout(cut);
         }
@@ -80,6 +83,7 @@ test("3.19 a Claude Code session's end is recorded though Claude Code stops its 
         if (landed.some((line) => line.kind === "session-ended")) {
           assert.deepEqual(landed.filter((line) => line.kind !== "session-ended").map((line) => line.kind), [], `nothing but session-ended lines may be in the project's log (${how()})`);
           const perSession = landed.map((line) => line.session);
+          assert.deepEqual(perSession.filter((session) => !sessions.includes(session as string)), [], `every landed line belongs to one of the attempt's runs (${how()})`);
           assert.deepEqual(perSession.filter((session, at) => perSession.indexOf(session) !== at), [], `no session has more than one session-ended line (${how()})`);
           return;
         }

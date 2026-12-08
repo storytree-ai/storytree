@@ -503,6 +503,46 @@ test("1.4 · a liveness reader's named non-outage error rejects unchanged, repor
   await seam.releaseLease(db, standing.held.ticket);
 });
 
+test("1.4 · a hold whose connected transaction loses its backend during an async liveness read rejects with LeaseOutage and leaves the standing holder untouched", async (t) => {
+  const observer = await seam.leasesPool(await server(t));
+  const db = new pg.Pool({ ...observer.options, max: 1, application_name: "hold-outage-midway" });
+  db.on("error", () => undefined);
+  let clientEnded = false;
+  db.on("connect", (client) => {
+    client.once("end", () => {
+      clientEnded = true;
+    });
+  });
+  t.after(() => db.end());
+  const key = newKey();
+  const standing = await seam.holdLease({ db: observer, key, holder: sessionHolder(7551, "session-a"), live: () => true });
+  assert.ok(standing.ok, JSON.stringify(standing));
+  const inLook = "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'hold-outage-midway' AND state = 'idle in transaction'";
+  let held = false;
+  await assert.rejects(
+    Promise.resolve()
+      .then(() => seam.holdLease({
+        db,
+        key,
+        holder: sessionHolder(7552, "session-b"),
+        live: async () => {
+          await waitUntil(async () => (await observer.query(inLook)).rowCount === 1, 10_000, "the hold's connected backend waiting inside its transaction");
+          await observer.query(`SELECT pg_terminate_backend(pid) FROM (${inLook}) AS looking`);
+          await waitUntil(() => clientEnded, 10_000, "the hold's client seeing its connection end");
+          return true;
+        },
+      }))
+      .then((answer) => {
+        held = answer.ok;
+        return answer;
+      }),
+    (error: unknown) => error instanceof seam.LeaseOutage && /library cannot be reached/.test(error.message),
+  );
+  assert.equal(held, false);
+  assert.deepEqual((await moves.queueOf(observer, key)).map((entry) => [entry.session, entry.ticket]), [["session-a", standing.held.ticket]], "the requester inserted no ticket and the original holder kept its ticket");
+  await seam.releaseLease(observer, standing.held.ticket);
+});
+
 test("1.4 · a library that cannot be reached at a later look while waiting refuses with an error naming the outage, never granting", async (t) => {
   const holding = await seam.leasesPool(await server(t));
   const waiting = await seam.leasesPool(await server(t));
@@ -631,24 +671,24 @@ test("1.4 · many looks through one pooled client leave no listener behind on it
   assert.deepEqual(warnings, []);
 });
 
-test("1.4 · many one-place holds through one max-1 pool remove their error listener from the reused client", async (t) => {
+test("1.4 · many one-place holds through one max-1 pool return the reused client's error listener count to its baseline after every release", async (t) => {
   const base = await seam.leasesPool(await server(t));
   const db = new pg.Pool({ ...base.options, max: 1 });
   t.after(() => db.end());
-  const warnings: string[] = [];
-  const onWarning = (warning: Error): void => {
-    warnings.push(warning.name);
-  };
-  process.on("warning", onWarning);
-  t.after(() => process.off("warning", onWarning));
+  let client: pg.PoolClient | undefined;
+  let baseline = 0;
+  db.on("connect", (connected) => {
+    client = connected;
+    baseline = connected.listenerCount("error");
+  });
   const key = newKey();
   for (let hold = 0; hold < 15; hold += 1) {
     const held = await seam.holdLease({ db, key, holder: sessionHolder(7601, "session-a"), live: () => true });
     assert.ok(held.ok, JSON.stringify(held));
     await seam.releaseLease(db, held.held.ticket);
+    assert.ok(client, "the hold connected its pooled client");
+    assert.equal(client.listenerCount("error"), baseline, `hold ${hold + 1} returned the client's error listener count to ${baseline}`);
   }
-  await quietFor(() => warnings.length > 0, 200, "a listener warning");
-  assert.deepEqual(warnings, []);
 });
 
 function waiter(db: pg.Pool, key: string, who: Holder, capacity = 1) {

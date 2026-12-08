@@ -152,6 +152,41 @@ test("5.90 · when holdLease refuses but presentersOf finds that the presenter e
   }
 });
 
+test("5.90 · presentQuestion drops a directly inserted sessionless ticket through its liveness check so the caller acquires the only held ticket", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const key = `presenting:${project}/${question}`;
+    const db = await log.leases();
+    const inserted = await db.query<{ ticket: number }>(
+      "INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at) VALUES ($1, NULL, 'presenting', 'unknown', 0, now()) RETURNING ticket",
+      [key],
+    );
+    await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
+
+    const answer = await presentQuestion({ log, library, project, session: "A" }, question);
+    assert.ok(answer.ok, JSON.stringify(answer));
+    const standing = await queueOf(db, key);
+    assert.equal(standing.length, 1, JSON.stringify(standing));
+    assert.equal(standing[0]!.session, "A");
+    assert.ok(standing[0]!.heldAt instanceof Date);
+    assert.notEqual(standing[0]!.ticket, String(inserted.rows[0]!.ticket));
+    assert.deepEqual(answer, { ok: true, since: standing[0]!.since.toISOString() });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
 test("5.90 · presentersOf returns no presenter for a directly inserted sessionless presenting ticket and deletes that ticket", async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });

@@ -61,14 +61,13 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
     const home = storytreeHome(dir, true);
-    const storedLines = async () => {
+    const drainQueued = async (): Promise<void> => {
       const log = await openActivityLog(testServerUrl());
       try {
         await uploadQueued(home, log, async () => true);
       } finally {
         await log.close();
       }
-      return linesOf(project);
     };
     for (const name of ["session-start-startup", "post-tool-use-apply-patch", "post-tool-use-bash", "session-end"]) {
       const ran = await runHook("codex", recorded("codex", name, folder), home, [], GUARDED);
@@ -76,19 +75,22 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
     }
     const session = "01a0dc55-55fe-7b01-a0ea-cebc2d4a4267";
     const common = { project, session, harness: "codex", source: "hook", folder, machine: MACHINE } as const;
-    assert.deepEqual((await storedLines()).map(written), [
+    await drainQueued();
+    assert.deepEqual((await linesOf(project)).map(written), [
       { ...common, kind: "session-started", how: "startup", model: "gpt-6-astra" },
       { ...common, kind: "file-edited", files: ["hello.txt"] },
       { ...common, kind: "command-run", command: "echo probe-command", call: "exec-5a31d7cf-344a-4477-8f26-e0780d799779" },
       { ...common, kind: "session-ended", reason: "other" },
     ]);
 
-    const before = (await storedLines()).length;
+    await drainQueued();
+    const before = (await linesOf(project)).length;
     await runHook("codex", recorded("codex", "post-tool-use-apply-patch-move", folder), home, [], GUARDED);
     const patch = (JSON.parse(recorded("codex", "post-tool-use-apply-patch-move", folder)) as { tool_input: { command: string } }).tool_input.command;
     const shell = { ...JSON.parse(recorded("codex", "post-tool-use-bash", folder)), tool_input: { command: `apply_patch <<'EOF'\n${patch}\nEOF` } };
     await runHook("codex", JSON.stringify(shell), home, [], GUARDED);
-    assert.deepEqual((await storedLines()).slice(before).map(written), [
+    await drainQueued();
+    assert.deepEqual((await linesOf(project)).slice(before).map(written), [
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
     ]);

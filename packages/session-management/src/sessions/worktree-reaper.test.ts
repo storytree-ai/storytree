@@ -332,7 +332,7 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
   }
 });
 
-test("4.37 a worktree whose test Postgres has already exited, leaving its postmaster.pid, and whose folder is still not renamable when the pass's budget ends, is left for a later pass, which removes it", { skip: process.platform === "win32" && "platform:posix: a read-only parent folder does not stop a rename on Windows" }, async () => {
+test("4.37 a worktree whose test Postgres has already exited, leaving its postmaster.pid, and whose folder is still not renamable when the pass's budget ends, is left for a later pass, which removes it", { skip: process.platform === "win32" && "platform:posix: the hold is a directory symlink as the trash, which creating needs a privilege on Windows" }, async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {
@@ -350,7 +350,11 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
       await exited;
       mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
       writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${postmaster.pid}\n`);
-      chmodSync(trees, 0o555);
+      const trash = path.join(repo, ".git", "storytree-reaped");
+      const held = path.join(folder, ".pgtest", "held");
+      mkdirSync(held, { recursive: true });
+      symlinkSync(held, trash, "dir");
+      const releaseHold = () => rmSync(trash, { force: true });
       let release: NodeJS.Timeout | undefined;
       try {
         const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
@@ -358,17 +362,17 @@ test("4.37 a worktree whose test Postgres has already exited, leaving its postma
         await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/late-folder", open: false, how: "not-ahead" });
         await log.append(project, { ...here, session: "s-late", folder, branch: "claude/late-folder", kind: "closed-out", safe: true, why: "merged", running: 0 });
         const watch = { everyMs: 0, budgetMs: 1_000, protect: [], empty: (trash: string) => rmSync(trash, { recursive: true, force: true }) };
-        release = setTimeout(() => chmodSync(trees, 0o755), 1_900);
+        release = setTimeout(releaseHold, 1_900);
         const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
         assert.deepEqual(await reapWorktrees(observer, watch), [], "the folder is still held when the pass's budget ends, so the pass leaves it");
         assert.equal(existsSync(folder), true);
         clearTimeout(release);
-        chmodSync(trees, 0o755);
+        releaseHold();
         assert.deepEqual(await reapWorktrees(observer, { ...watch, budgetMs: 60_000 }), [folder]);
         assert.equal(existsSync(folder), false);
       } finally {
         clearTimeout(release);
-        chmodSync(trees, 0o755);
+        releaseHold();
       }
     });
   } finally {

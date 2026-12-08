@@ -83,7 +83,7 @@ test("5.4 · STORIES is this repo's marked packages by folder name: every folder
 function plantTree(t, { root: rootManifest = { name: "storytree" }, packages = {}, apps = {} }) {
   const dir = mkdtempSync(path.join(tmpdir(), "package-boundaries-"));
   t.after(() => removeTemp(dir));
-  writeFileSync(path.join(dir, "package.json"), JSON.stringify(rootManifest));
+  if (rootManifest) writeFileSync(path.join(dir, "package.json"), JSON.stringify(rootManifest));
   for (const [group, manifests] of [["packages", packages], ["apps", apps]]) {
     for (const [folder, manifest] of Object.entries(manifests)) {
       mkdirSync(path.join(dir, group, folder), { recursive: true });
@@ -155,6 +155,11 @@ test("5.5 · gateSteps declared by a package the root package.json does not depe
   const packages = { steps: part("@storytree/steps", "gateSteps") };
   assert.deepEqual(undiscovered(plantTree(t, { packages })), [refused("@storytree/steps", "gateSteps", ["the root package.json"])]);
   assert.deepEqual(undiscovered(plantTree(t, { root: { name: "storytree", devDependencies: { "@storytree/steps": "workspace:*" } }, packages })), []);
+});
+
+test("5.5 · a checkout with no root package.json refuses a gateSteps declarer naming the root package.json, without crashing", (t) => {
+  const planted = plantTree(t, { root: null, packages: { steps: part("@storytree/steps", "gateSteps") } });
+  assert.deepEqual(undiscovered(planted), [refused("@storytree/steps", "gateSteps", ["the root package.json"])]);
 });
 
 test("5.5 · a kind no host discovers (measures) is never a problem, with or without a dependency", (t) => {

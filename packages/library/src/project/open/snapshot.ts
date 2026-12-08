@@ -41,6 +41,15 @@ export interface SnapshotEmbedding {
   vector: string;
 }
 
+export interface SnapshotHealthRun {
+  commit: string;
+  at: string;
+  by: string;
+  source?: string;
+  run?: string;
+  verdicts: unknown;
+}
+
 export interface ProjectSnapshot {
   format: "storytree-project-snapshot";
   version: 1;
@@ -49,6 +58,7 @@ export interface ProjectSnapshot {
   records: SnapshotRecord[];
   history: SnapshotEvent[];
   media?: SnapshotMedia[];
+  healthRuns?: SnapshotHealthRun[];
   embeddings?: SnapshotEmbedding[];
 }
 
@@ -97,6 +107,15 @@ interface MediaRow {
   bytes: string;
 }
 
+interface HealthRunRow {
+  commit: string;
+  at: string;
+  by: string;
+  source: string | null;
+  run: string | null;
+  verdicts: unknown;
+}
+
 export async function readSnapshot(pool: Pool, project: string): Promise<ProjectSnapshot> {
   const client = await pool.connect();
   try {
@@ -118,6 +137,9 @@ export async function readSnapshot(pool: Pool, project: string): Promise<Project
              FROM media ORDER BY record_id COLLATE "C", name COLLATE "C"`,
         )).rows
         : [];
+      const healthRuns = await client.query<HealthRunRow>(
+        `SELECT commit, to_json(at) #>> '{}' AS at, by, source, run, verdicts FROM health_run ORDER BY seq`,
+      );
       return {
         format: "storytree-project-snapshot",
         version: 1,
@@ -147,6 +169,14 @@ export async function readSnapshot(pool: Pool, project: string): Promise<Project
             recordId: row.record_id, name: row.name, type: row.type, size: row.size, sha256: row.sha256, addedAt: row.added_at,
             ...(row.added_by === null ? {} : { addedBy: row.added_by }),
             bytes: row.bytes.replaceAll("\n", ""),
+          })),
+        }),
+        ...(healthRuns.rows.length === 0 ? {} : {
+          healthRuns: healthRuns.rows.map((row) => ({
+            commit: row.commit, at: row.at, by: row.by,
+            ...(row.source === null ? {} : { source: row.source }),
+            ...(row.run === null ? {} : { run: row.run }),
+            verdicts: row.verdicts,
           })),
         }),
       };
@@ -202,6 +232,15 @@ export async function writeSnapshot(pool: Pool, project: string, snapshot: Proje
       await client.query(
         "INSERT INTO media (record_id, name, type, size, sha256, bytes, added_at, added_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         [file.recordId, file.name, file.type, file.size, file.sha256, bytes, file.addedAt, file.addedBy ?? null],
+      );
+    }
+    for (const batch of batches(snapshot.healthRuns ?? [])) {
+      await client.query(
+        `INSERT INTO health_run (commit, at, by, source, run, verdicts)
+         SELECT e.value->>'commit', (e.value->>'at')::timestamptz, e.value->>'by', e.value->>'source', e.value->>'run', e.value->'verdicts'
+           FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(value, position)
+          ORDER BY e.position`,
+        [JSON.stringify(batch)],
       );
     }
     for (const batch of batches(snapshot.embeddings ?? [])) {

@@ -51,6 +51,8 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
   const root = await mkdtemp(path.join(tmpdir(), "prep-wake-fake-"));
   const bin = path.join(root, "bin");
   await mkdir(bin);
+  await mkdir(path.join(root, "storytree-lanes"));
+  await writeFile(path.join(root, "storytree-lanes", "run-lane.sh"), "#!/bin/sh\n");
   await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${root}/argv"\nexit 0\n`);
   await chmod(path.join(bin, "systemd-run"), 0o755);
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME };

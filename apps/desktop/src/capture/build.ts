@@ -20,6 +20,7 @@ export async function buildCapture({ dist, root = path.resolve(import.meta.dirna
     for (const [pkg, name] of [["arc-surface", "arc-surface.css"], ["app-setup", "app-setup.css"], ["forest", "forest.css"]] as const) {
       copyFileSync(require.resolve(`@storytree/${pkg}/view/styles.css`), path.join(dist, name));
     }
+    copyFileSync(require.resolve("@storytree/forest/view/sessions-list.css"), path.join(dist, "sessions-list.css"));
     console.log(`Built ${root}'s desktop page into ${dist}.`);
   } finally { stop(); }
 }

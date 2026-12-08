@@ -1,5 +1,5 @@
 import { healthRunMethods, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
-import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
+import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type SnapshotPage, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
 import type { Pool } from "pg";
 import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
@@ -10,6 +10,7 @@ export interface Storytree {
   listProjects(): Promise<string[]>;
   projectIdentities(): Promise<Record<string, string>>;
   snapshot(name: string): Promise<ProjectSnapshot>;
+  snapshotPages(name: string, options?: { readonly pageSize?: number }): AsyncIterable<SnapshotPage>;
   restore(name: string, snapshot: ProjectSnapshot): Promise<void>;
   dropProject(name: string): Promise<void>;
   ownDatabase(name: string, options?: OwnDatabaseOptions): Promise<Pool>;
@@ -69,7 +70,7 @@ export interface Library
   close(): Promise<void>;
 }
 
-const FROM_SERVER = ["close", "dropProject", "listProjects", "ownDatabase", "projectIdentities", "restore", "snapshot"] as const satisfies readonly (keyof Server)[];
+const FROM_SERVER = ["close", "dropProject", "listProjects", "ownDatabase", "projectIdentities", "restore", "snapshot", "snapshotPages"] as const satisfies readonly (keyof Server)[];
 
 export async function connect(options: ConnectOptions): Promise<Storytree> {
   const server = await connectServer(options);

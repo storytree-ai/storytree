@@ -1,6 +1,6 @@
 export { connect } from "./api/index.js";
 export type { AttachedMedia, Change, Changes, ChangesFilter, FyiNote, Library, MediaEntry, MediaFile, NewMedia, PluginRecords, Storytree } from "./api/index.js";
-export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reached, OwnDatabaseOptions, ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotMedia, SnapshotRecord } from "../project/index.js";
+export type { ConnectionProblem, ConnectOptions, FactoryLink, OpenOptions, Reached, OwnDatabaseOptions, ProjectSnapshot, SnapshotEmbedding, SnapshotEvent, SnapshotHead, SnapshotMedia, SnapshotPage, SnapshotRecord } from "../project/index.js";
 
 export { CONNECT_TIMEOUT_MS, ConnectionError, connectionString, explainConnectTimeout, ProjectGoneError, ProjectNameError, RestoreRefusedError, SEED_CONNECTION } from "../project/index.js";
 export { knowledgeGuidance, LinkLoopError, referenceEdgesOf, SupersessionLoopError } from "../knowledge/index.js";

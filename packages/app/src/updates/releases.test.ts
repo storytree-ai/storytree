@@ -209,9 +209,9 @@ for (const platform of PLATFORMS) {
       t.after(() => backups?.stop());
       const startBackup = () => backups ??= keepBackups({ dir: path.join(feed.holds, "backups"), log: () => {}, storytree: {
         listProjects: async () => ["project"],
-        snapshot: async () => {
+        snapshotPages: async function* () {
           await writing;
-          return { format: "storytree-project-snapshot", version: 1, project: "project", takenAt: new Date().toISOString(), records: [], history: [] };
+          yield { head: { format: "storytree-project-snapshot", version: 1, project: "project", takenAt: new Date().toISOString() } };
         },
       } });
       let windowOpen = true, restarts = 0;

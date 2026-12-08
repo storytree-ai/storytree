@@ -10,9 +10,20 @@ import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 
-import type { ProjectSnapshot } from "@storytree/library";
+import type { ProjectSnapshot, SnapshotPage } from "@storytree/library";
 
 import { BACKUP_EVERY_MS, BACKUPS_KEPT, backUp, keepBackups, readBackup } from "./backups.js";
+
+function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
+  return async function* () {
+    const { records, history, media, ...head } = snapshot;
+    yield { head };
+    const lists = [["records", records], ["history", history], ["media", media ?? []]] as const;
+    for (const [key, rows] of lists) {
+      for (let at = 0; at < rows.length; at += pageSize) yield { [key]: rows.slice(at, at + pageSize) } as SnapshotPage;
+    }
+  };
+}
 
 test("10.1 the app writes a snapshot of each project to backups/<project>/, keeping that project's newest 14, and each restores", { timeout: 300_000 }, async () => {
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -71,7 +82,7 @@ test("10.1 a snapshot past the longest string JavaScript can build is written wh
     if (text.length > 400) throw new RangeError("Invalid string length");
     return text;
   };
-  const [file] = await backUp({ storytree: { snapshot: async () => snapshot }, projects: ["large"], dir, now: new Date(snapshot.takenAt), stringify });
+  const [file] = await backUp({ storytree: { snapshotPages: pagesOf(snapshot) }, projects: ["large"], dir, now: new Date(snapshot.takenAt), stringify });
   assert.ok(file);
   assert.deepEqual(await readBackup(file), snapshot, "the file reads back, piece by piece, as the object restore takes");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), snapshot, "and is still one JSON value");
@@ -80,12 +91,12 @@ test("10.1 a snapshot past the longest string JavaScript can build is written wh
   const write = fs.writeSync, writes: number[] = [];
   const mock = t.mock.method(fs, "writeSync", ((fd: number, data: string) => { writes.push(data.length); return write(fd, data); }) as typeof write);
   syncBuiltinESMExports();
-  const [bigFile] = await backUp({ storytree: { snapshot: async () => big }, projects: ["big"], dir, now: new Date(snapshot.takenAt) });
+  const [bigFile] = await backUp({ storytree: { snapshotPages: pagesOf(big, 3001) }, projects: ["big"], dir, now: new Date(snapshot.takenAt) });
   mock.mock.restore();
   syncBuiltinESMExports();
   assert.ok(writes.length > 1 && writes.length < 10 && Math.max(...writes) < 3_000_000, `written in a few pieces: ${writes.length} writes, largest ${Math.max(...writes)}`);
   assert.deepEqual(await readBackup(bigFile!), big);
-  const [none] = await backUp({ storytree: { snapshot: async () => empty }, projects: ["empty"], dir, now: new Date(snapshot.takenAt), stringify });
+  const [none] = await backUp({ storytree: { snapshotPages: pagesOf(empty) }, projects: ["empty"], dir, now: new Date(snapshot.takenAt), stringify });
   assert.deepEqual(await readBackup(none!), empty);
 });
 
@@ -99,7 +110,7 @@ test("10.1 a snapshot whose records, history and media hold U+2028 or U+2029 rea
     history: [{ seq: 1, recordId: "term_1", type: "term", action: "created", record: { meaning: `history${paragraphSep}line${lineSep}` }, reason: `why${lineSep}`, at: "then" }],
     media: [{ recordId: "term_1", name: `look${lineSep}one${paragraphSep}.png`, type: "image/png", size: 3, sha256: "abc", addedAt: "then", bytes: "AAEC" }],
   };
-  const [file] = await backUp({ storytree: { snapshot: async () => snapshot }, projects: ["separators"], dir, now: new Date(snapshot.takenAt) });
+  const [file] = await backUp({ storytree: { snapshotPages: pagesOf(snapshot) }, projects: ["separators"], dir, now: new Date(snapshot.takenAt) });
   assert.ok(file);
   const raw = readFileSync(file, "utf8");
   assert.ok(raw.includes(lineSep) && raw.includes(paragraphSep), "the file holds both separators raw, as files already written do");
@@ -156,7 +167,7 @@ test("10.1 a start reuses a project's successful snapshot under a day old, and t
   const taken: string[] = [];
   const backups = keepBackups({ dir, log: () => {}, storytree: {
     listProjects: async () => ["fresh", "stale", "none", "partial"],
-    snapshot: async (project) => { taken.push(project); return { format: "storytree-project-snapshot", version: 1, project, takenAt: new Date().toISOString(), records: [], history: [] }; },
+    snapshotPages: async function* (project) { taken.push(project); yield { head: { format: "storytree-project-snapshot", version: 1, project, takenAt: new Date().toISOString() } }; },
   } });
   t.after(() => backups.stop());
   const untilTaken = (count: number) => waitUntil(() => taken.length >= count, 10_000, `${count} snapshots taken`);
@@ -170,4 +181,103 @@ test("10.1 a start reuses a project's successful snapshot under a day old, and t
   t.mock.timers.tick(23 * hour);
   await untilTaken(7);
   assert.deepEqual(taken.slice(4), ["stale", "none", "partial"], "while running, every project still gets one a day");
+});
+
+const stampOf = (now: Date): string => `${now.toISOString().replace(/[:.]/g, "-")}.json`;
+
+test("10.3 · backUp writes each page into the partial file before asking for the next, and the published file reads back as the pages together", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-paged-"));
+  t.after(() => removeTemp(dir));
+  const row = (id: string) => ({ id, type: "term", version: 1, fields: { meaning: `meaning of ${id}` }, createdAt: "now", updatedAt: "then" });
+  const event = (seq: number) => ({ seq, recordId: "term_1", type: "term", action: "created" as const, record: { meaning: `event ${seq}` }, at: "then" });
+  const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "paged", takenAt: "2026-12-08T00:00:00.000Z" };
+  const media = { recordId: "term_1", name: "look.png", type: "image/png", size: 3, sha256: "abc", addedAt: "then", bytes: "AAEC" };
+  const script: SnapshotPage[] = [{ head }, { records: [row("term_1"), row("term_2")] }, { records: [row("term_3")] }, { history: [event(1), event(2)] }, { history: [event(3)] }, { media: [media] }];
+  const now = new Date(head.takenAt);
+  const partial = path.join(dir, "paged", `${stampOf(now)}.partial`);
+  const seen: string[] = [];
+  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "media" in page ? page.media : [page.head];
+  async function* pages(): AsyncGenerator<SnapshotPage> {
+    for (const [at, page] of script.entries()) {
+      if (at > 0) {
+        const written = readFileSync(partial, "utf8");
+        const last = at === 1 ? JSON.stringify(head).slice(0, -1) : JSON.stringify(rowsOf(script[at - 1]!).at(-1));
+        seen.push(`${at}:${written.includes(last)}`);
+      }
+      yield page;
+    }
+  }
+
+  const [file] = await backUp({ storytree: { snapshotPages: () => pages() }, projects: ["paged"], dir, now });
+
+  assert.deepEqual(seen, ["1:true", "2:true", "3:true", "4:true", "5:true"], "before each next page is read, the partial already holds the previous page's last row");
+  assert.ok(file);
+  const whole: ProjectSnapshot = { ...head, records: [row("term_1"), row("term_2"), row("term_3")], history: [event(1), event(2), event(3)], media: [media] };
+  assert.deepEqual(await readBackup(file), whole);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), whole, "and is still one JSON value");
+  assert.deepEqual(readdirSync(path.join(dir, "paged")), [stampOf(now)], "no partial is left behind");
+});
+
+test("10.3 · a page read that throws partway publishes no snapshot for that project and leaves the project's older snapshot", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-failed-"));
+  t.after(() => removeTemp(dir));
+  const older = "2026-01-01T00-00-00-000Z.json";
+  mkdirSync(path.join(dir, "failing"));
+  writeFileSync(path.join(dir, "failing", older), "{}\n");
+  const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "failing", takenAt: "2026-12-08T00:00:00.000Z" };
+  async function* failing(): AsyncGenerator<SnapshotPage> {
+    yield { head };
+    yield { records: [{ id: "term_1", type: "term", version: 1, fields: {}, createdAt: "now", updatedAt: "now" }] };
+    throw new Error("page read failed");
+  }
+
+  await assert.rejects(backUp({ storytree: { snapshotPages: () => failing() }, projects: ["failing"], dir, now: new Date(head.takenAt) }), /page read failed/);
+
+  assert.deepEqual(readdirSync(path.join(dir, "failing")).filter((entry) => entry.endsWith(".json")), [older], "no snapshot is published for the failed read");
+});
+
+test("10.3 · keepBackups logs a failed page read as one backups: line and the next daily mark still takes a snapshot", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-armed-"));
+  t.after(() => removeTemp(dir));
+  const logs: string[] = [];
+  let reads = 0;
+  const backups = keepBackups({ dir, log: (line) => logs.push(line), storytree: {
+    listProjects: async () => ["failing"],
+    snapshotPages: async function* () {
+      reads++;
+      yield { head: { format: "storytree-project-snapshot", version: 1, project: "failing", takenAt: "2026-12-08T00:00:00.000Z" } };
+      throw new Error("page read failed");
+    },
+  } });
+  t.after(() => backups.stop());
+
+  await waitUntil(() => logs.length === 1, 10_000, "the failure is logged");
+  assert.deepEqual(logs, ["backups: page read failed"]);
+  assert.equal(backups.canRestart(), true, "a failed take releases the restart hold");
+  t.mock.timers.tick(BACKUP_EVERY_MS);
+  await waitUntil(() => reads >= 2, 10_000, "a later take runs");
+  assert.ok(reads >= 2);
+});
+
+test("10.3 · a backup that fails after its first page was read ends the page read it started, and rejects with the failure", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-ended-"));
+  t.after(() => removeTemp(dir));
+  writeFileSync(path.join(dir, "blocked"), "a file where the project's folder belongs");
+  const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "blocked", takenAt: "2026-12-08T00:00:00.000Z" };
+  const events: string[] = [];
+  async function* pages(): AsyncGenerator<SnapshotPage> {
+    try {
+      events.push("opened");
+      yield { head };
+      events.push("second page asked for");
+      yield { records: [] };
+    } finally {
+      events.push("ended");
+    }
+  }
+
+  await assert.rejects(backUp({ storytree: { snapshotPages: () => pages() }, projects: ["blocked"], dir, now: new Date(head.takenAt) }), (error: NodeJS.ErrnoException) => error.code === "EEXIST");
+
+  assert.deepEqual(events, ["opened", "ended"], "the read was started, never asked for a second page, and was ended");
 });

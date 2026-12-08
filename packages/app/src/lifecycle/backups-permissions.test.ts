@@ -4,8 +4,19 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { ProjectSnapshot } from "@storytree/library";
+import type { ProjectSnapshot, SnapshotPage } from "@storytree/library";
 import { backUp, keepBackups } from "./backups.js";
+
+function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
+  return async function* () {
+    const { records, history, media, ...head } = snapshot;
+    yield { head };
+    const lists = [["records", records], ["history", history], ["media", media ?? []]] as const;
+    for (const [key, rows] of lists) {
+      for (let at = 0; at < rows.length; at += pageSize) yield { [key]: rows.slice(at, at + pageSize) } as SnapshotPage;
+    }
+  };
+}
 
 const posix = { skip: process.platform === "win32" ? "platform:posix: POSIX modes do not prove Windows ACL privacy" : false };
 const mode = (file: string): number => fs.statSync(file).mode & 0o777;
@@ -49,7 +60,7 @@ for (const mask of [0o022, 0o077]) for (const existing of [false, true]) {
     const mock = t.mock.method(fs, "writeSync", observeWrite);
     syncBuiltinESMExports();
     t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-    const written = await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshot: async () => snapshot } });
+    const written = await backUp({ dir, projects: ["synthetic"], now: new Date(snapshot.takenAt), storytree: { snapshotPages: pagesOf(snapshot) } });
     assert.equal(observed, true);
     assert.deepEqual(written, [path.join(folder, stamp)]);
     assert.equal(mode(written[0]!), 0o600);
@@ -85,7 +96,7 @@ test("10.1 · startup repairs retained snapshots and partials even when a fresh 
   const logs: string[] = [];
   let taken = 0;
   const backups = keepBackups({ dir, log: line => logs.push(line), storytree: {
-    listProjects: async () => ["fresh"], snapshot: async () => { taken++; return snapshot; },
+    listProjects: async () => ["fresh"], snapshotPages: async function* () { taken++; yield* pagesOf(snapshot)(); },
   } });
   t.after(() => backups.stop());
   await new Promise(resolve => setImmediate(resolve));

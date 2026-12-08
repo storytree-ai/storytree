@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient, QueryResultRow } from "pg";
 
 import { marksOutsideRead, takeWriteLock } from "../../records/index.js";
 
@@ -97,65 +97,100 @@ interface MediaRow {
   bytes: string;
 }
 
-export async function readSnapshot(pool: Pool, project: string): Promise<ProjectSnapshot> {
+export type SnapshotHead = Omit<ProjectSnapshot, "records" | "history" | "media" | "embeddings">;
+
+export type SnapshotPage =
+  | { head: SnapshotHead }
+  | { records: SnapshotRecord[] }
+  | { history: SnapshotEvent[] }
+  | { media: SnapshotMedia[] };
+
+const PAGE_SIZE = 500;
+const MEDIA_PAGE_MAX = 4;
+
+const recordOf = (row: RecordRow): SnapshotRecord => ({
+  id: row.id,
+  type: row.type,
+  version: row.version,
+  fields: row.fields,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+const eventOf = (row: EventRow): SnapshotEvent => ({
+  seq: Number(row.seq),
+  recordId: row.record_id,
+  type: row.type,
+  action: row.action,
+  record: row.record,
+  ...(row.reason === null ? {} : { reason: row.reason }),
+  ...(row.actor === null ? {} : { actor: row.actor }),
+  ...(row.outside_read === null ? {} : { outsideRead: row.outside_read }),
+  at: row.at,
+});
+
+const mediaOf = (row: MediaRow): SnapshotMedia => ({
+  recordId: row.record_id, name: row.name, type: row.type, size: row.size, sha256: row.sha256, addedAt: row.added_at,
+  ...(row.added_by === null ? {} : { addedBy: row.added_by }),
+  bytes: row.bytes.replaceAll("\n", ""),
+});
+
+async function* cursorRows<Row extends QueryResultRow>(client: PoolClient, name: string, query: string, size: number): AsyncGenerator<Row[]> {
+  await client.query(`DECLARE ${name} NO SCROLL CURSOR FOR ${query}`);
+  for (;;) {
+    const { rows } = await client.query<Row>(`FETCH ${size} FROM ${name}`);
+    if (rows.length === 0) return;
+    yield rows;
+  }
+}
+
+export async function* readSnapshotPages(pool: Pool, project: string, options: { readonly pageSize?: number } = {}): AsyncGenerator<SnapshotPage> {
+  const pageSize = Math.max(1, Math.floor(options.pageSize ?? PAGE_SIZE));
   const client = await pool.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     try {
-      const records = await client.query<RecordRow>(
+      const outsideRead = (await marksOutsideRead(client)) ? "outside_read" : "NULL::jsonb AS outside_read";
+      const hasMedia = (await client.query<{ held: boolean }>("SELECT to_regclass('media') IS NOT NULL AS held")).rows[0]?.held === true;
+      yield { head: { format: "storytree-project-snapshot", version: 1, project, takenAt: new Date().toISOString() } };
+      for await (const rows of cursorRows<RecordRow>(client, "snapshot_records",
         `SELECT id, type, version, fields,
                 to_json(created_at) #>> '{}' AS created_at, to_json(updated_at) #>> '{}' AS updated_at
-           FROM record ORDER BY id COLLATE "C"`,
-      );
-      const outsideRead = (await marksOutsideRead(client)) ? "outside_read" : "NULL::jsonb AS outside_read";
-      const events = await client.query<EventRow>(
+           FROM record ORDER BY id COLLATE "C"`, pageSize)) {
+        yield { records: rows.map(recordOf) };
+      }
+      for await (const rows of cursorRows<EventRow>(client, "snapshot_history",
         `SELECT seq, record_id, type, action, record, reason, actor, ${outsideRead}, to_json(at) #>> '{}' AS at
-           FROM record_event ORDER BY seq`,
-      );
-      const media = (await client.query<{ held: boolean }>("SELECT to_regclass('media') IS NOT NULL AS held")).rows[0]?.held === true
-        ? (await client.query<MediaRow>(
+           FROM record_event ORDER BY seq`, pageSize)) {
+        yield { history: rows.map(eventOf) };
+      }
+      if (hasMedia) {
+        for await (const rows of cursorRows<MediaRow>(client, "snapshot_media",
           `SELECT record_id, name, type, size, sha256, to_json(added_at) #>> '{}' AS added_at, added_by, encode(bytes, 'base64') AS bytes
-             FROM media ORDER BY record_id COLLATE "C", name COLLATE "C"`,
-        )).rows
-        : [];
-      return {
-        format: "storytree-project-snapshot",
-        version: 1,
-        project,
-        takenAt: new Date().toISOString(),
-        records: records.rows.map((row) => ({
-          id: row.id,
-          type: row.type,
-          version: row.version,
-          fields: row.fields,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        })),
-        history: events.rows.map((row) => ({
-          seq: Number(row.seq),
-          recordId: row.record_id,
-          type: row.type,
-          action: row.action,
-          record: row.record,
-          ...(row.reason === null ? {} : { reason: row.reason }),
-          ...(row.actor === null ? {} : { actor: row.actor }),
-          ...(row.outside_read === null ? {} : { outsideRead: row.outside_read }),
-          at: row.at,
-        })),
-        ...(media.length === 0 ? {} : {
-          media: media.map((row) => ({
-            recordId: row.record_id, name: row.name, type: row.type, size: row.size, sha256: row.sha256, addedAt: row.added_at,
-            ...(row.added_by === null ? {} : { addedBy: row.added_by }),
-            bytes: row.bytes.replaceAll("\n", ""),
-          })),
-        }),
-      };
+             FROM media ORDER BY record_id COLLATE "C", name COLLATE "C"`, Math.min(pageSize, MEDIA_PAGE_MAX))) {
+          yield { media: rows.map(mediaOf) };
+        }
+      }
     } finally {
       await client.query("COMMIT");
     }
   } finally {
     client.release();
   }
+}
+
+export async function readSnapshot(pool: Pool, project: string): Promise<ProjectSnapshot> {
+  let head: SnapshotHead | undefined;
+  const records: SnapshotRecord[] = [];
+  const history: SnapshotEvent[] = [];
+  const media: SnapshotMedia[] = [];
+  for await (const page of readSnapshotPages(pool, project)) {
+    if ("head" in page) head = page.head;
+    else if ("records" in page) records.push(...page.records);
+    else if ("history" in page) history.push(...page.history);
+    else media.push(...page.media);
+  }
+  return { ...head!, records, history, ...(media.length === 0 ? {} : { media }) };
 }
 
 export async function writeSnapshot(pool: Pool, project: string, snapshot: ProjectSnapshot): Promise<void> {

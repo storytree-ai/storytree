@@ -27,6 +27,12 @@ const DBS = ['storytree_storytree', 'storytree-activity', 'storytree-trunks'];
 const BACKED = [...DBS, 'storytree-lag', 'storytree-quality'];
 const CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
 export const backedDatabases = date => date.getUTCHours() === 0 ? BACKED : CORE;
+export function backupFolder(date, idSuffix) {
+  const id = `${date.toISOString().replaceAll(/[-:.]/g, '')}-${idSuffix}`;
+  if (date.getUTCHours() === 0 && date.getUTCDate() === 1) return `backups/monthly/${id}`;
+  if (date.getUTCHours() === 0 && date.getUTCDay() === 0) return `backups/weekly/${id}`;
+  return `backups/${id}`;
+}
 export async function backupSelected(date, dumpOne) {
   const entries = [];
   for (const name of backedDatabases(date)) entries.push(await dumpOne(name));
@@ -80,6 +86,15 @@ export function checkedCreation({ prefix, objects, now = new Date() }) {
   if (!created.length || created.some(t => !(t >= Math.floor(at / 1000) * 1000 && t <= at + UPLOAD_WINDOW_MS))) {
     throw new Error('The backup\'s object creation times do not match its prefix\'s timestamp');
   }
+}
+
+export function checkedRestorePrefix(prefix, project) {
+  const base = `${bucketOf(project)}/backups/`;
+  const folder = typeof prefix === 'string' && prefix.startsWith(base) ? prefix.slice(base.length) : '';
+  if (!/^(?:(?:weekly|monthly)\/)?\d{8}T\d{9}Z-[a-f0-9]{8}$/.test(folder)) {
+    throw new Error('Give one backup prefix from this bucket');
+  }
+  return prefix;
 }
 
 const GENESIS = '0'.repeat(64);
@@ -303,17 +318,19 @@ export async function backupEntries(date, directory, operations = {}) {
 }
 
 async function backup() {
-  const directory = path.join(LOGS, stamp());
+  const at = new Date();
+  const folder = backupFolder(at, randomBytes(4).toString('hex'));
+  const directory = path.join(LOGS, path.posix.basename(folder));
   await mkdir(directory, { mode: 0o700 });
-  const manifest = { format: 1, at: new Date().toISOString(), source: 'mint', databases: [] };
-  manifest.databases = await backupEntries(new Date(), directory);
+  const manifest = { format: 1, at: at.toISOString(), source: 'mint', databases: [] };
+  manifest.databases = await backupEntries(at, directory);
   checkedManifest(manifest);
   await exclusive(path.join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  const prefix = `${bucketOf(await cloudProject())}/backups/${path.basename(directory)}`;
+  const prefix = `${bucketOf(await cloudProject())}/${folder}`;
   await uploadOrStrand(async () => {
     for (const entry of manifest.databases) await storage(['cp', path.join(directory, entry.file), `${prefix}/${entry.file}`, '--if-generation-match=0']);
     await storage(['cp', path.join(directory, 'manifest.json'), `${prefix}/manifest.json`, '--if-generation-match=0']);
-    const digest = nextDigest(await lastDigest(DIGESTS), path.basename(directory), await sha256(path.join(directory, 'manifest.json')));
+    const digest = nextDigest(await lastDigest(DIGESTS), folder.slice('backups/'.length), await sha256(path.join(directory, 'manifest.json')));
     await exclusive(path.join(directory, 'digest.json'), JSON.stringify(digest));
     await storage(['cp', path.join(directory, 'digest.json'), `${prefix}/digest.json`, '--if-generation-match=0']);
     await saveDigest(DIGESTS, digest);
@@ -327,7 +344,7 @@ async function backup() {
   return { directory, manifest, prefix };
 }
 async function download(prefix, verifiedFile) {
-  if (!new RegExp('^' + bucketOf(await cloudProject()) + '/backups/[A-Za-z0-9-]+$').test(prefix ?? '')) throw new Error('Give one backup prefix from this bucket');
+  checkedRestorePrefix(prefix, await cloudProject());
   if (!verifiedFile) throw new Error('Give the off-box verified list with --verified <file>');
   const verified = await readFile(verifiedFile, 'utf8');
   const directory = path.join(LOGS, 'download-' + stamp());

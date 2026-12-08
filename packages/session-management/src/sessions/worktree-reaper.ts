@@ -76,7 +76,7 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
       const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName, watch.kill ?? killProcess);
       if (server === "running") continue;
       mkdirSync(trash, { recursive: true });
-      await renameReleased(tree.folder, trash, server === "stopped" ? Date.now() + RELEASE_MS : 0);
+      await renameReleased(tree.folder, trash, server === "stopped" ? Date.now() + RELEASE_MS : Math.min(Date.now() + RELEASE_MS, deadline));
       reaped.push(tree);
     } catch {
     }

@@ -155,11 +155,28 @@ project as `cloud_project`: `cloud-session-activity-grants.sql` (`storytree-acti
 project's lines, beats and transcripts, added and read, none changed or removed; contract 2.14)
 and `cloud-session-trunks-grants.sql` (`storytree-trunks`: every trunk and machine name read,
 and its project's trunk recorded and approved only on a machine no one has named, as a fresh
-container is; contract 11.8). The fourth file, `cloud-session-leases-grants.sql`
-(`storytree-leases`: the setup record read, and lease tickets taken, inspected and released, with no
-lease history or schema changes; contract 1.16), lets a cloud lane take the shared heavy-run hold.
-Until the cloud environment's `PGUSER` and `PGPASSWORD` name it, cloud sessions still sign in as
-`storytree_library`.
+container is; contract 11.8). The fourth file, `cloud-session-leases-grants.sql`, lets a cloud
+lane take the shared heavy-run hold through `leasesPool` (ADR-1264 D1; contract 1.16 runs the
+file as written, with only its database and account names filled in). It grants `CONNECT` on
+`storytree-leases`, `USAGE` on schema `public`, `SELECT` on `storytree_setup`, `SELECT`, `INSERT`,
+`UPDATE` and `DELETE` on `lease_tickets`, and `USAGE` on `lease_tickets_ticket_seq`. The account
+can therefore open the database, read which table definitions are applied, and take, inspect and
+release a lease. `lease_moves` stays the owner's; the account neither owns the tables nor may act
+as their owner, and the explicit `REVOKE CREATE ON SCHEMA public FROM PUBLIC` keeps table creation
+refused on PostgreSQL versions before 15 as well as later ones. The file is safe to run again.
+Run it on Mint from the repository root, over the local socket as the box's own account (which
+may act as the database owner), with the cloud account named in `cloud_role`:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d storytree-leases -v cloud_role=storytree_cloud \
+  -f packages/library-host/src/cloud-session-leases-grants.sql
+```
+
+Without `cloud_role`, the first statement fails and nothing changes. The script then takes on the
+database owner's role so the owner itself makes every grant. Its final query checks the result:
+`may_connect`, `reads`, `uses_leases` and `uses_sequence` must be true; `uses_history`,
+`may_act_as_owner` and `may_create` must be false. Until the cloud environment's `PGUSER` and
+`PGPASSWORD` name it, cloud sessions still sign in as `storytree_library`.
 
 How much of the server both CI roles may hold is `ci-role-limits.sql`: connection
 limits, a 60-second statement timeout, a 1 GB temporary-file limit, an idle-session

@@ -31,7 +31,7 @@ const ESCAPE = `test("1.2 cancels", async (t) => {
   assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", "1"], options: { stdio: "ignore", timeout: 3_000 } }]);
 });`;
 
-test("8.50 · storytree/no-whole-list-process-mock refuses a process-wide mock of execFileSync, execSync, spawnSync, writeFileSync or writeSync that pushes every call before any guard and whose list (or the mock's own record) is asserted whole, its message naming escape_268e1e92f415 and the fix; guarded, never-asserted-whole and other-function mocks pass", () => {
+test("8.50 · storytree/no-whole-list-process-mock refuses a process-wide mock of execFileSync, execSync, spawnSync, writeFileSync or writeSync that pushes every call before any guard and whose list (or the mock's own record) is asserted whole, bare or read through a chain of map, filter, slice or join calls, its message naming escape_268e1e92f415 and the fix; guarded, never-asserted-whole (an includes, some, find or indexOf read among them) and other-function mocks pass", () => {
   lint({
     valid: [
       body(`test("fixed", async (t) => {
@@ -103,6 +103,32 @@ test("8.50 · storytree/no-whole-list-process-mock refuses a process-wide mock o
   t.mock.method(childProcess, "spawnSync", () => ({}));
   assert.ok(true);
 });`),
+      typed(`test("read only through includes, some, find and indexOf", async (t) => {
+  const ran: string[] = [];
+  t.mock.method(childProcess, "execFileSync", ((file: string) => {
+    ran.push(String(file));
+    if (ran.length === 1) return Buffer.alloc(0);
+    throw new Error("x");
+  }) as typeof childProcess.execFileSync);
+  assert.equal(ran.includes("x"), true);
+  assert.ok(ran.some((file) => file === "x"));
+  assert.ok(ran.find((file) => file === "x"));
+  assert.equal(ran.indexOf("x") >= 0, true);
+});`),
+      body(`test("mock record read only through some", async (t) => {
+  const m = t.mock.method(childProcess, "spawnSync", () => ({}));
+  assert.ok(m.mock.calls.some((call) => call.arguments[0] === "taskkill"));
+});`),
+      body(`test("mapped list of an unrelated name", async (t) => {
+  const ran = [];
+  const other = [];
+  t.mock.method(childProcess, "spawnSync", (command) => {
+    ran.push(command);
+    return {};
+  });
+  assert.deepEqual(other.map((command) => command), []);
+  assert.ok(ran.includes("a"));
+});`),
     ],
     invalid: [
       body(ESCAPE),
@@ -162,6 +188,46 @@ test("returned member", async (t) => {
       body(`test("mock's own calls length", async (t) => {
   const m = t.mock.method(fs, "writeFileSync", () => {});
   assert.strictEqual(m.mock.calls.length, 1);
+});`),
+      typed(`test("drill: mapped list", async (t) => {
+  const ran: string[] = [];
+  const mock = t.mock.method(childProcess, "execFileSync", ((file: string) => {
+    ran.push(path.win32.basename(String(file)));
+    if (ran.length === 1) return Buffer.alloc(0);
+    throw new Error("x");
+  }) as typeof childProcess.execFileSync);
+  assert.deepEqual(ran.map((file) => file.toLowerCase()), ["powershell.exe"]);
+});`),
+      body(`test("joined list", async (t) => {
+  const ran = [];
+  t.mock.method(childProcess, "execSync", (command) => {
+    ran.push(command);
+    return "";
+  });
+  assert.equal(ran.join(","), "a,b");
+});`),
+      body(`test("filtered then mapped list", async (t) => {
+  const ran = [];
+  t.mock.method(childProcess, "spawnSync", (command) => {
+    ran.push(command);
+    return {};
+  });
+  assert.deepEqual(ran.filter((f) => f).map((f) => f), ["a"]);
+});`),
+      body(`test("sliced member list", async (t) => {
+  const holder = { asked: [] };
+  t.mock.method(fs, "writeFileSync", (file) => {
+    holder.asked.push(file);
+  });
+  assert.deepEqual(holder.asked.slice(1), ["a"]);
+});`),
+      body(`test("mock's own calls mapped", async (t) => {
+  const m = t.mock.method(childProcess, "spawnSync", () => ({}));
+  assert.deepEqual(m.mock.calls.map((call) => call.arguments[0]), ["taskkill"]);
+});`),
+      body(`test("mock's own calls joined after a filter", async (t) => {
+  const m = t.mock.method(fs, "writeSync", () => 0);
+  assert.equal(m.mock.calls.filter((call) => call.arguments[0] === 1).join(","), "");
 });`),
     ],
   });

@@ -95,10 +95,10 @@ test("1.11: the pinned darwin-arm64 runtime runs on an Apple Silicon Mac", {
 
 test("1.11: a Linux runtime is pinned to Node's linux-x64 archive and its executable; x64 only", () => {
   const pinned = linuxRuntime("x64");
-  assert.equal(pinned.url, "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.gz");
-  assert.equal(pinned.entry, "node-v24.22.3-linux-x64/bin/node");
-  assert.equal(pinned.sha256, "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2");
-  assert.equal(pinned.executableSha256, "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01");
+  assert.equal(pinned.url, "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz");
+  assert.equal(pinned.entry, "node-v24.24.0-linux-x64/bin/node");
+  assert.equal(pinned.sha256, "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937");
+  assert.equal(pinned.executableSha256, "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f");
   assert.throws(() => linuxRuntime("arm64" as "x64"), /x64/);
 });
 

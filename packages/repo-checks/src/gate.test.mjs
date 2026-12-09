@@ -35,13 +35,24 @@ test("8.1 the gate installs an uninstalled worktree before its first check, and 
   assert.match(output.at(-1), /NOT RUN\s+test.*worktree not installed/);
 });
 
-test("8.3 the gate takes its hold once installed, before its first check, and lets it go after its table; a worktree it cannot install takes none", async (t) => {
+test("8.3 the gate takes its hold once installed, before its first check, and waits for its asynchronous release after its table; a worktree it cannot install takes none", async (t) => {
   const { root } = checkout(t);
   const calls = [];
-  const hold = async ({ what }) => (calls.push(`take for ${what}`), () => calls.push("release"));
-  await gate({ root, hold, provision: () => (calls.push("install"), 0), run: async (step) => (calls.push(step), 0), log: (line) => line.includes("results:") && calls.push("table") });
+  let releaseStarted;
+  const started = new Promise((resolve) => { releaseStarted = resolve; });
+  let finishRelease;
+  const finishing = new Promise((resolve) => { finishRelease = resolve; });
+  const hold = async ({ what }) => (calls.push(`take for ${what}`), async () => { calls.push("release started"); releaseStarted(); await finishing; calls.push("release finished"); });
+  let completed = false;
+  const running = gate({ root, hold, provision: () => (calls.push("install"), 0), run: async (step) => (calls.push(step), 0), log: (line) => line.includes("results:") && calls.push("table") }).then((code) => (completed = true, code));
+  await started;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(completed, false, "the gate stays incomplete while its release is pending");
   assert.deepEqual(calls.slice(0, 3), ["install", "take for pnpm gate", "typecheck"]);
-  assert.deepEqual(calls.slice(-2), ["table", "release"]);
+  assert.deepEqual(calls.slice(-2), ["table", "release started"]);
+  finishRelease();
+  assert.equal(await running, 0);
+  assert.deepEqual(calls.slice(-3), ["table", "release started", "release finished"]);
 
   calls.length = 0;
   await gate({ root, hold, provision: () => 1, run: async (step) => (calls.push(step), 0), log: () => {} });

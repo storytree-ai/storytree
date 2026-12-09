@@ -189,32 +189,65 @@ exports.runHolds = [{ name: "my lock", take: async ({ what }) => (appendFileSync
   const release = await take({ root, what: "pnpm test" });
   assert.deepEqual(events(), ["take base lock for pnpm test", "take my lock for pnpm test"], "the switched-off part's hold is not taken; the plugin's is, after the parts'");
   assert.match(said.join("\n"), /my-broken holds nothing: its stand-in my-broken could not be loaded/);
-  release();
-  release();
+  await release();
+  await release();
   assert.deepEqual(events().slice(2), ["release my lock", "release base lock"], "released once each, in reverse");
 
   writeFileSync(log, "");
   const none = await contributedHold({ root, compose: async () => composition, partsOff: () => ["locker", "quiet"], standIns: noStandIns, log: () => {} })({ root, what: "pnpm gate" });
-  none();
+  await none();
   assert.equal(readFileSync(log, "utf8"), "", "with every part switched off and no plugin named, nothing is taken");
 });
 
-test("1.5 run holds that cannot be read are said and hold nothing, and a hold refused part-way lets go of those already taken", async (t) => {
+test("1.5 run holds that cannot be read are said and hold nothing, and a hold refused part-way awaits letting go of those already taken", async (t) => {
   const root = project(t);
   const said = [];
   const unreadable = await contributedHold({ root, compose: async () => { throw new Error("no manifest"); }, partsOff: () => [], standIns: noStandIns, log: (line) => said.push(line) })({ root, what: "pnpm test" });
-  unreadable();
+  await unreadable();
   assert.match(said.join("\n"), /none taken, since the parts' run holds could not be read: no manifest/);
 
   const events = [];
+  let releaseStarted;
+  const started = new Promise((resolve) => { releaseStarted = resolve; });
+  let finishRelease;
+  const finishing = new Promise((resolve) => { finishRelease = resolve; });
   const composition = {
-    parts: [{ name: "first", take: async () => (events.push("take first"), () => events.push("release first")) }, { name: "second", take: async () => { throw new Error("gave up waiting"); } }],
+    parts: [{ name: "first", take: async () => (events.push("take first"), async () => { events.push("release first started"); releaseStarted(); await finishing; events.push("release first"); }) }, { name: "second", take: async () => { throw new Error("gave up waiting"); } }],
     owners: ["locker", "locker"],
     graph: { locker: [] },
   };
   const refused = contributedHold({ root, compose: async () => composition, partsOff: () => [], standIns: noStandIns, log: () => {} });
-  await assert.rejects(refused({ root, what: "pnpm gate" }), /gave up waiting/);
-  assert.deepEqual(events, ["take first", "release first"]);
+  const refusing = assert.rejects(refused({ root, what: "pnpm gate" }), /gave up waiting/).then(() => events.push("refused"));
+  await started;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ["take first", "release first started"], "the refusal waits for the asynchronous cleanup");
+  finishRelease();
+  await refusing;
+  assert.deepEqual(events, ["take first", "release first started", "release first", "refused"]);
+});
+
+test("1.5 awaiting a run's release waits for an asynchronous release before letting the next hold go in reverse", async (t) => {
+  const root = project(t);
+  const events = [];
+  let releaseStarted;
+  const started = new Promise((resolve) => { releaseStarted = resolve; });
+  let finishRelease;
+  const finishing = new Promise((resolve) => { finishRelease = resolve; });
+  const composition = {
+    parts: [
+      { name: "first", take: async () => async () => events.push("release first") },
+      { name: "second", take: async () => async () => { events.push("release second started"); releaseStarted(); await finishing; events.push("release second finished"); } },
+    ],
+    owners: ["locker", "locker"],
+    graph: { locker: [] },
+  };
+  const release = await contributedHold({ root, compose: async () => composition, partsOff: () => [], standIns: noStandIns, log: () => {} })({ root, what: "pnpm test" });
+  const releasing = release();
+  await started;
+  assert.deepEqual(events, ["release second started"], "the first hold stays taken while the second's release is pending");
+  finishRelease();
+  await releasing;
+  assert.deepEqual(events, ["release second started", "release second finished", "release first"]);
 });
 
 test("plugin-loader 5.19 · a factory plugin named as the part it stands in for runs its gate steps alone in that part's place, and the part's alone once it is on", async (t) => {

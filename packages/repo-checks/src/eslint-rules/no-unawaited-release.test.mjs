@@ -106,3 +106,39 @@ test("8.52 · a no-init var redeclaration does not replace release's awaited acq
 }`;
   assert.deepEqual(hitLines(code), [4], code);
 });
+
+test("8.52 · a release call is judged by the binding in force at the call, so a later var redeclaration with an awaited acquisition does not change an earlier call's verdict", () => {
+  const code = `async function f() {
+  var release = syncThing();
+  try { work(); } finally { release(); }
+  var release = await acquire();
+}`;
+  assert.deepEqual(hitLines(code), [], code);
+});
+
+test("8.52 · a release call after an awaited var acquisition is refused even when a later synchronous var redeclaration follows the call", () => {
+  const code = `async function f() {
+  var release = await acquire();
+  try { work(); } finally { release(); }
+  var release = syncThing();
+}`;
+  assert.deepEqual(hitLines(code), [3], code);
+});
+
+test("8.52 · a release call after a synchronous var redeclaration that replaced an awaited acquisition is allowed", () => {
+  const code = `async function f() {
+  var release = await acquire();
+  var release = syncThing();
+  try { work(); } finally { release(); }
+}`;
+  assert.deepEqual(hitLines(code), [], code);
+});
+
+test("8.52 · a later plain assignment of an awaited acquisition to a declared release is refused at a bare release call in finally", () => {
+  const code = `async function f() {
+  let release;
+  release = await acquire();
+  try { work(); } finally { release(); }
+}`;
+  assert.deepEqual(hitLines(code), [4], code);
+});

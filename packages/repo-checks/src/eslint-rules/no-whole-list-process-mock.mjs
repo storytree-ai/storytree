@@ -3,11 +3,23 @@ import { children, literal, unchained } from "./nodes.mjs";
 const TARGETS = new Set(["execFileSync", "execSync", "spawnSync", "writeFileSync", "writeSync"]);
 const WHOLE = new Set(["deepEqual", "deepStrictEqual", "equal", "strictEqual"]);
 const WRAPPERS = new Set(["TSAsExpression", "TSTypeAssertion", "TSSatisfiesExpression", "TSNonNullExpression", "ParenthesizedExpression"]);
+const READS = new Set(["filter", "join", "map", "slice"]);
+const LIST_READS = new Set([...READS, "reduce"]);
 const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression"]);
 
 function unwrapped(node) {
   let current = unchained(node);
   while (current && WRAPPERS.has(current.type)) current = current.expression;
+  return current;
+}
+
+function peeled(node, reads = READS) {
+  let current = unwrapped(node);
+  while (current?.type === "CallExpression") {
+    const callee = unchained(current.callee);
+    if (callee?.type !== "MemberExpression" || callee.computed || !reads.has(callee.property.name)) break;
+    current = unwrapped(callee.object);
+  }
   return current;
 }
 
@@ -67,6 +79,10 @@ export default {
             const callee = unchained(node.callee);
             if (callee?.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && callee.object.name === "assert" && WHOLE.has(callee.property.name) && node.arguments.length > 0) asserted.push(node.arguments[0]);
           }
+          if (node.type === "AssignmentExpression" && node.operator === "=") {
+            const target = unchained(node.left);
+            if (target?.type === "MemberExpression" && !target.computed && TARGETS.has(target.property.name)) mocks.push(node);
+          }
           if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && node.init) {
             const init = unwrapped(node.init);
             if (FUNCTIONS.has(init?.type)) functions.set(node.id.name, init);
@@ -78,23 +94,27 @@ export default {
         walk(program);
 
         const wholeNames = new Set();
+        const mockRecordNames = new Set();
         for (const argument of asserted) {
           const current = unwrapped(argument);
           const length = current?.type === "MemberExpression" && !current.computed && current.property.name === "length" ? pathOf(current.object) : undefined;
           const callName = current?.type === "CallExpression" && current.arguments.length === 0 ? pathOf(current.callee) : undefined;
-          for (const name of [pathOf(argument), length, callName]) {
+          for (const name of [pathOf(peeled(argument, LIST_READS)), length, callName]) {
             if (name === undefined) continue;
             wholeNames.add(name);
             if (name.includes(".") && !name.includes(".mock.")) wholeNames.add(`.${name.slice(name.lastIndexOf(".") + 1)}`);
           }
+          for (const name of [pathOf(peeled(argument)), length, callName]) {
+            if (name !== undefined) mockRecordNames.add(name);
+          }
         }
 
         for (const mock of mocks) {
-          const replacement = unwrapped(mock.arguments[2]);
+          const replacement = unwrapped(mock.type === "AssignmentExpression" ? mock.right : mock.arguments[2]);
           const fn = replacement?.type === "Identifier" ? functions.get(replacement.name) : replacement;
           const lists = fn && (FUNCTIONS.has(fn.type) || fn.type === "FunctionDeclaration") ? recordsBeforeGuard(fn) : [];
-          const own = bound.get(mock);
-          const record = own === undefined ? false : [`${own}.mock.calls`, `${own}.mock.calls.length`, `${own}.mock.callCount`].some((name) => wholeNames.has(name));
+          const own = mock.type === "AssignmentExpression" ? undefined : bound.get(mock);
+          const record = own === undefined ? false : [`${own}.mock.calls`, `${own}.mock.calls.length`, `${own}.mock.callCount`].some((name) => mockRecordNames.has(name));
           if (record || lists.some((name) => wholeNames.has(name) || wholeNames.has(`.${name.slice(name.lastIndexOf(".") + 1)}`))) context.report({ node: mock, messageId: "whole" });
         }
       },

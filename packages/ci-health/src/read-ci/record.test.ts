@@ -174,7 +174,7 @@ test("3.23 · recording a story's verdicts writes every one that tells the owner
   assert.equal((await lib.health(id("1.4"))).verified.state, "passing");
 });
 
-test("3.23 · recordHealth at a second commit with a failing verdict that repeats the first's adds a history entry for it, and none for a passing verdict that repeats beside it, written in the one batch (5.39)", async (t) => {
+test("3.23 · recordHealth at a second commit with a failing verdict that repeats the first's adds no history entry for it, nor for a passing verdict that repeats beside it, while each contract's current record carries the second commit's note, written in the one batch (5.39)", async (t) => {
   const { lib, contractIds } = await kettle(t);
   const id = (number: string): string => contractIds.get(number)!;
   const verdicts = new Map<string, RecordedVerdict>([
@@ -187,10 +187,10 @@ test("3.23 · recordHealth at a second commit with a failing verdict that repeat
   await recordHealth(lib, contractIds, verdicts, { by: "storytree test run on CI", source: "ci", commit: second });
   assert.deepEqual((await lib.healthHistory(id("1.1"))).map(({ state, note }) => [state, note]), [
     ["failing", `1/2 tests passed, at commit ${first}`],
-    ["failing", `1/2 tests passed, at commit ${second}`],
-  ], "the red contract's second red run is a history entry: 32.6 and 10.44 read it");
-  assert.deepEqual((await lib.healthHistory(id("1.2"))).map(({ state, note }) => [state, note]), [["passing", `2/2 tests passed, at commit ${first}`]], "the green one's second run is not");
-  assert.equal((await lib.health(id("1.2"))).verified.note, `2/2 tests passed, at commit ${second}`, "though it is the current entry");
+  ], "the red contract's second red run is no history entry");
+  assert.deepEqual((await lib.healthHistory(id("1.2"))).map(({ state, note }) => [state, note]), [["passing", `2/2 tests passed, at commit ${first}`]], "nor is the green one's second run");
+  assert.equal((await lib.health(id("1.1"))).verified.note, `1/2 tests passed, at commit ${second}`, "though the red one's current entry carries the second commit's note");
+  assert.equal((await lib.health(id("1.2"))).verified.note, `2/2 tests passed, at commit ${second}`, "and so does the green one's");
 });
 
 test("3.29 · recordHealth at a commit writes one health run holding every verdict it recorded, passing, failing and each not-checked mark it wrote, with its note, commit, by, source and run, and leaves out a verdict it wrote nothing for", async (t) => {

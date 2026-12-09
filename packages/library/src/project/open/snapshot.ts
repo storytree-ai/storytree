@@ -67,7 +67,7 @@ export class RestoreRefusedError extends Error {
 
   constructor(project: string) {
     super(
-      `The project "${project}" already holds records or history, so a snapshot is not restored into it: ` +
+      `The project "${project}" already holds records, history or health runs, so a snapshot is not restored into it: ` +
         "a restore goes only into an empty project, so that it never overwrites live edits.",
     );
     this.name = "RestoreRefusedError";
@@ -242,7 +242,7 @@ export async function writeSnapshot(pool: Pool, project: string, snapshot: Proje
     await client.query("BEGIN");
     await takeWriteLock(client, pool);
     const held = await client.query<{ held: boolean }>(
-      "SELECT EXISTS (SELECT 1 FROM record) OR EXISTS (SELECT 1 FROM record_event) OR EXISTS (SELECT 1 FROM media) AS held",
+      "SELECT EXISTS (SELECT 1 FROM record) OR EXISTS (SELECT 1 FROM record_event) OR EXISTS (SELECT 1 FROM media) OR EXISTS (SELECT 1 FROM health_run) AS held",
     );
     if (held.rows[0]?.held === true) throw new RestoreRefusedError(project);
     for (const batch of batches(snapshot.records)) {

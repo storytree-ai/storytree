@@ -92,6 +92,32 @@ test("3.18 `library read <id> <id>…` prints every record named, whole, in one 
   });
 });
 
+test("3.127 · `library read <id> <id>… --bare` prints each record named exactly as without --bare, less its decision links, its Superseded by line and its Linked from block", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const old = await library.recordDecision({ title: "Mailgun", text: "Simple API", status: "accepted" });
+    const replacement = await library.recordDecision({ title: "SES", text: "Lower cost", status: "accepted", supersedes: [old.id], justifications: { [old.id]: "SES replaces Mailgun." } });
+    const term = await library.defineTerm({ term: "Mailer", meaning: "Sends mail", links: [old.id] });
+    const ids = [old.id, replacement.id, term.id];
+    const plain = await world.run(["library", "read", ...ids]);
+    assert.equal(plain.code, 0, plain.stderr);
+    const plainLines = plain.stdout.split("\n");
+    for (const line of ["decision links:", "Linked from:"]) assert.ok(plainLines.includes(line), plain.stdout);
+    assert.ok(plainLines.some((one) => one.startsWith("Superseded by")), plain.stdout);
+    assert.ok(plainLines.some((one) => one.startsWith(`  ${term.id}  [definition]`)), plain.stdout);
+    const bare = await world.run(["library", "read", ...ids, "--bare"]);
+    assert.equal(bare.code, 0, bare.stderr);
+    const dropped = (line: string, index: number, lines: string[]): boolean => {
+      if (line === "decision links:" || line === "Linked from:" || line.startsWith("Superseded by")) return true;
+      const before = lines.slice(0, index).reverse().find((one) => !one.startsWith("  "));
+      return line.startsWith("  ") && (before === "decision links:" || before === "Linked from:");
+    };
+    const expected = plainLines.filter((line, index, lines) => !dropped(line, index, lines));
+    assert.deepEqual(bare.stdout.split("\n"), expected, bare.stdout);
+    for (const text of ["text: Lower cost", "meaning: Sends mail", "text: Simple API"]) assert.ok(bare.stdout.includes(text), bare.stdout);
+  });
+});
+
 test("3.10 `read --field` prints one field exactly as stored, and refuses a field the record does not have", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

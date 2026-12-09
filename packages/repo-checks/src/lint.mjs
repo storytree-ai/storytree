@@ -8,6 +8,7 @@ import { boundaryProblems } from "./package-boundaries.mjs";
 import { jsonLinesReadlineRepoProblems } from "./json-lines-readline.mjs";
 import { pgPoolOutsideLibraryRepoProblems } from "./pg-pool-outside-library.mjs";
 import { processMatchProblems } from "./process-match.mjs";
+import { sqlCommentProblems } from "./sql-comments.mjs";
 import { typeImportProblems } from "./type-imports.mjs";
 import { workflowEnvProblems } from "./workflow-env.mjs";
 
@@ -20,6 +21,7 @@ export const RULES = [
   { name: "pg-pool-outside-library", problems: pgPoolOutsideLibraryRepoProblems },
   { name: "json-lines-readline", problems: jsonLinesReadlineRepoProblems },
   { name: "workflow-env", problems: workflowEnvProblems },
+  { name: "sql-comments", problems: sqlCommentProblems },
   { name: "oxlint", problems: oxlintProblems },
   { name: "length", warnings: lengthWarnings },
 ];

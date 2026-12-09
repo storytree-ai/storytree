@@ -5,12 +5,29 @@ import { test } from "node:test";
 import { quietFor, waitUntil } from "@storytree/test-waits";
 
 import { databaseOf, databasesContaining, connectedDatabase, metaOf, withStorytree } from "../../testing/project-libraries.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
-import { ProjectGoneError, connect, type Project } from "../index.js";
+import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
+import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
+
+async function withOwnedStorytree(name: string, body: (storytree: Storytree, ownerUrl: string) => Promise<void>): Promise<void> {
+  const owner = `${name}-owner`;
+  let storytree: Storytree | undefined;
+  try {
+    await createTestRole(owner, { createdb: true });
+    storytree = await connect({ url: testRoleUrl(owner) });
+    await body(storytree, testRoleUrl(owner));
+  } finally {
+    try {
+      await storytree?.close();
+    } finally {
+      await dropTestDatabases([databaseOf(name)]);
+      await dropTestRoles([owner]);
+    }
+  }
+}
 
 test("1.1 openProject creates the project's database and its tables, and gives a project set up before a table changed what was added since", async () => {
   const name = uniqueProjectName();
-  await withStorytree([databaseOf(name)], async (storytree) => {
+  await withOwnedStorytree(name, async (storytree, ownerUrl) => {
     assert.deepEqual(await databasesContaining(name), [], "precondition: the project has no database yet");
 
     const project = await storytree.openProject(name);
@@ -23,7 +40,7 @@ test("1.1 openProject creates the project's database and its tables, and gives a
     assert.equal(await cropColumn(), 1);
     await withTestClient((client) => client.query("ALTER TABLE feedback_screenshot DROP COLUMN element_jpeg; DELETE FROM library_meta WHERE key = 'schema'"), databaseOf(name));
     assert.equal(await cropColumn(), 0, "precondition: a project set up before the crop");
-    const later = await connect({ url: testServerUrl() });
+    const later = await connect({ url: ownerUrl });
     try {
       const reopened = await later.openProject(name);
       assert.equal(await cropColumn(), 1, "the column is added at the next open");
@@ -34,9 +51,45 @@ test("1.1 openProject creates the project's database and its tables, and gives a
   });
 });
 
+test("1.1 · a project made under its own owner role and left behind on schema is not changed by another account's open, which is refused for want of rights, and only its owner's open upgrades it", async () => {
+  const name = uniqueProjectName();
+  await withOwnedStorytree(name, async (storytree, ownerUrl) => {
+    await storytree.openProject(name);
+    const cropColumn = () => withTestClient(async (client) => (await client.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'feedback_screenshot' AND column_name = 'element_jpeg'")).rowCount, databaseOf(name));
+    const shape = () => withTestClient(
+      async (client) => (await client.query<{ shape: string }>("SELECT table_name || '.' || column_name || ':' || data_type AS shape FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1")).rows.map((row) => row.shape),
+      databaseOf(name),
+    );
+    await withTestClient((client) => client.query("ALTER TABLE feedback_screenshot DROP COLUMN element_jpeg; DELETE FROM library_meta WHERE key = 'schema'"), databaseOf(name));
+    assert.equal(await cropColumn(), 0, "precondition: a project set up before the crop");
+    const behind = await shape();
+
+    const other = await connect({ url: testServerUrl() });
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await assert.rejects(other.openProject(name), (error: unknown) => (error as { code?: unknown }).code === "42501", "refused for want of rights on the project's tables");
+      }
+    } finally {
+      await other.close();
+    }
+    assert.equal(await cropColumn(), 0, "the other account's open did not add the column");
+    assert.deepEqual(await shape(), behind, "the other account's open changed no table");
+    assert.equal((await metaOf(databaseOf(name))).schema, undefined, "the other account's open did not record a schema version");
+
+    const owner = await connect({ url: ownerUrl });
+    try {
+      await (await owner.openProject(name)).close();
+    } finally {
+      await owner.close();
+    }
+    assert.equal(await cropColumn(), 1, "its owner's open adds the column");
+    assert.notEqual((await metaOf(databaseOf(name))).schema, undefined, "its owner's open records the schema version");
+  });
+});
+
 test("1.45 · opening a project set up before feedback screenshots moved to media keeps each stored window picture and element crop as media on its record (screenshot.jpg, element.jpg, image/jpeg, with size and SHA-256), once; a record already holding that media is left as it is", async () => {
   const name = uniqueProjectName();
-  await withStorytree([databaseOf(name)], async (storytree) => {
+  await withOwnedStorytree(name, async (storytree, ownerUrl) => {
     const project = await storytree.openProject(name);
     const jpeg = (size: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), randomBytes(size - 4), Buffer.from([0xff, 0xd9])]);
     const window = jpeg(350_000);
@@ -69,7 +122,7 @@ test("1.45 · opening a project set up before feedback screenshots moved to medi
       { record_id: "feedback_000000000003", name: "screenshot.jpg", type: "image/png", size: held.length, sha256: hex(held), storedSha256: hex(held) },
     ];
 
-    const later = await connect({ url: testServerUrl() });
+    const later = await connect({ url: ownerUrl });
     try {
       await later.openProject(name);
       const after = await media();
@@ -81,7 +134,7 @@ test("1.45 · opening a project set up before feedback screenshots moved to medi
     }
 
     await withTestClient((client) => client.query("DELETE FROM library_meta WHERE key = 'schema'"), databaseOf(name));
-    const again = await connect({ url: testServerUrl() });
+    const again = await connect({ url: ownerUrl });
     try {
       const before = await media();
       await again.openProject(name);
@@ -193,10 +246,10 @@ test("1.13 closing refuses new openings and every caller waits for an own-databa
 
 test("1.2 reopening while a record write is in flight does not deadlock (PR 75 macOS CLI incident)", async () => {
   const name = uniqueProjectName();
-  await withStorytree([databaseOf(name)], async (storytree) => {
+  await withOwnedStorytree(name, async (storytree, ownerUrl) => {
     const project = await storytree.openProject(name);
     await project.pool.query("DELETE FROM library_meta WHERE key = 'schema'");
-    const later = await connect({ url: testServerUrl() });
+    const later = await connect({ url: ownerUrl });
     try {
       await withTestClient(async (writer) => {
         await writer.query("BEGIN");

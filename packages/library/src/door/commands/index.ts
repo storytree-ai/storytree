@@ -246,16 +246,17 @@ export function wholeRecord(record: Stored): string {
 
 const read = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
-  command: { family: "library", name: "read", summary: "records, whole, in one start (--linked adds the records their id lists name); or one record's field exactly as stored; --project reads its factory's library or a project it builds", usage: "library read <id|decision number> [<id>…] [--linked] [--field <name> [--out <file>]] [--project <project>]" },
+  command: { family: "library", name: "read", summary: "records, whole, in one start (--linked adds the records their id lists name); or one record's field exactly as stored; --project reads its factory's library or a project it builds", usage: "library read <id|decision number> [<id>…] [--linked] [--bare] [--field <name> [--out <file>]] [--project <project>]" },
   tool: NOT_A_TOOL,
   inputs: {
     ids: { kind: "text", word: 0, many: true, optional: true, describe: "the records' ids" },
     project: PROJECT_INPUT,
     linked: { kind: "switch", describe: "add the records their id lists name" },
+    bare: { kind: "switch", describe: "leave out the lines that read other records (links, attached, Superseded by, Linked from)" },
     field: { kind: "text", optional: true, describe: "one field to read exactly as stored" },
     out: { kind: "text", optional: true, describe: "a file to write the field to instead of printing it (relative to the caller's folder), so pnpm's script banner cannot reach it" },
   },
-  async act({ ids: given, linked: withLinked, field, out, project }, context: LibraryVerbContext) {
+  async act({ ids: given, linked: withLinked, bare, field, out, project }, context: LibraryVerbContext) {
     needed(given[0], "the record's id");
     if (out !== undefined && field === undefined) throw new VerbRefusal("--out writes one field; give --field <name> with it", { misuse: true });
     const library = await libraryNamed(context.library, project);
@@ -265,7 +266,7 @@ const read = verb({
     const missing = ids.filter((_, index) => records[index] === null);
     if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}" in ${where}`).join("\n"));
     const named = await Promise.all((records as Stored[]).map((record) => withDependsOn(library, record)));
-    const parts = await Promise.all(named.map(async (record) => [...(record.type === "story" || record.type === "capability" ? (await attachedTo(library, record.id, record.type === "story")).lines : await decisionLinks(library, record)), ...(await linkedFromLines(library, record))]));
+    const parts = bare ? named.map((): string[] => []) : await Promise.all(named.map(async (record) => [...(record.type === "story" || record.type === "capability" ? (await attachedTo(library, record.id, record.type === "story")).lines : await decisionLinks(library, record)), ...(await linkedFromLines(library, record))]));
     if (field !== undefined) {
       if (named.length > 1 || withLinked) throw new VerbRefusal("--field reads one record's field; give one id", { misuse: true });
       const record = named[0]!;

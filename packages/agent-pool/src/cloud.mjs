@@ -20,7 +20,6 @@ export function whyNotCloud(one) {
   const text = `${one.title ?? ""}\n${one.body ?? ""}`;
   const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])];
   if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;
-  if (one.plugins === null) return "it stays home: nothing tells where its code lives";
   const box = text.match(Array.isArray(one.plugins) ? BOX_NEEDS : BOX_ONLY);
   if (box) return `box-only: it names ${box[0]}`;
   const role = text.match(ROLES);

@@ -155,8 +155,11 @@ project as `cloud_project`: `cloud-session-activity-grants.sql` (`storytree-acti
 project's lines, beats and transcripts, added and read, none changed or removed; contract 2.14)
 and `cloud-session-trunks-grants.sql` (`storytree-trunks`: every trunk and machine name read,
 and its project's trunk recorded and approved only on a machine no one has named, as a fresh
-container is; contract 11.8). Until the cloud environment's `PGUSER` and `PGPASSWORD` name it,
-cloud sessions still sign in as `storytree_library`.
+container is; contract 11.8). The fourth file, `cloud-session-leases-grants.sql`
+(`storytree-leases`: the setup record read, and lease tickets taken, inspected and released, with no
+lease history or schema changes; contract 1.16), lets a cloud lane take the shared heavy-run hold.
+Until the cloud environment's `PGUSER` and `PGPASSWORD` name it, cloud sessions still sign in as
+`storytree_library`.
 
 How much of the server both CI roles may hold is `ci-role-limits.sql`: connection
 limits, a 60-second statement timeout, a 1 GB temporary-file limit, an idle-session

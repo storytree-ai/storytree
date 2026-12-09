@@ -100,7 +100,9 @@ export default {
       },
       VariableDeclarator(node) {
         const fn = ownerFunction(node);
-        bindPattern(node.id, variableScope(node.parent, fn), fn, node.init, node.range[0], bindings);
+        const scope = variableScope(node.parent, fn);
+        if (node.parent.kind === "var" && node.init === null && bindings.some((binding) => binding.scope === scope && binding.fn === fn && binding.name === node.id.name)) return;
+        bindPattern(node.id, scope, fn, node.init, node.range[0], bindings);
       },
       CallExpression(node) {
         calls.push(node);

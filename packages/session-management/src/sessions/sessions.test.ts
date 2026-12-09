@@ -401,6 +401,8 @@ test("4.38 a failed pool lane's lane-failed line, the lane-reoffered line that o
     const reoffered = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "lane-reoffered", increment: "increment_abc", why: "the brief is fixed", by: "s1" });
     const looked = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "pool-looked", ready: 3, free: 2 });
     const lookedBare = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "pool-looked", free: 0 });
+    assert.deepEqual(sessionsFrom([failed, reoffered], { now: after(reoffered, 1_000) }), []);
+    assert.deepEqual(sessionsFrom([looked, lookedBare], { now: after(lookedBare, 1_000) }), []);
     assert.deepEqual(sessionsFrom([failed, reoffered, looked, lookedBare], { now: after(lookedBare, 1_000) }), []);
     assert.deepEqual(await readSessions(log, project, { now: after(lookedBare, 1_000) }), []);
   });

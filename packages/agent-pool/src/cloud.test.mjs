@@ -13,9 +13,11 @@ import { main, runPool } from "./launch.mjs";
 const T0 = Date.parse("2026-11-06T04:00:00Z");
 const SATURATED = { hold: "pause", windows: ["cpu"], reason: "box saturated: CPU load 19.5 on 12 cores" };
 
+const LISTED = ["capability_listed"];
+
 function work(ids, extra = {}) {
   return {
-    increments: ids.map((id, at) => ({ id, arc: `arc_${id}`, arcState: "active", title: id, body: extra.bodies?.[id] ?? "", status: extra.status?.[id] ?? "proposal",
+    increments: ids.map((id, at) => ({ id, arc: `arc_${id}`, arcState: "active", title: id, body: extra.bodies?.[id] ?? "", capabilities: extra.capabilities?.[id] ?? [`capability_${id}`], status: extra.status?.[id] ?? "proposal",
       parked: `2026-10-0${at + 1}T00:00:00Z`, ...(extra.machine?.[id] ? { machine: extra.machine[id] } : {}), ...(extra.disposition?.[id] ? { disposition: extra.disposition[id] } : {}) })),
     holds: { waits: {}, heldOn: {}, waitsFor: extra.waitsFor ?? {} }, claims: extra.claims ?? [],
   };
@@ -193,13 +195,13 @@ test("3.41 · an ineligible increment is never fired: a machine named, read-only
   await poolRun({ found, cloud });
   assert.deepEqual(fires.map((fire) => fire.text), ["fine"], "only the plain build went to the cloud");
 
-  assert.match(whyNotCloud({ id: "x", body: "", machine: "laptop" }), /needs laptop/);
-  assert.match(whyNotCloud({ id: "x", body: "Watch the watcher's red." }), /box-only/);
-  assert.match(whyNotCloud({ id: "x", body: "Change .claude/agents/explorer.md" }), /agent roles/);
-  assert.match(whyNotCloud({ id: "x", body: "", project: "storytree-website" }), /storytree-website/);
-  assert.match(whyNotCloud({ id: "x", body: "", plan: true }), /planning/);
-  assert.match(whyNotCloud({ id: "x", title: "Restart the watcher", body: bodies.fine }), /box-only/, "the title is read as well as the body");
-  assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: bodies.fine }), undefined);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, body: "", machine: "laptop" }), /needs laptop/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, body: "Watch the watcher's red." }), /box-only/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, body: "Change .claude/agents/explorer.md" }), /agent roles/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, body: "", project: "storytree-website" }), /storytree-website/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, body: "", plan: true }), /planning/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Restart the watcher", body: bodies.fine }), /box-only/, "the title is read as well as the body");
+  assert.equal(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body: bodies.fine }), undefined);
 });
 
 test("3.42 · an increment fired to the cloud is not started on the box while its cloud lane is live, its claim not yet made or made; once its lane fails the box takes it, and it is never fired again", async () => {
@@ -315,13 +317,13 @@ test("3.47 · switched on while a cloud lane cannot run the change-reviewer (the
 });
 
 test("3.49 · an increment naming a factory plugin, or a plugin's source path in its text, is not eligible for the cloud, and one with no plugins and plain text stays eligible", async () => {
-  assert.match(whyNotCloud({ id: "x", title: "quality take's mechanical checks read the brief's --diff range", body: "Make quality take read the range.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
-  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "x", plugins: ["other-plugin"] }), /other-plugin/);
-  const path = whyNotCloud({ id: "x", title: "Fix take", body: "Change plugins/micks-dev-loop/src/code-review/review/take.ts", plugins: [] });
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "quality take's mechanical checks read the brief's --diff range", body: "Make quality take read the range.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "x", plugins: ["other-plugin"] }), /other-plugin/);
+  const path = whyNotCloud({ id: "x", capabilities: LISTED, title: "Fix take", body: "Change plugins/micks-dev-loop/src/code-review/review/take.ts", plugins: [] });
   assert.match(path, /factory/);
   assert.match(path, /micks-dev-loop/);
-  assert.match(whyNotCloud({ id: "x", title: "Edit plugins/other-plugin/src/a.ts", body: "" }), /other-plugin/);
-  assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Edit plugins/other-plugin/src/a.ts", body: "" }), /other-plugin/);
+  assert.equal(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
 });
 
 test("3.49 · an increment's plugins are the sorted, unique plugins of the stories of its capabilities and its contract links' capabilities", async () => {
@@ -371,7 +373,7 @@ const arcLibrary = (records) => ({
   naming: async (id) => Object.values(records).filter((one) => one.fields.arc === id),
 });
 
-test("3.51 · an increment with no capabilities and no contract links on an arc whose work names no capability or story reads no plugins and stays home, so the overflow fires nothing for it (increment_97c4475f2d00 as fired at 2026-12-02T19:26Z)", async () => {
+test("3.51 · an increment whose capabilities list is empty is refused for the cloud with a reason saying so, whatever its plugins read or its arc says, and the overflow fires nothing for it; one that lists capabilities stays eligible (increment_97c4475f2d00 as fired at 2026-12-02T19:26Z)", async () => {
   const library = arcLibrary({
     increment_97c4475f2d00: { id: "increment_97c4475f2d00", type: "increment", fields: { arc: "arc_9a08a57a0a4c", title: "The weakened-test report raises no hit for an assertion moved unchanged into a helper", body: "Reproduce on increment_21030d2a1979, commit 93aba896 (hits 5641-5647: importing.test.ts:276, making.test.ts:283, assertions moved into assertHandDrawnRedraw, starterPackProbes().pack, FACTORY_NOTES). Count an assertion as kept when its text reappears in the same test file's diff. Remedies friction_29354f6fde44." } },
     arc_9a08a57a0a4c: { id: "arc_9a08a57a0a4c", type: "arc", fields: {} },
@@ -379,12 +381,15 @@ test("3.51 · an increment with no capabilities and no contract links on an arc 
   });
   assert.equal(await cloudModule.readPlugins(library, "increment_97c4475f2d00"), null, "nothing on the arc says where the code lives");
   assert.equal(await cloudModule.readPlugins(arcLibrary({ lone: { id: "lone", type: "increment", fields: {} } }), "lone"), null, "no arc: nothing says where the code lives");
-  assert.match(whyNotCloud({ id: "increment_97c4475f2d00", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: null }), /stays home/);
-  assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: undefined }), undefined, "unset plugins keep the old rule");
+  const plain = { id: "x", title: "Sort arcs", body: "Make the CLI's arc list sort by priority." };
+  for (const plugins of [null, [], ["micks-dev-loop"], undefined]) {
+    assert.match(whyNotCloud({ ...plain, capabilities: [], plugins }) ?? "", /capabilities list is empty/, `plugins ${JSON.stringify(plugins)} do not make an empty list eligible`);
+  }
+  assert.equal(whyNotCloud({ ...plain, capabilities: LISTED, plugins: [] }), undefined, "a listed capability keeps it eligible");
 
-  const { cloud, fires } = overflowOf({ plugins: async (one) => (one.id === "unplaced" ? cloudModule.readPlugins(library, "increment_97c4475f2d00") : []) });
-  await poolRun({ found: work(["unplaced", "fine"]), cloud });
-  assert.deepEqual(fires.map((fire) => fire.text), ["fine"], "the pick whose plugins read null is not fired");
+  const { cloud, fires } = overflowOf({ plugins: async () => [] });
+  await poolRun({ found: work(["unlisted", "fine"], { capabilities: { unlisted: [] } }), cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["fine"], "the pick with an empty capabilities list is not fired, though its plugins read empty");
 });
 
 test("3.51 · an increment with no capabilities and no contract links reads its plugins from the capabilities its arc's other increments list and the stories its arc names, and is refused as factory work naming the plugin", async () => {
@@ -408,7 +413,7 @@ test("3.51 · an increment with no capabilities and no contract links reads its 
   records.sib.fields.capabilities = [];
   records.arc1.fields.stories = ["storyA"];
   assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["micks-dev-loop"], "an arc story alone");
-  assert.match(whyNotCloud({ id: "inc", title: "Sort", body: "x", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+  assert.match(whyNotCloud({ id: "inc", capabilities: LISTED, title: "Sort", body: "x", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
 });
 
 test("3.51 · an increment that lists capabilities or links a contract reads its plugins from them alone, not from its arc's other work", async () => {
@@ -437,7 +442,7 @@ test("3.51 · an increment with no capabilities and no contract links on an arc 
     storyS: { id: "storyS", type: "story", fields: {} },
   });
   assert.deepEqual(await cloudModule.readPlugins(library, "inc"), []);
-  assert.equal(whyNotCloud({ id: "inc", title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
+  assert.equal(whyNotCloud({ id: "inc", capabilities: LISTED, title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
   const { cloud, fires } = overflowOf({ plugins: () => cloudModule.readPlugins(library, "inc") });
   await poolRun({ found: work(["inc"]), cloud });
   assert.deepEqual(fires.map((fire) => fire.text), ["inc"]);
@@ -453,11 +458,11 @@ const INCIDENTAL_RECORDS = [
 test("3.56 · an increment whose plugins read empty is eligible for the cloud though its text names the factory, the Mint box or Windows, as the four records of 2026-12-04 do", async () => {
   for (const record of INCIDENTAL_RECORDS) {
     assert.match(`${record.title}\n${record.body}`, new RegExp(record.word, "i"), `${record.id} holds its incidental word`);
-    assert.equal(whyNotCloud({ ...record, plugins: [] }), undefined, `${record.id} stays eligible`);
-    assert.match(whyNotCloud({ ...record, plugins: undefined }), /box-only/, `${record.id} with unread plugins keeps the broad list`);
+    assert.equal(whyNotCloud({ ...record, capabilities: LISTED, plugins: [] }), undefined, `${record.id} stays eligible`);
+    assert.match(whyNotCloud({ ...record, capabilities: LISTED, plugins: undefined }), /box-only/, `${record.id} with unread plugins keeps the broad list`);
   }
   for (const word of ["factory", "Mint box", "the box", "watcher", "dispatcher", "laptop", "Windows", "macOS"]) {
-    assert.equal(whyNotCloud({ id: "x", title: "Sort arcs", body: `Make the CLI's arc list sort by priority, as the ${word} reads it.`, plugins: [] }), undefined, `${word} alone is not a box need`);
+    assert.equal(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body: `Make the CLI's arc list sort by priority, as the ${word} reads it.`, plugins: [] }), undefined, `${word} alone is not a box need`);
   }
 });
 
@@ -483,15 +488,15 @@ test("3.56 · an increment whose plugins read empty stays home as box-only when 
     ["apps/desktop", "Edit apps/desktop/main.ts."],
   ];
   for (const [marker, body] of needs) {
-    assert.match(whyNotCloud({ id: "x", title: "Sort arcs", body, plugins: [] }), new RegExp(`box-only: it names ${marker}`, "i"), `${marker} keeps it home`);
+    assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins: [] }), new RegExp(`box-only: it names ${marker}`, "i"), `${marker} keeps it home`);
   }
 });
 
 test("3.56 · an increment whose plugins read empty keeps its other reasons: a machine, an agent role, read-only work and a factory plugin", async () => {
-  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "The factory logged it.", machine: "laptop", plugins: [] }), /needs laptop/);
-  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "Change .claude/agents/explorer.md for the factory.", plugins: [] }), /agent roles/);
-  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "needs: read-only. The factory.", plugins: [] }), /read-only or blind/);
-  assert.match(whyNotCloud({ id: "x", title: "Sort", body: "The factory.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory logged it.", machine: "laptop", plugins: [] }), /needs laptop/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "Change .claude/agents/explorer.md for the factory.", plugins: [] }), /agent roles/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "needs: read-only. The factory.", plugins: [] }), /read-only or blind/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop/);
 });
 
 const REPORT = "Fault text.\n\nCloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.\nMore detail line.";

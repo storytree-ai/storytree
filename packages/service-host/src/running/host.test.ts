@@ -47,6 +47,15 @@ test("1.1 · The host starts each service turned on in a mounted part, as its ow
   assert.match(said.join("\n"), /^service host: voice hosts no services: its stand-in no-such-plugin's services could not be read: the factory has no plugin called no-such-plugin/m);
 });
 
+test("1.1 · The host discovers ci-health's turned-on Kimi usage service in its mounted part", (t) => {
+  const { home } = fixtureHome(t);
+  setServiceOn("ci-health/kimi-usage", true, home);
+  const ours = (mounted: ReturnType<typeof mountedServices>) => mounted.services.filter((service) => service.part === "ci-health").map(({ id, run, from }) => ({ id, run, from: "module" in from ? from.module : from.plugin }));
+  assert.deepEqual(ours(mountedServices(HOST_DIR, home)), [
+    { id: "ci-health/kimi-usage", run: { every: "15m" }, from: "@storytree/ci-health/kimi-usage" },
+  ]);
+});
+
 test("plugin-loader 5.19 · a factory plugin named as the part it stands in for mounts its services alone in that part's place while the part is off, and the part's own alone once it is on", (t) => {
   const { home } = fixtureHome(t);
   const services = [{ name: "listen", from: "./services", export: "listen", run: "always" }];

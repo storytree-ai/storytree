@@ -422,6 +422,39 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     assert.equal(handed.tokens, 7);
     assert.equal(handed.dollars, 44 / 1_000_000);
     assert.deepEqual(backOffsOf(handed), []);
+
+    const arc = (await library.list("increment")).find((one) => one.id === inc.built)!.fields.arc as string;
+    const addClosed = async (title: string) => {
+      const id = (await library.addIncrement({ arc, title, objective: title, body: title, capabilities: [] })).id;
+      await library.closeIncrement(id, { pr: "#7", disposition: "landed", date: "2026-11-13" });
+      return id;
+    };
+    const cloudA = await addClosed("Cloud A");
+    const cloudB = await addClosed("Cloud B");
+    await append("R1", { kind: "claimed", increment: cloudA, reason: "cloud lane" }, "2026-11-13T00:00:00.000Z");
+    await append("R1", { kind: "claim-refused", increment: cloudA, holder: "holder-cloud", reason: "yield" }, "2026-11-13T00:01:00.000Z");
+    await append("R1", { kind: "released", increment: cloudA }, "2026-11-13T00:02:00.000Z");
+    await append("R3", { kind: "claimed", increment: cloudA, reason: "cloud lane released first" }, "2026-11-13T01:00:00.000Z");
+    await append("R3", { kind: "released", increment: cloudA }, "2026-11-13T01:01:00.000Z");
+    await append("R3", { kind: "claim-refused", increment: cloudA, holder: "holder-cloud-late", reason: "yield" }, "2026-11-13T01:02:00.000Z");
+    await append("R2", { kind: "claimed", increment: cloudB, reason: "cloud lane" }, "2026-11-13T02:00:00.000Z");
+    await append("R2", { kind: "claim-refused", increment: cloudB, holder: "holder-cloud-other", reason: "yield" }, "2026-11-13T02:01:00.000Z");
+    await append("R2", { kind: "released", increment: cloudA }, "2026-11-13T02:02:00.000Z");
+
+    const cloudRows = new Map((await laneRows({ log, library, project }, { from: "2026-11-13", to: "2026-11-13" })).map((one) => [one.increment, one]));
+    const cloudBackedOff = cloudRows.get(cloudA)!;
+    assert.deepEqual(cloudBackedOff.sessions, ["R3"], "a refusal then a release of the increment, with no session-ended or exiting turn-ended line, is a back-off; a release before the refusal ends nothing");
+    assert.deepEqual(backOffsOf(cloudBackedOff), [{
+      yieldingSession: "R1", yieldingIncrement: cloudA,
+      contested: { kind: "increment", id: cloudA, title: "Cloud A" }, holder: "holder-cloud",
+      unattributed: {
+        tokens: "session R1 has no transcript stored in the log",
+        dollars: "session R1 has no transcript stored in the log",
+      },
+    }]);
+    const cloudOther = cloudRows.get(cloudB)!;
+    assert.deepEqual(cloudOther.sessions, ["R2"], "a release of another increment is not this increment's ending");
+    assert.deepEqual(backOffsOf(cloudOther), []);
   });
 });
 

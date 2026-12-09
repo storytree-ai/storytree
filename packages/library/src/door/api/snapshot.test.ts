@@ -82,13 +82,19 @@ test("1.7 restore into an empty project gives back the same records and history,
 });
 
 test("1.8 restoring into a project that holds any record or history is refused, naming it, and writes nothing", async () => {
-  const [name, busy] = [uniqueProjectName(), uniqueProjectName()];
-  await withServer([name, busy], async (storytree) => {
+  const [name, busy, runsOnly] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  await withServer([name, busy, runsOnly], async (storytree) => {
     const library = await storytree.openProject(name);
     await fill(library);
     const snapshot = await storytree.snapshot(name);
 
     await assert.rejects(storytree.restore(name, snapshot), (error: unknown) => error instanceof RestoreRefusedError && error.message.includes(name));
+
+    const run = { commit: "a".repeat(40), at: "2026-09-28T00:00:00.000Z", by: "a local test run", verdicts: [] };
+    await storytree.restore(runsOnly, { ...snapshot, project: runsOnly, records: [], history: [], healthRuns: [run] });
+    await assert.rejects(storytree.restore(runsOnly, { ...snapshot, project: runsOnly }), (error: unknown) => error instanceof RestoreRefusedError && error.message.includes(runsOnly));
+    const kept = await storytree.snapshot(runsOnly);
+    assert.deepEqual([kept.records, kept.history, kept.healthRuns?.map(({ commit }) => commit)], [[], [], [run.commit]], "a project holding only a health run refuses a restore and nothing is written");
 
     const other = await storytree.openProject(busy);
     const note = await other.defineTerm({ term: "Delivery", meaning: "Soon gone." });

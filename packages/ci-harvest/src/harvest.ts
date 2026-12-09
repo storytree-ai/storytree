@@ -343,7 +343,9 @@ async function routeRuns(routing: Routing, sortedRuns: readonly SortedRun[], fla
 
 async function writeEscaped({ library, write, counts, recorded, written, increments }: Routing): Promise<void> {
   for (const increment of increments) {
-    const escape = (increment.fields as FieldsOf<"increment">).escape;
+    const fields = increment.fields as FieldsOf<"increment">;
+    const escape = fields.escape;
+    if (fields.status !== "closed" || fields.outcome?.disposition !== "landed") continue;
     if (escape === undefined || escape === "none" || recorded.has(increment.id)) continue;
     const pr = /^#?(\d+)$/.exec(escape.causedBy)?.[1];
     written.push(await library.writeKnowledge("escape", {

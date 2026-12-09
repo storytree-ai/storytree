@@ -309,7 +309,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await transactions.history(), history, "nothing was written");
   });
 
-  contract("10.44", "a failing verified verdict on a contract releases each open increment whose event wait is about it (one that links the contract or lists its capability): its event wait is cleared and the verdict written at the top of its body, in one write; a passing or not-checked verdict, an owner wait and an increment about other work are left as they were", async ({ work, flight, health, records, transactions }) => {
+  contract("10.44", "a failing verified verdict on a contract releases each open increment whose event wait is about it (one that links the contract or lists its capability): its event wait is cleared and the verdict written at the top of its body, in one write; a passing or not-checked verdict, an owner wait and an increment about other work are left as they were; a second identical failing verdict releases an increment made to wait again while adding no health-history row", async ({ work, flight, health, records, transactions }) => {
     const story = await work.addStory({ title: "Map" });
     const [render, other] = await Promise.all(["Story node render", "Other"].map((title) => work.addCapability({ title, story: story.id })));
     const lag = await work.addContract({ title: "3.49 · A fresh start opens within its bound", capability: render!.id });
@@ -354,6 +354,13 @@ for (const backend of BACKENDS) {
     history = await transactions.history();
     await health.recordVerified(lag.id, "failing", { by: "lag run 254" });
     assert.equal((await transactions.history()).length, history.length + 1, "a released increment is not written again");
+
+    const rows = (await health.healthHistory(lag.id)).length;
+    await flight.addWaitFor(linked.id, event);
+    await health.recordVerified(lag.id, "failing", { by: "lag run 255", note: "open-app-fresh still slower" });
+    assert.equal(await health.healthHistory(lag.id).then((entries) => entries.length), rows, "a second identical failing verdict adds no health-history row");
+    assert.equal((await fields(linked.id)).waitsFor, undefined, "yet it releases the increment made to wait again");
+    assert.ok((await fields(linked.id)).body.includes("lag run 255"), "with the repeat's verdict written on its body");
   });
 
   contract("10.45", "a failing verdict told later, as of its place in history, releases only an increment whose event wait stood unchanged from that place to now: one made to wait, or made to wait again, after it keeps its wait", async ({ work, flight, records, transactions }) => {

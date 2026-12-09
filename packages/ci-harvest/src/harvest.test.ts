@@ -361,7 +361,7 @@ test("1.2 · A failed CI run on no pull request is sorted by the watcher's readi
   assert.deepEqual({ flakes: counts.flakes, real: counts.real, waiting: counts.waiting, unsettled: counts.unsettled }, { flakes: 2, real: 0, waiting: 0, unsettled: 0 });
 });
 
-test("1.3 · The harvest records each real failure, and each increment fixing an escape, as one unjudged escape pattern", async () => {
+test("1.3 · The harvest records each real failure, and each increment closed as landed fixing an escape (never one still open, or closed withdrawn or failed), as one unjudged escape pattern", async () => {
   const runs = [
     failed(21, { branch: "b20" }),
     failed(23, { pr: 22 }),
@@ -401,12 +401,20 @@ test("1.3 · The harvest records each real failure, and each increment fixing an
   const watcher = watcherOf();
   const source = gitHubSource(github, REPO, watcher, scope);
   const increments = [
-    { id: "increment_eeeeeeeeeeee", fields: { title: "Fix the rounding that reached main", escape: { causedBy: "#940", commit: "abcdef1", story: "story_aaaaaaaaaaaa" } } },
+    { id: "increment_eeeeeeeeeeee", fields: { title: "Fix the rounding that reached main", status: "closed", outcome: { date: "2026-11-17", disposition: "landed" }, escape: { causedBy: "#940", commit: "abcdef1", story: "story_aaaaaaaaaaaa" } } },
     { id: "increment_ffffffffffff", fields: { title: "Nothing escaped here", escape: "none" } },
     { id: "increment_111111111111", fields: { title: "Not landed" } },
+    ...[
+      ["increment_333333333333", "Escape fix being built", { status: "active" }],
+      ["increment_444444444444", "Escape fix proposed", { status: "proposal", parked: "2026-11-16" }],
+      ["increment_555555555555", "Escape fix held", { status: "proposal", parked: "2026-11-16", heldOn: ["question_aaaaaaaaaaaa"] }],
+      ["increment_666666666666", "Escape fix waiting", { status: "active", waits: [{ on: "capability_s", reason: "its claim" }] }],
+      ["increment_777777777777", "Escape fix withdrawn", { status: "closed", outcome: { date: "2026-11-17", disposition: "withdrawn" } }],
+      ["increment_888888888888", "Escape fix failed", { status: "closed", outcome: { date: "2026-11-17", disposition: "failed" } }],
+    ].map(([id, title, rest], at) => ({ id, fields: { title, ...(rest as object), escape: { causedBy: `#${950 + at}`, story: "story_aaaaaaaaaaaa" } } })),
   ];
   const judged = { fields: { instance: { escape: "increment_222222222222" }, caughtAt: "escaped", generalises: "yes" } };
-  const { library, flakes, written } = libraryOf([...increments, { id: "increment_222222222222", fields: { title: "Already recorded", escape: { causedBy: "#800", story: "story_aaaaaaaaaaaa" } } }], [judged]);
+  const { library, flakes, written } = libraryOf([...increments, { id: "increment_222222222222", fields: { title: "Already recorded", status: "closed", outcome: { date: "2026-11-17", disposition: "landed" }, escape: { causedBy: "#800", story: "story_aaaaaaaaaaaa" } } }], [judged]);
   const ledger = memoryLedger();
   const counts = await harvest({ library, source: { failedRuns: async () => runs, facts: source.facts }, ledger, watcher, now: NOW });
 
@@ -414,7 +422,7 @@ test("1.3 · The harvest records each real failure, and each increment fixing an
     { kind: "escape", instance: { run: 21, pr: 20, head: runs[0]!.head, test: "2.1 · totals add up", contract: "contract_aaaaaaaaaaaa", story: "story_aaaaaaaaaaaa", capability: "capability_s" }, caughtAt: "ci", generalises: undefined },
     { kind: "escape", instance: { run: 29, pr: 28, head: runs[4]!.head, test: "2.5 · totals carry", story: "story_aaaaaaaaaaaa" }, caughtAt: "ci", generalises: undefined },
     { kind: "escape", instance: { pr: 940, head: "abcdef1", story: "story_aaaaaaaaaaaa", escape: "increment_eeeeeeeeeeee" }, caughtAt: "escaped", generalises: undefined },
-  ], "a real failure CI caught, with its instance; an increment that fixed an escape, caught-at escaped; one already recorded is not recorded again; none is judged by the harvest");
+  ], "a real failure CI caught, with its instance; an increment landed fixing an escape, caught-at escaped; one still open, withdrawn or failed is not; one already recorded is not recorded again; none is judged by the harvest");
   assert.match(written[0]!.fields.reasoning, /failed at a{10}21 and passed only at c{12}, once the pull request changed code packages\/shop reaches/);
   assert.deepEqual(flakes.map(({ seen }) => seen), ["run 23"], "green later with no change of its pull request's own reaching its unit, it is a flake");
   assert.deepEqual([...ledger.rows], [[21, "real"], [23, "flake"], [27, "unsettled"], [29, "real"]], "a run nothing settles yet is not marked, so the next harvest reads it again; one at the window's end is marked unsettled");

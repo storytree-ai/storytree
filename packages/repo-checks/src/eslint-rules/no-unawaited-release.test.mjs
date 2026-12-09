@@ -97,3 +97,12 @@ test("8.52 · an awaited block-scoped release shadows a synchronous outer releas
 }`;
   assert.deepEqual(hitLines(code), [5], code);
 });
+
+test("8.52 · a no-init var redeclaration does not replace release's awaited acquisition", () => {
+  const code = `async function run() {
+  var release = await acquire();
+  var release;
+  try { await work(); } finally { release(); }
+}`;
+  assert.deepEqual(hitLines(code), [4], code);
+});

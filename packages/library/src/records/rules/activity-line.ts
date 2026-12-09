@@ -75,6 +75,7 @@ export const NEW_LINE = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("ci-rerun"), repo: z.string().min(1), run: z.number().int().positive(), attempt: z.number().int().min(2), what: z.enum(["main", "release", "pr"]) }).strict(),
   z.object({ ...common, kind: z.literal("lane-failed"), increment: z.string().min(1), why: z.string().min(1), logs: z.array(z.string().min(1)).min(1), lane: z.string().min(1).optional() }).strict(),
   z.object({ ...common, kind: z.literal("lane-reoffered"), increment: z.string().min(1), why: z.string().min(1), by: z.string().min(1).optional() }).strict(),
+  z.object({ ...common, kind: z.literal("pool-looked"), ready: z.number().int().nonnegative().optional(), free: z.number().int().nonnegative() }).strict(),
   z.object({ ...common, kind: z.literal("branch-state"), of: z.string().min(1), open: z.boolean(), how: z.enum(["merged", "not-ahead", "deleted", "ahead"]), pr: z.number().int().positive().optional(),
     draft: z.literal(true).optional(), checks: z.enum(["pending", "passing", "failing"]).optional(), queued: z.literal(true).optional(),
     checksSince: z.string().datetime({ offset: true }).optional(), queuedSince: z.string().datetime({ offset: true }).optional(), queueWaiting: z.literal(true).optional() }).strict(),

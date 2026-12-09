@@ -23,6 +23,9 @@ test("1.1 / 1.4: runtime acquisition verifies bytes before replacing a payload",
     assert.equal(fetched, false, "a verified staged runtime is reusable offline");
     assert.match(windowsRuntime("x64").url, /win-x64\/node.exe$/);
     assert.match(windowsRuntime("arm64").url, /win-arm64\/node.exe$/);
+    assert.equal(NODE_VERSION, "24.24.0");
+    assert.equal(windowsRuntime("x64").sha256, "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e");
+    assert.equal(windowsRuntime("arm64").sha256, "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

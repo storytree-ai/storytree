@@ -11,10 +11,10 @@ export interface Runtime {
   readonly executableSha256?: string;
 }
 
-export const NODE_VERSION = "24.22.3";
+export const NODE_VERSION = "24.24.0";
 const hashes: Record<Architecture, string> = {
-  x64: "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
-  arm64: "172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644",
+  x64: "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+  arm64: "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096",
 };
 export function windowsRuntime(arch: Architecture): Runtime {
   return { url: `https://nodejs.org/dist/v${NODE_VERSION}/win-${arch}/node.exe`, sha256: hashes[arch] };
@@ -25,9 +25,9 @@ export function macRuntime(arch: Architecture): Runtime & { entry: string; execu
   const name = `node-v${NODE_VERSION}-darwin-arm64`;
   return {
     url: `https://nodejs.org/dist/v${NODE_VERSION}/${name}.tar.gz`,
-    sha256: "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd",
+    sha256: "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
     entry: `${name}/bin/node`,
-    executableSha256: "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854",
+    executableSha256: "83f766c7d54f39f0f8f99bf6ae4364c1db505399c2fb270155d3d975d2789c37",
   };
 }
 
@@ -36,9 +36,9 @@ export function linuxRuntime(arch: Architecture): Runtime & { entry: string; exe
   const name = `node-v${NODE_VERSION}-linux-x64`;
   return {
     url: `https://nodejs.org/dist/v${NODE_VERSION}/${name}.tar.gz`,
-    sha256: "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2",
+    sha256: "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
     entry: `${name}/bin/node`,
-    executableSha256: "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
+    executableSha256: "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f",
   };
 }
 

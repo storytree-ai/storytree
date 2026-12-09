@@ -133,22 +133,25 @@ async function writeSnapshot(partial: string, first: IteratorResult<SnapshotPage
     const flush = (): void => {
       if (pending.length > 0) { writeSync(fd, pending); pending = ""; }
     };
-    const sections = ["records", "history", "media"] as const;
+    const sections = ["records", "history", "healthRuns", "media"] as const;
     let at = 0;
     let rows = 0;
     const enter = (key: (typeof sections)[number]): void => {
-      for (; at < sections.indexOf(key); at++) {
+      const target = sections.indexOf(key);
+      for (let next = at + 1; next <= target; next++) {
+        if (next !== target && next !== 1) continue;
         put(rows === 0 ? "" : "\n");
-        put(`],"${sections[at + 1]}":[\n`);
+        put(`],"${sections[next]}":[\n`);
         rows = 0;
       }
+      at = Math.max(at, target);
     };
     for (let next = first; !next.done; next = await pages.next()) {
       const page = next.value;
       if ("head" in page) {
         put(`${stringify(page.head).slice(0, -1)}${Object.keys(page.head).length === 0 ? "" : ","}"records":[\n`);
       } else {
-        const key = "records" in page ? "records" : "history" in page ? "history" : "media";
+        const key = "records" in page ? "records" : "history" in page ? "history" : "healthRuns" in page ? "healthRuns" : "media";
         enter(key);
         for (const item of (page as unknown as Record<string, readonly unknown[]>)[key]!) put(`${rows++ === 0 ? "" : ",\n"}${stringify(item)}`);
       }
@@ -181,13 +184,14 @@ async function* linesOf(file: string): AsyncGenerator<string> {
 
 export async function readBackup(file: string): Promise<ProjectSnapshot> {
   let snapshot: ProjectSnapshot | undefined;
-  let list: "records" | "history" | "media" | undefined;
+  let list: "records" | "history" | "healthRuns" | "media" | undefined;
   for await (const line of linesOf(file)) {
     if (snapshot === undefined) {
       if (!line.endsWith(`"records":[`)) return JSON.parse(line) as ProjectSnapshot;
       snapshot = { ...JSON.parse(`${line.slice(0, -`"records":[`.length).replace(/,$/, "")}}`), records: [], history: [] } as ProjectSnapshot;
       list = "records";
     } else if (line === `],"history":[`) list = "history";
+    else if (line === `],"healthRuns":[`) [list, snapshot.healthRuns] = ["healthRuns", []];
     else if (line === `],"media":[`) [list, snapshot.media] = ["media", []];
     else if (line === "]}") list = undefined;
     else if (list !== undefined) snapshot[list]!.push(JSON.parse(line.endsWith(",") ? line.slice(0, -1) : line));

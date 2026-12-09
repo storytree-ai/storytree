@@ -35,6 +35,56 @@ function sharedStoryProblems(marked) {
     .map(([story, folders]) => `${folders.map((folder) => `packages/${folder}`).join(" and ")} name the same story ${story} in their package.json: a story owns exactly one package (ADR-1078 rule 4)`);
 }
 
+function readManifest(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    return undefined;
+  }
+}
+
+function workspaceManifests(root) {
+  const manifests = [];
+  for (const group of ["packages", "apps"]) {
+    let folders;
+    try {
+      folders = readdirSync(path.join(root, group), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    } catch {
+      continue;
+    }
+    for (const folder of folders) {
+      const manifest = readManifest(path.join(root, group, folder, "package.json"));
+      if (manifest && typeof manifest.name === "string") manifests.push(manifest);
+    }
+  }
+  return manifests;
+}
+
+const dependsOn = (manifest, name) => name in { ...manifest.devDependencies, ...manifest.dependencies };
+
+export function undiscoveredPartProblems(root) {
+  const manifests = workspaceManifests(root);
+  const hostsByKind = new Map();
+  const addHost = (kind, host) => hostsByKind.set(kind, [...(hostsByKind.get(kind) ?? []), host]);
+  for (const manifest of manifests) {
+    for (const key of Object.keys(manifest.imports ?? {})) {
+      if (key.startsWith("#parts/")) addHost(key.slice("#parts/".length), { label: manifest.name, manifest });
+    }
+    if (manifest.name === "@storytree/service-host") addHost("services", { label: manifest.name, manifest });
+  }
+  addHost("gateSteps", { label: "the root package.json", manifest: readManifest(path.join(root, "package.json")) ?? {} });
+  const problems = [];
+  for (const declarer of manifests) {
+    for (const kind of Object.keys(declarer.storytree ?? {})) {
+      const hosts = hostsByKind.get(kind);
+      if (!hosts || hosts.some((host) => dependsOn(host.manifest, declarer.name))) continue;
+      const labels = hosts.map((host) => host.label).sort();
+      problems.push({ name: declarer.name, kind, text: `${declarer.name} declares ${kind} in its package.json storytree block, but no host that discovers ${kind} depends on it, so they are never mounted: add it to the dependencies or devDependencies of ${labels.join(" or ")} (escape_9160ef47f89d)` });
+    }
+  }
+  return problems.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0)).map((problem) => problem.text);
+}
+
 export const STORIES = markedPackages(fileURLToPath(new URL("../../..", import.meta.url))).map(({ folder }) => folder);
 
 export const NOT_YET_MOVED = [];
@@ -47,5 +97,5 @@ export const EDGES = { edges: DECLARED.edges };
 export function boundaryProblems(root) {
   const marked = markedPackages(root);
   const stories = marked.map(({ folder }) => folder);
-  return [...sharedStoryProblems(marked), ...packageProblems(root, { stories, frames: FRAMES, notYetMoved: NOT_YET_MOVED, edges: EDGES })];
+  return [...sharedStoryProblems(marked), ...packageProblems(root, { stories, frames: FRAMES, notYetMoved: NOT_YET_MOVED, edges: EDGES }), ...undiscoveredPartProblems(root)];
 }

@@ -1,4 +1,4 @@
-import { healthRunMethods, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
+import { healthPruneMethods, healthRunMethods, type HealthPruneMethods, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
 import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type SnapshotPage, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
 import type { Pool } from "pg";
 import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
@@ -47,7 +47,8 @@ export interface Library
     Pick<DataQuestions, (typeof FROM_DATA)[number]>,
     PluginRecordMethods,
     MediaMethods,
-    HealthRunMethods {
+    HealthRunMethods,
+    HealthPruneMethods {
   readonly name: string;
   readonly identity: string;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
@@ -135,6 +136,7 @@ function libraryOf(project: Project): Library {
     ...fyiMethods(project.records),
     ...mediaMethods(project),
     ...healthRunMethods(project.pool),
+    ...healthPruneMethods(project.pool),
     close: () => project.close(),
   };
   return library;

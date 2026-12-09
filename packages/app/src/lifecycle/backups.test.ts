@@ -16,9 +16,9 @@ import { BACKUP_EVERY_MS, BACKUPS_KEPT, backUp, keepBackups, readBackup } from "
 
 function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
   return async function* () {
-    const { records, history, media, ...head } = snapshot;
+    const { records, history, media, healthRuns, ...head } = snapshot;
     yield { head };
-    const lists = [["records", records], ["history", history], ["media", media ?? []]] as const;
+    const lists = [["records", records], ["history", history], ["healthRuns", healthRuns ?? []], ["media", media ?? []]] as const;
     for (const [key, rows] of lists) {
       for (let at = 0; at < rows.length; at += pageSize) yield { [key]: rows.slice(at, at + pageSize) } as SnapshotPage;
     }
@@ -150,6 +150,49 @@ test("10.2 a daily snapshot carries the project's media, a line per file after i
   }
 });
 
+test("10.4 · a daily snapshot carries the project's health runs and restores them exactly; a snapshot holding none is written as before", { timeout: 300_000 }, async () => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`");
+  const [site, copy, bare] = [`t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`];
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-health-"));
+  const storytree = await connect({ url });
+  try {
+    const library = await storytree.openProject(site);
+    const story = await library.addStory({ title: "The kettle", description: "It boils water." });
+    const capability = await library.addCapability({ story: story.id, title: "1 · Heating" });
+    const boil = await library.addContract({ capability: capability.id, title: "1.1 · It reaches the boil" });
+    const quiet = await library.addContract({ capability: capability.id, title: "1.2 · It clicks off" });
+    await library.recordHealthRun({
+      commit: "a".repeat(40), by: "storytree test run on CI", source: "ci", run: "https://github.com/acme/kettle/actions/runs/7",
+      verdicts: [{ contract: boil.id, state: "passing", note: "2/2 tests passed" }, { contract: quiet.id, state: "failing", note: "1/2 tests passed" }],
+    });
+    await library.recordHealthRun({ commit: "b".repeat(40), by: "a local test run", verdicts: [{ contract: quiet.id, state: "passing" }] });
+    const ids = [boil.id, quiet.id];
+    const before = await library.healthRuns(ids);
+    assert.equal(before.length, 2, "the two runs were recorded");
+    await library.close();
+    await (await storytree.openProject(bare)).close();
+
+    const [file] = await backUp({ storytree, projects: [site], dir, now: new Date("2026-12-08T00:00:00.000Z") });
+    const snapshot = await readBackup(file!);
+    assert.equal(snapshot.healthRuns?.length, 2, "the file holds both health runs");
+    assert.deepEqual(snapshot, await storytree.snapshot(site).then((now) => ({ ...now, takenAt: snapshot.takenAt })), "it reads back as the snapshot it was written from, health runs included");
+    assert.deepEqual(JSON.parse(readFileSync(file!, "utf8")), snapshot, "and is still one JSON value");
+
+    await storytree.restore(copy, snapshot);
+    const restored = await storytree.openProject(copy);
+    assert.deepEqual(await restored.healthRuns(ids), before, "the restored project reads the same runs, oldest first");
+    await restored.close();
+
+    const [bareFile] = await backUp({ storytree, projects: [bare], dir, now: new Date("2026-12-08T00:00:00.000Z") });
+    assert.equal((await readBackup(bareFile!)).healthRuns, undefined, "a project holding none is written as before");
+  } finally {
+    await storytree.close();
+    await removeTemp(dir);
+    await dropTestDatabases([site, copy, bare].map((name) => `storytree_${name}`));
+  }
+});
+
 test("10.1 a start reuses a project's successful snapshot under a day old, and takes the next at its day mark", { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-10-06T12:00:00.000Z") });
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-due-"));
@@ -196,7 +239,7 @@ test("10.3 · backUp writes each page into the partial file before asking for th
   const now = new Date(head.takenAt);
   const partial = path.join(dir, "paged", `${stampOf(now)}.partial`);
   const seen: string[] = [];
-  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "media" in page ? page.media : [page.head];
+  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "healthRuns" in page ? page.healthRuns : "media" in page ? page.media : [page.head];
   async function* pages(): AsyncGenerator<SnapshotPage> {
     for (const [at, page] of script.entries()) {
       if (at > 0) {

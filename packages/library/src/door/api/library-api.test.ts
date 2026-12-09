@@ -115,6 +115,7 @@ const LIBRARY_API = [
   "healthHistory",
   "recordHealthRun",
   "healthRuns",
+  "pruneHealthRepeats",
   "healthWorklist",
   "recordDecision",
   "setDecisionNumberFloor",

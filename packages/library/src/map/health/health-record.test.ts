@@ -534,7 +534,7 @@ for (const backend of BACKENDS) {
     const failingAgain = await health.reportHealth(contract.id, "failing", { by: "agent-c", note: "still failing" });
     await later();
     const failingOnceMore = await health.reportHealth(contract.id, "failing", { by: "agent-d", note: "and again" });
-    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back, failingAgain, failingOnceMore], "a repeated failing report adds an entry each time");
+    assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back, failingAgain], "a repeated failing report adds no entry: the turn to failing is the one");
     assert.deepEqual((await health.health(contract.id)).reported, columnOf(failingOnceMore));
   });
 

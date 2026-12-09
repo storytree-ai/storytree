@@ -353,7 +353,7 @@ for (const backend of BACKENDS) {
 
     history = await transactions.history();
     await health.recordVerified(lag.id, "failing", { by: "lag run 254" });
-    assert.equal((await transactions.history()).length, history.length + 1, "a released increment is not written again");
+    assert.equal((await transactions.history()).length, history.length, "a released increment is not written again, and a repeated failing verdict adds no history row");
 
     const rows = (await health.healthHistory(lag.id)).length;
     await flight.addWaitFor(linked.id, event);

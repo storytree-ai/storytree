@@ -6,7 +6,7 @@ import * as oxlint from "../oxlint.mjs";
 const RULE = "storytree/no-whole-list-process-mock";
 const DIAGNOSTIC = "mocks a shared module function process-wide and asserts the whole list it records on every call, so any other caller in the process lands in it (escape_268e1e92f415): record only the command or file under test and pass every other call to the original";
 const HEAD = `import assert from "node:assert/strict";\nimport childProcess from "node:child_process";\nimport fs from "node:fs";\nimport { mock, test } from "node:test";\n`;
-const lineOf = (code) => code.split("\n").findIndex((text) => text.includes("mock.method(")) + 1;
+const lineOf = (code) => code.split("\n").findIndex((text) => text.includes("mock.method(") || /\b(?:execFileSync|execSync|spawnSync|writeFileSync|writeSync)\s*=/.test(text)) + 1;
 const lint = ({ valid, invalid }) => {
   const cases = [...valid.map((entry) => ({ ...entry, refused: false })), ...invalid.map((entry) => ({ ...entry, refused: true }))];
   const results = oxlint.ruleHits(cases.map(({ code, file }) => ({ file: file ?? "packages/x/src/case.test.mjs", text: code })));
@@ -127,6 +127,26 @@ const VALID = [
   assert.deepEqual(other.map((command) => command), []);
   assert.ok(ran.includes("a"));
 });`),
+  body(`test("guarded direct assignment", () => {
+  const writes = [];
+  const write = fs.writeSync;
+  fs.writeSync = (fd, data) => {
+    if (fd !== 1) return write(fd, data);
+    writes.push(data.length);
+    return write(fd, data);
+  };
+  assert.equal(writes.reduce((sum, length) => sum + length, 0), 4);
+});`),
+  body(`test("folded list no replacement records", () => {
+  const writes = [];
+  const other = [];
+  const write = fs.writeSync;
+  fs.writeSync = (fd, data) => {
+    writes.push(data.length);
+    return write(fd, data);
+  };
+  assert.equal(other.reduce((sum, length) => sum + length, 0), 0);
+});`),
 ];
 
 const INVALID = [
@@ -228,8 +248,35 @@ test("returned member", async (t) => {
   const m = t.mock.method(fs, "writeSync", () => 0);
   assert.equal(m.mock.calls.filter((call) => call.arguments[0] === 1).join(","), "");
 });`),
+  typed(`test("typed identifier direct assignment", () => {
+  const writes: number[] = [];
+  const replacement = (fd: number, data: string) => {
+    writes.push(data.length);
+    return 0;
+  };
+  fs.writeSync = replacement as typeof fs.writeSync;
+  assert.equal(writes.reduce((sum, length) => sum + length, 0), 4);
+});`),
+  body(`test("folded mock list", async (t) => {
+  const writes = [];
+  t.mock.method(fs, "writeSync", (fd, data) => {
+    writes.push(data.length);
+    return 0;
+  });
+  assert.equal(writes.reduce((sum, length) => sum + length, 0), 4);
+});`),
+  body(`test("drill: hand-swapped writeSync folded", () => {
+  const writes = [];
+  const write = fs.writeSync;
+  const statSync = fs.statSync;
+  fs.writeSync = (fd, data) => {
+    writes.push(data.length);
+    return write(fd, data);
+  };
+  assert.equal(writes.reduce((sum, length) => sum + length, 0), statSync(file).size);
+});`),
 ];
 
-test("8.50 · storytree/no-whole-list-process-mock refuses a process-wide mock of execFileSync, execSync, spawnSync, writeFileSync or writeSync that pushes every call before any guard and whose list (or the mock's own record) is asserted whole, bare or read through a chain of map, filter, slice or join calls, its message naming escape_268e1e92f415 and the fix; guarded, never-asserted-whole (an includes, some, find or indexOf read among them) and other-function mocks pass", () => {
+test("8.50 · storytree/no-whole-list-process-mock refuses a process-wide mock.method or direct shared-module assignment of execFileSync, execSync, spawnSync, writeFileSync or writeSync that pushes every call before any guard and whose list is asserted whole, bare or read through map, filter, slice, join or reduce calls, or whose mock's own record is asserted whole, bare or read through map, filter, slice or join calls, its message naming escape_268e1e92f415 and the fix; guarded, never-asserted-whole (an includes, some, find or indexOf read or an unrelated fold among them) and other-function replacements pass", () => {
   lint({ valid: VALID, invalid: INVALID });
 });

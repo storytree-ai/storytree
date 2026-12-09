@@ -134,7 +134,7 @@ function mergeBase(root) {
   }
 }
 
-function addedLines(root) {
+export function addedLines(root) {
   const base = mergeBase(root);
   if (!base) return null;
   const added = new Map();
@@ -160,7 +160,7 @@ function addedLines(root) {
   return added;
 }
 
-function onAddedLine(added, file, first, last = first) {
+export function onAddedLine(added, file, first, last = first) {
   if (added === null) return true;
   const lines = added.get(file);
   if (lines === undefined) return false;

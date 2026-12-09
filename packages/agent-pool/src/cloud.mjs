@@ -16,6 +16,7 @@ export function whyNotCloud(one) {
   if (one.project && one.project !== "storytree") return `${one.project}'s work: the cloud task is storytree's`;
   if (one.machine) return `it needs ${one.machine}`;
   if (readOnly(one.body ?? "") || blind(one.body ?? "")) return "read-only or blind work: the cloud task briefs builds only";
+  if (!one.capabilities?.length) return "its capabilities list is empty: nothing tells what it writes";
   const text = `${one.title ?? ""}\n${one.body ?? ""}`;
   const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])];
   if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;

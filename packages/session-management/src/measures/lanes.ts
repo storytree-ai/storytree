@@ -190,7 +190,7 @@ function backedOffRefusals(refused: readonly Line[], endings: readonly Line[], l
     if (line.kind !== "claim-refused") continue;
     const increment = line.increment ?? line.under;
     if (increment === undefined) continue;
-    const ended = endings.some((one) => one.session === line.session && one.seq > line.seq && (one.kind === "session-ended" || (one.kind === "turn-ended" && one.exits === true)));
+    const ended = endings.some((one) => one.session === line.session && one.seq > line.seq && (one.kind === "session-ended" || (one.kind === "turn-ended" && one.exits === true) || (one.kind === "released" && one.increment === increment)));
     const landed = landings.some((one) => one.kind === "closed" && one.session === line.session && one.increment === increment && one.disposition === "landed" && one.seq > line.seq);
     const handed = handovers.some((one) => one.kind === "claimed" && PULL_HOLDER.test(one.session) && one.takenOverFrom === line.session && (one.increment ?? one.under) === increment && one.seq > line.seq);
     if (ended && !landed && !handed) backed.push(line);
@@ -421,7 +421,7 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
   const refused = [...refusedOwn, ...refusedUnder].sort((a, b) => a.seq - b.seq);
   const yieldingSessions = [...new Set(refused.map((line) => line.session))];
   const [endings, landings, handovers] = await Promise.all([
-    log.lines(project, { kinds: ["session-ended", "turn-ended"], sessions: yieldingSessions }),
+    log.lines(project, { kinds: ["session-ended", "turn-ended", "released"], sessions: yieldingSessions }),
     log.lines(project, { kinds: ["closed"], sessions: yieldingSessions, where: { increment: ids } }),
     log.lines(project, { kinds: ["claimed"], where: { takenOverFrom: yieldingSessions } }),
   ]);

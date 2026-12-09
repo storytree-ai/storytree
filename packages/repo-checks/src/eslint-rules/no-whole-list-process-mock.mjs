@@ -3,11 +3,22 @@ import { children, literal, unchained } from "./nodes.mjs";
 const TARGETS = new Set(["execFileSync", "execSync", "spawnSync", "writeFileSync", "writeSync"]);
 const WHOLE = new Set(["deepEqual", "deepStrictEqual", "equal", "strictEqual"]);
 const WRAPPERS = new Set(["TSAsExpression", "TSTypeAssertion", "TSSatisfiesExpression", "TSNonNullExpression", "ParenthesizedExpression"]);
+const READS = new Set(["filter", "join", "map", "slice"]);
 const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression"]);
 
 function unwrapped(node) {
   let current = unchained(node);
   while (current && WRAPPERS.has(current.type)) current = current.expression;
+  return current;
+}
+
+function peeled(node) {
+  let current = unwrapped(node);
+  while (current?.type === "CallExpression") {
+    const callee = unchained(current.callee);
+    if (callee?.type !== "MemberExpression" || callee.computed || !READS.has(callee.property.name)) break;
+    current = unwrapped(callee.object);
+  }
   return current;
 }
 
@@ -82,7 +93,7 @@ export default {
           const current = unwrapped(argument);
           const length = current?.type === "MemberExpression" && !current.computed && current.property.name === "length" ? pathOf(current.object) : undefined;
           const callName = current?.type === "CallExpression" && current.arguments.length === 0 ? pathOf(current.callee) : undefined;
-          for (const name of [pathOf(argument), length, callName]) {
+          for (const name of [pathOf(peeled(argument)), length, callName]) {
             if (name === undefined) continue;
             wholeNames.add(name);
             if (name.includes(".") && !name.includes(".mock.")) wholeNames.add(`.${name.slice(name.lastIndexOf(".") + 1)}`);

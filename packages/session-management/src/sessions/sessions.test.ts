@@ -404,6 +404,7 @@ test("4.38 a failed pool lane's lane-failed line, the lane-reoffered line that o
     assert.deepEqual(sessionsFrom([failed, reoffered], { now: after(reoffered, 1_000) }), []);
     assert.deepEqual(sessionsFrom([looked, lookedBare], { now: after(lookedBare, 1_000) }), []);
     assert.deepEqual(sessionsFrom([failed, reoffered, looked, lookedBare], { now: after(lookedBare, 1_000) }), []);
+    assert.deepEqual(await readSessions(log, project, { now: after(reoffered, 1_000) }), []);
     assert.deepEqual(await readSessions(log, project, { now: after(lookedBare, 1_000) }), []);
   });
 });

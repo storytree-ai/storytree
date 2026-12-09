@@ -1,4 +1,3 @@
-// Capability 5 · Claims
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";

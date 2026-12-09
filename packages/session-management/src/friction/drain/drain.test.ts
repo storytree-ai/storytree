@@ -1,4 +1,3 @@
-// Capability 17 · Friction
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

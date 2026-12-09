@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, closeSync, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
 import path from "node:path";
 
-import type { ProjectSnapshot, Storytree } from "@storytree/library";
+import type { ProjectSnapshot, SnapshotPage, Storytree } from "@storytree/library";
 
 export const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
 export const BACKUPS_KEPT = 14;
@@ -12,7 +12,7 @@ const PARTIAL_FILE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json\.partial
 const SOONEST_MS = 60 * 1000;
 
 export interface BackUpOptions {
-  readonly storytree: Pick<Storytree, "snapshot">;
+  readonly storytree: Pick<Storytree, "snapshotPages">;
   readonly projects: readonly string[];
   readonly dir: string;
   readonly now?: Date;
@@ -25,17 +25,22 @@ export async function backUp({ storytree, projects, dir, now = new Date(), keep 
   const name = `${now.toISOString().replace(/[:.]/g, "-")}.json`;
   const written: string[] = [];
   for (const project of projects) {
-    const snapshot = await storytree.snapshot(project);
-    const folder = path.join(dir, project);
-    privateDirectories([dir, folder]);
-    for (const stale of readdirSync(folder).filter((entry) => PARTIAL_FILE.test(entry))) rmSync(path.join(folder, stale));
-    const file = path.join(folder, name);
-    if (process.platform === "win32") windowsPermissions([{ file: `${file}.partial`, kind: "create" }]);
-    writeSnapshot(`${file}.partial`, snapshot, stringify);
-    renameSync(`${file}.partial`, file);
-    written.push(file);
-    const snapshots = readdirSync(folder).filter((entry) => SNAPSHOT_FILE.test(entry)).sort();
-    for (const old of snapshots.slice(0, Math.max(0, snapshots.length - keep))) rmSync(path.join(folder, old));
+    const pages = storytree.snapshotPages(project)[Symbol.asyncIterator]();
+    try {
+      const first = await pages.next();
+      const folder = path.join(dir, project);
+      privateDirectories([dir, folder]);
+      for (const stale of readdirSync(folder).filter((entry) => PARTIAL_FILE.test(entry))) rmSync(path.join(folder, stale));
+      const file = path.join(folder, name);
+      if (process.platform === "win32") windowsPermissions([{ file: `${file}.partial`, kind: "create" }]);
+      await writeSnapshot(`${file}.partial`, first, pages, stringify);
+      renameSync(`${file}.partial`, file);
+      written.push(file);
+      const snapshots = readdirSync(folder).filter((entry) => SNAPSHOT_FILE.test(entry)).sort();
+      for (const old of snapshots.slice(0, Math.max(0, snapshots.length - keep))) rmSync(path.join(folder, old));
+    } finally {
+      await pages.return?.();
+    }
   }
   return written;
 }
@@ -117,8 +122,7 @@ foreach ($entry in $entries) {
 
 const WRITE_CHUNK = 1 << 20;
 
-function writeSnapshot(partial: string, snapshot: ProjectSnapshot, stringify: (value: unknown) => string): void {
-  const { records, history, media, ...head } = snapshot;
+async function writeSnapshot(partial: string, first: IteratorResult<SnapshotPage>, pages: AsyncIterator<SnapshotPage>, stringify: (value: unknown) => string): Promise<void> {
   const fd = openSync(partial, process.platform === "win32" ? "r+" : "wx", 0o600);
   try {
     let pending = "";
@@ -126,20 +130,37 @@ function writeSnapshot(partial: string, snapshot: ProjectSnapshot, stringify: (v
       pending += text;
       if (pending.length >= WRITE_CHUNK) { writeSync(fd, pending); pending = ""; }
     };
-    const list = (items: readonly unknown[]): void => {
-      items.forEach((item, i) => put(`${i === 0 ? "" : ",\n"}${stringify(item)}`));
-      put(items.length === 0 ? "" : "\n");
+    const flush = (): void => {
+      if (pending.length > 0) { writeSync(fd, pending); pending = ""; }
     };
-    put(`${stringify(head).slice(0, -1)}${Object.keys(head).length === 0 ? "" : ","}"records":[\n`);
-    list(records);
-    put(`],"history":[\n`);
-    list(history);
-    if (media !== undefined) {
-      put(`],"media":[\n`);
-      list(media);
+    const sections = ["records", "history", "healthRuns", "media"] as const;
+    let at = 0;
+    let rows = 0;
+    const enter = (key: (typeof sections)[number]): void => {
+      const target = sections.indexOf(key);
+      for (let next = at + 1; next <= target; next++) {
+        if (next !== target && next !== 1) continue;
+        put(rows === 0 ? "" : "\n");
+        put(`],"${sections[next]}":[\n`);
+        rows = 0;
+      }
+      at = Math.max(at, target);
+    };
+    for (let next = first; !next.done; next = await pages.next()) {
+      const page = next.value;
+      if ("head" in page) {
+        put(`${stringify(page.head).slice(0, -1)}${Object.keys(page.head).length === 0 ? "" : ","}"records":[\n`);
+      } else {
+        const key = "records" in page ? "records" : "history" in page ? "history" : "healthRuns" in page ? "healthRuns" : "media";
+        enter(key);
+        for (const item of (page as unknown as Record<string, readonly unknown[]>)[key]!) put(`${rows++ === 0 ? "" : ",\n"}${stringify(item)}`);
+      }
+      flush();
     }
+    enter("history");
+    put(rows === 0 ? "" : "\n");
     put("]}\n");
-    if (pending.length > 0) writeSync(fd, pending);
+    flush();
   } finally {
     closeSync(fd);
   }
@@ -163,13 +184,14 @@ async function* linesOf(file: string): AsyncGenerator<string> {
 
 export async function readBackup(file: string): Promise<ProjectSnapshot> {
   let snapshot: ProjectSnapshot | undefined;
-  let list: "records" | "history" | "media" | undefined;
+  let list: "records" | "history" | "healthRuns" | "media" | undefined;
   for await (const line of linesOf(file)) {
     if (snapshot === undefined) {
       if (!line.endsWith(`"records":[`)) return JSON.parse(line) as ProjectSnapshot;
       snapshot = { ...JSON.parse(`${line.slice(0, -`"records":[`.length).replace(/,$/, "")}}`), records: [], history: [] } as ProjectSnapshot;
       list = "records";
     } else if (line === `],"history":[`) list = "history";
+    else if (line === `],"healthRuns":[`) [list, snapshot.healthRuns] = ["healthRuns", []];
     else if (line === `],"media":[`) [list, snapshot.media] = ["media", []];
     else if (line === "]}") list = undefined;
     else if (list !== undefined) snapshot[list]!.push(JSON.parse(line.endsWith(",") ? line.slice(0, -1) : line));
@@ -206,7 +228,7 @@ function whole(file: string): boolean {
 }
 
 export function keepBackups(options: {
-  storytree: Pick<Storytree, "listProjects" | "snapshot">;
+  storytree: Pick<Storytree, "listProjects" | "snapshotPages">;
   dir: string;
   log: (message: string) => void;
 }) {

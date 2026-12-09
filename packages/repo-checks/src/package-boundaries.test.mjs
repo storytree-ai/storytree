@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import * as boundaries from "./package-boundaries.mjs";
 import { boundaryProblems, STORIES } from "./package-boundaries.mjs";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -77,4 +78,131 @@ test("5.4 · STORIES is this repo's marked packages by folder name: every folder
     .sort();
   assert.ok(folders.includes("repo-checks"));
   assert.deepEqual([...STORIES].sort(), folders);
+});
+
+function plantTree(t, { root: rootManifest = { name: "storytree" }, packages = {}, apps = {} }) {
+  const dir = mkdtempSync(path.join(tmpdir(), "package-boundaries-"));
+  t.after(() => removeTemp(dir));
+  if (rootManifest) writeFileSync(path.join(dir, "package.json"), JSON.stringify(rootManifest));
+  for (const [group, manifests] of [["packages", packages], ["apps", apps]]) {
+    for (const [folder, manifest] of Object.entries(manifests)) {
+      mkdirSync(path.join(dir, group, folder), { recursive: true });
+      writeFileSync(path.join(dir, group, folder, "package.json"), JSON.stringify(manifest));
+    }
+  }
+  return dir;
+}
+
+function undiscovered(dir) {
+  assert.equal(typeof boundaries.undiscoveredPartProblems, "function", "package-boundaries.mjs must export undiscoveredPartProblems(root)");
+  return boundaries.undiscoveredPartProblems(dir);
+}
+
+const part = (name, kind) => ({ name, story: "story_0123456789ab", storytree: { [kind]: [{ from: "./x", export: "X" }] } });
+const host = (name, kind, dependencies = {}, devDependencies = {}) => ({ name, story: "story_fedcba987654", imports: { [`#parts/${kind}`]: "./src/x.ts" }, dependencies, devDependencies });
+const refused = (name, kind, hosts) =>
+  `${name} declares ${kind} in its package.json storytree block, but no host that discovers ${kind} depends on it, so they are never mounted: add it to the dependencies or devDependencies of ${hosts.join(" or ")} (escape_9160ef47f89d)`;
+
+test("5.5 · a package declaring services that service-host does not depend on is refused naming the package, the kind and the host, and listing it in devDependencies clears it", (t) => {
+  const manifests = (hostDevDependencies) => ({
+    "ci-health": part("@storytree/ci-health", "services"),
+    "service-host": { name: "@storytree/service-host", story: "story_fedcba987654", devDependencies: hostDevDependencies },
+  });
+  assert.deepEqual(undiscovered(plantTree(t, { packages: manifests({}) })), [refused("@storytree/ci-health", "services", ["@storytree/service-host"])]);
+  assert.deepEqual(undiscovered(plantTree(t, { packages: manifests({ "@storytree/ci-health": "workspace:*" }) })), []);
+});
+
+test("5.5 · a dependency (not only a devDependency) of the host also satisfies a services declaration", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      "ci-health": part("@storytree/ci-health", "services"),
+      "service-host": { name: "@storytree/service-host", story: "story_fedcba987654", dependencies: { "@storytree/ci-health": "workspace:*" } },
+    },
+  });
+  assert.deepEqual(undiscovered(planted), []);
+});
+
+test("5.5 · a kind a package imports map #parts/<kind> hosts is discovered: a verbs declarer the host does not depend on is refused, one it depends on is not", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/wired": "workspace:*" }),
+      wired: part("@storytree/wired", "verbs"),
+      loose: part("@storytree/loose", "verbs"),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [refused("@storytree/loose", "verbs", ["@storytree/cli"])]);
+});
+
+test("5.5 · with two hosts of a kind one depending on the declarer is enough, and with neither the problem names both hosts sorted", (t) => {
+  const hosts = {
+    mcp: host("@storytree/mcp-server", "verbs"),
+    cli: host("@storytree/cli", "verbs", {}, { "@storytree/wired": "workspace:*" }),
+  };
+  const satisfied = plantTree(t, { packages: { ...hosts, wired: part("@storytree/wired", "verbs") } });
+  assert.deepEqual(undiscovered(satisfied), []);
+  const neither = plantTree(t, { packages: { ...hosts, loose: part("@storytree/loose", "verbs") } });
+  assert.deepEqual(undiscovered(neither), [refused("@storytree/loose", "verbs", ["@storytree/cli", "@storytree/mcp-server"])]);
+});
+
+test("5.5 · a host under apps/ discovers a kind too, and the declarer under apps/ is read", (t) => {
+  const planted = plantTree(t, {
+    apps: { desktop: host("@storytree/desktop", "hooks"), extra: part("@storytree/extra", "hooks") },
+  });
+  assert.deepEqual(undiscovered(planted), [refused("@storytree/extra", "hooks", ["@storytree/desktop"])]);
+});
+
+test("5.5 · gateSteps declared by a package the root package.json does not depend on is refused naming the root package.json, and depending on it clears it", (t) => {
+  const packages = { steps: part("@storytree/steps", "gateSteps") };
+  assert.deepEqual(undiscovered(plantTree(t, { packages })), [refused("@storytree/steps", "gateSteps", ["the root package.json"])]);
+  assert.deepEqual(undiscovered(plantTree(t, { root: { name: "storytree", devDependencies: { "@storytree/steps": "workspace:*" } }, packages })), []);
+});
+
+test("5.5 · a checkout with no root package.json refuses a gateSteps declarer naming the root package.json, without crashing", (t) => {
+  const planted = plantTree(t, { root: null, packages: { steps: part("@storytree/steps", "gateSteps") } });
+  assert.deepEqual(undiscovered(planted), [refused("@storytree/steps", "gateSteps", ["the root package.json"])]);
+});
+
+test("5.5 · a kind no host discovers (measures) is never a problem, with or without a dependency", (t) => {
+  const planted = plantTree(t, {
+    packages: { gauge: part("@storytree/gauge", "measures"), other: part("@storytree/other", "declares") },
+  });
+  assert.deepEqual(undiscovered(planted), []);
+});
+
+test("5.5 · a host is not its own host: a package that discovers verbs and declares verbs, with no other host depending on it, is refused", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      "service-host": { ...host("@storytree/service-host", "verbs"), storytree: { verbs: [{ from: "./verbs", export: "V" }] } },
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [refused("@storytree/service-host", "verbs", ["@storytree/service-host"])]);
+});
+
+test("5.5 · several refusals are listed sorted by package name, then by kind", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs"),
+      desk: host("@storytree/desk", "hooks"),
+      zed: { ...part("@storytree/zed", "verbs"), storytree: { verbs: [], hooks: [] } },
+      alpha: part("@storytree/alpha", "hooks"),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [
+    refused("@storytree/alpha", "hooks", ["@storytree/desk"]),
+    refused("@storytree/zed", "hooks", ["@storytree/desk"]),
+    refused("@storytree/zed", "verbs", ["@storytree/cli"]),
+  ]);
+});
+
+test("5.5 · boundaryProblems includes the undiscovered-part refusal", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      "ci-health": part("@storytree/ci-health", "services"),
+      "service-host": { name: "@storytree/service-host", story: "story_fedcba987654" },
+    },
+  });
+  assert.ok(
+    boundaryProblems(planted).includes(refused("@storytree/ci-health", "services", ["@storytree/service-host"])),
+    `boundaryProblems: ${JSON.stringify(boundaryProblems(planted))}`,
+  );
 });

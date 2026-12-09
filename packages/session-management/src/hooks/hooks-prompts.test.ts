@@ -1,4 +1,3 @@
-// Capability 3 · Hooks
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -234,6 +233,7 @@ function adviceNamed(context: string | undefined, tokens: number, guidance: numb
 test("9.9 past context guidance, the Claude Code prompt hook advises handing off and starting fresh once per session; it never refuses a prompt, and Codex or absent readings get no advice", async (t) => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
   try {
     const library = await storytree.openProject(project);
     await library.defineTerm({ term: "Claim", meaning: "Holding a capability while you build it." });
@@ -252,10 +252,11 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
         writeTokens(guidance);
         assert.equal(await ask("default"), undefined);
         writeTokens(guidance + 1);
-        const context = await waitUntil(async () => {
-          const asked = await ask("default", "claude-code", "Continue with the claim");
-          return /hand off/i.test(asked ?? "") ? asked : undefined;
-        }, 300_000, "advice past guidance alongside definitions");
+        await waitUntil(async () => {
+          const reading = await readContext(log, project, `${project}-default`, { home });
+          return "tokens" in reading && !("absent" in reading.guidance) && reading.guidance.position === "past" ? reading : undefined;
+        }, 300_000, "the session's reading past guidance");
+        const context = await waitUntil(() => ask("default", "claude-code", "Continue with the claim"), 300_000, "advice past guidance alongside definitions");
         advice(context, guidance + 1, guidance);
         assert.match(context!, /Claim .*Holding a capability/);
         assert.equal(await ask("default", "claude-code", "Continue with the claim"), undefined, "remembered across separate hook processes");
@@ -303,6 +304,7 @@ test("9.9 past context guidance, the Claude Code prompt hook advises handing off
       });
     });
   } finally {
+    await log.close();
     await storytree.close();
     await dropTestProjects([project]);
   }

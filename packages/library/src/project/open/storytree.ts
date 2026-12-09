@@ -19,7 +19,7 @@ import { createDatabase, createDatabaseAs, quoteIdentifier } from "./databases.j
 import { openTables, setUpOwnDatabase } from "./tables.js";
 import { recordVersioned } from "./record-versions.js";
 import { schemaMerged, type SchemaMerged } from "./schema-merged.js";
-import { readSnapshot, writeSnapshot, type ProjectSnapshot } from "./snapshot.js";
+import { readSnapshot, readSnapshotPages, writeSnapshot, type ProjectSnapshot, type SnapshotPage } from "./snapshot.js";
 import { localServer, PROJECT_DATABASE_PREFIX, projectDatabase, type ServerAccess, type WaitBounds } from "../shared/server.js";
 
 export type { ConnectOptions };
@@ -40,6 +40,7 @@ export interface Storytree {
   listProjects(): Promise<string[]>;
   projectIdentities(): Promise<Record<string, string>>;
   snapshot(name: string): Promise<ProjectSnapshot>;
+  snapshotPages(name: string, options?: { readonly pageSize?: number }): AsyncIterable<SnapshotPage>;
   restore(name: string, snapshot: ProjectSnapshot): Promise<void>;
   dropProject(name: string): Promise<void>;
   ownDatabase(name: string, options?: OwnDatabaseOptions): Promise<Pool>;
@@ -265,6 +266,17 @@ class ServerConnection implements Storytree {
     const project = await this.openProject(name);
     try {
       return await readSnapshot(project.pool, name);
+    } finally {
+      await project.close();
+    }
+  }
+
+  async *snapshotPages(name: string, options: { readonly pageSize?: number } = {}): AsyncGenerator<SnapshotPage> {
+    assertProjectName(name);
+    if (!(await this.listProjects()).includes(name)) throw new Error(`There is no project "${name}" to take a snapshot of.`);
+    const project = await this.openProject(name);
+    try {
+      yield* readSnapshotPages(project.pool, name, options);
     } finally {
       await project.close();
     }

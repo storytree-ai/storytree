@@ -1,4 +1,4 @@
-import { keptArrangement } from "./kept-layout.js";
+import { keptSeeds } from "./kept-layout.js";
 import { apportion, atLeast, finished, islandTerritoriesInSteps, landArea, MIN_SHARE, territoriesInSteps, type Border, type Cell, type Coast, type Point, type TerritoryMap, type TerritoryShare } from "./territories.js";
 
 export const LIBRARY_LAND = 24105;
@@ -24,7 +24,7 @@ export function islandLayout(story: string, shares: readonly TerritoryShare[], c
 
 export function* islandLayoutSteps(story: string, shares: readonly TerritoryShare[], coast: Coast, links: readonly Link[], docks: readonly LinkDock[] | undefined): Generator<void, TerritoryMap, void> {
   if (docks === undefined) return yield* islandTerritoriesInSteps(shares, coast);
-  const kept = keptArrangement(story)?.seeds;
+  const kept = keptSeeds(story, shares);
   const key = JSON.stringify([links, docks]), known = laid.get(shares);
   if (known?.coast === coast && known.key === key && known.kept === kept) return known.map;
   const map = yield* linkLayoutSteps(shares, coast, links, docks, kept);

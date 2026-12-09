@@ -1,4 +1,3 @@
-// Capability 4 · Sessions
 import assert from "node:assert/strict";
 import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";

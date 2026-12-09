@@ -1,4 +1,3 @@
-// Capability 2 · Agent activity log
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";

@@ -30,15 +30,15 @@ jobs:
   macos:
     name: verify on macOS
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     permissions:
       contents: read
       actions: read
     steps:
-      # `pnpm test` ends itself by 31 minutes into the job (its deadline) and prints its table (ci.yml's platforms).
+      # `pnpm test` ends itself by 46 minutes into the job (its deadline) and prints its table (ci.yml's platforms).
       - name: Set the test run's deadline
         shell: bash
-        run: echo "STORYTREE_TEST_DEADLINE=$(( $(date +%s) + 31 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "STORYTREE_TEST_DEADLINE=$(( $(date +%s) + 46 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false

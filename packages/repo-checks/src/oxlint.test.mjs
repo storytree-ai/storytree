@@ -60,6 +60,7 @@ test("8.32 · oxlintProblems runs storytree's rules and regexp/no-super-linear-m
   const problems = await oxlintProblems(root, { log: (line) => logged.push(line) });
   assert.deepEqual([...problems].sort(), [
     `packages/a/src/loose.mjs:2 storytree/no-comments: ${REFUSED}`,
+    `packages/a/src/trim.mjs:1 storytree/no-comments: ${REFUSED}`,
     `packages/a/src/trim.mjs:2 regexp/no-super-linear-move: ${MOVE}`,
     `packages/a/src/trim.mjs:2 storytree/no-comments: ${REFUSED}`,
     `packages/b/src/typed.ts:1 storytree/git-end-of-options: ${GIT_FETCH}`,
@@ -163,7 +164,7 @@ test("8.32 · pnpm lint has a rule named oxlint that runs oxlintProblems; on a t
   assert.equal(rule.problems, oxlintProblems);
 
   const root = checkout(t, {
-    "packages/a/src/clean.mjs": lines("// Capability 1 · Clean.", "export const fine = 1;"),
+    "packages/a/src/clean.mjs": lines("export const fine = 1;"),
     "packages/b/src/typed.ts": lines("export const n: number = 1;"),
   });
   assert.deepEqual(await oxlintProblems(root), []);
@@ -358,6 +359,7 @@ test("8.20 · storytree/no-comments refuses each line, block, JSDoc and trailing
   const problems = await oxlintProblems(root);
   assert.deepEqual(refusedAt(problems), [
     "packages/a/src/gone.mjs:2",
+    "packages/a/src/old.mjs:1",
     "packages/a/src/old.mjs:2",
     "packages/a/src/old.mjs:3",
     "packages/a/src/old.mjs:4",
@@ -365,6 +367,7 @@ test("8.20 · storytree/no-comments refuses each line, block, JSDoc and trailing
     "packages/a/src/old.mjs:7",
     "packages/a/src/old.mjs:8",
     "packages/a/src/old.mjs:10",
+    "packages/b/src/new.ts:1",
     "packages/b/src/new.ts:2",
     "packages/b/src/new.test.mjs:2",
   ].sort());
@@ -376,13 +379,13 @@ test("8.20 · where merge-base(origin/main, HEAD) cannot be read, with no origin
     origin: false,
     base: { "packages/a/src/a.mjs": lines("// Capability 1 · A.", "// narration in the first commit", "export const a = 1;") },
   });
-  assert.deepEqual(refusedAt(await oxlintProblems(committed)), ["packages/a/src/a.mjs:2"]);
+  assert.deepEqual(refusedAt(await oxlintProblems(committed)), ["packages/a/src/a.mjs:1", "packages/a/src/a.mjs:2"]);
 
   const uncommitted = checkout(t, { "packages/a/src/a.mjs": lines("export const a = 1;", "/* narration never committed */") });
   assert.deepEqual(refusedAt(await oxlintProblems(uncommitted)), ["packages/a/src/a.mjs:2"]);
 });
 
-test("8.20 · the kept set passes: a file's opening Capability N · declaration (after a #! line), a pause marker beginning by naming the wait and saying it is the behaviour under test, the eslint- and oxlint- disable directives Oxlint reads, @ts-expect-error, @ts-ignore and /// <reference/>; a Capability comment after code, or after the file's first comment, a posix-only: <reason> marker, a /* global */ config comment no linter reads and a comment merely mentioning under test are refused", async (t) => {
+test("8.20 · the kept set passes: a pause marker beginning by naming the wait and saying it is the behaviour under test, the eslint- and oxlint- disable directives Oxlint reads, @ts-expect-error, @ts-ignore and /// <reference/>; every Capability N · comment, including an opening one after a #! line or before other comments, a posix-only: <reason> marker, a /* global */ config comment no linter reads and a comment merely mentioning under test are refused", async (t) => {
   const root = checkout(t, {
     "packages/a/src/script.mjs": lines(
       "#!/usr/bin/env node",
@@ -429,12 +432,18 @@ test("8.20 · the kept set passes: a file's opening Capability N · declaration 
   });
 
   assert.deepEqual(refusedAt(await oxlintProblems(root)), [
+    "packages/a/src/helper.test.mjs:1",
     "packages/a/src/helper.test.mjs:3",
+    "packages/a/src/script.mjs:2",
     "packages/a/src/script.mjs:4",
     "packages/a/src/script.mjs:8",
+    "packages/a/src/wait.test.mjs:1",
+    "packages/b/src/continued.mjs:1",
     "packages/b/src/continued.mjs:2",
     "packages/b/src/late.mjs:2",
+    "packages/b/src/second.mjs:1",
     "packages/b/src/second.mjs:2",
+    "packages/b/src/typed.ts:1",
   ]);
 });
 

@@ -72,9 +72,9 @@ test("3.2 a drop propagates every other error at once", async () => {
 
 type Answer = "reset" | "full" | "through";
 
-function tooManyClients(): Buffer {
+function fatalFrame(code: string, message: string): Buffer {
   const fields = Buffer.concat([
-    ...[["S", "FATAL"], ["V", "FATAL"], ["C", "53300"], ["M", "sorry, too many clients already"]]
+    ...[["S", "FATAL"], ["V", "FATAL"], ["C", code], ["M", message]]
       .map(([kind, value]) => Buffer.from(`${kind}${value}\0`)),
     Buffer.from([0]),
   ]);
@@ -83,9 +83,14 @@ function tooManyClients(): Buffer {
   return Buffer.concat([Buffer.from("E"), length, fields]);
 }
 
-async function throughStandIn(answer: (n: number) => Answer, run: () => Promise<void>): Promise<number> {
+const tooManyClients = (): Buffer => fatalFrame("53300", "sorry, too many clients already");
+
+type StandIn = { endThroughConnections: (frame: Buffer) => void };
+
+async function throughStandIn(answer: (n: number) => Answer, run: (standIn: StandIn) => Promise<void>): Promise<number> {
   const real = new URL(adminUrl());
   const sockets = new Set<net.Socket>();
+  const through = new Map<net.Socket, net.Socket>();
   let connections = 0;
   const server = net.createServer((socket) => {
     sockets.add(socket);
@@ -94,6 +99,7 @@ async function throughStandIn(answer: (n: number) => Answer, run: () => Promise<
     if (what === "through") {
       const upstream = net.connect(Number(real.port || 5432), real.hostname);
       sockets.add(upstream);
+      through.set(socket, upstream);
       upstream.on("error", () => socket.destroy());
       socket.pipe(upstream).pipe(socket);
       return;
@@ -109,8 +115,17 @@ async function throughStandIn(answer: (n: number) => Answer, run: () => Promise<
   standIn.port = String((server.address() as net.AddressInfo).port);
   const before = process.env["STORYTREE_TEST_PG_ADMIN_URL"];
   process.env["STORYTREE_TEST_PG_ADMIN_URL"] = standIn.href;
+  const standInHandle: StandIn = {
+    endThroughConnections: (frame) => {
+      for (const [socket, upstream] of through) {
+        upstream.unpipe(socket);
+        upstream.destroy();
+        socket.end(frame);
+      }
+    },
+  };
   try {
-    await run();
+    await run(standInHandle);
   } finally {
     if (before === undefined) delete process.env["STORYTREE_TEST_PG_ADMIN_URL"];
     else process.env["STORYTREE_TEST_PG_ADMIN_URL"] = before;
@@ -160,7 +175,13 @@ for (const [refusal, answer] of [
   });
 }
 
-test("3.3 a drop whose connection the server ends while it waits to ask again is refused with the server's error, without crashing", { timeout: 60_000 }, async () => {
+type Refusal = { code?: unknown; message?: unknown };
+type Outcome = { crashed?: Error; dropped?: boolean; refused?: Refusal };
+
+async function endedWhileWaiting(
+  viaStandIn: boolean,
+  end: (pid: number, admin: pg.Client, standIn: StandIn | undefined) => Promise<void>,
+): Promise<{ outcome: Outcome; adminLost: Error | undefined }> {
   const role = testName();
   const password = randomBytes(16).toString("hex");
   const name = testName();
@@ -174,6 +195,7 @@ test("3.3 a drop whose connection the server ends while it waits to ask again is
   holder.on("error", () => {});
   const before = process.env["STORYTREE_TEST_PG_ADMIN_URL"];
   let onCrash: ((error: Error) => void) | undefined;
+  let outcome: Outcome = {};
   try {
     await admin.query(`CREATE ROLE "${role}" LOGIN CREATEDB PASSWORD '${password}'`);
     await admin.query(`CREATE DATABASE "${name}" OWNER "${role}"`);
@@ -185,25 +207,23 @@ test("3.3 a drop whose connection the server ends while it waits to ask again is
       onCrash = (error) => resolve({ crashed: error });
       process.once("uncaughtException", onCrash);
     });
-    const dropping = dropTestDatabases([name]).then(
-      () => ({ dropped: true }),
-      (error: unknown) => ({ refused: error as { code?: unknown; message?: unknown } }),
-    );
-    const pid = await waitUntil(async () =>
-      (await admin.query<{ pid: number }>(
-        "SELECT pid FROM pg_stat_activity WHERE usename = $1 AND state = 'idle' AND query LIKE 'DROP DATABASE%' AND query NOT LIKE '%FORCE%'",
-        [role],
-      )).rows[0]?.pid, 30_000, "the drop to wait before asking again for the database the holder still holds", {
-      clock: { now: () => performance.now(), sleep: async () => {} },
-    });
-    const { rows } = await admin.query<{ gone: boolean }>("SELECT pg_terminate_backend($1) AS gone", [pid]);
-    assert.equal(rows[0]!.gone, true, "the drop's connection was ended");
-    const outcome: { crashed?: Error; dropped?: boolean; refused?: { code?: unknown; message?: unknown } } = await Promise.race([dropping, crashed]);
-    assert.equal(outcome.crashed, undefined, `the process did not crash: ${outcome.crashed?.stack}`);
-    assert.equal(outcome.dropped, undefined, "the drop did not succeed");
-    assert.equal(outcome.refused?.code, "57P01", `it is refused with the server's terminate error, not ${String(outcome.refused?.message)}`);
-    assert.match(String(outcome.refused.message), /terminating connection due to administrator command/);
-    assert.equal(adminLost, undefined, `the test's own connection was not the one ended: ${adminLost?.message}`);
+    const observe = async (standIn: StandIn | undefined): Promise<void> => {
+      const dropping = dropTestDatabases([name]).then(
+        () => ({ dropped: true }),
+        (error: unknown) => ({ refused: error as Refusal }),
+      );
+      const pid = await waitUntil(async () =>
+        (await admin.query<{ pid: number }>(
+          "SELECT pid FROM pg_stat_activity WHERE usename = $1 AND state = 'idle' AND query LIKE 'DROP DATABASE%' AND query NOT LIKE '%FORCE%'",
+          [role],
+        )).rows[0]?.pid, 30_000, "the drop to wait before asking again for the database the holder still holds", {
+        clock: { now: () => performance.now(), sleep: async () => {} },
+      });
+      await end(pid, admin, standIn);
+      outcome = await Promise.race([dropping, crashed]);
+    };
+    if (viaStandIn) await throughStandIn(() => "through", observe);
+    else await observe(undefined);
   } finally {
     if (onCrash !== undefined) process.removeListener("uncaughtException", onCrash);
     if (before === undefined) delete process.env["STORYTREE_TEST_PG_ADMIN_URL"];
@@ -213,4 +233,33 @@ test("3.3 a drop whose connection the server ends while it waits to ask again is
     await admin.query(`DROP ROLE IF EXISTS "${role}"`).catch(() => {});
     await admin.end();
   }
+  return { outcome, adminLost };
+}
+
+test("3.3 a drop whose connection the server ends while it waits to ask again is refused with the server's error, without crashing", { timeout: 60_000 }, async () => {
+  const { outcome, adminLost } = await endedWhileWaiting(false, async (pid, admin) => {
+    const { rows } = await admin.query<{ gone: boolean }>("SELECT pg_terminate_backend($1) AS gone", [pid]);
+    assert.equal(rows[0]!.gone, true, "the drop's connection was ended");
+  });
+  assert.equal(outcome.crashed, undefined, `the process did not crash: ${outcome.crashed?.stack}`);
+  assert.equal(outcome.dropped, undefined, "the drop did not succeed");
+  const resetInPlaceOfTerminate = process.platform === "win32" && outcome.refused?.code === "ECONNRESET";
+  if (resetInPlaceOfTerminate) {
+    assert.match(String(outcome.refused?.message), /ECONNRESET/, "on Windows the reset can arrive in place of the server's terminate message");
+  } else {
+    assert.equal(outcome.refused?.code, "57P01", `it is refused with the server's terminate error, not ${String(outcome.refused?.message)}`);
+    assert.match(String(outcome.refused?.message), /terminating connection due to administrator command/);
+  }
+  assert.equal(adminLost, undefined, `the test's own connection was not the one ended: ${adminLost?.message}`);
+});
+
+test("3.3 a drop whose connection is closed gracefully after the server's terminate error, while it waits to ask again, is refused with that error on every platform, without crashing", { timeout: 60_000 }, async () => {
+  const { outcome, adminLost } = await endedWhileWaiting(true, async (_pid, _admin, standIn) => {
+    standIn!.endThroughConnections(fatalFrame("57P01", "terminating connection due to administrator command"));
+  });
+  assert.equal(outcome.crashed, undefined, `the process did not crash: ${outcome.crashed?.stack}`);
+  assert.equal(outcome.dropped, undefined, "the drop did not succeed");
+  assert.equal(outcome.refused?.code, "57P01", `it is refused with the server's terminate error, not ${String(outcome.refused?.message)}`);
+  assert.match(String(outcome.refused?.message), /terminating connection due to administrator command/);
+  assert.equal(adminLost, undefined, `the test's own connection was not the one ended: ${adminLost?.message}`);
 });

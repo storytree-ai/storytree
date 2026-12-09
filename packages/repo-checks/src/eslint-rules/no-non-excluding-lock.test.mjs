@@ -61,7 +61,7 @@ test("8.51 · storytree/no-non-excluding-lock lets a direct parameter call wait 
   });
 });
 
-test("8.51 · storytree/no-non-excluding-lock refuses a direct parameter call preceded only by a shared await or .then( receiver, including the drill's held.opened gate and chained local initializers, with the exact escape_a68ab6d46f4a diagnostic", () => {
+test("8.51 · storytree/no-non-excluding-lock refuses a direct parameter call preceded only by a shared await or .then( receiver, including the drill's held.opened gate and chained or recursive local initializers, with the exact escape_a68ab6d46f4a diagnostic", () => {
   lint({
     valid: [],
     invalid: [
@@ -78,6 +78,9 @@ test("8.51 · storytree/no-non-excluding-lock refuses a direct parameter call pr
     await predecessor;
     return fn();
   },
+};`),
+      plain(`const stand = {
+  lock: async (fn) => { const first = second; const second = first; await first; return fn(); },
 };`),
     ],
   });

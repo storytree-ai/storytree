@@ -38,18 +38,39 @@ async function repairs(library: Library): Promise<{ operation: string; reason: s
 const notesOf = (all: readonly Row[], contract: string): (string | null)[] =>
   all.filter((row) => row.type === "health" && row.record_id.startsWith(`health_${contract}_`)).map((row) => row.note);
 
+type VerifiedOptions = NonNullable<Parameters<Library["recordVerified"]>[2]>;
+
+async function legacy(library: Library, id: string, note: string, write: () => Promise<unknown>): Promise<void> {
+  const count = async (): Promise<number> => withTestClient(async (client) => Number((await client.query<{ n: string }>("SELECT count(*) AS n FROM record_event WHERE record_id = $1", [id])).rows[0]!.n), database(library));
+  const before = await count();
+  await write();
+  if (before === 0 || (await count()) > before) return;
+  await withTestClient((client) => client.query(
+    `INSERT INTO record_event (record_id, type, action, record, at)
+     SELECT record_id, type, 'updated', jsonb_set(record, '{fields,note}', to_jsonb($2::text)), now()
+       FROM record_event WHERE record_id = $1 ORDER BY seq DESC LIMIT 1`,
+    [id, note],
+  ), database(library));
+}
+
+const verify = (library: Library, contract: string, state: "passing" | "failing", options: VerifiedOptions & { note: string }): Promise<void> =>
+  legacy(library, healthId(contract, "verified"), options.note, () => library.recordVerified(contract, state, options));
+
+const report = (library: Library, contract: string, state: "failing", options: { note: string }): Promise<void> =>
+  legacy(library, healthId(contract, "reported"), options.note, () => library.reportHealth(contract, state, options));
+
 async function sequence(library: Library, contract: string): Promise<void> {
-  await library.recordVerified(contract, "failing", { note: "run 1", source: "local" });
-  await library.recordVerified(contract, "failing", { note: "run 2", source: "local" });
-  await library.recordVerified(contract, "failing", { note: "run 3", source: "local" });
-  await library.recordVerified(contract, "passing", { note: "run 4", source: "local" });
-  await library.recordVerified(contract, "failing", { note: "run 5", source: "local" });
-  await library.recordVerified(contract, "failing", { note: "run 6", source: "local" });
-  await library.recordVerified(contract, "failing", { note: "run 7", source: "ci" });
-  await library.recordVerified(contract, "failing", { note: "run 8", source: "ci", tests: ["a"] });
-  await library.recordVerified(contract, "failing", { note: "run 9", source: "ci", tests: ["a"] });
-  await library.reportHealth(contract, "failing", { note: "report 1" });
-  await library.reportHealth(contract, "failing", { note: "report 2" });
+  await verify(library, contract, "failing", { note: "run 1", source: "local" });
+  await verify(library, contract, "failing", { note: "run 2", source: "local" });
+  await verify(library, contract, "failing", { note: "run 3", source: "local" });
+  await verify(library, contract, "passing", { note: "run 4", source: "local" });
+  await verify(library, contract, "failing", { note: "run 5", source: "local" });
+  await verify(library, contract, "failing", { note: "run 6", source: "local" });
+  await verify(library, contract, "failing", { note: "run 7", source: "ci" });
+  await verify(library, contract, "failing", { note: "run 8", source: "ci", tests: ["a"] });
+  await verify(library, contract, "failing", { note: "run 9", source: "ci", tests: ["a"] });
+  await report(library, contract, "failing", { note: "report 1" });
+  await report(library, contract, "failing", { note: "report 2" });
 }
 
 const KEPT_NOTES = ["run 1", "run 4", "run 5", "run 7", "run 7", "run 8", "report 1"];
@@ -63,7 +84,7 @@ async function fixture(library: Library): Promise<Contracts> {
   const bulk = await library.addContract({ title: "1.3 · Trims the email", capability: capability.id });
   await sequence(library, pruned.id);
   await sequence(library, kept.id);
-  for (let run = 1; run <= BULK_RUNS; run++) await library.recordVerified(bulk.id, "failing", { note: `bulk ${run}`, source: "local" });
+  for (let run = 1; run <= BULK_RUNS; run++) await verify(library, bulk.id, "failing", { note: `bulk ${run}`, source: "local" });
   return { pruned: pruned.id, kept: kept.id, bulk: bulk.id };
 }
 

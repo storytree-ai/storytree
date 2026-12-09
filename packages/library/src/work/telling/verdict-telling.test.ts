@@ -116,7 +116,9 @@ for (const backend of BACKENDS) {
     await records.retire(gone.id, "no longer promised");
     await onCi(contract.id, "failing", "CI run 2");
     const redAt = await verdictAt(contract.id);
+    const redRows = (await health.healthHistory(contract.id)).length;
     await onCi(contract.id, "failing", "CI run 3");
+    assert.equal((await health.healthHistory(contract.id)).length, redRows, "a repeated failing CI verdict adds no history row");
     await health.recordVerified(sibling.id, "failing", { by: "a local run" });
     await onCi(sibling.id, "passing", "CI run 4");
     const greenAt = await verdictAt(sibling.id);
@@ -135,7 +137,9 @@ for (const backend of BACKENDS) {
     for (const said of ["Green again", "Accepts a plus address", "CI run 4"]) assert.ok(`${toldAbout.get(sibling.id)!.title} ${toldAbout.get(sibling.id)!.what}`.includes(said), `the green FYI says ${said}`);
     assert.deepEqual(((await records.get(fix.id))?.fields as { waitsFor?: unknown[] }).waitsFor, [{ releaser: "event", note: "the next run", checkBack: tomorrow }], "a fix made to wait after the red is not released by it");
 
+    const rowsBeforeRepeat = (await health.healthHistory(contract.id)).length;
     await onCi(contract.id, "failing", "CI run 5");
+    assert.equal((await health.healthHistory(contract.id)).length, rowsBeforeRepeat, "the repeat that releases the fix adds no history row: the current record carries it");
     const [uncured, ...more] = await flight.tellUntold(from);
     assert.deepEqual(more, [], "only the red the fix waited on is new");
     assert.deepEqual(uncured!.released, [fix.id], "the fix it waited on is released");

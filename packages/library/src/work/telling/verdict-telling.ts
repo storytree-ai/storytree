@@ -42,9 +42,10 @@ export class VerdictTelling {
   }
 
   async tellUntold(from: string, options: WriteOptions = {}): Promise<ToldTurn[]> {
-    const [changes, fyis] = await Promise.all([
+    const [changes, fyis, standing] = await Promise.all([
       this.#records.history({ types: ["health"], healthColumns: ["verified"], from }),
       this.#records.history({ types: ["fyi"], actions: ["created"], from }),
+      this.#records.list("health", { where: { column: "verified", state: "failing" } }),
     ]);
     const told = new Set(fyis.map(({ record }) => { const { about, at, title } = this.#records.current(record).fields as FieldsOf<"fyi">; return `${about} ${at} ${title}`; }));
     const byContract = new Map<string, { seq: number; entry: HealthEntry }[]>();
@@ -53,15 +54,31 @@ export class VerdictTelling {
       if (change.action === "retired" || change.recordId !== healthId(fields.node, "verified")) continue;
       byContract.set(fields.node, [...(byContract.get(fields.node) ?? []), { seq: change.seq, entry: entryOf(fields, change.at) }]);
     }
+    const repeats = new Map<string, { updatedAt: string; fields: FieldsOf<"health"> }>();
+    for (const { id, fields, updatedAt } of standing) {
+      if (updatedAt < from || id !== healthId(fields.node, "verified")) continue;
+      const [newest] = await this.#records.history({ id, newest: 1 });
+      if (newest === undefined || newest.action === "retired" || newest.at >= updatedAt) continue;
+      repeats.set(fields.node, { updatedAt, fields });
+    }
     const turns: { seq: number; turn: ToldTurn }[] = [];
-    for (const [contractId, entries] of byContract) {
-      const [before] = await this.#records.history({ id: healthId(contractId, "verified"), upTo: entries[0]!.seq - 1, newest: 1 });
-      let earlier = before === undefined || before.action === "retired" ? undefined : verdictOf(entryOf(this.#records.current(before.record).fields as FieldsOf<"health">, before.at));
+    for (const contractId of new Set([...byContract.keys(), ...repeats.keys()])) {
+      const entries = byContract.get(contractId) ?? [];
+      let earlier: "passing" | "failing" | undefined = "failing";
+      if (entries.length > 0) {
+        const [before] = await this.#records.history({ id: healthId(contractId, "verified"), upTo: entries[0]!.seq - 1, newest: 1 });
+        earlier = before === undefined || before.action === "retired" ? undefined : verdictOf(entryOf(this.#records.current(before.record).fields as FieldsOf<"health">, before.at));
+      }
       for (const { seq, entry } of entries) {
         const turn = await this.#told(contractId, earlier, entry, options, { asOf: seq, told });
         if (turn !== undefined) turns.push({ seq, turn });
         earlier = verdictOf(entry);
       }
+      const repeat = repeats.get(contractId);
+      if (repeat === undefined) continue;
+      const [next] = await this.#records.history({ from: repeat.updatedAt, oldest: 1, fields: [] });
+      const turn = await this.#told(contractId, "failing", entryOf(repeat.fields, repeat.updatedAt), options, { ...(next === undefined ? {} : { asOf: next.seq - 1 }), told });
+      if (turn !== undefined) turns.push({ seq: next === undefined ? Number.MAX_SAFE_INTEGER : next.seq - 0.5, turn });
     }
     return turns.sort((a, b) => a.seq - b.seq).map(({ turn }) => turn);
   }

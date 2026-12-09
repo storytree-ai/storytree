@@ -9,12 +9,13 @@ function ownerFunction(node) {
   return undefined;
 }
 
+const awaiting = (init) => init?.type === "AwaitExpression" || (init != null && some(init, false, (child) => child.type === "AwaitExpression"));
+
 function bindPattern(pattern, scope, fn, acquisition, at, bindings) {
   if (!pattern || !scope) return;
   if (pattern.type === "Identifier") {
     if (!RELEASES.has(pattern.name)) return;
-    const awaited = acquisition?.type === "AwaitExpression" || (acquisition != null && some(acquisition, false, (child) => child.type === "AwaitExpression"));
-    bindings.push({ name: pattern.name, scope, fn, awaited, at });
+    bindings.push({ name: pattern.name, scope, fn, awaited: awaiting(acquisition), at });
     return;
   }
   if (pattern.type === "RestElement") return bindPattern(pattern.argument, scope, fn, acquisition, at, bindings);
@@ -35,18 +36,25 @@ function variableScope(declaration, fn) {
   return undefined;
 }
 
-function releaseCall(node, bindings) {
-  const callee = unchained(node.callee);
-  if (callee?.type !== "Identifier" || !RELEASES.has(callee.name)) return false;
+function bindingInForce(name, node, bindings) {
   const fn = ownerFunction(node);
   let found;
   for (const binding of bindings) {
-    if (binding.name !== callee.name || binding.fn !== fn) continue;
+    if (binding.name !== name || binding.fn !== fn) continue;
     const [start, end] = binding.scope.range;
     if (start > node.range[0] || end < node.range[1]) continue;
-    if (found === undefined || start > found.scope.range[0] || (start === found.scope.range[0] && (end < found.scope.range[1] || (end === found.scope.range[1] && binding.at > found.at)))) found = binding;
+    const [foundStart, foundEnd] = found?.scope.range ?? [];
+    const sameScope = start === foundStart && end === foundEnd;
+    const earlier = binding.at < node.range[0];
+    if (found === undefined || start > foundStart || (start === foundStart && (end < foundEnd || (sameScope && (earlier === found.at < node.range[0] ? binding.at > found.at : earlier))))) found = binding;
   }
-  return found?.awaited === true;
+  return found;
+}
+
+function releaseCall(node, bindings) {
+  const callee = unchained(node.callee);
+  if (callee?.type !== "Identifier" || !RELEASES.has(callee.name)) return false;
+  return bindingInForce(callee.name, node, bindings)?.awaited === true;
 }
 
 function releaseList(node) {
@@ -103,6 +111,11 @@ export default {
         const scope = variableScope(node.parent, fn);
         if (node.parent.kind === "var" && node.init === null && bindings.some((binding) => binding.scope === scope && binding.fn === fn && binding.name === node.id.name)) return;
         bindPattern(node.id, scope, fn, node.init, node.range[0], bindings);
+      },
+      AssignmentExpression(node) {
+        if (node.operator !== "=" || node.left.type !== "Identifier" || !RELEASES.has(node.left.name)) return;
+        const declared = bindingInForce(node.left.name, node, bindings);
+        if (declared) bindings.push({ name: node.left.name, scope: declared.scope, fn: declared.fn, awaited: awaiting(node.right), at: node.range[0] });
       },
       CallExpression(node) {
         calls.push(node);

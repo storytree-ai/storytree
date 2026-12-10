@@ -324,3 +324,10 @@ test("12.31 · fyi unheard clears the named FYIs' heard time so fyi list offers 
   assert.deepEqual(await library.history(), afterHeard, "a refusal clears none");
   assert.ok(!(await act("list", {})).includes(single.id), "the named FYI is still heard");
 });
+
+test("12.31 · fyi unheard is declared a write, so a door hands it the session as writer, and takes any number of FYI ids", () => {
+  const unheard = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!.verbs.find((one) => mounted(one.command) && one.command.name === "unheard");
+  assert.ok(unheard, "fyi unheard is declared");
+  assert.equal(unheard.writes, true, "a door runs it as a write, handing it the session as writer");
+  assert.deepEqual([unheard.inputs.ids?.kind, (unheard.inputs.ids as { many?: boolean } | undefined)?.many], ["text", true], "the ids input takes many words");
+});

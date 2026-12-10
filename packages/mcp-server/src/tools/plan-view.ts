@@ -139,7 +139,7 @@ function capabilityAnswer(plan: Plan, story: Story, capability: Capability): Ans
 
 function messageText({ record }: ArcMessage): string {
   const fields = record.fields as Record<string, unknown>;
-  return typeof fields["words"] === "string" ? fields["words"] : typeof fields["text"] === "string" ? fields["text"] : "";
+  return typeof fields["text"] === "string" ? fields["text"] : "";
 }
 
 function messageLines(messages: readonly ArcMessage[]): string[] {

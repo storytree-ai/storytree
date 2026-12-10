@@ -53,6 +53,18 @@ test("4.1 a branch that changes a capability its increment does not list fails, 
   assert.equal(unlistedCapabilities(owners, [], tree).length, 2, "an empty list holds every capability the branch changes");
 });
 
+test("4.1 a changed capability.json is held by every capability it names, as the edit hook places it, and each one the increment does not list fails with that file", async (t) => {
+  const root = checkout(t);
+  const json = "packages/till/src/capability.json";
+  const receipt = "packages/till/src/receipt.ts";
+  const owners = await capabilitiesOf(root, [json, receipt], tree, { survey });
+  assert.deepEqual(Object.fromEntries(owners), { [json]: ["cap-drawer", "cap-receipts"], [receipt]: "cap-receipts" });
+  assert.deepEqual(unlistedCapabilities(owners, ["cap-drawer"], tree), [{ capability: "cap-receipts", title: "The till 2 · Receipts", files: [json, receipt] }]);
+  assert.deepEqual(unlistedCapabilities(owners, ["cap-receipts"], tree), [{ capability: "cap-drawer", title: "The till 1 · The drawer", files: [json] }]);
+  assert.deepEqual(unlistedCapabilities(owners, ["cap-drawer", "cap-receipts"], tree), []);
+  assert.deepEqual(unlistedCapabilities(owners, [], tree).map(({ capability, files }) => [capability, files]), [["cap-drawer", [json]], ["cap-receipts", [json, receipt]]]);
+});
+
 test("4.1 a file whose only change rewrites an import of a package the branch renames changes no capability", (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "capability-list-rename-"));
   t.after(() => removeTemp(root));

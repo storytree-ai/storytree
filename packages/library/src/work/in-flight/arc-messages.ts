@@ -17,13 +17,14 @@ export async function arcMessages(project: MessageProject, id: string): Promise<
 }
 
 async function placedIn(project: MessageProject, arc: string, local: boolean, product: string): Promise<ArcMessage[]> {
-  const [placed, voices, fyis] = await Promise.all([
+  const [placed, voices, fyis, questions] = await Promise.all([
     project.transactions.list(["feedback", "voice.note"], { where: { arc } }),
     project.transactions.list("voice.note"),
     local ? project.records.list("fyi") : Promise.resolve([]),
+    local ? project.records.list("question") : Promise.resolve([]),
   ]);
   const superseded = new Set(voices.flatMap(({ fields }) => Array.isArray(fields["supersedes"]) ? fields["supersedes"].filter((id): id is string => typeof id === "string") : []));
-  const onArc = fyis.filter(({ fields }) => fields.arc === arc).map((record): ArcMessage => ({ record, project: project.name }));
+  const onArc = [...fyis, ...questions].filter(({ fields }) => fields["arc"] === arc).map((record): ArcMessage => ({ record, project: project.name }));
   const notes = placed
     .filter(({ fields }) => local ? fields["arcProject"] === undefined || fields["arcProject"] === product : fields["arcProject"] === product)
     .filter(({ id, type }) => type !== "voice.note" || !superseded.has(id))

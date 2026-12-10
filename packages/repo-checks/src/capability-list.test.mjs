@@ -199,7 +199,7 @@ function eventFile(t, payload) {
 }
 
 const dependabotEvent = { pull_request: { body: "Bumps a package.", user: { login: "dependabot[bot]" } } };
-const personEvent = { pull_request: { body: "Fixes it.", user: { login: "mickh" } } };
+const personEvent = { pull_request: { body: "Fixes it.", user: { login: "a-person" } } };
 
 test("4.1 a pull request is Dependabot's when its event payload's author is dependabot[bot], and no other payload, or none readable, says so", (t) => {
   assert.equal(capabilityList.dependabots({ GITHUB_EVENT_PATH: eventFile(t, dependabotEvent) }), true);
@@ -592,7 +592,7 @@ test("4.1 a branch naming an increment the library does not hold fails with code
 });
 
 test("4.1 in CI a pull request whose branch names no increment but whose body does is checked as that increment", async (t) => {
-  const event = { pull_request: { body: `Fixes it. ${WHOLE_TAKEN}`, user: { login: "mickh" } } };
+  const event = { pull_request: { body: `Fixes it. ${WHOLE_TAKEN}`, user: { login: "a-person" } } };
   const result = await run(t, { library: fakeLibrary({ id: WHOLE_TAKEN }), env: inCi(t, event, "pull_request", { GITHUB_HEAD_REF: cloudBranch }), changed: [DRAWER] });
   assert.equal(result.code, 0, textOf(result.err));
   assert.ok(textOf(result.out).endsWith(`${WHOLE_TAKEN} has no review finding standing`), textOf(result.out));

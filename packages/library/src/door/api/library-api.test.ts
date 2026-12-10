@@ -77,6 +77,7 @@ const LIBRARY_API = [
   "parkArc",
   "unparkArc",
   "arcView",
+  "arcMessages",
   "arcViews",
   "boardArcs",
   "closedArcs",

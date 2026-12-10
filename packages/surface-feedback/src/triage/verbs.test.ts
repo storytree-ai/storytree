@@ -128,4 +128,10 @@ test("4.3 · `feedback show <feedback> [--screenshot <file>]` prints the note wh
   assert.match((await show.act({ feedback: plain.id, screenshot: "none.jpg" }, context, WORDS)).text, /screenshot: none was sent with this note/);
   await assert.rejects(readFile(join(context.folder, "none.jpg")), { code: "ENOENT" });
   assert.match((await show.act({ feedback: pictured.id }, context, WORDS)).text, /screenshot: yes; save it with --screenshot/);
+
+  const arc = await library.createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
+  const work = await library.addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
+  await routeFeedback(library, plain.id, { route: "increment", routedTo: work.id, routeReason: "Its arc owns it" });
+  const placed = (await show.act({ feedback: plain.id }, context, WORDS)).text;
+  assert.ok(placed.includes(`arc: ${arc.id}`), `shows the routed note's arc:\n${placed}`);
 });

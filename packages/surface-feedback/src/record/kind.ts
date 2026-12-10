@@ -47,6 +47,7 @@ const schema = z
     route: z.enum(["increment", "question", "closed"]).optional(),
     routedTo: nonEmpty.optional(),
     routeReason: nonEmpty.optional(),
+    arc: nonEmpty.optional(),
   })
   .strict()
   .superRefine((fields, context) => {
@@ -56,7 +57,7 @@ const schema = z
       if (fields.routeReason === undefined) problem(["routeReason"], 'a routed note needs field "routeReason": why it went there');
       if (fields.route !== "closed" && fields.routedTo === undefined) problem(["routedTo"], `a note routed to a${fields.route === "increment" ? "n" : ""} ${fields.route ?? "work"} needs field "routedTo": its id`);
     } else {
-      for (const field of ["route", "routedTo", "routeReason"] as const) {
+      for (const field of ["route", "routedTo", "routeReason", "arc"] as const) {
         if (fields[field] !== undefined) problem([field], `a new note has no "${field}" yet`);
       }
     }
@@ -76,7 +77,7 @@ export interface FeedbackRoute {
   readonly routeReason: string;
 }
 
-export type FeedbackNote = Omit<FieldsOf<"feedback">, "status" | "screenshot" | "crop" | keyof FeedbackRoute>;
+export type FeedbackNote = Omit<FieldsOf<"feedback">, "status" | "screenshot" | "crop" | "arc" | keyof FeedbackRoute>;
 
 export type FeedbackWriter = Pick<Library, "createStoryRecord" | "attachMedia" | "retire">;
 
@@ -104,7 +105,9 @@ export async function feedbackScreenshot(library: Pick<Library, "mediaFile">, id
 export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
   const note = await library.get(id);
   if (note?.type !== "feedback") return null;
-  const routed = await library.editStoryRecord(id, { ...route, status: "routed" }, {
+  const target = route.route === "closed" || route.routedTo === undefined ? null : await library.get(route.routedTo);
+  const arc = target !== null && target.type === route.route && typeof target.fields["arc"] === "string" ? target.fields["arc"] : undefined;
+  const routed = await library.editStoryRecord(id, { ...route, status: "routed", arc }, {
     ...options,
     checkCurrent: (current) => {
       const { status, route: to, routedTo } = current.fields as FieldsOf<"feedback">;

@@ -119,3 +119,7 @@ test("4.49 each unreviewed slice is a problem naming the slice and the command t
   assert.ok(problems[0].includes(`storytree quality brief ${MINE} --slice code`), problems[0]);
   assert.ok(problems[1].includes(`storytree quality brief ${MINE} --slice test`), problems[1]);
 });
+
+test("4.48 a connection error on a review ledger client is absorbed rather than thrown as an unhandled error event", () => {
+  assert.doesNotThrow(() => ledger.owner.emit("error", new Error("terminating connection due to administrator command")));
+});

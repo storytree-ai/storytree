@@ -39,6 +39,7 @@ const SCHEMA = [
 
 async function open(connectionString) {
   const client = new pg.Client({ connectionString });
+  client.on("error", () => {});
   await client.connect();
   return client;
 }
@@ -49,6 +50,7 @@ export async function createLedger() {
   const admin = process.env.STORYTREE_TEST_PG_ADMIN_URL || url;
   const database = `t-${randomBytes(4).toString("hex")}-quality`;
   const creator = new pg.Client({ connectionString: url });
+  creator.on("error", () => {});
   await creator.connect();
   try {
     await creator.query(`CREATE DATABASE "${database}"`);

@@ -46,7 +46,7 @@ export async function withLibrary(read, command, project) {
     let opened;
     const activityLog = () => (opened ??= openActivityLog(storytree));
     try {
-      return await read(library, { activityLog });
+      return await read(library, { activityLog, ownDatabase: (name) => storytree.ownDatabase(name) });
     } finally {
       try {
         await (await opened?.catch(() => undefined))?.close();

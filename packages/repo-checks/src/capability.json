@@ -14,6 +14,7 @@
     "lockfile-additions.mjs": "3 · Lockfile report",
     "package-boundaries.mjs": "5 · Package boundaries",
     "push-check.mjs": "1 · Leak, secret and push scans",
+    "review-standing.mjs": "4 · Capability-list check",
     "rules/allocation-rule/allocation-rule.ts": "10 · The allocation rule",
     "rules/package-rule/package-rule.ts": "9 · The package rule",
     "seed-records.mjs": "2 · Seed and evidence records check",

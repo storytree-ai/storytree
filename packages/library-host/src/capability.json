@@ -11,6 +11,7 @@
     "cloud-session-grants.sql": "3 · The box's access",
     "cloud-session-trunks-grants.sql": "3 · The box's access",
     "grants.sql": "3 · The box's access",
-    "plan-read-grants.sql": "3 · The box's access"
+    "plan-read-grants.sql": "3 · The box's access",
+    "review-read-grants.sql": "3 · The box's access"
   }
 }

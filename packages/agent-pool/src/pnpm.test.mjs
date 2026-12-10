@@ -11,8 +11,8 @@ import { storytreeCommand } from "./runner.mjs";
 import { boxDefaults } from "./watch.mjs";
 
 const args = ["install", "--frozen-lockfile", "--silent"];
-const execPath = "/home/box/.nvm/versions/node/v24.24.0/bin/node";
-const corepack = "/home/box/.nvm/versions/node/v24.24.0/bin/corepack";
+const execPath = "/opt/node/v24.24.0/bin/node";
+const corepack = "/opt/node/v24.24.0/bin/corepack";
 const through = (rest) => [corepack, ["pnpm", ...rest]];
 
 test("3.57 · pnpm runs from PATH when one of PATH's folders holds a pnpm, and otherwise as `corepack pnpm` through the corepack beside the running node", async () => {

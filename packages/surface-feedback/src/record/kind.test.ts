@@ -140,3 +140,30 @@ test("3.5 · routeFeedback marks a new feedback record routed with its route, ta
     assert.equal(closed?.fields.routedTo, undefined);
   });
 });
+
+test("3.6 · routeFeedback copies an increment or question target's arc into the note in the same routed write, stores no arc for closed, and keeps an already routed note's placement unchanged", async () => {
+  await withProject(async (lib) => {
+    const arc = await lib.createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
+    const increment = await lib.addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
+    const question = await lib.raiseQuestion({ arc: arc.id, title: "Which surface?", stakes: "Placement needs one.", statement: "Which?", context: "Two.", options: "Arcs or board." });
+    const note = { text: "The gear menu hides the version", surface: "gear", version: "0.3.99", window: { width: 800, height: 600 }, theme: "light" as const, at: "2026-10-24T09:00:00.000Z" };
+    const forIncrement = await sendFeedback(lib, note);
+    const forQuestion = await sendFeedback(lib, { ...note, text: "Which question?" });
+    const forClosed = await sendFeedback(lib, { ...note, text: "Close it" });
+
+    const routed = await routeFeedback(lib, forIncrement.id, { route: "increment", routedTo: increment.id, routeReason: "Its arc owns it" });
+    assert.equal((routed?.fields as Record<string, unknown>).arc, arc.id);
+    const history = await lib.history({ id: forIncrement.id });
+    assert.deepEqual(history.map(({ action }) => action), ["created", "updated"], "placement is part of the one routed write");
+    assert.equal(history.at(-1)?.record.fields.arc, arc.id);
+    const placed = await fieldsOf(lib, forIncrement.id);
+    await assert.rejects(routeFeedback(lib, forIncrement.id, { route: "closed", routeReason: "Again" }), /already routed/);
+    assert.deepEqual(await fieldsOf(lib, forIncrement.id), placed, "a second route changes neither route nor placement");
+
+    const answered = await routeFeedback(lib, forQuestion.id, { route: "question", routedTo: question.id, routeReason: "Its question owns it" });
+    assert.equal((answered?.fields as Record<string, unknown>).arc, arc.id);
+    const closed = await routeFeedback(lib, forClosed.id, { route: "closed", routeReason: "Nothing to do" });
+    assert.equal(closed?.fields.status, "routed");
+    assert.equal(Object.hasOwn(closed!.fields, "arc"), false, "closed has no arc");
+  });
+});

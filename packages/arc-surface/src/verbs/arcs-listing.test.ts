@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, type Library, type SchemaRecord } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
 import { stubSessions } from "../testing/sessions.js";
@@ -63,4 +63,57 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   const third = await library.addIncrement({ arc: drain.id, title: "Route the label", objective: "Route it", body: "…" });
   const both = (await edit.act({ increment: third.id, capabilities: `${form.id},${label.id}` }, context, WORDS)).text.split("\n");
   assert.ok(both.some((line) => line.includes(first.id) && line.includes(`${form.id}, ${label.id} are also`)), `two capabilities another lists are told together: ${both.join("\n")}`);
+});
+
+test("3.53 · arc show ends with live messages oldest first, each kind, different source project and full text, and prints From note beneath the arc and each listed increment or question a message routed to", async (t) => {
+  const { library, project } = await aProject(t);
+  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages and sources are visible" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Read them", objective: "Show messages", body: "Red then green" });
+  const question = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which?", context: "Two.", options: "First or second." });
+  const feedback = {
+    id: "feedback_000000000201",
+    type: "feedback",
+    version: 1,
+    fields: { text: "Feedback first line\nand its second line", arc: arc.id, routedTo: increment.id },
+    createdAt: "2026-01-01T00:01:00.000Z",
+    updatedAt: "2026-01-01T00:01:00.000Z",
+  } as unknown as SchemaRecord;
+  const voice = {
+    id: "voice.note_000000000202",
+    type: "voice.note",
+    version: 1,
+    fields: { kind: "idea", session: "voice-test", text: "Voice full text", arc: arc.id, arcProject: project, links: [arc.id], elsewhere: { [question.id]: project } },
+    createdAt: "2026-01-01T00:02:00.000Z",
+    updatedAt: "2026-01-01T00:02:00.000Z",
+    dormant: true,
+  } as unknown as SchemaRecord;
+  const withMessages = new Proxy(library, {
+    get(target, key) {
+      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: feedback, project }, { record: voice, project: "factory-product" }] : [];
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const context: ArcVerbContext = { library: withMessages, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const show = ARC_FAMILIES.find((family) => family.name === "arc")!.verbs.find((one) => "name" in one.command && one.command.name === "show") as Verb<VerbInputs, ArcVerbContext>;
+  const { text } = await show.act({ arc: arc.id }, context, WORDS);
+
+  const arcAt = text.indexOf(arc.id);
+  const workAt = text.indexOf("Work (");
+  const arcFrom = text.indexOf(`From note: ${voice.id}`);
+  assert.ok(arcAt >= 0 && arcFrom > arcAt && arcFrom < workAt, `the arc's source note is beneath it:\n${text}`);
+  const incrementAt = text.indexOf(increment.id);
+  const incrementFrom = text.indexOf(`From note: ${feedback.id}`);
+  assert.ok(incrementFrom > incrementAt, `the increment's source note is beneath it:\n${text}`);
+  const questionAt = text.indexOf(question.id);
+  const questionFrom = text.indexOf(`From note: ${voice.id}`, questionAt);
+  assert.ok(questionFrom > questionAt, `the question's source note is beneath it:\n${text}`);
+
+  const messages = text.slice(text.indexOf("Increment log"));
+  assert.ok(messages.includes("Feedback first line\nand its second line") && messages.includes("Voice full text"), `full message text, including newlines:\n${messages}`);
+  assert.ok(messages.indexOf(feedback.id) < messages.indexOf(voice.id), `oldest first:\n${messages}`);
+  const feedbackLine = messages.split("\n").find((line) => line.includes(feedback.id));
+  const voiceLine = messages.split("\n").find((line) => line.includes(voice.id));
+  assert.ok(feedbackLine?.includes("feedback") && !feedbackLine.includes(project), `local feedback needs no source project: ${feedbackLine}`);
+  assert.ok(voiceLine?.includes("voice.note") && voiceLine.includes("idea") && voiceLine.includes("factory-product"), `voice kind and different source project: ${voiceLine}`);
 });

@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+
+import { z } from "zod";
+
+import { connect, useStoryKinds, type PluginRecordKind, type SchemaRecord } from "../../index.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
+
+const VOICE_V2 = {
+  kind: "voice.note",
+  version: 2,
+  writers: ["storytree_voice"],
+  fields: {
+    type: "object",
+    properties: {
+      words: { type: "string", minLength: 1 },
+      channel: { type: "string" },
+      kind: { type: "string" },
+      session: { type: "string" },
+      arc: { type: "string" },
+      arcProject: { type: "string" },
+      links: { type: "array", items: { type: "string" } },
+      elsewhere: { type: "object" },
+      supersedes: { type: "array", items: { type: "string" } },
+    },
+    required: ["words", "channel"],
+    additionalProperties: false,
+  },
+  upgrades: [{ from: 1, name: "text-becomes-words", rename: { text: "words" }, set: { channel: "voice" } }],
+} as const satisfies PluginRecordKind;
+
+interface StoredMessage {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: Record<string, unknown>;
+  readonly at: string;
+  readonly version?: number;
+}
+
+async function store(project: string, records: readonly StoredMessage[]): Promise<void> {
+  await withTestClient(async (client) => {
+    for (const record of records) {
+      await client.query(
+        "INSERT INTO record (id, type, version, fields, created_at, updated_at) VALUES ($1, $2, $3, $4::jsonb, $5, $5)",
+        [record.id, record.type, record.version ?? 1, JSON.stringify(record.fields), record.at],
+      );
+    }
+  }, `storytree_${project}`);
+}
+
+function voice(id: string, at: string, fields: Record<string, unknown>): StoredMessage {
+  return { id, type: "voice.note", at, fields: { kind: "idea", session: "voice-test", ...fields } };
+}
+
+test("10.76 · arcMessages returns live local and factory voice and feedback records on the arc oldest first, schema-upgraded with their source project, and excludes superseded, misplaced and other records", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional() }).strict() }]);
+  t.after(undo);
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${factory}`, `storytree_${product}`]);
+    }
+  });
+  const made = await storytree.openProject(factory);
+  await made.markFactory();
+  const before = await storytree.openProject(product);
+  await before.recordFactory(factory);
+  await before.close();
+  const library = await storytree.openProject(product, { kinds: [VOICE_V2] });
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const otherArc = await library.createArc({ title: "Other", intent: "Elsewhere", endState: "Elsewhere done" });
+  const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+  const local = voice("voice.note_000000000001", at(1), { text: "Local oldest", arc: arc.id });
+  const fromFactory = voice("voice.note_000000000002", at(2), { text: "Factory second", arc: arc.id, arcProject: product });
+  const feedback = { id: "feedback_000000000003", type: "feedback", at: at(3), fields: { text: "Feedback third", arc: arc.id, routedTo: "increment_000000000003" } };
+  const ownProject = voice("voice.note_000000000004", at(4), { text: "Own project fourth", arc: arc.id, arcProject: product });
+  const supersededLocal = voice("voice.note_000000000005", at(0), { text: "Superseded local", arc: arc.id });
+  const supersededFactory = voice("voice.note_000000000006", at(0), { text: "Superseded factory", arc: arc.id, arcProject: product });
+  await store(product, [
+    local,
+    feedback,
+    ownProject,
+    supersededLocal,
+    voice("voice.note_000000000007", at(5), { text: "Replacement", supersedes: [supersededLocal.id] }),
+    voice("voice.note_000000000008", at(6), { text: "Another arc", arc: otherArc.id }),
+    voice("voice.note_000000000009", at(7), { text: "Another product", arc: arc.id, arcProject: factory }),
+    { id: "decision_00000000000a", type: "decision", version: 2, at: at(8), fields: { status: "accepted", title: "Not a message", text: "No.", arc: arc.id } },
+  ]);
+  await store(factory, [
+    fromFactory,
+    supersededFactory,
+    voice("voice.note_00000000000b", at(5), { text: "Factory replacement", supersedes: [supersededFactory.id] }),
+    voice("voice.note_00000000000c", at(6), { text: "Factory note for another product", arc: arc.id, arcProject: "other-product" }),
+  ]);
+
+  const read = (library as unknown as { arcMessages(id: string): Promise<{ record: SchemaRecord; project: string }[]> }).arcMessages;
+  assert.equal(typeof read, "function", "Library.arcMessages is a public read");
+  const messages = await read.call(library, arc.id);
+  const factoryLibrary = library.factoryLibrary();
+  assert.ok(factoryLibrary, "the product has its factory library");
+  assert.deepEqual(messages, [
+    { record: await library.get(local.id), project: product },
+    { record: await factoryLibrary.get(fromFactory.id), project: factory },
+    { record: await library.get(feedback.id), project: product },
+    { record: await library.get(ownProject.id), project: product },
+  ]);
+  assert.deepEqual(messages[0]?.record.fields, { kind: "idea", session: "voice-test", words: "Local oldest", channel: "voice", arc: arc.id }, "the raw v1 voice record is read through records.current");
+  assert.equal(messages[1]?.record.dormant, true, "the factory voice kind need not be mounted");
+});

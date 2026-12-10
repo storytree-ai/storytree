@@ -182,6 +182,22 @@ function prepWords(given: readonly string[], record: Awaited<ReturnType<typeof p
   return { words, places };
 }
 
+async function priorAttempts(context: SessionVerbContext) {
+  const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
+  const recorded = new Set(runs.flatMap((line) => {
+    if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
+    const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
+    return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
+  }));
+  const fyis = await context.library.list("fyi");
+  const told = new Set(fyis.flatMap(({ fields }) => {
+    if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
+    const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
+    return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
+  }));
+  return { recorded, told };
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -215,18 +231,7 @@ const prepWake = verb({
     const { words, places } = prepWords(given, record, own, context.folder);
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
     const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
-    const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
-    const recorded = new Set(runs.flatMap((line) => {
-      if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
-      const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
-      return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
-    }));
-    const fyis = await context.library.list("fyi");
-    const told = new Set(fyis.flatMap(({ fields }) => {
-      if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
-      const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
-      return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
-    }));
+    const { recorded, told } = await priorAttempts(context);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,

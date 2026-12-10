@@ -172,7 +172,7 @@ export const WORK_RECORD_SCHEMAS = {
       at: nonEmpty,
     })
     .strict(),
-  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), carries: z.number().int().min(2).optional() }).strict(),
+  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), arc: nonEmpty.optional(), carries: z.number().int().min(2).optional() }).strict(),
 } as const;
 
 export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHEMAS, number>> = {

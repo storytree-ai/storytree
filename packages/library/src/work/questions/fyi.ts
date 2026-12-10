@@ -3,8 +3,10 @@ import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 
 interface FyiLibrary {
-  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
+  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
+  unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
+  fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
   get(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
@@ -29,6 +31,11 @@ async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi
   }));
 }
 
+function fyiLine({ id, fields }: SchemaRecord<"fyi">, placement = false): string {
+  const placed = !placement ? "" : fields.arc === undefined ? ", unplaced" : `, on ${fields.arc}`;
+  return `  ${fields.at.slice(0, 16).replace("T", " ")}  ${id}  ${fields.title}\n      ${fields.what.split(/\r?\n/, 1)[0]} (about ${fields.about}, by ${fields.by}${placed})`;
+}
+
 const create = verb({
   baseSet: "process_811f4df227bc · Sweeping voice notes",
   command: {
@@ -48,20 +55,36 @@ const create = verb({
   writes: true,
   async act({ title, what, about, at, by }, context: FyiContext) {
     const fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }) }, context.writer);
-    return { text: `Recorded FYI ${fyi.id}: ${fyi.fields.title}`, next: [{ command: "fyi list", why: "the FYIs the owner has not heard yet" }] };
+    const placed = fyi.fields.arc === undefined ? "unplaced, left for the sweep (fyi unplaced)" : `placed on ${fyi.fields.arc}`;
+    return { text: `Recorded FYI ${fyi.id}: ${fyi.fields.title} (${placed})`, next: [{ command: "fyi list", why: "the FYIs the owner has not heard yet" }] };
   },
 });
 
 const list = verb({
   baseSet: "process_19b0741af17c · Open questions",
-  command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first", usage: "fyi list" },
+  command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first, or with --increment the FYIs about what that increment touches", usage: "fyi list [--increment <id>]" },
+  tool: NO_TOOL,
+  inputs: { increment: { kind: "text", optional: true, describe: "an increment's id: list, newest first, the FYIs about its capabilities and their contracts, wherever each is placed" } },
+  async act({ increment }, context: FyiContext) {
+    if (increment !== undefined) {
+      const touching = await context.library.fyisTouching(increment);
+      if (touching.length === 0) return { text: `No FYIs about what ${increment} touches.` };
+      return { text: [`FYIs about what ${increment} touches, newest first (${touching.length}):`, ...touching.map((fyi) => fyiLine(fyi, true))].join("\n") };
+    }
+    const unheard = await liveRouting(context.library, await context.library.unheardFyis());
+    if (unheard.length === 0) return { text: "No FYIs waiting to be heard." };
+    return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi) => fyiLine(fyi))].join("\n") };
+  },
+});
+
+const unplaced = verb({
+  command: { family: "fyi", name: "unplaced", summary: "the FYIs placed on no arc, heard or not, newest first, for the sweep that places them", usage: "fyi unplaced" },
   tool: NO_TOOL,
   inputs: {},
   async act(_inputs, context: FyiContext) {
-    const unheard = await liveRouting(context.library, await context.library.unheardFyis());
-    if (unheard.length === 0) return { text: "No FYIs waiting to be heard." };
-    const lines = unheard.map(({ id, fields }) => `  ${fields.at.slice(0, 16).replace("T", " ")}  ${id}  ${fields.title}\n      ${fields.what.split(/\r?\n/, 1)[0]} (about ${fields.about}, by ${fields.by})`);
-    return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...lines].join("\n") };
+    const fyis = await context.library.unplacedFyis();
+    if (fyis.length === 0) return { text: "No FYIs are unplaced." };
+    return { text: [`Unplaced FYIs, newest first (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi))].join("\n") };
   },
 });
 
@@ -97,7 +120,7 @@ const heard = verb({
 
 export const FYI_FAMILY: VerbFamily<FyiContext> = {
   name: "fyi",
-  summary: "what the owner should know after the fact: new, list, read, heard",
+  summary: "what the owner should know after the fact: new, list, unplaced, read, heard",
   order: 3.5,
-  verbs: [create, list, read, heard],
+  verbs: [create, list, unplaced, read, heard],
 };

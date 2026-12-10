@@ -1,4 +1,4 @@
-import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 
 import { printable } from "@storytree/library/printable";
 
@@ -33,12 +33,12 @@ export async function batch(
 ): Promise<number> {
   const running: Promise<void>[] = [];
   const answer = (id: string | null, code: number, out: string, err: string) => given.out(`${JSON.stringify({ id, code, out, err })}\n`);
-  for await (const line of createInterface({ input })) {
-    if (line.trim() === "") continue;
+  const handle = (line: string): void => {
+    if (line.trim() === "") return;
     const request = requestOf(line);
     if (request.argv === undefined) {
       answer(request.id, 2, "", `${request.problem}\n`);
-      continue;
+      return;
     }
     let out = "";
     let err = "";
@@ -50,7 +50,20 @@ export async function batch(
       err: (text) => { err += printable(text); },
     };
     running.push(run(request.argv, captured).then((code) => answer(request.id, code, out, err)));
+  };
+  const decoder = new StringDecoder("utf8");
+  let pending = "";
+  for await (const chunk of input) {
+    pending += typeof chunk === "string" ? chunk : decoder.write(chunk);
+    let end = pending.indexOf("\n");
+    while (end !== -1) {
+      handle(pending.slice(0, end));
+      pending = pending.slice(end + 1);
+      end = pending.indexOf("\n");
+    }
   }
+  pending += decoder.end();
+  handle(pending);
   await Promise.all(running);
   return 0;
 }

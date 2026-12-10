@@ -8,7 +8,7 @@ export { DependencyLoopError, MissingReferenceError } from "../records/index.js"
 export { NumberTakenError } from "../records/index.js";
 export type { Counts, KindCount, RecentChange, TitleHit } from "./api/index.js";
 export { ANCHOR_ID, anchorGaps, beforeCutover, CONTRACT_DEFINITION, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE, planGuidance, pullSaid } from "../map/index.js";
-export { checkMessageLinks, LifecycleError, RetireRefusedError, WaitLoopError } from "../work/index.js";
+export { LifecycleError, RetireRefusedError, WaitLoopError } from "../work/index.js";
 export { MissingUpgradeError, NewerSchemaError, NEW_LINE, OWNER_TIME_ZONE, parseSchedule, SchemaError, setInstalledAppUpdate, UnknownTypeError } from "../records/index.js";
 export { CONTRACT_PROOFS, STORE_LINK_DIRECTIONS } from "../map/index.js";
 export { pluginSchema, useStoryKinds } from "../project/index.js";

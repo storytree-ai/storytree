@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { checkMessageLinks, type FieldsOf, type Library, type SchemaRecord, type StoryRecordKind, type WriteOptions } from "@storytree/library";
+import { type FieldsOf, type Library, type SchemaRecord, type StoryRecordKind, type WriteOptions } from "@storytree/library";
+import { checkMessageLinks } from "@storytree/library/message-links";
 
 const nonEmpty = z.string().min(1);
 

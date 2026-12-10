@@ -7,12 +7,19 @@ import type { AnnotatedStory, AnnotatedTree, Library, PendingChange, SchemaRecor
 import { readClaims, type Claim, type ClaimContext } from "./claims.js";
 import { lapseMessage, lapsesOf, type Lapse } from "./lapses.js";
 
+export interface Replacement {
+  readonly old_string: string;
+  readonly new_string: string;
+  readonly replace_all?: boolean;
+}
+
 export interface EditedFile {
   readonly path: string;
   readonly text?: string;
+  readonly replacements?: readonly Replacement[];
 }
 
-export type DeclaredCapabilities = (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string) => Promise<ReadonlyMap<string, string | readonly string[]>>;
+export type DeclaredCapabilities = (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string, readBase?: (file: string) => string | undefined) => Promise<ReadonlyMap<string, string | readonly string[]>>;
 
 export type ReadsCode = (file: string) => Promise<boolean>;
 
@@ -311,11 +318,27 @@ async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange
   const titles = new Map([...tree.stories, ...(moved?.stories ?? [])].flatMap((story) => story.capabilities.map(({ id, title }) => [id, title] as const)));
   const owners: { capability: string; title: string; file: string }[] = [];
   for (const root of new Set(files.map((file) => file.root))) {
-    const texts = new Map(files.filter((file) => file.root === root).map((file) => [file.relative, file.text] as const));
-    const readText = (file: string) => texts.get(file) ?? readFileSync(path.join(root, file), "utf8");
-    const first = moved === undefined ? new Map<string, string | readonly string[]>() : await declared(root, [...texts.keys()], moved, readText);
+    const edited = new Map(files.filter((file) => file.root === root).map((file) => [file.relative, file] as const));
+    const texts = new Map([...edited].map(([relative, file]) => [relative, file.text] as const));
+    const onDisk = (file: string) => readFileSync(path.join(root, file), "utf8");
+    const readText = (file: string) => {
+      const given = edited.get(file);
+      if (given?.text !== undefined) return given.text;
+      const text = onDisk(file);
+      return isCapabilityJsonFile(file) && given?.replacements !== undefined ? replaced(text, given.replacements) : text;
+    };
+    const readBase = (file: string) => {
+      const given = edited.get(file);
+      if (!isCapabilityJsonFile(file) || (given?.text === undefined && given?.replacements === undefined)) return undefined;
+      try {
+        return onDisk(file);
+      } catch {
+        return undefined;
+      }
+    };
+    const first = moved === undefined ? new Map<string, string | readonly string[]>() : await declared(root, [...texts.keys()], moved, readText, readBase);
     const rest = [...texts.keys()].filter((file) => !first.has(file));
-    const placed = new Map([...first, ...(rest.length === 0 ? [] : await declared(root, rest, tree, readText))]);
+    const placed = new Map([...first, ...(rest.length === 0 ? [] : await declared(root, rest, tree, readText, readBase))]);
     for (const file of texts.keys()) {
       const capabilities = placed.get(file);
       if (capabilities === undefined) continue;
@@ -325,6 +348,17 @@ async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange
     }
   }
   return owners;
+}
+
+const isCapabilityJsonFile = (file: string): boolean => path.posix.basename(file) === "capability.json";
+
+function replaced(text: string, replacements: readonly Replacement[]): string {
+  return replacements.reduce((current, { old_string: from, new_string: to, replace_all: all }) => {
+    if (from === "") return current;
+    if (all === true) return current.split(from).join(to);
+    const at = current.indexOf(from);
+    return at < 0 ? current : current.slice(0, at) + to + current.slice(at + from.length);
+  }, text);
 }
 
 function factoryCheckoutOf(file: string, factory: string): string | undefined {

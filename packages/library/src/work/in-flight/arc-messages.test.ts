@@ -256,3 +256,24 @@ test("10.79 · arcMessages leaves out every message a newer one replaces (a voic
   assert.deepEqual(await Promise.all(hidden.map(({ id }) => library.get(id))), stored, "a replaced message is left as it was");
   assert.ok(stored.every((record) => record !== null), "each replaced message is still stored");
 });
+
+test("10.79 · arcMessages still lists, on its arc, an FYI about a research record whose replaces names the automatic FYI it replaced in place", async (t: TestContext) => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${project}`]);
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const research = await library.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+  await library.addIncrement({ arc: arc.id, title: "Choose an engine", objective: "Test it", body: "Red then green", links: [research.id] });
+  const automatic = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.equal(automatic.length, 1, "the research record raised one automatic FYI");
+  const written = await library.recordFyi({ title: "hand written", what: "Read the findings first", about: research.id, by: "session:s", at: "2026-12-01T09:00:00.000Z", replaces: [automatic[0]!.id] } as never);
+  assert.equal(written.id, automatic[0]!.id, "the automatic FYI was replaced in place");
+  assert.deepEqual((await library.arcMessages(arc.id)).map(({ record }) => record.id), [written.id]);
+});

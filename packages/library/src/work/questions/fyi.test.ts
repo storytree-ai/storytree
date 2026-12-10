@@ -267,3 +267,31 @@ test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question r
   await assert.rejects(act("new", { title: "Refused", what: "No", about: "PR #13", at: undefined, by: undefined, replaces: undefined, answers: asked.id }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(asked.id));
   assert.equal((await library.list("fyi")).length, before, "a refused fyi new writes nothing");
 });
+
+async function researchFyiReplacingItself(t: TestContext) {
+  const harness = await fyiVerbs(t);
+  const { library } = harness;
+  const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
+  const research = await library.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+  await library.addIncrement({ arc: arc.id, title: "Choose an engine", objective: "Test it", body: "Red then green", links: [research.id] });
+  const automatic = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.equal(automatic.length, 1, "the research record raised one automatic FYI");
+  const other = await library.recordFyi({ title: "Engine benchmark", what: "Benchmarked", about: "PR #40", by: "session:s", at: "2026-12-01T08:00:00.000Z" });
+  return { ...harness, arc, research, automatic: automatic[0]!, other };
+}
+
+test("12.29 · fyi list still lists an FYI about a research record whose replaces names the automatic FYI it replaced in place", async (t) => {
+  const { library, act, research, automatic } = await researchFyiReplacingItself(t);
+  const written = await library.recordFyi({ title: "hand written", what: "Read the findings first", about: research.id, by: "session:s", at: "2026-12-01T09:00:00.000Z", replaces: [automatic.id] } as never);
+  assert.equal(written.id, automatic.id, "the automatic FYI was replaced in place");
+  assert.deepEqual((await library.unheardFyis()).filter(({ fields }) => fields.about === research.id).map(({ id }) => id), [automatic.id], "unheardFyis lists the newest research update");
+  const listed = await act("list", {});
+  assert.ok(listed.includes(`${automatic.id}  hand written`), listed);
+});
+
+test("12.29 · an FYI that replaced the automatic FYI about a research record in place does not name itself in its replaces, and keeps the other ids it names", async (t) => {
+  const { library, research, automatic, other } = await researchFyiReplacingItself(t);
+  await library.recordFyi({ title: "hand written", what: "Read the findings first", about: research.id, by: "session:s", at: "2026-12-01T09:00:00.000Z", replaces: [automatic.id, other.id] } as never);
+  const stored = (await library.get(automatic.id))!;
+  assert.deepEqual((stored.fields as { replaces?: string[] }).replaces, [other.id]);
+});

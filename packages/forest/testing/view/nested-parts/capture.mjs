@@ -6,6 +6,7 @@ import { seedHolding } from '../../../../../apps/desktop/src/capture/fresh-seed.
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 import { DETAIL_ZOOM } from '../../../src/view/zoom-detail.ts';
 import { sceneParts } from '../../../src/render/scene-parts.ts';
+import { plannedTops } from '../../../src/render/top-parts.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../../src/view/evidence', 'nested-parts');
@@ -15,8 +16,13 @@ const fresh = await seedHolding(['The library'], { committed: () => ({ seed: { t
 const library = fresh.seed.tree.stories.find(story => story.title === 'The library');
 const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [library] } }, survey = { [library.id]: fresh.survey[library.id] };
 const titles = new Map(library.capabilities.map(c => [c.id, c.title]));
+const known = new Set(library.capabilities.map(c => c.id));
+const nests = new Set(library.capabilities.flatMap(c => c.parent !== undefined && known.has(c.parent) ? [c.parent, c.id] : []));
+const tops = plannedTops(library.id, library.capabilities, survey[library.id]);
+for (const top of tops) titles.set(top.id, top.folder);
 const clashing = process.argv.includes('--clashes'), clashes = p => Object.keys(p.clashes ?? {}).length;
-const opened = sceneParts(survey, titles).filter(p => p.story === library.id && (!clashing || clashes(p) > 0))
+const faced = [...sceneParts(survey, titles).filter(p => p.story === library.id && !nests.has(p.capability)), ...tops.map(top => ({ story: library.id, capability: top.id, shares: top.members }))];
+const opened = faced.filter(p => !clashing || clashes(p) > 0)
   .sort((a, b) => (clashing ? clashes(b) - clashes(a) : 0) || b.shares.length - a.shares.length).slice(0, Number(arg('--capabilities') ?? 3));
 if (clashing) console.error(opened.map(p => `${titles.get(p.capability)}: ${JSON.stringify(p.clashes)}`).join('\n'));
 console.error(`opening ${opened.map(p => `${titles.get(p.capability)} (${p.shares.length} parts)`).join(', ')}`);

@@ -14,9 +14,14 @@ const desktop = fresh.seed.tree.stories.find(story => story.title === 'Desktop a
 const others = fresh.seed.tree.stories.filter(story => story !== library).map(story => story === desktop ? story : { ...story, capabilities: [], edges: [] });
 const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [library, ...others] } };
 const survey = Object.fromEntries(Object.entries(fresh.survey).map(([id, each]) => [id, id === library.id ? each : { files: [], edges: each.edges ?? [] }]));
-const capability = prefix => library.capabilities.find(c => c.title.startsWith(prefix)).id;
+const known = new Set(library.capabilities.map(c => c.id));
+const topLevel = library.capabilities.filter(c => c.parent === undefined || !known.has(c.parent));
+const childrenOf = id => library.capabilities.filter(c => c.parent === id);
+const capability = prefix => library.capabilities.find(c => c.title.startsWith(prefix));
 const partsOf = id => (survey[library.id].parts?.capabilities[id] ?? []).length;
-const widest = [...library.capabilities].sort((a, b) => partsOf(b.id) - partsOf(a.id))[0];
+const widest = [...topLevel].sort((a, b) => childrenOf(b.id).length - childrenOf(a.id).length || partsOf(b.id) - partsOf(a.id))[0];
+const nested = capability('26 ');
+const nestedParent = library.capabilities.find(c => c.id === nested.parent);
 const dist = buildFolder(here);
 await buildCapture({ dist });
 
@@ -81,7 +86,7 @@ await runCapture({
     measure: async ({ page, out }) => shot(page, out, 'story'),
     expect: found => {
       assert.equal(found.root, library.id, 'the story alone, rooted on the story');
-      assert.equal(found.parts.length, library.capabilities.length, 'every capability on its land');
+      assert.deepEqual([...found.parts].sort(), topLevel.map(c => c.title).sort(), 'every top-level capability on its land, and no nested one');
       assert.equal(found.overlapping, 0, 'no two names written over each other');
       assert.ok(found.gates.every(gate => !gate.startsWith('story_')), 'every other island named by its story');
     },
@@ -91,7 +96,9 @@ await runCapture({
     measure: async ({ page, out }) => shot(page, out, 'capability'),
     expect: found => {
       assert.deepEqual(found.trail, ['The library', widest.title]);
-      assert.ok(found.parts.length >= 2 && found.gates.length > 0, 'its parts fill the microscope, its gates named');
+      assert.deepEqual([...found.opens].sort(), childrenOf(widest.id).map(c => c.title).sort(), 'its child capabilities open from it');
+      assert.ok(childrenOf(widest.id).every(child => found.parts.includes(child.title)), 'its child capabilities on its land');
+      assert.ok(found.gates.length > 0, 'its gates named');
     },
   }, {
     name: `${name}-rounds-two-deep`,
@@ -99,12 +106,13 @@ await runCapture({
       await page.locator('aside.story-panel .panel-microscope [data-pick-story]').click();
       await settle(page, 6);
       await laidOut(page);
-      await choose(capability('26 '))({ page, settle });
+      await choose(nestedParent.id)({ page, settle });
+      await choose(nested.id)({ page, settle });
     },
     measure: async ({ page, out }) => shot(page, out, 'rounds-two-deep'),
     expect: found => {
-      assert.deepEqual(found.trail, ['The library', '26 · Rounds', 'librarian'], 'two levels down: the capability, then its one part, librarian');
-      assert.ok(found.parts.length >= 2, 'librarian\'s own parts');
+      assert.deepEqual(found.trail, ['The library', nestedParent.title, nested.title, 'rounds'], 'two capabilities down, then the one part, rounds');
+      assert.ok(found.parts.length >= 2, 'rounds\' own parts');
     },
   }, {
     name: `${name}-extra-checks`,

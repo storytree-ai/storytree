@@ -35,6 +35,7 @@
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
     "@storytree/mcp-server": "workspace:*",
+    "@storytree/plan-usage": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/surface-feedback": "workspace:*",
     "@storytree/agent-pool": "workspace:*"

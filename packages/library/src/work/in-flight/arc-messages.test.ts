@@ -110,3 +110,42 @@ test("10.76 · arcMessages returns live local and factory voice and feedback rec
   assert.deepEqual(messages[0]?.record.fields, { kind: "idea", session: "voice-test", words: "Local oldest", channel: "voice", arc: arc.id }, "the raw v1 voice record is read through records.current");
   assert.equal(messages[1]?.record.dormant, true, "the factory voice kind need not be mounted");
 });
+
+test("10.77 · arcMessages(id) also returns the FYIs placed on the arc, heard or not, among its feedback notes oldest first, and leaves out an FYI placed on another arc or on none", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional() }).strict() }]);
+  t.after(undo);
+  const product = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${product}`]);
+    }
+  });
+  const library = await storytree.openProject(product);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const otherArc = await library.createArc({ title: "Other", intent: "Elsewhere", endState: "Elsewhere done" });
+  const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+  const fyi = (id: string, minute: number, fields: Record<string, unknown>): StoredMessage => ({
+    id,
+    type: "fyi",
+    at: at(minute),
+    fields: { title: `FYI ${id}`, what: "It happened", about: "PR #12", by: "watcher", at: at(minute), ...fields },
+  });
+  const unheard = fyi("fyi_000000000001", 1, { arc: arc.id });
+  const feedback = { id: "feedback_000000000002", type: "feedback", at: at(2), fields: { text: "Feedback second", arc: arc.id } };
+  const heard = fyi("fyi_000000000003", 3, { arc: arc.id, heardAt: at(9) });
+  await store(product, [
+    heard,
+    feedback,
+    unheard,
+    fyi("fyi_000000000004", 4, { arc: otherArc.id }),
+    fyi("fyi_000000000005", 5, {}),
+  ]);
+
+  const messages = await (library as unknown as { arcMessages(id: string): Promise<{ record: SchemaRecord; project: string }[]> }).arcMessages(arc.id);
+  assert.deepEqual(messages.map(({ record }) => record.id), [unheard.id, feedback.id, heard.id]);
+  assert.deepEqual(messages.map(({ project }) => project), [product, product, product]);
+  assert.deepEqual(messages[0]?.record, await library.get(unheard.id));
+});

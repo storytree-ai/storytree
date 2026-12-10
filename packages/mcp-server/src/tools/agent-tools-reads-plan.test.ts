@@ -510,3 +510,28 @@ test("9.51 · show_plan given an arc id includes its live messages oldest first 
     });
   });
 });
+
+test("9.52 · show_plan given an arc's id lists an FYI placed on the arc among its messages, its title and what happened as its text in text and data", async () => {
+  await withProject(async ({ folder, library, project }) => {
+    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const fyi = { id: "fyi_000000000501", title: "The exemptions list changed", what: "Two paths were added\nto the secret check", at: "2026-01-01T00:01:00.000Z" };
+    await withTestClient(async (client) => {
+      await client.query(
+        "INSERT INTO record (id, type, version, fields, created_at, updated_at) VALUES ($1, 'fyi', 1, $2::jsonb, $3, $3)",
+        [fyi.id, JSON.stringify({ title: fyi.title, what: fyi.what, about: "PR #31", by: "watcher", at: fyi.at, arc: arc.id }), fyi.at],
+      );
+    }, `storytree_${project}`);
+
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const answer = await agent.call("show_plan", { id: arc.id });
+      assert.equal(answer.isError, false, answer.text);
+      assert.ok(answer.text.includes(`  - ${fyi.id}  fyi  ${project}`), `listed as fyi:\n${answer.text}`);
+      assert.ok(answer.text.includes(fyi.title) && answer.text.includes(fyi.what), `its title and what:\n${answer.text}`);
+      const entry = (answer.data.messages as { id: string; type: string; project: string; text: string }[]).find(({ id }) => id === fyi.id);
+      assert.ok(entry, JSON.stringify(answer.data.messages));
+      assert.equal(entry.type, "fyi");
+      assert.equal(entry.project, project);
+      assert.ok(entry.text.includes(fyi.title) && entry.text.includes(fyi.what), entry.text);
+    });
+  });
+});

@@ -47,6 +47,7 @@ function stateOf({ state, wakes }: Pick<ArcView, "state" | "wakes">): string {
 
 function messageText(message: ArcMessage): string {
   const fields = message.record.fields as Record<string, unknown>;
+  if (message.record.type === "fyi") return `${String(fields["title"])}: ${String(fields["what"])}`;
   return typeof fields["text"] === "string" ? fields["text"] : "";
 }
 

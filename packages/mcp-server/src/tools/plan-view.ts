@@ -139,6 +139,7 @@ function capabilityAnswer(plan: Plan, story: Story, capability: Capability): Ans
 
 function messageText({ record }: ArcMessage): string {
   const fields = record.fields as Record<string, unknown>;
+  if (record.type === "fyi") return `${String(fields["title"])}: ${String(fields["what"])}`;
   return typeof fields["text"] === "string" ? fields["text"] : "";
 }
 

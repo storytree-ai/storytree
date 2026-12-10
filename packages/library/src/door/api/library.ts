@@ -69,6 +69,8 @@ export interface Library
   changesSince(cursor: number, filter?: ChangesFilter): Promise<Changes>;
   recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
+  unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
+  fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
   close(): Promise<void>;
 }

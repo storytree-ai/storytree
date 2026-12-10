@@ -48,7 +48,12 @@ function stateOf({ state, wakes }: Pick<ArcView, "state" | "wakes">): string {
 function messageText(message: ArcMessage): string {
   const fields = message.record.fields as Record<string, unknown>;
   if (message.record.type === "fyi") return `${String(fields["title"])}: ${String(fields["what"])}`;
-  return typeof fields["text"] === "string" ? fields["text"] : "";
+  if (message.record.type === "question") {
+    const answer = typeof fields["answer"] === "string" ? ` Answer: ${fields["answer"]}` : "";
+    return `${String(fields["title"])} (${String(fields["lifecycle"])}): ${String(fields["statement"])}${answer}`;
+  }
+  const text = typeof fields["text"] === "string" ? fields["text"] : "";
+  return typeof fields["question"] === "string" ? `Replies to ${fields["question"]}: ${text}` : text;
 }
 
 function routedMessages(messages: readonly ArcMessage[], project: string): ReadonlyMap<string, ArcMessage[]> {

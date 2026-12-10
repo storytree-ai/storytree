@@ -348,15 +348,15 @@ test("4.3 CI's review-read account, granted exactly packages/library-host/src/re
     await ledger.close();
     await query(ledger.admin, `DROP ROLE IF EXISTS ${role}`);
   });
-  await seedLedger(ledger.pool);
+  await seedLedger(ledger.owner);
   await query(ledger.admin, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
   const grants = readFileSync(new URL("../../library-host/src/review-read-grants.sql", import.meta.url), "utf8")
     .replaceAll("storytree-quality", ledger.database).replaceAll("ci_plan_read", role);
   await query(ledger.url, grants, ledger.database);
-  asCi = ledger.as(role, password);
+  asCi = await ledger.as(role, password);
 
   const asked = { project: "storytree", increment: MINE, touched: ["code", "test"], handed: new Set() };
-  const asOwner = await reviewVerdict(ledger.pool, asked);
+  const asOwner = await reviewVerdict(ledger.owner, asked);
   assert.ok(asOwner.standing.length > 0 && asOwner.unreviewed.length > 0, "the seeded ledger gives the check something to find");
   assert.deepEqual(await reviewVerdict(asCi, asked), asOwner, "CI reads what the owner reads");
 
@@ -371,6 +371,6 @@ test("4.3 CI's review-read account, granted exactly packages/library-host/src/re
   await assert.rejects(asCi.query("UPDATE quality_briefs SET taken_at = now() WHERE project = 'storytree'"), /permission denied/);
   await assert.rejects(asCi.query("SELECT reason FROM quality_hits"), /permission denied/, "a column the check does not read");
   await assert.rejects(asCi.query("SELECT brief FROM quality_briefs"), /permission denied/, "a column the check does not read");
-  assert.deepEqual((await ledger.pool.query("SELECT count(*)::int AS forged FROM quality_hits WHERE found = 'forged'")).rows, [{ forged: 0 }]);
-  assert.deepEqual((await reviewVerdict(ledger.pool, asked)).standing, asOwner.standing, "nothing CI tried changed the ledger");
+  assert.deepEqual((await ledger.owner.query("SELECT count(*)::int AS forged FROM quality_hits WHERE found = 'forged'")).rows, [{ forged: 0 }]);
+  assert.deepEqual((await reviewVerdict(ledger.owner, asked)).standing, asOwner.standing, "nothing CI tried changed the ledger");
 });

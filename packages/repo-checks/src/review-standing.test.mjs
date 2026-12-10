@@ -9,7 +9,7 @@ let ids;
 
 before(async () => {
   ledger = await createLedger();
-  ids = await seedLedger(ledger.pool);
+  ids = await seedLedger(ledger.owner);
 });
 
 after(async () => {
@@ -27,7 +27,7 @@ test("4.48 the review ledger the check reads is the database storytree-quality",
 });
 
 test("4.48 a finding stands when unanswered or rejected and not accepted, in any slice, of this project and increment only, in id order, each with its slice, check, file and line", async () => {
-  const verdict = await reviewVerdict(ledger.pool, { project: "storytree", increment: MINE, touched: [], handed: new Set() });
+  const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment: MINE, touched: [], handed: new Set() });
   assert.deepEqual(standingRows(verdict), [
     { id: ids.unanswered, slice: "code", check: "code-correctness", file: "packages/till/src/drawer.mjs", line: 7, found: "the drawer opens twice" },
     { id: ids.rejected, slice: "test", check: "test-weakening", file: "packages/till/src/drawer.test.mjs", line: 12, found: "a test asserts nothing" },
@@ -40,14 +40,14 @@ test("4.48 a finding stands when unanswered or rejected and not accepted, in any
 });
 
 test("4.48 a finding stands for the project asked about, never another project's, and an increment with no finding has none standing", async () => {
-  const other = await reviewVerdict(ledger.pool, { project: "other", increment: MINE, touched: [], handed: new Set() });
+  const other = await reviewVerdict(ledger.owner, { project: "other", increment: MINE, touched: [], handed: new Set() });
   assert.deepEqual(standingRows(other).map(({ id }) => id), [ids.otherProject]);
-  const quiet = await reviewVerdict(ledger.pool, { project: "storytree", increment: WHOLE_TAKEN, touched: [], handed: new Set() });
+  const quiet = await reviewVerdict(ledger.owner, { project: "storytree", increment: WHOLE_TAKEN, touched: [], handed: new Set() });
   assert.deepEqual(quiet, { standing: [], unreviewed: [] });
 });
 
 test("4.48 a covering-test finding on a contract handed to another increment does not stand, while another contract's, and another check's on the handed contract, still do", async () => {
-  const verdict = await reviewVerdict(ledger.pool, { project: "storytree", increment: MINE, touched: [], handed: new Set([HANDED]) });
+  const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment: MINE, touched: [], handed: new Set([HANDED]) });
   assert.deepEqual(standingRows(verdict).map(({ id }) => id), [ids.unanswered, ids.rejected, ids.coveringOther, ids.notCovering, ids.whole]);
 });
 
@@ -98,18 +98,18 @@ test("4.49 a changed file touches the test slice when it is test code and the co
 });
 
 test("4.49 a touched slice with no review taken is unreviewed: a brief issued but not taken, and another project's review, are not reviews", async () => {
-  const verdict = await reviewVerdict(ledger.pool, { project: "storytree", increment: MINE, touched: both, handed: new Set() });
+  const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment: MINE, touched: both, handed: new Set() });
   assert.deepEqual(verdict.unreviewed, ["test"], "the code slice's review was taken, the test slice's brief only issued");
-  assert.deepEqual((await reviewVerdict(ledger.pool, { project: "storytree", increment: OTHERS_ONLY, touched: both, handed: new Set() })).unreviewed, ["code"],
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: OTHERS_ONLY, touched: both, handed: new Set() })).unreviewed, ["code"],
     "the test slice's review was taken here, the code slice's only in another project");
-  assert.deepEqual((await reviewVerdict(ledger.pool, { project: "storytree", increment: "increment_999999999999", touched: both, handed: new Set() })).unreviewed, both, "nothing taken");
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: "increment_999999999999", touched: both, handed: new Set() })).unreviewed, both, "nothing taken");
 });
 
 test("4.49 a slice reviewed in a later iteration, or by a whole review, is reviewed, and a slice the branch does not touch is never unreviewed", async () => {
-  assert.deepEqual((await reviewVerdict(ledger.pool, { project: "storytree", increment: RETAKEN, touched: ["test"], handed: new Set() })).unreviewed, []);
-  assert.deepEqual((await reviewVerdict(ledger.pool, { project: "storytree", increment: WHOLE_TAKEN, touched: both, handed: new Set() })).unreviewed, [], "a whole review covers both slices");
-  assert.deepEqual((await reviewVerdict(ledger.pool, { project: "storytree", increment: MINE, touched: ["code"], handed: new Set() })).unreviewed, []);
-  assert.deepEqual((await reviewVerdict(ledger.pool, { project: "storytree", increment: "increment_999999999999", touched: [], handed: new Set() })).unreviewed, []);
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: RETAKEN, touched: ["test"], handed: new Set() })).unreviewed, []);
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: WHOLE_TAKEN, touched: both, handed: new Set() })).unreviewed, [], "a whole review covers both slices");
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: MINE, touched: ["code"], handed: new Set() })).unreviewed, []);
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: "increment_999999999999", touched: [], handed: new Set() })).unreviewed, []);
 });
 
 test("4.49 each unreviewed slice is a problem naming the slice and the command that reviews it", () => {

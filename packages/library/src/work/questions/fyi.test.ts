@@ -139,7 +139,7 @@ async function fyiVerbs(t: TestContext) {
     assert.ok(verb, `fyi ${name} is declared`);
     return (await verb.act(inputs, context, WORDS)).text;
   };
-  const arcOf = async (id: string) => ((await library.get(id))!.fields as { arc?: string }).arc;
+  const arcOf = async (id: string) => (await library.list("fyi")).find((one) => one.id === id)!.fields.arc;
   return { library, act, arcOf };
 }
 
@@ -155,7 +155,6 @@ test("12.25 · fyi new says the arc it placed the FYI on, naming its id, or that
 
 test("12.26 · fyi unplaced lists, newest first, the FYIs placed on no arc, heard or not, each with its time, id, title and what it is about, and says so when there are none", async (t) => {
   const { library, act } = await fyiVerbs(t);
-  const unplacedFyis = () => (library as unknown as { unplacedFyis(): Promise<{ id: string }[]> }).unplacedFyis();
   assert.match(await act("unplaced", {}), /\b(no|none)\b/i, "nothing recorded yet");
 
   const arc = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
@@ -165,7 +164,7 @@ test("12.26 · fyi unplaced lists, newest first, the FYIs placed on no arc, hear
   await library.markFyisHeard([heard.id]);
   const onArc = await library.recordFyi({ title: "About the arc", what: "Placed", about: arc.id, by: "watcher", at: "2026-12-03T09:00:00.000Z" });
 
-  assert.deepEqual((await unplacedFyis()).map(({ id }) => id), [newer.id, older.id, heard.id], "newest first, heard ones too, placed ones left out");
+  assert.deepEqual((await library.unplacedFyis()).map(({ id }) => id), [newer.id, older.id, heard.id], "newest first, heard ones too, placed ones left out");
   const text = await act("unplaced", {});
   assert.ok(text.indexOf(newer.id) >= 0 && text.indexOf(newer.id) < text.indexOf(older.id) && text.indexOf(older.id) < text.indexOf(heard.id), text);
   assert.ok(!text.includes(onArc.id), text);
@@ -176,7 +175,6 @@ test("12.26 · fyi unplaced lists, newest first, the FYIs placed on no arc, hear
 
 test("12.27 · fyi list --increment lists the FYIs about the capabilities that increment lists or their contracts, wherever each is placed, newest first, each with the arc it sits on or that it is unplaced; it writes nothing and places no FYI a second time", async (t) => {
   const { library, act, arcOf } = await fyiVerbs(t);
-  const touching = (increment: string) => (library as unknown as { fyisTouching(increment: string): Promise<{ id: string }[]> }).fyisTouching(increment);
   const story = await library.addStory({ title: "Visitor can sign up" });
   const form = await library.addCapability({ title: "Email form", story: story.id });
   const other = await library.addCapability({ title: "Other", story: story.id });
@@ -201,7 +199,7 @@ test("12.27 · fyi list --increment lists the FYIs about the capabilities that i
   assert.equal(await arcOf(onCapability), arcA.id);
 
   const history = await library.history();
-  assert.deepEqual((await touching(increment.id)).map(({ id }) => id), [onCapability, onContract, early], "newest first, wherever placed");
+  assert.deepEqual((await library.fyisTouching(increment.id)).map(({ id }) => id), [onCapability, onContract, early], "newest first, wherever placed");
   const text = await act("list", { increment: increment.id });
   const at = [onCapability, onContract, early].map((id) => text.indexOf(id));
   assert.ok(at[0]! >= 0 && at[0]! < at[1]! && at[1]! < at[2]!, text);

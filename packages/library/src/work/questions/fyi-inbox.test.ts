@@ -86,7 +86,7 @@ test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, 
     const lib = await storytree.openProject(name);
     const placed = async (about: string, at: string) => {
       const made = await lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "session:lane", at });
-      return (await lib.get(made.id))!.fields as { arc?: string };
+      return (await lib.list("fyi")).find((one) => one.id === made.id)!.fields;
     };
     const story = await lib.addStory({ title: "Visitor can sign up" });
     const form = await lib.addCapability({ title: "Email form", story: story.id });

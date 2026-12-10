@@ -5,7 +5,11 @@ name: Capability list
 # (`node --import tsx packages/repo-checks/src/capability-list.mjs`). The check reads the pull request's
 # branch from GITHUB_HEAD_REF, and for one that names no increment reads the pull request's body
 # (the event payload at GITHUB_EVENT_PATH) for the first increment_<12 hex> it names; it says "not
-# checked" only when neither names one, which a merge queue's branch never does.
+# checked" only when neither names one, which a merge queue's branch never does. A pull request that
+# names no increment fails (Dependabot's is exempt). The job also checks the named increment's review
+# standing in the database storytree-quality (packages/library-host/src/review-read-grants.sql): a
+# finding standing, or a touched slice with no review taken, fails it; and in the merge queue it
+# re-checks the standing findings of the increment the head commit's merge message names.
 #
 # It reads the plan from the library on the Mint box through a read-only role (ADR-0952): the job
 # joins the tailnet as an ephemeral tag:ci node keylessly, with GitHub's OIDC token and the

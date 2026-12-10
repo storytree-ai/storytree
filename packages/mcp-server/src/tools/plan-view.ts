@@ -1,4 +1,4 @@
-import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type DayWindow, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
+import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type ArcMessage, type DayWindow, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
 import { oversizedSaid } from "@storytree/arc-surface/verbs";
 import { readClaims, readSessions } from "@storytree/session-management";
 import type { Answer, Call } from "./server.js";
@@ -137,6 +137,25 @@ function capabilityAnswer(plan: Plan, story: Story, capability: Capability): Ans
   return { text: [storyLine(story), ...capabilityLines(plan, capability), ...edgeLines(story, edges)].join("\n"), data: { stories: [{ ...shelved(plan, story, [capability]), edges }] } };
 }
 
+function messageText({ record }: ArcMessage): string {
+  const fields = record.fields as Record<string, unknown>;
+  return typeof fields["words"] === "string" ? fields["words"] : typeof fields["text"] === "string" ? fields["text"] : "";
+}
+
+function messageLines(messages: readonly ArcMessage[]): string[] {
+  return messages.flatMap((message) => {
+    const kind = typeof (message.record.fields as Record<string, unknown>)["kind"] === "string" ? `/${(message.record.fields as Record<string, unknown>)["kind"]}` : "";
+    return [`  - ${message.record.id}  ${message.record.type}${kind}  ${message.project}`, `      ${messageText(message)}`];
+  });
+}
+
+function messageData(messages: readonly ArcMessage[]) {
+  return messages.map((message) => {
+    const kind = (message.record.fields as Record<string, unknown>)["kind"];
+    return { id: message.record.id, type: message.record.type, ...(typeof kind === "string" ? { kind } : {}), project: message.project, text: messageText(message) };
+  });
+}
+
 async function partAnswer(plan: Plan, library: Library, id: string, budget: number): Promise<Answer> {
   for (const story of plan.tree.stories) {
     if (story.id === id) return storyAnswer(plan, story, budget);
@@ -145,8 +164,13 @@ async function partAnswer(plan: Plan, library: Library, id: string, budget: numb
   }
   const arc = plan.tree.arcs.find((one) => one.id === id);
   if (arc === undefined) return { text: `Nothing in the plan has the id ${id}: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`, refused: true };
-  const increments = plan.incrementsOf.get(id) ?? (await library.arcView(id))?.increments ?? [];
-  return { text: arcLines(plan, arc, increments).join("\n"), data: { arcs: [arc], increments: increments.map((increment) => ({ id: increment.id, title: increment.fields.title, status: increment.fields.status })) } };
+  const listed = plan.incrementsOf.get(id);
+  const [messages, view] = await Promise.all([library.arcMessages(id), listed === undefined ? library.arcView(id) : Promise.resolve(null)]);
+  const increments = listed ?? view?.increments ?? [];
+  return {
+    text: [...arcLines(plan, arc, increments), "", `Messages (${messages.length})`, ...messageLines(messages)].join("\n"),
+    data: { arcs: [arc], increments: increments.map((increment) => ({ id: increment.id, title: increment.fields.title, status: increment.fields.status })), messages: messageData(messages) },
+  };
 }
 
 function headOf(tree: Plan["tree"], project: string): string[] {

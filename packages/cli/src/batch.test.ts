@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { after, before, test } from "node:test";
+
+import { batch as runBatch } from "./batch.js";
 
 import { assertExitCode, BuiltCommand, inWorld, storytree, type World } from "./testing/cli.js";
 
@@ -89,4 +92,47 @@ test("1.57 · it ends with exit 0 and no answer when its input closes with no re
 
     assert.deepEqual(answers, []);
   });
+});
+
+async function answersFor(chunks: readonly (string | Buffer)[]): Promise<{ answers: Answer[]; argvs: string[][] }> {
+  let written = "";
+  const argvs: string[][] = [];
+  const code = await runBatch(
+    { cwd: process.cwd(), out: (text) => { written += text; }, err: () => {} },
+    Readable.from(chunks, { objectMode: true }),
+    async (argv, io) => {
+      argvs.push([...argv]);
+      io.out(argv.join("|"));
+      return 0;
+    },
+  );
+  assert.equal(code, 0);
+  return { answers: written.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Answer), argvs };
+}
+
+test("1.57 · a multi-byte character split across two chunks of the input reaches the command whole", async () => {
+  const bytes = Buffer.from(`${JSON.stringify({ id: "wide", argv: ["echo", "café→ok"] })}\n`);
+  const cut = bytes.indexOf(0xc3) + 1;
+  const arrow = bytes.indexOf(0xe2) + 1;
+  assert.ok(cut > 0 && arrow > cut);
+
+  const { answers, argvs } = await answersFor([bytes.subarray(0, cut), bytes.subarray(cut, arrow + 1), bytes.subarray(arrow + 1)]);
+
+  assert.deepEqual(argvs, [["echo", "café→ok"]]);
+  assert.deepEqual(answers, [{ id: "wide", code: 0, out: "echo|café→ok", err: "" }]);
+});
+
+test("1.57 · an input read as strings is split into requests the same as one read as bytes", async () => {
+  const first = JSON.stringify({ id: "one", argv: ["a", "é"] });
+  const second = JSON.stringify({ id: "two", argv: ["b"] });
+
+  const { answers } = await answersFor([`${first.slice(0, 10)}`, `${first.slice(10)}\n${second.slice(0, 5)}`, `${second.slice(5)}\n`]);
+
+  assert.deepEqual(answers.map((answer) => [answer.id, answer.out]).sort(), [["one", "a|é"], ["two", "b"]]);
+});
+
+test("1.57 · a last request line with no trailing newline is still answered", async () => {
+  const { answers } = await answersFor([Buffer.from(`${JSON.stringify({ id: "first", argv: ["a"] })}\n${JSON.stringify({ id: "last", argv: ["b"] })}`)]);
+
+  assert.deepEqual(answers.map((answer) => [answer.id, answer.out]).sort(), [["first", "a"], ["last", "b"]]);
 });

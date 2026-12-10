@@ -73,17 +73,19 @@ export function capabilityListFor(root, env = process.env) {
 }
 
 export async function capabilitiesOf(root, files, tree, options = {}) {
-  const { capabilitiesOfFiles } = await import("@storytree/map/code-survey");
+  const { capabilitiesOfFiles, isCapabilityJson } = await import("@storytree/map/code-survey");
   const owners = await capabilitiesOfFiles(root, files, tree, options);
-  return new Map([...owners].map(([file, { capability }]) => [file, capability]));
+  return new Map([...owners].map(([file, { capability, also = [] }]) => [file, isCapabilityJson(file) ? [capability, ...also] : capability]));
 }
 
 export function unlistedCapabilities(owners, listed, tree) {
   const titles = new Map(tree.stories.flatMap((story) => story.capabilities.map(({ id, title }) => [id, `${story.title} ${title}`])));
   const unlisted = new Map();
-  for (const [file, capability] of owners) {
-    if (listed.includes(capability)) continue;
-    unlisted.set(capability, [...(unlisted.get(capability) ?? []), file]);
+  for (const [file, held] of owners) {
+    for (const capability of [held].flat()) {
+      if (listed.includes(capability)) continue;
+      unlisted.set(capability, [...(unlisted.get(capability) ?? []), file]);
+    }
   }
   return [...unlisted].map(([capability, files]) => ({ capability, title: titles.get(capability) ?? capability, files }));
 }

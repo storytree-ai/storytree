@@ -53,7 +53,7 @@ test("4.1 a branch that changes a capability its increment does not list fails, 
   assert.equal(unlistedCapabilities(owners, [], tree).length, 2, "an empty list holds every capability the branch changes");
 });
 
-test("4.1 a changed capability.json is held by every capability it names, as the edit hook places it, and each one the increment does not list fails with that file", async (t) => {
+test("4.1 a changed capability.json whose text before the change is not given is held by every capability it names, as the edit hook places it, and each one the increment does not list fails with that file", async (t) => {
   const root = checkout(t);
   const json = "packages/till/src/capability.json";
   const receipt = "packages/till/src/receipt.ts";
@@ -63,6 +63,38 @@ test("4.1 a changed capability.json is held by every capability it names, as the
   assert.deepEqual(unlistedCapabilities(owners, ["cap-receipts"], tree), [{ capability: "cap-drawer", title: "The till 1 · The drawer", files: [json] }]);
   assert.deepEqual(unlistedCapabilities(owners, ["cap-drawer", "cap-receipts"], tree), []);
   assert.deepEqual(unlistedCapabilities(owners, [], tree).map(({ capability, files }) => [capability, files]), [["cap-drawer", [json]], ["cap-receipts", [json, receipt]]]);
+});
+
+test("4.1 given a capability.json's text before the change, it is held only by the capabilities of the entries the change touched, old and new, so an increment listing just those passes and one that edits the default line is held by the default's owners", async (t) => {
+  const root = checkout(t);
+  const json = "packages/till/src/capability.json";
+  const labels = { stories: [{ id: "story-till", title: "The till", capabilities: [{ id: "cap-drawer", title: "1 · The drawer" }, { id: "cap-receipts", title: "2 · Receipts" }, { id: "cap-labels", title: "3 · Labels" }] }] };
+  const write = (declaration) => writeFileSync(path.join(root, json), JSON.stringify(declaration));
+  const before = (declaration) => ({ readBase: (file) => (file === json ? JSON.stringify(declaration) : undefined) });
+
+  write({ exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts", "label.ts": "3 · Labels" } });
+  const renamed = await capabilitiesOf(root, [json], labels, { survey, ...before({ exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts", "label.ts": "2 · Receipts" } }) });
+  assert.deepEqual(Object.fromEntries(renamed), { [json]: ["cap-receipts", "cap-labels"] }, "one exception's value changed: its old and new capability, not the drawer's unchanged entry");
+  assert.deepEqual(unlistedCapabilities(renamed, ["cap-receipts", "cap-labels"], labels), [], "an increment listing only those passes");
+  assert.deepEqual(unlistedCapabilities(renamed, ["cap-drawer"], labels).map(({ capability }) => capability), ["cap-receipts", "cap-labels"]);
+
+  const unchanged = await capabilitiesOf(root, [json], labels, { survey, ...before({ exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts", "label.ts": "3 · Labels" } }) });
+  assert.deepEqual(Object.fromEntries(unchanged), {}, "an edit that changes no entry places the file on no capability");
+
+  const added = await capabilitiesOf(root, [json], labels, { survey, ...before({ exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts" } }) });
+  assert.deepEqual(Object.fromEntries(added), { [json]: ["cap-labels"] }, "an exception added is held by its capability alone");
+
+  write({ capability: "3 · Labels", exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts" } });
+  const dropped = await capabilitiesOf(root, [json], labels, { survey, ...before({ capability: "3 · Labels", exceptions: { "drawer.ts": "1 · The drawer", "receipt.ts": "2 · Receipts", "label.ts": "2 · Receipts" } }) });
+  assert.deepEqual(Object.fromEntries(dropped), { [json]: ["cap-receipts"] }, "an exception removed is held by its old capability alone, and the unchanged default line adds none");
+
+  write({ capability: "2 · Receipts", exceptions: { "drawer.ts": "1 · The drawer" } });
+  const redefaulted = await capabilitiesOf(root, [json], labels, { survey, ...before({ capability: "3 · Labels", exceptions: { "drawer.ts": "1 · The drawer" } }) });
+  assert.deepEqual(Object.fromEntries(redefaulted), { [json]: ["cap-labels", "cap-receipts"] }, "the default line changed: the old and new default's capability");
+
+  write({ capability: "2 · Receipts", exceptions: { "drawer.ts": "1 · The drawer" } });
+  const created = await capabilitiesOf(root, [json], labels, { survey, readBase: () => undefined });
+  assert.deepEqual(Object.fromEntries(created), { [json]: ["cap-receipts", "cap-drawer"] }, "a capability.json with no text before has every entry changed");
 });
 
 test("4.1 a file whose only change rewrites an import of a package the branch renames changes no capability", (t) => {

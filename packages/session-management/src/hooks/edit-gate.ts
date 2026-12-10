@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { DeclaredCapabilities, GateContext, ImportedFolderPlace, ReadsCode } from "../claims/edit-gate.js";
+import type { DeclaredCapabilities, EditedFile, GateContext, ImportedFolderPlace, ReadsCode, Replacement } from "../claims/edit-gate.js";
 import type { LocateOptions } from "@storytree/project-and-caller";
 import { patchEdits } from "./patch-files.js";
 import { cursorSession } from "./cursor.js";
@@ -15,7 +15,7 @@ export const EDIT_GATE = "--edit-gate";
 
 export const EDIT_GATE_STEP: Step = { name: "edit-gate", floorMs: 3_000, ceilingMs: 8_000 };
 
-export function editIn(harness: string, input: unknown): { session: string; folder: string; files: { path: string; text?: string }[] } | undefined {
+export function editIn(harness: string, input: unknown): { session: string; folder: string; files: EditedFile[] } | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   if (harness === "cursor") return cursorEditIn(input as Record<string, unknown>);
   if (harness === "pi") return piEditIn(input as Record<string, unknown>);
@@ -27,13 +27,23 @@ export function editIn(harness: string, input: unknown): { session: string; fold
   const given = toolInput as Record<string, unknown>;
   const files =
     harness === "claude-code" && (tool === "Write" || tool === "Edit" || tool === "MultiEdit") && isText(given.file_path)
-      ? [{ path: given.file_path, ...(tool === "Write" && typeof given.content === "string" ? { text: given.content } : {}) }]
+      ? [{ path: given.file_path, ...(tool === "Write" && typeof given.content === "string" ? { text: given.content } : {}), ...replacementsOf(tool, given) }]
       : harness === "claude-code" && tool === "NotebookEdit" && isText(given.notebook_path)
         ? [{ path: given.notebook_path }]
         : harness === "codex" && tool === "apply_patch" && typeof given.command === "string"
           ? patchEdits(given.command)
           : [];
   return files.length === 0 ? undefined : { session, folder, files };
+}
+
+function replacementsOf(tool: unknown, given: Record<string, unknown>): { replacements?: Replacement[] } {
+  const each = (one: unknown): Replacement[] => {
+    if (typeof one !== "object" || one === null) return [];
+    const { old_string: from, new_string: to, replace_all: all } = one as Record<string, unknown>;
+    return typeof from === "string" && typeof to === "string" ? [{ old_string: from, new_string: to, ...(all === true ? { replace_all: true } : {}) }] : [];
+  };
+  const found = tool === "Edit" ? each(given) : tool === "MultiEdit" && Array.isArray(given.edits) ? given.edits.flatMap(each) : [];
+  return found.length === 0 ? {} : { replacements: found };
 }
 
 function selfNamedEditIn(input: Record<string, unknown>): ReturnType<typeof editIn> {

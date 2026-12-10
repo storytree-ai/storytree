@@ -38,9 +38,10 @@ export interface FileOwner {
 
 export async function capabilitiesOfFiles(root: string, files: readonly string[], tree: AnnotatedTree, {
   readText = (file: string) => readFileSync(path.join(root, file), "utf8"),
+  readBase,
   alsoOwned = ALSO_OWNED,
   survey = (plan: AnnotatedTree) => codeSurveyReader({ checkout: "current", alsoOwned }).read(root, plan),
-}: { readText?(file: string): string | undefined; alsoOwned?: AlsoOwned; survey?(tree: AnnotatedTree): Promise<ProjectSurvey> } = {}): Promise<Map<string, FileOwner>> {
+}: { readText?(file: string): string | undefined; readBase?(file: string): string | undefined; alsoOwned?: AlsoOwned; survey?(tree: AnnotatedTree): Promise<ProjectSurvey> } = {}): Promise<Map<string, FileOwner>> {
   const owners = new Map<string, FileOwner>();
   const undeclared: string[] = [];
   const read = (file: string): string | undefined => {
@@ -66,7 +67,8 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
     const titled = (title: string) => story.capabilities.find((own) => titleNumber(own.title) === titleNumber(title) && sameTitle(title, own.title));
     if (isCapabilityJson(file)) {
       const declaration = declarationAt(path.posix.dirname(file));
-      const named = [declaration?.capability, ...Object.values(declaration?.exceptions ?? {})].flatMap((title) => (title === undefined ? [] : [titled(title)?.id]));
+      const before = readBase === undefined ? undefined : capabilityJsonFrom(baseOf(readBase, file) ?? "");
+      const named = changedTitles(before, declaration).flatMap((title) => (title === undefined ? [] : [titled(title)?.id]));
       const [capability, ...also] = [...new Set(named.filter((id) => id !== undefined))];
       if (capability !== undefined) owners.set(file, { capability, inferred: false, ...(also.length === 0 ? {} : { also }) });
       continue;
@@ -90,6 +92,24 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
   }
   for (const file of undeclared) if (inferred.has(file)) owners.set(file, { capability: inferred.get(file)!, inferred: true });
   return owners;
+}
+
+function baseOf(readBase: (file: string) => string | undefined, file: string): string | undefined {
+  try {
+    return readBase(file);
+  } catch {
+    return undefined;
+  }
+}
+
+function entriesOf(declaration: CapabilityJson | undefined): Map<string, string> {
+  return new Map([...(declaration?.capability === undefined ? [] : [["", declaration.capability] as const]), ...Object.entries(declaration?.exceptions ?? {}).map(([key, title]) => [`exception:${key}`, title] as const)]);
+}
+
+function changedTitles(before: CapabilityJson | undefined, after: CapabilityJson | undefined): (string | undefined)[] {
+  const was = entriesOf(before);
+  const now = entriesOf(after);
+  return [...new Set([...was.keys(), ...now.keys()])].flatMap((key) => (was.get(key) === now.get(key) ? [] : [was.get(key), now.get(key)]));
 }
 
 const RE_EXPORT = /^\s*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s*from\s*(["'])[^"']*\1\s*;?/;

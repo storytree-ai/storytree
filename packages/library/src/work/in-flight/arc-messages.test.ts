@@ -110,3 +110,170 @@ test("10.76 · arcMessages returns live local and factory voice and feedback rec
   assert.deepEqual(messages[0]?.record.fields, { kind: "idea", session: "voice-test", words: "Local oldest", channel: "voice", arc: arc.id }, "the raw v1 voice record is read through records.current");
   assert.equal(messages[1]?.record.dormant, true, "the factory voice kind need not be mounted");
 });
+
+test("10.77 · arcMessages(id) also returns the FYIs placed on the arc, heard or not, among its feedback notes oldest first, and leaves out an FYI placed on another arc or on none", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional() }).strict() }]);
+  t.after(undo);
+  const product = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${product}`]);
+    }
+  });
+  const library = await storytree.openProject(product);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const otherArc = await library.createArc({ title: "Other", intent: "Elsewhere", endState: "Elsewhere done" });
+  const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+  const fyi = (id: string, minute: number, fields: Record<string, unknown>): StoredMessage => ({
+    id,
+    type: "fyi",
+    at: at(minute),
+    fields: { title: `FYI ${id}`, what: "It happened", about: "PR #12", by: "watcher", at: at(minute), ...fields },
+  });
+  const unheard = fyi("fyi_000000000001", 1, { arc: arc.id });
+  const feedback = { id: "feedback_000000000002", type: "feedback", at: at(2), fields: { text: "Feedback second", arc: arc.id } };
+  const heard = fyi("fyi_000000000003", 3, { arc: arc.id, heardAt: at(9) });
+  await store(product, [
+    heard,
+    feedback,
+    unheard,
+    fyi("fyi_000000000004", 4, { arc: otherArc.id }),
+    fyi("fyi_000000000005", 5, {}),
+  ]);
+
+  const messages = await (library as unknown as { arcMessages(id: string): Promise<{ record: SchemaRecord; project: string }[]> }).arcMessages(arc.id);
+  assert.deepEqual(messages.map(({ record }) => record.id), [unheard.id, feedback.id, heard.id]);
+  assert.deepEqual(messages.map(({ project }) => project), [product, product, product]);
+  assert.deepEqual(messages[0]?.record, await library.get(unheard.id));
+});
+
+test("10.78 · arcMessages(id) also returns the questions on the arc, open and settled, among its other messages oldest first, each with its id and fields, and leaves out a question on another arc", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional() }).strict() }]);
+  t.after(undo);
+  const product = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${product}`]);
+    }
+  });
+  const library = await storytree.openProject(product);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const otherArc = await library.createArc({ title: "Other", intent: "Elsewhere", endState: "Elsewhere done" });
+  const ask = (on: string, title: string) => library.raiseQuestion({ arc: on, title, stakes: "Routing needs one.", statement: `${title} Which?`, context: "Two.", options: "First or second." });
+  const open = await ask(arc.id, "Which note?");
+  const toSettle = await ask(arc.id, "Which target?");
+  await ask(otherArc.id, "Which elsewhere?");
+  await library.settleQuestion(toSettle.id, { answer: "The second." });
+  const early = { id: "feedback_000000000001", type: "feedback", at: "2026-01-01T00:01:00.000Z", fields: { text: "Feedback before the questions", arc: arc.id } };
+  const late = { id: "feedback_000000000002", type: "feedback", at: "2099-01-01T00:01:00.000Z", fields: { text: "Feedback after the questions", arc: arc.id } };
+  await store(product, [late, early]);
+
+  const messages = await library.arcMessages(arc.id);
+  const settled = await library.get(toSettle.id);
+  assert.ok(settled !== null && settled.fields["lifecycle" as never] === "settled", "the second question is settled");
+  assert.ok(open.createdAt < toSettle.createdAt, "the questions were raised in order");
+  assert.deepEqual(messages.map(({ record }) => record.id), [early.id, open.id, toSettle.id, late.id]);
+  assert.deepEqual(messages.map(({ project }) => project), [product, product, product, product]);
+  assert.deepEqual(messages[1]?.record, await library.get(open.id), "the open question with every field it carries");
+  assert.deepEqual(messages[2]?.record, settled, "the settled question with its answer");
+});
+
+test("10.79 · arcMessages leaves out every message a newer one replaces (a voice note's supersedes, an FYI's, question's or feedback note's replaces) or a reply answers (an FYI's or question's answers), wherever the replacing message sits, in the project or its factory, and edits none of them", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional(), replaces: z.array(z.string()).optional() }).strict() }]);
+  t.after(undo);
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${factory}`, `storytree_${product}`]);
+    }
+  });
+  const made = await storytree.openProject(factory);
+  await made.markFactory();
+  const before = await storytree.openProject(product);
+  await before.recordFactory(factory);
+  await before.close();
+  const library = await storytree.openProject(product, { kinds: [VOICE_V2] });
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+  const feedback = (id: string, minute: number, fields: Record<string, unknown>): StoredMessage => ({ id, type: "feedback", at: at(minute), fields: { text: `Feedback ${id}`, arc: arc.id, ...fields } });
+  const fyi = (id: string, minute: number, fields: Record<string, unknown>): StoredMessage => ({ id, type: "fyi", at: at(minute), fields: { title: `FYI ${id}`, what: "It happened", about: "PR #12", by: "watcher", at: at(minute), ...fields } });
+  const question = (id: string, minute: number, fields: Record<string, unknown>): StoredMessage => ({ id, type: "question", at: at(minute), fields: { arc: arc.id, title: "Which?", stakes: "Routing", statement: "Which one?", context: "Two", options: "A or B", lifecycle: "open", ...fields } });
+
+  const replacedByFyi = voice("voice.note_000000000001", at(1), { text: "Replaced by a local FYI", arc: arc.id });
+  const replacedFromFactory = voice("voice.note_000000000002", at(2), { text: "Factory note replaced by a local FYI", arc: arc.id, arcProject: product });
+  const superseded = feedback("feedback_000000000003", 3, {});
+  const replacedByFeedback = voice("voice.note_000000000005", at(5), { text: "Replaced by feedback", arc: arc.id });
+  const answeredByQuestion = voice("voice.note_000000000007", at(7), { text: "Answered by a question", arc: arc.id, arcProject: product });
+  const answeredByFyi = feedback("feedback_000000000009", 9, {});
+  const replacedFyi = fyi("fyi_000000000016", 16, { arc: arc.id });
+  const replacedByUnplaced = voice("voice.note_000000000019", at(19), { text: "Replaced by an unplaced FYI", arc: arc.id });
+  const live = {
+    replacingFyi: fyi("fyi_00000000000a", 10, { arc: arc.id, replaces: [replacedByFyi.id, replacedFromFactory.id] }),
+    replacingFeedback: feedback("feedback_00000000000c", 12, { replaces: [replacedByFeedback.id] }),
+    answeringQuestion: question("question_00000000000d", 13, { answers: answeredByQuestion.id }),
+    answeringFyi: fyi("fyi_00000000000e", 14, { arc: arc.id, answers: answeredByFyi.id }),
+    unrelated: voice("voice.note_00000000000f", at(15), { text: "Nothing names it", arc: arc.id }),
+    replacingFyiOfFyi: fyi("fyi_000000000017", 17, { arc: arc.id, replaces: [replacedFyi.id] }),
+  };
+  await store(product, [
+    replacedByFyi,
+    replacedFromFactory,
+    superseded,
+    replacedByFeedback,
+    answeredByQuestion,
+    answeredByFyi,
+    replacedFyi,
+    replacedByUnplaced,
+    ...Object.values(live),
+    fyi("fyi_000000000018", 18, { replaces: [replacedByUnplaced.id] }),
+  ]);
+  await store(factory, [
+    voice("voice.note_00000000000b", at(11), { text: "Factory voice note placed on no arc", supersedes: [superseded.id] }),
+    voice("voice.note_000000000020", at(20), { text: "Factory note for the arc", arc: arc.id, arcProject: product }),
+  ]);
+  const hidden = [replacedByFyi, replacedByFeedback, superseded, answeredByFyi, replacedFyi, replacedByUnplaced];
+  const stored = await Promise.all(hidden.map(({ id }) => library.get(id)));
+
+  const messages = await library.arcMessages(arc.id);
+  assert.deepEqual(messages.map(({ record }) => record.id), [
+    live.replacingFyi.id,
+    live.replacingFeedback.id,
+    live.answeringQuestion.id,
+    live.answeringFyi.id,
+    live.unrelated.id,
+    live.replacingFyiOfFyi.id,
+    "voice.note_000000000020",
+  ]);
+  assert.deepEqual(await Promise.all(hidden.map(({ id }) => library.get(id))), stored, "a replaced message is left as it was");
+  assert.ok(stored.every((record) => record !== null), "each replaced message is still stored");
+});
+
+test("10.79 · arcMessages still lists, on its arc, an FYI about a research record whose replaces names the automatic FYI it replaced in place", async (t: TestContext) => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${project}`]);
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const research = await library.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+  await library.addIncrement({ arc: arc.id, title: "Choose an engine", objective: "Test it", body: "Red then green", links: [research.id] });
+  const automatic = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.equal(automatic.length, 1, "the research record raised one automatic FYI");
+  const written = await library.recordFyi({ title: "hand written", what: "Read the findings first", about: research.id, by: "session:s", at: "2026-12-01T09:00:00.000Z", replaces: [automatic[0]!.id] } as never);
+  assert.equal(written.id, automatic[0]!.id, "the automatic FYI was replaced in place");
+  assert.deepEqual((await library.arcMessages(arc.id)).map(({ record }) => record.id), [written.id]);
+});

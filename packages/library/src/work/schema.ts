@@ -138,6 +138,8 @@ export const WORK_RECORD_SCHEMAS = {
       settledBy: z.string().optional(),
       verifiedAt: nonEmpty.optional(),
       leaseDays: z.number().int().positive().optional(),
+      replaces: ids.optional(),
+      answers: nonEmpty.optional(),
       presenting: z.object({ session: nonEmpty, since: nonEmpty }).strict().optional(),
       prep: z
         .object({ at: nonEmpty, stance: z.enum(["agrees", "differs", "retire"]), reason: nonEmpty.optional(), editedAt: nonEmpty.optional() })
@@ -172,7 +174,7 @@ export const WORK_RECORD_SCHEMAS = {
       at: nonEmpty,
     })
     .strict(),
-  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), carries: z.number().int().min(2).optional() }).strict(),
+  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), arc: nonEmpty.optional(), carries: z.number().int().min(2).optional(), replaces: ids.optional(), answers: nonEmpty.optional() }).strict(),
 } as const;
 
 export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHEMAS, number>> = {

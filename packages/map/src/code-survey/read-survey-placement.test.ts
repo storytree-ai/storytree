@@ -43,6 +43,34 @@ test("8.17 a changed file is placed by its own declaration, a test file's by its
   }
 });
 
+test("8.17 a changed capability.json given its text before the change is placed by the entries the change touched, old value then new, the default line first; with no text before given it is placed by every entry, and a title no capability of the story has is dropped", async () => {
+  const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-cart", title: "4 · Cart" }, { id: "cap-pay", title: "5 · Pay" }] }] } as unknown as AnnotatedTree;
+  const json = "packages/shop/src/capability.json";
+  const placed = async (now: object, before?: object | "new" | "throws") => {
+    const owners = await capabilitiesOfFiles("/nowhere", [json], plan, {
+      readText: () => JSON.stringify(now),
+      survey: async () => ({}),
+      ...(before === undefined ? {} : { readBase: () => (before === "throws" ? (() => { throw new Error("no such file"); })() : before === "new" ? undefined : JSON.stringify(before)) }),
+    });
+    return owners.get(json);
+  };
+  const entries = { "claim.ts": "3 · Claims", "cart.ts": "4 · Cart" };
+
+  assert.deepEqual(await placed({ exceptions: entries }, { exceptions: { ...entries, "cart.ts": "5 · Pay" } }), { capability: "cap-pay", inferred: false, also: ["cap-cart"] }, "one exception's value changed: the old value's capability, then the new, not the unchanged entry's");
+  assert.equal(await placed({ exceptions: entries }, { exceptions: entries }), undefined, "no entry changed: no capability");
+  assert.deepEqual(await placed({ exceptions: entries }, { exceptions: { "claim.ts": "3 · Claims" } }), { capability: "cap-cart", inferred: false }, "an exception added: its capability alone");
+  assert.deepEqual(await placed({ exceptions: { "claim.ts": "3 · Claims" } }, { exceptions: entries }), { capability: "cap-cart", inferred: false }, "an exception removed: its old capability alone");
+  assert.deepEqual(await placed({ capability: "5 · Pay", exceptions: entries }, { capability: "4 · Cart", exceptions: entries }), { capability: "cap-cart", inferred: false, also: ["cap-pay"] }, "the default line changed: the old default then the new");
+  assert.deepEqual(await placed({ capability: "5 · Pay", exceptions: entries }, { exceptions: entries }), { capability: "cap-pay", inferred: false }, "a default line added: its capability alone");
+  assert.deepEqual(await placed({ exceptions: { ...entries, "cart.ts": "9 · Gone" } }, { exceptions: entries }), { capability: "cap-cart", inferred: false }, "a title no capability of the story has is dropped");
+
+  const every = { capability: "cap-pay", inferred: false, also: ["cap-claims", "cap-cart"] };
+  const whole = { capability: "5 · Pay", exceptions: entries };
+  assert.deepEqual(await placed(whole), every, "no readBase: every entry's capability");
+  assert.deepEqual(await placed(whole, "new"), every, "a file with no text before: every entry changed");
+  assert.deepEqual(await placed(whole, "throws"), every, "a text before that cannot be read: every entry changed");
+});
+
 test("8.70 a file under plugins/<plugin>/ is placed in that plugin's story by the capability it declares, as a file under packages/<package>/ is in its story; a plugins/ file of no plugin story, a non-plugin story's name included, is placed nowhere", async () => {
   const plan = { arcs: [], stories: [
     { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-shop-tools", title: "2 · The read tools" }] },

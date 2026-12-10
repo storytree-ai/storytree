@@ -157,6 +157,8 @@ const LIBRARY_API = [
   "changesSince",
   "recordFyi",
   "unheardFyis",
+  "unplacedFyis",
+  "fyisTouching",
   "markFyisHeard",
   "createPluginRecord",
   "createStoryRecord",

@@ -14,7 +14,7 @@ const raise = verb({
     family: "question",
     name: "new",
     summary: "raise a question for the owner on an arc, optionally holding increments on it",
-    usage: "question new --arc <arc> --title <t> --stakes … --statement … --context … --options … [--analogy …] [--diagram …] [--recommendation …] [--links a,b] [--hold <increment>]…",
+    usage: "question new --arc <arc> --title <t> --stakes … --statement … --context … --options … [--analogy …] [--diagram …] [--recommendation …] [--links a,b] [--replaces a,b] [--answers <note>] [--hold <increment>]…",
   },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -28,13 +28,16 @@ const raise = verb({
     diagram: { kind: "text", optional: true, describe: "a diagram" },
     recommendation: { kind: "text", optional: true, describe: "a recommendation, marked non-binding" },
     links: { kind: "text", optional: true, describe: "the records it cites as evidence, comma-separated; those its words name are linked too" },
+    replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated" },
+    answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers" },
     hold: { kind: "text", many: true, optional: true, describe: "an increment on its arc to hold on it" },
   },
   writes: true,
-  async act({ hold: holds, links, ...given }, context: ArcVerbContext) {
+  async act({ hold: holds, links, replaces, ...given }, context: ArcVerbContext) {
     const fields: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(given)) if (value !== undefined) fields[name] = valueOf(value);
     if (links !== undefined) fields.links = links.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    if (replaces !== undefined) fields.replaces = replaces.split(",").map((id) => id.trim()).filter((id) => id !== "");
     const { library } = context;
     const arc = typeof fields.arc === "string" ? fields.arc : undefined;
     const increments = holds.length === 0 || arc === undefined ? [] : ((await library.arcView(arc))?.increments ?? []);
@@ -45,7 +48,7 @@ const raise = verb({
       }
       return increment;
     });
-    const question = await library.raiseQuestion(fields as never, context.writer);
+    const question = await library.raiseQuestion(fields as never, context.writer).catch(refused);
     let released = "";
     for (const increment of held) {
       await library.editIncrement(increment.id, { heldOn: [...(increment.fields.heldOn ?? []), question.id] }, context.writer);

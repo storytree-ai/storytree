@@ -322,3 +322,52 @@ test("18.5 · with a reason given that a voice run holds the box, a wake with no
   });
 });
 
+
+const PLACES = [{ project: "alpha", checkout: "/work/alpha" }, { project: "docflow", checkout: "/work/docflow" }];
+
+function groupOf(brief: string, project: string): string {
+  const lines = brief.split("\n");
+  const headers = PLACES.map((place) => lines.findIndex((line, at) => at > 0 && line.includes(place.project) && line.includes(place.checkout)));
+  const start = headers[PLACES.findIndex((place) => place.project === project)]!;
+  assert.ok(start > 0, `the brief has a group naming ${project} and its checkout:\n${brief}`);
+  const end = headers.filter((at) => at > start).sort((a, b) => a - b)[0] ?? lines.length;
+  return lines.slice(start, end).join("\n");
+}
+
+test("18.5 · with the places given, the brief works in the own project's checkout and groups the run's questions by project, each group naming its project and checkout, the qualified id under its project and the bare id under the own, and tells the session to give --project for the other", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0], `docflow:${Q[1]}`], { places: PLACES });
+    const run = box.launched[0]!;
+    assert.deepEqual(run.questions, [Q[0], `docflow:${Q[1]}`]);
+    const brief = await readFile(run.files.brief, "utf8");
+
+    const first = brief.split("\n")[0]!;
+    assert.ok(first.includes("/work/alpha"), `the first line names the own checkout: ${first}`);
+    assert.equal(first.includes("~/code/storytree03"), false, first);
+    const own = groupOf(brief, "alpha");
+    const other = groupOf(brief, "docflow");
+    assert.ok(own.includes(Q[0]) && !own.includes(Q[1]), own);
+    assert.ok(other.includes(Q[1]) && !other.includes(Q[0]), other);
+    assert.match(brief, /--project docflow/);
+  });
+});
+
+test("18.5 · a qualified id raised while an attempt runs stays pending qualified and starts no second run, then reaches the follow-on's brief under its own project", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { places: PLACES });
+    const first = box.launched[0]!;
+    await box.unitStarts(first, 4242);
+
+    const queued = await box.wake([`docflow:${Q[1]}`], { at: 60, places: PLACES });
+    assert.equal(queued.state, "running");
+    assert.deepEqual(await box.pending(), [`docflow:${Q[1]}`]);
+    assert.equal(box.launched.length, 1, "one lease: a raise in another project starts no second run");
+
+    await box.unitEnds(first, 0);
+    await box.wake([], { at: 120, places: PLACES });
+    const second = box.launched[1]!;
+    assert.deepEqual(second.questions, [`docflow:${Q[1]}`]);
+    const other = groupOf(await readFile(second.files.brief, "utf8"), "docflow");
+    assert.ok(other.includes(Q[1]), other);
+  });
+});

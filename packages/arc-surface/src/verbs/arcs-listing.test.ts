@@ -137,3 +137,69 @@ test("3.53 · arc show ends with live messages oldest first, each kind, differen
   assert.ok(feedbackLine?.includes("feedback") && !feedbackLine.includes(project), `local feedback needs no source project: ${feedbackLine}`);
   assert.ok(voiceLine?.includes("voice.note") && voiceLine.includes("idea") && voiceLine.includes("factory-product"), `voice kind and different source project: ${voiceLine}`);
 });
+
+test("3.54 · arc show lists an FYI placed on the arc among its messages as fyi, with its title and what happened as its text", async (t) => {
+  const { library, project } = await aProject(t);
+  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const fyi = {
+    id: "fyi_000000000401",
+    type: "fyi",
+    version: 1,
+    fields: { title: "The exemptions list changed", what: "Two paths were added\nto the secret check", about: "PR #31", by: "watcher", at: "2026-01-01T00:01:00.000Z", arc: arc.id },
+    createdAt: "2026-01-01T00:01:00.000Z",
+    updatedAt: "2026-01-01T00:01:00.000Z",
+  } as unknown as SchemaRecord;
+  const withMessages = new Proxy(library, {
+    get(target, key) {
+      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: fyi, project }] : [];
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const context: ArcVerbContext = { library: withMessages, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const show = ARC_FAMILIES.find((family) => family.name === "arc")!.verbs.find((one) => "name" in one.command && one.command.name === "show") as Verb<VerbInputs, ArcVerbContext>;
+  const { text } = await show.act({ arc: arc.id }, context, WORDS);
+
+  const messages = text.slice(text.indexOf("Messages ("));
+  const line = messages.split("\n").find((one) => one.includes(fyi.id));
+  assert.ok(line?.includes("fyi"), `listed as fyi:\n${messages}`);
+  assert.ok(messages.includes("The exemptions list changed") && messages.includes("Two paths were added\nto the secret check"), `its title and what:\n${messages}`);
+});
+
+test("3.55 · arc show lists a question on the arc among its messages as question, its text its title, lifecycle and statement, then for a settled one its answer; a voice note answering a question says which question it replies to", async (t) => {
+  const { library, project } = await aProject(t);
+  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+  const toSettle = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+  await library.settleQuestion(toSettle.id, { answer: "The second." });
+  const settled = await library.get(toSettle.id);
+  assert.ok(settled !== null, "the settled question is read back");
+  const reply = {
+    id: "voice.note_000000000501",
+    type: "voice.note",
+    version: 1,
+    fields: { kind: "answer", session: "voice-test", text: "Take the second.\nIt is safer.", arc: arc.id, question: toSettle.id },
+    createdAt: "2099-01-01T00:02:00.000Z",
+    updatedAt: "2099-01-01T00:02:00.000Z",
+    dormant: true,
+  } as unknown as SchemaRecord;
+  const withMessages = new Proxy(library, {
+    get(target, key) {
+      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: open, project }, { record: settled, project }, { record: reply, project }] : [];
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const context: ArcVerbContext = { library: withMessages, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const show = ARC_FAMILIES.find((family) => family.name === "arc")!.verbs.find((one) => "name" in one.command && one.command.name === "show") as Verb<VerbInputs, ArcVerbContext>;
+  const { text } = await show.act({ arc: arc.id }, context, WORDS);
+
+  const messages = text.slice(text.indexOf("Messages ("));
+  const lines = messages.split("\n");
+  const textBeneath = (id: string) => lines[lines.findIndex((line) => line.startsWith(`  - ${id}`)) + 1];
+  assert.equal(lines.find((line) => line.startsWith(`  - ${open.id}`)), `  - ${open.id}  question`, messages);
+  assert.equal(textBeneath(open.id), "      Which note? (open): Which note comes first?", messages);
+  assert.equal(lines.find((line) => line.startsWith(`  - ${toSettle.id}`)), `  - ${toSettle.id}  question`, messages);
+  assert.equal(textBeneath(toSettle.id), "      Which target? (settled): Which target is right? Answer: The second.", messages);
+  assert.ok(messages.includes(`      Replies to ${toSettle.id}: Take the second.\nIt is safer.`), `the voice note names the question it replies to:\n${messages}`);
+});

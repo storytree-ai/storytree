@@ -71,6 +71,7 @@ export interface Box {
   wake(raised: readonly string[], options?: {
     at?: number;
     held?: string;
+    places?: readonly { readonly project: string; readonly checkout: string }[];
     launch?: (run: PrepRun) => void | Promise<void>;
     tell?: (fyi: Told) => Promise<unknown>;
     record?: (outcome: ScheduledOutcome) => void | Promise<unknown>;
@@ -133,7 +134,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
     recorded,
     live,
     units,
-    wake: (raised, { at = 0, held, launch, tell, record, unitState, graceMs } = {}) =>
+    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs } = {}) =>
       wakeQuestionPrep({
         dir,
         raised,
@@ -147,6 +148,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
         takeLease: guard.takeLease,
         releaseLease: guard.releaseLease,
         ...(held === undefined ? {} : { held }),
+        ...(places === undefined ? {} : { places }),
         ...(graceMs === undefined ? {} : { graceMs }),
       }),
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),

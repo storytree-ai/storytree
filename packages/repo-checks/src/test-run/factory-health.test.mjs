@@ -273,7 +273,7 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
   assert.equal(existsSync(last), false);
 });
 
-test("7.24 · the factory-health tick runs pnpm through the corepack beside its node when PATH holds no pnpm, for its install, telling, retention pass and recording, and does not fail with 127", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+test("7.24 · the factory-health tick runs pnpm through the corepack beside its node when PATH holds no pnpm, for its install, telling, retention pass and recording, and does not fail with 127", { skip: process.platform !== "linux" ?"platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-corepack-")));
   t.after(() => removeTemp(root));
   const runner = path.join(root, "runner");

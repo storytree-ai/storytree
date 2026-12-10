@@ -464,6 +464,9 @@ importers:
       '@storytree/mcp-server':
         specifier: workspace:*
         version: link:../mcp-server
+      '@storytree/plan-usage':
+        specifier: workspace:*
+        version: link:../plan-usage
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller

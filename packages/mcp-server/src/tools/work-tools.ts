@@ -31,13 +31,14 @@ export function registerWorkTools(define: Define): void {
 function parkIncrementTool(define: Define): void {
   define(
     "park_increment",
-    "Park an increment of work on an arc, as a proposal: what it is, its objective, and its breakdown in the body. Leave its capabilities empty unless you know them: the session that claims it fills them in as it plans (ADR-0949 D2); cite its stories, notes or decisions as links. To park work that must wait on the owner, raise the question first (raise_question, with no holds) and park the increment held_on it, so it is held from the moment it exists: parking first and holding it after leaves it open to be claimed in between. Likewise, park a later step of a chain waits_on the step before it, so it is never ready for a moment before a wait is set. Work only the owner can do that is not a decision (a sign-in, a spend, an action on his machine) is parked with wait_for_owner, its note, so it is born waiting for him rather than set_wait after. To record work that landed without ever being parked, give its outcome, and it is born closed. Parking work on a closed arc re-opens it.",
+    "Park an increment of work on an arc, as a proposal: what it is, its objective, and its breakdown in the body. In storytree's own project, the parking session gives the increment's text and contracts to the explorer subagent on Sonnet, then supplies the predicted capabilities list or an explicit none-needed reason; other projects keep the list optional. The list is a prediction: the taking session claims what it actually needs, including capabilities discovered mid-work. Cite its stories, notes or decisions as links. To park work that must wait on the owner, raise the question first (raise_question, with no holds) and park the increment held_on it, so it is held from the moment it exists: parking first and holding it after leaves it open to be claimed in between. Likewise, park a later step of a chain waits_on the step before it, so it is never ready for a moment before a wait is set. Work only the owner can do that is not a decision (a sign-in, a spend, an action on his machine) is parked with wait_for_owner, its note, so it is born waiting for him rather than set_wait after. To record work that landed without ever being parked, give its outcome, and it is born closed. Parking work on a closed arc re-opens it.",
     z.object({
       arc: id("arc"),
       title: z.string().min(1).describe("What it is called: a short name"),
       objective: z.string().min(1).describe("What it delivers, in a sentence"),
       body: z.string().min(1).describe("The increment itself: how the work breaks down"),
-      capabilities: z.array(z.string().min(1)).optional().describe("The ids of the capabilities it changes, and nothing else: its lock list"),
+      capabilities: z.array(z.string().min(1)).optional().describe("The ids of the capabilities the parking session predicts it changes, and nothing else"),
+      none_needed: z.string().min(1).optional().describe("Why the parking session predicts no capabilities are needed"),
       links: z.array(z.string().min(1)).optional().describe("The ids of anything else it cites: its stories, notes or decisions, and the contracts it makes true"),
       remedies: z.array(z.string().min(1)).optional().describe("The ids of the live friction it remedies: it is born as the fix those friction can be routed to (route: tool), with no add_remedies call; friction that is not live is refused"),
       held_on: z.array(z.string().min(1)).optional().describe("The ids of open questions it is born held on: it waits on the owner's answer until each is settled"),
@@ -49,7 +50,7 @@ function parkIncrementTool(define: Define): void {
       pool: z.literal("never").optional().describe("\"never\": the pool never dispatches it, as a drill's scratch increment; leave it out for ordinary work"),
       outcome: z.object({ disposition, pr, note }).optional().describe("Only for work that already landed without being parked: how it closed"),
     }),
-    async ({ arc, title, objective, body, capabilities, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, pool, outcome }, { library, storytree, writer }) => {
+    async ({ arc, title, objective, body, capabilities, none_needed, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, pool, outcome }, { library, storytree, writer }) => {
       if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
       const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
       if ("refused" in named) return named.refused;
@@ -60,6 +61,7 @@ function parkIncrementTool(define: Define): void {
         objective,
         body,
         ...(capabilities === undefined ? {} : { capabilities }),
+        ...(none_needed === undefined ? {} : { noneNeeded: none_needed }),
         ...(links === undefined ? {} : { links }),
         ...(remedies === undefined ? {} : { remedies }),
         ...(held_on === undefined ? {} : { heldOn: held_on }),
@@ -385,11 +387,12 @@ export async function machineChecked(storytree: Storytree, name: string): Promis
 
 export interface IncrementChanges {
   capabilities?: string[] | undefined;
+  none_needed?: string | undefined;
   machine?: string | undefined;
   escape?: { caused_by: string; commit?: string | undefined; story: string } | "none" | undefined;
 }
 
-export async function incrementFields(target: string, { capabilities, machine, escape }: IncrementChanges, call: Call): Promise<{ fields: Record<string, unknown> } | { refused: Answer }> {
+export async function incrementFields(target: string, { capabilities, none_needed, machine, escape }: IncrementChanges, call: Call): Promise<{ fields: Record<string, unknown> } | { refused: Answer }> {
   if (capabilities !== undefined) {
     const had = ((await call.library.get(target))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
     const shared = await sharedCapability(target, capabilities.filter((capability) => !had.includes(capability)), call);
@@ -400,6 +403,7 @@ export async function incrementFields(target: string, { capabilities, machine, e
   return {
     fields: {
       ...(capabilities === undefined ? {} : { capabilities }),
+      ...(none_needed === undefined ? {} : { noneNeeded: none_needed === "none" ? undefined : none_needed }),
       ...(named ?? {}),
       ...(escape === undefined ? {} : { escape: escape === "none" ? undefined : { causedBy: escape.caused_by, ...(escape.commit === undefined ? {} : { commit: escape.commit }), story: escape.story } }),
     },

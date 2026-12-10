@@ -253,7 +253,7 @@ function planEdgeTool(define: Define): void {
 function editPlanTool(define: Define): void {
   define(
     "edit_plan",
-    `Correct an arc, story, capability, contract or increment in place, or the project's anchor (id ${ANCHOR_ID}: what it is, and its audience, who it is for): change only the fields you give. An increment's capabilities list is filled here by the session that claims it, as it plans (ADR-0949 D2), and its objective and body, its breakdown, are rewritten here. While you hold an increment claimed on a branch, a change to a story, capability or contract planned before it waits on the increment as a pending change until its branch merges, and the live plan is unchanged (ADR-0966); one claimed on no branch or the main line has none to merge, so its changes are live; one it planned changes at once, and so does one given live: true, with the increment's claim kept.`,
+    `Correct an arc, story, capability, contract or increment in place, or the project's anchor (id ${ANCHOR_ID}: what it is, and its audience, who it is for): change only the fields you give. An increment's park-time capabilities prediction is corrected here; the taking session claims what it actually needs, including capabilities discovered mid-work (ADR-0949 D2, ADR-1492), and its objective and body, its breakdown, are rewritten here. While you hold an increment claimed on a branch, a change to a story, capability or contract planned before it waits on the increment as a pending change until its branch merges, and the live plan is unchanged (ADR-0966); one claimed on no branch or the main line has none to merge, so its changes are live; one it planned changes at once, and so does one given live: true, with the increment's claim kept.`,
     z.object({
       id: id(`arc, story, capability, contract or increment to correct, or ${ANCHOR_ID} for the project's anchor`),
       what: z.string().min(1).optional().describe("The project's anchor: what it is, in a few words (\"a software factory\")"),
@@ -282,6 +282,7 @@ function editPlanTool(define: Define): void {
       objective: z.string().min(1).optional().describe("What an increment delivers, in a sentence"),
       body: z.string().min(1).optional().describe("An increment's body, replacing it: how the work breaks down"),
       capabilities: z.array(z.string().min(1)).optional().describe("An increment's capabilities, replacing them: the ones it changes, and nothing else"),
+      none_needed: z.string().min(1).optional().describe("An increment's explicit none-needed reason, replacing it, or \"none\" to clear it"),
       links: z.array(z.string().min(1)).optional().describe("An increment's links, replacing them: its stories, notes or decisions, and the contracts it makes true"),
       remedies: z.array(z.string().min(1)).optional().describe("The friction an increment remedies, replacing those it had; an empty list leaves it remedying nothing"),
       machine: z.string().min(1).optional().describe("The one machine that can take an increment, by the short name Machines knows it by, \"cloud\" for work only a cloud container can prove (no dispatcher takes it), or \"none\" to clear it, so any machine can"),
@@ -382,6 +383,7 @@ interface Changes {
   objective?: string | undefined;
   body?: string | undefined;
   capabilities?: string[] | undefined;
+  none_needed?: string | undefined;
   links?: string[] | undefined;
   remedies?: string[] | undefined;
   machine?: string | undefined;
@@ -396,7 +398,7 @@ const EDITABLE = {
   contract: ["title", "description", "capability", "edge", "proved_by", "proof"],
   edge: ["description"],
   arc: ["title", "description", "stories", "intent", "end_state", "priority", "rules"],
-  increment: ["title", "objective", "body", "rules", "leaves_out", "capabilities", "links", "remedies", "machine", "escape"],
+  increment: ["title", "objective", "body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "machine", "escape"],
   anchor: ["what", "audience"],
 } as const;
 
@@ -418,8 +420,8 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
     const drawn = await drawnBy(call, story);
     if (drawn !== undefined) return { text: `Not corrected: storytree draws ${drawn.said} capabilities and links from its code's imports, so only a capability's title and description, and the store links you judged, are corrected here; importing the folder again redraws the rest from the code as it stands.`, refused: true };
   }
-  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, machine, escape, parent, ...rest } = changes;
-  const own = kind === "increment" ? await incrementFields(target, { capabilities, machine, escape }, call) : { fields: {} };
+  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, escape, parent, ...rest } = changes;
+  const own = kind === "increment" ? await incrementFields(target, { capabilities, none_needed: noneNeeded, machine, escape }, call) : { fields: {} };
   if ("refused" in own) return own.refused;
   const fields = {
     ...optional({ ...rest, dependsOn, endState, provedBy, storeLinks }),

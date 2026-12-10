@@ -69,9 +69,16 @@ const show = verb({
     for (const increment of open) {
       lines.push(`  - ${increment.id}  [${increment.fields.status}]  ${increment.fields.title}`);
       for (const line of holdsOn(holds, increment.id)) lines.push(`      ${line}`);
+      const capabilities = increment.fields.capabilities ?? [];
+      if (increment.fields.noneNeeded !== undefined) {
+        lines.push("      Park-time capability prediction: none needed", `      None-needed reason: ${increment.fields.noneNeeded}`);
+      } else {
+        lines.push(`      Park-time capability prediction: ${capabilities.length > 0 ? capabilities.join(", ") : "not checked"}`);
+      }
       const pending = increment.fields.pending?.length ?? 0;
       if (pending > 0) lines.push(`      ${pendingSaid(increment.id, pending)}`);
     }
+    if (open.length > 0) lines.push("  The taking session claims what it actually needs, including capabilities discovered mid-work.");
     const waiting = questions.filter((question) => question.fields.lifecycle === "open");
     lines.push("", state === "parked" ? `Questions parked with the arc, waiting for it to be unparked (${waiting.length})` : `Questions waiting on you (${waiting.length})`);
     for (const question of waiting) lines.push(`  - ${question.id}  ${labelOf(question.fields)}`);

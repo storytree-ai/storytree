@@ -24,6 +24,7 @@ export interface NewIncrement {
   readonly rules?: string;
   readonly leavesOut?: string[];
   readonly capabilities?: string[];
+  readonly noneNeeded?: string;
   readonly links?: string[];
   readonly remedies?: string[];
   readonly heldOn?: string[];
@@ -41,6 +42,7 @@ export interface IncrementEdit {
   readonly rules?: string | undefined;
   readonly leavesOut?: string[] | undefined;
   readonly capabilities?: string[] | undefined;
+  readonly noneNeeded?: string | undefined;
   readonly links?: string[] | undefined;
   readonly remedies?: string[] | undefined;
   readonly heldOn?: string[] | undefined;

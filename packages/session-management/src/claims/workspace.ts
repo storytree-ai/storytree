@@ -257,12 +257,12 @@ async function workspaceRefusal(context: WorkspaceContext, id: string, reason: s
 async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[] } | ListedHeld> {
   const work = await context.library.get(id);
   if (work?.type !== "increment") return { capabilities: [], ambiguous: [] };
-  const fields = work.fields as { arc?: string; capabilities?: string[]; body?: string; rules?: string; links?: string[] };
+  const fields = work.fields as { arc?: string; capabilities?: string[]; noneNeeded?: string; body?: string; rules?: string; links?: string[] };
   const arc = fields.arc === undefined ? undefined : await context.library.get(fields.arc);
   const arcRules = (arc?.fields as { rules?: string } | undefined)?.rules;
   if (readOnlyReason({ rules: fields.rules, body: fields.body, arcRules }) !== undefined) return { capabilities: [], ambiguous: [] };
   const listed = [...new Set(fields.capabilities ?? [])].sort();
-  const filled = listed.length === 0 ? await fillCapabilities(context, id, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
+  const filled = listed.length === 0 && fields.noneNeeded === undefined ? await fillCapabilities(context, id, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
   const free: string[] = [];
   for (const capability of filled.capabilities) {
     const refused = await claimRefusal(context, capability, reason, id);

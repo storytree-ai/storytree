@@ -241,7 +241,19 @@ function idsNamedBy(record: Stored): string[] {
 export function wholeRecord(record: Stored): string {
   const { pending } = record.fields as Fields & { pending?: PendingChange[] };
   const held = record.type === "increment" && pending !== undefined && pending.length > 0 ? pendingSaid(pending) : [];
-  return [recordLines(record), ...held].join("\n");
+  const listed = record.type === "increment" && (((record.fields as Fields).capabilities as string[] | undefined) ?? []).length > 0;
+  const lines = listed ? recordLines(record).replace(/^capabilities:/m, "capabilities (park-time prediction):") : recordLines(record);
+  const prediction = record.type === "increment" ? incrementPrediction(record.fields as Fields & { capabilities?: string[]; noneNeeded?: string }) : [];
+  return [lines, ...prediction, ...held].join("\n");
+}
+
+function incrementPrediction(fields: { capabilities?: string[]; noneNeeded?: string }): string[] {
+  const prediction = fields.noneNeeded !== undefined
+    ? "Park-time capability prediction: none needed"
+    : (fields.capabilities ?? []).length > 0
+      ? undefined
+      : "Park-time capability prediction: not checked";
+  return [...(prediction === undefined ? [] : [prediction]), "The taking session claims what it actually needs, including capabilities discovered mid-work."];
 }
 
 const read = verb({

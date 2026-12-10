@@ -68,6 +68,7 @@ export const WORK_RECORD_SCHEMAS = {
       status: z.enum(INCREMENT_STATUSES),
       parked: nonEmpty.optional(),
       capabilities: ids.optional(),
+      noneNeeded: nonEmpty.refine((reason) => reason.trim() !== "", "a none-needed reason is nonblank").optional(),
       links: ids.optional(),
       remedies: ids.optional(),
       waits,
@@ -101,6 +102,9 @@ export const WORK_RECORD_SCHEMAS = {
     .strict()
     .superRefine((fields, context) => {
       const problem = (path: string[], message: string): void => context.addIssue({ code: "custom", path, message });
+      if ((fields.capabilities?.length ?? 0) > 0 && fields.noneNeeded !== undefined) {
+        problem(["noneNeeded"], 'fields "noneNeeded" and "capabilities" cannot both be set: give a nonempty capabilities prediction or an explicit none-needed reason');
+      }
       if (fields.status === "proposal" && fields.parked === undefined) {
         problem(["parked"], 'a proposal needs field "parked", the time it was parked');
       }

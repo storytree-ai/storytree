@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
+import pg from "pg";
 
 import { connect, type Library } from "@storytree/library";
 import { nameThisMachine } from "@storytree/session-management/machines";
@@ -29,6 +30,30 @@ test("3.51 · `arc increment new --none-needed <reason>` passes an explicit-none
     const edited = await world.run(["arc", "increment", "edit", id, "--none-needed", "Only a decision record changes"]);
     assert.equal(edited.code, 0, edited.stderr);
     assert.equal((await fieldsOf()).noneNeeded, "Only a decision record changes");
+  });
+});
+
+test("3.51 · `arc increment edit --none-needed none` clears an increment's existing noneNeeded reason through the command line", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const work = await library.addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
+    const url = new URL(testServerUrl());
+    url.pathname = `/storytree_${world.project}`;
+    const client = new pg.Client({ connectionString: url.href });
+    await client.connect();
+    try {
+      await client.query("UPDATE record SET fields = fields || $2::jsonb WHERE id = $1", [work.id, JSON.stringify({ noneNeeded: "Library research only" })]);
+    } finally {
+      await client.end();
+    }
+    const reasonOf = async () => ((await library.get(work.id))?.fields as { noneNeeded?: string }).noneNeeded;
+    assert.equal(await reasonOf(), "Library research only");
+
+    const cleared = await world.run(["arc", "increment", "edit", work.id, "--none-needed", "none"]);
+
+    assert.equal(cleared.code, 0, cleared.stderr);
+    assert.equal(await reasonOf(), undefined);
   });
 });
 

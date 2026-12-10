@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { test } from "node:test";
+import pg from "pg";
 import { connect } from "@storytree/library";
 import { forgetTrunk } from "@storytree/project-and-caller";
 import { librarianTools } from "@storytree/library/librarian";
@@ -10,7 +11,7 @@ import { nameThisMachine } from "@storytree/session-management/machines";
 import { claim } from "@storytree/session-management";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
 import { git, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
-import { approveCheckout, dropTestProjects, testServerDataDir, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { approveCheckout, dropTestProjects, projectDatabase, testServerDataDir, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
 
 test("12.1 import_project imports a folder into the project as imported stories, one per package, naming each with the count of capabilities drawn from its code and asking the agent to name and describe them, never to merge, split or redraw them; a folder inside the project gets a readable refusal and nothing is written", async () => {
@@ -194,6 +195,31 @@ test("10.75 · park_increment accepts none_needed and edit_plan accepts the same
       const edited = await agent.call("edit_plan", { id, none_needed: "Only a decision record changes" });
       assert.equal(edited.isError, false, edited.text);
       assert.equal(await reasonOf(), "Only a decision record changes");
+    });
+  });
+});
+
+test("10.75 · edit_plan with none_needed \"none\" clears an increment's existing noneNeeded reason through the MCP front door", async () => {
+  await withProject(async ({ folder, project, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const work = await library.addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
+      const url = new URL(testServerUrl());
+      url.pathname = `/${projectDatabase(project)}`;
+      const client = new pg.Client({ connectionString: url.href });
+      await client.connect();
+      try {
+        await client.query("UPDATE record SET fields = fields || $2::jsonb WHERE id = $1", [work.id, JSON.stringify({ noneNeeded: "Library research only" })]);
+      } finally {
+        await client.end();
+      }
+      const reasonOf = async () => ((await library.get(work.id))?.fields as { noneNeeded?: string }).noneNeeded;
+      assert.equal(await reasonOf(), "Library research only");
+
+      const cleared = await agent.call("edit_plan", { id: work.id, none_needed: "none" });
+
+      assert.equal(cleared.isError, false, cleared.text);
+      assert.equal(await reasonOf(), undefined);
     });
   });
 });

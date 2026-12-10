@@ -54,6 +54,57 @@ test("3.26 the hook before a file-edit tool, run as setup registers it, refuses 
   });
 });
 
+test("3.26 the hook before a file-edit tool refuses a Claude Code edit to a capability.json only for a capability held by an entry the edit changes, old or new value, never for one held only by an entry it leaves as it was", async () => {
+  await withTempDir(async (dir) => {
+    const project = uniqueProjectName();
+    const home = storytreeHome(dir, true);
+    const folder = await projectFolder(dir, project);
+    const storytree = await connect({ url: testServerUrl() });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
+      const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
+      const signIn = (await library.addCapability({ title: "3 · Sign-in", story: story.id })).id;
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const held = async (session: string, capability: string) => {
+        const increment = (await library.addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [capability] })).id;
+        assert.equal((await claim({ log, library, project, session, harness: "codex" }, increment, "driving")).ok, true);
+      };
+      const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
+      mkdirSync(src, { recursive: true });
+      const json = path.join(src, "capability.json");
+      const declared = '{"exceptions":{"form.ts":"1 · Email form","reset.ts":"2 · Password reset"}}';
+      writeFileSync(json, declared);
+      const edit = async (oldString: string, newString: string) => {
+        const ran = await runHook("claude-code", JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: json, old_string: oldString, new_string: newString } }), home, [EDIT_GATE], { STORYTREE_TEST_GUARD_MS: "60000" });
+        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } });
+      };
+
+      await held("holds-reset", reset);
+      assert.equal(await edit('"form.ts":"1 · Email form"', '"form.ts":"3 · Sign-in"'), undefined, "the reset capability is named only by an entry the edit leaves as it was");
+
+      await held("holds-sign-in", signIn);
+      const refused = await edit('"form.ts":"1 · Email form"', '"form.ts":"3 · Sign-in"');
+      assert.equal(refused?.hookSpecificOutput?.permissionDecision, "deny");
+      assert.match(refused?.hookSpecificOutput?.permissionDecisionReason ?? "", /refused before it happened.*"3 · Sign-in".*Codex session holds-sign-in holds it/);
+
+      await held("holds-form", form);
+      const oldValue = await edit('"form.ts":"1 · Email form"', '"form.ts":"3 · Sign-in"');
+      const said = oldValue?.hookSpecificOutput?.permissionDecisionReason ?? "";
+      assert.match(said, /"1 · Email form".*session holds-form/, "the value the edit replaced is held too");
+      assert.match(said, /"3 · Sign-in".*session holds-sign-in/);
+      assert.doesNotMatch(said, /holds-reset/, "the unchanged entry's capability is not named");
+    } finally {
+      await log.close();
+      await storytree.close();
+      await dropTestProjects([project]);
+    }
+  });
+});
+
 test("3.34 after Claude Code runs an edit to imported code that the gate had it ask the user about, the hook after the edit records the user's yes, so the increment's next edit there is not asked again; a harness that cannot ask is refused, naming the command the user types at their own terminal (ADR-1015, contract 5.41)", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();

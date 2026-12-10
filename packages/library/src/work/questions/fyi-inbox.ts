@@ -57,6 +57,10 @@ async function replacedIds(records: FyiStore): Promise<Set<string>> {
   return new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
 }
 
+function withoutOwnId<T extends { readonly replaces?: readonly string[] | undefined }>(fields: T, id: string): T {
+  return fields.replaces === undefined ? fields : { ...fields, replaces: fields.replaces.filter((one) => one !== id) };
+}
+
 export function fyiMethods(records: FyiStore): FyiInbox {
   return {
     async recordFyi({ at, ...fyi }, options = {}) {
@@ -66,7 +70,7 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }) };
       if (about?.type === "research" || about?.type === "experiment") {
         const unheard = (await records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);
-        const replaced = unheard === undefined ? null : await records.edit(unheard.id, fields, options);
+        const replaced = unheard === undefined ? null : await records.edit(unheard.id, withoutOwnId(fields, unheard.id), options);
         if (replaced !== null) return replaced as SchemaRecord<"fyi">;
       }
       return records.create("fyi", fields, options);

@@ -59,7 +59,7 @@ export interface ScheduledOutcome {
   readonly note: string;
 }
 
-export type Wake = PrepWake & { readonly concerns?: readonly AttemptSummary[]; readonly standing?: readonly AttemptSummary[] };
+export type Wake = PrepWake & { readonly concerns?: readonly AttemptSummary[]; readonly standing?: readonly AttemptSummary[]; readonly runs?: readonly string[] };
 
 export interface Box {
   readonly dir: string;
@@ -102,16 +102,17 @@ export interface PrepLeaseGuard {
 }
 
 function inMemoryLeaseGuard(): PrepLeaseGuard {
-  let held: string | undefined;
+  const held = new Map<string, string>();
   let next = 0;
   const releaseLease = async (ticket: string): Promise<void> => {
-    if (held === ticket) held = undefined;
+    for (const [question, one] of held) if (one === ticket) held.delete(question);
   };
   return {
-    takeLease: async () => {
-      if (held !== undefined) return undefined;
+    takeLease: async (run) => {
+      const question = run.questions[0]!;
+      if (held.has(question)) return undefined;
       const ticket = String(++next);
-      held = ticket;
+      held.set(question, ticket);
       return { ticket, inUse: 0, release: () => releaseLease(ticket) };
     },
     releaseLease,
@@ -154,7 +155,6 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
     journal,
     async unitStarts(run, pid) {
-      await writeFile(path.join(dir, "prep.pid"), `${pid}\n`);
       await writeFile(pidOf(run), `${pid}\n`);
       live.add(pid);
       units.set(unitOf(run), "active");

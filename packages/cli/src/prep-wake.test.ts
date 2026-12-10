@@ -26,7 +26,7 @@ async function withListener(work: (listener: Context) => Promise<void>): Promise
   } finally {
     try {
       const db = await leasesPool(server);
-      await db.query("DELETE FROM lease_tickets WHERE key = 'question-prep'");
+      await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%'");
     } finally {
       await server.close();
     }
@@ -53,7 +53,7 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
   await mkdir(bin);
   await mkdir(path.join(root, "storytree-lanes"));
   await writeFile(path.join(root, "storytree-lanes", "run-lane.sh"), "#!/bin/sh\n");
-  await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${root}/argv"\nexit 0\n`);
+  await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${root}/argv"\nexit 0\n`);
   await chmod(path.join(bin, "systemd-run"), 0o755);
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
   process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ""}`;
@@ -69,7 +69,7 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
   }
 }
 
-test("18.5 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts the prep run for the ids and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
+test("18.5 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts one prep attempt for each id, each brief naming only its own, and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
     await withListener(async (listener) => {
@@ -78,16 +78,28 @@ test("18.5 · the voice listener, which has no agent session in its environment,
         const woke = await fromTheListener(() => prepWake.act(parseArgs([...ids, "--held", "voice run 7 holds the box", "--dir", dir], [], "/work"), listener));
 
         assert.ok(woke.text.includes("voice run 7 holds the box"), woke.text);
-        assert.match(woke.text, /question prep: started prep-\d{4}-\d\d-\d\d-\d\d-1 for /, woke.text);
-        const run = /started (prep-[\d-]+) for/.exec(woke.text)![1]!;
         assert.deepEqual((await readdir(dir)).includes("pending.json") ? JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) : [], [], "nothing is left pending");
-        const asked = await argv();
-        const unit = (JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string }).unit;
-        assert.match(unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
-        assert.deepEqual(asked.slice(0, 3), ["--user", "--collect", `--unit=${unit}`]);
-        assert.ok(asked.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
-        const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
-        for (const id of ids) assert.ok(brief.includes(id), `the brief names ${id}`);
+        const runs = (await readdir(dir)).filter((file) => file.endsWith(".questions.json")).sort().map((file) => file.replace(/\.questions\.json$/, ""));
+        assert.equal(runs.length, 2, "one attempt for each id");
+        assert.match(runs[0]!, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
+        assert.match(runs[1]!, /^prep-\d{4}-\d\d-\d\d-\d\d-2$/);
+        const blocks = (await argv()).reduce<string[][]>((all, line) => {
+          if (line === "--user") all.push([]);
+          all.at(-1)!.push(line);
+          return all;
+        }, []);
+        assert.equal(blocks.length, 2, "systemd-run ran once for each attempt");
+        for (const [at, run] of runs.entries()) {
+          const journal = JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string; questions?: string[] };
+          assert.deepEqual(journal.questions, [ids[at]]);
+          assert.match(journal.unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
+          assert.match(woke.text, new RegExp(`question prep: started .*${run} for ${ids[at]}`), woke.text);
+          assert.deepEqual(blocks[at]!.slice(0, 3), ["--user", "--collect", `--unit=${journal.unit}`], "its own unit, in the order the attempts started");
+          assert.ok(blocks[at]!.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
+          const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
+          assert.ok(brief.includes(ids[at]!), `the brief names ${ids[at]}`);
+          assert.equal(brief.includes(ids[1 - at]!), false, "the brief names no other question");
+        }
       });
     });
   } finally {

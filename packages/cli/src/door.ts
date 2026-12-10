@@ -288,6 +288,7 @@ async function dispatchIn(family: Family, path: string, words: readonly string[]
   if (second !== undefined && Object.hasOwn(POINTERS, pointer)) return pointedBy(pointer, rest, heard, context);
   if (second !== undefined && Object.hasOwn(NO_SUCH_JOB, pointer)) {
     const { why, instead } = NO_SUCH_JOB[pointer]!;
+    if (instead === undefined) throw new Refusal(`storytree ${path} has no "${second}": ${why}`, { code: 2, next: [] });
     const usage = usageOf(`storytree ${instead}`);
     throw new Refusal(`storytree ${path} has no "${second}": ${why}\nRun ${usage}`, { code: 2, next: [{ command: usage, why: "the command for this job" }] });
   }

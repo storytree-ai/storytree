@@ -125,6 +125,38 @@ test("1.7 a command it does not have answers with the real command for that job,
   });
 });
 
+test("1.7 `storytree owners README.md` is refused, exit 2, naming `storytree workspace owners <path>` as the command for the job", async () => {
+  await inWorld(command, async (world) => {
+    const ran = await storytree(command.script, ["owners", "README.md"], { cwd: world.elsewhere, home: world.home });
+
+    assert.equal(ran.code, 2, ran.stderr);
+    assert.match(ran.stderr, /storytree workspace owners <path>/);
+  });
+});
+
+test("1.7 `storytree health drain --increment x` is refused, exit 2, naming `storytree health worklist` and not `friction drain`, without running a worklist", async () => {
+  await inWorld(command, async (world) => {
+    const ran = await storytree(command.script, ["health", "drain", "--increment", "x"], { cwd: world.elsewhere, home: world.home });
+
+    assert.equal(ran.code, 2, ran.stderr);
+    assert.match(ran.stderr, /storytree health worklist/);
+    assert.doesNotMatch(ran.stderr, /friction drain/);
+    assert.doesNotMatch(ran.stderr, /not a storytree project/);
+    assert.equal(ran.stdout, "");
+  });
+});
+
+test("1.7 `storytree project list` is refused, exit 2, naming the desktop app's Projects tab and not offering `library search`", async () => {
+  await inWorld(command, async (world) => {
+    const ran = await storytree(command.script, ["project", "list"], { cwd: world.elsewhere, home: world.home });
+
+    assert.equal(ran.code, 2, ran.stderr);
+    assert.match(ran.stderr, /Projects tab/);
+    assert.match(ran.stderr, /desktop app/i);
+    assert.doesNotMatch(ran.stderr, /library search/);
+  });
+});
+
 test("1.8 an answer's next: offers only what opens a record it just named", async () => {
   await inWorld(command, async (world) => {
     const term = await (await world.library()).defineTerm({ term: "Mailer", meaning: "Sends the sign-up email" });

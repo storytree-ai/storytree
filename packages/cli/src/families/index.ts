@@ -20,6 +20,7 @@ export const GUESSES: Readonly<Record<string, string>> = {
   sessions: "session list",
   machines: "machine list",
   "stale-claims": "workspace stale",
+  owners: "workspace owners <path>",
 };
 
 export const POINTERS: Readonly<Record<string, string>> = {
@@ -41,7 +42,7 @@ export const POINTERS: Readonly<Record<string, string>> = {
   "resteer list": "library list resteer",
 };
 
-export const NO_SUCH_JOB: Readonly<Record<string, { why: string; instead: string }>> = {
+export const NO_SUCH_JOB: Readonly<Record<string, { why: string; instead?: string }>> = {
   "arc close": {
     why: "an arc has no close of its own: it reads closed once none of its increments is open and none of its questions waits, so it closes when its last increment does",
     instead: "arc increment close",
@@ -49,6 +50,13 @@ export const NO_SUCH_JOB: Readonly<Record<string, { why: string; instead: string
   "auth get": {
     why: "storytree never prints a key's value: `storytree auth connection --database <name>` prints the signed-in connection for psql, as in psql \"$(storytree auth connection --database <name>)\"",
     instead: "auth connection",
+  },
+  "health drain": {
+    why: "health has no drain: `health worklist` lists the oldest capabilities that are not healthy, with why and who moves each",
+    instead: "health worklist",
+  },
+  "project list": {
+    why: "no command lists projects: the desktop app's Projects tab lists them",
   },
 };
 

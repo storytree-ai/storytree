@@ -11,6 +11,7 @@ import { printable } from "@storytree/library/printable";
 
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
 import { parseArgs, type Args } from "./args.js";
+import { batch } from "./batch.js";
 import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS, UNLOADABLE } from "./families/index.js";
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
@@ -44,6 +45,7 @@ export interface Io {
   readonly cwd: string;
   readonly script?: string;
   readonly terminal?: boolean;
+  readonly input?: NodeJS.ReadableStream;
   out(text: string): void;
   err(text: string): void;
 }
@@ -84,8 +86,21 @@ export interface Family {
 }
 
 export async function run(argv: readonly string[], given: Io): Promise<number> {
-  const io: Io = { ...given, out: (text) => given.out(printable(text)), err: (text) => given.err(printable(text)) };
+  const io = printing(given);
   const opened = new Opened(io.cwd, io.terminal === true ? (what) => io.err(`storytree: ${what}\n`) : () => {});
+  try {
+    if (argv.length === 1 && argv[0] === "batch" && given.input !== undefined) return await batch(given, given.input, (words, captured) => runWith(words, captured, opened));
+    return await runWith(argv, io, opened);
+  } finally {
+    await opened.close();
+  }
+}
+
+function printing(given: Io): Io {
+  return { ...given, out: (text) => given.out(printable(text)), err: (text) => given.err(printable(text)) };
+}
+
+async function runWith(argv: readonly string[], io: Io, opened: Opened): Promise<number> {
   let writer: WriteOptions | undefined;
   let journey: Promise<JourneyRuntime> | undefined;
   const heard: Heard = { verb: "storytree" };
@@ -128,7 +143,6 @@ export async function run(argv: readonly string[], given: Io): Promise<number> {
     return 1;
   } finally {
     if (outcome !== undefined) await opened.answered({ verb: heard.verb, ...outcome }).catch(() => {});
-    await opened.close();
     await journey?.then((runtime) => runtime.finish()).catch(() => {});
   }
 }

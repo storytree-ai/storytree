@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./usage": "./src/usage/verbs.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
@@ -18,5 +19,13 @@
     "@types/node": "^24.13.6",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2"
+  },
+  "storytree": {
+    "verbs": [
+      {
+        "from": "./usage",
+        "export": "USAGE_FAMILIES"
+      }
+    ]
   }
 }

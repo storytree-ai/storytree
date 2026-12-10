@@ -13,6 +13,7 @@ import { assessAllowance, detectLimitHit, engineControls, iso, laneSettings, pic
 import { laneMemoryMax, poolConfig, readCap } from "./pool-config.mjs";
 import { TOKEN_ARC, appendResidue, askForToken, laneFailed, leaveResidue, releaseClaims } from "./recovery.mjs";
 import { countEngines, ENGINE_SLOTS, processTable, reserveSlot, WINDOWS_PROCESSES } from "./queue.mjs";
+import { pnpmCommand } from "./pnpm.mjs";
 
 async function loginEnvironment(home, env, identity) {
   const login = { ...env };
@@ -300,11 +301,11 @@ async function lostConnection({ log, err }) {
   return said.some((text) => CUT_OFF.test(text.trim()));
 }
 
-export function storytreeCommand(args, platform = process.platform, project = "storytree", installed = ["storytree"]) {
+export function storytreeCommand(args, platform = process.platform, project = "storytree", installed = ["storytree"], resolvePnpm = pnpmCommand) {
   if (project !== "storytree") return [installed[0], [...installed.slice(1), ...args]];
   return platform === "win32"
     ? [process.execPath, ["--import", "tsx", "packages/cli/src/bins/storytree.ts", ...args]]
-    : ["pnpm", ["-s", "storytree", ...args]];
+    : resolvePnpm(["-s", "storytree", ...args]);
 }
 
 export async function refusals({ cwd, env, platform = process.platform, project = "storytree", installed,

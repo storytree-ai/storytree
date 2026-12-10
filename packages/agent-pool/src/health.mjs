@@ -19,6 +19,11 @@ const WATCHER = /watch\.mjs run( |$)/;
 const STUCK_MS = 90 * 60_000;
 const ENDED_MS = 24 * 3_600_000;
 const CLAIM_REFUSED = 78;
+const LANE_FAILED = 75;
+const FAILED_START_MS = 3_600_000;
+const FAILED_STARTS = 3;
+const NOT_STARTING = /^\S+ not starting \S+: (.*): exit \d+$/;
+const RUNNER_FAILED = /^\S+ lane runner: (.*?); exit \d+/;
 
 const ago = (ms) => {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
@@ -29,13 +34,17 @@ const mtime = (path) => stat(path).then((found) => found.mtimeMs, () => undefine
 
 export function readSessions(text) {
   const running = new Map(), ended = [], started = new Map();
+  let said;
   for (const line of text.split("\n")) {
     const [at, word, id, , code] = line.split(" ");
+    const reason = NOT_STARTING.exec(line)?.[1] ?? RUNNER_FAILED.exec(line)?.[1];
+    if (reason) said = reason;
     if (line.endsWith(" dispatcher started")) running.clear();
-    else if (word === "start" && id) { started.set(id, at); running.set(id, at); }
+    else if (word === "start" && id) { started.set(id, at); running.set(id, at); said = undefined; }
     else if (word === "end" && id) {
       running.delete(id);
-      ended.push({ id, at: started.get(id), endedAt: at, code: Number(code) });
+      ended.push({ id, at: started.get(id), endedAt: at, code: Number(code), said });
+      said = undefined;
     }
   }
   return { running: [...running].map(([id, at]) => ({ id, at })), ended };
@@ -114,6 +123,12 @@ export async function poolHealth(b) {
     if (now - Date.parse(endedAt) > ENDED_MS || code === CLAIM_REFUSED) continue;
     const report = await mtime(join(L, `pool-${id}.report.md`));
     if (report === undefined || (at && report < Date.parse(at))) concerns.push(`${id} ended ${ago(now - Date.parse(endedAt))} ago (exit ${code}) with no report`);
+  }
+
+  const lastStarts = sessions.ended.slice(-FAILED_STARTS);
+  if (lastStarts.length === FAILED_STARTS && lastStarts.every(({ endedAt, code }) => now - Date.parse(endedAt) <= FAILED_START_MS && (code === CLAIM_REFUSED || code === LANE_FAILED))) {
+    const latest = lastStarts.at(-1);
+    concerns.push(`the last ${FAILED_STARTS} lane starts all failed within the past hour, the latest ${latest.id} (exit ${latest.code}): ${latest.said ?? "no reason in pool.status"}`);
   }
 
   for (const folder of ["", "watch"]) {

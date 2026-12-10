@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { pnpmCommand } from "./pnpm.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
@@ -208,10 +209,10 @@ function releaseDoors({ repo, onBox, storytree }) {
     exemptionRecorded: async (about) => !/^No fyi records match/.test(await storytree(["library", "list", "fyi", "--where", `about=${about}`])),
     recordExemption: (fyi) => storytree(["fyi", "new", "--by", "watcher", "--project", "storytree", ...Object.entries(fyi).flatMap(([field, text]) => [`--${field}`, text])]),
     waitHolds: (id) => readWait(storytree, id, new Date().toISOString().slice(0, 10)),
-    questionOpen: async (id) => !/, (settled|retired)\b/.test((await run("pnpm", ["-s", "storytree", "question", "show", id], { cwd: repo })).stdout.split("\n")[1] ?? ""),
+    questionOpen: async (id) => !/, (settled|retired)\b/.test((await run(...pnpmCommand(["-s", "storytree", "question", "show", id]), { cwd: repo })).stdout.split("\n")[1] ?? ""),
     raise: async (question) => {
-      const { stdout } = await run("pnpm", ["-s", "storytree", "question", "new", "--arc", RELEASE_ARC,
-        ...Object.entries(question).flatMap(([field, text]) => [`--${field}`, text])], { cwd: repo });
+      const { stdout } = await run(...pnpmCommand(["-s", "storytree", "question", "new", "--arc", RELEASE_ARC,
+        ...Object.entries(question).flatMap(([field, text]) => [`--${field}`, text])]), { cwd: repo });
       return /question_\w+/.exec(stdout)?.[0] ?? "a question";
     },
     raised: (asking) => raisedSince(storytree, asking),

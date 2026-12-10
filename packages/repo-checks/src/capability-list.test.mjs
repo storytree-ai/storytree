@@ -15,6 +15,7 @@ import * as capabilityList from "./capability-list.mjs";
 import { branchTree, branchVerdict, capabilitiesOf, capabilityListFor, importRewritesOnly, incrementOfBranch, staleProblems, unlistedCapabilities } from "./capability-list.mjs";
 import { runGate } from "@storytree/base-dev-loop";
 import { gateSteps } from "./gate-steps.mjs";
+import { MINE, createLedger, seedLedger } from "./testing/review-ledger.mjs";
 
 function checkout(t) {
   const root = mkdtempSync(path.join(tmpdir(), "capability-list-"));
@@ -189,6 +190,58 @@ test("4.1 in CI a pull request whose head branch names no increment is the first
   assert.equal(capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: path.join(tmpdir(), "capability-list-no-such-event.json") }), undefined, "an unreadable event payload");
 });
 
+function eventFile(t, payload) {
+  const dir = mkdtempSync(path.join(tmpdir(), "capability-list-event-"));
+  t.after(() => removeTemp(dir));
+  const file = path.join(dir, "event.json");
+  writeFileSync(file, JSON.stringify(payload));
+  return file;
+}
+
+const dependabotEvent = { pull_request: { body: "Bumps a package.", user: { login: "dependabot[bot]" } } };
+const personEvent = { pull_request: { body: "Fixes it.", user: { login: "mickh" } } };
+
+test("4.1 a pull request is Dependabot's when its event payload's author is dependabot[bot], and no other payload, or none readable, says so", (t) => {
+  assert.equal(capabilityList.dependabots({ GITHUB_EVENT_PATH: eventFile(t, dependabotEvent) }), true);
+  assert.equal(capabilityList.dependabots({ GITHUB_EVENT_PATH: eventFile(t, personEvent) }), false);
+  assert.equal(capabilityList.dependabots({ GITHUB_EVENT_PATH: eventFile(t, { pull_request: { body: "No author." } }) }), false);
+  assert.equal(capabilityList.dependabots({ GITHUB_EVENT_PATH: eventFile(t, { merge_group: { head_commit: { message: "Merge pull request #1 from dependabot/npm/x" } } }) }), false);
+  assert.equal(capabilityList.dependabots({}), false, "no event payload");
+  assert.equal(capabilityList.dependabots({ GITHUB_EVENT_PATH: path.join(tmpdir(), "capability-list-no-such-event.json") }), false, "an unreadable event payload");
+});
+
+test("4.1 in CI a pull request naming no increment on its branch or body fails, saying every pull request must name one, unless Dependabot opened it", (t) => {
+  const decision = { run: false, reason: `branch ${cloudBranch} names no increment` };
+  const person = capabilityList.unnamedVerdict(decision, { GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventFile(t, personEvent) });
+  assert.equal(person.fail, true);
+  assert.match(person.reason, /pull request/);
+  assert.match(person.reason, /increment/);
+  assert.match(person.reason, /branch/);
+  assert.match(person.reason, /body/);
+  assert.equal(capabilityList.unnamedVerdict(decision, { GITHUB_EVENT_NAME: "pull_request" }).fail, true, "a pull request event with no readable payload is not Dependabot's");
+  const bot = capabilityList.unnamedVerdict(decision, { GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventFile(t, dependabotEvent) });
+  assert.equal(bot.fail, false);
+  assert.match(bot.reason, /Dependabot/i);
+});
+
+test("4.1 a decision naming no increment fails nothing outside a pull request event: not the merge queue's, not a push, not a local gate", (t) => {
+  const decision = { run: false, reason: `branch ${cloudBranch} names no increment` };
+  for (const env of [{ GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventFile(t, personEvent) }, { GITHUB_EVENT_NAME: "push" }, {}]) {
+    const verdict = capabilityList.unnamedVerdict(decision, env);
+    assert.equal(verdict.fail, false, JSON.stringify(env));
+    assert.equal(typeof verdict.reason, "string");
+  }
+});
+
+test("4.48 in the merge queue the increment is the one the head commit's merge message names on its first line, and undefined when it names none or the event is not the queue's", (t) => {
+  const group = (message) => ({ GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventFile(t, { merge_group: { head_commit: { message } } }) });
+  assert.equal(capabilityList.incrementOfMergeGroup(group("Merge pull request #1694 from storytree-ai/claude/increment-190aa44077b0-58ce52\n\nSome title")), "increment_190aa44077b0");
+  assert.equal(capabilityList.incrementOfMergeGroup(group("Merge pull request #1695 from storytree-ai/claude/dazzling-jones-f96c61\n\nIncrement increment_ca8ba53211b7.")), undefined, "only the branch on the first line names it");
+  assert.equal(capabilityList.incrementOfMergeGroup(group("Merge pull request #1696 from storytree-ai/dependabot/npm_and_yarn/pg-8.1.0")), undefined);
+  assert.equal(capabilityList.incrementOfMergeGroup({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventFile(t, { pull_request: { body: "increment_ca8ba53211b7", head: { ref: "claude/increment-ca8ba53211b7-f8f424" } } }) }), undefined);
+  assert.equal(capabilityList.incrementOfMergeGroup({}), undefined, "no event payload");
+});
+
 test("4.1 the check runs on a cloud lane's pull request whose body names its increment, saying so, and is NOT RUN when the body names none", (t) => {
   const named = capabilityListFor("/nowhere", { GITHUB_HEAD_REF: cloudBranch, GITHUB_EVENT_PATH: pullRequestEvent(t, "Closes increment_d1c0285bed2d.") });
   assert.equal(named.run, true);
@@ -283,4 +336,41 @@ test("4.3 CI's plan-read account, granted exactly packages/library-host/src/plan
     await dropTestDatabases([database]);
     await query(admin, `DROP ROLE IF EXISTS ${role}`);
   }
+});
+
+test("4.3 CI's review-read account, granted exactly packages/library-host/src/review-read-grants.sql, reaches the review verdict as the owner does, sees no other project's rows, reads no other column, and writes nothing", async (t) => {
+  const { reviewVerdict } = await import("./review-standing.mjs");
+  const ledger = await createLedger();
+  const [role, password] = [`ci_plan_read_${randomBytes(4).toString("hex")}`, randomBytes(16).toString("hex")];
+  let asCi;
+  t.after(async () => {
+    await asCi?.end().catch(() => {});
+    await ledger.close();
+    await query(ledger.admin, `DROP ROLE IF EXISTS ${role}`);
+  });
+  await seedLedger(ledger.pool);
+  await query(ledger.admin, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
+  const grants = readFileSync(new URL("../../library-host/src/review-read-grants.sql", import.meta.url), "utf8")
+    .replaceAll("storytree-quality", ledger.database).replaceAll("ci_plan_read", role);
+  await query(ledger.url, grants, ledger.database);
+  asCi = ledger.as(role, password);
+
+  const asked = { project: "storytree", increment: MINE, touched: ["code", "test"], handed: new Set() };
+  const asOwner = await reviewVerdict(ledger.pool, asked);
+  assert.ok(asOwner.standing.length > 0 && asOwner.unreviewed.length > 0, "the seeded ledger gives the check something to find");
+  assert.deepEqual(await reviewVerdict(asCi, asked), asOwner, "CI reads what the owner reads");
+
+  const seen = await asCi.query("SELECT DISTINCT project FROM quality_hits UNION SELECT DISTINCT project FROM quality_briefs ORDER BY 1");
+  assert.deepEqual(seen.rows, [{ project: "storytree" }], "no other project's rows");
+  const other = await reviewVerdict(asCi, { ...asked, project: "other" });
+  assert.deepEqual(other, { standing: [], unreviewed: ["code", "test"] }, "another project's finding is not visible");
+
+  await assert.rejects(asCi.query("INSERT INTO quality_hits (project, change, slice, check_id, file, line, found) VALUES ('storytree', 'x', 'whole', 'c', 'f', 1, 'forged')"), /permission denied/);
+  await assert.rejects(asCi.query("UPDATE quality_hits SET answer = 'fixed' WHERE project = 'storytree'"), /permission denied/);
+  await assert.rejects(asCi.query("INSERT INTO quality_briefs (project, change, iteration, taken_at) VALUES ('storytree', 'x', 1, now())"), /permission denied/);
+  await assert.rejects(asCi.query("UPDATE quality_briefs SET taken_at = now() WHERE project = 'storytree'"), /permission denied/);
+  await assert.rejects(asCi.query("SELECT reason FROM quality_hits"), /permission denied/, "a column the check does not read");
+  await assert.rejects(asCi.query("SELECT brief FROM quality_briefs"), /permission denied/, "a column the check does not read");
+  assert.deepEqual((await ledger.pool.query("SELECT count(*)::int AS forged FROM quality_hits WHERE found = 'forged'")).rows, [{ forged: 0 }]);
+  assert.deepEqual((await reviewVerdict(ledger.pool, asked)).standing, asOwner.standing, "nothing CI tried changed the ledger");
 });

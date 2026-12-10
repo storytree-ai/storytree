@@ -18,7 +18,7 @@ export interface LineFilter {
 
 const ROW = "seq, project, at, session, harness, source, kind, folder";
 const COLUMN_FIELDS = new Set(["session", "harness", "source", "kind", "folder"]);
-const ABOUT_OTHERS = ["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered"];
+const ABOUT_OTHERS = ["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked"];
 const PLACING_ONLY = ["command", "files", "transcript", "task"];
 
 export function withCommand(a: string): string {

@@ -128,3 +128,68 @@ test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, 
 
   });
 });
+
+const ASKED = { title: "Which mailer?", stakes: "Sign-up waits", statement: "Mailgun or SES?", context: "Both free", options: "1. Mailgun 2. SES" };
+
+test("12.28 · recordFyi and raiseQuestion take replaces (earlier messages: FYIs, questions, voice or feedback notes) and answers (one of his notes: a voice or feedback note) and keep them on the record; an id that is no message's, an answers id that is no note's, or an FYI or question that does not exist in the project is refused and nothing is written", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const earlier = await lib.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher", at: "2026-12-01T09:00:00.000Z" });
+    const asked = await lib.raiseQuestion({ arc: arc.id, ...ASKED });
+    const voice = "voice.note_0123456789ab";
+    const feedback = "feedback_ba9876543210";
+
+    const replacing = await lib.recordFyi(untyped({ title: "It merged", what: "It is merged", about: "PR #31", by: "watcher", at: "2026-12-01T10:00:00.000Z", replaces: [earlier.id, asked.id, voice, feedback], answers: feedback }));
+    assert.deepEqual((await lib.get(replacing.id))!.fields, { title: "It merged", what: "It is merged", about: "PR #31", by: "watcher", at: "2026-12-01T10:00:00.000Z", replaces: [earlier.id, asked.id, voice, feedback], answers: feedback });
+    const reply = await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, replaces: [earlier.id, asked.id, voice], answers: voice }));
+    const fields = (await lib.get(reply.id))!.fields as { replaces?: string[]; answers?: string };
+    assert.deepEqual([fields.replaces, fields.answers], [[earlier.id, asked.id, voice], voice]);
+
+    const [fyis, questions] = [(await lib.list("fyi")).length, (await lib.list("question")).length];
+    const refusals: [string, Record<string, unknown>][] = [
+      ["nonsense", { replaces: ["nonsense"] }],
+      ["fyi_000000000000", { replaces: [earlier.id, "fyi_000000000000"] }],
+      ["question_000000000000", { replaces: ["question_000000000000"] }],
+      ["voice.note_zzzzzzzzzzzz", { replaces: ["voice.note_zzzzzzzzzzzz"] }],
+      [arc.id, { replaces: [arc.id] }],
+      ["nonsense", { answers: "nonsense" }],
+      [earlier.id, { answers: earlier.id }],
+      [asked.id, { answers: asked.id }],
+    ];
+    for (const [bad, links] of refusals) {
+      const refusedWith = (error: unknown) => error instanceof Error && error.message.includes(bad);
+      await assert.rejects(lib.recordFyi(untyped({ title: "Refused", what: "No", about: "PR #31", by: "watcher", ...links })), refusedWith, `recordFyi refuses ${bad}`);
+      await assert.rejects(lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, ...links })), refusedWith, `raiseQuestion refuses ${bad}`);
+    }
+    assert.deepEqual([(await lib.list("fyi")).length, (await lib.list("question")).length], [fyis, questions], "a refusal writes nothing");
+  });
+});
+
+test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (older, about the same record) and no other; an FYI another replaces is left unedited", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+    const heardEarlier = await fyi("PR #1", "08:00");
+    await lib.markFyisHeard([heardEarlier.id]);
+    const heardAtBefore = ((await lib.get(heardEarlier.id))!.fields as { heardAt?: string }).heardAt;
+    const [oldest, replaced, middle, unrelated, newest] = [await fyi("PR #1", "09:00"), await fyi("PR #1", "09:30"), await fyi("PR #1", "10:00"), await fyi("PR #2", "10:30"), await fyi("PR #1", "11:00")];
+    await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, replaces: [replaced.id] }));
+    const replacedHistory = (await lib.history({ id: replaced.id })).length;
+    const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
+
+    assert.deepEqual((await lib.markFyisHeard([middle.id])).sort(), [middle.id, oldest.id].sort(), "the named one and the older unheard FYI about the same record");
+    assert.notEqual(await heardAt(middle.id), undefined);
+    assert.notEqual(await heardAt(oldest.id), undefined);
+    for (const left of [replaced.id, unrelated.id, newest.id]) assert.equal(await heardAt(left), undefined, `${left} stays unheard`);
+    assert.equal(await heardAt(heardEarlier.id), heardAtBefore, "an FYI already heard is not marked again");
+    assert.equal((await lib.history({ id: replaced.id })).length, replacedHistory, "a replaced FYI is never edited");
+
+    assert.deepEqual((await lib.markFyisHeard([newest.id])).sort(), [newest.id].sort(), "the replaced and the heard FYIs are not folded; only the newest is left to mark");
+    assert.equal(await heardAt(replaced.id), undefined);
+    assert.equal(await heardAt(unrelated.id), undefined, "an FYI about another record stays unheard");
+  });
+});

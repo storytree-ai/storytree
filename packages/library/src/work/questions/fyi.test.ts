@@ -4,11 +4,13 @@ import { test, type TestContext } from "node:test";
 
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { later } from "../../map/health/testing/health-record.js";
+import { untyped } from "../../testing/library-api.js";
 import { connect } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+const ASKED_QUESTION = { title: "Which mailer?", stakes: "Sign-up waits", statement: "Mailgun or SES?", context: "Both free", options: "1. Mailgun 2. SES" };
 
 test("12.20 · The library declares the fyi family: fyi new records an FYI, by the caller unless --by names another, fyi list lists the unheard ones oldest first, offering no fyi heard as a next step (friction_6b3c03ad52db), and fyi heard marks them heard so the list no longer shows them; none is a tool (ADR-1184 D3)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
@@ -211,4 +213,57 @@ test("12.27 · fyi list --increment lists the FYIs about the capabilities that i
 
   assert.deepEqual(await library.history(), history, "the lookup writes nothing");
   assert.equal(await arcOf(early), undefined, "the unplaced FYI is not placed by the lookup");
+});
+
+test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question replaces, never editing it, and folds unheard FYIs about the same record into the newest, listed once at its time with the ids it folds and the note it answers; fyi read names what an FYI replaces and answers and what replaced it", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
+  const noteC = "voice.note_cccccccccccc";
+  const noteD = "voice.note_dddddddddddd";
+  const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...extra }));
+  const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending = "") =>
+    `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by session:s${ending})`;
+
+  const alreadyHeard = await make("Old alarm", "PR #7", "08:50");
+  await library.markFyisHeard([alreadyHeard.id]);
+  const first = await make("Alarm raised", "PR #7", "09:00");
+  const noise = await make("Alarm noise", "PR #7", "09:20");
+  const second = await make("Alarm repeated", "PR #7", "09:30");
+  const newest = await make("Alarm cleared", "PR #7", "10:00", { answers: noteD });
+  const started = await make("Build started", "PR #9", "09:10");
+  const queued = await make("Check queued", "PR #11", "08:00");
+  const asked = await make("Review asked", "PR #8", "09:45", { answers: noteC });
+  const merged = await make("Merged", "PR #10", "11:00");
+  const said = await act("new", { title: "Check passed", what: "Check passed happened", about: "PR #12", at: "2026-12-01T08:30:00.000Z", by: "session:s", replaces: `${queued.id},${noise.id}`, answers: undefined });
+  const passedId = /fyi_[0-9a-f]{12}/.exec(said)?.[0];
+  assert.ok(passedId, said);
+  const passed = (await library.get(passedId))!;
+  assert.deepEqual((passed.fields as { replaces?: string[] }).replaces, [queued.id, noise.id], "fyi new --replaces keeps the ids on the record");
+  const question = await library.raiseQuestion(untyped({ arc: arc.id, ...ASKED_QUESTION, replaces: [started.id] }));
+  const history = await library.history();
+
+  assert.equal(
+    await act("list", {}),
+    [
+      "FYIs waiting to be heard, oldest first (4):",
+      line(passed as never),
+      line(asked, `, answers ${noteC}`),
+      line(newest, `, folds ${first.id}, ${second.id}, answers ${noteD}`),
+      line(merged),
+    ].join("\n"),
+  );
+  assert.deepEqual(await library.history(), history, "the list writes nothing");
+
+  const bodyOf = (fyi: { fields: { at: string; title: string; what: string; about: string } }) => `${fyi.fields.title}\nat ${fyi.fields.at}, about ${fyi.fields.about}, by session:s\n\n${fyi.fields.what}`;
+  assert.equal(await act("read", { id: merged.id }), bodyOf(merged), "an FYI with no links reads as before");
+  assert.equal(await act("read", { id: started.id }), `${bodyOf(started)}\n\nReplaced by: ${question.id}`, "replaced by a question");
+  assert.equal(await act("read", { id: queued.id }), `${bodyOf(queued)}\n\nReplaced by: ${passed.id}`, "replaced by an FYI");
+  assert.equal(await act("read", { id: passed.id }), `${bodyOf(passed as never)}\n\nReplaces: ${queued.id}, ${noise.id}`);
+  assert.equal(await act("read", { id: newest.id }), `${bodyOf(newest)}\n\nAnswers: ${noteD}`);
+
+  const before = (await library.list("fyi")).length;
+  await assert.rejects(act("new", { title: "Refused", what: "No", about: "PR #13", at: undefined, by: undefined, replaces: "fyi_000000000000", answers: undefined }), (error: unknown) => error instanceof VerbRefusal && error.message.includes("fyi_000000000000"));
+  await assert.rejects(act("new", { title: "Refused", what: "No", about: "PR #13", at: undefined, by: undefined, replaces: undefined, answers: asked.id }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(asked.id));
+  assert.equal((await library.list("fyi")).length, before, "a refused fyi new writes nothing");
 });

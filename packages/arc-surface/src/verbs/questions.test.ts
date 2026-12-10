@@ -331,3 +331,27 @@ test("3.43 · question list and arc waits with --project all read every library 
   assert.equal(((await product.get(siteQuestion.id))?.fields as { lifecycle?: string } | undefined)?.lifecycle, "settled");
   assert.equal(((await factory.get(toolQuestion.id))?.fields as { lifecycle?: string } | undefined)?.lifecycle, "open");
 });
+
+test("3.56 · question new takes --replaces a,b and --answers <note> and the raised question carries them; a bad id is refused and nothing is raised", async (t) => {
+  const { library, run } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const earlier = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
+  const note = "voice.note_0123456789ab";
+
+  const raised = await run("new", { ...ASK, arc: arc.id, replaces: `${earlier.id},${fyi.id}`, answers: note, hold: [] });
+  const id = /Raised question (question_[0-9a-f]{12})/.exec(raised)?.[1] ?? "";
+  const fields = (await library.get(id))?.fields as { replaces?: string[]; answers?: string } | undefined;
+  assert.deepEqual([fields?.replaces, fields?.answers], [[earlier.id, fyi.id], note]);
+
+  const count = (await library.list("question")).length;
+  for (const [bad, input] of [
+    ["question_000000000000", { replaces: "question_000000000000" }],
+    ["nonsense", { replaces: `${earlier.id},nonsense` }],
+    [earlier.id, { answers: earlier.id }],
+    ["nonsense", { answers: "nonsense" }],
+  ] as const) {
+    await assert.rejects(run("new", { ...ASK, arc: arc.id, hold: [], ...input }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(bad), `refuses ${bad}`);
+  }
+  assert.equal((await library.list("question")).length, count, "nothing was raised");
+});

@@ -46,3 +46,21 @@ test("7.12 · `pnpm check:own-health` runs the stories' tests without the librar
   const run = await runStoryTests([file], root);
   assert.deepEqual(run.results?.map(({ name, status, message }) => [name, status, message]), [["1.1 sees no sign-in", "passed", undefined]]);
 });
+
+test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run lock as a library lease still runs the stories' tests and reads back each one's result", async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "own-health-lease-"));
+  const before = process.env.STORYTREE_HEAVY_LOCK_HOLDER;
+  process.env.STORYTREE_HEAVY_LOCK_HOLDER = "4242";
+  t.after(async () => {
+    if (before === undefined) delete process.env.STORYTREE_HEAVY_LOCK_HOLDER; else process.env.STORYTREE_HEAVY_LOCK_HOLDER = before;
+    await removeTemp(folder);
+  });
+  const file = path.join(folder, "leased.test.mjs");
+  writeFileSync(file, [
+    'import { test } from "node:test";',
+    'test("1.1 runs under a leased outer run", () => {});',
+  ].join("\n"));
+  const run = await runStoryTests([file], root);
+  assert.equal(run.code, 0, "the inner run passes");
+  assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under a leased outer run", "passed"]]);
+});

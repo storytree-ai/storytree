@@ -23,7 +23,7 @@ export type { AppliedPending, Pended, PendingChange, PlanChange, SettledPending,
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 
-const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "escape"]);
+const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "appendBody", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "escape"]);
 
 export class WorkInFlight {
   readonly #records: SchemaRecords;
@@ -188,13 +188,17 @@ export class WorkInFlight {
       if (other !== undefined) {
         throw new RangeError(`editIncrement changes ${[...EDITABLE].join(", ")}, not ${JSON.stringify(other)}: an increment's arc, status and outcome move through their own verbs`);
       }
+      const { appendBody, ...rest } = fields;
       const increment = await liveRecord(this.#records, id, ["increment"]);
       if (increment === null) return null;
+      if (appendBody !== undefined && appendBody.trim() === "") throw new RangeError("appendBody must not be blank: give the text to add after the increment's body");
+      if (appendBody !== undefined && rest.body !== undefined) throw new RangeError("editIncrement takes body to replace it or appendBody to add to it, not both");
+      const edit = appendBody === undefined ? rest : { ...rest, body: `${increment.fields.body}\n\n${appendBody}` };
       const recorded = increment.fields.escape === "none" ? undefined : increment.fields.escape?.story;
-      await this.#checkNames(fields, recorded);
-      await this.#checkLeftOut(fields.leavesOut);
-      await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...fields });
-      return (await this.#records.edit(id, fields, options)) as SchemaRecord<"increment"> | null;
+      await this.#checkNames(edit, recorded);
+      await this.#checkLeftOut(edit.leavesOut);
+      await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...edit });
+      return (await this.#records.edit(id, edit, options)) as SchemaRecord<"increment"> | null;
     });
   }
 

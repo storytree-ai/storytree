@@ -559,3 +559,25 @@ test("9.17 plan_capability, under an increment's claim, judges the story's capab
     });
   });
 });
+
+test("9.54 · edit_plan's append_body on an increment adds the text after its stored body, keeping it word for word; empty text is refused with nothing written", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const body = "Red first.\n\n- one\n- two\n\nThen green, `kept` as typed.";
+      const added = "Residue:\n\n1. the first  point\n2. the second";
+      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body })).id;
+      const bodyOf = async () => ((await library.get(increment))?.fields as { body?: string }).body;
+
+      const appended = await agent.call("edit_plan", { id: increment, append_body: added });
+      assert.equal(appended.isError, false, appended.text);
+      assert.equal(await bodyOf(), `${body}\n\n${added}`);
+
+      for (const empty of ["", "  \n "]) {
+        const refused = await agent.call("edit_plan", { id: increment, append_body: empty });
+        assert.equal(refused.isError, true, `append_body ${JSON.stringify(empty)} was taken: ${refused.text}`);
+      }
+      assert.equal(await bodyOf(), `${body}\n\n${added}`, "nothing written");
+    });
+  });
+});

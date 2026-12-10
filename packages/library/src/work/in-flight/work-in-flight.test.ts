@@ -509,4 +509,23 @@ for (const backend of BACKENDS) {
     assert.equal(reasonOf((await records.get(parked.id))?.fields), undefined);
   });
 
+  contract("10.80", "editIncrement with appendBody adds the text after the stored body, keeping it word for word; empty appended text, or appendBody beside body, is refused with nothing written", async ({ flight, records, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const body = "Red first.\n\n- one\n- two\n\nThen green, `kept` as typed.";
+    const added = "Residue:\n\n1. the first  point\n2. the second";
+    const parked = await flight.addIncrement({ arc: arc.id, ...WORK, body });
+    const edited = await flight.editIncrement(parked.id, { appendBody: added, title: "Renamed" });
+    assert.equal(edited?.fields.body, `${body}\n\n${added}`);
+    assert.equal(edited?.fields.title, "Renamed", "a field beside appendBody is edited as usual");
+    assert.equal(((await records.get(parked.id))?.fields as { body?: string }).body, `${body}\n\n${added}`);
+
+    const history = await transactions.history();
+    for (const refuse of [
+      () => flight.editIncrement(parked.id, { appendBody: "" }),
+      () => flight.editIncrement(parked.id, { appendBody: " \n\t " }),
+      () => flight.editIncrement(parked.id, { appendBody: "More", body: "Replaced" }),
+    ]) await assert.rejects(refuse);
+    assert.deepEqual(await transactions.history(), history, "every refused edit leaves history unchanged");
+    assert.equal(((await records.get(parked.id))?.fields as { body?: string }).body, `${body}\n\n${added}`);
+  });
 }

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { connect, type Library, type NewLine } from "@storytree/library";
-import { removeTemp, waitUntil } from "@storytree/test-waits";
+import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
@@ -682,7 +682,7 @@ async function withReading(body: (reading: Reading, world: World) => Promise<voi
     };
     const after = async (id: string) => {
       const latest = Math.max(...(await library.history({ id })).map((entry) => Date.parse(entry.at)));
-      await waitUntil(() => Date.now() > latest + 2, 2_000, "the wall clock to pass the record's last write");
+      mock.timers.setTime(latest + 2);
       return new Date(latest + 1).toISOString();
     };
     const table: Record<string, Partial<PlacedFile>> = {
@@ -702,7 +702,12 @@ async function withReading(body: (reading: Reading, world: World) => Promise<voi
       });
       return rows as PredictedLaneRow[];
     };
-    await body({ emailForm: world.emailForm, sender: world.sender, queue, audit, park, after, read }, world);
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T09:00:00.000Z") });
+    try {
+      await body({ emailForm: world.emailForm, sender: world.sender, queue, audit, park, after, read }, world);
+    } finally {
+      mock.timers.reset();
+    }
   });
 }
 

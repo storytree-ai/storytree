@@ -134,6 +134,50 @@ test("2.1 · Kimi with no live reading says \"no reading\" after Claude's line, 
   assert.doesNotMatch(expired[0]!, /80/);
 });
 
+function inZone(t: TestContext, zone: string): void {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  t.after(() => {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  });
+}
+
+const at = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+
+test("2.1 · `storytree usage` says each reset as the local weekday and unpadded hour with a padded minute for a week and five-hour window, and as the local month and day for a month window", async (t) => {
+  inZone(t, "Asia/Kolkata");
+  const { door, db } = await database(t);
+  assert.equal(await recordClaudeStatusLine(db, claudeWeek(66.4, at("2099-03-06T03:30:00Z")), { machine: "laptop", now: ago(7) }), true);
+  const kimi = kimiOf(0.256, 0.092);
+  kimi.data.quota.usages.monthTotal.resetAt = "2099-03-04T20:05:00Z";
+  kimi.data.quota.usages.limit5h.resetAt = "2099-03-05T14:07:00Z";
+  assert.equal((await recordKimiUsage(db, kimi, { machine: "laptop", now: ago(12) })).length, 2);
+  assert.deepEqual(await say(door), [
+    "Claude: week 66%, resets Fri 9:00, read 7 min ago",
+    "Kimi: month 26%, resets Mar 5; five hours 9%, resets Thu 19:37, read 12 min ago",
+  ]);
+});
+
+test("2.1 · `storytree usage` says how long ago a reading was read as just now under a minute, minutes up to 89, hours up to 35 and days from 36 hours", async (t) => {
+  const { door, db } = await database(t);
+  const cases: readonly (readonly [minutes: number, said: string])[] = [
+    [0, "just now"],
+    [1, "1 min ago"],
+    [89, "89 min ago"],
+    [90, "2 h ago"],
+    [180, "3 h ago"],
+    [35 * 60, "35 h ago"],
+    [36 * 60, "2 days ago"],
+    [72 * 60, "3 days ago"],
+  ];
+  for (const [minutes, said] of cases) {
+    assert.equal(await recordClaudeStatusLine(db, claudeWeek(50), { machine: "laptop", now: ago(minutes) }), true);
+    const lines = await say(door);
+    assert.match(lines[0]!, new RegExp(`, read ${said}$`), `${minutes} minutes: ${lines[0]}`);
+  }
+});
+
 test("2.2 · as a role granted only CONNECT, USAGE on public and SELECT on storytree_setup and plan_usage, `storytree usage` says the same readings and writes nothing", async (t) => {
   const { db, tag } = await database(t);
   await seed(db);

@@ -169,6 +169,18 @@ function textReader(root) {
   };
 }
 
+function baseReader(root) {
+  let base;
+  return (file) => {
+    try {
+      base ??= execFileSync("git", ["merge-base", "origin/main", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+      return execFileSync("git", ["show", `${base}:${file}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 async function reviewOf(library, ownDatabase, increment, touched) {
   const verdict = await reviewVerdict(await ownDatabase(REVIEW_LEDGER), { project: library.name, increment, touched, handed: await handedContracts(library, increment) });
   return reviewProblems(increment, verdict);
@@ -235,7 +247,7 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = fileURLToPath(new URL("../../..", import.meta.url));
   const { changedFiles } = await import("@storytree/base-dev-loop/test-scope");
-  const { code, out, err } = await checkBranch({ root, env: process.env, reach: withLibrary, changedFiles, options: { readText: textReader(root) } });
+  const { code, out, err } = await checkBranch({ root, env: process.env, reach: withLibrary, changedFiles, options: { readText: textReader(root), readBase: baseReader(root) } });
   for (const line of out) console.log(line);
   for (const line of err) console.error(line);
   process.exitCode = code;

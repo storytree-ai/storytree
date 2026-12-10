@@ -37,6 +37,18 @@ test("18.3 the hook command setup registers places an edited file in its capabil
   });
 });
 
+test("18.3 given an edited capability.json's text before the edit, the hook command setup registers places it only on the capabilities of the entries the edit changed, old and new, and on none when no entry changed", async () => {
+  const tree = { arcs: [], stories: [{ id: "story_1", title: "Visitor can sign up", capabilities: [{ id: "cap_form", title: "1 · Email form" }, { id: "cap_reset", title: "2 · Password reset" }, { id: "cap_mail", title: "3 · Mail" }] }] } as unknown as AnnotatedTree;
+  const json = "packages/visitor-can-sign-up/src/capability.json";
+  const now = JSON.stringify({ capability: "1 · Email form", exceptions: { "mail.ts": "3 · Mail", "reset.ts": "3 · Mail", "sms.ts": "2 · Password reset" } });
+  const placedWith = async (before: string | undefined, text = now) => (await declaredCapabilities("/nowhere", [json], tree, () => text, () => before)).get(json);
+
+  assert.deepEqual(await placedWith(JSON.stringify({ capability: "1 · Email form", exceptions: { "mail.ts": "3 · Mail", "reset.ts": "2 · Password reset", "sms.ts": "2 · Password reset" } })), ["cap_reset", "cap_mail"], "one exception's value changed: its old and new capability, not the default's or the unchanged entries'");
+  assert.equal(await placedWith(now), undefined, "no entry changed: no capability");
+  assert.deepEqual(await placedWith(JSON.stringify({ capability: "2 · Password reset", exceptions: { "mail.ts": "3 · Mail", "reset.ts": "3 · Mail", "sms.ts": "2 · Password reset" } })), ["cap_reset", "cap_form"], "the default line changed: the old and new default's capability");
+  assert.deepEqual(await placedWith(undefined), ["cap_form", "cap_mail", "cap_reset"], "a file with no text before has every entry changed");
+});
+
 test("18.7 the hook command setup registers tells the gate which edited files are in a language the map reads, so storytree draws them from their imports (ADR-1324)", async () => {
   assert.deepEqual(await Promise.all(["app/routes.ts", "pkg/module.py", "lib/index.mjs", "cmd/tool.go", "README.md"].map(readsCode)), [true, true, true, false, false]);
 });

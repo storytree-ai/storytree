@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import type { FieldsOf, Library, SchemaRecord, StoryRecordKind, WriteOptions } from "@storytree/library";
+import { type FieldsOf, type Library, type SchemaRecord, type StoryRecordKind, type WriteOptions } from "@storytree/library";
+import { checkMessageLinks } from "@storytree/library/message-links";
 
 const nonEmpty = z.string().min(1);
 
@@ -48,6 +49,7 @@ const schema = z
     routedTo: nonEmpty.optional(),
     routeReason: nonEmpty.optional(),
     arc: nonEmpty.optional(),
+    replaces: z.array(nonEmpty).optional(),
   })
   .strict()
   .superRefine((fields, context) => {
@@ -75,6 +77,7 @@ export interface FeedbackRoute {
   readonly route: NonNullable<FieldsOf<"feedback">["route"]>;
   readonly routedTo?: string;
   readonly routeReason: string;
+  readonly replaces?: readonly string[];
 }
 
 export type FeedbackNote = Omit<FieldsOf<"feedback">, "status" | "screenshot" | "crop" | "arc" | keyof FeedbackRoute>;
@@ -105,6 +108,7 @@ export async function feedbackScreenshot(library: Pick<Library, "mediaFile">, id
 export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
   const note = await library.get(id);
   if (note?.type !== "feedback") return null;
+  await checkMessageLinks(library, route);
   const target = route.route === "closed" || route.routedTo === undefined ? null : await library.get(route.routedTo);
   const arc = target !== null && target.type === route.route && typeof target.fields["arc"] === "string" ? target.fields["arc"] : undefined;
   const routed = await library.editStoryRecord(id, { ...route, status: "routed", arc }, {

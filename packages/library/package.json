@@ -11,6 +11,7 @@
     "./librarian": "./src/librarian/index.ts",
     "./pr-cutover": "./src/map/plan/pr-cutover.ts",
     "./connection-error": "./src/project/shared/connection-error.ts",
+    "./message-links": "./src/work/questions/message-links.ts",
     "./reads": "./src/project/shared/reads.ts",
     "./printable": "./src/door/api/printable.ts",
     "./outside-writer": "./src/project/shared/outside-writer.ts",

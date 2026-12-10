@@ -355,6 +355,24 @@ test("10.20 raise_question links the records it is given as the question's evide
   });
 });
 
+test("10.25 · raise_question takes replaces and answers and the raised question carries them", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const asked = { arc, title: "Which mailer?", stakes: "Cost", statement: "Send through Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" };
+      const earlier = await agent.call("raise_question", asked);
+      assert.equal(earlier.isError, false, earlier.text);
+      const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
+      const note = "voice.note_0123456789ab";
+
+      const raised = await agent.call("raise_question", { ...asked, replaces: [idOf(earlier), fyi.id], answers: note });
+      assert.equal(raised.isError, false, raised.text);
+      const fields = (await library.get(idOf(raised)))?.fields as { replaces?: string[]; answers?: string } | undefined;
+      assert.deepEqual([fields?.replaces, fields?.answers], [[idOf(earlier), fyi.id], note]);
+    });
+  });
+});
+
 test("13.5 open on a contract shows it whole: its title, its description and the capability it belongs to; open on a question reads it whole with the increments held on it; an arc is still refused readably", async () => {
   await withProject(async ({ folder, library }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });

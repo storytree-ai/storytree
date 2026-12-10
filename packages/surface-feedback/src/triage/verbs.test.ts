@@ -135,3 +135,25 @@ test("4.3 · `feedback show <feedback> [--screenshot <file>]` prints the note wh
   const placed = (await show.act({ feedback: plain.id }, context, WORDS)).text;
   assert.ok(placed.includes(`arc: ${arc.id}`), `shows the routed note's arc:\n${placed}`);
 });
+
+test("4.25 · feedback route --replaces a,b records on the routed note the earlier messages it replaces; an id that is no message's is refused and the note stays unrouted", async (t) => {
+  const { library, context } = await aProject(t);
+  const earlier = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T09:00:00.000Z"));
+  const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
+  const voice = "voice.note_0123456789ab";
+  const sent = await sendFeedback(library, note("The drawer still hides the island", "2026-10-24T10:00:00.000Z"));
+  const other = await sendFeedback(library, note("Unrelated", "2026-10-24T11:00:00.000Z"));
+
+  for (const [bad, replaces] of [["fyi_000000000000", `${earlier.id},fyi_000000000000`], ["nonsense", "nonsense"], ["question_000000000000", "question_000000000000"]] as const) {
+    await assert.rejects(route.act({ feedback: sent.id, to: "closed", reason: "Covered", replaces }, context, WORDS), (error: Error) => error instanceof VerbRefusal && error.message.includes(bad), `refuses ${bad}`);
+    const fields = (await library.get(sent.id))!.fields as Record<string, unknown>;
+    assert.deepEqual([fields.status, fields.replaces], ["new", undefined], "a refusal leaves the note unrouted and writes nothing");
+  }
+
+  const answer = await route.act({ feedback: sent.id, to: "closed", reason: "Covered", replaces: `${earlier.id},${fyi.id},${voice}` }, context, WORDS);
+  assert.equal(answer.text, `Routed ${sent.id} to closed.`);
+  const routed = (await library.get(sent.id))!.fields as Record<string, unknown>;
+  assert.deepEqual([routed.status, routed.replaces], ["routed", [earlier.id, fyi.id, voice]]);
+  await route.act({ feedback: other.id, to: "closed", reason: "Nothing replaced" }, context, WORDS);
+  assert.equal(((await library.get(other.id))!.fields as Record<string, unknown>).replaces, undefined, "a note routed without --replaces carries none");
+});

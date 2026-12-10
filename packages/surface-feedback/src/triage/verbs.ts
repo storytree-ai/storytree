@@ -121,7 +121,7 @@ const route = verb({
     family: "feedback",
     name: "route",
     summary: "record where a new feedback note went: the increment or question made for it, or closed, with why",
-    usage: "feedback route <feedback> --to increment|question|closed [--target <increment|question>] --reason <why>",
+    usage: "feedback route <feedback> --to increment|question|closed [--target <increment|question>] --reason <why> [--replaces a,b]",
   },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -129,9 +129,10 @@ const route = verb({
     to: { kind: "text", describe: "increment, question or closed" },
     target: { kind: "text", optional: true, describe: "the increment or question it went to; none for closed" },
     reason: { kind: "text", describe: "why it went there: the owning arc, or for closed what already covers it" },
+    replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated" },
   },
   writes: true,
-  async act({ feedback, to, target, reason }, context: VerbContext) {
+  async act({ feedback, to, target, reason, replaces }, context: VerbContext) {
     if (!(ROUTES as readonly string[]).includes(to)) throw new VerbRefusal(`--to is one of ${ROUTES.join(", ")}, not "${to}"`, { misuse: true });
     const kind = to as FeedbackRoute["route"];
     if (kind === "closed" && target !== undefined) throw new VerbRefusal("a closed note goes to no --target: name what covers it in --reason", { misuse: true });
@@ -142,7 +143,12 @@ const route = verb({
     }
     const note = await noteOf(context, feedback);
     if (note.fields.status !== "new") throw new VerbRefusal(`${note.id} is already routed: ${note.fields.route}${note.fields.routedTo === undefined ? "" : ` ${note.fields.routedTo}`}`);
-    await routeFeedback(context.library, note.id, { route: kind, routeReason: reason, ...(target === undefined ? {} : { routedTo: target }) }, context.writer);
+    const replacing = replaces === undefined ? [] : replaces.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    try {
+      await routeFeedback(context.library, note.id, { route: kind, routeReason: reason, ...(target === undefined ? {} : { routedTo: target }), ...(replacing.length === 0 ? {} : { replaces: replacing }) }, context.writer);
+    } catch (error) {
+      throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
+    }
     return { text: `Routed ${note.id} to ${kind === "closed" ? "closed" : `${kind} ${target}`}.`, next: [{ command: "feedback list", why: "see the notes still waiting" }] };
   },
 });

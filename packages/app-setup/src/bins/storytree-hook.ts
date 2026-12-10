@@ -4,9 +4,9 @@ import { pathToFileURL } from "node:url";
 import type { AnnotatedTree } from "@storytree/library";
 import { deafIfHandingOffAtOnce, refuseUnloaded } from "@storytree/session-management/hook-start";
 
-export const declaredCapabilities = async (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string): Promise<ReadonlyMap<string, string | readonly string[]>> => {
+export const declaredCapabilities = async (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string, readBase?: (file: string) => string | undefined): Promise<ReadonlyMap<string, string | readonly string[]>> => {
   const { capabilitiesOfFiles, isCapabilityJson } = await import("@storytree/map/code-survey");
-  const placed = await capabilitiesOfFiles(checkout, files, tree, { readText, survey: async () => ({}) });
+  const placed = await capabilitiesOfFiles(checkout, files, tree, { readText, ...(readBase === undefined ? {} : { readBase }), survey: async () => ({}) });
   return new Map([...placed].flatMap(([file, { capability, inferred, also = [] }]) => (inferred ? [] : [[file, isCapabilityJson(file) ? [capability, ...also] : capability] as const])));
 };
 

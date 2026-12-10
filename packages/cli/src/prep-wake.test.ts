@@ -83,22 +83,23 @@ test("18.5 · the voice listener, which has no agent session in its environment,
         assert.equal(runs.length, 2, "one attempt for each id");
         assert.match(runs[0]!, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
         assert.match(runs[1]!, /^prep-\d{4}-\d\d-\d\d-\d\d-2$/);
-        const asked = await argv();
-        const units: number[] = [];
+        const blocks = (await argv()).reduce<string[][]>((all, line) => {
+          if (line === "--user") all.push([]);
+          all.at(-1)!.push(line);
+          return all;
+        }, []);
+        assert.equal(blocks.length, 2, "systemd-run ran once for each attempt");
         for (const [at, run] of runs.entries()) {
           const journal = JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string; questions?: string[] };
           assert.deepEqual(journal.questions, [ids[at]]);
           assert.match(journal.unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
           assert.match(woke.text, new RegExp(`question prep: started .*${run} for ${ids[at]}`), woke.text);
-          const unitAt = asked.indexOf(`--unit=${journal.unit}`);
-          assert.notEqual(unitAt, -1, "systemd-run was run for this attempt's unit");
-          units.push(unitAt);
-          assert.ok(asked.some((line) => line.includes(path.join(dir, `${run}.brief.md`))), "the script hands the lane the run's brief");
+          assert.deepEqual(blocks[at]!.slice(0, 3), ["--user", "--collect", `--unit=${journal.unit}`], "its own unit, in the order the attempts started");
+          assert.ok(blocks[at]!.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
           const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
           assert.ok(brief.includes(ids[at]!), `the brief names ${ids[at]}`);
           assert.equal(brief.includes(ids[1 - at]!), false, "the brief names no other question");
         }
-        assert.ok(units[0]! < units[1]!, "the attempts started in order");
       });
     });
   } finally {

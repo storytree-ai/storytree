@@ -911,11 +911,13 @@ test("18.7 · `schedule prep-wake docflow:<id>` with a pool record naming docflo
         const checkout = path.join(box.home, "code", "docflow");
         const docflow = await readFile(path.join(box.dir, `${journals[0]!.name}.brief.md`), "utf8");
         const group = groupOf(docflow, { project: "docflow", checkout }, [{ project: context.project, checkout: "/" }]);
-        assert.ok(group.includes(Q[0]) && !docflow.includes(Q[1]), group);
+        assert.ok(group.includes(Q[0]), group);
+        assert.equal(docflow.includes(Q[1]), false, "the bare id is not docflow's");
         assert.match(docflow, /--project docflow/);
         const own = await readFile(path.join(box.dir, `${journals[1]!.name}.brief.md`), "utf8");
         assert.equal(own.includes("--project docflow"), false, "the own project's question is not docflow's");
-        assert.ok(own.includes(Q[1]) && !own.includes(Q[0]));
+        assert.ok(own.includes(Q[1]));
+        assert.equal(own.includes(Q[0]), false, "docflow's question is not the own project's");
       });
     });
   });

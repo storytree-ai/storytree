@@ -45,7 +45,6 @@ export async function batch(
     const captured: Io = {
       cwd: given.cwd,
       ...(given.script === undefined ? {} : { script: given.script }),
-      terminal: false,
       out: (text) => { out += printable(text); },
       err: (text) => { err += printable(text); },
     };

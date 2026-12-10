@@ -57,17 +57,16 @@ test("3.1, 3.4–3.6 the open overlay reads the app's database, retries a failed
     const increment = await library.addIncrement({ arc: arc.id, title: "Draw lanes", objective: "Draw", body: "Draw" });
     let now = Date.now();
     let state: BoardState | undefined;
-    let fail = true;
+    let failedFirstRead = false;
+    const seen: BoardState[] = [];
     const ticks = new Map<number, () => void>();
     const timers = { now: () => now, every: (ms: number, tick: () => void) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } };
     const reading = pageReading({ project, reads, timers });
-    const watcher = watchBoard({ project, reads: { ...reads, idleAfterMs: async () => 30 * 60_000, boardArcs: async (p: string, closed: DayWindow) => { if (fail) throw new Error("read unavailable"); return reads.boardArcs(p, closed); } },
-      reading, timers, onState: (next) => { state = next; } });
+    const watcher = watchBoard({ project, reads: { ...reads, idleAfterMs: async () => 30 * 60_000, boardArcs: async (p: string, closed: DayWindow) => { if (!failedFirstRead) { failedFirstRead = true; throw new Error("read unavailable"); } return reads.boardArcs(p, closed); } },
+      reading, timers, onState: (next) => { state = next; seen.push(next); } });
     stop = () => { watcher.stop(); reading.stop(); };
     assert.equal(state?.status, "loading");
-    await waitUntil(() => state?.status === "error", 10_000, "the board to show the failed read");
-    assert.match(state?.error ?? "", /read unavailable/);
-    fail = false;
+    await waitUntil(() => seen.some((s) => s.status === "error" && /read unavailable/.test(s.error ?? "")), 10_000, "the board to show the failed read");
     await waitUntil(() => ticks.has(2_000), 10_000, "the page reading to start asking");
     await waitUntil(() => { ticks.get(2_000)?.(); return state?.status === "ready"; }, 10_000, "the board to be ready");
     const history = await library.history();

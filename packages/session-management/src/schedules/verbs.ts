@@ -3,13 +3,14 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import type { Line, SchemaRecord, Storytree } from "@storytree/library";
+import type { Line, Precheck, SchemaRecord, Storytree } from "@storytree/library";
 import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { dueAt } from "./due.js";
-import { questionsToPrep, readPrecheck } from "./prechecks.js";
+import { homeDir, poolProjects, withNamedLibraries } from "./pool-record.js";
+import { questionsToPrep, readPrecheck, type PrecheckReading } from "./prechecks.js";
 import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
 
 const OUTCOMES = ["ok", "concern", "failed", "missed", "skipped"] as const;
@@ -41,6 +42,11 @@ function span(minutes: number): string {
 async function latestRuns(context: SessionVerbContext): Promise<Map<string, Ran>> {
   const lines = await context.log.lines(context.project, { kinds: ["process-ran"], latestBy: ["process"] });
   return new Map(lines.filter((line): line is Ran => line.kind === "process-ran").map((line) => [line.process, line]));
+}
+
+function precheckOf(precheck: Precheck, context: SessionVerbContext): Promise<PrecheckReading> {
+  if (precheck !== "questions-to-prep") return readPrecheck(precheck, context.library);
+  return withNamedLibraries(context.server as Storytree | undefined, context.project, (others) => readPrecheck(precheck, context.library, others));
 }
 
 async function scheduled(context: SessionVerbContext): Promise<{ processes: SchemaRecord<"process">[]; last: Map<string, Ran> }> {
@@ -76,7 +82,7 @@ const due = verb({
         continue;
       }
       const { precheck } = one.fields;
-      const check = precheck === undefined ? undefined : await readPrecheck(precheck, context.library);
+      const check = precheck === undefined ? undefined : await precheckOf(precheck, context);
       if (precheck !== undefined && check?.work === false) {
         skipped.push({ id: one.id, title: one.fields.title, precheck, found: check.found });
         continue;
@@ -135,7 +141,7 @@ const ran = verb({
     }
     if (outcome === "skipped") {
       if (fields.precheck === undefined) throw new VerbRefusal(`${process} (${fields.title}) has no precheck, so no run of it is skipped: run it, then record what it found.`);
-      const check = await readPrecheck(fields.precheck, context.library);
+      const check = await precheckOf(fields.precheck, context);
       if (check.work) throw new VerbRefusal(`${process} (${fields.title}) is not skipped: its precheck finds work (${check.found}), so run it.`);
       found = check.found;
     }
@@ -163,6 +169,35 @@ function mainCheckout(folder: string | undefined): string {
   return path.basename(gitDir) === ".git" ? path.dirname(gitDir) : fallback;
 }
 
+function prepWords(given: readonly string[], record: Awaited<ReturnType<typeof poolProjects>>, own: string, folder: string | undefined) {
+  const named = record.map(({ name }) => name);
+  const words = given.map((word) => (word.startsWith(`${own}:`) ? word.slice(own.length + 1) : word));
+  for (const word of words) {
+    const colon = word.indexOf(":");
+    if (colon >= 0 && !named.includes(word.slice(0, colon))) {
+      throw new VerbRefusal(`"${word}" names the project "${word.slice(0, colon)}", which the pool record does not name: give <project>:<question> for one of ${named.length === 0 ? "no project (the pool record names none)" : named.join(", ")}, or the question's id alone for this project (${own}).`, { misuse: true });
+    }
+  }
+  const places = record.length === 0 ? undefined : [{ project: own, checkout: mainCheckout(folder) }, ...record.flatMap(({ name, checkout }) => (name === own || checkout === undefined ? [] : [{ project: name, checkout }]))];
+  return { words, places };
+}
+
+async function priorAttempts(context: SessionVerbContext) {
+  const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
+  const recorded = new Set(runs.flatMap((line) => {
+    if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
+    const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
+    return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
+  }));
+  const fyis = await context.library.list("fyi");
+  const told = new Set(fyis.flatMap(({ fields }) => {
+    if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
+    const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
+    return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
+  }));
+  return { recorded, told };
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -170,20 +205,20 @@ const prepWake = verb({
     family: "schedule",
     name: "prep-wake",
     summary: "hand the questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session on the Mint box, or keeps them pending while one runs",
-    usage: "schedule prep-wake [<question>…] [--precheck] [--held <why>] [--dir <folder>]",
+    usage: "schedule prep-wake [<question>|<project>:<question>…] [--precheck] [--held <why>] [--dir <folder>]",
   },
   tool: {
     name: "prep_questions",
-    description: "The one front door to question prep, by hand or automatic: hands the named question ids, or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session (or keeps them pending while one runs) as the same attempt an on-raise or scheduled prep is: the shared lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
+    description: "The one front door to question prep, by hand or automatic: hands the named question ids (a question in another project the box names is `<project>:<question>`), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session (or keeps them pending while one runs) as the same attempt an on-raise or scheduled prep is: the shared lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
   },
   inputs: {
-    questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised; none for an end-mark wake" },
+    questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised, each `<project>:<question>` when in another project the pool record names; none for an end-mark wake" },
     precheck: { kind: "switch", describe: "also prep and score every question the questions-to-prep precheck selects" },
     held: { kind: "text", optional: true, describe: "why the box is held, named in the line; prep still starts" },
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
   async act({ questions: given = [], precheck, held, dir }, context: SessionVerbContext) {
-    const home = process.env.HOME ?? os.homedir();
+    const home = homeDir();
     const lanes = path.join(home, "storytree-lanes");
     if (!existsSync(path.join(lanes, "run-lane.sh"))) {
       const asked = [...given, ...(precheck === true ? ["--precheck"] : [])].join(" ");
@@ -191,20 +226,12 @@ const prepWake = verb({
     }
     const server = context.server as Storytree | undefined;
     if (server === undefined) throw new VerbRefusal("question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");
-    const selected = precheck === true ? await questionsToPrep(context.library) : undefined;
-    const questions = [...new Set([...given, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
-    const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
-    const recorded = new Set(runs.flatMap((line) => {
-      if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
-      const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
-      return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
-    }));
-    const fyis = await context.library.list("fyi");
-    const told = new Set(fyis.flatMap(({ fields }) => {
-      if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
-      const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
-      return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
-    }));
+    const record = await poolProjects(home);
+    const own = context.project;
+    const { words, places } = prepWords(given, record, own, context.folder);
+    const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
+    const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
+    const { recorded, told } = await priorAttempts(context);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
@@ -259,6 +286,7 @@ const prepWake = verb({
         told.add(key);
       },
       ...(held === undefined ? {} : { held }),
+      ...(places === undefined ? {} : { places }),
     });
     const text = precheck === true && woke.state === "idle" ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
     return { text, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };

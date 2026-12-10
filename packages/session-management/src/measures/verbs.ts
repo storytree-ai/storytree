@@ -58,9 +58,9 @@ const MEASURES_REPORT = verb({
   },
   async act({ from, to, json }, context: MeasuresContext) {
     const window = windowOf(from, to);
-    const [{ groupBackOffs, groupMeasures, measuresText }, { rows, stories }] = await Promise.all([import("./summary.js"), laneReading(context, window)]);
+    const [{ groupBackOffs, groupMeasures, measuresText, predictionSummary }, { rows, stories }] = await Promise.all([import("./summary.js"), laneReading(context, window)]);
     if (!json) return { text: measuresText(rows, window) };
-    return { text: JSON.stringify({ window, rows, backOffs: groupBackOffs(rows), stories, capabilities: groupMeasures(rows, (row) => row.capabilities) }, null, 2), raw: true };
+    return { text: JSON.stringify({ window, rows, backOffs: groupBackOffs(rows), prediction: predictionSummary(rows), stories, capabilities: groupMeasures(rows, (row) => row.capabilities) }, null, 2), raw: true };
   },
 });
 

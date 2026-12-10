@@ -1,4 +1,4 @@
-import type { BackOff, LaneRow, LaneWindow, Touched } from "./lanes.js";
+import type { BackOff, LaneRow, LaneWindow, Prediction, Touched } from "./lanes.js";
 
 export const MEASURES: readonly { readonly name: string; readonly means: string }[] = [
   { name: "tokens", means: "every own request's input, cache and output tokens, its subagents' included, of the agent sessions that claimed the increment or a capability under it, a session that drove several increments counting each request toward the one it had claimed most recently (9.18's count); claim back-offs are excluded and reported separately" },
@@ -100,6 +100,59 @@ export function groupBackOffs(rows: readonly LaneRow[]): BackOffGroup[] {
   })).sort((a, b) => b.count - a.count || a.contested.title.localeCompare(b.contested.title) || a.contested.id.localeCompare(b.contested.id));
 }
 
+export interface PredictionSummary {
+  readonly increments: number;
+  readonly listed: number;
+  readonly noneNeeded: number;
+  readonly unchecked: number;
+  readonly predicted: number;
+  readonly claimed: number;
+  readonly predictedClaimed: number;
+  readonly foundMidWork: number;
+  readonly touched: number;
+  readonly touchedPredicted: number;
+  readonly touchedClaimed: number;
+  readonly storyOnlyFiles: number;
+  readonly unownedFiles: number;
+  readonly judged: number;
+  readonly held: number;
+}
+
+export function predictionSummary(rows: readonly LaneRow[]): PredictionSummary {
+  const readings = rows.flatMap((row) => (row.prediction === undefined ? [] : [row.prediction]));
+  const checked = readings.filter((reading) => reading.kind !== "unchecked");
+  const sum = (of: (reading: Prediction) => number | undefined): number => checked.reduce((total, reading) => total + (of(reading) ?? 0), 0);
+  return {
+    increments: readings.length,
+    listed: readings.filter((reading) => reading.kind === "listed").length,
+    noneNeeded: readings.filter((reading) => reading.kind === "none-needed").length,
+    unchecked: readings.length - checked.length,
+    predicted: sum((reading) => reading.predicted.length),
+    claimed: sum((reading) => reading.claimed.length),
+    predictedClaimed: sum((reading) => reading.predictedClaimed),
+    foundMidWork: sum((reading) => reading.foundMidWork),
+    touched: sum((reading) => reading.touched?.length),
+    touchedPredicted: sum((reading) => reading.touchedPredicted),
+    touchedClaimed: sum((reading) => reading.touchedClaimed),
+    storyOnlyFiles: sum((reading) => reading.storyOnlyFiles),
+    unownedFiles: sum((reading) => reading.unownedFiles),
+    judged: checked.filter((reading) => reading.held !== undefined).length,
+    held: checked.filter((reading) => reading.held === true).length,
+  };
+}
+
+function predictionLines(sums: PredictionSummary): string[] {
+  const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
+  return [
+    "Capability prediction (the capabilities list as it stood before the first agent claim, against the capabilities agents claimed and those owning the files the merged pull request changed; report only):",
+    `  ${plural(sums.increments, "increment")} read: ${sums.listed} listed, ${sums.noneNeeded} none-needed, ${sums.unchecked} unchecked (an empty list with no none-needed reason, left out of every count below).`,
+    `  ${sums.predictedClaimed} of ${sums.predicted} predicted were claimed; ${sums.predictedClaimed} of ${sums.claimed} claimed were predicted; ${sums.foundMidWork} found mid-work (claimed capabilities the prediction did not name).`,
+    `  ${sums.touchedPredicted} of ${sums.touched} touched were predicted; ${sums.touchedClaimed} of ${sums.touched} touched were claimed (counted where the changed files were found).`,
+    `  ${sums.held} of ${sums.judged} predictions held (every touched capability was predicted; a none-needed one holds when none was touched).`,
+    `  Changed files outside the touched set: ${plural(sums.storyOnlyFiles, "story-only file")} (a story's package, no capability), ${plural(sums.unownedFiles, "unowned file")} (no story).`,
+  ];
+}
+
 function share(rows: readonly LaneRow[], measure: keyof LaneRow["unattributed"]): string {
   const found = rows.filter((row) => row.unattributed[measure] === undefined).length;
   return `${found} of ${rows.length} (${Math.round((100 * found) / rows.length)}%)`;
@@ -160,6 +213,7 @@ export function measuresText(rows: readonly LaneRow[], window: LaneWindow): stri
   ];
   const backOffs = groupBackOffs(rows);
   if (backOffs.length > 0) lines.push("", "Claim back-offs by contested part (report only):", ...backOffs.flatMap(backOffGroupLines));
+  if (rows.some((row) => row.prediction !== undefined)) lines.push("", ...predictionLines(predictionSummary(rows)));
   const missing = rows.filter((row) => Object.keys(row.unattributed).length > 0);
   if (missing.length > 0) {
     lines.push("", "Not attributed:");

@@ -44,6 +44,21 @@ export interface BackOff {
   readonly unattributed: { readonly tokens?: string; readonly dollars?: string };
 }
 
+export interface Prediction {
+  readonly kind: "listed" | "none-needed" | "unchecked";
+  readonly reason?: string;
+  readonly predicted: readonly string[];
+  readonly claimed: readonly string[];
+  readonly touched?: readonly string[];
+  readonly storyOnlyFiles?: number;
+  readonly unownedFiles?: number;
+  readonly predictedClaimed: number;
+  readonly touchedPredicted?: number;
+  readonly touchedClaimed?: number;
+  readonly foundMidWork: number;
+  readonly held?: boolean;
+}
+
 export interface LaneRow {
   readonly increment: string;
   readonly title: string;
@@ -62,6 +77,7 @@ export interface LaneRow {
   readonly stories: readonly Touched[];
   readonly capabilities: readonly Touched[];
   readonly backOffs?: readonly BackOff[];
+  readonly prediction?: Prediction;
   readonly unattributed: Unattributed;
   readonly caveats: Caveats;
 }
@@ -157,6 +173,20 @@ interface Shared {
   readonly fixes: ReadonlyMap<string, number>;
   readonly reds: readonly Red[];
   readonly queued: readonly Line[];
+  readonly claimsOf: ReadonlyMap<string, AgentClaims>;
+  readonly histories: ReadonlyMap<string, History>;
+}
+
+type History = Awaited<ReturnType<Library["history"]>>;
+
+interface AgentClaims {
+  readonly capabilities: Set<string>;
+  first?: { readonly session: string; readonly at: number };
+}
+
+interface PredictedFields {
+  readonly capabilities?: readonly string[] | undefined;
+  readonly noneNeeded?: string | undefined;
 }
 
 async function closedIn(library: Library, window: LaneWindow) {
@@ -166,10 +196,29 @@ async function closedIn(library: Library, window: LaneWindow) {
   });
 }
 
+function isAgentClaim(line: Line): line is Extract<Line, { kind: "claimed" }> {
+  return line.kind === "claimed" && line.harness !== "watcher" && !PULL_HOLDER.test(line.session);
+}
+
+function claimsByIncrement(lines: readonly Line[]): Map<string, AgentClaims> {
+  const claimsOf = new Map<string, AgentClaims>();
+  for (const line of lines) {
+    if (!isAgentClaim(line)) continue;
+    const increment = line.increment ?? line.under;
+    if (increment === undefined) continue;
+    const claims = claimsOf.get(increment) ?? { capabilities: new Set<string>() };
+    if (line.capability !== undefined) claims.capabilities.add(line.capability);
+    const at = Date.parse(line.at);
+    if (claims.first === undefined || at < claims.first.at) claims.first = { session: line.session, at };
+    claimsOf.set(increment, claims);
+  }
+  return claimsOf;
+}
+
 function sessionsByIncrement(lines: readonly Line[]): Map<string, Set<string>> {
   const sessionsOf = new Map<string, Set<string>>();
   for (const line of lines) {
-    if (line.kind !== "claimed" || line.harness === "watcher" || PULL_HOLDER.test(line.session)) continue;
+    if (!isAgentClaim(line)) continue;
     const increment = line.increment ?? line.under;
     if (increment === undefined) continue;
     const set = sessionsOf.get(increment) ?? new Set<string>();
@@ -345,21 +394,53 @@ function listedTouched(ids: readonly string[], capabilityOf: CapabilityOf): { ca
   return { capabilities, stories };
 }
 
-function filesTouched(pr: number | undefined, shared: Shared, unattributed: Unattributed): { capabilities: Map<string, string>; stories: Map<string, string> } {
+interface FilesTouched {
+  readonly capabilities: Map<string, string>;
+  readonly stories: Map<string, string>;
+  storyOnly: number;
+  unowned: number;
+}
+
+function filesTouched(pr: number | undefined, shared: Shared, unattributed: Unattributed): FilesTouched {
   const { sources, filesOf, placedOf, capabilityOf } = shared;
-  const capabilities = new Map<string, string>();
-  const stories = new Map<string, string>();
+  const found: FilesTouched = { capabilities: new Map(), stories: new Map(), storyOnly: 0, unowned: 0 };
   const files = pr === undefined ? undefined : filesOf.get(pr);
   if (pr === undefined) unattributed.files = "its outcome names no pull request";
   else if (sources.prFiles === undefined || sources.placeFiles === undefined) unattributed.files = "no git history or map placement was handed in";
   else if (files === undefined) unattributed.files = `pull request #${pr}'s merge is not on the checkout's main line`;
   else {
-    for (const placed of files.map((file) => placedOf.get(file)).filter((one) => one !== undefined)) {
-      if (placed.story !== undefined) stories.set(placed.story.id, placed.story.title);
-      if (placed.capability !== undefined) capabilities.set(placed.capability, capabilityOf.get(placed.capability)?.title ?? placed.capability);
+    for (const file of files) {
+      const placed = placedOf.get(file);
+      if (placed?.story !== undefined) found.stories.set(placed.story.id, placed.story.title);
+      if (placed?.capability !== undefined) found.capabilities.set(placed.capability, capabilityOf.get(placed.capability)?.title ?? placed.capability);
+      else if (placed?.story !== undefined) found.storyOnly += 1;
+      else found.unowned += 1;
     }
   }
-  return { capabilities, stories };
+  return found;
+}
+
+function predictedFields(history: History, first: AgentClaims["first"], fallback: PredictedFields): PredictedFields {
+  const stood = first === undefined ? history : history.filter((entry) => Date.parse(entry.at) <= first.at && entry.actor !== `session:${first.session}`);
+  return (stood.at(-1) ?? history[0])?.record.fields ?? fallback;
+}
+
+function predictionOf(fields: PredictedFields, claims: AgentClaims | undefined, filed: FilesTouched, attributed: boolean): Prediction {
+  const predicted = [...(fields.capabilities ?? [])].sort();
+  const claimed = [...(claims?.capabilities ?? [])].sort();
+  const kind = predicted.length > 0 ? "listed" : fields.noneNeeded === undefined ? "unchecked" : "none-needed";
+  const predictedClaimed = claimed.filter((id) => predicted.includes(id)).length;
+  const base: Prediction = {
+    kind, ...(kind === "none-needed" ? { reason: fields.noneNeeded! } : {}), predicted, claimed, predictedClaimed, foundMidWork: claimed.length - predictedClaimed,
+  };
+  if (!attributed) return base;
+  const ids = [...filed.capabilities.keys()].sort();
+  const touchedPredicted = ids.filter((id) => predicted.includes(id)).length;
+  return {
+    ...base, touched: ids, storyOnlyFiles: filed.storyOnly, unownedFiles: filed.unowned,
+    touchedPredicted, touchedClaimed: ids.filter((id) => claimed.includes(id)).length,
+    ...(kind === "unchecked" ? {} : { held: touchedPredicted === ids.length }),
+  };
 }
 
 function rowOf(increment: Closed, shared: Shared): LaneRow {
@@ -396,6 +477,7 @@ function rowOf(increment: Closed, shared: Shared): LaneRow {
     stories: touched(listed.stories, filed.stories),
     capabilities: touched(listed.capabilities, filed.capabilities),
     backOffs: shared.backOffs.get(increment.id) ?? [],
+    prediction: predictionOf(predictedFields(shared.histories.get(increment.id) ?? [], shared.claimsOf.get(increment.id)?.first, increment.fields), shared.claimsOf.get(increment.id), filed, unattributed.files === undefined),
     unattributed,
     caveats,
   };
@@ -426,6 +508,8 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
     log.lines(project, { kinds: ["claimed"], where: { takenOverFrom: yieldingSessions } }),
   ]);
   const backed = backedOffRefusals(refused, endings, landings, handovers);
+  const claimsOf = claimsByIncrement([...own, ...under]);
+  const histories = new Map(await Promise.all(ids.map(async (id) => [id, await library.history({ id })] as const)));
   const sessionsOf = sessionsByIncrement([...own, ...under]);
   for (const line of backed) sessionsOf.get(line.increment ?? line.under!)?.delete(line.session);
   const allSessions = [...new Set([...sessionsOf.values()].flatMap((set) => [...set]).concat(backed.map((line) => line.session)))];
@@ -441,6 +525,6 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
   const rounds = sources.reviewRounds === undefined ? undefined : await sources.reviewRounds(ids);
   const filesOf = await filesByPr(closed, sources);
   const placedOf = await placedFiles(filesOf, sources);
-  const shared: Shared = { sessionsOf, spends, drove, rounds, capabilityOf, sources, filesOf, placedOf, backOffs, fixes, reds, queued };
+  const shared: Shared = { sessionsOf, spends, drove, rounds, capabilityOf, sources, filesOf, placedOf, backOffs, fixes, reds, queued, claimsOf, histories };
   return closed.map((increment) => rowOf(increment, shared)).sort((a, b) => a.closed.localeCompare(b.closed) || a.increment.localeCompare(b.increment));
 }

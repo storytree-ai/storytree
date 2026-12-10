@@ -410,8 +410,62 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+type QuestionStart =
+  | { readonly kind: "outage"; readonly reason: string }
+  | { readonly kind: "held" }
+  | { readonly kind: "started"; readonly run: PrepRun }
+  | { readonly kind: "failed"; readonly run: PrepRun; readonly reason: string; readonly named: NamedAttempt };
+
+async function startQuestion(input: PrepWakeInput, question: string): Promise<QuestionStart> {
+  const { dir, now } = input;
+  const name = await nextName(dir, now);
+  const unit = attemptUnit(name);
+  const run = runOf(dir, name, unit, [question]);
+  let lease: { readonly ticket: string } | undefined;
+  try {
+    lease = await input.takeLease(run);
+  } catch (error) {
+    return { kind: "outage", reason: error instanceof Error ? error.message : String(error) };
+  }
+  if (lease === undefined) return { kind: "held" };
+  const attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
+  try {
+    await writeFile(run.files.brief, briefOf(run, input.process, input.places));
+    await writeJson(journalOf(dir, run.name), attempt);
+  } catch (error) {
+    await input.releaseLease(lease.ticket);
+    throw error;
+  }
+  try {
+    await input.launch(run);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const at = now.toISOString();
+    const sessionId = (await readText(run.files.session))?.trim() || undefined;
+    const diagnostic = (await readText(run.files.err))?.trim() || undefined;
+    const outcome: AttemptOutcome = {
+      state: "failed",
+      at,
+      reason: `launch: ${reason}`,
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(diagnostic === undefined ? {} : { diagnostic }),
+      questions: [question],
+      files: run.files,
+    };
+    const named: NamedAttempt = { name: run.name, attempt: { ...attempt, launch: { state: "failed", at, error: reason }, outcome } };
+    await saveAttempt(dir, named);
+    await publishOutcome(input, named, at);
+    await input.releaseLease(lease.ticket);
+    await cleanPid(run.files);
+    await atomicWrite(path.join(dir, `${run.name}.handled`), "");
+    return { kind: "failed", run, reason, named };
+  }
+  await writeJson(journalOf(dir, run.name), { ...attempt, launch: { state: "succeeded", at: now.toISOString() } });
+  return { kind: "started", run };
+}
+
 export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
-  const { dir, process, now } = input;
+  const { dir } = input;
   await mkdir(dir, { recursive: true });
   let settled = await settleEarlierRuns(input);
   const pending = unique([...(await readPending(dir)), ...input.raised]);
@@ -426,59 +480,20 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
       remaining.push(question);
       continue;
     }
-    const name = await nextName(dir, now);
-    const unit = attemptUnit(name);
-    const run = runOf(dir, name, unit, [question]);
-    let lease: { readonly ticket: string } | undefined;
-    try {
-      lease = await input.takeLease(run);
-    } catch (error) {
-      outage = error instanceof Error ? error.message : String(error);
+    const start = await startQuestion(input, question);
+    if (start.kind === "outage") outage = start.reason;
+    if (start.kind === "outage" || start.kind === "held") {
       remaining.push(question);
       continue;
     }
-    if (lease === undefined) {
-      remaining.push(question);
+    attempted.push(start.run.name);
+    if (start.kind === "started") {
+      started.push(start.run);
       continue;
     }
-    const attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
-    try {
-      await writeFile(run.files.brief, briefOf(run, process, input.places));
-      await writeJson(journalOf(dir, run.name), attempt);
-    } catch (error) {
-      await input.releaseLease(lease.ticket);
-      throw error;
-    }
-    attempted.push(run.name);
-    try {
-      await input.launch(run);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      const at = now.toISOString();
-      const sessionId = (await readText(run.files.session))?.trim() || undefined;
-      const diagnostic = (await readText(run.files.err))?.trim() || undefined;
-      const outcome: AttemptOutcome = {
-        state: "failed",
-        at,
-        reason: `launch: ${reason}`,
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(diagnostic === undefined ? {} : { diagnostic }),
-        questions: [question],
-        files: run.files,
-      };
-      const named: NamedAttempt = { name: run.name, attempt: { ...attempt, launch: { state: "failed", at, error: reason }, outcome } };
-      await saveAttempt(dir, named);
-      await publishOutcome(input, named, at);
-      await input.releaseLease(lease.ticket);
-      await cleanPid(run.files);
-      await atomicWrite(path.join(dir, `${run.name}.handled`), "");
-      settled = withConcern(settled, named);
-      failed.push(question);
-      failures.push(`${run.name} failed to start (${reason})`);
-      continue;
-    }
-    await writeJson(journalOf(dir, run.name), { ...attempt, launch: { state: "succeeded", at: now.toISOString() } });
-    started.push(run);
+    settled = withConcern(settled, start.named);
+    failed.push(question);
+    failures.push(`${start.run.name} failed to start (${start.reason})`);
   }
   if (pending.length > 0) await writePending(dir, remaining);
   const state: PrepWake["state"] = started.length > 0 ? "started" : failed.length > 0 || outage !== undefined ? "failed" : remaining.length > 0 ? "running" : "idle";

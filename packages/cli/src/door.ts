@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { createInterface } from "node:readline";
 
 import type { ActivityLog } from "@storytree/session-management";
 import { openNamedProject, ProjectFolderError, requireApproval, route } from "@storytree/project-and-caller/routing";
@@ -12,6 +11,7 @@ import { printable } from "@storytree/library/printable";
 
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
 import { parseArgs, type Args } from "./args.js";
+import { batch } from "./batch.js";
 import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS, UNLOADABLE } from "./families/index.js";
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
@@ -89,7 +89,7 @@ export async function run(argv: readonly string[], given: Io): Promise<number> {
   const io = printing(given);
   const opened = new Opened(io.cwd, io.terminal === true ? (what) => io.err(`storytree: ${what}\n`) : () => {});
   try {
-    if (argv.length === 1 && argv[0] === "batch" && given.input !== undefined) return await batch(given, given.input, opened);
+    if (argv.length === 1 && argv[0] === "batch" && given.input !== undefined) return await batch(given, given.input, (words, captured) => runWith(words, captured, opened));
     return await runWith(argv, io, opened);
   } finally {
     await opened.close();
@@ -98,47 +98,6 @@ export async function run(argv: readonly string[], given: Io): Promise<number> {
 
 function printing(given: Io): Io {
   return { ...given, out: (text) => given.out(printable(text)), err: (text) => given.err(printable(text)) };
-}
-
-interface Request {
-  readonly id: string | null;
-  readonly argv?: readonly string[];
-  readonly problem?: string;
-}
-
-function requestOf(line: string): Request {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch (thrown) {
-    return { id: null, problem: `a batch line is a JSON request {"id": string, "argv": string[]}: ${thrown instanceof Error ? thrown.message : String(thrown)}` };
-  }
-  const object = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
-  if (object === undefined) return { id: null, problem: 'a batch line is a JSON object {"id": string, "argv": string[]}' };
-  const id = typeof object.id === "string" ? object.id : null;
-  if (id === null) return { id, problem: 'a batch request needs an "id" string' };
-  if (!Array.isArray(object.argv) || !object.argv.every((word) => typeof word === "string")) return { id, problem: 'a batch request needs an "argv" array of strings' };
-  if (object.argv[0] === "batch") return { id, problem: "a batch cannot run inside a batch" };
-  return { id, argv: object.argv as string[] };
-}
-
-async function batch(given: Io, input: NodeJS.ReadableStream, opened: Opened): Promise<number> {
-  const running: Promise<void>[] = [];
-  const answer = (id: string | null, code: number, out: string, err: string) => given.out(`${JSON.stringify({ id, code, out, err })}\n`);
-  for await (const line of createInterface({ input })) {
-    if (line.trim() === "") continue;
-    const request = requestOf(line);
-    if (request.argv === undefined) {
-      answer(request.id, 2, "", `${request.problem}\n`);
-      continue;
-    }
-    let out = "";
-    let err = "";
-    const captured = printing({ cwd: given.cwd, ...(given.script === undefined ? {} : { script: given.script }), terminal: false, out: (text) => { out += text; }, err: (text) => { err += text; } });
-    running.push(runWith(request.argv, captured, opened).then((code) => answer(request.id, code, out, err)));
-  }
-  await Promise.all(running);
-  return 0;
 }
 
 async function runWith(argv: readonly string[], io: Io, opened: Opened): Promise<number> {

@@ -535,3 +535,35 @@ test("9.52 · show_plan given an arc's id lists an FYI placed on the arc among i
     });
   });
 });
+
+test("9.53 · show_plan given an arc's id lists a question on the arc among its messages, in text and data, with the same text as arc show: title, lifecycle, statement and a settled one's answer; an answering voice note names the question it replies to", async () => {
+  await withProject(async ({ folder, library, project }) => {
+    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+    const toSettle = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+    await library.settleQuestion(toSettle.id, { answer: "The second." });
+    const reply = { id: "voice.note_000000000601", text: "Take the second.\nIt is safer.", at: "2099-01-01T00:02:00.000Z" };
+    await withTestClient(async (client) => {
+      await client.query(
+        "INSERT INTO record (id, type, version, fields, created_at, updated_at) VALUES ($1, 'voice.note', 1, $2::jsonb, $3, $3)",
+        [reply.id, JSON.stringify({ kind: "answer", session: "voice-test", text: reply.text, arc: arc.id, question: toSettle.id }), reply.at],
+      );
+    }, `storytree_${project}`);
+
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const answer = await agent.call("show_plan", { id: arc.id });
+      assert.equal(answer.isError, false, answer.text);
+      const openText = "Which note? (open): Which note comes first?";
+      const settledText = "Which target? (settled): Which target is right? Answer: The second.";
+      const replyText = `Replies to ${toSettle.id}: ${reply.text}`;
+      assert.ok(answer.text.includes(`  - ${open.id}  question  ${project}\n      ${openText}`), `the open question:\n${answer.text}`);
+      assert.ok(answer.text.includes(`  - ${toSettle.id}  question  ${project}\n      ${settledText}`), `the settled question:\n${answer.text}`);
+      assert.ok(answer.text.includes(`      ${replyText}`), `the answering voice note:\n${answer.text}`);
+      assert.deepEqual(answer.data.messages, [
+        { id: open.id, type: "question", project, text: openText },
+        { id: toSettle.id, type: "question", project, text: settledText },
+        { id: reply.id, type: "voice.note", kind: "answer", project, text: replyText },
+      ]);
+    });
+  });
+});

@@ -149,3 +149,37 @@ test("10.77 · arcMessages(id) also returns the FYIs placed on the arc, heard or
   assert.deepEqual(messages.map(({ project }) => project), [product, product, product]);
   assert.deepEqual(messages[0]?.record, await library.get(unheard.id));
 });
+
+test("10.78 · arcMessages(id) also returns the questions on the arc, open and settled, among its other messages oldest first, each with its id and fields, and leaves out a question on another arc", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional() }).strict() }]);
+  t.after(undo);
+  const product = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${product}`]);
+    }
+  });
+  const library = await storytree.openProject(product);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const otherArc = await library.createArc({ title: "Other", intent: "Elsewhere", endState: "Elsewhere done" });
+  const ask = (on: string, title: string) => library.raiseQuestion({ arc: on, title, stakes: "Routing needs one.", statement: `${title} Which?`, context: "Two.", options: "First or second." });
+  const open = await ask(arc.id, "Which note?");
+  const toSettle = await ask(arc.id, "Which target?");
+  await ask(otherArc.id, "Which elsewhere?");
+  await library.settleQuestion(toSettle.id, { answer: "The second." });
+  const early = { id: "feedback_000000000001", type: "feedback", at: "2026-01-01T00:01:00.000Z", fields: { text: "Feedback before the questions", arc: arc.id } };
+  const late = { id: "feedback_000000000002", type: "feedback", at: "2099-01-01T00:01:00.000Z", fields: { text: "Feedback after the questions", arc: arc.id } };
+  await store(product, [late, early]);
+
+  const messages = await library.arcMessages(arc.id);
+  const settled = await library.get(toSettle.id);
+  assert.ok(settled !== null && settled.fields["lifecycle" as never] === "settled", "the second question is settled");
+  assert.ok(open.createdAt < toSettle.createdAt, "the questions were raised in order");
+  assert.deepEqual(messages.map(({ record }) => record.id), [early.id, open.id, toSettle.id, late.id]);
+  assert.deepEqual(messages.map(({ project }) => project), [product, product, product, product]);
+  assert.deepEqual(messages[1]?.record, await library.get(open.id), "the open question with every field it carries");
+  assert.deepEqual(messages[2]?.record, settled, "the settled question with its answer");
+});

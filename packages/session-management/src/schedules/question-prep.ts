@@ -57,6 +57,11 @@ export interface ScheduledPrepOutcome {
   readonly note: string;
 }
 
+export interface PrepPlace {
+  readonly project: string;
+  readonly checkout: string;
+}
+
 export interface PrepWakeInput {
   readonly dir: string;
   readonly raised: readonly string[];
@@ -71,6 +76,7 @@ export interface PrepWakeInput {
   readonly releaseLease: (ticket: string) => Promise<void>;
   readonly held?: string;
   readonly graceMs?: number;
+  readonly places?: readonly PrepPlace[];
 }
 
 interface AttemptOutcome {
@@ -147,11 +153,39 @@ function runOf(dir: string, name: string, unit: string, questions: readonly stri
   };
 }
 
-function briefOf(run: PrepRun, process: string): string {
+interface PrepGroup {
+  readonly project: string;
+  readonly checkout?: string;
+  readonly ids: string[];
+}
+
+function groupsOf(questions: readonly string[], places: readonly PrepPlace[]): PrepGroup[] {
+  const own = places[0]!.project;
+  const groups: PrepGroup[] = places.map((place) => ({ project: place.project, checkout: place.checkout, ids: [] }));
+  for (const word of questions) {
+    const colon = word.indexOf(":");
+    const project = colon < 0 ? own : word.slice(0, colon);
+    let group = groups.find((one) => one.project === project);
+    if (group === undefined) groups.push((group = { project, ids: [] }));
+    group.ids.push(colon < 0 ? word : word.slice(colon + 1));
+  }
+  return groups.filter((group) => group.ids.length > 0);
+}
+
+function briefOf(run: PrepRun, process: string, places: readonly PrepPlace[] = []): string {
+  const own = places[0];
+  const groups = own === undefined ? [] : groupsOf(run.questions, places);
+  const others = groups.filter((group) => group.project !== own?.project);
   return [
-    "Working dir ~/code/storytree03 on the Mint box (follow its CLAUDE.md, but you change only the library, never code, and you open no worktree).",
+    `Working dir ${own === undefined ? "~/code/storytree03" : own.checkout} on the Mint box (follow its CLAUDE.md, but you change only the library, never code, and you open no worktree).`,
     `You are the question prep session. Read process ${process} whole (\`pnpm -s storytree library read ${process}\`) and follow PREP SESSION, steps 4 to 12.`,
-    `This run names: ${run.questions.join(", ")}.`,
+    ...(own === undefined
+      ? [`This run names: ${run.questions.join(", ")}.`]
+      : [
+          "This run names these questions, by project:",
+          ...groups.map((group) => `- ${group.project} (checkout ${group.checkout ?? "not named in the pool record"}): ${group.ids.join(", ")}`),
+        ]),
+    ...others.map((group) => `A question in ${group.project}, a project other than ${own!.project}, lives in ${group.project}'s library: read its code in ${group.project}'s checkout and give \`--project ${group.project}\` to every storytree command (or \`project\` to every tool) that reads or writes it.`),
     "Re-read the current precheck before choosing work, and score what it names to score.",
     `Write your report to ${run.files.report}.`,
     "",
@@ -421,7 +455,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   }
   const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
   try {
-    await writeFile(run.files.brief, briefOf(run, process));
+    await writeFile(run.files.brief, briefOf(run, process, input.places));
     await writeJson(journalOf(dir, run.name), started);
   } catch (error) {
     await input.releaseLease(lease.ticket);

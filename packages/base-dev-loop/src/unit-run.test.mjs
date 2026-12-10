@@ -4,7 +4,6 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as pause } from "node:timers/promises";
 import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
@@ -346,11 +345,17 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
   const run = runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) }).then((value) => (result = value));
   await waitUntil(() => readLast(root) === "passes too", 60_000, "the stuck file's last test to end");
   const quietListings = 2;
-  while (result === undefined) {
-    if (calls.length < busyListings + quietListings) t.mock.timers.tick(1_000);
-    else await pause(500).then(() => result === undefined && t.mock.timers.tick(1_000));
-    await pause(5);
-  }
+  const ticker = { now: () => performance.now(), sleep: () => new Promise((resolve) => setTimeout(resolve, 5)) };
+  let lastTick = -Infinity;
+  await waitUntil(() => {
+    if (result !== undefined) return true;
+    const gapMs = calls.length < busyListings + quietListings ? 0 : 500;
+    if (performance.now() - lastTick >= gapMs) {
+      lastTick = performance.now();
+      t.mock.timers.tick(1_000);
+    }
+    return false;
+  }, 120_000, "the unit's result while the mocked clock ticks the listings", { clock: ticker });
   await run;
   assert.equal(calls[0]?.ended, true, "the listing is read only once a file has ended but not exited");
   const quiet = calls.length - busyListings;

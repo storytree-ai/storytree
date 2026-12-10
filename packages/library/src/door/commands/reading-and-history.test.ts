@@ -450,3 +450,43 @@ test("17.42 · library read <increment> --field waitsFor of an increment with no
   await assert.rejects(readField(free.id, "nonsense"), (error: unknown) => error instanceof VerbRefusal && error.message.includes(`${free.id} has no field "nonsense"`));
   await assert.rejects(readField("increment_000000000000", "waitsFor"), (error: unknown) => error instanceof VerbRefusal && error.message.includes('no record "increment_000000000000"'));
 });
+
+test("17.43 · whole `library read` labels an increment's park-time capability prediction and explicit none apart from unchecked empty and says the taking session claims what it needs including later discoveries; `--field` stays exactly raw", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" });
+  const story = await library.addStory({ title: "Sign up" });
+  const capability = await library.addCapability({ story: story.id, title: "Email" });
+  const listed = await library.addIncrement({ arc: arc.id, title: "Listed", objective: "Build it", body: "Email form", capabilities: [capability.id] });
+  const unchecked = await library.addIncrement({ arc: arc.id, title: "Unchecked", objective: "Build it", body: "Email form" });
+  const explicit = await library.addIncrement({ arc: arc.id, title: "Explicit none", objective: "Study", body: "Read records", noneNeeded: "Library research only" });
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const read = family.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
+  const readOf = async (id: string, field?: string) => (await read.act({ ids: [id], linked: false, bare: false, field } as never, {
+    library, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+  }, WORDS)).text;
+  const taking = "The taking session claims what it actually needs, including capabilities discovered mid-work.";
+
+  const listedText = await readOf(listed.id);
+  assert.match(listedText, /capabilities[^\n]*park-time prediction|park-time prediction[^\n]*capabilities/i);
+  assert.ok(listedText.includes(capability.id), listedText);
+  assert.ok(listedText.includes(taking), listedText);
+  const uncheckedText = await readOf(unchecked.id);
+  assert.match(uncheckedText, /Park-time capability prediction:\s*not checked/i);
+  assert.ok(uncheckedText.includes(taking), uncheckedText);
+  const explicitText = await readOf(explicit.id);
+  assert.match(explicitText, /Park-time capability prediction:\s*none needed/i);
+  assert.ok(explicitText.includes("noneNeeded: Library research only"), explicitText);
+  assert.ok(explicitText.includes(taking), explicitText);
+
+  assert.equal(await readOf(explicit.id, "noneNeeded"), "Library research only");
+  assert.deepEqual(JSON.parse(await readOf(listed.id, "capabilities")), [capability.id]);
+});

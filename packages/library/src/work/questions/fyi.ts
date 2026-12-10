@@ -9,6 +9,7 @@ interface FyiLibrary {
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  markFyisUnheard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
   get(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
   holds(): Promise<Holds>;
@@ -135,9 +136,26 @@ const heard = verb({
   },
 });
 
+const unheard = verb({
+  command: { family: "fyi", name: "unheard", summary: "mark FYIs not heard, so they are offered again", usage: "fyi unheard <id> [<id> …]" },
+  tool: NO_TOOL,
+  inputs: { ids: { kind: "text", word: 0, many: true, describe: "the FYIs' ids" } },
+  writes: true,
+  async act({ ids }, context: FyiContext) {
+    if (ids.length === 0) throw new VerbRefusal("this needs the id of at least one FYI", { misuse: true });
+    let cleared: string[];
+    try {
+      cleared = await context.library.markFyisUnheard(ids, context.writer);
+    } catch (error) {
+      throw new VerbRefusal((error as Error).message);
+    }
+    return { text: cleared.length === 0 ? "None was heard; nothing changed." : `Marked not heard: ${cleared.join(", ")}` };
+  },
+});
+
 export const FYI_FAMILY: VerbFamily<FyiContext> = {
   name: "fyi",
-  summary: "what the owner should know after the fact: new, list, unplaced, read, heard",
+  summary: "what the owner should know after the fact: new, list, unplaced, read, heard, unheard",
   order: 3.5,
-  verbs: [create, list, unplaced, read, heard],
+  verbs: [create, list, unplaced, read, heard, unheard],
 };

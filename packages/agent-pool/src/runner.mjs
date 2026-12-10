@@ -303,9 +303,7 @@ async function lostConnection({ log, err }) {
 
 export function storytreeCommand(args, platform = process.platform, project = "storytree", installed = ["storytree"], resolvePnpm = pnpmCommand) {
   if (project !== "storytree") return [installed[0], [...installed.slice(1), ...args]];
-  return platform === "win32"
-    ? [process.execPath, ["--import", "tsx", "packages/cli/src/bins/storytree.ts", ...args]]
-    : resolvePnpm(["-s", "storytree", ...args]);
+  return platform === "win32" ? [process.execPath, ["--import", "tsx", "packages/cli/src/bins/storytree.ts", ...args]] : resolvePnpm(["-s", "storytree", ...args]);
 }
 
 export async function refusals({ cwd, env, platform = process.platform, project = "storytree", installed,

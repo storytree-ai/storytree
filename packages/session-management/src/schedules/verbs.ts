@@ -169,6 +169,19 @@ function mainCheckout(folder: string | undefined): string {
   return path.basename(gitDir) === ".git" ? path.dirname(gitDir) : fallback;
 }
 
+function prepWords(given: readonly string[], record: Awaited<ReturnType<typeof poolProjects>>, own: string, folder: string | undefined) {
+  const named = record.map(({ name }) => name);
+  const words = given.map((word) => (word.startsWith(`${own}:`) ? word.slice(own.length + 1) : word));
+  for (const word of words) {
+    const colon = word.indexOf(":");
+    if (colon >= 0 && !named.includes(word.slice(0, colon))) {
+      throw new VerbRefusal(`"${word}" names the project "${word.slice(0, colon)}", which the pool record does not name: give <project>:<question> for one of ${named.length === 0 ? "no project (the pool record names none)" : named.join(", ")}, or the question's id alone for this project (${own}).`, { misuse: true });
+    }
+  }
+  const places = record.length === 0 ? undefined : [{ project: own, checkout: mainCheckout(folder) }, ...record.flatMap(({ name, checkout }) => (name === own || checkout === undefined ? [] : [{ project: name, checkout }]))];
+  return { words, places };
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -199,15 +212,7 @@ const prepWake = verb({
     if (server === undefined) throw new VerbRefusal("question prep needs the shared library server: without it no question-prep lease can be taken and no attempt can start.");
     const record = await poolProjects(home);
     const own = context.project;
-    const named = record.map(({ name }) => name);
-    const words = given.map((word) => (word.startsWith(`${own}:`) ? word.slice(own.length + 1) : word));
-    for (const word of words) {
-      const colon = word.indexOf(":");
-      if (colon >= 0 && !named.includes(word.slice(0, colon))) {
-        throw new VerbRefusal(`"${word}" names the project "${word.slice(0, colon)}", which the pool record does not name: give <project>:<question> for one of ${named.length === 0 ? "no project (the pool record names none)" : named.join(", ")}, or the question's id alone for this project (${own}).`, { misuse: true });
-      }
-    }
-    const places = record.length === 0 ? undefined : [{ project: own, checkout: mainCheckout(context.folder) }, ...record.flatMap(({ name, checkout }) => (name === own || checkout === undefined ? [] : [{ project: name, checkout }]))];
+    const { words, places } = prepWords(given, record, own, context.folder);
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
     const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
     const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });

@@ -108,7 +108,7 @@ export function labelOf(harness: string | undefined): string {
   return harness === undefined ? "an unnamed harness" : (LABELS[harness] ?? harness);
 }
 
-const ABOUT_OTHERS: ReadonlySet<Line["kind"]> = new Set(["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked"]);
+const ABOUT_OTHERS: ReadonlySet<Line["kind"]> = new Set(["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked", "manager-reported"]);
 
 export function sessionsFrom(lines: readonly Line[], options: SessionOptions = {}): Session[] {
   const fold = new LogFold();

@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+
+import { removeTemp } from "@storytree/test-waits";
 
 import { prepareCheckout } from "./launch.mjs";
 import { storytreeCommand } from "./runner.mjs";
+import { boxDefaults } from "./watch.mjs";
 
 const args = ["install", "--frozen-lockfile", "--silent"];
 const execPath = "/home/box/.nvm/versions/node/v24.24.0/bin/node";
@@ -39,4 +45,23 @@ test("3.57 · the checkout's install takes its pnpm from that lookup, so a PATH 
   const ran = [];
   await prepareCheckout({ repo: "/repo", pnpm: lookup, exec: async (command, rest) => { ran.push([command, rest]); return { stdout: "git@github.com:storytree-ai/storytree.git" }; } });
   assert.deepEqual(ran.filter(([command]) => command !== "git"), [through(args)]);
+});
+
+test("3.57 · the watcher's release doors read a question's open or closed state through the pnpm lookup, so a PATH without pnpm asks corepack: open on an open question, closed on a settled one and on a retired one", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "watch-question-open-"));
+  t.after(() => removeTemp(dir));
+  const shown = {
+    question_open: "Which engine?  [question_open]\nOn arc_a, open.\n",
+    question_settled: "Which engine?  [question_settled]\nOn arc_a, settled, settled 2026-12-01T10:00:00Z by owner.\n",
+    question_retired: "Which engine?  [question_retired]\nOn arc_a, retired.\n",
+  };
+  const asked = [];
+  const box = boxDefaults({ home: dir, env: { LANES_DIR: dir }, pnpm: lookup, exec: async (command, rest) => {
+    asked.push([command, rest]);
+    return { stdout: shown[rest.at(-1)] };
+  } });
+  assert.equal(await box.questionOpen("question_open"), true);
+  assert.equal(await box.questionOpen("question_settled"), false);
+  assert.equal(await box.questionOpen("question_retired"), false);
+  assert.deepEqual(asked, ["question_open", "question_settled", "question_retired"].map((id) => through(["-s", "storytree", "question", "show", id])));
 });

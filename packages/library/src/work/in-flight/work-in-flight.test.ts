@@ -517,7 +517,7 @@ for (const backend of BACKENDS) {
     const edited = await flight.editIncrement(parked.id, { appendBody: added, title: "Renamed" });
     assert.equal(edited?.fields.body, `${body}\n\n${added}`);
     assert.equal(edited?.fields.title, "Renamed", "a field beside appendBody is edited as usual");
-    assert.equal((await records.get(parked.id))?.fields["body"], `${body}\n\n${added}`);
+    assert.equal(((await records.get(parked.id))?.fields as { body?: string }).body, `${body}\n\n${added}`);
 
     const history = await transactions.history();
     for (const refuse of [
@@ -526,6 +526,6 @@ for (const backend of BACKENDS) {
       () => flight.editIncrement(parked.id, { appendBody: "More", body: "Replaced" }),
     ]) await assert.rejects(refuse);
     assert.deepEqual(await transactions.history(), history, "every refused edit leaves history unchanged");
-    assert.equal((await records.get(parked.id))?.fields["body"], `${body}\n\n${added}`);
+    assert.equal(((await records.get(parked.id))?.fields as { body?: string }).body, `${body}\n\n${added}`);
   });
 }

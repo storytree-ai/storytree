@@ -57,7 +57,7 @@ test("3.26 · a lock file Windows refuses with EPERM, as while a holder's file i
 test("3.26 · on Windows the checkout's pnpm install runs through a shell, since pnpm is a .cmd there; git never does, and on Linux nothing does", async () => {
   for (const platform of ["win32", "linux"]) {
     const calls = [];
-    await prepareCheckout({ repo: "/repo", platform, exec: async (command, args, options) => { calls.push({ command, shell: options.shell === true }); return { stdout: PUSH_URL }; } });
+    await prepareCheckout({ repo: "/repo", platform, pnpm: (args) => ["pnpm", args], exec: async (command, args, options) => { calls.push({ command, shell: options.shell === true }); return { stdout: PUSH_URL }; } });
     assert.deepEqual(calls.filter((call) => call.shell).map((call) => call.command), platform === "win32" ? ["pnpm"] : [], platform);
     assert.ok(calls.some((call) => call.command === "pnpm"));
   }

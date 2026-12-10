@@ -16,6 +16,7 @@ import { readBoxPace } from "./pace.mjs";
 import { policyRecord, policyStep, poolPolicyKinds } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { handedOff } from "./watch.mjs";
+import { pnpmCommand } from "./pnpm.mjs";
 
 const run = promisify(execFile);
 export const LIVE_CONFIG = ["projects", "sessions"];
@@ -37,7 +38,7 @@ const SSH_PUSH = /^git@github\.com(-[\w.-]+)?:storytree-ai\/storytree(\.git)?$/;
 
 const githubRepository = (url) => /github\.com(?:-[\w.-]+)?[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url)?.[1];
 
-export async function prepareCheckout({ repo, project = "storytree", platform = process.platform, exec = (command, args, options) => run(command, args, options) }) {
+export async function prepareCheckout({ repo, project = "storytree", platform = process.platform, pnpm = (args) => pnpmCommand(args, { platform }), exec = (command, args, options) => run(command, args, options) }) {
   await exec("git", ["fetch", "-q", "origin"], { cwd: repo });
   await exec("git", ["merge", "-q", "--ff-only", "origin/main"], { cwd: repo });
   const read = (key) => exec("git", ["config", "--get", key], { cwd: repo }).then(({ stdout }) => String(stdout).trim(), () => "");
@@ -50,7 +51,7 @@ export async function prepareCheckout({ repo, project = "storytree", platform = 
     return;
   }
   if (!SSH_PUSH.test(pushUrl)) await exec("git", ["config", "remote.origin.pushurl", PUSH_URL], { cwd: repo });
-  await exec("pnpm", ["install", "--frozen-lockfile", "--silent"], { cwd: repo, maxBuffer: 64 * 1024 * 1024, ...(platform === "win32" ? { shell: true } : {}) });
+  await exec(...pnpm(["install", "--frozen-lockfile", "--silent"]), { cwd: repo, maxBuffer: 64 * 1024 * 1024, ...(platform === "win32" ? { shell: true } : {}) });
 }
 
 export const checkoutLock = (path, platform = process.platform) => (fn) => (platform === "win32" ? withLockFile(path, fn) : withFlock(path, fn));

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { pnpmCommand } from "./pnpm.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
@@ -200,7 +201,7 @@ function sessionDoors({ config, platform, repo, dir, script, detached }) {
   };
 }
 
-function releaseDoors({ repo, onBox, storytree }) {
+function releaseDoors({ repo, onBox, storytree, exec, pnpm }) {
   return {
     readReleases: onBox ? () => releasesOnGitHub({ repo }) : undefined,
     readExemptions: onBox ? () => exemptionChanges({ repo,
@@ -208,17 +209,17 @@ function releaseDoors({ repo, onBox, storytree }) {
     exemptionRecorded: async (about) => !/^No fyi records match/.test(await storytree(["library", "list", "fyi", "--where", `about=${about}`])),
     recordExemption: (fyi) => storytree(["fyi", "new", "--by", "watcher", "--project", "storytree", ...Object.entries(fyi).flatMap(([field, text]) => [`--${field}`, text])]),
     waitHolds: (id) => readWait(storytree, id, new Date().toISOString().slice(0, 10)),
-    questionOpen: async (id) => !/, (settled|retired)\b/.test((await run("pnpm", ["-s", "storytree", "question", "show", id], { cwd: repo })).stdout.split("\n")[1] ?? ""),
+    questionOpen: async (id) => !/, (settled|retired)\b/.test((await exec(...pnpm(["-s", "storytree", "question", "show", id]), { cwd: repo })).stdout.split("\n")[1] ?? ""),
     raise: async (question) => {
-      const { stdout } = await run("pnpm", ["-s", "storytree", "question", "new", "--arc", RELEASE_ARC,
-        ...Object.entries(question).flatMap(([field, text]) => [`--${field}`, text])], { cwd: repo });
+      const { stdout } = await exec(...pnpm(["-s", "storytree", "question", "new", "--arc", RELEASE_ARC,
+        ...Object.entries(question).flatMap(([field, text]) => [`--${field}`, text])]), { cwd: repo });
       return /question_\w+/.exec(stdout)?.[0] ?? "a question";
     },
     raised: (asking) => raisedSince(storytree, asking),
   };
 }
 
-export function boxDefaults({ home = homedir(), env = process.env, platform = process.platform, exec = run, spawn = spawnChild } = {}) {
+export function boxDefaults({ home = homedir(), env = process.env, platform = process.platform, exec = run, spawn = spawnChild, pnpm = pnpmCommand } = {}) {
   const config = poolConfig({ home, env });
   const { lanesDir, checkout: repo } = config;
   const dir = join(lanesDir, "watch");
@@ -233,7 +234,7 @@ export function boxDefaults({ home = homedir(), env = process.env, platform = pr
     ? await run(process.execPath, ["--import", import.meta.resolve("tsx"), join(repo, "packages", "cli", "src", "bins", "storytree.ts"), ...args],
       { cwd: project.folder, env: { ...env, STORYTREE_HOME: project.home }, maxBuffer: 16 * 1024 * 1024 })
     : await exec(...storytreeCommand(args, platform), { cwd: repo, maxBuffer: 16 * 1024 * 1024 })).stdout;
-  const d = { config, env, platform, exec, lanesDir, repo, dir, free, detached, storytree, script: fileURLToPath(import.meta.url),
+  const d = { config, env, platform, exec, pnpm, lanesDir, repo, dir, free, detached, storytree, script: fileURLToPath(import.meta.url),
     storytreeHome: homeOf({ env, home }), onBox: existsSync(join(lanesDir, "run-lane.sh")), own: join(repo, "packages", "agent-pool", "src", "watch.mjs") };
   return { ...watcherDoors(d), ...githubDoors(d), ...sessionDoors(d), ...releaseDoors(d) };
 }

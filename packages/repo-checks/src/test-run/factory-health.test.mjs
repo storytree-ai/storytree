@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -271,4 +271,53 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
   assert.equal(alive(unrelated.pid), true);
   assert.ok(existsSync(path.join(root, "released")), "the lock's holder exited on its own, letting the lock go");
   assert.equal(existsSync(last), false);
+});
+
+test("7.24 · the factory-health tick runs pnpm through the corepack beside its node when PATH holds no pnpm, for its install, telling, retention pass and recording, and does not fail with 127", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-corepack-")));
+  t.after(() => removeTemp(root));
+  const runner = path.join(root, "runner");
+  const tick = path.join(runner, "packages", "repo-checks", "box", "factory-health.sh");
+  mkdirSync(path.dirname(tick), { recursive: true });
+  copyFileSync(script, tick);
+  const checkout = path.join(root, "storytree");
+  mkdirSync(checkout);
+
+  const factory = path.join(root, "factory");
+  const holder = path.join(factory, "plugins", "micks-dev-loop", "src", "heavy-lock.mjs");
+  mkdirSync(path.dirname(holder), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"], { cwd: factory });
+  writeFileSync(holder, [
+    'import { spawnSync } from "node:child_process";',
+    'const at = process.argv.indexOf("--");',
+    'const done = spawnSync(process.argv[at + 1], process.argv.slice(at + 2), { stdio: "inherit" });',
+    'process.exit(done.status ?? 1);',
+    '',
+  ].join("\n"));
+
+  const bin = path.join(root, "bin");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, path.join(bin, "node"));
+  for (const tool of ["bash", "env", "git", "timeout", "dirname", "cat", "ls", "mkdir", "date", "sort", "tail", "sleep", "rm"]) {
+    const found = execFileSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim();
+    symlinkSync(found, path.join(bin, tool));
+  }
+  const calls = path.join(root, "calls.log");
+  writeFileSync(path.join(bin, "corepack"), `#!/usr/bin/env bash\necho "$PWD: $*" >> "${calls}"\n`);
+  chmodSync(path.join(bin, "corepack"), 0o755);
+  writeFileSync(calls, "");
+
+  const done = spawnSync("bash", [tick], {
+    encoding: "utf8",
+    env: { PATH: bin, HOME: root, STORYTREE_FACTORY: factory, STORYTREE_FACTORY_HEALTH_LAST: path.join(root, "last"), STORYTREE_TELL_FROM: checkout, STORYTREE_LIBRARY_BACKUPS: path.join(root, "library-backups"), STORYTREE_ACTIVITY_PRUNE_LAST: path.join(root, "activity-prune.last"), STORYTREE_ACTIVITY_PRUNE_LOG: path.join(root, "activity-prune.log") },
+  });
+  assert.equal(done.status, 0, `${done.stdout}\n${done.stderr}`);
+  assert.deepEqual(readFileSync(calls, "utf8").split("\n").filter(Boolean), [
+    `${runner}: pnpm install --frozen-lockfile --prefer-offline`,
+    `${checkout}: pnpm -s storytree health tell`,
+    `${checkout}: pnpm -s storytree session prune-transcripts`,
+    `${runner}: pnpm -s check:factory-health ${factory} --unrecorded`,
+  ]);
+  assert.match(done.stdout, /is recorded/);
 });

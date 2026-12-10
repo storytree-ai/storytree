@@ -289,3 +289,50 @@ test("8.12 · while the pool is stopped because the library cannot be reached, p
   assert.match(concerns[0], /ECONNREFUSED 127\.0\.0\.1:5432/, "it says why");
   assert.match(concerns[0], /40m|2026-10-21T11:20/, "it says since when");
 });
+
+const refusedAt = (minutes, id, why = "its claim was refused at the start (it waits on increment_x)") => [
+  `${stamp(minutes)} start ${id}`, `${stamp(minutes)} not starting ${id}: ${why}: exit 78`, `${stamp(minutes)} end ${id} exit 78`];
+const failedAt = (minutes, id, message) => [
+  `${stamp(minutes)} start ${id}`, `${stamp(minutes)} lane runner: ${message}; exit 75, which stops the dispatcher`, `${stamp(minutes)} end ${id} exit 75`];
+
+test("8.13 · the dispatcher's last three lane starts, all ended in the past hour refused or failed at their start, are a concern naming the latest one's error; fewer than three, an older one, or one that started its engine is none", async (t) => {
+  const concernsOf = (lines) => lines.filter((line) => line.startsWith("concern"));
+
+  const refused = await box(t, { status: [
+    ...refusedAt(50, "increment_a", "its claim was refused at the start (it waits on increment_x)"),
+    ...refusedAt(40, "increment_b", "its claim was refused at the start (increment_y is held)"),
+    ...refusedAt(30, "increment_c", "its claim was refused at the start (spawn pnpm ENOENT)")] });
+  assert.equal(await main([], refused.b), 1, refused.lines.join("\n"));
+  const named = concernsOf(refused.lines);
+  assert.equal(named.length, 1, named.join("\n"));
+  assert.match(named[0], /spawn pnpm ENOENT/);
+  assert.doesNotMatch(named[0], /increment_x|increment_y is held/, "it names the latest error, not an earlier one");
+
+  const mixed = await box(t, { status: [
+    ...refusedAt(50, "increment_a"), ...failedAt(40, "increment_b", "spawn pnpm ENOENT"),
+    ...refusedAt(30, "increment_c", "its claim was refused at the start (spawn pnpm ENOENT)")] });
+  assert.equal(await main([], mixed.b), 1, mixed.lines.join("\n"));
+  assert.equal(concernsOf(mixed.lines).filter((line) => /spawn pnpm ENOENT/.test(line)).length, 1, mixed.lines.join("\n"));
+
+  const failedLatest = await box(t, { status: [
+    ...refusedAt(50, "increment_a"), ...refusedAt(40, "increment_b"), ...failedAt(30, "increment_c", "spawn pnpm ENOENT")] });
+  assert.equal(await main([], failedLatest.b), 1, failedLatest.lines.join("\n"));
+  assert.ok(concernsOf(failedLatest.lines).some((line) => /spawn pnpm ENOENT/.test(line)), failedLatest.lines.join("\n"));
+
+  const two = await box(t, { status: [...refusedAt(40, "increment_a", "spawn pnpm ENOENT"), ...refusedAt(30, "increment_b", "spawn pnpm ENOENT")] });
+  assert.equal(await main([], two.b), 0, two.lines.join("\n"));
+  assert.deepEqual(concernsOf(two.lines), []);
+
+  const old = await box(t, { status: [
+    ...refusedAt(90, "increment_a", "spawn pnpm ENOENT"), ...refusedAt(40, "increment_b", "spawn pnpm ENOENT"), ...refusedAt(30, "increment_c", "spawn pnpm ENOENT")] });
+  assert.equal(await main([], old.b), 0, old.lines.join("\n"));
+  assert.deepEqual(concernsOf(old.lines), []);
+
+  const started = await box(t, { status: [
+    ...refusedAt(50, "increment_a", "spawn pnpm ENOENT"),
+    `${stamp(45)} start increment_b`, `${stamp(40)} end increment_b exit 0`,
+    ...refusedAt(30, "increment_c", "spawn pnpm ENOENT")] });
+  await touch(join(started.lanesDir, "pool-increment_b.report.md"), 41);
+  assert.equal(await main([], started.b), 0, started.lines.join("\n"));
+  assert.deepEqual(concernsOf(started.lines), []);
+});

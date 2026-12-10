@@ -23,18 +23,20 @@ export type { AppliedPending, Pended, PendingChange, PlanChange, SettledPending,
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 
-const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "leavesOut", "capabilities", "links", "remedies", "heldOn", "machine", "escape"]);
+const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "escape"]);
 
 export class WorkInFlight {
   readonly #records: SchemaRecords;
   readonly #work: WorkModel;
+  readonly #project: string | undefined;
   #lastWrite: Promise<unknown> = Promise.resolve();
   readonly #knowledge: Knowledge;
   readonly #telling: VerdictTelling;
 
-  constructor(records: SchemaRecords, work: WorkModel = new WorkModel(records)) {
+  constructor(records: SchemaRecords, work: WorkModel = new WorkModel(records), project?: string) {
     this.#records = records;
     this.#work = work;
+    this.#project = project;
     this.#knowledge = new Knowledge(records);
     this.#telling = new VerdictTelling(records, this);
   }
@@ -58,6 +60,9 @@ export class WorkInFlight {
   addIncrement(increment: NewIncrement, options?: WriteOptions): Promise<SchemaRecord<"increment">> {
     return this.#serially(async () => {
       const { outcome, ...fields } = increment;
+      if (this.#project === "storytree" && outcome === undefined && (fields.capabilities ?? []).length === 0 && fields.noneNeeded === undefined) {
+        throw new RangeError("storytree's own open parking needs a park-time capability prediction: give capabilities, or none_needed (the command line's --none-needed) saying why none is needed");
+      }
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
       await this.#checkLeftOut(fields.leavesOut);

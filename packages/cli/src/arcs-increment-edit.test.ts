@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
+import pg from "pg";
 
 import { connect, type Library } from "@storytree/library";
 import { nameThisMachine } from "@storytree/session-management/machines";
@@ -14,6 +15,48 @@ const command = new BuiltCommand();
 
 before(() => command.build());
 after(() => command.remove());
+
+test("3.51 · `arc increment new --none-needed <reason>` passes an explicit-none prediction to parking, and `arc increment edit --none-needed <reason>` replaces it", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Library study", "--objective", "Study", "--body", "Read the records", "--none-needed", "Library research only"]);
+    assert.equal(parked.code, 0, parked.stderr);
+    const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
+    const fieldsOf = async () => (await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string };
+    assert.equal((await fieldsOf()).noneNeeded, "Library research only");
+    assert.deepEqual((await fieldsOf()).capabilities ?? [], []);
+
+    const edited = await world.run(["arc", "increment", "edit", id, "--none-needed", "Only a decision record changes"]);
+    assert.equal(edited.code, 0, edited.stderr);
+    assert.equal((await fieldsOf()).noneNeeded, "Only a decision record changes");
+  });
+});
+
+test("3.51 · `arc increment edit --none-needed none` clears an increment's existing noneNeeded reason through the command line", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const work = await library.addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
+    const url = new URL(testServerUrl());
+    url.pathname = `/storytree_${world.project}`;
+    const client = new pg.Client({ connectionString: url.href });
+    client.on("error", () => undefined);
+    await client.connect();
+    try {
+      await client.query("UPDATE record SET fields = fields || $2::jsonb WHERE id = $1", [work.id, JSON.stringify({ noneNeeded: "Library research only" })]);
+    } finally {
+      await client.end();
+    }
+    const reasonOf = async () => ((await library.get(work.id))?.fields as { noneNeeded?: string }).noneNeeded;
+    assert.equal(await reasonOf(), "Library research only");
+
+    const cleared = await world.run(["arc", "increment", "edit", work.id, "--none-needed", "none"]);
+
+    assert.equal(cleared.code, 0, cleared.stderr);
+    assert.equal(await reasonOf(), undefined);
+  });
+});
 
 test("4.13 `arc increment edit --remedies` adds live friction to an increment's remedies, keeping those it had, so `friction route --to tool` accepts it; friction that is not live is refused with nothing written", async () => {
   await inWorld(command, async (world) => {

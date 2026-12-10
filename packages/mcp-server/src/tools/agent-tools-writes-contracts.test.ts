@@ -9,7 +9,7 @@ import { nameThisMachine } from "@storytree/session-management/machines";
 import { claim } from "@storytree/session-management";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
-import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { dropTestProjects, projectDatabase, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
 
 test("12.1 import_project imports a folder into the project as imported stories, one per package, naming each with the count of capabilities drawn from its code and asking the agent to name and describe them, never to merge, split or redraw them; a folder inside the project gets a readable refusal and nothing is written", async () => {

@@ -11,6 +11,7 @@ export const PLAN_INPUTS = {
   rules: { kind: "text", optional: true, describe: "the rules every agent on it keeps, beside its arc's, or none to clear them" },
   "leaves-out": { kind: "text", optional: true, describe: "the default rules of an agent role it leaves out, comma-separated, or none to clear them" },
   capabilities: { kind: "text", optional: true, blank: true, describe: "the capabilities its contracts' paths cross, comma-separated, or none to empty the list" },
+  "none-needed": { kind: "text", optional: true, blank: true, describe: "why no capabilities are needed, or none to clear the reason" },
   links: { kind: "text", optional: true, describe: "what it cites, comma-separated" },
   remedies: { kind: "text", optional: true, blank: true, describe: "the friction it remedies, comma-separated, or none to clear" },
   "held-on": { kind: "text", optional: true, blank: true, describe: "the owner's questions it is held on, comma-separated, or none to clear" },
@@ -24,7 +25,7 @@ export const PLAN_INPUTS = {
 
 export type PlanGiven = { readonly [K in keyof typeof PLAN_INPUTS]?: string | undefined };
 
-export function incrementOf({ capabilities, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, pool, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
+export function incrementOf({ capabilities, "none-needed": noneNeeded, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, pool, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
   if (touches !== undefined) {
     throw new VerbRefusal("--touches is retired (ADR-0949 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
   }
@@ -32,6 +33,7 @@ export function incrementOf({ capabilities, links, remedies, rules, "leaves-out"
     throw new VerbRefusal(`--pool is never, or left off: not "${pool}"`, { misuse: true });
   }
   const fields: Record<string, unknown> = { ...fieldsOf(rest), ...rulesOf(rules), ...(pool === undefined ? {} : { pool }) };
+  if (noneNeeded !== undefined) fields.noneNeeded = noneNeeded === "none" ? undefined : noneNeeded;
   if (leavesOut !== undefined) fields.leavesOut = leavesOut === "none" ? undefined : listOf(leavesOut, "leaves-out");
   for (const [flag, field, value] of [["capabilities", "capabilities", capabilities], ["links", "links", links], ["remedies", "remedies", remedies], ["held-on", "heldOn", heldOn]] as const) {
     const list = listOf(value, flag);
@@ -61,7 +63,7 @@ export async function machineGiven(name: string | undefined, context: ArcVerbCon
   return { machine: named.machine };
 }
 
-export const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--pool never] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
+export const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--none-needed <reason|none>] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--pool never] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
 
 export const CLOSE_INPUTS = {
   disposition: { kind: "text", optional: true, describe: "landed, failed or withdrawn" },

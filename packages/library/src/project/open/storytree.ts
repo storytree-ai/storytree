@@ -412,7 +412,7 @@ class ProjectLibrary implements Project {
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);
     this.factory = factory;
     this.work = new WorkModel(this.records);
-    this.flight = new WorkInFlight(this.records, this.work);
+    this.flight = new WorkInFlight(this.records, this.work, name);
     this.knowledge = new Knowledge(this.records, name, { vectors: new PgVectors(pool, vectorCache, domain), ...(embedder === undefined ? {} : { embedder }) });
     this.health = new HealthRecord(this.records, this.work, this.flight);
     this.lineage = new ProjectLineage(pool, name);

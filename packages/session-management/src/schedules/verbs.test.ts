@@ -249,6 +249,50 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
   });
 });
 
+async function withPoolRecord(projects: readonly { name: string; checkout?: string }[], body: () => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(path.join(tmpdir(), "pool-record-"));
+  const file = path.join(dir, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ machine: "test", projects }));
+  const saved = process.env.AGENT_POOL_CONFIG;
+  process.env.AGENT_POOL_CONFIG = file;
+  try {
+    await body();
+  } finally {
+    if (saved === undefined) delete process.env.AGENT_POOL_CONFIG;
+    else process.env.AGENT_POOL_CONFIG = saved;
+    await removeTemp(dir);
+  }
+}
+
+const ASK = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+
+test("18.4 · a process with the precheck questions-to-prep is due for an open unprepped question on an active arc in another project the pool record names, found as `<project>:<id>`, while the own project's question is found bare and a named project the server lacks breaks nothing", async () => {
+  await withRunner(async (context, library) => {
+    await withLibrary(async (other) => {
+      await withPoolRecord([{ name: library.name }, { name: other.name, checkout: "~/code/other" }, { name: "t-nowhere-ffffffff" }], async () => {
+        const prep = await library.writeKnowledge("process", { ...PROCESS, title: "Prep the questions", schedule: "every run", precheck: "questions-to-prep" });
+        const found = async (): Promise<string | undefined> => {
+          const read = await due.act({}, context, WORDS);
+          return (read.data?.due as { id: string; found?: string }[]).find((one) => one.id === prep.id)?.found;
+        };
+        assert.equal(await found(), undefined, "nothing waits in either project");
+
+        const arc = await other.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+        const question = (await other.raiseQuestion({ ...ASK, arc: arc.id, title: "Provider" })).id;
+        assert.equal(await found(), `1 question to prep (${other.name}:${question})`);
+
+        await other.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
+        await other.prepQuestion(question, { stance: "agrees" });
+        assert.equal(await found(), undefined, "a prepped question in the other project is not work again");
+
+        const ownArc = await library.createArc({ title: "Own", intent: "Own work", endState: "Done" });
+        const own = (await library.raiseQuestion({ ...ASK, arc: ownArc.id, title: "Own provider" })).id;
+        assert.equal(await found(), `1 question to prep (${own})`, "the own project's question is named by its id alone");
+      });
+    });
+  });
+});
+
 test("18.6 · a live attempt held through real shared Postgres makes another machine's wake keep its ids pending with the existing running response and launch nothing; exact-unit success records before release, then the other machine starts one coalesced run", async () => {
   await withRunner(async (context) => {
     const db = await leaseCore.leasesPool(context.server);
@@ -823,6 +867,74 @@ test("18.5 · the real prep-wake CLI writes one scheduled failure and one FYI pe
       } finally {
         await removeTemp(dir);
       }
+    });
+  });
+});
+
+function groupOf(brief: string, place: { project: string; checkout: string }, others: readonly { project: string; checkout: string }[]): string {
+  const lines = brief.split("\n");
+  const headerOf = (one: { project: string; checkout: string }) => lines.findIndex((line, at) => at > 0 && line.includes(one.project) && line.includes(one.checkout));
+  const start = headerOf(place);
+  assert.ok(start > 0, `the brief has a group naming ${place.project} and ${place.checkout}:\n${brief}`);
+  const end = others.map(headerOf).filter((at) => at > start).sort((a, b) => a - b)[0] ?? lines.length;
+  return lines.slice(start, end).join("\n");
+}
+
+test("18.7 · `schedule prep-wake docflow:<id>` with a pool record naming docflow starts the one attempt with the id qualified in its journal, and its brief groups it under docflow and docflow's checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await withPoolRecord([{ name: context.project }, { name: "docflow", checkout: "~/code/docflow" }], async () => {
+        const woke = await prepWake.act({ questions: [`docflow:${Q[0]}`, Q[1]], dir: box.dir }, context, WORDS);
+
+        assert.equal(woke.data?.state, "started", woke.text);
+        const run = woke.data?.run as string;
+        const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { questions: string[] };
+        assert.deepEqual(journal.questions, [`docflow:${Q[0]}`, Q[1]]);
+        const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+        const checkout = path.join(box.home, "code", "docflow");
+        const docflow = groupOf(brief, { project: "docflow", checkout }, [{ project: context.project, checkout: "/" }]);
+        assert.ok(docflow.includes(Q[0]), docflow);
+        assert.equal(docflow.includes(Q[1]), false, "the bare id is not docflow's");
+        assert.match(brief, /--project docflow/);
+      });
+    });
+  });
+});
+
+test("18.7 · `schedule prep-wake nowhere:<id>`, a project the pool record does not name, is refused as misuse naming the projects it does name, and starts nothing", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context) => {
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await withPoolRecord([{ name: "docflow", checkout: "~/code/docflow" }], async () => {
+        await assert.rejects(
+          prepWake.act({ questions: [`nowhere:${Q[0]}`], dir: box.dir }, context, WORDS),
+          (error: unknown) => error instanceof VerbRefusal && error.misuse && error.message.includes("nowhere") && error.message.includes("docflow"),
+        );
+        assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+        assert.deepEqual(await readdir(box.dir).catch(() => []), [], "no attempt, journal or pending file is written");
+      });
+    });
+  });
+});
+
+test("18.7 · `schedule prep-wake --precheck` hands the launcher an unprepped question in another named project qualified, and its brief lists it under that project and its checkout", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context) => {
+    await withLibrary(async (other) => {
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }], async () => {
+          const arc = await other.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+          const question = (await other.raiseQuestion({ ...ASK, arc: arc.id, title: "Provider" })).id;
+
+          const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+
+          assert.equal(woke.data?.state, "started", woke.text);
+          const run = woke.data?.run as string;
+          const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { questions: string[] };
+          assert.deepEqual(journal.questions, [`${other.name}:${question}`]);
+          const brief = await readFile(path.join(box.dir, `${run}.brief.md`), "utf8");
+          const group = groupOf(brief, { project: other.name, checkout: path.join(box.home, "code", "other") }, []);
+          assert.ok(group.includes(question), group);
+        });
+      });
     });
   });
 });

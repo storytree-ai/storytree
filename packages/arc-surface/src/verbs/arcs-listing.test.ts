@@ -65,11 +65,15 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   assert.ok(both.some((line) => line.includes(first.id) && line.includes(`${form.id}, ${label.id} are also`)), `two capabilities another lists are told together: ${both.join("\n")}`);
 });
 
-test("3.53 · arc show ends with live messages oldest first, each kind, different source project and full text, and prints From note beneath the arc and each listed increment or question a message routed to", async (t) => {
+test("3.53 · arc show ends with live messages oldest first, each kind, different source project and full text, and prints From note beneath the arc and each listed open or closed increment and open or settled question a message routed to", async (t) => {
   const { library, project } = await aProject(t);
   const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages and sources are visible" });
   const increment = await library.addIncrement({ arc: arc.id, title: "Read them", objective: "Show messages", body: "Red then green" });
+  const closedIncrement = await library.addIncrement({ arc: arc.id, title: "Read them all", objective: "Show every message", body: "Done" });
+  await library.closeIncrement(closedIncrement.id, { disposition: "landed", note: "Messages shown" });
   const question = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which?", context: "Two.", options: "First or second." });
+  const settledQuestion = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target?", context: "Two.", options: "First or second." });
+  await library.settleQuestion(settledQuestion.id, { answer: "The second." });
   const feedback = {
     id: "feedback_000000000201",
     type: "feedback",
@@ -78,18 +82,26 @@ test("3.53 · arc show ends with live messages oldest first, each kind, differen
     createdAt: "2026-01-01T00:01:00.000Z",
     updatedAt: "2026-01-01T00:01:00.000Z",
   } as unknown as SchemaRecord;
+  const closedFeedback = {
+    id: "feedback_000000000203",
+    type: "feedback",
+    version: 1,
+    fields: { text: "Closed increment feedback", arc: arc.id, routedTo: closedIncrement.id },
+    createdAt: "2026-01-01T00:03:00.000Z",
+    updatedAt: "2026-01-01T00:03:00.000Z",
+  } as unknown as SchemaRecord;
   const voice = {
     id: "voice.note_000000000202",
     type: "voice.note",
     version: 1,
-    fields: { kind: "idea", session: "voice-test", text: "Voice full text", arc: arc.id, arcProject: project, links: [arc.id], elsewhere: { [question.id]: project } },
+    fields: { kind: "idea", session: "voice-test", text: "Voice full text", arc: arc.id, arcProject: project, links: [arc.id], elsewhere: { [question.id]: project, [settledQuestion.id]: project } },
     createdAt: "2026-01-01T00:02:00.000Z",
     updatedAt: "2026-01-01T00:02:00.000Z",
     dormant: true,
   } as unknown as SchemaRecord;
   const withMessages = new Proxy(library, {
     get(target, key) {
-      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: feedback, project }, { record: voice, project: "factory-product" }] : [];
+      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: feedback, project }, { record: voice, project: "factory-product" }, { record: closedFeedback, project }] : [];
       const value = Reflect.get(target, key) as unknown;
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -108,10 +120,18 @@ test("3.53 · arc show ends with live messages oldest first, each kind, differen
   const questionAt = text.indexOf(question.id);
   const questionFrom = text.indexOf(`From note: ${voice.id}`, questionAt);
   assert.ok(questionFrom > questionAt, `the question's source note is beneath it:\n${text}`);
+  const logAt = text.indexOf("Increment log");
+  const settledAt = text.indexOf(settledQuestion.id);
+  const settledFrom = text.indexOf(`From note: ${voice.id}`, settledAt);
+  assert.ok(settledFrom > settledAt && settledFrom < logAt, `the settled question's source note is beneath it:\n${text}`);
+  const closedAt = text.indexOf(closedIncrement.id, logAt);
+  const messagesAt = text.indexOf("Messages (", closedAt);
+  const closedFrom = text.indexOf(`From note: ${closedFeedback.id}`, closedAt);
+  assert.ok(closedFrom > closedAt && closedFrom < messagesAt, `the closed increment's source note is beneath it:\n${text}`);
 
-  const messages = text.slice(text.indexOf("Increment log"));
+  const messages = text.slice(messagesAt);
   assert.ok(messages.includes("Feedback first line\nand its second line") && messages.includes("Voice full text"), `full message text, including newlines:\n${messages}`);
-  assert.ok(messages.indexOf(feedback.id) < messages.indexOf(voice.id), `oldest first:\n${messages}`);
+  assert.ok(messages.indexOf(feedback.id) < messages.indexOf(voice.id) && messages.indexOf(voice.id) < messages.indexOf(closedFeedback.id), `oldest first:\n${messages}`);
   const feedbackLine = messages.split("\n").find((line) => line.includes(feedback.id));
   const voiceLine = messages.split("\n").find((line) => line.includes(voice.id));
   assert.ok(feedbackLine?.includes("feedback") && !feedbackLine.includes(project), `local feedback needs no source project: ${feedbackLine}`);

@@ -7,6 +7,8 @@ export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, i
 export type { PlanEdit } from "./in-flight/plan-hold.js";
 export { RetireRefusedError } from "./questions/owner-questions.js";
 export type { DeviationBand, NewQuestion, Prep, QuestionDeviation, QuestionEdit, QuestionLease, Score, Settlement, Verdict, WouldBeAnswer } from "./questions/owner-questions.js";
+export { checkMessageLinks } from "./questions/message-links.js";
+export type { MessageLinks } from "./questions/message-links.js";
 export { FYI_FAMILY } from "./questions/fyi.js";
 export { WaitLoopError } from "./in-flight/wait-writes.js";
 export type { Hold, Holds, NoteWait, WaitFor } from "./in-flight/waits.js";

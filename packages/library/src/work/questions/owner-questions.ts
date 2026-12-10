@@ -1,6 +1,7 @@
 import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, liveRecord, type RecordType, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { VERDICTS } from "../schema.js";
 import { noteTypes } from "../../knowledge/index.js";
+import { checkMessageLinks } from "./message-links.js";
 
 export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt">;
 
@@ -106,6 +107,7 @@ export async function raiseQuestion(
 ): Promise<SchemaRecord<"question">> {
   await checkReference(records, "arc", question.arc, "arc");
   await checkReferences(records, "links", question.links, EVIDENCE);
+  await checkMessageLinks(records, question);
   const arc = await liveRecord(records, question.arc, ["arc"]);
   if (arc !== null && parked(arc)) {
     throw new RangeError(

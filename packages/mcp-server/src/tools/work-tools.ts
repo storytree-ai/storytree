@@ -238,6 +238,8 @@ function raiseQuestionTool(define: Define): void {
       options: z.string().min(1).describe("The options the owner has"),
       recommendation: z.string().min(1).optional().describe("Which option you recommend, and why"),
       links: z.array(z.string().min(1)).optional().describe("The ids of the records it cites as evidence (research, decisions, notes, increments, other questions); those its words name are linked too"),
+      replaces: z.array(z.string().min(1)).optional().describe("The ids of the earlier messages (FYIs, questions, voice or feedback notes) this one replaces: they leave the live lists"),
+      answers: z.string().min(1).optional().describe("The id of the voice or feedback note this one answers"),
       holds: z.array(z.string().min(1)).optional().describe("The ids of the increments held until the owner answers"),
     }),
     async ({ holds, ...asked }, call) => {

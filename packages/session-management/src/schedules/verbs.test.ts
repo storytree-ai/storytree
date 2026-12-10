@@ -328,6 +328,11 @@ test("18.6 · a live attempt held through real shared Postgres makes another mac
         assert.equal(other.launched.length, 0, "the other machine launches nothing for the question whose ticket is held");
         assert.deepEqual(await other.pending(), [Q[0]]);
 
+        const again = await other.wake([Q[0]], { at: 90 });
+        assert.deepEqual({ state: again.state, pending: again.pending }, { state: "running", pending: [Q[0]] }, "raised again while its ticket is held, it stays pending once");
+        assert.equal(other.launched.length, 0);
+        assert.deepEqual(await other.pending(), [Q[0]]);
+
         const beside = await other.wake([Q[0], Q[1]], { at: 120 });
         assert.deepEqual({ state: beside.state, pending: beside.pending }, { state: "started", pending: [Q[0]] });
         assert.deepEqual(other.launched.map(({ questions }) => questions), [[Q[1]]], "another question starts its own attempt beside the held one");
@@ -705,7 +710,7 @@ test("18.8 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `
       assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, "pending.json"), "utf8")), [Q[1]], "the pending ids are untouched");
       assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
       const db = await leaseCore.leasesPool(context.server);
-      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key LIKE 'question-prep:%'")).rows, [], "no lease ticket is taken");
+      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key LIKE 'question-prep%'")).rows, [], "no lease ticket of any question is taken");
     }, false);
   });
 });
@@ -906,11 +911,11 @@ test("18.7 · `schedule prep-wake docflow:<id>` with a pool record naming docflo
         const checkout = path.join(box.home, "code", "docflow");
         const docflow = await readFile(path.join(box.dir, `${journals[0]!.name}.brief.md`), "utf8");
         const group = groupOf(docflow, { project: "docflow", checkout }, [{ project: context.project, checkout: "/" }]);
-        assert.ok(group.includes(Q[0]), group);
+        assert.ok(group.includes(Q[0]) && !docflow.includes(Q[1]), group);
         assert.match(docflow, /--project docflow/);
         const own = await readFile(path.join(box.dir, `${journals[1]!.name}.brief.md`), "utf8");
         assert.equal(own.includes("--project docflow"), false, "the own project's question is not docflow's");
-        assert.ok(own.includes(Q[1]));
+        assert.ok(own.includes(Q[1]) && !own.includes(Q[0]));
       });
     });
   });

@@ -134,10 +134,16 @@ test("18.5 · a launch that rejects is told the same way, for each question's ow
     const woke = await box.wake([Q[0], Q[1]], {
       launch: async (run) => {
         await writeFile(sessionOf(run), " \t\n");
+        await writeFile(pidOf(run), "4242\n");
         throw new Error("spawn EAGAIN");
       },
     });
     assert.deepEqual({ state: woke.state, failed: woke.failed }, { state: "failed", failed: [Q[0], Q[1]] });
+    for (const run of ["prep-2026-12-04-09-1", "prep-2026-12-04-09-2"]) {
+      assert.match(woke.said, new RegExp(`${run} failed to start \\(spawn EAGAIN\\)`), "the said line names each failed attempt and its reason");
+      assert.equal(await box.exists(path.join(box.dir, `${run}.pid`)), false, "a failed launch's own pid file is cleaned");
+    }
+    assert.match(woke.said, /2 questions told as failed/);
     const journal = JSON.parse(await readFile(path.join(box.dir, `${woke.run}.questions.json`), "utf8")) as AttemptJournal;
     assert.equal(journal.outcome?.sessionId, undefined, "a whitespace-only launch session is no session id");
     assert.deepEqual(journal.questions, [Q[0]]);

@@ -53,7 +53,7 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
   await mkdir(bin);
   await mkdir(path.join(root, "storytree-lanes"));
   await writeFile(path.join(root, "storytree-lanes", "run-lane.sh"), "#!/bin/sh\n");
-  await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${root}/argv"\nexit 0\n`);
+  await writeFile(path.join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${root}/argv"\nexit 0\n`);
   await chmod(path.join(bin, "systemd-run"), 0o755);
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
   process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ""}`;
@@ -84,18 +84,21 @@ test("18.5 · the voice listener, which has no agent session in its environment,
         assert.match(runs[0]!, /^prep-\d{4}-\d\d-\d\d-\d\d-1$/);
         assert.match(runs[1]!, /^prep-\d{4}-\d\d-\d\d-\d\d-2$/);
         const asked = await argv();
+        const units: number[] = [];
         for (const [at, run] of runs.entries()) {
           const journal = JSON.parse(await readFile(path.join(dir, `${run}.questions.json`), "utf8")) as { unit?: string; questions?: string[] };
           assert.deepEqual(journal.questions, [ids[at]]);
           assert.match(journal.unit ?? "", new RegExp(`^question-${run}-[0-9a-f]{8}$`));
-          if (at === runs.length - 1) {
-            assert.deepEqual(asked.slice(0, 3), ["--user", "--collect", `--unit=${journal.unit}`], "the last unit started is the last attempt's");
-            assert.ok(asked.at(-1)!.includes(path.join(dir, `${run}.brief.md`)), "the script hands the lane the run's brief");
-          }
+          assert.match(woke.text, new RegExp(`question prep: started .*${run} for ${ids[at]}`), woke.text);
+          const unitAt = asked.indexOf(`--unit=${journal.unit}`);
+          assert.notEqual(unitAt, -1, "systemd-run was run for this attempt's unit");
+          units.push(unitAt);
+          assert.ok(asked.some((line) => line.includes(path.join(dir, `${run}.brief.md`))), "the script hands the lane the run's brief");
           const brief = await readFile(path.join(dir, `${run}.brief.md`), "utf8");
           assert.ok(brief.includes(ids[at]!), `the brief names ${ids[at]}`);
           assert.equal(brief.includes(ids[1 - at]!), false, "the brief names no other question");
         }
+        assert.ok(units[0]! < units[1]!, "the attempts started in order");
       });
     });
   } finally {

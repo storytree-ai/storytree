@@ -197,6 +197,8 @@ test("18.5 · one attempt's launch failure does not stop the others starting: th
       { state: woke.state, run: woke.run, runs: woke.runs, pending: woke.pending, failed: woke.failed },
       { state: "started", run: failing.name, runs: [healthy.name], pending: [], failed: [Q[0]] },
     );
+    assert.match(woke.said, new RegExp(`started ${healthy.name} for ${Q[1]}`), woke.said);
+    assert.match(woke.said, new RegExp(`${failing.name} failed to start \\(spawn EAGAIN\\)`), woke.said);
     assert.deepEqual(box.told.map(({ about, attempt }) => ({ about, attempt })), [{ about: Q[0], attempt: failing.name }]);
     assert.equal((await box.journal(failing)).outcome?.state, "failed");
     assert.equal((await box.journal(healthy)).launch?.state, "succeeded");

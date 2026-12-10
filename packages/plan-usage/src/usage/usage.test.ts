@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { pathToFileURL } from "node:url";
 
 import { connect, type Storytree } from "@storytree/library";
 import type { DoorWords, Verb, VerbFamily, VerbInputs, VerbPlace } from "@storytree/library/verbs";
@@ -21,7 +20,7 @@ async function usageVerb(): Promise<Verb<VerbInputs, VerbPlace>> {
   for (const { from, export: name } of manifest.storytree?.verbs ?? []) {
     const file = manifest.exports[from];
     if (file === undefined) continue;
-    const loaded = (await import(pathToFileURL(new URL(file, PACKAGE).pathname).href)) as Record<string, readonly VerbFamily<VerbPlace>[]>;
+    const loaded = (await import(new URL(file, PACKAGE).href)) as Record<string, readonly VerbFamily<VerbPlace>[]>;
     const family = loaded[name]?.find((one) => one.name === "usage");
     if (family?.bare !== undefined) return family.bare;
   }

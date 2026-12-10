@@ -137,3 +137,31 @@ test("3.53 · arc show ends with live messages oldest first, each kind, differen
   assert.ok(feedbackLine?.includes("feedback") && !feedbackLine.includes(project), `local feedback needs no source project: ${feedbackLine}`);
   assert.ok(voiceLine?.includes("voice.note") && voiceLine.includes("idea") && voiceLine.includes("factory-product"), `voice kind and different source project: ${voiceLine}`);
 });
+
+test("3.54 · arc show lists an FYI placed on the arc among its messages as fyi, with its title and what happened as its text", async (t) => {
+  const { library, project } = await aProject(t);
+  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const fyi = {
+    id: "fyi_000000000401",
+    type: "fyi",
+    version: 1,
+    fields: { title: "The exemptions list changed", what: "Two paths were added\nto the secret check", about: "PR #31", by: "watcher", at: "2026-01-01T00:01:00.000Z", arc: arc.id },
+    createdAt: "2026-01-01T00:01:00.000Z",
+    updatedAt: "2026-01-01T00:01:00.000Z",
+  } as unknown as SchemaRecord;
+  const withMessages = new Proxy(library, {
+    get(target, key) {
+      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: fyi, project }] : [];
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const context: ArcVerbContext = { library: withMessages, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const show = ARC_FAMILIES.find((family) => family.name === "arc")!.verbs.find((one) => "name" in one.command && one.command.name === "show") as Verb<VerbInputs, ArcVerbContext>;
+  const { text } = await show.act({ arc: arc.id }, context, WORDS);
+
+  const messages = text.slice(text.indexOf("Messages ("));
+  const line = messages.split("\n").find((one) => one.includes(fyi.id));
+  assert.ok(line?.includes("fyi"), `listed as fyi:\n${messages}`);
+  assert.ok(messages.includes("The exemptions list changed") && messages.includes("Two paths were added\nto the secret check"), `its title and what:\n${messages}`);
+});

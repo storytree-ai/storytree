@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { withStorytree, untyped } from "../../testing/library-api.js";
+import { later } from "../../map/health/testing/health-record.js";
 import { uniqueProjectName } from "../../testing/pg.js";
 
 test("12.23 recordFyi keeps what the owner should know with its title, what happened, when, what it is about and who noticed it; unheardFyis lists those he has not heard, oldest first; markFyisHeard marks them heard, so they are listed no more but stay in history, and refuses an id that is no FYI with nothing written (ADR-1184 D3)", async () => {
@@ -76,5 +77,54 @@ test("12.24 recordFyi about a research or frozen experiment record replaces its 
     await lib.recordFyi(first);
     await lib.recordFyi(second);
     assert.deepEqual(await fieldsAbout("PR #3"), [first, second], "an FYI about anything else is added");
+  });
+});
+
+test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, that arc; an increment or question, its arc; a research record, the arc of the earliest increment linking it; a contract or capability, the arc of the most recently updated increment listing that capability or linking that contract; anything else is left with no arc", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const placed = async (about: string, at: string) => {
+      const made = await lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "session:lane", at });
+      return (await lib.get(made.id))!.fields as { arc?: string };
+    };
+    const story = await lib.addStory({ title: "Visitor can sign up" });
+    const form = await lib.addCapability({ title: "Email form", story: story.id });
+    const checks = await lib.addCapability({ title: "Checks", story: story.id });
+    const contract = await lib.addContract({ title: "2.1 · Rejects a bad email", capability: form.id });
+    const checkContract = await lib.addContract({ title: "3.1 · Checks the domain", capability: checks.id });
+    const arcA = await lib.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+    const arcB = await lib.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+    const arcC = await lib.createArc({ title: "Gamma", intent: "An intent", endState: "An end state" });
+    const research = await lib.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+    const unlinkedResearch = await lib.writeKnowledge("research", { title: "Unlinked", description: "No increment links it", researched: "2026-11-05", findings: "None" });
+    const question = await lib.raiseQuestion({ arc: arcC.id, title: "Which?", stakes: "Blocks it", statement: "Which one?", context: "Two", options: "A or B" });
+
+    assert.equal((await placed(form.id, "2026-12-01T09:00:00.000Z")).arc, undefined, "nothing lists the capability yet");
+
+    const inA = await lib.addIncrement({ arc: arcA.id, title: "Work in alpha", objective: "Test it", body: "Red then green", capabilities: [form.id], links: [research.id] });
+    await later();
+    const inB = await lib.addIncrement({ arc: arcB.id, title: "Work in beta", objective: "Test it", body: "Red then green", links: [contract.id, research.id] });
+    await later();
+    await lib.addIncrement({ arc: arcC.id, title: "Work in gamma", objective: "Test it", body: "Red then green", capabilities: [checks.id] });
+
+    assert.equal((await placed(arcB.id, "2026-12-01T09:01:00.000Z")).arc, arcB.id, "about an arc");
+    assert.equal((await placed(inA.id, "2026-12-01T09:02:00.000Z")).arc, arcA.id, "about an increment");
+    assert.equal((await placed(question.id, "2026-12-01T09:03:00.000Z")).arc, arcC.id, "about a question");
+    assert.equal((await placed(research.id, "2026-12-01T09:04:00.000Z")).arc, arcA.id, "about research, the earliest increment linking it, also when it replaces the automatic FYI");
+    assert.equal((await placed(contract.id, "2026-12-01T09:05:00.000Z")).arc, arcB.id, "about a contract an increment links, the newest one");
+    assert.equal((await placed(form.id, "2026-12-01T09:06:00.000Z")).arc, arcA.id, "about a capability, the increment listing it, not beta's that only links its contract");
+    assert.equal((await placed(checkContract.id, "2026-12-01T09:07:00.000Z")).arc, arcC.id, "about a contract whose capability an increment lists");
+    assert.equal((await placed(checks.id, "2026-12-01T09:08:00.000Z")).arc, arcC.id, "about a capability an increment lists");
+
+    await later();
+    await lib.editIncrement(inA.id, { title: "Work in alpha, again" });
+    assert.equal((await placed(contract.id, "2026-12-01T09:09:00.000Z")).arc, arcA.id, "the most recently updated increment wins: alpha now lists the contract's capability");
+
+    for (const about of ["packages/library", "PR #12", "decision_000000000000", "contract_000000000000", unlinkedResearch.id, "increment_000000000000"]) {
+      const fields = await placed(about, "2026-12-01T09:10:00.000Z");
+      assert.ok(!("arc" in fields), `${about} is left unplaced`);
+    }
+
   });
 });

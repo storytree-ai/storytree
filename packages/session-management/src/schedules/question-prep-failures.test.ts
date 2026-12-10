@@ -38,6 +38,8 @@ test("18.5 · a run's nonzero exit, or an end mark with no exit, tells an FYI fo
     assert.deepEqual(box.recorded.map(({ process, outcome, attempt }) => ({ process, outcome, attempt })), [{ process: PROCESS, outcome: "failed", attempt: failing.name }]);
     assert.match(box.recorded[0]?.note ?? "", new RegExp(`${failing.name}.*\\b3\\b`));
     assert.equal((await box.journal(healthy)).outcome, undefined, "another question's running attempt is left alone");
+    assert.equal(await box.exists(pidOf(failing)), false, "the reconciled attempt's own pid file is cleaned");
+    assert.equal(await box.exists(pidOf(healthy)), true, "another attempt's pid file is left alone");
     assert.equal(box.launched.length, 3, "a failed question is told, not retried");
 
     await box.wake([], { at: 180 });

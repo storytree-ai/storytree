@@ -358,7 +358,7 @@ test("18.6 · a live attempt held through real shared Postgres makes another mac
   });
 });
 
-test("18.6 · a dead attempt keeps its real lease when record or tell fails once; a later wake finishes its attempt-provenanced outcome and FYI records, then releases before pid cleanup without launching", async () => {
+test("18.6 · a dead attempt keeps its real lease when record or tell fails once; a later wake finishes its attempt-provenanced outcome and FYI records, then releases before the attempt's own pid file is cleaned, without launching", async () => {
   await withRunner(async (context) => {
     const db = await leaseCore.leasesPool(context.server);
     let holder: Box | undefined;

@@ -5,12 +5,13 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { connect, type Library, type NewLine } from "@storytree/library";
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
-import { laneRows, type LaneRow } from "./lanes.js";
-import { groupMeasures, measuresText, spreadOf } from "./summary.js";
+import type { PlacedFile } from "../claims/file-owners.js";
+import { laneRows, type LaneRow, type Prediction } from "./lanes.js";
+import * as summary from "./summary.js";
 import { MEASURES_FAMILIES } from "./verbs.js";
 
 function claudeLine(requestId: string, model: string, usage: { input: number; read?: number; created?: number; hour?: number; output: number }, sidechain = false, timestamp?: string): string {
@@ -25,6 +26,8 @@ function claudeLine(requestId: string, model: string, usage: { input: number; re
     },
   });
 }
+
+const { groupMeasures, measuresText, spreadOf } = summary;
 
 const records = (lines: string[], part = "") => lines.map((record, index) => ({ part, start: index * 1_000, finish: index * 1_000 + 999, record }));
 
@@ -653,5 +656,223 @@ test("20.9 · the bare measures --json exposes the same contested-part groups an
     } finally {
       await removeTemp(folder);
     }
+  });
+});
+
+type PredictedLaneRow = LaneRow & { readonly prediction: Prediction };
+
+interface Reading {
+  readonly emailForm: string;
+  readonly sender: string;
+  readonly queue: string;
+  readonly audit: string;
+  readonly park: (title: string, spec: { readonly capabilities?: string[]; readonly noneNeeded?: string }) => Promise<string>;
+  readonly after: (id: string) => Promise<string>;
+  readonly read: (files: Record<number, string[] | undefined>) => Promise<readonly PredictedLaneRow[]>;
+}
+
+async function withReading(body: (reading: Reading, world: World) => Promise<void>): Promise<void> {
+  await withWorld(async (world) => {
+    const { library, log, project, signUp, mail, inc } = world;
+    const queue = (await library.addCapability({ title: "Queue", story: mail })).id;
+    const audit = (await library.addCapability({ title: "Audit", story: signUp })).id;
+    const arc = (await library.list("increment")).find((one) => one.id === inc.built)!.fields.arc as string;
+    const park: Reading["park"] = async (title, spec) => {
+      return (await library.addIncrement({ arc, title, objective: title, body: title, capabilities: spec.capabilities ?? [], ...(spec.noneNeeded === undefined ? {} : { noneNeeded: spec.noneNeeded }) })).id;
+    };
+    const after = async (id: string) => {
+      const latest = Math.max(...(await library.history({ id })).map((entry) => Date.parse(entry.at)));
+      await waitUntil(() => Date.now() > latest + 2, 2_000, "the wall clock to pass the record's last write");
+      return new Date(latest + 1).toISOString();
+    };
+    const table: Record<string, Partial<PlacedFile>> = {
+      "packages/sign-up/src/form.ts": { story: { id: signUp, title: "Sign up" }, capability: world.emailForm },
+      "packages/mail/src/send.ts": { story: { id: mail, title: "Mail" }, capability: world.sender },
+      "packages/mail/src/send-more.ts": { story: { id: mail, title: "Mail" }, capability: world.sender },
+      "packages/audit/src/log.ts": { story: { id: signUp, title: "Sign up" }, capability: audit },
+      "packages/mail/README.md": { story: { id: mail, title: "Mail" } },
+      "packages/mail/CHANGELOG.md": { story: { id: mail, title: "Mail" } },
+      "packages/sign-up/README.md": { story: { id: signUp, title: "Sign up" } },
+      "scripts/tidy.mjs": {},
+    };
+    const read: Reading["read"] = async (files) => {
+      const rows = await laneRows({ log, library, project }, { from: "2026-12-01", to: "2026-12-01" }, {
+        prFiles: async (pr) => files[pr],
+        placeFiles: async (paths) => paths.filter((file) => table[file] !== undefined).map((file) => ({ file, path: file, ...table[file] })),
+      });
+      return rows as PredictedLaneRow[];
+    };
+    await body({ emailForm: world.emailForm, sender: world.sender, queue, audit, park, after, read }, world);
+  });
+}
+
+async function closeOn(library: Library, id: string, pr?: number): Promise<void> {
+  await library.closeIncrement(id, pr === undefined ? { disposition: "withdrawn", note: "overtaken", date: "2026-12-01" } : { pr: `#${pr}`, disposition: "landed", date: "2026-12-01" });
+}
+
+function predicted(row: LaneRow | undefined): Prediction {
+  const found = (row as PredictedLaneRow | undefined)?.prediction;
+  assert.ok(found !== undefined, "the lane row carries its prediction reading");
+  return found;
+}
+
+test("20.12 · a lane row names its predicted set as it stood before the first agent claim (the claiming session's own edits and the watcher's holds not counted), its claimed set without the watcher's holds, its touched set, the three overlaps and the claims found mid-work", async () => {
+  await withReading(async ({ emailForm, sender, queue, audit, park, after, read }, { library, log, project }) => {
+    const hook = { source: "hook", folder: "/work", harness: "claude-code" } as const;
+    const watcher = { source: "tool", harness: "watcher" } as const;
+    const stamp = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
+
+    const claimed = await park("Claimed", { capabilities: [emailForm] });
+    await library.editIncrement(claimed, { capabilities: [emailForm, sender] }, { actor: "owner" });
+    const holdAt = await after(claimed);
+    await log.append(project, { ...watcher, session: "pull-request-31", kind: "claimed", increment: claimed, reason: "held for PR #31" }, { at: holdAt });
+    await library.editIncrement(claimed, { capabilities: [emailForm, sender, queue] }, { actor: "owner" });
+    await library.editIncrement(claimed, { capabilities: [emailForm, sender, queue, audit] }, { actor: "session:S" });
+    const claimAt = await after(claimed);
+    await log.append(project, { ...hook, session: "S", kind: "claimed", increment: claimed, reason: "build it" }, { at: claimAt });
+    await log.append(project, { ...hook, session: "S", kind: "claimed", capability: emailForm, under: claimed, reason: "write it" }, { at: stamp(claimAt, 1) });
+    await log.append(project, { ...hook, session: "S", kind: "claimed", capability: audit, under: claimed, reason: "found mid-work" }, { at: stamp(claimAt, 2) });
+    await log.append(project, { ...watcher, session: "pull-request-31", kind: "claimed", capability: queue, under: claimed, reason: "held for PR #31" }, { at: stamp(claimAt, 3) });
+    await log.append(project, { ...watcher, session: "watcher", kind: "claimed", capability: sender, under: claimed, reason: "watching" }, { at: stamp(claimAt, 4) });
+    await closeOn(library, claimed, 31);
+
+    const unclaimed = await park("Unclaimed", { capabilities: [emailForm] });
+    await library.editIncrement(unclaimed, { capabilities: [emailForm, sender] }, { actor: "session:Z" });
+    await closeOn(library, unclaimed, 32);
+
+    const unchecked = await park("Unchecked", {});
+    await log.append(project, { ...hook, session: "S2", kind: "claimed", capability: sender, under: unchecked, reason: "found" });
+    await closeOn(library, unchecked);
+
+    const noFiles = await park("Unfound", { capabilities: [sender] });
+    await log.append(project, { ...hook, session: "S3", kind: "claimed", capability: sender, under: noFiles, reason: "built" });
+    await closeOn(library, noFiles, 33);
+
+    const rows = await read({
+      31: ["packages/sign-up/src/form.ts", "packages/mail/src/send.ts", "packages/mail/src/send-more.ts", "packages/mail/README.md", "scripts/tidy.mjs", "docs/notes.md"],
+      32: ["packages/audit/src/log.ts"],
+    });
+    const by = new Map(rows.map((one) => [one.increment, one]));
+    const sorted = (...ids: string[]) => ids.sort();
+
+    assert.deepEqual(predicted(by.get(claimed)), {
+      kind: "listed", predicted: sorted(emailForm, sender, queue), claimed: sorted(emailForm, audit), touched: sorted(emailForm, sender),
+      storyOnlyFiles: 1, unownedFiles: 2, predictedClaimed: 1, touchedPredicted: 2, touchedClaimed: 1, foundMidWork: 1, held: true,
+    });
+    assert.deepEqual(predicted(by.get(unclaimed)), {
+      kind: "listed", predicted: sorted(emailForm, sender), claimed: [], touched: [audit],
+      storyOnlyFiles: 0, unownedFiles: 0, predictedClaimed: 0, touchedPredicted: 0, touchedClaimed: 0, foundMidWork: 0, held: false,
+    });
+    assert.deepEqual(predicted(by.get(unchecked)), { kind: "unchecked", predicted: [], claimed: [sender], predictedClaimed: 0, foundMidWork: 1 });
+    assert.deepEqual(predicted(by.get(noFiles)), { kind: "listed", predicted: [sender], claimed: [sender], predictedClaimed: 1, foundMidWork: 0 });
+
+    assert.deepEqual(summary.predictionSummary(rows), {
+      increments: 4, listed: 3, noneNeeded: 0, unchecked: 1,
+      predicted: 6, claimed: 3, predictedClaimed: 2, foundMidWork: 1,
+      touched: 3, touchedPredicted: 2, touchedClaimed: 1, storyOnlyFiles: 1, unownedFiles: 2,
+      judged: 2, held: 1,
+    });
+  });
+});
+
+function predictedRow(id: string, prediction: Prediction): LaneRow {
+  return { ...row(id, {}), prediction } as LaneRow;
+}
+
+test("20.12 · the text report prints the window's prediction sums, the unchecked count apart, and the --json report holds the same sums under prediction", async () => {
+  const rows = [
+    predictedRow("increment_a", { kind: "listed", predicted: ["c1", "c2", "c3"], claimed: ["c1", "c4"], touched: ["c1", "c2"], storyOnlyFiles: 1, unownedFiles: 2, predictedClaimed: 1, touchedPredicted: 2, touchedClaimed: 1, foundMidWork: 1, held: true }),
+    predictedRow("increment_b", { kind: "listed", predicted: ["c1", "c2"], claimed: [], touched: ["c9"], storyOnlyFiles: 0, unownedFiles: 0, predictedClaimed: 0, touchedPredicted: 0, touchedClaimed: 0, foundMidWork: 0, held: false }),
+    predictedRow("increment_c", { kind: "unchecked", predicted: [], claimed: ["c2"], predictedClaimed: 0, foundMidWork: 1 }),
+    predictedRow("increment_d", { kind: "listed", predicted: ["c2"], claimed: ["c2"], predictedClaimed: 1, foundMidWork: 0 }),
+  ];
+  const text = measuresText(rows, { from: "2026-12-01", to: "2026-12-01" });
+  assert.match(text, /Capability prediction/);
+  assert.match(text, /2 of 6 predicted were claimed/);
+  assert.match(text, /2 of 3 claimed were predicted/);
+  assert.match(text, /2 of 3 touched were predicted/);
+  assert.match(text, /1 of 3 touched were claimed/);
+  assert.match(text, /1\D{0,20}found mid-work|found mid-work\D{0,20}1\b/);
+  assert.match(text, /1 of 2\D{0,40}held|held\D{0,40}1 of 2/);
+  assert.match(text, /\b1 story-only files?|story-only files?:? 1\b/);
+  assert.match(text, /\b2 unowned files?|unowned files?:? 2\b/);
+  assert.match(text, /\b1 unchecked|unchecked:? 1\b/);
+
+  await withWorld(async ({ log, library, project, emailForm }) => {
+    const folder = mkdtempSync(path.join(tmpdir(), "measures-prediction-"));
+    try {
+      const family = MEASURES_FAMILIES[0]!;
+      const context = { log, library, project, session: "me", folder, server: {} as never, placeFiles: async () => [] };
+      const ask = { from: "2026-11-10", to: "2026-11-10" };
+      const report = JSON.parse((await family.bare!.act({ ...ask, json: true }, context as never, {} as never)).text) as { rows: PredictedLaneRow[]; prediction: unknown };
+      assert.deepEqual(report.rows.map((one) => one.prediction), [{ kind: "listed", predicted: [emailForm], claimed: [], predictedClaimed: 0, foundMidWork: 0 }]);
+      assert.deepEqual(report.prediction, {
+        increments: 1, listed: 1, noneNeeded: 0, unchecked: 0,
+        predicted: 1, claimed: 0, predictedClaimed: 0, foundMidWork: 0,
+        touched: 0, touchedPredicted: 0, touchedClaimed: 0, storyOnlyFiles: 0, unownedFiles: 0,
+        judged: 0, held: 0,
+      });
+      assert.match((await family.bare!.act({ ...ask, json: false }, context as never, {} as never)).text, /0 of 1 predicted were claimed/);
+    } finally {
+      await removeTemp(folder);
+    }
+  });
+});
+
+test("20.13 · a none-needed increment whose merged change touched no capability holds, one that touched a capability does not, and an unchecked or unattributed one is neither, the window counting those judged and held", async () => {
+  await withReading(async ({ sender, park, read }, { library }) => {
+    const none = await park("None", { noneNeeded: "library-only change" });
+    await closeOn(library, none, 41);
+    const wrong = await park("Wrong", { noneNeeded: "docs only" });
+    await closeOn(library, wrong, 42);
+    const lost = await park("Lost", { noneNeeded: "research" });
+    await closeOn(library, lost, 43);
+    const unchecked = await park("Unchecked", {});
+    await closeOn(library, unchecked, 44);
+
+    const rows = await read({ 41: ["docs/notes.md"], 42: ["packages/mail/src/send.ts"], 43: undefined, 44: ["docs/notes.md"] });
+    const by = new Map(rows.map((one) => [one.increment, one]));
+
+    assert.deepEqual(predicted(by.get(none)), {
+      kind: "none-needed", reason: "library-only change", predicted: [], claimed: [], touched: [],
+      storyOnlyFiles: 0, unownedFiles: 1, predictedClaimed: 0, touchedPredicted: 0, touchedClaimed: 0, foundMidWork: 0, held: true,
+    });
+    assert.deepEqual(predicted(by.get(wrong)), {
+      kind: "none-needed", reason: "docs only", predicted: [], claimed: [], touched: [sender],
+      storyOnlyFiles: 0, unownedFiles: 0, predictedClaimed: 0, touchedPredicted: 0, touchedClaimed: 0, foundMidWork: 0, held: false,
+    });
+    assert.deepEqual(predicted(by.get(lost)), { kind: "none-needed", reason: "research", predicted: [], claimed: [], predictedClaimed: 0, foundMidWork: 0 });
+    assert.deepEqual(predicted(by.get(unchecked)), {
+      kind: "unchecked", predicted: [], claimed: [], touched: [], storyOnlyFiles: 0, unownedFiles: 1, predictedClaimed: 0, touchedPredicted: 0, touchedClaimed: 0, foundMidWork: 0,
+    });
+
+    assert.deepEqual(summary.predictionSummary(rows), {
+      increments: 4, listed: 0, noneNeeded: 3, unchecked: 1,
+      predicted: 0, claimed: 0, predictedClaimed: 0, foundMidWork: 0,
+      touched: 1, touchedPredicted: 0, touchedClaimed: 0, storyOnlyFiles: 0, unownedFiles: 1,
+      judged: 2, held: 1,
+    });
+  });
+});
+
+test("20.14 · changed files placed only in a story, or in no story or no placement, are counted apart per lane and summed over the window, and never enter the touched set", async () => {
+  await withReading(async ({ emailForm, park, read }, { library }) => {
+    const mixed = await park("Mixed", { capabilities: [emailForm] });
+    await closeOn(library, mixed, 51);
+    const storyOnly = await park("Story only", { capabilities: [emailForm] });
+    await closeOn(library, storyOnly, 52);
+
+    const rows = await read({
+      51: ["packages/mail/README.md", "packages/mail/CHANGELOG.md", "scripts/tidy.mjs", "docs/notes.md", "packages/sign-up/src/form.ts"],
+      52: ["packages/sign-up/README.md"],
+    });
+    const by = new Map(rows.map((one) => [one.increment, one]));
+    const mine = predicted(by.get(mixed));
+    assert.deepEqual([mine.touched, mine.storyOnlyFiles, mine.unownedFiles], [[emailForm], 2, 2], "a story-only file and an unplaced one add to neither the touched set nor each other");
+    const other = predicted(by.get(storyOnly));
+    assert.deepEqual([other.touched, other.storyOnlyFiles, other.unownedFiles], [[], 1, 0]);
+
+    const sums = summary.predictionSummary(rows);
+    assert.deepEqual([sums.storyOnlyFiles, sums.unownedFiles, sums.touched], [3, 2, 1]);
   });
 });

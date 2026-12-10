@@ -31,7 +31,7 @@ async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi
   }));
 }
 
-function fyiLine({ id, fields }: SchemaRecord<"fyi">, placement = false): string {
+function fyiLine({ id, fields }: SchemaRecord<"fyi">, placement: boolean): string {
   const placed = !placement ? "" : fields.arc === undefined ? ", unplaced" : `, on ${fields.arc}`;
   return `  ${fields.at.slice(0, 16).replace("T", " ")}  ${id}  ${fields.title}\n      ${fields.what.split(/\r?\n/, 1)[0]} (about ${fields.about}, by ${fields.by}${placed})`;
 }
@@ -73,7 +73,7 @@ const list = verb({
     }
     const unheard = await liveRouting(context.library, await context.library.unheardFyis());
     if (unheard.length === 0) return { text: "No FYIs waiting to be heard." };
-    return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi) => fyiLine(fyi))].join("\n") };
+    return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi) => fyiLine(fyi, false))].join("\n") };
   },
 });
 
@@ -84,7 +84,7 @@ const unplaced = verb({
   async act(_inputs, context: FyiContext) {
     const fyis = await context.library.unplacedFyis();
     if (fyis.length === 0) return { text: "No FYIs are unplaced." };
-    return { text: [`Unplaced FYIs, newest first (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi))].join("\n") };
+    return { text: [`Unplaced FYIs, newest first (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi, false))].join("\n") };
   },
 });
 

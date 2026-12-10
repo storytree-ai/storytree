@@ -207,6 +207,7 @@ test("10.75 · edit_plan with none_needed \"none\" clears an increment's existin
       const url = new URL(testServerUrl());
       url.pathname = `/${projectDatabase(project)}`;
       const client = new pg.Client({ connectionString: url.href });
+      client.on("error", () => undefined);
       await client.connect();
       try {
         await client.query("UPDATE record SET fields = fields || $2::jsonb WHERE id = $1", [work.id, JSON.stringify({ noneNeeded: "Library research only" })]);

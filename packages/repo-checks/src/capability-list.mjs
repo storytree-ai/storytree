@@ -172,61 +172,69 @@ async function reviewOf(library, ownDatabase, increment, touched) {
   return reviewProblems(increment, verdict);
 }
 
-function reportReview(increment, problems) {
-  if (problems.length === 0) {
-    console.log(`${increment} has no review finding standing`);
-    return;
+function reviewLines(increment, problems) {
+  if (problems.length === 0) return { out: [`${increment} has no review finding standing`], err: [], code: 0 };
+  return { out: [], err: [`${increment}'s review does not stand clear:\n${problems.map((problem) => `  ${problem}`).join("\n")}`], code: 1 };
+}
+
+const COMMAND = "node --import tsx packages/repo-checks/src/capability-list.mjs";
+
+export async function checkBranch({ root, env, reach, changedFiles, options }) {
+  const inCi = env.GITHUB_ACTIONS === "true";
+  const queued = inCi ? incrementOfMergeGroup(env) : undefined;
+  const decision = capabilityListFor(root, env);
+  if (queued !== undefined) {
+    const problems = await reach((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), COMMAND);
+    const notChecked = "not checked: the capability list is checked on the pull request, not in the merge queue";
+    if (problems === undefined) return { code: 1, out: [notChecked], err: [] };
+    const review = reviewLines(queued, problems);
+    return { ...review, out: [notChecked, ...review.out] };
   }
-  console.error(`${increment}'s review does not stand clear:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
-  process.exitCode = 1;
+  if (!decision.run) {
+    const unnamed = inCi ? unnamedVerdict(decision, env) : { fail: false, reason: decision.reason };
+    if (unnamed.fail) return { code: 1, out: [], err: [unnamed.reason] };
+    return { code: 0, out: [`not checked: ${unnamed.reason}`], err: [] };
+  }
+  const branch = currentBranch(root, env);
+  const increment = incrementOf(branch, env);
+  const touched = changedFiles(root);
+  const rewrites = importRewritesOnly(root, touched);
+  const changed = touched.filter((file) => !rewrites.has(file));
+  const out = [];
+  const err = [];
+  let code = 0;
+  if (rewrites.size > 0) out.push(`${rewrites.size} file${rewrites.size === 1 ? "" : "s"} only rewrite an import to follow a package or file this branch renames or moves, so change no capability`);
+  const verdict = await reach(async (library, { ownDatabase }) => {
+    const found = await branchVerdict(library, root, branch, changed, options, env);
+    if (found.missing || !inCi) return found;
+    return { ...found, review: await reviewOf(library, ownDatabase, increment, touchedSlices(changed)) };
+  }, COMMAND);
+  if (verdict === undefined) return { code: 1, out, err };
+  if (verdict.missing) return { code: 1, out, err: [`This branch names ${increment}, which is not an increment in the library.`] };
+  if (verdict.stale.length > 0) {
+    err.push(`This branch's pending plan changes were written against records that have changed since:\n${verdict.stale.map((problem) => `  ${problem}`).join("\n")}`);
+    code = 1;
+  }
+  if (verdict.unlisted.length > 0) {
+    const lines = verdict.unlisted.map(({ capability, title, files }) => `  ${title} (${capability}): ${files.join(", ")}`);
+    err.push(`This branch changes capabilities ${increment} does not list:\n${lines.join("\n")}\nAdd each to its capabilities list if the increment changes it (\`storytree arc increment edit ${increment} --capabilities …\`, or the edit_plan tool), or take the change out of this branch (ADR-0949 D3).`);
+    code = 1;
+  } else out.push(`every capability this branch changes (${verdict.checked} file${verdict.checked === 1 ? "" : "s"} placed) is on ${increment}'s list`);
+  if (verdict.review === undefined) out.push(`not checked: ${increment}'s review standing is checked in CI`);
+  else {
+    const review = reviewLines(increment, verdict.review);
+    out.push(...review.out);
+    err.push(...review.err);
+    if (review.code === 1) code = 1;
+  }
+  return { code, out, err };
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = fileURLToPath(new URL("../../..", import.meta.url));
-  const command = "node --import tsx packages/repo-checks/src/capability-list.mjs";
-  const inCi = process.env.GITHUB_ACTIONS === "true";
-  const queued = inCi ? incrementOfMergeGroup() : undefined;
-  const decision = capabilityListFor(root);
-  if (queued !== undefined) {
-    console.log("not checked: the capability list is checked on the pull request, not in the merge queue");
-    const problems = await withLibrary((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), command);
-    if (problems === undefined) process.exitCode = 1;
-    else reportReview(queued, problems);
-  } else if (!decision.run) {
-    const unnamed = inCi ? unnamedVerdict(decision) : { fail: false, reason: decision.reason };
-    if (unnamed.fail) {
-      console.error(unnamed.reason);
-      process.exitCode = 1;
-    } else console.log(`not checked: ${unnamed.reason}`);
-  } else {
-    const branch = currentBranch(root);
-    const increment = incrementOf(branch);
-    const { changedFiles } = await import("@storytree/base-dev-loop/test-scope");
-    const touched = changedFiles(root);
-    const rewrites = importRewritesOnly(root, touched);
-    const changed = touched.filter((file) => !rewrites.has(file));
-    if (rewrites.size > 0) console.log(`${rewrites.size} file${rewrites.size === 1 ? "" : "s"} only rewrite an import to follow a package or file this branch renames or moves, so change no capability`);
-    const verdict = await withLibrary(async (library, { ownDatabase }) => {
-      const found = await branchVerdict(library, root, branch, changed, { readText: textReader(root) });
-      if (found.missing || !inCi) return found;
-      return { ...found, review: await reviewOf(library, ownDatabase, increment, touchedSlices(changed)) };
-    }, command);
-    if (verdict === undefined) process.exitCode = 1;
-    else if (verdict.missing) {
-      console.error(`This branch names ${increment}, which is not an increment in the library.`);
-      process.exitCode = 1;
-    } else {
-      if (verdict.stale.length > 0) {
-        console.error(`This branch's pending plan changes were written against records that have changed since:\n${verdict.stale.map((problem) => `  ${problem}`).join("\n")}`);
-        process.exitCode = 1;
-      }
-      if (verdict.unlisted.length > 0) {
-        const lines = verdict.unlisted.map(({ capability, title, files }) => `  ${title} (${capability}): ${files.join(", ")}`);
-        console.error(`This branch changes capabilities ${increment} does not list:\n${lines.join("\n")}\nAdd each to its capabilities list if the increment changes it (\`storytree arc increment edit ${increment} --capabilities …\`, or the edit_plan tool), or take the change out of this branch (ADR-0949 D3).`);
-        process.exitCode = 1;
-      } else console.log(`every capability this branch changes (${verdict.checked} file${verdict.checked === 1 ? "" : "s"} placed) is on ${increment}'s list`);
-      if (verdict.review === undefined) console.log(`not checked: ${increment}'s review standing is checked in CI`);
-      else reportReview(increment, verdict.review);
-    }
-  }
+  const { changedFiles } = await import("@storytree/base-dev-loop/test-scope");
+  const { code, out, err } = await checkBranch({ root, env: process.env, reach: withLibrary, changedFiles, options: { readText: textReader(root) } });
+  for (const line of out) console.log(line);
+  for (const line of err) console.error(line);
+  process.exitCode = code;
 }

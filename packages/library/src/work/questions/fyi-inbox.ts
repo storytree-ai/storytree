@@ -16,6 +16,7 @@ export interface FyiInbox {
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  markFyisUnheard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
 }
 
 const newestFirst = (one: SchemaRecord<"fyi">, other: SchemaRecord<"fyi">): number => other.fields.at.localeCompare(one.fields.at);
@@ -109,6 +110,18 @@ export function fyiMethods(records: FyiStore): FyiInbox {
         }
       }
       return marked;
+    },
+    async markFyisUnheard(ids, options = {}) {
+      const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
+      const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
+      if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was marked unheard`);
+      const cleared: string[] = [];
+      for (const record of found as SchemaRecord<"fyi">[]) {
+        if (record.fields.heardAt === undefined || cleared.includes(record.id)) continue;
+        await records.edit(record.id, { heardAt: undefined }, options);
+        cleared.push(record.id);
+      }
+      return cleared;
     },
   };
 }

@@ -1,7 +1,7 @@
 import { BoxGeometry, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, type Object3D, type Vector3 } from "three";
 import { inTunnelMouth, type IslandRoads, type RoadSegment } from "../territories/island-roads.js";
 import type { NestedLayout, PartCrossing } from "../territories/nested-territories.js";
-import { insideOf, territoryAt, type Coast, type Point, type TerritoryMap } from "../territories/territories.js";
+import { insideOf, type Coast, type Point, type TerritoryMap } from "../territories/territories.js";
 import { cutOpenings, dense, landColour, POST, ROAD, ribbon, TERRITORY_JUNCTION, type FillAt } from "./island-roads.js";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import { clipToConvex, landTriangles, PARKED_FILL, segmentInConvex, WORD_FILL } from "./territory-land.js";
@@ -58,38 +58,8 @@ export class OpenedStore {
   private told(): void { for (const listener of this.listeners) listener(); }
 }
 
-export const touches = (key: string, capability: string): boolean => key.startsWith(`${capability}->`) || key.endsWith(`->${capability}`);
-
-function stretches(pts: readonly Point[], map: TerritoryMap, at: number, inside: boolean): Point[][] {
-  const here = map.territories[at];
-  const out: Point[][] = [];
-  let run: Point[] = [];
-  for (const p of dense(pts)) {
-    if ((territoryAt(map, p.x, p.z) === here) === inside) run.push(p);
-    else { if (run.length > 1) out.push(run); run = []; }
-  }
-  if (run.length > 1) out.push(run);
-  return out;
-}
-
-export function hiddenByOpening(map: TerritoryMap, roads: IslandRoads, capability: string): { roads: number[]; junctions: number[]; kept: RoadSegment[] } {
-  const at = map.territories.findIndex((t) => t.capability === capability);
-  const hidden = roads.segments.flatMap((segment, i) => segment.links.some((key) => touches(key, capability)) ? [i] : []);
-  const kept = hidden.flatMap((i) => {
-    const segment = roads.segments[i]!, others = segment.links.some((key) => !touches(key, capability));
-    return others ? [segment] : stretches(segment.pts, map, at, false).map((pts) => ({ ...segment, pts }));
-  });
-  const ending = (p: Point) => roads.segments.filter((s) => [s.pts[0]!, s.pts.at(-1)!].some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 1e-6));
-  const junctions = roads.junctions.flatMap(({ at: p }, i) => territoryAt(map, p.x, p.z) === map.territories[at] && ending(p).every((s) => s.links.every((key) => touches(key, capability))) ? [i] : []);
-  return { roads: hidden, junctions, kept };
-}
-
-export function hideForOpening(land: Object3D, map: TerritoryMap, roads: IslandRoads, capability: string): () => void {
-  const { roads: hiddenRoads, junctions } = hiddenByOpening(map, roads, capability);
-  const marks = [...hiddenRoads.map((i) => `road:${i}`), ...junctions.map((i) => `road-junction:${i}`), `territory-junction:${capability}`]
-    .flatMap((name) => { const mark = land.getObjectByName(name); return mark === undefined || !mark.visible ? [] : [mark]; });
-  for (const mark of marks) mark.visible = false;
-  return () => { for (const mark of marks) mark.visible = true; };
+export function hideForOpening(_land: Object3D, _map: TerritoryMap, _roads: IslandRoads, _capability: string): () => void {
+  return () => {};
 }
 
 const LIFT = 0.02;
@@ -119,7 +89,7 @@ export function openedMarks(capability: string, layout: NestedLayout, inner: Isl
   borders.setAttribute("position", new Float32BufferAttribute(lines.flatMap(({ from, to }) => [lifted(from), lifted(to)]).flatMap((v) => [v.x, v.y, v.z]), 3));
   const drawnBorders = new LineSegments(borders, new LineBasicMaterial({ color: PART_BORDER.colour, transparent: true, opacity: PART_BORDER.opacity, depthWrite: false }));
   drawnBorders.name = "part-borders";
-  drawnBorders.renderOrder = 3.2;
+  drawnBorders.renderOrder = 2.6;
   drawnBorders.raycast = () => {};
   group.add(drawnBorders);
 
@@ -239,7 +209,7 @@ function partFills(capability: string, pieces: readonly { polygon: readonly Poin
   geometry.setAttribute("color", new Float32BufferAttribute(colours, 3));
   const mesh = new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, side: DoubleSide, forceSinglePass: true, depthWrite: false }));
   mesh.name = "part-fills";
-  mesh.renderOrder = 3.05;
+  mesh.renderOrder = 2.5;
   mesh.userData = { faces, within: capability, named };
   return mesh;
 }

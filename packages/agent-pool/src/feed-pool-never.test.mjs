@@ -7,7 +7,7 @@ import { pickPool, readSurvey } from "./feed.mjs";
 const now = Date.parse("2026-10-07T03:00:00Z");
 
 async function surveyOfSiblings(claims, extra = {}) {
-  const record = (id, arc, fields = {}) => ({ id, createdAt: new Date(now), fields: { arc, title: id, status: "proposal", parked: "2026-10-06T00:00:00Z", waits: [], ...fields } });
+  const record = (id, arc, fields = {}) => ({ id, createdAt: new Date(now), fields: { arc, title: id, status: "proposal", parked: "2026-10-06T00:00:00Z", waits: [], capabilities: [`capability_${id}`], ...fields } });
   const library = { workSurvey: async () => ({
     arcs: [{ id: "arc_a", state: "active", openQuestions: 0 }, { id: "arc_b", state: "active", openQuestions: 0 }],
     increments: [record("a", "arc_a", extra.a), record("b", "arc_b", extra.b)],

@@ -20,6 +20,7 @@ if (changed !== undefined) {
     cwd: process.cwd(),
     ...(process.argv[1] === undefined ? {} : { script: process.argv[1] }),
     terminal: process.stderr.isTTY === true,
+    input: process.stdin,
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),
   });

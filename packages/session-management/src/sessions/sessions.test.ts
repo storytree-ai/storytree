@@ -395,16 +395,18 @@ test("4.29 a session last seen on a machine before that machine's recorded start
   });
 });
 
-test("4.38 a failed pool lane's lane-failed line, the lane-reoffered line that offers its increment again and the pool-looked line of a dispatcher look, written on the pool, make no session read live, from the fold or from the bounded read", async () => {
+test("4.38 a failed pool lane's lane-failed line, the lane-reoffered line that offers its increment again and the pool-looked line of a dispatcher look, written on the pool, and a session manager's manager-reported line, make no session read live, from the fold or from the bounded read", async () => {
   await withProject(async (log, project) => {
     const failed = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "lane-failed", increment: "increment_abc", why: "exit 2 with no report and no push", logs: ["/lanes/a.log"] });
     const reoffered = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "lane-reoffered", increment: "increment_abc", why: "the brief is fixed", by: "s1" });
     const looked = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "pool-looked", ready: 3, free: 2 });
     const lookedBare = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "pool-looked", free: 0 });
+    const reported = await log.append(project, { session: "session-manager", harness: "session-manager", source: "tool", kind: "manager-reported", state: "idle", why: "nothing ready to work on", did: "released one stale claim" });
     assert.deepEqual(sessionsFrom([failed, reoffered], { now: after(reoffered, 1_000) }), []);
     assert.deepEqual(sessionsFrom([looked, lookedBare], { now: after(lookedBare, 1_000) }), []);
-    assert.deepEqual(sessionsFrom([failed, reoffered, looked, lookedBare], { now: after(lookedBare, 1_000) }), []);
+    assert.deepEqual(sessionsFrom([reported], { now: after(reported, 1_000) }), []);
+    assert.deepEqual(sessionsFrom([failed, reoffered, looked, lookedBare, reported], { now: after(reported, 1_000) }), []);
     assert.deepEqual(await readSessions(log, project, { now: after(reoffered, 1_000) }), []);
-    assert.deepEqual(await readSessions(log, project, { now: after(lookedBare, 1_000) }), []);
+    assert.deepEqual(await readSessions(log, project, { now: after(reported, 1_000) }), []);
   });
 });

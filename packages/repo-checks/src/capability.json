@@ -18,7 +18,6 @@
     "rules/allocation-rule/allocation-rule.ts": "10 · The allocation rule",
     "rules/package-rule/package-rule.ts": "9 · The package rule",
     "seed-records.mjs": "2 · Seed and evidence records check",
-    "testing/review-ledger.mjs": "4 · Capability-list check",
     "type-imports.mjs": "5 · Package boundaries"
   }
 }

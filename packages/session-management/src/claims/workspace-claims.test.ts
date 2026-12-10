@@ -9,6 +9,44 @@ import { sessionTools, type ToolCall } from "../tools.js";
 import { withWorld, WORDS } from "../testing/workspace-world.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 
+test("5.92 · claiming an increment with an explicit none-needed reason claims no listed capabilities and leaves its list empty despite capability ids, contract ids, contract numbers and contract links in its text, while legacy omitted and explicitly empty states still fill and claim them", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = (await library.addCapability({ title: "Form", story: story.id })).id;
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const sends = (await library.addContract({ title: "7.1 · Sends the welcome", capability: mail })).id;
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const body = `Studies ${form}, the contract ${sends} and its number 7.1.`;
+    const fieldsOf = async (id: string) => (await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string };
+    const claimed = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
+
+    const explicit = (await library.addIncrement({ arc, title: "Explicit none", objective: "Study", body, links: [sends], noneNeeded: "Library research only" })).id;
+    const made = await makeWorkspace(as("A"), explicit, "studying the explicit none");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual((await fieldsOf(explicit)).capabilities ?? [], []);
+    assert.equal((await fieldsOf(explicit)).noneNeeded, "Library research only");
+    assert.deepEqual(await claimed(), [explicit]);
+    await release(as("A"), explicit);
+
+    const legacy = async (title: string, capabilities?: string[]) => {
+      const { id } = await library.addIncrement({ arc, title, objective: "Build", body, links: [sends] });
+      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      return id;
+    };
+    const legacyStates: Array<[string, string[] | undefined]> = [["Legacy omitted", undefined], ["Legacy empty", []]];
+    for (const [title, capabilities] of legacyStates) {
+      const legacyId = await legacy(title, capabilities);
+      const filled = await makeWorkspace(as("A"), legacyId, "building the legacy empty one");
+      assert.ok(filled.ok && filled.status === "ready", JSON.stringify(filled));
+      assert.deepEqual((await fieldsOf(legacyId)).capabilities, [form, mail].sort());
+      assert.deepEqual(await claimed(), [form, legacyId, mail].sort());
+      await release(as("A"), legacyId);
+      await release(as("A"), form);
+      await release(as("A"), mail);
+    }
+  });
+});
+
 test("5.62 · claiming an increment says to close it with its pull request where the folder's origin is on GitHub, and with a note naming the local commit where it has no remote", async () => {
   await withWorld(async ({ dir, log, library, project, site, park }) => {
     const tools = new Map<string, (args: Record<string, unknown>, call: ToolCall) => Promise<{ text: string }>>();

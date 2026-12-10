@@ -16,6 +16,43 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
+test("17.43 · whole `library read` labels an increment's park-time capability prediction and explicit none apart from unchecked empty and says the taking session claims what it needs including later discoveries; `--field` stays exactly raw", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" });
+    const story = await library.addStory({ title: "Sign up" });
+    const capability = await library.addCapability({ story: story.id, title: "Email" });
+    const listed = await library.addIncrement({ arc: arc.id, title: "Listed", objective: "Build it", body: "Email form", capabilities: [capability.id] });
+    const unchecked = await library.addIncrement({ arc: arc.id, title: "Unchecked", objective: "Build it", body: "Email form" });
+    const whole = async (id: string) => {
+      const read = await world.run(["library", "read", id]);
+      assert.equal(read.code, 0, read.stderr);
+      return read.stdout;
+    };
+    const taking = "The taking session claims what it actually needs, including capabilities discovered mid-work.";
+    const listedText = await whole(listed.id);
+    assert.match(listedText, /capabilities[^\n]*park-time prediction|park-time prediction[^\n]*capabilities/i);
+    assert.ok(listedText.includes(capability.id), listedText);
+    assert.ok(listedText.includes(taking), listedText);
+    const uncheckedText = await whole(unchecked.id);
+    assert.match(uncheckedText, /Park-time capability prediction:\s*not checked/i);
+    assert.ok(uncheckedText.includes(taking), uncheckedText);
+
+    const explicit = await library.addIncrement({ arc: arc.id, title: "Explicit none", objective: "Study", body: "Read records", noneNeeded: "Library research only" });
+    const explicitText = await whole(explicit.id);
+    assert.match(explicitText, /Park-time capability prediction:\s*none needed/i);
+    assert.ok(explicitText.includes("noneNeeded: Library research only"), explicitText);
+    assert.ok(explicitText.includes(taking), explicitText);
+
+    const rawReason = await world.run(["library", "read", explicit.id, "--field", "noneNeeded"]);
+    assert.equal(rawReason.code, 0, rawReason.stderr);
+    assert.equal(rawReason.stdout, "Library research only");
+    const rawCapabilities = await world.run(["library", "read", listed.id, "--field", "capabilities"]);
+    assert.equal(rawCapabilities.code, 0, rawCapabilities.stderr);
+    assert.deepEqual(JSON.parse(rawCapabilities.stdout), [capability.id]);
+  });
+});
+
 test("3.12 · phrase returns complete JSON records, selections and a continuation without trimming the phrase", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

@@ -15,6 +15,23 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
+test("3.51 · `arc increment new --none-needed <reason>` passes an explicit-none prediction to parking, and `arc increment edit --none-needed <reason>` replaces it", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Library study", "--objective", "Study", "--body", "Read the records", "--none-needed", "Library research only"]);
+    assert.equal(parked.code, 0, parked.stderr);
+    const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
+    const fieldsOf = async () => (await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string };
+    assert.equal((await fieldsOf()).noneNeeded, "Library research only");
+    assert.deepEqual((await fieldsOf()).capabilities ?? [], []);
+
+    const edited = await world.run(["arc", "increment", "edit", id, "--none-needed", "Only a decision record changes"]);
+    assert.equal(edited.code, 0, edited.stderr);
+    assert.equal((await fieldsOf()).noneNeeded, "Only a decision record changes");
+  });
+});
+
 test("4.13 `arc increment edit --remedies` adds live friction to an increment's remedies, keeping those it had, so `friction route --to tool` accepts it; friction that is not live is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

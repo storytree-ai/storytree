@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
-import { LifecycleError, type NewIncrement } from "../index.js";
+import { LifecycleError, WorkInFlight, type NewIncrement } from "../index.js";
 import { ARC, BACKENDS, BARE_WORK, contractOn, TODAY, WORK } from "./testing/work-in-flight.js";
 
 for (const backend of BACKENDS) {
@@ -438,6 +438,75 @@ for (const backend of BACKENDS) {
     assert.equal((await flight.moveIncrement(bare.id, readOnlyArc.id, "study it"))?.fields.arc, readOnlyArc.id, "an increment listing nothing moves onto a read-only arc");
     assert.equal((await flight.moveIncrement(closedListing.id, readOnlyArc.id, "split the arc"))?.fields.arc, readOnlyArc.id, "a closed increment's list is never judged");
     assert.equal((await flight.moveIncrement(listing.id, ordinaryArc.id, "ordinary home"))?.fields.arc, ordinaryArc.id, "a listing increment moves onto an ordinary arc");
+  });
+
+  contract("10.74", "storytree's own open parking refuses an omitted or empty prediction without a none-needed reason, naming capabilities, none_needed and --none-needed; a list or explicit none is accepted, and born-closed or fresh-user parking stays optional", async ({ work, flight, records }) => {
+    const arc = await flight.createArc(ARC);
+    const own = new WorkInFlight(records, work, "storytree");
+    for (const capabilities of [undefined, []]) {
+      const fields = { arc: arc.id, ...WORK, ...(capabilities === undefined ? {} : { capabilities }) };
+      await assert.rejects(own.addIncrement(fields), (error: unknown) => {
+        assert.ok(error instanceof Error, "refused with an error");
+        for (const named of ["capabilities", "none_needed", "--none-needed"]) assert.ok(error.message.includes(named), `names ${named}: ${error.message}`);
+        return true;
+      });
+    }
+
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const listed = await own.addIncrement({ arc: arc.id, ...WORK, title: "Listed", capabilities: [capability.id] });
+    assert.deepEqual(listed.fields.capabilities, [capability.id]);
+    const explicit = await own.addIncrement({ arc: arc.id, ...WORK, title: "Explicit none", noneNeeded: "Library research only" });
+    assert.equal((explicit.fields as { noneNeeded?: string }).noneNeeded, "Library research only");
+    const bornClosed = await own.addIncrement({ arc: arc.id, ...WORK, title: "Born closed", outcome: { note: "Recorded after the fact", disposition: "landed" } });
+    assert.equal(bornClosed.fields.status, "closed");
+    const freshUser = await flight.addIncrement({ arc: arc.id, ...WORK, title: "Fresh user" });
+    assert.equal(freshUser.fields.status, "proposal");
+    assert.deepEqual(freshUser.fields.capabilities ?? [], []);
+  });
+
+  contract("10.75", "a nonblank none-needed reason is stored apart from capabilities, survives reads and unrelated edits, can be replaced or explicitly cleared, and is refused blank or together with a nonempty prediction; omitting both stores no reason", async ({ work, flight, records, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const otherCapability = await work.addCapability({ title: "Password form", story: story.id });
+    const reason = "Library research only";
+    const parked = await flight.addIncrement({ arc: arc.id, ...WORK, noneNeeded: reason });
+    const reasonOf = (fields: unknown): unknown => (fields as { noneNeeded?: string }).noneNeeded;
+    assert.equal(reasonOf(parked.fields), reason);
+    assert.deepEqual(parked.fields.capabilities ?? [], []);
+    assert.equal(reasonOf((await records.get(parked.id))?.fields), reason);
+    const edited = await flight.editIncrement(parked.id, { title: "Renamed study" });
+    assert.equal(reasonOf(edited?.fields), reason, "an unrelated edit keeps the reason");
+    const replaced = await flight.editIncrement(parked.id, { noneNeeded: "Only a decision record changes" });
+    assert.equal(reasonOf(replaced?.fields), "Only a decision record changes");
+    const omitted = await flight.addIncrement({ arc: arc.id, ...WORK, title: "Omitted" });
+    assert.equal("noneNeeded" in omitted.fields, false);
+    const predicted = await flight.addIncrement({ arc: arc.id, ...WORK, title: "Predicted", capabilities: [otherCapability.id] });
+
+    const history = await transactions.history();
+    for (const blank of ["", "  \n\t  "]) {
+      await assert.rejects(
+        flight.addIncrement({ arc: arc.id, ...WORK, title: "Blank", noneNeeded: blank }),
+        (error: unknown) => error instanceof SchemaError && error.fields.includes("noneNeeded"),
+      );
+    }
+    for (const refuse of [
+      () => flight.addIncrement({ arc: arc.id, ...WORK, title: "Both", capabilities: [capability.id], noneNeeded: reason }),
+      () => flight.editIncrement(parked.id, { capabilities: [capability.id] }),
+      () => flight.editIncrement(predicted.id, { noneNeeded: reason }),
+    ]) {
+      await assert.rejects(refuse, (error: unknown) => {
+        assert.ok(error instanceof Error, "refused with an error");
+        assert.ok(error.message.includes("noneNeeded") && error.message.includes("capabilities"), error.message);
+        return true;
+      });
+    }
+    assert.deepEqual(await transactions.history(), history, "every refused write leaves history unchanged");
+
+    const cleared = await flight.editIncrement(parked.id, { noneNeeded: undefined });
+    assert.equal("noneNeeded" in (cleared?.fields ?? {}), false);
+    assert.equal(reasonOf((await records.get(parked.id))?.fields), undefined);
   });
 
 }

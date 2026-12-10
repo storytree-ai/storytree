@@ -15,6 +15,39 @@ const arcs = family(ARC_FAMILIES.find((declared) => declared.name === "arc")!);
 before(() => command.build());
 after(() => command.remove());
 
+test("3.52 · `arc show` labels listed capabilities as the park-time prediction, shows explicit none with its reason apart from an unchecked empty list, and says the taking session claims what it actually needs including later discoveries", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const story = await library.addStory({ title: "Sign up" });
+    const capability = await library.addCapability({ story: story.id, title: "Form" });
+    const listed = await library.addIncrement({ arc, title: "Listed", objective: "Build", body: "…", capabilities: [capability.id] });
+    const unchecked = await library.addIncrement({ arc, title: "Unchecked", objective: "Build", body: "…" });
+    const initial = await world.run(["arc", "show", arc]);
+    assert.equal(initial.code, 0, initial.stderr);
+    const section = (text: string, id: string): string => {
+      const lines = text.split("\n");
+      const start = lines.findIndex((line) => line.includes(id));
+      assert.ok(start >= 0, text);
+      const end = lines.findIndex((line, index) => index > start && (/^  - /.test(line) || /^Questions waiting/.test(line)));
+      return lines.slice(start, end < 0 ? undefined : end).join("\n");
+    };
+    const taking = "The taking session claims what it actually needs, including capabilities discovered mid-work.";
+    assert.match(section(initial.stdout, listed.id), new RegExp(`Park-time capability prediction:[^\\n]*${capability.id}`));
+    assert.match(section(initial.stdout, unchecked.id), /Park-time capability prediction:\s*not checked/i);
+    assert.ok(initial.stdout.includes(taking), initial.stdout);
+
+    const explicit = await library.addIncrement({ arc, title: "Explicit none", objective: "Study", body: "…", noneNeeded: "Library research only" });
+    const shown = await world.run(["arc", "show", arc]);
+    assert.equal(shown.code, 0, shown.stderr);
+    const none = section(shown.stdout, explicit.id);
+    assert.match(none, /Park-time capability prediction:\s*none needed/i);
+    assert.ok(none.includes("None-needed reason: Library research only"), none);
+    assert.ok(!none.includes(capability.id), none);
+    assert.ok(shown.stdout.includes(taking), shown.stdout);
+  });
+});
+
 test("4.5 `arc list` names each live arc with the library's state, and the arcs closed yesterday or today; older closed arcs by a closing-day window (--closed today|yesterday|week, or --from and --to), refusing a wrong one", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

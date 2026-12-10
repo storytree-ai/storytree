@@ -193,3 +193,35 @@ test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (
     assert.equal(await heardAt(unrelated.id), undefined, "an FYI about another record stays unheard");
   });
 });
+
+test("12.31 · markFyisUnheard clears the heard time of the FYIs it names and no other, so unheardFyis offers them again; an FYI not heard is left unedited, and an id naming no FYI refuses with nothing cleared", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+    const [older, newer, other, third, never] = [await fyi("PR #1", "08:00"), await fyi("PR #1", "09:00"), await fyi("PR #2", "10:00"), await fyi("PR #3", "11:00"), await fyi("PR #4", "12:00")];
+    assert.deepEqual((await lib.markFyisHeard([newer.id, other.id, third.id])).sort(), [older.id, newer.id, other.id, third.id].sort(), "the newer FYI's heard mark folded the older one");
+    const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
+    const heardAtOlder = await heardAt(older.id);
+    assert.notEqual(heardAtOlder, undefined);
+
+    await assert.rejects(lib.markFyisUnheard([newer.id, "fyi_000000000000"]), /fyi_000000000000/);
+    assert.notEqual(await heardAt(newer.id), undefined, "a refused call clears none");
+
+    const neverHistory = (await lib.history({ id: never.id })).length;
+    assert.deepEqual(await lib.markFyisUnheard([never.id]), [], "one that was never heard is left as it was");
+    assert.equal((await lib.history({ id: never.id })).length, neverHistory, "and is not edited");
+
+    assert.deepEqual((await lib.markFyisUnheard([newer.id, other.id], { actor: "person:owner" })).sort(), [newer.id, other.id].sort());
+    assert.equal(await heardAt(newer.id), undefined);
+    assert.equal(await heardAt(other.id), undefined);
+    assert.equal((await lib.history({ id: newer.id })).at(-1)!.actor, "person:owner");
+    assert.equal(await heardAt(older.id), heardAtOlder, "the FYI the heard mark folded is not cleared");
+    assert.notEqual(await heardAt(third.id), undefined, "an FYI not named stays heard");
+    assert.deepEqual((await lib.unheardFyis()).map(({ id }) => id), [newer.id, other.id, never.id], "the cleared FYIs are offered again, oldest first");
+
+    const history = await lib.history();
+    assert.deepEqual(await lib.markFyisUnheard([newer.id, other.id]), [], "a repeated call changes nothing");
+    assert.deepEqual(await lib.history(), history);
+  });
+});

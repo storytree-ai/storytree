@@ -160,6 +160,7 @@ const LIBRARY_API = [
   "unplacedFyis",
   "fyisTouching",
   "markFyisHeard",
+  "markFyisUnheard",
   "createPluginRecord",
   "createStoryRecord",
   "editPluginRecord",

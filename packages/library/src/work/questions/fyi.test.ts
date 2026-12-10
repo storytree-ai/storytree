@@ -295,3 +295,32 @@ test("12.29 · an FYI that replaced the automatic FYI about a research record in
   const stored = (await library.get(automatic.id))!;
   assert.deepEqual((stored.fields as { replaces?: string[] }).replaces, [other.id]);
 });
+
+test("12.31 · fyi unheard clears the named FYIs' heard time so fyi list offers them again, leaves an FYI not heard unedited, and refuses an id naming no FYI, clearing none; the FYIs a heard mark folded stay heard", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+  const folded = await make("Alarm raised", "PR #7", "09:00");
+  const newest = await make("Alarm cleared", "PR #7", "10:00");
+  const single = await make("Merged", "PR #8", "11:00");
+  const never = await make("Review asked", "PR #9", "12:00");
+  await act("heard", { ids: [newest.id, single.id] });
+  const before = await act("list", {});
+  assert.ok(!before.includes(newest.id) && !before.includes(single.id) && before.includes(never.id), before);
+
+  const said = await act("unheard", { ids: [newest.id, single.id] });
+  assert.ok(said.includes(newest.id) && said.includes(single.id), said);
+  const listed = await act("list", {});
+  assert.ok(listed.includes(`${newest.id}  Alarm cleared`) && listed.includes(`${single.id}  Merged`) && listed.includes(never.id), listed);
+  assert.ok(!listed.includes(folded.id), "the FYI the heard mark folded stays heard");
+  assert.ok(listed.indexOf(newest.id) < listed.indexOf(single.id) && listed.indexOf(single.id) < listed.indexOf(never.id), listed);
+
+  const history = await library.history();
+  await act("unheard", { ids: [never.id] });
+  assert.deepEqual(await library.history(), history, "an FYI not heard is left unedited");
+
+  await act("heard", { ids: [single.id] });
+  const afterHeard = await library.history();
+  await assert.rejects(act("unheard", { ids: [single.id, "fyi_000000000000"] }), VerbRefusal);
+  assert.deepEqual(await library.history(), afterHeard, "a refusal clears none");
+  assert.ok(!(await act("list", {})).includes(single.id), "the named FYI is still heard");
+});

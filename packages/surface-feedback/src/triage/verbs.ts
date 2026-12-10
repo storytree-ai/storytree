@@ -69,6 +69,7 @@ const show = verb({
       `version: ${fields.version}`,
       `window: ${fields.window.width}×${fields.window.height}, ${fields.theme}`,
       ...(fields.anchor === undefined ? [] : anchorLines(fields.anchor)),
+      ...(fields.arc === undefined ? [] : [`arc: ${fields.arc}`]),
       ...(fields.route === undefined ? [] : [`route: ${fields.route}${fields.routedTo === undefined ? "" : ` ${fields.routedTo}`}`, `reason: ${fields.routeReason}`]),
       `text: ${fields.text}`,
     ];

@@ -8,12 +8,13 @@ import { promisify } from "node:util";
 
 import { lanesBeside } from "./pause.mjs";
 import { poolConfig } from "./pool-config.mjs";
+import { pnpmCommand } from "./pnpm.mjs";
 import { forget } from "./watch.mjs";
 
 const run = promisify(execFile);
 const windows = process.platform === "win32";
 const git = async (args, cwd) => (await run("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout;
-const pnpm = async (args, cwd) => (await run("pnpm", args, { cwd, shell: windows, maxBuffer: 64 * 1024 * 1024 })).stdout;
+const pnpm = async (args, cwd) => (await run(...pnpmCommand(args), { cwd, shell: windows, maxBuffer: 64 * 1024 * 1024 })).stdout;
 const real = (path) => existsSync(path) ? realpathSync.native(path) : resolve(path);
 const inside = (path, folder) => { const rel = relative(folder, path); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
 

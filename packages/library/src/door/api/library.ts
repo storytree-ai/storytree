@@ -1,9 +1,10 @@
 import { healthPruneMethods, healthRunMethods, type HealthPruneMethods, type AnnotatedTree, type ChangedOnMain, type HealthRunMethods, type HealthWorkItem, type NamedOnMain, type PluginOnMain } from "../../map/index.js";
 import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordMethods, SCHEMA_VERSIONS, type MediaMethods, type OpenOptions, type OwnDatabaseOptions, type PluginRecordMethods, type Project, type ProjectSnapshot, type SnapshotPage, type Reached, type Storytree as Server, type ConnectOptions } from "../../project/index.js";
 import type { Pool } from "pg";
-import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, naming, type Naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import { fyiMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../../work/index.js";
+import { arcMessages as readArcMessages, type ArcMessage } from "../../work/in-flight/arc-messages.js";
 
 export interface Storytree {
   openProject(name: string, options?: OpenOptions): Promise<Library>;
@@ -55,6 +56,7 @@ export interface Library
   inherited(): Promise<SchemaRecord[]>;
   naming(id: string): Promise<SchemaRecord[]>;
   linkingIn(id: string): Promise<SchemaRecord[]>;
+  arcMessages(id: string): Promise<ArcMessage[]>;
   factoryLibrary(): Library | undefined;
   reach(name: string): Promise<Library>;
   reachAll(): Promise<Reached<Library>[]>;
@@ -109,7 +111,8 @@ function libraryOf(project: Project): Library {
       return project.records.list(kind);
     },
     naming: (id) => naming(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
-    linkingIn: (id) => linkingIn(project.records, Object.keys(SCHEMA_VERSIONS) as RecordType[], id),
+    linkingIn: (id) => linkingIn(rawNaming(project), Object.keys(SCHEMA_VERSIONS) as RecordType[], id, project.name),
+    arcMessages: (id) => readArcMessages(project, id),
     inherited: async () => (project.records instanceof InheritedRecords ? project.records.inherited() : []),
     factoryLibrary: () => (project.factory === undefined ? undefined : (factory ??= { ...libraryOf(project.factory), close: async () => undefined })),
     reach: async (name) => other(await project.reach(name)),
@@ -140,6 +143,31 @@ function libraryOf(project: Project): Library {
     close: () => project.close(),
   };
   return library;
+}
+
+function rawNaming(project: Project): Naming {
+  return {
+    async list(kinds, { names }) {
+      const rawKinds: string[] = (kinds as readonly string[]).filter((kind) => kind === "feedback" || kind === "voice.note");
+      const schemaKinds = kinds.filter((kind) => !rawKinds.includes(kind));
+      const [known, raw] = await Promise.all([
+        schemaKinds.length === 0 ? [] : project.records.list(schemaKinds, { names }),
+        rawKinds.length === 0 ? [] : project.transactions.list(rawKinds, { names }),
+      ]);
+      const found = new Map<string, SchemaRecord>();
+      for (const record of raw) found.set(record.id, project.records.current(record));
+      for (const record of known) found.set(record.id, record);
+      if (project.factory !== undefined && rawKinds.includes("voice.note")) {
+        for (const record of await project.factory.transactions.list("voice.note")) {
+          const elsewhere = record.fields["elsewhere"];
+          if (typeof elsewhere === "object" && elsewhere !== null && !Array.isArray(elsewhere) && (elsewhere as Record<string, unknown>)[names] === project.name) {
+            found.set(record.id, project.factory.records.current(record));
+          }
+        }
+      }
+      return [...found.values()].sort((one, other) => one.id.localeCompare(other.id));
+    },
+  };
 }
 
 function take<Part extends object, Name extends keyof Part>(part: Part, names: readonly Name[]): Pick<Part, Name> {

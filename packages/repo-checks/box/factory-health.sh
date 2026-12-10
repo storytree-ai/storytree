@@ -21,6 +21,7 @@
 # the raw transcript records stored more than 180 days ago. A pass that fails is said in the log and tried again on the next tick.
 set -euo pipefail
 command -v node >/dev/null || PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$PATH"
+if command -v pnpm >/dev/null; then PNPM=(pnpm); else PNPM=("$(dirname "$(command -v node)")/corepack" pnpm); fi
 
 RUNNER=$(cd "$(dirname "$0")/../../.." && pwd)
 FACTORY=${STORYTREE_FACTORY:-$HOME/.storytree/your-factory}
@@ -28,13 +29,13 @@ LAST=${STORYTREE_FACTORY_HEALTH_LAST:-$HOME/storytree-lanes/factory-health/facto
 LIMIT=${STORYTREE_FACTORY_HEALTH_LIMIT:-60m}
 
 cd "$RUNNER"
-pnpm install --frozen-lockfile --prefer-offline >/dev/null
+"${PNPM[@]}" install --frozen-lockfile --prefer-offline >/dev/null
 # The telling runs from the box's main checkout, the one the factory's `storytree` link names (contract 7.18): storytree
 # approves one checkout of a project per machine (ADR-0942), and this runner, cloned for the service, is not it.
 TELL_FROM=${STORYTREE_TELL_FROM:-$FACTORY/storytree}
 if [ -d "$TELL_FROM" ]; then
-  (cd "$TELL_FROM" && pnpm -s storytree health tell) || echo "factory-health: telling the verdict turns CI could not failed; the next tick tries again"
-  (cd "$TELL_FROM" && pnpm -s storytree session prune-transcripts) || echo "factory-health: the transcript retention pass (storytree session prune-transcripts) failed; the next tick tries again"
+  (cd "$TELL_FROM" && "${PNPM[@]}" -s storytree health tell) || echo "factory-health: telling the verdict turns CI could not failed; the next tick tries again"
+  (cd "$TELL_FROM" && "${PNPM[@]}" -s storytree session prune-transcripts) || echo "factory-health: the transcript retention pass (storytree session prune-transcripts) failed; the next tick tries again"
   BACKUPS=${STORYTREE_LIBRARY_BACKUPS:-$HOME/storytree-lanes/library-backups}
   PRUNE_LAST=${STORYTREE_ACTIVITY_PRUNE_LAST:-$HOME/storytree-lanes/factory-health/activity-prune.last}
   PRUNE_LOG=${STORYTREE_ACTIVITY_PRUNE_LOG:-$HOME/storytree-lanes/factory-health/activity-prune.log}
@@ -61,7 +62,7 @@ if [ -d "$TELL_FROM" ]; then
       console.log(last !== backup && (old || Number.isNaN(Date.parse(at))) ? "yes" : "no");
     ' "$PRUNE_LAST" "$backup" 2>/dev/null) || due="yes"
     if [ "$due" = "yes" ]; then
-      if tally=$(cd "$TELL_FROM" && pnpm -s storytree activity prune --apply --project storytree); then
+      if tally=$(cd "$TELL_FROM" && "${PNPM[@]}" -s storytree activity prune --apply --project storytree); then
         mkdir -p "$(dirname "$PRUNE_LOG")" "$(dirname "$PRUNE_LAST")"
         now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         printf '%s activity prune after backup %s\n%s\n' "$now" "$backup" "$tally" >> "$PRUNE_LOG"
@@ -87,7 +88,7 @@ fi
 
 echo "factory-health: the factory is at $commit, not yet recorded; recording it from storytree $(git -C "$RUNNER" rev-parse --short HEAD)"
 status=0
-node "$FACTORY/plugins/micks-dev-loop/src/heavy-lock.mjs" -- timeout --kill-after=1m "$LIMIT" pnpm -s check:factory-health "$FACTORY" --unrecorded || status=$?
+node "$FACTORY/plugins/micks-dev-loop/src/heavy-lock.mjs" -- timeout --kill-after=1m "$LIMIT" "${PNPM[@]}" -s check:factory-health "$FACTORY" --unrecorded || status=$?
 if [ "$status" = 124 ] || [ "$status" = 137 ]; then
   echo "factory-health: the recording passed its limit of $LIMIT and was ended; the lock is free and the next tick tries again"
   exit 1

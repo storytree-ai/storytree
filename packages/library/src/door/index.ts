@@ -22,6 +22,7 @@ export type { CodeEdge, EdgeFile, FileImport, PartClash, SharedStore, StoreTable
 export type { HistoryEntry, HistoryFilter, RecordEnvelope } from "../records/index.js";
 export type {
   ArcEdit,
+  ArcMessage,
   ArcState,
   ArcView,
   BoardArcView,

@@ -6,7 +6,7 @@ import { connect, useStoryKinds, type Library } from "../../index.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { connect as connectProject } from "../../project/index.js";
 import { withStorytree } from "../../testing/library-api.js";
-import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 
@@ -194,5 +194,44 @@ test("27.8 · linkingIn(id) returns every live record whose stored links hold th
     const expected = await Promise.all([increment.id, question.id, principle.id, settled.id].sort().map((id) => lib.get(id)));
     assert.deepEqual(await lib.linkingIn(queue.id), expected, "the increment, question and note linking it and the slip it settled, whole, in id order; not the note citing it in its text nor the decision superseding it");
     assert.deepEqual(await lib.linkingIn("decision_000000000000"), []);
+  });
+});
+
+test("27.9 · linkingIn includes dormant local voice links and feedback routedTo, and a product's factory voice elsewhere entries naming that product, without writing reciprocal target links", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([factory, product], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.markFactory();
+    const before = await storytree.openProject(product);
+    await before.recordFactory(factory);
+    await before.close();
+    const lib = await storytree.openProject(product);
+    const arc = await lib.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every route links back" });
+    const increment = await lib.addIncrement({ arc: arc.id, title: "Route notes", objective: "Link them", body: "Red then green" });
+    const targetBefore = await lib.get(increment.id);
+    const localVoice = "voice.note_000000000101";
+    const localFeedback = "feedback_000000000102";
+    const factoryVoice = "voice.note_000000000103";
+    const put = async (project: string, id: string, type: string, fields: Record<string, unknown>) => {
+      await withTestClient(async (client) => {
+        await client.query("INSERT INTO record (id, type, version, fields, created_at, updated_at) VALUES ($1, $2, 1, $3::jsonb, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')", [id, type, JSON.stringify(fields)]);
+      }, `storytree_${project}`);
+    };
+    await put(product, localVoice, "voice.note", { kind: "idea", session: "voice-test", text: "Local voice", arc: arc.id, links: [increment.id] });
+    await put(product, localFeedback, "feedback", { text: "Local feedback", arc: arc.id, routedTo: increment.id });
+    await put(factory, factoryVoice, "voice.note", { kind: "idea", session: "voice-test", text: "Factory voice", arc: arc.id, arcProject: product, elsewhere: { [increment.id]: product } });
+    await put(factory, "voice.note_000000000104", "voice.note", { kind: "idea", session: "voice-test", text: "Another product's route", elsewhere: { [increment.id]: "other-product" } });
+    await put(product, "voice.note_000000000105", "voice.note", { kind: "idea", session: "voice-test", text: `Only prose names ${increment.id}` });
+
+    const factoryLibrary = lib.factoryLibrary();
+    assert.ok(factoryLibrary, "the product has its factory library");
+    const expected = await Promise.all([
+      lib.get(localVoice),
+      lib.get(localFeedback),
+      factoryLibrary.get(factoryVoice),
+    ]);
+    expected.sort((one, other) => one!.id.localeCompare(other!.id));
+    assert.deepEqual(await lib.linkingIn(increment.id), expected);
+    assert.deepEqual(await lib.get(increment.id), targetBefore, "the back-link read writes nothing onto its target");
   });
 });

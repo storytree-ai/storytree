@@ -100,7 +100,7 @@ export async function runStoryTests(globs, root) {
       const child = spawn(
         process.execPath,
         ["--import", "tsx", path.join(root, "packages", "repo-checks", "src", "test.mjs"), "--test-reporter=junit", `--test-reporter-destination=${report}`, ...globs],
-        { cwd: root, stdio: "inherit", env: withoutLibrarySignIn(process.env) },
+        { cwd: root, stdio: "inherit", env: withoutHeavyLockHolder(withoutLibrarySignIn(process.env)) },
       );
       child.on("error", reject);
       child.on("exit", (exitCode) => resolve(exitCode ?? 1));
@@ -110,6 +110,10 @@ export async function runStoryTests(globs, root) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+function withoutHeavyLockHolder(env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== "STORYTREE_HEAVY_LOCK_HOLDER"));
 }
 
 function withoutLibrarySignIn(env) {

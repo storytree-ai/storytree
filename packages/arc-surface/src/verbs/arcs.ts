@@ -1,5 +1,5 @@
 import { verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
-import { beforeCutover, pullSaid, type ArcView, type Holds, type NoteWait } from "@storytree/library";
+import { beforeCutover, pullSaid, type ArcMessage, type ArcView, type Holds, type NoteWait } from "@storytree/library";
 
 import { recentWindow, windowOf, type ClosedRange } from "../board/closed-range.js";
 import { questionsBehind } from "../work-states/board-states.js";
@@ -45,6 +45,41 @@ function stateOf({ state, wakes }: Pick<ArcView, "state" | "wakes">): string {
   return state === "parked" && wakes !== undefined ? `parked until ${wakes} (UTC)` : state;
 }
 
+function messageText(message: ArcMessage): string {
+  const fields = message.record.fields as Record<string, unknown>;
+  return typeof fields["text"] === "string" ? fields["text"] : "";
+}
+
+function routedMessages(messages: readonly ArcMessage[], project: string): ReadonlyMap<string, ArcMessage[]> {
+  const routed = new Map<string, ArcMessage[]>();
+  for (const message of messages) {
+    const fields = message.record.fields as Record<string, unknown>;
+    const links = Array.isArray(fields["links"]) ? fields["links"].filter((id): id is string => typeof id === "string") : [];
+    const routedTo = typeof fields["routedTo"] === "string" ? [fields["routedTo"]] : [];
+    const elsewhere = fields["elsewhere"];
+    const external = typeof elsewhere === "object" && elsewhere !== null && !Array.isArray(elsewhere)
+      ? Object.entries(elsewhere).filter(([, targetProject]) => targetProject === project).map(([id]) => id)
+      : [];
+    for (const target of new Set([...links, ...routedTo, ...external])) routed.set(target, [...(routed.get(target) ?? []), message]);
+  }
+  return routed;
+}
+
+function fromNotes(routed: ReadonlyMap<string, ArcMessage[]>, target: string, project: string, indent: string): string[] {
+  return (routed.get(target) ?? []).map((message) => `${indent}From note: ${message.record.id}${message.project === project ? "" : ` (${message.project})`}`);
+}
+
+function messageLines(messages: readonly ArcMessage[], project: string): string[] {
+  return messages.flatMap((message) => {
+    const fields = message.record.fields as Record<string, unknown>;
+    const kind = typeof fields["kind"] === "string" ? `/${fields["kind"]}` : "";
+    return [
+      `  - ${message.record.id}  ${message.record.type}${kind}${message.project === project ? "" : `  ${message.project}`}`,
+      `      ${messageText(message)}`,
+    ];
+  });
+}
+
 const show = verb({
   baseSet: "process_2fba4f97e275 · Keeping owner actions current",
   command: { family: "arc", name: "show", summary: "one arc whole: intent, end state, increments, what each waits for, and your questions" },
@@ -52,11 +87,12 @@ const show = verb({
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" } },
   async act({ arc: id }, context: ArcVerbContext) {
     const { library } = context;
-    const [view, unread, cutover] = await Promise.all([library.arcView(id), library.holds(), library.prCutover()]);
+    const [view, unread, cutover, messages] = await Promise.all([library.arcView(id), library.holds(), library.prCutover(), library.arcMessages(id)]);
     const holds = await holdsNow(context, unread);
     if (view === null) throw new VerbRefusal(`no arc "${id}" in this project`);
     const { arc, state, increments, questions } = view;
-    const lines = [`${arc.fields.title}  [${arc.id}]  ${stateOf(view)}`, "", `Intent: ${arc.fields.intent}`, `End state: ${arc.fields.endState}`];
+    const routed = routedMessages(messages, context.project);
+    const lines = [`${arc.fields.title}  [${arc.id}]  ${stateOf(view)}`, "", `Intent: ${arc.fields.intent}`, `End state: ${arc.fields.endState}`, ...fromNotes(routed, arc.id, context.project, "  ")];
     if (arc.fields.rules !== undefined) lines.push(`Rules: ${arc.fields.rules}`);
     if (arc.fields.priority !== undefined) lines.push(`Priority: ${arc.fields.priority}`);
     const oversized = oversizedSaid(increments.length);
@@ -68,6 +104,7 @@ const show = verb({
     if (open.length === 0) lines.push("  (none)");
     for (const increment of open) {
       lines.push(`  - ${increment.id}  [${increment.fields.status}]  ${increment.fields.title}`);
+      lines.push(...fromNotes(routed, increment.id, context.project, "      "));
       for (const line of holdsOn(holds, increment.id)) lines.push(`      ${line}`);
       const capabilities = increment.fields.capabilities ?? [];
       if (increment.fields.noneNeeded !== undefined) {
@@ -81,11 +118,15 @@ const show = verb({
     if (open.length > 0) lines.push("  The taking session claims what it actually needs, including capabilities discovered mid-work.");
     const waiting = questions.filter((question) => question.fields.lifecycle === "open");
     lines.push("", state === "parked" ? `Questions parked with the arc, waiting for it to be unparked (${waiting.length})` : `Questions waiting on you (${waiting.length})`);
-    for (const question of waiting) lines.push(`  - ${question.id}  ${labelOf(question.fields)}`);
+    for (const question of waiting) {
+      lines.push(`  - ${question.id}  ${labelOf(question.fields)}`, ...fromNotes(routed, question.id, context.project, "      "));
+    }
     const settled = questions.filter((question) => question.fields.lifecycle === "settled");
     if (settled.length > 0) {
       lines.push("", `Settled questions (${settled.length})`);
-      for (const question of settled) lines.push(`  - ${question.id}  ${labelOf(question.fields)}: ${question.fields.answer ?? ""}`);
+      for (const question of settled) {
+        lines.push(`  - ${question.id}  ${labelOf(question.fields)}: ${question.fields.answer ?? ""}`, ...fromNotes(routed, question.id, context.project, "      "));
+      }
     }
     lines.push("", `Increment log (${closed.length} closed)`);
     for (const increment of closed) {
@@ -93,8 +134,10 @@ const show = verb({
       const pr = outcome?.pr !== undefined && beforeCutover(cutover, outcome.date) ? pullSaid(cutover, outcome.pr, outcome.date) : outcome?.pr;
       const how = [outcome?.date, outcome?.disposition, pr].filter((part) => part !== undefined).join("  ");
       lines.push(`  - ${how}  ${increment.id}  ${increment.fields.title}`);
+      lines.push(...fromNotes(routed, increment.id, context.project, "      "));
       if (outcome?.note !== undefined) lines.push(`      ${outcome.note}`);
     }
+    lines.push("", `Messages (${messages.length})`, ...messageLines(messages, context.project));
     return { text: lines.join("\n") };
   },
 });

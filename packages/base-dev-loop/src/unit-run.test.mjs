@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
@@ -299,6 +300,14 @@ const exitHang = (...names) => `import { writeFileSync } from "node:fs"; import 
 process.on("exit", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0));
 ${names.map((name) => `test(${JSON.stringify(name)}, () => writeFileSync("LAST", ${JSON.stringify(name)}));`).join("\n")}`;
 
+const readLast = (root) => {
+  try {
+    return readFileSync(path.join(root, "LAST"), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
 const relative = (root, files) => files.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort();
 
 function evidenceFixture(t, files) {
@@ -318,11 +327,13 @@ function evidenceFixture(t, files) {
 
 test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is killed only after its runner's process tree, read from the listing, has sat quiet for the grace, and a busy process outside the tree holds nothing off", async (t) => {
   const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes", "passes too") });
+  const aheadOfFiles = 3_600_000;
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() + aheadOfFiles });
   let runner;
   const busyListings = 6;
   const calls = [];
   const windowsProcesses = async () => {
-    calls.push({ at: Date.now(), ended: existsSync(path.join(root, "LAST")) });
+    calls.push({ at: Date.now(), ended: readLast(root) === "passes too" });
     return [
       { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
       { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
@@ -331,11 +342,20 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
       { pid: runner.pid + 3, ppid: 4, cpuMs: 10_000 * calls.length, commandLine: "MsMpEng.exe" },
     ];
   };
-  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  let result;
+  const run = runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) }).then((value) => (result = value));
+  await waitUntil(() => readLast(root) === "passes too", 60_000, "the stuck file's last test to end");
+  const quietListings = 2;
+  while (result === undefined) {
+    if (calls.length < busyListings + quietListings) t.mock.timers.tick(1_000);
+    else await pause(500).then(() => result === undefined && t.mock.timers.tick(1_000));
+    await pause(5);
+  }
+  await run;
   assert.equal(calls[0]?.ended, true, "the listing is read only once a file has ended but not exited");
   const quiet = calls.length - busyListings;
   assert.ok(quiet >= 1, `killed after listing ${calls.length}, while a grandchild of the runner was still busy through listing ${busyListings}`);
-  assert.ok(quiet <= 4, `killed ${quiet} listings after the tree went quiet, at most one a second for a 2 s grace`);
+  assert.equal(quiet, quietListings, `killed ${quiet} listings after the tree went quiet, exactly the two a 2 s grace takes at one listing a second`);
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, false, "a process outside the runner's tree, busy throughout, held the kill off to the unit's deadline");
   assert.deepEqual(relative(root, result.exitHung), ["nested/exit-hang.test.mjs"]);

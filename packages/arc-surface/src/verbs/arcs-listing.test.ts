@@ -118,10 +118,10 @@ test("3.53 · arc show ends with live messages oldest first, each kind, differen
   const incrementFrom = text.indexOf(`From note: ${feedback.id}`);
   assert.ok(incrementFrom > incrementAt, `the increment's source note is beneath it:\n${text}`);
   const questionAt = text.indexOf(question.id);
-  const questionFrom = text.indexOf(`From note: ${voice.id}`, questionAt);
-  assert.ok(questionFrom > questionAt, `the question's source note is beneath it:\n${text}`);
-  const logAt = text.indexOf("Increment log");
   const settledAt = text.indexOf(settledQuestion.id);
+  const questionFrom = text.indexOf(`From note: ${voice.id}`, questionAt);
+  assert.ok(questionFrom > questionAt && questionFrom < settledAt, `the open question's source note is beneath it:\n${text}`);
+  const logAt = text.indexOf("Increment log");
   const settledFrom = text.indexOf(`From note: ${voice.id}`, settledAt);
   assert.ok(settledFrom > settledAt && settledFrom < logAt, `the settled question's source note is beneath it:\n${text}`);
   const closedAt = text.indexOf(closedIncrement.id, logAt);

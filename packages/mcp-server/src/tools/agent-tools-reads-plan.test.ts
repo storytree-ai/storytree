@@ -471,11 +471,12 @@ test("9.40 · show_plan given a story's, a capability's or an arc's id gives tha
   });
 });
 
-test("9.51 · show_plan given an arc id includes its live messages oldest first in text and data, each with id, voice type and kind, source project and full text", async () => {
+test("9.51 · show_plan given an arc id includes its live messages oldest first in text and data, each with id, type, voice kind when present, source project and full text", async () => {
   await withProject(async ({ folder, library, project }) => {
     const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
     const first = { id: "voice.note_000000000301", kind: "idea", text: "First full text\nand its second line", at: "2026-01-01T00:01:00.000Z" };
     const second = { id: "voice.note_000000000302", kind: "answer", text: "Second full text", at: "2026-01-01T00:02:00.000Z" };
+    const feedback = { id: "feedback_000000000303", text: "Feedback full text\nand its second line", at: "2026-01-01T00:03:00.000Z" };
     await withTestClient(async (client) => {
       for (const note of [first, second]) {
         await client.query(
@@ -483,6 +484,10 @@ test("9.51 · show_plan given an arc id includes its live messages oldest first 
           [note.id, JSON.stringify({ kind: note.kind, session: "voice-test", text: note.text, arc: arc.id }), note.at],
         );
       }
+      await client.query(
+        "INSERT INTO record (id, type, version, fields, created_at, updated_at) VALUES ($1, 'feedback', 1, $2::jsonb, $3, $3)",
+        [feedback.id, JSON.stringify({ text: feedback.text, arc: arc.id }), feedback.at],
+      );
     }, `storytree_${project}`);
 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -493,10 +498,14 @@ test("9.51 · show_plan given an arc id includes its live messages oldest first 
         assert.ok(answer.text.includes(note.kind), `the kind of ${note.id}:\n${answer.text}`);
       }
       assert.ok(answer.text.includes("voice.note") && answer.text.includes(project), answer.text);
-      assert.ok(answer.text.indexOf(first.id) < answer.text.indexOf(second.id), `oldest first:\n${answer.text}`);
+      assert.ok(answer.text.includes(feedback.text), `the full text of ${feedback.id}:\n${answer.text}`);
+      assert.ok(answer.text.includes(`  - ${feedback.id}  feedback  ${project}`), `feedback has no kind in its human line:\n${answer.text}`);
+      assert.ok(!answer.text.includes(`${feedback.id}  feedback/`), `feedback has no slash-kind suffix:\n${answer.text}`);
+      assert.ok(answer.text.indexOf(first.id) < answer.text.indexOf(second.id) && answer.text.indexOf(second.id) < answer.text.indexOf(feedback.id), `oldest first:\n${answer.text}`);
       assert.deepEqual(answer.data.messages, [
         { id: first.id, type: "voice.note", kind: first.kind, project, text: first.text },
         { id: second.id, type: "voice.note", kind: second.kind, project, text: second.text },
+        { id: feedback.id, type: "feedback", project, text: feedback.text },
       ]);
     });
   });

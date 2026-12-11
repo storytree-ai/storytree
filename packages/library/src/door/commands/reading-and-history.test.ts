@@ -48,6 +48,54 @@ test("17.6 · library read says a record of a plugin's kind no mounted plugin de
   assert.match(dormant, /words: park the globe idea/, "read as stored");
 });
 
+test("17.44 · library read of several records prints each record's Linked from lines as reading it alone does, and asks the store once for the inbound links of all its records, not once per record", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const first = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
+  const second = await library.recordDecision({ status: "accepted", title: "Mail is logged", text: "Log it." });
+  const lonely = await library.recordDecision({ status: "accepted", title: "Mail has a footer", text: "Foot it." });
+  const arc = await library.createArc({ title: "Send mail", intent: "Mail goes out", endState: "Mail is sent" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [first.id, second.id] });
+  const principle = await library.writeKnowledge("principle", { title: "Never send inline", description: "Inline sends block.", statement: "Mail leaves through the queue.", why: "Requests stay fast.", howToApply: "Enqueue.", links: [first.id] });
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const read = family.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
+  const called: { name: string; args: unknown[] }[] = [];
+  const counted = new Proxy(library, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver) as unknown;
+      if ((name !== "linkingIn" && name !== "linkingInAll") || typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        called.push({ name, args });
+        return (value as (...given: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  const readIn = async (through: typeof library, ids: string[]) => (await read.act({ ids, linked: false, field: undefined } as never, {
+    library: through, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+  }, WORDS)).text;
+
+  const ids = [first.id, second.id, lonely.id];
+  const alone = [];
+  for (const id of ids) alone.push(await readIn(library, [id]));
+  assert.match(alone[0]!, new RegExp(`Linked from:\\n(.*\\n)*  ${increment.id}  \\[increment\\]`), alone[0]);
+  assert.ok(alone[0]!.includes(`  ${principle.id}  [principle]`), alone[0]);
+  assert.ok(alone[1]!.includes(`  ${increment.id}  [increment]`) && !alone[1]!.includes(principle.id), alone[1]);
+  assert.ok(!alone[2]!.includes("Linked from:"), alone[2]);
+
+  const together = await readIn(counted, ids);
+  assert.equal(together, alone.join("\n\n"), "each record's block reads as it does alone, in the order given");
+  assert.deepEqual(called.map(({ name }) => name), ["linkingInAll"], "one batched ask and no per-record ask");
+  assert.deepEqual([...(called[0]!.args[0] as string[])].sort(), [...ids].sort(), "the one ask names every record the read holds");
+});
+
 test("17.14 · library list, search, phrase and exact say how many records of a plugin's kind no mounted plugin declares the library holds, that they are dormant here, and the command that mounts the plugin, or that this computer's factory has no such plugin; with it mounted, nothing changes (ADR-1178 D3)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

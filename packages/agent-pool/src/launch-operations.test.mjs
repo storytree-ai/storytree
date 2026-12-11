@@ -202,3 +202,19 @@ test("3.50 · the dispatcher judges its cloud lanes by the claim history and bod
   assert.deepEqual(looked.slice(0, 1), ["y"], "the given plugins reader answers for the pick");
   assert.deepEqual(fetches, [], "a pick naming a factory plugin is never fired");
 });
+
+test("3.50 · the dispatcher judges its cloud lanes by the beats reader it is given: a lane with no beat and no claim 10 minutes after its fire, fired after a beat was first seen, fails as never started", async (t) => {
+  const config = { enabled: true, cap: 2, reviews: true, trigger: "trig_01abc" };
+  const fired = new Date(now() - 60 * 60_000).toISOString();
+  const b = await box(t, { survey: async () => poolWork(["x"]), cloudConfig: config, count: async () => 0 });
+  b.sleep = async () => { b.events.push("sleep"); await new Promise((go) => setImmediate(go)); if (b.events.filter((one) => one === "sleep").length === 2) await writeFile(join(b.lanesDir, "pool-stop"), ""); };
+  await writeFile(join(b.lanesDir, "pool-cloud.json"), JSON.stringify({ lanes: [{ increment: "x", session: "session_x", at: fired, state: "live" }], fireErrors: 0, beatsSeen: new Date(now() - 90 * 60_000).toISOString() }));
+  const asked = [];
+  b.history = async () => [];
+  b.body = async () => "";
+  b.beats = async (lane) => { asked.push([lane.increment, lane.at]); return undefined; };
+  assert.equal(await main(["pool"], b), 0);
+  const [lane] = JSON.parse(await readFile(join(b.lanesDir, "pool-cloud.json"), "utf8")).lanes;
+  assert.deepEqual([lane.state, lane.why], ["failed", "never started: no beat and no claim within 10 minutes of its fire"]);
+  assert.deepEqual(asked.slice(0, 1), [["x", fired]], "the given beats reader is asked of the lane");
+});

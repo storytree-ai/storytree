@@ -73,6 +73,69 @@ test("3.60 · A heartbeat from a pool lane says so, and the tool server's lane_m
   }
 });
 
+test("3.80 · A beat records the increment its lane's fire named, kept by later beats that name none, and beats are read back by increment: for each increment asked, the latest beat that carries it, with its session, time, end and lane mark; an increment no beat carries is absent, and another project's beats are not read", async () => {
+  const project = uniqueProjectName();
+  const other = uniqueProjectName();
+  const was = process.env.STORYTREE_HOME;
+  try {
+    await withTempDir(async (dir) => {
+      process.env.STORYTREE_HOME = storytreeHome(dir, true);
+      const folder = await projectFolder(dir, project);
+      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
+      try {
+        type Act = (args: Record<string, unknown>, call: { reach: ReachLog; locate: undefined }) => Promise<{ text: string; data?: Record<string, unknown> }>;
+        const acts = new Map<string, Act>();
+        hookTools().registerHarnessTools?.((name, _description, _input, act) => void acts.set(name, act as unknown as Act));
+        const reach: ReachLog = async () => log;
+        const beat = async (args: Record<string, unknown>) => {
+          const answer = await acts.get("heartbeat")!({ cwd: folder, ...args }, { reach, locate: undefined });
+          assert.equal(answer.data?.recorded, true, `the beat was recorded: ${answer.text}`);
+        };
+        const ofIncrements = (...increments: string[]) => log.beats.ofIncrements(project, increments);
+        const first = "increment_aaaaaaaaaaaa";
+        const second = "increment_bbbbbbbbbbbb";
+        const sessionA = `${project}-a`;
+        const sessionB = `${project}-b`;
+
+        assert.equal((await ofIncrements(first, second)).size, 0, "no beat carries them yet");
+        await beat({ session: sessionA, lane: true, increment: first });
+        const tagged = (await ofIncrements(first)).get(first);
+        assert.equal(tagged?.session, sessionA);
+        assert.equal(tagged?.lane, true);
+        assert.equal(tagged?.ended, undefined);
+        assert.ok(Number.isFinite(Date.parse(tagged?.at ?? "")), "its time is a time");
+        assert.deepEqual([...(await ofIncrements(first, second)).keys()], [first], "an increment no beat carries is absent");
+
+        await beat({ session: sessionA, lane: true });
+        assert.equal((await ofIncrements(first)).get(first)?.session, sessionA, "a later beat that names none keeps the increment");
+        assert.ok(Date.parse((await ofIncrements(first)).get(first)!.at) > Date.parse(tagged!.at), "and is the latest beat carrying it");
+
+        await beat({ session: sessionB, increment: first });
+        const latest = (await ofIncrements(first)).get(first);
+        assert.equal(latest?.session, sessionB, "the latest beat carrying it, whichever session");
+        assert.equal(latest?.lane, undefined);
+
+        await beat({ session: sessionA, lane: true, increment: second });
+        await beat({ session: sessionB, ended: true });
+        const both = await ofIncrements(first, second);
+        assert.deepEqual([both.get(first)?.session, both.get(second)?.session], [sessionB, sessionA]);
+        assert.ok(both.get(first)?.ended, "an ended beat says when it ended, and still carries the increment");
+        assert.equal(both.get(second)?.ended, undefined);
+        assert.equal((await ofIncrements(first)).get(first)?.session, sessionB, "session A moving to the second increment takes nothing from the first's latest beat");
+
+        assert.equal((await log.beats.ofIncrements(other, [first, second])).size, 0, "another project's beats are not read");
+        assert.equal((await ofIncrements()).size, 0, "none asked, none read");
+      } finally {
+        await log.close();
+      }
+    });
+  } finally {
+    if (was === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = was;
+    await dropTestProjects([project, other]);
+  }
+});
+
 test("3.61 · In a Codex pool lane (STORYTREE_LANE_RUN set) the hook after a shell command, which Codex waits for, marks its session a lane and adds the steers waiting for it to the command's result for the model, and the turn-end hook keeps the turn going with its follow-ups, each once; outside a lane they take nothing and mark nothing", async () => {
   const project = uniqueProjectName();
   try {

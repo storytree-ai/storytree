@@ -2,12 +2,15 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { cloudQuestion, cloudSettlement, liveCloudPreps } from "./question-prep-cloud.js";
+
+export { liveCloudPreps };
+
 const FAILED_TITLE = "Question prep failed";
 const LAUNCHER = "question prep launcher";
 const DEFAULT_GRACE_MS = 120_000;
-const DEFAULT_CLOUD_DEADLINE_MS = 2 * 60 * 60_000;
 
-type PrepFiles = {
+export type PrepFiles = {
   readonly brief: string;
   readonly log: string;
   readonly err: string;
@@ -89,7 +92,7 @@ export interface PrepWakeInput {
   readonly reported?: (attempt: string) => "ok" | "failed" | undefined;
 }
 
-interface AttemptOutcome {
+export interface AttemptOutcome {
   readonly state: "failed" | "succeeded";
   readonly at: string;
   readonly code?: number;
@@ -100,7 +103,7 @@ interface AttemptOutcome {
   readonly files: PrepFiles;
 }
 
-interface Attempt {
+export interface Attempt {
   readonly questions: readonly string[];
   readonly startedAt: string;
   readonly unit?: string;
@@ -372,26 +375,13 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
     if (attempt.outcome === undefined && await present(path.join(dir, `${name}.handled`))) continue;
     if (attempt.launch?.state === "failed" && attempt.outcome === undefined) continue;
     if (attempt.outcome === undefined && attempt.route === "cloud") {
-      const reported = input.reported?.(name);
-      const deadline = input.cloud?.deadlineMs ?? DEFAULT_CLOUD_DEADLINE_MS;
-      const overdue = now.getTime() - Date.parse(attempt.startedAt) > deadline;
-      if (reported === undefined && !overdue) {
+      const settledCloud = cloudSettlement(name, attempt, files, input, at);
+      if (settledCloud === undefined) {
         for (const question of attempt.questions) running.add(question);
         continue;
       }
-      const session = attempt.cloud?.session;
-      const outcome: AttemptOutcome = {
-        state: reported === "ok" ? "succeeded" : "failed",
-        at,
-        reason: reported === undefined
-          ? `run ${name} recorded no outcome in the library within the cloud deadline (${Math.round(deadline / 60_000)} minutes)${session === undefined ? ", and no cloud session was journaled" : `: cloud session ${session}`}`
-          : `run ${name} recorded ${reported} in the library`,
-        ...(session === undefined ? {} : { sessionId: session }),
-        questions: attempt.questions,
-        files,
-      };
-      named.attempt = { ...attempt, outcome, ...(reported === undefined ? {} : { recordedAt: at }) };
-      attempt = named.attempt;
+      named.attempt = settledCloud;
+      attempt = settledCloud;
       await saveAttempt(dir, named);
     }
     const exact = exactAttempt(name, attempt, files);
@@ -450,12 +440,6 @@ type QuestionStart =
   | { readonly kind: "started"; readonly run: PrepRun; readonly fellBack?: string }
   | { readonly kind: "failed"; readonly run: PrepRun; readonly reason: string; readonly named: NamedAttempt };
 
-const cloudQuestion = (question: string, places: readonly PrepPlace[] | undefined): string | undefined => {
-  const colon = question.indexOf(":");
-  if (colon < 0) return question;
-  return places?.[0]?.project === question.slice(0, colon) ? question.slice(colon + 1) : undefined;
-};
-
 async function startQuestion(input: PrepWakeInput, question: string, cloud: string | undefined): Promise<QuestionStart> {
   const { dir, now } = input;
   const name = await nextName(dir, now);
@@ -513,25 +497,6 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
   }
   await writeJson(journalOf(dir, run.name), { ...attempt, launch: { state: "succeeded", at: now.toISOString() } });
   return { kind: "started", run, ...(fellBack === undefined ? {} : { fellBack }) };
-}
-
-export async function liveCloudPreps(dir: string): Promise<number> {
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return 0;
-  }
-  let live = 0;
-  for (const file of names.filter((name) => name.endsWith(".questions.json"))) {
-    try {
-      const attempt = JSON.parse(await readFile(path.join(dir, file), "utf8")) as Attempt;
-      if (attempt.route === "cloud" && attempt.outcome === undefined) live += 1;
-    } catch {
-      continue;
-    }
-  }
-  return live;
 }
 
 export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {

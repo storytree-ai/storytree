@@ -47,6 +47,7 @@ test("8.54 · storytree/no-file-url-pathname refuses, in test and non-test files
 
   lint([
     ...passes([`const url = new URL("postgres://host/postgres");`, `url.pathname = "/db";`, `export default url;`]),
+    ...passes([`const here = new URL("./", import.meta.url);`, `here.pathname = "/x";`, `export default here;`]),
     ...passes([`export const route = (req) => new URL(req.url, "http://localhost").pathname;`]),
     ...passes([`export const path = new URL("https://github.com/x").pathname;`]),
     ...passes([`export const path = (options) => new URL(options.path, "https://github.com").pathname;`]),

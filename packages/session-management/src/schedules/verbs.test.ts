@@ -816,7 +816,8 @@ test("18.5 · `schedule prep-wake` whose systemd-run fails durably records and t
 
 test("18.10 · a later \"Question prep failed\" FYI about a question names in its replaces each earlier one about that question no message yet replaces, so only the newest stays on the arc, while another question's FYIs are left and a question's first failure replaces nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
-    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, { id: PREP_PROCESS, actor: "test-writer" });
+    const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
     await withFakeSystemdRun('echo "Failed to connect to bus" >&2\nexit 1', async (box) => {
       const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
       const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };

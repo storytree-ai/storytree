@@ -4,8 +4,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
-import { removeTemp } from "@storytree/test-waits";
+import { test, type TestContext } from "node:test";
+import { removeTemp, retryStep } from "@storytree/test-waits";
 
 const harness = fileURLToPath(new URL("../../testing/stable-acceptance/harness/", import.meta.url));
 const skip = process.platform === "win32" && "platform:posix: the routine runs under bash on the Mint box, which Windows CI does not provide";
@@ -460,7 +460,18 @@ test("1.23 what the run fetches from each user's evidence folder is scrubbed whe
 
 const powershell = process.platform === "win32" ? "powershell.exe" : spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0 ? "pwsh" : undefined;
 
-test("1.17 the run's evidence step enters the project its user's turns built when the scrubbed transcript names it under <home>, the user's own profile folder", { skip: powershell === undefined && "other: PowerShell is not installed here; Windows CI runs it under Windows PowerShell" }, async () => {
+interface VerifyRun { stdout: string; stderr: string }
+
+async function runVerify(t: TestContext, root: string, profile: string, local: string): Promise<VerifyRun> {
+  return retryStep({ diagnostic: (message) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) }, "verify.ps1 under PowerShell", () => {
+    const result = spawnSync(powershell!, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "verify.ps1")], { encoding: "utf8", env: { ...process.env, USERPROFILE: profile, LOCALAPPDATA: local } });
+    if (existsSync(path.join(root, "ev", "project.txt"))) return result;
+    const exited = result.status === 0 && result.signal === null && result.error === undefined;
+    throw Object.assign(new Error(`verify.ps1 wrote no ev/project.txt: status ${result.status}, signal ${result.signal}, spawn error ${result.error?.message ?? "none"}\n${result.stdout}${result.stderr}`), { retryable: !exited });
+  }, { retryable: (error) => (error as { retryable?: boolean }).retryable === true });
+}
+
+test("1.17 the run's evidence step enters the project its user's turns built when the scrubbed transcript names it under <home>, the user's own profile folder", { skip: powershell === undefined && "other: PowerShell is not installed here; Windows CI runs it under Windows PowerShell" }, async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-verify-"));
   try {
     const profile = path.join(root, "profile"), local = path.join(root, "local");
@@ -468,13 +479,13 @@ test("1.17 the run's evidence step enters the project its user's turns built whe
     copyFileSync(path.join(harness, "steps", "verify.ps1"), path.join(root, "verify.ps1"));
     writeFileSync(path.join(root, "project.txt"), `<home>${path.sep}tipjar\n`);
     writeFileSync(path.join(root, "test-command.txt"), "echo ok\n");
-    const result = spawnSync(powershell!, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "verify.ps1")], { encoding: "utf8", env: { ...process.env, USERPROFILE: profile, LOCALAPPDATA: local } });
+    const result = await runVerify(t, root, profile, local);
     assert.equal(readFileSync(path.join(root, "ev", "project.txt"), "utf8").trim(), `project: ${path.join(profile, "tipjar")}`, result.stdout + result.stderr);
     assert.ok(existsSync(path.join(root, "ev", "tests.txt")), "the tests are run in the project: " + result.stdout + result.stderr);
   } finally { await removeTemp(root); }
 });
 
-test("1.17 the run's evidence step keeps the project it set up when the transcript's folder only holds it, as a stray write elsewhere in the profile makes it <home>", { skip: powershell === undefined && "other: PowerShell is not installed here; Windows CI runs it under Windows PowerShell" }, async () => {
+test("1.17 the run's evidence step keeps the project it set up when the transcript's folder only holds it, as a stray write elsewhere in the profile makes it <home>", { skip: powershell === undefined && "other: PowerShell is not installed here; Windows CI runs it under Windows PowerShell" }, async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-verify-"));
   try {
     const profile = path.join(root, "profile"), local = path.join(root, "local");
@@ -484,7 +495,7 @@ test("1.17 the run's evidence step keeps the project it set up when the transcri
     copyFileSync(path.join(harness, "steps", "verify.ps1"), path.join(root, "verify.ps1"));
     writeFileSync(path.join(root, "project.txt"), "<home>\n");
     writeFileSync(path.join(root, "test-command.txt"), "echo ok\n");
-    const result = spawnSync(powershell!, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "verify.ps1")], { encoding: "utf8", env: { ...process.env, USERPROFILE: profile, LOCALAPPDATA: local } });
+    const result = await runVerify(t, root, profile, local);
     assert.equal(readFileSync(path.join(root, "ev", "project.txt"), "utf8").trim(), `project: ${path.join(profile, "tipjar")}`, result.stdout + result.stderr);
     const files = readFileSync(path.join(root, "ev", "project-files.txt"), "utf8");
     assert.match(files, /tip\.js/, "the project's files are listed from the set-up folder: " + files);

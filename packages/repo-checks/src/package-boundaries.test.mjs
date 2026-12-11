@@ -267,6 +267,21 @@ test("5.6 · a tool half reached through relative imports is found: a .js specif
   assert.deepEqual(undiscovered(planted), [notOffered("@storytree/app", "tool", "./surfaces/verbs", "@storytree/mcp-server")]);
 });
 
+test("5.6 · files that import each other are read once: a cyclic relative import still yields its problem and does not hang", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: {
+      "packages/app/surfaces/verbs.ts": 'export * from "./other.js";\n',
+      "packages/app/surfaces/other.ts": `export * from "./verbs.js";\n${verbsModule(`${toolHalf}, ${commandAbsent}`)}`,
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [notOffered("@storytree/app", "tool", "./surfaces/verbs", "@storytree/mcp-server")]);
+});
+
 test("5.6 · a command half reached through a dynamic import of a folder's index.ts is found", (t) => {
   const planted = plantTree(t, {
     packages: {

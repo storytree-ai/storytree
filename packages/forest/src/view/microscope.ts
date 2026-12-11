@@ -4,6 +4,7 @@ import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, subscribeRoa
 import { innerRoadsAsk, keptPartSeeds, knownNestedLayout, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";
 import { finished, landArea, type Coast, type Point } from "../territories/territories.js";
 import type { SceneParts } from "../render/scene-parts.js";
+import { topId } from "../render/top-parts.js";
 import { capabilityPlates, globeName } from "./nameplates.js";
 import { PARKED_FILL, WORD_FILL } from "./territory-land.js";
 
@@ -24,16 +25,16 @@ const shapes = new WeakMap<DrawnIsland, Map<string, Shape | undefined>>();
 
 function shapeOf(level: ScopeLevel): Shape | undefined {
   const island = publishedIsland(level.path[0]!);
-  const parts = island?.parts.find(({ capability }) => capability === level.id);
+  const parts = island?.parts.find(({ capability }) => capability === level.id) ?? island?.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id));
   if (island === undefined || parts === undefined) return undefined;
   const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
   shapes.set(island, held);
-  if (!held.has(level.id)) {
-    const at = island.map.territories.findIndex(({ capability }) => capability === level.id);
+  if (!held.has(parts.capability)) {
+    const at = island.map.territories.findIndex(({ capability }) => capability === parts.capability);
     const region = at < 0 ? [] : regionOf(island.map, at);
-    held.set(level.id, region.length === 0 || !(landArea(region) > 0) ? undefined : { parts, region, crossings: partCrossings(island.map, island.roads, level.id, parts.lanes, island.docks) });
+    held.set(parts.capability, region.length === 0 || !(landArea(region) > 0) ? undefined : { parts, region, crossings: partCrossings(island.map, island.roads, parts.capability, parts.lanes, island.docks) });
   }
-  return held.get(level.id);
+  return held.get(parts.capability);
 }
 
 const shapedArgs = ({ parts, region, crossings }: Shape) => [region, parts.shares, parts.links, crossings, keptPartSeeds(parts.story, parts.capability)] as const;
@@ -123,9 +124,11 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
     .map(([id, p]) => `<circle class="scope-junction" data-scope-junction="${attribute(id)}" cx="${fixed(p.x)}" cy="${fixed(p.z)}" r="2.4"/>`).join("");
   const names = namesShown(level.children, places).map(({ child, at: p }) => `<text class="scope-name${child.opens === undefined ? "" : " opens"}" data-scope-name="${attribute(child.id)}" x="${fixed(p.x)}" y="${fixed(p.z + 8)}" text-anchor="middle">${text(globeName(child.title))}</text>`).join("");
   const box = SCOPE_RADIUS + 90;
-  const coast = outline === undefined ? `<circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/>` : `<path class="scope-coast" d="${outline.map((ring) => `M${ring.map(at).join("L")}Z`).join("")}"/>`;
+  const edge = outline?.map((ring) => `M${ring.map(at).join("L")}Z`).join("");
+  const coast = edge === undefined ? `<circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/>` : `<defs><clipPath id="scope-shape"><path d="${edge}"/></clipPath></defs><path class="scope-coast" d="${edge}"/>`;
+  const land = `<g class="scope-territories">${territories}</g>${borders}<path class="scope-roads" d="${roads.join("")}"/>`;
   return `<svg class="scope-land" viewBox="${-box} ${-(SCOPE_RADIUS + 16)} ${2 * box} ${2 * (SCOPE_RADIUS + 16)}" role="img" aria-label="${attribute(level.titles.at(-1)!)}">
-    ${coast}<g class="scope-territories">${territories}</g>${borders}<path class="scope-roads" d="${roads.join("")}"/>${junctions}${gates}${names}</svg>`;
+    ${coast}${edge === undefined ? land : `<g clip-path="url(#scope-shape)">${land}</g>`}${junctions}${gates}${names}</svg>`;
 }
 
 const LETTER = 4.4, LINE = 10;

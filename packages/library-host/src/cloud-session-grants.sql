@@ -81,7 +81,7 @@ ALTER TABLE record_event ENABLE ROW LEVEL SECURITY;
 CREATE OR REPLACE FUNCTION cloud_session_kinds() RETURNS text[]
   LANGUAGE sql IMMUTABLE
   AS $kinds$ SELECT ARRAY['story', 'capability', 'contract', 'arc', 'increment', 'question', 'friction', 'resteer',
-    'health', 'decision', 'principle', 'research', 'pattern', 'definition', 'fyi', 'guardrail', 'prediction']::text[] $kinds$;
+    'health', 'decision', 'principle', 'research', 'pattern', 'definition', 'fyi', 'guardrail', 'prediction', 'escape']::text[] $kinds$;
 REVOKE ALL ON FUNCTION cloud_session_kinds() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION cloud_session_kinds() TO :"cloud_role";
 

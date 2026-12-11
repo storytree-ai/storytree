@@ -4,8 +4,8 @@ import type { VerbContext } from "@storytree/library/verbs";
 import type { ActivityLog } from "../activity/index.js";
 import { CLOUD_MACHINE, incrementMachine, MachineNameError } from "../machines/machines.js";
 import { holdersOf, LogFold, LONGEST_COMMAND_MS, type LogReading } from "../readings.js";
-import { closeRefusalText } from "../tools.js";
 import { claimClearingOwnerWait, closed, readClaims, releaseAsked, type Claim } from "./claims.js";
+import { closeRefusalText } from "./refusals.js";
 import { presentersOf, presentQuestion, stopPresenting, type PresentAnswer } from "./presenting.js";
 import { workspaceRefusalText } from "./verbs.js";
 

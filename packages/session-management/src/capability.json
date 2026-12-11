@@ -1,9 +1,6 @@
 {
-  "capability": "3 · Hooks",
+  "capability": "21 · The front door",
   "exceptions": {
-    "hooks/context-nudge.ts": "9 · Context readings",
-    "index.ts": "2 · Agent activity log",
-    "readings.ts": "4 · Sessions",
-    "tools.ts": "5 · Claims"
+    "readings.ts": "4 · Sessions"
   }
 }

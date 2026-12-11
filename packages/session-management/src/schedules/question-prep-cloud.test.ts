@@ -9,8 +9,8 @@ import { PROCESS, Q, withBox, type AttemptJournal, type PrepLeaseGuard } from ".
 const HOUR = 3_600;
 
 const places = [
-  { project: "storytree", checkout: "/home/mick/code/storytree03" },
-  { project: "other", checkout: "/home/mick/code/other" },
+  { project: "storytree", checkout: "/srv/checkouts/storytree03" },
+  { project: "other", checkout: "/srv/checkouts/other" },
 ];
 
 function trackedGuard(events: string[]): PrepLeaseGuard {
@@ -42,7 +42,7 @@ test("18.9 · a question raised with cloud room takes its lease and journals its
         fire: async (run: PrepRun, payload: string) => {
           box.fired.push({ run, payload });
           observed.push(await box.journal(run));
-          return { session: "session_01abc", url: "https://claude.ai/code/session_01abc" };
+          return { session: "session_01abc", url: "https://cloud.example/session_01abc" };
         },
       },
     });
@@ -56,7 +56,7 @@ test("18.9 · a question raised with cloud room takes its lease and journals its
     assert.equal(observed[0]!.leaseTicket, "1", "the lease is taken before the fire");
     assert.equal(observed[0]!.cloud, undefined, "no session is journaled before the fire answers");
     const journal = await box.journal(run);
-    assert.deepEqual(journal.cloud, { session: "session_01abc", url: "https://claude.ai/code/session_01abc" });
+    assert.deepEqual(journal.cloud, { session: "session_01abc", url: "https://cloud.example/session_01abc" });
     assert.equal(journal.route, "cloud");
     assert.equal(journal.outcome, undefined);
     assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending }, { state: "started", runs: [run.name], pending: [] });

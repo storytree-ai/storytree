@@ -109,7 +109,7 @@ test("18.9 · the cloud's room is the pool record's cloud.cap (two when it names
 
 test("18.9 · the fire is one POST to the cloud task's trigger with the token as bearer and the payload as the text, and answers the session and its link; a refused fire throws its status and an answer with no session throws", async () => {
   const seen: { url: string; init: RequestInit }[] = [];
-  let answer: { ok: boolean; status: number; body: unknown } = { ok: true, status: 200, body: { claude_code_session_id: "session_01abc", claude_code_session_url: "https://claude.ai/code/session_01abc" } };
+  let answer: { ok: boolean; status: number; body: unknown } = { ok: true, status: 200, body: { claude_code_session_id: "session_01abc", claude_code_session_url: "https://cloud.example/session_01abc" } };
   const fetchFire = (async (url: string, init: RequestInit) => {
     seen.push({ url, init });
     return { ok: answer.ok, status: answer.status, json: async () => answer.body };
@@ -117,7 +117,7 @@ test("18.9 · the fire is one POST to the cloud task's trigger with the token as
 
   await withHome({ pool: ON, secrets: SECRETS }, async (home) => {
     const route = (await cloudRoute(home, fetchFire))!;
-    assert.deepEqual(await route.fire(RUN, "Question prep prep-1 for question_1"), { session: "session_01abc", url: "https://claude.ai/code/session_01abc" });
+    assert.deepEqual(await route.fire(RUN, "Question prep prep-1 for question_1"), { session: "session_01abc", url: "https://cloud.example/session_01abc" });
     assert.equal(seen.length, 1);
     assert.equal(seen[0]!.url, "https://api.anthropic.com/v1/claude_code/routines/trig_01abc/fire");
     assert.equal(seen[0]!.init.method, "POST");

@@ -177,7 +177,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
                 ...(cloud.deadlineMs === undefined ? {} : { deadlineMs: cloud.deadlineMs }),
                 fire: cloud.fire ?? (async (run, payload) => {
                   fired.push({ run, payload });
-                  return { session: `session_${fired.length}`, url: `https://claude.ai/code/session_${fired.length}` };
+                  return { session: `session_${fired.length}`, url: `https://cloud.example/session_${fired.length}` };
                 }),
               },
             }),

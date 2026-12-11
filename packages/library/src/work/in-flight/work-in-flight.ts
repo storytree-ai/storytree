@@ -65,7 +65,7 @@ export class WorkInFlight {
       }
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
-      await this.#checkLeftOut(fields.leavesOut);
+      await this.#checkLeftOut(fields.leavesOut, fields.arc);
       await checkReadOnlyListing(this.#records, fields.arc, fields);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
       if (outcome === undefined) {
@@ -196,7 +196,7 @@ export class WorkInFlight {
       const edit = appendBody === undefined ? rest : { ...rest, body: `${increment.fields.body}\n\n${appendBody}` };
       const recorded = increment.fields.escape === "none" ? undefined : increment.fields.escape?.story;
       await this.#checkNames(edit, recorded);
-      await this.#checkLeftOut(edit.leavesOut);
+      await this.#checkLeftOut(edit.leavesOut, increment.fields.arc);
       await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...edit });
       return (await this.#records.edit(id, edit, options)) as SchemaRecord<"increment"> | null;
     });
@@ -603,11 +603,11 @@ export class WorkInFlight {
     if (escape?.story !== recordedStory) await checkReference(this.#records, "escape.story", escape?.story, "story");
   }
 
-  async #checkLeftOut(leavesOut: readonly string[] | undefined): Promise<void> {
+  async #checkLeftOut(leavesOut: readonly string[] | undefined, arc: string): Promise<void> {
     if (leavesOut === undefined || leavesOut.length === 0) return;
     const roles = await this.#records.select("agent", ["rules"]);
     const named = new Set(roles.flatMap(({ fields }) => fields.rules ?? []));
-    const unnamed = leavesOut.find((id) => !named.has(id));
+    const unnamed = leavesOut.find((id) => id !== arc && !named.has(id));
     if (unnamed !== undefined) {
       throw new SchemaError("increment", [{ field: "leavesOut", problem: `field "leavesOut" names ${unnamed}, which no agent role's rules name: an increment leaves out only a default rule some agent role carries` }]);
     }

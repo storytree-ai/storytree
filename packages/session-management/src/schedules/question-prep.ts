@@ -5,6 +5,7 @@ import path from "node:path";
 const FAILED_TITLE = "Question prep failed";
 const LAUNCHER = "question prep launcher";
 const DEFAULT_GRACE_MS = 120_000;
+const DEFAULT_CLOUD_DEADLINE_MS = 2 * 60 * 60_000;
 
 type PrepFiles = {
   readonly brief: string;
@@ -63,6 +64,12 @@ export interface PrepPlace {
   readonly checkout: string;
 }
 
+export interface PrepCloud {
+  readonly room: number;
+  readonly deadlineMs?: number;
+  readonly fire: (run: PrepRun, payload: string) => Promise<{ readonly session: string; readonly url?: string }>;
+}
+
 export interface PrepWakeInput {
   readonly dir: string;
   readonly raised: readonly string[];
@@ -78,6 +85,8 @@ export interface PrepWakeInput {
   readonly held?: string;
   readonly graceMs?: number;
   readonly places?: readonly PrepPlace[];
+  readonly cloud?: PrepCloud;
+  readonly reported?: (attempt: string) => "ok" | "failed" | undefined;
 }
 
 interface AttemptOutcome {
@@ -98,6 +107,8 @@ interface Attempt {
   readonly files?: PrepFiles;
   readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
   readonly leaseTicket?: string;
+  readonly route?: "cloud";
+  readonly cloud?: { readonly session: string; readonly url?: string };
   readonly outcome?: AttemptOutcome;
   readonly recordedAt?: string;
   readonly surfacedQuestions?: readonly string[];
@@ -360,6 +371,29 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
     const files = run.files;
     if (attempt.outcome === undefined && await present(path.join(dir, `${name}.handled`))) continue;
     if (attempt.launch?.state === "failed" && attempt.outcome === undefined) continue;
+    if (attempt.outcome === undefined && attempt.route === "cloud") {
+      const reported = input.reported?.(name);
+      const deadline = input.cloud?.deadlineMs ?? DEFAULT_CLOUD_DEADLINE_MS;
+      const overdue = now.getTime() - Date.parse(attempt.startedAt) > deadline;
+      if (reported === undefined && !overdue) {
+        for (const question of attempt.questions) running.add(question);
+        continue;
+      }
+      const session = attempt.cloud?.session;
+      const outcome: AttemptOutcome = {
+        state: reported === "ok" ? "succeeded" : "failed",
+        at,
+        reason: reported === undefined
+          ? `run ${name} recorded no outcome in the library within the cloud deadline (${Math.round(deadline / 60_000)} minutes)${session === undefined ? ", and no cloud session was journaled" : `: cloud session ${session}`}`
+          : `run ${name} recorded ${reported} in the library`,
+        ...(session === undefined ? {} : { sessionId: session }),
+        questions: attempt.questions,
+        files,
+      };
+      named.attempt = { ...attempt, outcome, ...(reported === undefined ? {} : { recordedAt: at }) };
+      attempt = named.attempt;
+      await saveAttempt(dir, named);
+    }
     const exact = exactAttempt(name, attempt, files);
     const unit = exact ? input.unitState?.(attempt.unit!) : undefined;
     if (attempt.outcome === undefined && unit === "active") {
@@ -413,10 +447,16 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 type QuestionStart =
   | { readonly kind: "outage"; readonly reason: string }
   | { readonly kind: "held" }
-  | { readonly kind: "started"; readonly run: PrepRun }
+  | { readonly kind: "started"; readonly run: PrepRun; readonly fellBack?: string }
   | { readonly kind: "failed"; readonly run: PrepRun; readonly reason: string; readonly named: NamedAttempt };
 
-async function startQuestion(input: PrepWakeInput, question: string): Promise<QuestionStart> {
+const cloudQuestion = (question: string, places: readonly PrepPlace[] | undefined): string | undefined => {
+  const colon = question.indexOf(":");
+  if (colon < 0) return question;
+  return places?.[0]?.project === question.slice(0, colon) ? question.slice(colon + 1) : undefined;
+};
+
+async function startQuestion(input: PrepWakeInput, question: string, cloud: string | undefined): Promise<QuestionStart> {
   const { dir, now } = input;
   const name = await nextName(dir, now);
   const unit = attemptUnit(name);
@@ -431,10 +471,21 @@ async function startQuestion(input: PrepWakeInput, question: string): Promise<Qu
   const attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
   try {
     await writeFile(run.files.brief, briefOf(run, input.process, input.places));
-    await writeJson(journalOf(dir, run.name), attempt);
+    await writeJson(journalOf(dir, run.name), cloud === undefined ? attempt : { ...attempt, route: "cloud" });
   } catch (error) {
     await input.releaseLease(lease.ticket);
     throw error;
+  }
+  let fellBack: string | undefined;
+  if (cloud !== undefined) {
+    try {
+      const fired = await input.cloud!.fire(run, `Question prep ${run.name} for ${cloud}`);
+      await writeJson(journalOf(dir, run.name), { ...attempt, route: "cloud", cloud: { session: fired.session, ...(fired.url === undefined ? {} : { url: fired.url }) } });
+      return { kind: "started", run };
+    } catch (error) {
+      fellBack = error instanceof Error ? error.message : String(error);
+      await writeJson(journalOf(dir, run.name), attempt);
+    }
   }
   try {
     await input.launch(run);
@@ -461,7 +512,26 @@ async function startQuestion(input: PrepWakeInput, question: string): Promise<Qu
     return { kind: "failed", run, reason, named };
   }
   await writeJson(journalOf(dir, run.name), { ...attempt, launch: { state: "succeeded", at: now.toISOString() } });
-  return { kind: "started", run };
+  return { kind: "started", run, ...(fellBack === undefined ? {} : { fellBack }) };
+}
+
+export async function liveCloudPreps(dir: string): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  let live = 0;
+  for (const file of names.filter((name) => name.endsWith(".questions.json"))) {
+    try {
+      const attempt = JSON.parse(await readFile(path.join(dir, file), "utf8")) as Attempt;
+      if (attempt.route === "cloud" && attempt.outcome === undefined) live += 1;
+    } catch {
+      continue;
+    }
+  }
+  return live;
 }
 
 export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
@@ -474,21 +544,26 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   const failed: string[] = [];
   const attempted: string[] = [];
   const failures: string[] = [];
+  const fellBack: string[] = [];
   let outage: string | undefined;
+  let room = input.cloud === undefined ? 0 : input.cloud.room - await liveCloudPreps(dir);
   for (const question of pending) {
     if (outage !== undefined || settled.running.has(question)) {
       remaining.push(question);
       continue;
     }
-    const start = await startQuestion(input, question);
+    const cloud = room > 0 ? cloudQuestion(question, input.places) : undefined;
+    const start = await startQuestion(input, question, cloud);
     if (start.kind === "outage") outage = start.reason;
     if (start.kind === "outage" || start.kind === "held") {
       remaining.push(question);
       continue;
     }
     attempted.push(start.run.name);
+    if (cloud !== undefined) room = start.kind === "started" && start.fellBack === undefined ? room - 1 : 0;
     if (start.kind === "started") {
       started.push(start.run);
+      if (start.fellBack !== undefined) fellBack.push(`${start.run.name} started on the box: its cloud fire failed (${start.fellBack})`);
       continue;
     }
     settled = withConcern(settled, start.named);
@@ -499,6 +574,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   const state: PrepWake["state"] = started.length > 0 ? "started" : failed.length > 0 || outage !== undefined ? "failed" : remaining.length > 0 ? "running" : "idle";
   const parts = [
     ...(started.length === 0 ? [] : [`started ${started.map((run) => `${run.name} for ${run.questions.join(", ")}`).join("; ")}`]),
+    ...fellBack,
     ...failures,
     ...(failed.length === 0 ? [] : [`${plural(failed.length, "question")} told as failed`]),
     ...(outage === undefined ? [] : [`the lease could not be taken (${outage}); ${plural(remaining.length, "question")} remain pending`]),

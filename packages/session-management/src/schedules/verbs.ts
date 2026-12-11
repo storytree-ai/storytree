@@ -9,9 +9,9 @@ import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type Ver
 
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { dueAt } from "./due.js";
-import { homeDir, poolProjects, withNamedLibraries } from "./pool-record.js";
+import { homeDir, liveCloudLanes, poolCloud, poolProjects, withNamedLibraries } from "./pool-record.js";
 import { questionsToPrep, readPrecheck, type PrecheckReading } from "./prechecks.js";
-import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
+import { prepUnitCommand, wakeQuestionPrep, type PrepCloud } from "./question-prep.js";
 
 const OUTCOMES = ["ok", "concern", "failed", "missed", "skipped"] as const;
 type Outcome = (typeof OUTCOMES)[number];
@@ -198,6 +198,26 @@ async function priorAttempts(context: SessionVerbContext) {
   return { recorded, told };
 }
 
+async function cloudRoute(home: string): Promise<PrepCloud | undefined> {
+  const pool = await poolCloud(home);
+  if (pool === undefined) return undefined;
+  return {
+    room: pool.cap - await liveCloudLanes(home),
+    async fire(_run, payload) {
+      const response = await fetch(`https://api.anthropic.com/v1/claude_code/routines/${encodeURIComponent(pool.trigger)}/fire`, {
+        method: "POST",
+        body: JSON.stringify({ text: payload }),
+        signal: AbortSignal.timeout(30_000),
+        headers: { authorization: `Bearer ${pool.token}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const body = (await response.json()) as { claude_code_session_id?: string; claude_code_session_url?: string };
+      if (!body.claude_code_session_id) throw new Error("the fire answered with no session");
+      return { session: body.claude_code_session_id, ...(body.claude_code_session_url === undefined ? {} : { url: body.claude_code_session_url }) };
+    },
+  };
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -232,6 +252,7 @@ const prepWake = verb({
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
     const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
     const { recorded, told } = await priorAttempts(context);
+    const cloud = await cloudRoute(home);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
@@ -285,6 +306,8 @@ const prepWake = verb({
         await context.library.recordFyi(fields);
         told.add(key);
       },
+      reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
+      ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),
     });

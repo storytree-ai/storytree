@@ -163,6 +163,7 @@ async function raiseCuts(world: LearnerWorld, cuts: readonly CutGroup[], session
       objective: `The answer to ${question.id} is built: each verb it names is cut, kept with its reason, or merged into the sibling he names.`,
       body: `Parked by the doors learner (ADR-1045 D6), held on ${question.id} until the owner answers it in grill me. Its verbs: ${fresh.map(labelOf).join("; ")}. Build what he answers; a verb he keeps carries his reason, so it is not proposed again without new evidence.`,
       heldOn: [question.id],
+      noneNeeded: "The owner's answer on the question decides which verbs are cut, kept or merged, so no capability can be predicted until he answers.",
     }, world.writer);
     said.push(`  Cut candidates in ${group} (${fresh.length}): question ${question.id} raised, ${increment.id} parked held on it.`);
   }

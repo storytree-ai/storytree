@@ -4,7 +4,7 @@ import type { Group } from "three";
 import type { ClaimTint } from "@storytree/forest";
 import { islandNormal, onIslandSurface, sheetEyeZoom, type IslandDock } from "@storytree/forest-world/planet";
 import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, roadsVersion, subscribeRoads, type IslandRoads, type RoadsAsk } from "../territories/island-roads.js";
-import { keepPartSeeds, keptPartSeeds, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";
+import { innerRoadsAsk, keepPartSeeds, keptPartSeeds, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";
 import type { SceneParts } from "../render/scene-parts.js";
 import { useBuiltInSteps } from "./build-turns.js";
 import { OPEN_WORK_LIFT, ROAD_LIFT, type OpenedLand } from "./drawn-land.js";
@@ -60,12 +60,7 @@ function useNestedLayout(story: string, parts: SceneParts, drawn: OpenedLand, do
 }
 
 function useInnerRoads(layout: NestedLayout | undefined, parts: SceneParts, crossings: readonly PartCrossing[]): IslandRoads | undefined {
-  const ask = useMemo((): RoadsAsk | undefined => layout === undefined ? undefined : {
-    map: layout.map,
-    links: [...parts.links, ...crossings.flatMap((crossing) => crossing.links.map((key) => { const [from, to] = key.split("->") as [string, string]; return { from, to }; }))],
-    docks: crossings.map((crossing) => ({ local: { x: crossing.local.x - layout.centre.x, z: crossing.local.z - layout.centre.z }, links: crossing.links })),
-    names: capabilityPlates(layout.map),
-  }, [layout, parts, crossings]);
+  const ask = useMemo((): RoadsAsk | undefined => layout === undefined ? undefined : innerRoadsAsk(layout, parts.links, crossings), [layout, parts, crossings]);
   const routedVersion = useSyncExternalStore(subscribeRoads, roadsVersion);
   const inner = useMemo(() => ask === undefined ? undefined : knownIslandRoads(ask), [ask, routedVersion]);
   useEffect(() => {

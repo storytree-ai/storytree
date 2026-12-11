@@ -412,6 +412,10 @@ async function pool(b) {
     history: b.history ?? (async (lane) => {
       const { openActivityLog } = await import("@storytree/session-management");
       return withLibrary(lane.project ?? "storytree", async (_library, storytree) => claimHistory(await openActivityLog(storytree), lane.project ?? "storytree", lane.increment, lane.at));
+    }),
+    beats: b.beats ?? (async (lane) => {
+      const { openActivityLog } = await import("@storytree/session-management");
+      return withLibrary(lane.project ?? "storytree", async (_library, storytree) => (await (await openActivityLog(storytree)).beats.ofIncrements(lane.project ?? "storytree", [lane.increment])).get(lane.increment));
     }) });
   let projects = b.projects();
   const survey = async () => {

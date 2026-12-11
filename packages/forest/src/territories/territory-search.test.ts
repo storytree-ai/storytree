@@ -472,12 +472,12 @@ const scoreOf = (seeds: Seeds) => {
 };
 const swapped = (seeds: Seeds, a: string, b: string): Seeds => ({ ...seeds, [a]: seeds[b]!, [b]: seeds[a]! });
 
-test("3.94 an arrangement is well below a fresh search's when it scores a tunnel's cost worse, and each patch of land a territory takes when searched again from its seeds costs 1", () => {
+test("3.94 an arrangement is well below a fresh search's when it scores a tunnel's cost worse, and each patch of land a territory takes when searched again from its seeds costs 4", () => {
   assert.equal(searching.WELL, TUNNEL);
-  assert.equal(searching.MOVE, 1);
+  assert.equal(searching.MOVE, 4);
 });
 
-test("3.94 a kept arrangement scoring a tunnel's cost or more worse than a fresh search is searched again from its seeds, each patch of land a territory takes costing 1, and the answer is the one that scores better with that cost", { timeout: 120_000 }, () => {
+test("3.94 a kept arrangement scoring a tunnel's cost or more worse than a fresh search is searched again from its seeds, each patch of land a territory takes costing 4, and the answer is the one that scores better with that cost", { timeout: 120_000 }, () => {
   const steps = 8, fresh = searchTerritories({ ...ask, steps })!, kept = swapped(fresh.seeds, "b", "");
   const worse = scoreOf(kept);
   assert.ok(worse - fresh.score >= TUNNEL, `precondition: the kept arrangement, ${worse}, is a tunnel's cost or more worse than a fresh search's ${fresh.score}`);
@@ -489,7 +489,7 @@ test("3.94 a kept arrangement scoring a tunnel's cost or more worse than a fresh
   const before = linkLayout(shares, coast, links, docks, kept), after = linkLayout(shares, coast, links, docks, seeds);
   const taken = before.cells.filter((cell, c) => cell.territory >= 0 && before.territories[cell.territory]?.capability !== after.territories[after.cells[c]!.territory]?.capability).length;
   assert.ok(taken > 0 && taken < before.cells.length, `some land changes hands, ${taken} patches`);
-  assert.ok(Math.abs(score - (scoreOf(seeds) + searching.MOVE * taken)) < 1e-6, `the score, ${score}, is the network's ${scoreOf(seeds)} and ${taken} patches at 1`);
+  assert.ok(Math.abs(score - (scoreOf(seeds) + searching.MOVE * taken)) < 1e-6, `the score, ${score}, is the network's ${scoreOf(seeds)} and ${taken} patches at 4`);
 });
 
 test("3.94 a kept arrangement less than a tunnel's cost worse than a fresh search's is answered unchanged: its seeds come back exactly as given, with the score it draws at", { timeout: 120_000 }, () => {

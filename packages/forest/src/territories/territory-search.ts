@@ -8,7 +8,7 @@ const STEPS = 300, HEAT = 20, COOL = 0.03, SEED = 43;
 
 export const TUNNEL = 100, BORDER = 0.2;
 const PLACE = 5;
-export const WELL = TUNNEL, MOVE = 1;
+export const WELL = TUNNEL, MOVE = 4;
 
 export function networkScore(island: PreparedIsland, owners: readonly number[], m: RoadMeasures): number | undefined {
   if (m.unrouted > 0) return undefined;

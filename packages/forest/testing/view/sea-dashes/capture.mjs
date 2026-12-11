@@ -6,26 +6,25 @@ import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } fro
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pictures = path.join(here, '../../../src/view/evidence', 'sea-strands');
+const pictures = path.join(here, '../../../src/view/evidence', 'sea-dashes');
 const { seed, survey } = captureSeed('code-rows');
 const dist = buildFolder(here);
 await buildCapture({ dist });
 
 const started = performance.now();
-const phase = message => console.error(`[sea strands +${Math.round(performance.now() - started)}ms] ${message}`);
+const phase = message => console.error(`[sea dashes +${Math.round(performance.now() - started)}ms] ${message}`);
 const until = async (page, what, predicate, arg, timeout = 300_000) => { phase(`wait for ${what}`); await page.waitForFunction(predicate, arg, { timeout, polling: 250 }); };
 const eye = { radius: SHEET_RADIUS + PLATE_CLEARANCE, fov: SHEET_FOV };
 const centre = seed.tree.stories.find(story => story.title === 'The knowledge core').id;
-const NEAR = Number(process.env.SEA_STRANDS_ZOOM ?? 2.2);
+const NEAR = Number(process.env.SEA_DASHES_ZOOM ?? 2.2);
 
 const sea = page => page.evaluate(({ radius, fov }) => {
   const { camera, size, scene } = window.__globe;
-  const rest = scene.getObjectByName('pathways:rest-lanes'), dots = rest?.getObjectByName('lane-dots');
-  const sizes = dots ? [...new Set(Array.from(dots.geometry.getAttribute('size').array, v => Number(v.toFixed(4))))] : [];
+  const rest = scene.getObjectByName('pathways:rest-lanes'), dashes = rest?.getObjectByName('lane-dashes');
   const lit = scene.getObjectByName('pathways:selection-lanes')?.userData.lanes ?? [];
   return { zoom: Math.max(size.height, 1) / 2 / Math.tan(fov * Math.PI / 360) / (camera.position.length() - radius),
-    stretches: rest?.userData.stretches ?? 0, strands: rest?.userData.strands ?? 0, dots: rest?.userData.dots ?? 0,
-    dotSizes: sizes, scale: dots?.material.uniforms.uScale.value ?? 0, lit: lit.length };
+    stretches: rest?.userData.stretches ?? 0, dashes: rest?.userData.dashes ?? 0,
+    scale: dashes?.material.uniforms.uScale.value ?? 0, lit: lit.length };
 }, eye);
 const zoomTo = async (page, settle, zoom) => {
   await page.evaluate(({ zoom, radius, fov }) => {
@@ -43,7 +42,7 @@ await runCapture({
     await until(page, 'the ready map', () => document.body.dataset.state === 'ready');
     for (const button of ['Close help', 'Close app menu']) { const b = page.getByRole('button', { name: button, exact: true }); if (await b.isVisible().catch(() => false)) await b.click(); }
     await page.keyboard.press('Control+B');
-    await until(page, 'the lanes at rest', () => (window.__globe.scene.getObjectByName('pathways:rest-lanes')?.userData.dots ?? 0) > 0);
+    await until(page, 'the lanes at rest', () => (window.__globe.scene.getObjectByName('pathways:rest-lanes')?.userData.stretches ?? 0) > 0);
     await settle(page);
     results.opening = await sea(page);
   },
@@ -55,7 +54,7 @@ await runCapture({
       await zoomTo(page, settle, NEAR);
     },
     measure: async ({ page }) => (results.near = await sea(page)),
-    expect: found => assert.ok(found.dots > found.stretches && found.lit === 0, 'near, every lane at rest is dotted, none lit'),
+    expect: found => assert.ok(found.stretches > 0 && found.dashes > found.stretches && found.lit === 0, `near, every stretch at rest is one dashed line of several dashes (${found.dashes} on ${found.stretches} stretches), none lit`),
   }, {
     name: 'the-knowledge-core-selected',
     prepare: async ({ page, settle }) => {
@@ -71,7 +70,7 @@ await runCapture({
       await settle(page, 12);
     },
     measure: async ({ page }) => (results.selected = await sea(page)),
-    expect: found => assert.ok(found.lit > 0 && found.strands === results.near.strands, 'its share filled over the strands'),
+    expect: found => assert.ok(found.lit > 0, 'its share filled over the dashed line'),
   }, {
     name: 'zoomed-out',
     prepare: async ({ page, settle }) => {
@@ -79,7 +78,7 @@ await runCapture({
       await zoomTo(page, settle, results.opening.zoom);
     },
     measure: async ({ page }) => (results.out = await sea(page)),
-    expect: found => assert.ok(found.dots > found.stretches && found.scale > 1, 'zoomed out, the lanes are scaled up together'),
+    expect: found => assert.ok(found.stretches > 0 && found.scale > 1 && found.dashes > 0 && found.dashes < results.near.dashes, `zoomed out, the lanes are scaled up together (scale ${found.scale}) into bigger, fewer dashes (${found.dashes}, against ${results.near.dashes} near)`),
   }],
 });
 writeFileSync(path.join(captureOutput(pictures), 'measurements.json'), JSON.stringify(results, null, 1) + '\n');

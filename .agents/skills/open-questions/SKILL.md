@@ -112,8 +112,8 @@ Library edits need no worktree.
 He asks for this in most rounds: send everything safe and ready, not only what his answer unblocked.
 
 1. After each answer, or each arc, have a subagent list ready increments: open, unclaimed, not waiting, needing neither the laptop nor him (`storytree arc list`, `arc show`). Make sure what his answer unblocked really is ready: question settled, wait cleared (`arc increment unwait … --reason …`).
-2. The Mint box runs one dispatcher over one pool (ADR-0955): it takes ready increments on active arcs itself, oldest first, into free engine slots, so ready work needs no hand launch. Check it is running and what it runs (`ssh mint`, `~/storytree-lanes/pool.status`).
-3. Launch a lane by hand (`~/storytree-lanes/run-lane.sh` with a self-contained brief) only for work the dispatcher will not take. Claims, not file fences, keep lanes apart (ADR-0955 D1): a lane claims its increment and each capability before editing, and a refused claim ends it cheaply; never queue it behind the holder.
+2. The Mint box runs one dispatcher over one pool (ADR-1511 D2): it takes ready increments on active arcs itself, oldest first, into free engine slots, so ready work needs no hand launch. Check it is running and what it runs (`ssh mint`, `~/storytree-lanes/pool.status`).
+3. Launch a lane by hand (`~/storytree-lanes/run-lane.sh` with a self-contained brief) only for work the dispatcher will not take. Claims, not file fences, keep lanes apart (ADR-1511 D1): a lane claims its increment and each capability before editing, and a refused claim ends it cheaply; never queue it behind the holder.
 4. Tell him in a short table: work, who runs it (dispatcher, hand lane, or waiting on what), state. Laptop-only work (Windows app checks, his live attestations) is listed as his, not dispatched.
 
 ### 7. Owner-only actions (credentials, applies, spend)

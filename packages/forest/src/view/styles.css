@@ -570,11 +570,6 @@
   pointer-events: none;
 }
 
-.scope-roads.busy {
-  stroke-width: 0.7;
-  stroke-opacity: 0.6;
-}
-
 .scope-junction {
   fill: #f2ead3;
   stroke: #8f7f57;

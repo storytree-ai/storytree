@@ -1,6 +1,10 @@
 import type { Microscope, ScopeLevel } from "@storytree/forest";
-import { nestedLayoutSteps, type NestedLayout } from "../territories/nested-territories.js";
-import { finished, type Coast, type Point } from "../territories/territories.js";
+import { publishedIsland, subscribeIslands, type DrawnIsland } from "../territories/drawn-islands.js";
+import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, subscribeRoads } from "../territories/island-roads.js";
+import { innerRoadsAsk, keptPartSeeds, knownNestedLayout, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";
+import { finished, landArea, type Coast, type Point } from "../territories/territories.js";
+import type { SceneParts } from "../render/scene-parts.js";
+import { topId } from "../render/top-parts.js";
 import { capabilityPlates, globeName } from "./nameplates.js";
 import { PARKED_FILL, WORD_FILL } from "./territory-land.js";
 
@@ -16,10 +20,35 @@ export function gateAt(k: number, n: number, radius = SCOPE_RADIUS): Point {
 const laidOut = new Map<string, NestedLayout | undefined>();
 const keyOf = (level: ScopeLevel) => JSON.stringify([level.children.map(({ id, lines }) => [id, lines]), level.roads, level.gates.map(({ reaches }) => reaches)]);
 
-export const laidOutYet = (level: ScopeLevel): boolean => level.children.length === 0 || laidOut.has(keyOf(level));
+type Shape = { readonly parts: SceneParts; readonly region: Coast; readonly crossings: readonly PartCrossing[] };
+const shapes = new WeakMap<DrawnIsland, Map<string, Shape | undefined>>();
+
+function shapeOf(level: ScopeLevel): Shape | undefined {
+  const island = publishedIsland(level.path[0]!);
+  const parts = island?.parts.find(({ capability }) => capability === level.id) ?? island?.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id));
+  if (island === undefined || parts === undefined) return undefined;
+  const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
+  shapes.set(island, held);
+  if (!held.has(parts.capability)) {
+    const at = island.map.territories.findIndex(({ capability }) => capability === parts.capability);
+    const region = at < 0 ? [] : regionOf(island.map, at);
+    held.set(parts.capability, region.length === 0 || !(landArea(region) > 0) ? undefined : { parts, region, crossings: partCrossings(island.map, island.roads, parts.capability, parts.lanes, island.docks) });
+  }
+  return held.get(parts.capability);
+}
+
+const shapedArgs = ({ parts, region, crossings }: Shape) => [region, parts.shares, parts.links, crossings, keptPartSeeds(parts.story, parts.capability)] as const;
+
+export function laidOutYet(level: ScopeLevel): boolean {
+  if (level.children.length === 0) return true;
+  const shape = shapeOf(level);
+  return shape === undefined ? laidOut.has(keyOf(level)) : knownNestedLayout(...shapedArgs(shape)) !== undefined;
+}
 
 export function* scopeLayoutSteps(level: ScopeLevel): Generator<void, NestedLayout | undefined, void> {
   if (level.children.length === 0) return undefined;
+  const shape = shapeOf(level);
+  if (shape !== undefined) return yield* nestedLayoutSteps(...shapedArgs(shape));
   const key = keyOf(level);
   if (laidOut.has(key)) return laidOut.get(key);
   const docks = level.gates.map(({ reaches }, k) => ({ local: gateAt(k, level.gates.length), links: reaches.map((child) => `gate:${k}->${child}`) }));
@@ -30,8 +59,26 @@ export function* scopeLayoutSteps(level: ScopeLevel): Generator<void, NestedLayo
 
 export const scopeLayout = (level: ScopeLevel): NestedLayout | undefined => finished(scopeLayoutSteps(level));
 
-function anchors(layout: NestedLayout): Map<string, Point> {
-  return new Map(capabilityPlates(layout.map).map(({ capability, x, z }) => [capability, { x: x + layout.centre.x, z: z + layout.centre.z }]));
+const anchors = (layout: NestedLayout, put: (p: Point) => Point): Map<string, Point> => new Map(capabilityPlates(layout.map).map(({ capability, x, z }) => [capability, put({ x, z })]));
+
+function nearestOn(coast: Coast, p: Point): Point {
+  let best = p, least = Infinity;
+  for (const ring of coast) ring.forEach((a, k) => {
+    const b = ring[(k + 1) % ring.length]!, dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    const q = { x: a.x + t * dx, z: a.z + t * dz }, d = Math.hypot(p.x - q.x, p.z - q.z);
+    if (d < least) { least = d; best = q; }
+  });
+  return best;
+}
+
+function postsOn(level: ScopeLevel, crossings: readonly PartCrossing[], coast: Coast, put: (p: Point) => Point, centre: Point): Point[] {
+  const used = new Set<PartCrossing>();
+  return level.gates.map(({ reaches }, k) => {
+    const here = crossings.filter(({ links }) => links.some((link) => reaches.some((child) => link.endsWith(`->${child}`) || link.startsWith(`${child}->`))));
+    const crossing = here.find((each) => !used.has(each)) ?? here[0];
+    if (crossing !== undefined) used.add(crossing);
+    return nearestOn(coast, crossing === undefined ? gateAt(k, level.gates.length) : put({ x: crossing.local.x - centre.x, z: crossing.local.z - centre.z }));
+  });
 }
 
 const fixed = (n: number) => (Math.round(n * 10) / 10).toString();
@@ -47,35 +94,41 @@ const cut = (name: string) => (name.length <= GATE_NAME ? name : `${name.slice(0
 
 export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false): string {
   if (later === "bare" || (later && !laidOutYet(level))) return `<svg class="scope-land" viewBox="${-(SCOPE_RADIUS + 90)} ${-(SCOPE_RADIUS + 16)} ${2 * (SCOPE_RADIUS + 90)} ${2 * (SCOPE_RADIUS + 16)}" role="img" aria-label="${attribute(level.titles.at(-1)!)}" aria-busy="true" data-scope-pending><circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/></svg>`;
-  const layout = scopeLayout(level);
+  const layout = scopeLayout(level), shape = layout === undefined ? undefined : shapeOf(level);
   const own = level.parked === true ? PARKED_FILL : WORD_FILL[level.word ?? "untested"];
   const fillOf = (child: ScopeLevel["children"][number]) => child.word === undefined && child.parked !== true ? own : child.parked === true ? PARKED_FILL : WORD_FILL[child.word ?? "untested"];
-  const places = layout === undefined ? new Map<string, Point>() : anchors(layout);
+  const corners = shape?.region.flat() ?? [];
+  const k = shape === undefined ? 1 : (2 * SCOPE_RADIUS) / Math.max(Math.max(...corners.map((p) => p.x)) - Math.min(...corners.map((p) => p.x)), Math.max(...corners.map((p) => p.z)) - Math.min(...corners.map((p) => p.z)));
+  const put = (p: Point): Point => layout === undefined ? p : shape === undefined ? { x: p.x + layout.centre.x, z: p.z + layout.centre.z } : { x: p.x * k, z: p.z * k };
+  const places = layout === undefined ? new Map<string, Point>() : anchors(layout, put);
   const territories = layout === undefined ? `<circle class="scope-territory" r="${SCOPE_RADIUS}" fill="${own.colour}" fill-opacity="${own.opacity}"/>` : level.children.map((child) => {
     const t = layout.map.territories.findIndex(({ capability }) => capability === child.id);
-    const cells = layout.map.cells.filter(({ territory }) => territory === t).map(({ polygon }) => `M${polygon.map((p) => at({ x: p.x + layout.centre.x, z: p.z + layout.centre.z })).join("L")}Z`).join("");
+    const cells = layout.map.cells.filter(({ territory }) => territory === t).map(({ polygon }) => `M${polygon.map((p) => at(put(p))).join("L")}Z`).join("");
     const { colour } = fillOf(child);
     return `<path class="scope-territory${child.opens === undefined ? "" : " opens"}" data-scope-child="${attribute(child.id)}"${chooses(level, child)} d="${cells}" fill="${colour}" stroke="${colour}" stroke-width="0.6"><title>${text(child.title)}</title></path>`;
   }).join("");
-  const borders = layout === undefined ? "" : `<path class="scope-borders" d="${layout.map.borders.filter(({ between: [a, b] }) => a !== b).map(({ from, to }) => `M${at({ x: from.x + layout.centre.x, z: from.z + layout.centre.z })}L${at({ x: to.x + layout.centre.x, z: to.z + layout.centre.z })}`).join("")}"/>`;
-  const roads = level.roads.flatMap(({ from, to }) => {
-    const [a, b] = [places.get(from), places.get(to)];
-    return a === undefined || b === undefined ? [] : [`M${at(a)}L${at(b)}`];
-  });
-  const gates = level.gates.map(({ name, reaches }, k) => {
-    const post = gateAt(k, level.gates.length), label = gateAt(k, level.gates.length, SCOPE_RADIUS + 6);
-    for (const child of reaches) { const to = places.get(child); if (to !== undefined) roads.push(`M${at(post)}L${at(to)}`); }
+  const borders = layout === undefined ? "" : `<path class="scope-borders" d="${layout.map.borders.filter(({ between: [a, b] }) => a !== b).map(({ from, to }) => `M${at(put(from))}L${at(put(to))}`).join("")}"/>`;
+  const outline = shape === undefined || layout === undefined ? undefined : shape.region.map((ring) => ring.map((p) => put({ x: p.x - layout.centre.x, z: p.z - layout.centre.z })));
+  const inner = shape === undefined || layout === undefined ? undefined : knownIslandRoads(innerRoadsAsk(layout, shape.parts.links, shape.crossings));
+  const roads = (inner?.segments ?? []).map(({ pts }) => `M${pts.map((p) => at(put(p))).join("L")}`);
+  const posts = outline === undefined || shape === undefined || layout === undefined ? level.gates.map((_, j) => gateAt(j, level.gates.length)) : postsOn(level, shape.crossings, outline, put, layout.centre);
+  const gates = level.gates.map(({ name, reaches }, j) => {
+    const post = posts[j]!, out = Math.hypot(post.x, post.z) || 1, label = { x: post.x * (1 + 6 / out), z: post.z * (1 + 6 / out) };
+    if (outline === undefined) for (const child of reaches) { const to = places.get(child); if (to !== undefined) roads.push(`M${at(post)}L${at(to)}`); }
     const anchor = Math.abs(label.x) < 8 ? "middle" : label.x > 0 ? "start" : "end";
     const angle = (Math.atan2(post.z, post.x) * 180) / Math.PI;
     return `<g class="scope-gate" data-scope-gate="${attribute(name)}" data-scope-post="${at(post)}"><rect x="-2.6" y="-1.4" width="5.2" height="2.8" transform="translate(${at(post)}) rotate(${fixed(angle)})"/><text x="${fixed(label.x)}" y="${fixed(label.z + (label.z > 0 ? 4 : label.z < -SCOPE_RADIUS + 20 ? -1 : 2))}" text-anchor="${anchor}">${text(cut(globeName(name)))}<title>${text(name)}</title></text></g>`;
   }).join("");
-  const junctions = [...places].filter(([id]) => level.roads.some(({ from, to }) => from === id || to === id) || level.gates.some(({ reaches }) => reaches.includes(id)))
+  const joined = new Set([...level.gates.flatMap(({ reaches }) => reaches), ...(inner?.segments ?? []).flatMap(({ links }) => links.flatMap((link) => link.split("->")))]);
+  const junctions = [...places].filter(([id]) => joined.has(id))
     .map(([id, p]) => `<circle class="scope-junction" data-scope-junction="${attribute(id)}" cx="${fixed(p.x)}" cy="${fixed(p.z)}" r="2.4"/>`).join("");
   const names = namesShown(level.children, places).map(({ child, at: p }) => `<text class="scope-name${child.opens === undefined ? "" : " opens"}" data-scope-name="${attribute(child.id)}" x="${fixed(p.x)}" y="${fixed(p.z + 8)}" text-anchor="middle">${text(globeName(child.title))}</text>`).join("");
   const box = SCOPE_RADIUS + 90;
-  const busy = roads.length > 40 ? " busy" : "";
+  const edge = outline?.map((ring) => `M${ring.map(at).join("L")}Z`).join("");
+  const coast = edge === undefined ? `<circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/>` : `<defs><clipPath id="scope-shape"><path d="${edge}"/></clipPath></defs><path class="scope-coast" d="${edge}"/>`;
+  const land = `<g class="scope-territories">${territories}</g>${borders}<path class="scope-roads" d="${roads.join("")}"/>`;
   return `<svg class="scope-land" viewBox="${-box} ${-(SCOPE_RADIUS + 16)} ${2 * box} ${2 * (SCOPE_RADIUS + 16)}" role="img" aria-label="${attribute(level.titles.at(-1)!)}">
-    <circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/><g class="scope-territories">${territories}</g>${borders}<path class="scope-roads${busy}" d="${roads.join("")}"/>${junctions}${gates}${names}</svg>`;
+    ${coast}${edge === undefined ? land : `<g clip-path="url(#scope-shape)">${land}</g>`}${junctions}${gates}${names}</svg>`;
 }
 
 const LETTER = 4.4, LINE = 10;
@@ -126,7 +179,15 @@ export function panelScope(): PanelScope {
   const read = (section: HTMLElement): Microscope | undefined => {
     try { return JSON.parse(section.dataset.scopeLevels ?? "") as Microscope; } catch { return undefined; }
   };
-  const root = (panel: HTMLElement, to: string): void => {
+  const asked = new WeakSet<object>();
+  const route = (level: ScopeLevel): void => {
+    const shape = shapeOf(level);
+    const layout = shape === undefined ? undefined : knownNestedLayout(...shapedArgs(shape))?.layout;
+    if (shape === undefined || layout === undefined || asked.has(layout.map)) return;
+    asked.add(layout.map);
+    islandRoadsWhenRouted(innerRoadsAsk(layout, shape.parts.links, shape.crossings), pageIslandRouter(), new AbortController().signal);
+  };
+  const root = (panel: HTMLElement, to: string, fresh = false): void => {
     const section = panel.querySelector<HTMLElement>(".panel-microscope");
     const scope = section === null ? undefined : read(section);
     const base = section?.dataset.scopeBase;
@@ -136,6 +197,12 @@ export function panelScope(): PanelScope {
     const current = () => panel.querySelector<HTMLElement>(".panel-microscope");
     const pending = () => current()?.querySelector("[data-scope-pending]") != null;
     if (section.dataset.scopeRoot !== level.id || (pending() && laidOutYet(level))) section.outerHTML = scopeSection(scope, base, level.id, true);
+    else if (fresh && shapeOf(level) !== undefined) {
+      const html = scopeSection(scope, base, level.id, true), probe = panel.ownerDocument.createElement("div");
+      probe.innerHTML = html;
+      if (probe.firstElementChild?.outerHTML !== section.outerHTML) section.outerHTML = html;
+    }
+    if (!pending()) route(level);
     if (!pending() || laying.has(level.id)) return;
     laying.add(level.id);
     const steps = scopeLayoutSteps(level);
@@ -143,7 +210,7 @@ export function panelScope(): PanelScope {
     const step = (): void => {
       if (current()?.dataset.scopeRoot !== level.id || !pending()) { laying.delete(level.id); return; }
       const until = performance.now() + 8;
-      while (performance.now() < until) if (steps.next().done === true) { laying.delete(level.id); current()!.outerHTML = scopeSection(scope, base, level.id, true); return; }
+      while (performance.now() < until) if (steps.next().done === true) { laying.delete(level.id); current()!.outerHTML = scopeSection(scope, base, level.id, true); route(level); return; }
       view?.setTimeout(step, 0);
     };
     view?.setTimeout(step, 0);
@@ -164,6 +231,12 @@ export function panelScope(): PanelScope {
       if (base !== undefined) root(panel, was !== undefined && was.base === base ? was.root : base);
       if (wired.has(panel)) return;
       wired.add(panel);
+      const redraw = () => {
+        const here = panel.querySelector<HTMLElement>(".panel-microscope");
+        if (here?.dataset.scopeRoot !== undefined && publishedIsland(here.dataset.scopeStory ?? "") !== undefined) root(panel, here.dataset.scopeRoot, true);
+      };
+      subscribeIslands(redraw);
+      subscribeRoads(redraw);
       panel.addEventListener("click", (event) => choose(panel, event));
       panel.addEventListener("keydown", (event) => {
         if ((event.key === "Enter" || event.key === " ") && (event.target as Element | null)?.closest?.("[data-scope-to], .panel-microscope [data-pick-capability]") != null) {

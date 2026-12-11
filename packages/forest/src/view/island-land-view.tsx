@@ -22,6 +22,7 @@ import { growLand, IslandOpening, presentDetail, TerritoryDrawOn, type GlobeSurf
 import type { DetailStore } from "./zoom-detail.js";
 import { useBuiltInSteps } from "./build-turns.js";
 import type { TerritoryMap } from "../territories/territories.js";
+import { publishIsland } from "../territories/drawn-islands.js";
 import { partCrossings } from "../territories/nested-territories.js";
 import type { SceneParts } from "../render/scene-parts.js";
 import { openedOn, OpenedStore, rollUp } from "./opened-capability.js";
@@ -99,6 +100,9 @@ function IslandLand(props: IslandLandProps) {
     islandRoadsWhenRouted(ask, pageIslandRouter(), overtaken.signal);
     return () => overtaken.abort();
   }, [ask, roads]);
+  useEffect(() => {
+    if (roads !== undefined) publishIsland(story, { map, roads, docks: docks ?? [], parts: parts ?? [] });
+  }, [story, map, roads, docks, parts]);
   const asked = useMemo(() => ({}), [map, coast, tints, radius, roads, parts]);
   const built = useBuiltInSteps(function* (): Generator<void, { asked: object; drawn: DrawnLand }, void> {
     const relief = roads === undefined ? undefined : islandRelief(map, roads);

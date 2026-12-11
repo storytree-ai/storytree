@@ -1,7 +1,8 @@
 import { LIBRARY_LAND, ontoCoast, prepareIslandSteps, seedPoints, settleSteps, startSeeds, drawnIsland, type Link, type LinkDock, type Seeds } from "./link-layout.js";
 import { finished, landArea, onLand, territoriesInSteps, territoryAt, type Coast, type Point, type TerritoryMap, type TerritoryShare } from "./territories.js";
-import type { IslandRoads } from "./island-roads.js";
+import type { IslandRoads, RoadsAsk } from "./island-roads.js";
 import { storageShelf, type ArrangementShelf } from "./kept-layout.js";
+import { capabilityPlates } from "../view/nameplates.js";
 
 const TRACE = 120;
 export const PART_SHARE = 1 / 12;
@@ -103,6 +104,11 @@ export function nestedLayout(region: Coast, shares: readonly TerritoryShare[], l
   return finished(nestedLayoutSteps(region, shares, links, docks, kept));
 }
 
+export function knownNestedLayout(region: Coast, shares: readonly TerritoryShare[], links: readonly Link[], docks: readonly LinkDock[], kept?: Seeds): { readonly layout: NestedLayout | undefined } | undefined {
+  const known = laidOut.get(region);
+  return known?.key === JSON.stringify([shares, links, docks, kept ?? null]) ? known : undefined;
+}
+
 export function* nestedLayoutSteps(region: Coast, shares: readonly TerritoryShare[], links: readonly Link[], docks: readonly LinkDock[], kept?: Seeds): Generator<void, NestedLayout | undefined, void> {
   if (region.length === 0 || !(landArea(region) > 0)) return undefined;
   const key = JSON.stringify([shares, links, docks, kept ?? null]), known = laidOut.get(region);
@@ -188,6 +194,15 @@ export function partCrossings(map: TerritoryMap, roads: Pick<IslandRoads, "gates
     byPlace.set(place, held);
   }
   return [...byPlace.values()].map(({ at, gate, links }) => ({ local: at, links: [...links].sort(), ...(gate === undefined ? {} : { gate }) }));
+}
+
+export function innerRoadsAsk(layout: NestedLayout, links: readonly Link[], crossings: readonly PartCrossing[]): RoadsAsk {
+  return {
+    map: layout.map,
+    links: [...links, ...crossings.flatMap((crossing) => crossing.links.map((key) => { const [from, to] = key.split("->") as [string, string]; return { from, to }; }))],
+    docks: crossings.map((crossing) => ({ local: { x: crossing.local.x - layout.centre.x, z: crossing.local.z - layout.centre.z }, links: crossing.links })),
+    names: capabilityPlates(layout.map),
+  };
 }
 
 const keptParts = new Map<string, Seeds | undefined>();

@@ -135,6 +135,7 @@ const LIBRARY_API = [
   "relatedEach",
   "naming",
   "linkingIn",
+  "linkingInAll",
   "frontCovers",
   "decision",
   "decisions",

@@ -129,7 +129,11 @@ export class PgTransactions implements Transactions {
 
   async list(type: string | readonly string[], filter: ListFilter = {}): Promise<RecordEnvelope[]> {
     filter = listFilter(filter);
-    if (filter.names?.includes("\u0000")) return [];
+    if (typeof filter.names === "string" && filter.names.includes("\u0000")) return [];
+    if (typeof filter.names !== "string" && filter.names !== undefined) {
+      filter = { ...filter, names: filter.names.filter((name) => !name.includes("\u0000")) };
+      if (filter.names!.length === 0) return [];
+    }
     if (filter.ids !== undefined) filter = { ...filter, ids: filter.ids.filter((id) => !id.includes("\u0000")) };
     const params: unknown[] = [type];
     const bind = (value: unknown): string => { params.push(value); return `$${params.length}`; };
@@ -142,7 +146,11 @@ export class PgTransactions implements Transactions {
         AND strpos(value #>> '{}', ${text}) > 0${fields})`);
     }
     if (filter.ids !== undefined) clauses.push(`id = ANY(${bind(filter.ids)}::text[])`);
-    if (filter.names !== undefined) {
+    if (typeof filter.names !== "string" && filter.names !== undefined) {
+      const named = bind(filter.names);
+      clauses.push(`EXISTS (SELECT 1 FROM jsonb_each(fields) WHERE (jsonb_typeof(value) = 'string' AND value #>> '{}' = ANY(${named}::text[]))
+        OR (jsonb_typeof(value) = 'array' AND value ?| ${named}::text[]))`);
+    } else if (filter.names !== undefined) {
       const named = bind(filter.names);
       clauses.push(`EXISTS (SELECT 1 FROM jsonb_each(fields) WHERE value = to_jsonb(${named}::text)
         OR (jsonb_typeof(value) = 'array' AND value @> jsonb_build_array(${named}::text)))`);

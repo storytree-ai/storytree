@@ -1,8 +1,8 @@
 import type { Link, LinkDock, Seeds } from "./link-layout.js";
 import type { Coast, TerritoryShare } from "./territories.js";
 
-export type KeptArrangement = { readonly key: string; readonly seeds: Seeds };
-export type SearchAsk = { readonly shares: readonly TerritoryShare[]; readonly coast: Coast; readonly links: readonly Link[]; readonly docks: readonly LinkDock[]; readonly kept?: Seeds; readonly fixed?: readonly string[]; readonly steps?: number };
+export type KeptArrangement = { readonly key: string; readonly seeds: Seeds; readonly checked?: true };
+export type SearchAsk = { readonly shares: readonly TerritoryShare[]; readonly coast: Coast; readonly links: readonly Link[]; readonly docks: readonly LinkDock[]; readonly kept?: Seeds; readonly fixed?: readonly string[]; readonly check?: boolean; readonly steps?: number };
 export type SearchAnswer = { found: { seeds: Seeds; score: number; start: number } | undefined } | { error: string };
 export type TerritorySearcher = (ask: SearchAsk, signal: AbortSignal) => Promise<SearchAnswer>;
 export interface ArrangementShelf { read(story: string): KeptArrangement | undefined; write(story: string, kept: KeptArrangement): void }
@@ -142,20 +142,16 @@ export function searchIsland(story: string, ask: Omit<SearchAsk, "kept">, search
 function asked(story: string, ask: Omit<SearchAsk, "kept">, searcher: TerritorySearcher | undefined): void {
   if (searcher === undefined) return;
   const key = structureKey(ask.shares), held = keptArrangement(story);
-  if (held?.key === key) { waiting.delete(story); return; }
+  if (held?.key === key && held.checked) { waiting.delete(story); return; }
   const seeds = held && withTops(story, ask.shares, held.seeds);
   const fixed = held && seeds && sameScore(held.key) ? ask.shares.map((s) => s.capability ?? "").filter((id) => seeds[id] !== undefined) : [];
-  if (seeds && fixed.length === ask.shares.length) {
-    if (inFlight?.story === story) { inFlight.overtaken.abort(); inFlight = undefined; }
-    waiting.delete(story);
-    keepArrangement(story, { key, seeds });
-    return;
-  }
+  const check = seeds !== undefined && fixed.length === ask.shares.length;
   if (inFlight?.story === story) {
     if (inFlight.key === key) return;
     inFlight.overtaken.abort();
     inFlight = undefined;
   }
+  if (check && held?.key !== key) keepArrangement(story, { key, seeds });
   if (inFlight !== undefined) { waiting.set(story, { ask, searcher }); return; }
   waiting.delete(story);
   const overtaken = new AbortController(), { signal } = overtaken, was = keptArrangement(story);
@@ -174,15 +170,20 @@ function asked(story: string, ask: Omit<SearchAsk, "kept">, searcher: TerritoryS
     queueChanged();
   };
   const none = () => { if (keptArrangement(story)?.key !== key && unanswered.get(story) !== key) { unanswered.set(story, key); told(); } };
-  void searcher({ ...ask, ...(was && { kept: was.seeds }), ...(fixed.length > 0 && { fixed }) }, signal).then((answer) => {
+  const checkedOrNone = () => {
+    const now = keptArrangement(story);
+    if (check && now?.key === key) keepArrangement(story, { key, seeds: now.seeds, checked: true });
+    else none();
+  };
+  void searcher({ ...ask, ...(was && { kept: was.seeds }), ...(check ? { check: true } : fixed.length > 0 && { fixed }) }, signal).then((answer) => {
     if (!signal.aborted) {
       if ("error" in answer) console.error("forest territories: the territory search failed", answer.error);
-      if (!("error" in answer) && answer.found !== undefined) keepArrangement(story, { key, seeds: answer.found.seeds });
-      else none();
+      if (!("error" in answer) && answer.found !== undefined) keepArrangement(story, { key, seeds: answer.found.seeds, checked: true });
+      else checkedOrNone();
     }
     done();
   }, (error: unknown) => {
-    if (!signal.aborted) { console.error("forest territories: the territory search failed", error); none(); }
+    if (!signal.aborted) { console.error("forest territories: the territory search failed", error); checkedOrNone(); }
     done();
   });
 }

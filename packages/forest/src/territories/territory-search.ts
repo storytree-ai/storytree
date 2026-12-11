@@ -8,6 +8,7 @@ const STEPS = 300, HEAT = 20, COOL = 0.03, SEED = 43;
 
 export const TUNNEL = 100, BORDER = 0.2;
 const PLACE = 5;
+export const WELL = TUNNEL, MOVE = 1;
 
 export function networkScore(island: PreparedIsland, owners: readonly number[], m: RoadMeasures): number | undefined {
   if (m.unrouted > 0) return undefined;
@@ -35,19 +36,42 @@ export function borderLength(island: PreparedIsland, owners: readonly number[]):
 }
 
 export function searchTerritories(ask: SearchAsk): { seeds: Seeds; score: number; start: number } | undefined {
-  const { shares, coast, links, docks, kept, fixed = [], steps = STEPS } = ask;
+  const { shares, coast, links, docks, kept, fixed = [] } = ask;
   const island = prepareIsland(shares, coast, links, docks);
   if (island === undefined) return undefined;
   const held = new Set(fixed), placed = landBefore(ask, island, held);
-  const moved = (owners: readonly number[]) => placed === undefined ? 0 : PLACE * displacement(island, owners, placed);
+  const first = startSeeds(island, kept), settled = first && settle(island, first);
+  if (settled === undefined) return undefined;
+  const grown = placed === undefined ? settled : leastMoved(island, settled, held, placed);
+  return anneal(ask, island, held, placed, PLACE, grown);
+}
+
+type Found = { seeds: Seeds; score: number; start: number };
+
+export function checkKept(ask: SearchAsk): Found | undefined {
+  const { shares, coast, links, docks, kept, steps } = ask;
+  const island = prepareIsland(shares, coast, links, docks);
+  if (island === undefined) return undefined;
+  const first = startSeeds(island, kept), drawn = first && settle(island, first);
+  if (drawn === undefined || kept === undefined) return undefined;
+  const map = drawnIsland(island, drawn.owners), score = networkScore(island, drawn.owners, roadMeasures(map, links, docks, capabilityPlates(map)));
+  if (score === undefined) return undefined;
+  const unchanged = { seeds: kept, score, start: score };
+  const fresh = searchTerritories({ shares, coast, links, docks, ...(steps !== undefined && { steps }) });
+  if (fresh === undefined || score - fresh.score < WELL) return unchanged;
+  const land = drawn.owners.map((o) => (o >= 0 ? island.ids[o] : undefined));
+  const again = anneal(ask, island, new Set(), land, MOVE, drawn);
+  return again !== undefined && again.score < score ? again : unchanged;
+}
+
+function anneal(ask: SearchAsk, island: PreparedIsland, held: ReadonlySet<string>, placed: readonly (string | undefined)[] | undefined, per: number, grown: { owners: number[]; seeds: readonly number[] }): Found | undefined {
+  const { links, docks, steps = STEPS } = ask;
+  const moved = (owners: readonly number[]) => placed === undefined ? 0 : per * displacement(island, owners, placed);
   const evaluate = (seeds: readonly number[], owners = grownFrom(island, seeds)) => {
     if (owners === undefined) return undefined;
     const map = drawnIsland(island, owners), s = networkScore(island, owners, roadMeasures(map, links, docks, capabilityPlates(map)));
     return s === undefined ? undefined : { seeds, s: s + moved(owners) };
   };
-  const first = startSeeds(island, kept), settled = first && settle(island, first);
-  if (settled === undefined) return undefined;
-  const grown = placed === undefined ? settled : leastMoved(island, settled, held, placed);
   let state = SEED;
   const random = () => { state = (state * 1103515245 + 12345) & 0x7fffffff; return state / 0x7fffffff; };
   const mutate = mutation(island, random, island.ids.map((id) => !held.has(id)));

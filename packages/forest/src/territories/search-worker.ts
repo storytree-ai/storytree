@@ -1,10 +1,10 @@
 import { answerRoads, type RoadsAnswer, type RoadsAsk } from "./island-roads.js";
 import type { SearchAnswer, SearchAsk } from "./kept-layout.js";
-import { searchTerritories } from "./territory-search.js";
+import { checkKept, searchTerritories } from "./territory-search.js";
 
 export function answerSearch(ask: SearchAsk): SearchAnswer {
   try {
-    return { found: searchTerritories(ask) };
+    return { found: ask.check ? checkKept(ask) : searchTerritories(ask) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

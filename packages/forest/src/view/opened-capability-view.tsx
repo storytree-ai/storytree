@@ -96,7 +96,7 @@ function useOpenedMarks({ drawn, parts, layout, inner, clashes, at, radius }: { 
     const relief = drawn.relief, onGround = onIslandSurface(radius, ROAD_LIFT);
     const cells = drawn.map.cells.filter((cell) => cell.territory === at).map((cell) => cell.polygon);
     const words = new Map(parts.shares.flatMap(({ capability: part, status, parked, title, description }) => status === undefined ? [] : [[part, { status, ...(parked === undefined ? {} : { parked }), title, ...(description === undefined ? {} : { description }) }] as const]));
-    return openedMarks(capability, layout, inner, [], cells, drawn.map.coast, (p) => { const v = onGround(p); v.y += relief.raise(p); return v; }, landFill(drawn.map, drawn.group), words, clashes);
+    return openedMarks(capability, layout, inner, cells, drawn.map.coast, (p) => { const v = onGround(p); v.y += relief.raise(p); return v; }, landFill(drawn.map, drawn.group), words, clashes);
   }, [layout, inner, drawn, capability, at, radius, parts, clashes]);
 }
 

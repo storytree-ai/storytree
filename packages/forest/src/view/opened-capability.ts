@@ -1,7 +1,7 @@
 import { BoxGeometry, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, type Object3D, type Vector3 } from "three";
-import { inTunnelMouth, type IslandRoads, type RoadSegment } from "../territories/island-roads.js";
+import { inTunnelMouth, type IslandRoads } from "../territories/island-roads.js";
 import type { NestedLayout, PartCrossing } from "../territories/nested-territories.js";
-import { insideOf, type Coast, type Point, type TerritoryMap } from "../territories/territories.js";
+import { insideOf, type Coast, type Point } from "../territories/territories.js";
 import { cutOpenings, dense, landColour, POST, ROAD, ribbon, TERRITORY_JUNCTION, type FillAt } from "./island-roads.js";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import { clipToConvex, landTriangles, PARKED_FILL, segmentInConvex, WORD_FILL } from "./territory-land.js";
@@ -58,15 +58,11 @@ export class OpenedStore {
   private told(): void { for (const listener of this.listeners) listener(); }
 }
 
-export function hideForOpening(_land: Object3D, _map: TerritoryMap, _roads: IslandRoads, _capability: string): () => void {
-  return () => {};
-}
-
 const LIFT = 0.02;
 export const CLASH = { colour: "#e8873a" } as const;
 const PART_BORDER = { colour: "#f4f7f8", opacity: 0.7 } as const;
 
-export function openedMarks(capability: string, layout: NestedLayout, inner: IslandRoads | undefined, kept: readonly RoadSegment[], cells: readonly (readonly Point[])[], coast: Coast | undefined, onSurface: (p: Point) => Vector3, fillAt: FillAt, words: ReadonlyMap<string, { readonly status?: CapabilityWord; readonly parked?: true; readonly title?: string; readonly description?: string }> = new Map(), clashes: Readonly<Record<string, readonly string[]>> = {}): Group {
+export function openedMarks(capability: string, layout: NestedLayout, inner: IslandRoads | undefined, cells: readonly (readonly Point[])[], coast: Coast | undefined, onSurface: (p: Point) => Vector3, fillAt: FillAt, words: ReadonlyMap<string, { readonly status?: CapabilityWord; readonly parked?: true; readonly title?: string; readonly description?: string }> = new Map(), clashes: Readonly<Record<string, readonly string[]>> = {}): Group {
   const group = new Group();
   group.name = `opened-capability:${capability}`;
   const { centre, map } = layout;
@@ -108,7 +104,7 @@ export function openedMarks(capability: string, layout: NestedLayout, inner: Isl
 
   const sand = new Color(ROAD.colour), under = landColour((p) => filled(p) ?? fillAt(p)), mix = (p: Point) => under(p).lerp(sand, ROAD.alpha);
   const clashing = (keys: readonly string[]) => keys.some((key) => Object.hasOwn(clashes, key)), tint = new Color(CLASH.colour);
-  const ways = [...kept.map((s) => ({ pts: s.pts, width: s.width, clash: false })), ...(inner?.segments ?? []).map((s) => ({ pts: s.pts.map(placed), width: s.width, clash: clashing(s.links) }))];
+  const ways = (inner?.segments ?? []).map((s) => ({ pts: s.pts.map(placed), width: s.width, clash: clashing(s.links) }));
   flat(merged(ways.map(({ pts, width, clash }) => ribbon(dense(pts), width, lifted, clash ? () => tint : mix))), material(), "part-roads", 3.1);
 
   const discs: { at: Point; width: number }[] = (inner?.junctions ?? []).map(({ at, width }) => ({ at: placed(at), width }));

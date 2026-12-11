@@ -1,6 +1,3 @@
 {
-  "capability": "12 · Record who started each run",
-  "exceptions": {
-    "verbs.ts": "14 · See what remains"
-  }
+  "capability": "12 · Tracked runs"
 }

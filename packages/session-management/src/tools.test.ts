@@ -43,7 +43,7 @@ test("5.16 the claim and make_workspace tools take a reason longer than 40 chara
   }
 });
 
-test("5.71 · The report reply names the contract by title, calls it the agent's report, says when storytree's own run last saw it, and asks for storytree health local", async (t) => {
+test("21.1 · The report reply names the contract by title, calls it the agent's report, says when storytree's own run last saw it, and asks for storytree health local", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -66,7 +66,7 @@ test("5.71 · The report reply names the contract by title, calls it the agent's
   assert.match(red, new RegExp(`^Reported "5\\.2 · Every packet matches the oracle" \\(${id}\\) red: your report, and storytree's own run last verified it passing at ${at.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\. Run \`storytree health local\`.*then make it pass and report it green`), red);
 });
 
-test("5.72 · The report reply asks for one line on what wrong fix the contract's test catches, saved as its description, only when the contract has no description", async (t) => {
+test("21.2 · The report reply asks for one line on what wrong fix the contract's test catches, saved as its description, only when the contract has no description", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {

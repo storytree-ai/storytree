@@ -196,7 +196,12 @@ export function panelScope(): PanelScope {
     kept.set(scope.story, { base, root: to });
     const current = () => panel.querySelector<HTMLElement>(".panel-microscope");
     const pending = () => current()?.querySelector("[data-scope-pending]") != null;
-    if ((fresh && shapeOf(level) !== undefined) || section.dataset.scopeRoot !== level.id || (pending() && laidOutYet(level))) section.outerHTML = scopeSection(scope, base, level.id, true);
+    if (section.dataset.scopeRoot !== level.id || (pending() && laidOutYet(level))) section.outerHTML = scopeSection(scope, base, level.id, true);
+    else if (fresh && shapeOf(level) !== undefined) {
+      const html = scopeSection(scope, base, level.id, true), probe = panel.ownerDocument.createElement("div");
+      probe.innerHTML = html;
+      if (probe.firstElementChild?.outerHTML !== section.outerHTML) section.outerHTML = html;
+    }
     if (!pending()) route(level);
     if (!pending() || laying.has(level.id)) return;
     laying.add(level.id);

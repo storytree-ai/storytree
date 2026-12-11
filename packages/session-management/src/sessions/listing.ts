@@ -1,6 +1,6 @@
 import type { ActivityLog } from "../activity/index.js";
 import type { MergeContext } from "../claims/merges.js";
-import { machineLabel, modelLabel, type Session, type SessionOptions } from "../readings.js";
+import { machineLabel, modelLabel, type Session, type SessionOptions } from "../fold/readings.js";
 import { resolveBranches, type BranchWatch } from "./branch-states.js";
 import { readSessions } from "./sessions.js";
 

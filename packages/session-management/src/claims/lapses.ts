@@ -1,9 +1,8 @@
 import type { Line } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";
-import { labelOf, pullOf } from "../readings.js";
+import { ends, labelOf, pullOf } from "../fold/readings.js";
 import { readClaims } from "./claims.js";
-import { ends } from "./endings.js";
 
 export type Lapse = {
   readonly increment: string;

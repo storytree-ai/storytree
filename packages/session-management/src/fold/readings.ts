@@ -1,6 +1,9 @@
 import type { Line } from "@storytree/library";
-import { ENDING_KINDS, ends } from "./claims/endings.js";
+import { ENDING_KINDS, ends } from "./endings.js";
 import { tierOf, WATCHED_HARNESSES, type Tier } from "@storytree/project-and-caller/caller";
+
+export { ENDING_KINDS, ENDING_KINDS_SQL, ENDS_STANDING_ON_ID, ENDS_STANDING_ON_UNDER, ends } from "./endings.js";
+export type { Ending, Held } from "./endings.js";
 
 export const QUIET_MS = 30 * 60 * 1000;
 

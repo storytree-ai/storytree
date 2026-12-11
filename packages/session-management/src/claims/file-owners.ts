@@ -1,16 +1,9 @@
+import type { PlacedFile } from "../activity/verb-context.js";
 import type { Claim, ClaimContext } from "./claims.js";
 import { readClaims } from "./claims.js";
 import { holderOf, listOf } from "./edit-gate.js";
 
-export interface PlacedFile {
-  readonly file: string;
-  readonly path: string;
-  readonly story?: { readonly id: string; readonly title: string };
-  readonly package?: string;
-  readonly capability?: string;
-  readonly inferred?: boolean;
-  readonly also?: readonly string[];
-}
+export type { PlacedFile };
 
 export interface FileOwner extends PlacedFile {
   readonly title?: string;

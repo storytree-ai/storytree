@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 
 import type { Storytree } from "@storytree/library";
 
-import { CLOUD_MACHINE } from "../readings.js";
+import { CLOUD_MACHINE } from "../fold/readings.js";
 
 export { CLOUD_MACHINE };
 import { machineOf, storytreeHome, trunksPool } from "@storytree/project-and-caller";

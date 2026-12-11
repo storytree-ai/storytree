@@ -1,6 +1,3 @@
 {
-  "capability": "21 · The front door",
-  "exceptions": {
-    "readings.ts": "4 · Sessions"
-  }
+  "capability": "21 · The front door"
 }

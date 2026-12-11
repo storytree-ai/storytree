@@ -3,7 +3,7 @@ import { saysUnreachable } from "@storytree/library/connection-error";
 import type { Line } from "@storytree/library";
 
 import { thisMachine, type ActivityLog } from "../activity/index.js";
-import { standingFrom } from "../readings.js";
+import { standingFrom } from "../fold/readings.js";
 
 export interface LeaseScope {
   readonly log: Pick<ActivityLog, "leases">;

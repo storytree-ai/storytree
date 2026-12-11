@@ -1,4 +1,4 @@
-import { ENDING_KINDS_SQL, ENDS_STANDING_ON_ID, ENDS_STANDING_ON_UNDER } from "../claims/endings.js";
+import { ENDING_KINDS_SQL, ENDS_STANDING_ON_ID, ENDS_STANDING_ON_UNDER } from "../fold/readings.js";
 import type { LineKind } from "@storytree/library";
 
 export interface LineFilter {

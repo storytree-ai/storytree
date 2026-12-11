@@ -7,7 +7,7 @@ import type { Line, Precheck, SchemaRecord, Storytree } from "@storytree/library
 import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
-import type { SessionVerbContext } from "../sessions/verbs.js";
+import type { SessionVerbContext } from "../activity/verb-context.js";
 import { dueAt } from "./due.js";
 import { homeDir, poolProjects, withNamedLibraries } from "./pool-record.js";
 import { questionsToPrep, readPrecheck, type PrecheckReading } from "./prechecks.js";

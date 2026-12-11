@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import type { ForestScene, Island } from '../scene.js';
 import { buildPlanetPathways, laneDrawSeconds, laneProgress, laneRoutes, SEA_LANE } from '../geometry.js';
-import { advanceLaneClock, dashDrawn, LANE_DASH, LANE_MIN_PX, laneScale, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_CAP, SEA_LANE_FILL, seaLaneWidth, type LaneRoute, type LitLink } from './lanes.js';
+import { advanceLaneClock, LANE_DASH, laneDashSpans, LANE_MIN_PX, laneScale, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_CAP, SEA_LANE_FILL, seaLaneWidth, type LaneRoute, type LitLink } from './lanes.js';
 import { clearOfLand, gentleCurve, type PlanetLanes, type PlanetPathways } from './pathways.js';
 import { plateTransform } from './planet.js';
 
@@ -268,39 +268,40 @@ test('4.44 the dashed line has the picked mock\'s dashes: 10 px long and 7 px ap
   assert.equal(LANE_DASH.dim, 0.7);
 });
 
-test('4.44 each stretch\'s dashes start half a gap in, repeat dash then gap, and none comes within half a gap of either end, so a junction shows a gap and never a blob', () => {
-  const { dash, gap } = LANE_DASH, length = gap / 2 + 3 * (dash + gap) + dash / 2 + gap / 2, eps = 1e-6;
-  assert.equal(dashDrawn(0, length), false, 'nothing at the stretch\'s very start');
-  assert.equal(dashDrawn(gap / 2 - eps, length), false, 'nor inside the first half gap');
-  assert.equal(dashDrawn(gap / 2, length), true, 'the first dash starts half a gap in');
-  assert.equal(dashDrawn(gap / 2 + dash - eps, length), true, 'and runs one dash long');
-  assert.equal(dashDrawn(gap / 2 + dash + eps, length), false, 'then a gap');
-  assert.equal(dashDrawn(gap / 2 + dash + gap - eps, length), false, 'a gap long');
-  assert.equal(dashDrawn(gap / 2 + dash + gap + eps, length), true, 'then the next dash');
-  assert.equal(dashDrawn(gap / 2 + 3 * (dash + gap) + dash / 2, length), true, 'a dash reaching the last half gap');
-  assert.equal(dashDrawn(length - gap / 2 - eps, length), true, 'is drawn up to half a gap from the end');
-  assert.equal(dashDrawn(length - gap / 2 + eps, length), false, 'and no further, where the pattern would carry on');
-  assert.equal(dashDrawn(length, length), false, 'nothing at the very end');
-  assert.equal(dashDrawn(-0.5, length), false);
-  assert.equal(dashDrawn(length + 0.5, length), false);
-  for (let i = 0; i < 50; i++) {
-    const near = gap / 2 * i / 50;
-    assert.equal(dashDrawn(near, 40), false, `${near} from the start`);
-    assert.equal(dashDrawn(40 - near, 40), false, `${near} from the end`);
+const closeTo = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+test('4.44 each stretch\'s dashes are spans from half a gap in, one dash long and one period apart, the last cut where the end\'s half gap begins, none starting past it', () => {
+  const { dash, gap } = LANE_DASH, period = dash + gap;
+  const cut = laneDashSpans(gap / 2 + 3 * period + dash / 2 + gap / 2);
+  assert.equal(cut.length, 4, 'three whole dashes and a cut one');
+  [0, 1, 2].forEach(k => assert.ok(closeTo(cut[k]![0], gap / 2 + k * period) && closeTo(cut[k]![1], gap / 2 + k * period + dash), `dash ${k} runs ${cut[k]}`));
+  assert.ok(closeTo(cut[3]![0], gap / 2 + 3 * period) && closeTo(cut[3]![1], gap / 2 + 3 * period + dash / 2), `the last is cut at the end's half gap: ${cut[3]}`);
+  const gapEnd = laneDashSpans(2 * period + gap / 2);
+  assert.equal(gapEnd.length, 2, 'a dash that would start in the end\'s half gap is not drawn');
+  assert.ok(closeTo(gapEnd[1]![1], gap / 2 + period + dash), 'the last whole dash is untouched');
+  assert.deepEqual(laneDashSpans(0), [], 'a stretch of no length has no dashes');
+  assert.deepEqual(laneDashSpans(gap * 0.9), [], 'nor one too short for a dash between its two half gaps');
+  const only = laneDashSpans(gap + 0.1);
+  assert.equal(only.length, 1);
+  assert.ok(closeTo(only[0]![0], gap / 2) && closeTo(only[0]![1], gap / 2 + 0.1), 'a short stretch is one dash cut to fit');
+  for (const scale of [1, 2, 4]) for (let length = 0; length < 30; length += 0.37) {
+    const spans = laneDashSpans(length, scale), edge = gap * scale / 2;
+    spans.forEach(([from, to], i) => {
+      assert.ok(from >= edge - 1e-9 && to <= length - edge + 1e-9 && to > from, `${length}: ${from}..${to} keeps half a gap from both ends`);
+      if (i > 0) assert.ok(closeTo(from - spans[i - 1]![0], period * scale), 'one period from the last dash');
+      if (i < spans.length - 1) assert.ok(closeTo(to - from, dash * scale), 'a whole dash unless last');
+    });
   }
 });
 
-test('4.44 zoomed out, a stretch\'s dashes and gaps scale with the lane size, doubling at scale 2', () => {
-  const { dash, gap } = LANE_DASH, length = 2 * gap + 6 * (dash + gap) + dash, eps = 1e-6;
-  assert.equal(dashDrawn(gap - eps, length, 2), false, 'the first dash starts half a doubled gap in');
-  assert.equal(dashDrawn(gap + eps, length, 2), true);
-  assert.equal(dashDrawn(gap + 2 * dash - eps, length, 2), true, 'twice as long');
-  assert.equal(dashDrawn(gap + 2 * dash + eps, length, 2), false);
-  assert.equal(dashDrawn(gap + 2 * (dash + gap) - eps, length, 2), false, 'with gaps twice as long');
-  assert.equal(dashDrawn(gap + 2 * (dash + gap) + eps, length, 2), true, 'so the pattern repeats every two periods');
-  assert.equal(dashDrawn(length - gap - eps, length, 2) && !dashDrawn(length - gap + eps, length, 2), true, 'and keeps a doubled half gap at the end');
-  assert.equal(dashDrawn(gap / 2, length, 2), false, 'where the unscaled line has already begun');
-  assert.equal(dashDrawn(gap / 2, length), true);
+test('4.44 zoomed out, a stretch\'s dash spans scale with the lane size: at scale 2 they start twice as far in, run twice as long and repeat twice as far apart', () => {
+  const { dash, gap } = LANE_DASH, period = dash + gap, length = 2 * gap + 6 * period + dash;
+  const double = laneDashSpans(length, 2);
+  assert.equal(double.length, 4);
+  [0, 1, 2].forEach(k => assert.ok(closeTo(double[k]![0], gap + 2 * k * period) && closeTo(double[k]![1], gap + 2 * k * period + 2 * dash), `dash ${k} runs ${double[k]}`));
+  assert.ok(closeTo(double[3]![0], gap + 6 * period) && closeTo(double[3]![1], length - gap), 'the last cut at a doubled half gap from the end');
+  assert.ok(laneDashSpans(length).length > double.length, 'bigger dashes, fewer of them');
+  assert.deepEqual(laneDashSpans(length, 1), laneDashSpans(length), 'scale 1 is the default');
 });
 
 test('4.44 a lane\'s route bends in gentle curves, not corners: a right-angle bend becomes an arc that keeps its ends and stays near the route', () => {

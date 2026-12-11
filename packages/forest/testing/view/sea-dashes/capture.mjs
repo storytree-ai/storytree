@@ -23,8 +23,8 @@ const sea = page => page.evaluate(({ radius, fov }) => {
   const rest = scene.getObjectByName('pathways:rest-lanes'), dashes = rest?.getObjectByName('lane-dashes');
   const lit = scene.getObjectByName('pathways:selection-lanes')?.userData.lanes ?? [];
   return { zoom: Math.max(size.height, 1) / 2 / Math.tan(fov * Math.PI / 360) / (camera.position.length() - radius),
-    stretches: rest?.userData.stretches ?? 0,
-    scale: dashes?.material.uniforms.uScale.value ?? 0, dash: dashes?.material.uniforms.uDash.value ?? 0, gap: dashes?.material.uniforms.uGap.value ?? 0, lit: lit.length };
+    stretches: rest?.userData.stretches ?? 0, dashes: rest?.userData.dashes ?? 0,
+    scale: dashes?.material.uniforms.uScale.value ?? 0, lit: lit.length };
 }, eye);
 const zoomTo = async (page, settle, zoom) => {
   await page.evaluate(({ zoom, radius, fov }) => {
@@ -54,7 +54,7 @@ await runCapture({
       await zoomTo(page, settle, NEAR);
     },
     measure: async ({ page }) => (results.near = await sea(page)),
-    expect: found => assert.ok(found.stretches > 0 && found.lit === 0, 'near, every stretch at rest is one dashed line, none lit'),
+    expect: found => assert.ok(found.stretches > 0 && found.dashes > found.stretches && found.lit === 0, `near, every stretch at rest is one dashed line of several dashes (${found.dashes} on ${found.stretches} stretches), none lit`),
   }, {
     name: 'the-knowledge-core-selected',
     prepare: async ({ page, settle }) => {
@@ -78,7 +78,7 @@ await runCapture({
       await zoomTo(page, settle, results.opening.zoom);
     },
     measure: async ({ page }) => (results.out = await sea(page)),
-    expect: found => assert.ok(found.stretches > 0 && found.scale > 1, 'zoomed out, the lanes are scaled up together'),
+    expect: found => assert.ok(found.stretches > 0 && found.scale > 1 && found.dashes > 0 && found.dashes < results.near.dashes, `zoomed out, the lanes are scaled up together (scale ${found.scale}) into bigger, fewer dashes (${found.dashes}, against ${results.near.dashes} near)`),
   }],
 });
 writeFileSync(path.join(captureOutput(pictures), 'measurements.json'), JSON.stringify(results, null, 1) + '\n');

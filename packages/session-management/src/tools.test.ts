@@ -11,7 +11,7 @@ import { reportContract, sessionTools, type ToolCall } from "./tools.js";
 
 type Act = (args: Record<string, unknown>, call: { owner: undefined; locate: { dataDir: string } }) => Promise<{ text: string; data?: Record<string, unknown> }>;
 
-test("14.6 the runs tools refuse a caller the server could not resolve, all but list_all_runs, which reads every session's runs with nobody resolved", async (t) => {
+test("12.14 the runs tools refuse a caller the server could not resolve, all but list_all_runs, which reads every session's runs with nobody resolved", async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "session-tools-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const acts = new Map<string, { act: Act; anyCaller: boolean }>();

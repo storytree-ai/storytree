@@ -50,7 +50,7 @@ test('12.1/12.2/12.4 Claude, Codex and session-bound manual launches durably kee
   }
 });
 
-test('12.3/13.1/13.2 a detached launch survives its launcher and old session evidence; request timeout is explicit', async t => {
+test('12.3/12.6/12.7 a detached launch survives its launcher and old session evidence; request timeout is explicit', async t => {
   const root = await home(t);
   const fixture = fileURLToPath(new URL('./testing/detached-launcher.ts', import.meta.url));
   const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', fixture, root], { cwd: command.folder });
@@ -75,7 +75,7 @@ test('12.3/13.1/13.2 a detached launch survives its launcher and old session evi
     owner: { session: 'somebody-else' }, outcome: 'timed-out', evidence: 'wrong caller' }), /owner/);
 });
 
-test('12.3/13.1 explicitly linked subagent work remains owned after its parent run exits', async t => {
+test('12.3/12.6 explicitly linked subagent work remains owned after its parent run exits', async t => {
   const root = await home(t);
   const parent = await launch(t, { ...command, home: root, owner: { session: 'parent', harness: 'codex' } });
   const child = await launch(t, { ...command, home: root, parentRun: parent.id,
@@ -107,7 +107,7 @@ test('12.5 absent owner and failed registration report an untracked launch inste
   assert.ok((await own.readLedger({ home: root })).gaps.length > 0);
 });
 
-test('13.3/13.5 uncertainty and unreadable records remain visible beside readable siblings', async t => {
+test('13.3/12.8 uncertainty and unreadable records remain visible beside readable siblings', async t => {
   const root = await home(t);
   const run = await launch(t, { ...command, home: root, owner: { session: 'reader' } });
   await writeFile(path.join(root, 'runs', 'broken.json'), '{unfinished');

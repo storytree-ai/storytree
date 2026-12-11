@@ -6,9 +6,10 @@ import { z } from "zod";
 
 import { runGit } from "./activity/git.js";
 import type { ActivityLog } from "./activity/index.js";
-import { claim, claimAll, closeRefusal, increments, land, release, type Claim, type ClaimAnswer, type ClaimContext } from "./claims/claims.js";
+import { claim, claimAll, land, release, type ClaimContext } from "./claims/claims.js";
 import { currentBranch, type MergeWatch } from "./claims/merges.js";
 import { presentQuestion, stopPresenting } from "./claims/presenting.js";
+import { capabilityNode, closeRefusalText, holderOf, refusalText, titleOf } from "./claims/refusals.js";
 import { staleClaims } from "./claims/stale-claims.js";
 import { ambiguousContractText, attachWorkspace, makeWorkspace, type WorkspaceRefusal } from "./claims/workspace.js";
 import { setupText } from "./claims/worktree-setup.js";
@@ -19,6 +20,7 @@ import { appDatabaseWork, listRuns, renderInventory } from "./processes/listing/
 import { stopOwned } from "./processes/stopping/index.js";
 
 export { claimClearingOwnerWait } from "./claims/claims.js";
+export { closeRefusalText, holderOf, refusalText, titleOf } from "./claims/refusals.js";
 
 export interface ToolCall {
   readonly library: Library;
@@ -415,55 +417,9 @@ function landsByPullRequest(folder: string): boolean {
   }
 }
 
-export async function refusalText(library: Library, id: string, answer: Exclude<ClaimAnswer, { ok: true }>): Promise<string> {
-  switch (answer.refused) {
-    case "held":
-      return `${await titleOf(library, id)} is held by ${holderOf(answer.holder, answer.heldFor)}. Pick other work: nobody queues${
-        id.startsWith("capability_") ? `. To have your increment wait for it, wait on its claim (set_wait with on: ${id}), which clears the moment its holder releases it (ADR-1228)`
-          : answer.heldFor.length === 0 ? "" : `; this is free once ${answer.heldFor[0]} closes`}.`;
-    case "closed":
-      return `${await titleOf(library, id)} is closed: there is nothing left to claim. Pick other work.`;
-    case "waiting": {
-      const waits = answer.waits.map((wait) =>
-        wait.onOwner === true ? `${wait.increment} is waiting on the owner: it is held on their open question ${wait.on}`
-          : wait.waitsFor !== undefined ? `${wait.increment} waits for ${wait.on}: ${wait.reason}${wait.checkBack === undefined ? "" : ` (check back ${wait.checkBack})`}`
-          : `${wait.increment} waits on ${wait.on} (${wait.reason})${wait.forGood ? ", which will never release" : ""}`,
-      );
-      return `${await titleOf(library, id)} is waiting work: ${waits.join("; ")}. Pick other work until it releases.`;
-    }
-    case "unknown-capability":
-      return `There is no capability or increment ${id} in this project's plan; plan it first, or find its id with show_plan.`;
-  }
-}
-
-export async function closeRefusalText(context: ClaimContext, increment: string): Promise<string | undefined> {
-  const refused = await closeRefusal(context, increment);
-  if (refused === undefined) return undefined;
-  return `${await titleOf(context.library, increment)} is held by ${holderOf(refused.holder, refused.heldFor)}, and only its holder closes it. Release what you still hold and end: its holder, the watcher or the owner closes it.`;
-}
-
 async function workspaceRefusalText(library: Library, id: string, answer: WorkspaceRefusal): Promise<string> {
   if (answer.refused === "yours") return `You already hold ${await titleOf(library, id)}${answer.claim.branch === undefined ? "" : `, on branch ${answer.claim.branch}`}: work there, or release it first.`;
   if (answer.refused === "no-workspace") return `Workspace setup refused: ${answer.why}.`;
   if ("listed" in answer) return `On ${await titleOf(library, id)}'s capabilities list, ${await refusalText(library, answer.listed, answer)}`;
   return refusalText(library, id, answer);
-}
-
-export function holderOf(claim: Claim, heldFor: readonly string[] = []): string {
-  return `${claim.label} session ${claim.session}${heldFor.length === 0 ? "" : ` for ${heldFor.join(", ")}`} (${claim.reason})${claim.binds === undefined ? "" : `; binds: ${claim.binds}`}`;
-}
-
-async function capabilityNode(library: Library, id: string): Promise<{ readonly title: string; readonly proposed: boolean } | undefined> {
-  for (const story of (await library.projectTree()).stories) {
-    const found = story.capabilities.find((node) => node.id === id);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-export async function titleOf(library: Library, id: string): Promise<string> {
-  const found = await capabilityNode(library, id);
-  if (found !== undefined) return `"${found.title}" (${id})`;
-  const increment = (await increments(library)).find((one) => one.id === id);
-  return increment === undefined ? id : `"${increment.fields.title}" (${id})`;
 }

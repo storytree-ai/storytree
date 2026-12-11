@@ -14,7 +14,7 @@ import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { type HeldClaim, type NoteRead } from "../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
-import { RECENT_MS, refuseStaleEdit } from "./stale-edit.js";
+import { refuseStaleEdit } from "./stale-edit.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
@@ -238,7 +238,7 @@ test("6.39 · library exact and the find_text tool list every live record holdin
   assert.ok(reads.every((read) => read.found === "search" && read.read === "peek"));
 });
 
-test("6.40 · library edit and correct_note refuse, naming the newer change and writing nothing, a whole-field write whose record changed since --read <seq>, or, with no --read, that another writer changed in the last 15 minutes (friction_90ff039d8cce)", async (t) => {
+test("6.40 · library edit and correct_note refuse, naming the newer change and writing nothing, a whole-field write whose record changed since --read <seq>, or, with no --read, whose newest change is another writer's, at any age (friction_90ff039d8cce)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -280,7 +280,11 @@ test("6.40 · library edit and correct_note refuse, naming the newer change and 
   assert.equal(((await library.get(term.id))?.fields as { meaning?: string } | undefined)?.meaning, "A session the pool starts on the Mint box.");
 
   await assert.rejects(edit.act({ "<id>": term.id, "<fields>": { meaning: "A worker." }, read: "latest" }, contextOf("B"), WORDS), (error: unknown) => error instanceof VerbRefusal && error.misuse === true, "a --read that is no entry's seq");
-  await refuseStaleEdit(library, term.id, { actor: "session:A" }, undefined, Date.now() + RECENT_MS + 1000);
+  const hoursLater = Date.now() + 6 * 60 * 60 * 1000;
+  const lastEntry = (await library.history({ id: term.id })).at(-1)!;
+  assert.equal(lastEntry.actor, "session:B");
+  await assert.rejects(refuseStaleEdit(library, term.id, { actor: "session:A" }, undefined, hoursLater), (error: unknown) => error instanceof VerbRefusal && error.message.includes(`entry ${lastEntry.seq}`) && error.message.includes("session:B"), "another writer's newest change is refused hours later");
+  await refuseStaleEdit(library, term.id, { actor: "session:B" }, undefined, hoursLater);
   const story = await library.addStory({ title: "Sign up" });
   const form = await library.addCapability({ story: story.id, title: "Form" });
   await edit.act({ "<id>": form.id, "<fields>": { description: "Typed here" } }, contextOf("A"), WORDS);

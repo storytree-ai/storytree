@@ -246,3 +246,27 @@ test("4.55 · news that changes what the open microscope draws redraws it: the o
   await waitUntil(() => section().querySelector("[data-scope-pending]") === null && section().outerHTML !== before, 10_000, "the microscope redrawn with the parts resized");
   assert.ok(section() !== kept, "the microscope was rebuilt");
 });
+
+test("4.55 · news that resizes the opened map's parts redraws the open microscope pending first, so the page is not held while the new land is laid out, then as the laid out land", async () => {
+  const { section } = await openedPanel();
+  const resized = { ...opened!, shares: opened!.shares.map((share, k) => (k === 1 ? { ...share, lines: share.lines * 7 } : share)) };
+  publishIsland(STORY, { ...stand, parts: [resized] });
+  assert.ok(section().querySelector("[data-scope-pending]") !== null, "drawn pending the moment the news arrives");
+  assert.equal(section().querySelectorAll("[data-scope-child]").length, 0, "with no territory laid out yet");
+  await waitUntil(() => section().querySelector("[data-scope-pending]") === null, 10_000, "the resized land laid out");
+  assert.equal(section().querySelectorAll("[data-scope-child]").length, opened!.shares.length, "then a territory for each part");
+});
+
+test("4.55 · drawing the panel's behaviours again replaces nothing, though the island the map now publishes would draw the open microscope differently", async () => {
+  shelveRoadsOn(undefined);
+  publishIsland(STORY, { ...stand, parts: [] });
+  const host = new Window().document.createElement("aside") as unknown as HTMLElement;
+  host.ownerDocument.body.appendChild(host as never);
+  host.innerHTML = scopeSection(scope, "a");
+  const kept = host.querySelector(".panel-microscope")!, before = kept.outerHTML;
+  assert.ok(kept.querySelector("circle.scope-coast") !== null, "drawn on a round land, as the map had no island to open");
+  publishIsland(STORY, stand);
+  panelScope().draw(host);
+  assert.ok(host.querySelector(".panel-microscope") === kept, "the same element");
+  assert.equal(kept.outerHTML, before);
+});

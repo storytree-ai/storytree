@@ -75,6 +75,19 @@ test("14.12 · the drain files a want as friction and raises a cut group as a qu
   });
 });
 
+test("14.12 · the drain parks a cut group's increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async () => {
+  await inProject(["plan"], async (world, library) => {
+    const parks: Parameters<Library["addIncrement"]>[0][] = [];
+    const watching: Library = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };
+    await learnInDrain({ ...world, library: watching });
+    assert.equal(parks.length, 2, "each cut group's increment is parked");
+    for (const parked of parks) {
+      const { noneNeeded, capabilities } = parked;
+      assert.ok((noneNeeded ?? "").trim() !== "" || (capabilities ?? []).length > 0, `${parked.title} names a prediction: ${JSON.stringify(parked)}`);
+    }
+  });
+});
+
 test("14.13 · a want is filed on the learner's own branch, so it never spends the landing session's three, and one past the learner's three waits while the rest of the step runs", async () => {
   await inProject(["plan", "story", "wait", "contract"], async (world, library) => {
     const said = await learnInDrain(world);

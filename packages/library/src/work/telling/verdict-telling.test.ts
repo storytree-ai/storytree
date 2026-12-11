@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { HealthRecord } from "../../map/index.js";
 import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
+import { WorkInFlight } from "../in-flight/work-in-flight.js";
 import { VerdictTelling } from "./verdict-telling.js";
 
 for (const backend of BACKENDS) {
@@ -267,6 +268,15 @@ for (const backend of BACKENDS) {
     assert.equal(await flight.investigateFlake(seen("PR #3 at ccc3333")), own, "the test's own open investigation is joined, not another arc's increment naming the file");
     assert.ok((await bodyOf(own!)).body.includes("PR #3 at ccc3333"));
     assert.ok(!(await bodyOf(other.id)).body.includes("PR #3 at ccc3333"), "the other arc's increment gets no evidence");
+  });
+
+  contract("32.9", "a flake investigation parked in storytree's own project carries a park-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", async ({ work, records }) => {
+    const { story } = await smallPlan(work);
+    const own = new WorkInFlight(records, work, "storytree");
+    const id = await own.investigateFlake({ test: "packages/forms/src/email.test.ts", story: story.id, seen: "PR #1 at aaa1111", evidence: "PR #1 at aaa1111: timed out", found: "The watcher retried it", by: "the watcher" });
+    assert.ok(id !== undefined, "the investigation is parked");
+    const fields = (await records.get(id))!.fields as { noneNeeded?: string; capabilities?: string[] };
+    assert.ok((fields.noneNeeded ?? "").trim() !== "" || (fields.capabilities ?? []).length > 0, `the parked increment carries a prediction: ${JSON.stringify(fields)}`);
   });
 
   contract("32.10", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {

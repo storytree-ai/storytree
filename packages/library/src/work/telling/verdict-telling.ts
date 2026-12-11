@@ -190,6 +190,7 @@ export class VerdictTelling {
         evidence,
       ].join("\n"),
       ...(contract === null ? {} : { links: [contract.id] }),
+      noneNeeded: "A flake investigation finds which capability it touches by investigating the test, so none can be predicted when it is parked.",
     }, write);
     return parked.id;
   }

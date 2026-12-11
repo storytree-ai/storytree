@@ -130,8 +130,8 @@ const P_LOOPED = 'import { q } from "./q.js";\nexport const p = 1;\nexport const
 
 type RecordLibrary = NonNullable<Parameters<typeof codeMeasures.recordMeasures>[0]["library"]>;
 
-async function loopFixture(t: TestContext, looped: boolean, version = 1, named?: string) {
-  const { storytree, library } = await project(t, named);
+async function loopFixture(t: TestContext, looped: boolean, version = 1) {
+  const { storytree, library } = await project(t);
   const alpha = await library.addStory({ title: "Alpha tools" });
   const beta = await library.addStory({ title: "Beta kit" });
   const caps = {
@@ -227,15 +227,16 @@ test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood a
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${stood}`);
 });
 
-test("3.8 · recordMeasures run in storytree's own project parks the sibling-loop increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", async (t) => {
-  const { alpha, record, nextDay, parked } = await loopFixture(t, false, 1, "storytree");
-  await record();
+test("3.8 · recordMeasures parks the sibling-loop increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async (t) => {
+  const { library, record, nextDay } = await loopFixture(t, false);
+  const parks: Parameters<RecordLibrary["addIncrement"]>[0][] = [];
+  const watching: RecordLibrary = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };
+  await record(watching);
   await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
-  const rose = await record();
-  const [one, ...more] = await parked(alpha.id);
-  assert.ok(one !== undefined && more.length === 0, `one increment is parked on Alpha tools' shape arc: ${rose}`);
-  const fields = one.fields as { noneNeeded?: string; capabilities?: string[] };
-  assert.ok((fields.noneNeeded ?? "").trim() !== "" || (fields.capabilities ?? []).length > 0, `the parked increment carries a prediction: ${JSON.stringify(fields)}`);
+  const rose = await record(watching);
+  assert.equal(parks.length, 1, `one increment is parked: ${rose}`);
+  const { noneNeeded, capabilities } = parks[0]!;
+  assert.ok((noneNeeded ?? "").trim() !== "" || (capabilities ?? []).length > 0, `the parked increment names a prediction: ${JSON.stringify(parks[0])}`);
 });
 
 test("3.8 · recordMeasures racing another run, whose shape arc and open increment appear between its look at the arc and its own make, parks no second increment, keeps the arc the other run made, adds its reading to that increment and still records its readings", async (t) => {

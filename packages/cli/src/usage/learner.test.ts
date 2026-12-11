@@ -19,12 +19,12 @@ const surfaces: Surfaces = {
   twins: [],
 };
 
-async function inProject(words: readonly string[], body: (world: LearnerWorld, library: Library) => Promise<void>, sessions = 100, project = `t-${randomBytes(4).toString("hex")}`): Promise<void> {
+async function inProject(words: readonly string[], body: (world: LearnerWorld, library: Library) => Promise<void>, sessions = 100): Promise<void> {
+  const project = `t-${randomBytes(4).toString("hex")}`;
   const undo = useStoryKinds(frictionParts);
   const storytree = await connect({ url: testServerUrl() });
   const log: ActivityLog = await openActivityLog(testServerUrl());
   try {
-    if (project === "storytree" && (await storytree.listProjects()).includes(project)) await storytree.dropProject(project);
     const library = await storytree.openProject(project);
     try {
       const wants = await library.createArc({ title: "Doors", intent: "Measure the doors", endState: "Measured" });
@@ -46,12 +46,8 @@ async function inProject(words: readonly string[], body: (world: LearnerWorld, l
     }
   } finally {
     await log.close();
-    try {
-      if (project === "storytree") await storytree.dropProject(project);
-    } finally {
-      await storytree.close();
-    }
-    if (project !== "storytree") await dropTestDatabases([`storytree_${project}`]);
+    await storytree.close();
+    await dropTestDatabases([`storytree_${project}`]);
     undo();
   }
 }
@@ -79,16 +75,17 @@ test("14.12 · the drain files a want as friction and raises a cut group as a qu
   });
 });
 
-test("14.12 · in storytree's own project the drain parks a cut group's increment, held on its question, carrying a park-time capability prediction: a non-blank none-needed reason or a capabilities list", async () => {
+test("14.12 · the drain parks a cut group's increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async () => {
   await inProject(["plan"], async (world, library) => {
-    await learnInDrain(world);
-    const held = (await library.list("increment")).filter((increment) => increment.fields.arc === world.arcs.cuts);
-    assert.equal(held.length, 2, "each cut group's increment is parked");
-    for (const { id, fields } of held) {
-      const { noneNeeded, capabilities } = fields as { noneNeeded?: string; capabilities?: string[] };
-      assert.ok((noneNeeded ?? "").trim() !== "" || (capabilities ?? []).length > 0, `${id} carries a prediction: ${JSON.stringify(fields)}`);
+    const parks: Parameters<Library["addIncrement"]>[0][] = [];
+    const watching: Library = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };
+    await learnInDrain({ ...world, library: watching });
+    assert.equal(parks.length, 2, "each cut group's increment is parked");
+    for (const parked of parks) {
+      const { noneNeeded, capabilities } = parked;
+      assert.ok((noneNeeded ?? "").trim() !== "" || (capabilities ?? []).length > 0, `${parked.title} names a prediction: ${JSON.stringify(parked)}`);
     }
-  }, 100, "storytree");
+  });
 });
 
 test("14.13 · a want is filed on the learner's own branch, so it never spends the landing session's three, and one past the learner's three waits while the rest of the step runs", async () => {

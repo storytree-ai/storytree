@@ -39,7 +39,7 @@ The text above that marker is written by hand, and it counts toward the file's 4
 - 0.3's plan (arcs, increments, the owner's questions) lives only in the library, project
   `storytree`, which this checkout's `.storytree/project.json` names; 0.2's store holds none of it since
   cutover. The library is where your `library` setting says (`pnpm storytree settings show`): since
-  2026-10-08 storytree's own is Postgres 16 on the Mint box (ADR-0928), shared by the laptop (over
+  2026-10-08 storytree's own is Postgres 16 on the Mint box (ADR-1512), shared by the laptop (over
   Tailscale, at the box's name, port 5432) and the box itself (`127.0.0.1`), so the app need not be
   running and a Mint lane claims and writes for itself, with no relaying. Cloud SQL is gone: its
   instance was deleted on 2026-10-15, after 0.2's frozen database was exported to the backup

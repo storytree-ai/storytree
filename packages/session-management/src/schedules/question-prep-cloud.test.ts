@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
 
-import type { PrepRun } from "./question-prep.js";
+import { liveCloudPreps, type PrepRun } from "./question-prep.js";
 import { PROCESS, Q, withBox, type AttemptJournal, type PrepLeaseGuard } from "./testing/question-prep.js";
 
 const HOUR = 3_600;
@@ -229,5 +231,25 @@ test("18.9 · a given cloud deadline replaces the two hours: unreported after it
 
     await box.wake([], { ...quiet, at: 601 });
     assert.equal((await box.journal(run)).outcome?.state, "failed");
+  });
+});
+
+test("3.58 · the live cloud preps are the journals with a cloud route and no outcome: a box attempt, a finished cloud attempt, an unreadable journal and a missing folder count none", async () => {
+  await withBox(async (box) => {
+    assert.equal(await liveCloudPreps(path.join(box.dir, "absent")), 0, "a folder it cannot read counts as no prep");
+    assert.equal(await liveCloudPreps(box.dir), 0);
+
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    await box.wake([Q[1]], { at: 60, cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1);
+    assert.equal(box.launched.length, 1, "the second question is a box attempt");
+    assert.equal(await liveCloudPreps(box.dir), 1, "the live cloud attempt only");
+
+    await writeFile(path.join(box.dir, "prep-garbled.questions.json"), "{not json");
+    assert.equal(await liveCloudPreps(box.dir), 1, "an unreadable journal counts as no prep");
+
+    await box.wake([], { at: 120, cloud: { room: 1 }, reported: () => "ok" });
+    assert.equal((await box.journal(box.fired[0]!.run)).outcome?.state, "succeeded");
+    assert.equal(await liveCloudPreps(box.dir), 0, "a cloud attempt with an outcome is no longer live");
   });
 });

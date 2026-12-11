@@ -595,9 +595,10 @@ test("3.58 · the live cloud prep attempts count against the cloud cap beside th
   assert.deepEqual(none.fires.map((fire) => fire.text), ["a", "b"], "no prep live: the whole cap of two");
 
   const one = overflowOf({ preps: async () => 1 });
+  assert.equal(await one.cloud.wants(), true, "one prep live under a cap of two: room left, it wants to fire");
   await poolRun({ found: work(["a", "b", "c"]), cloud: one.cloud });
   assert.deepEqual(one.fires.map((fire) => fire.text), ["a"], "one prep live under a cap of two leaves room for one fire");
-  assert.equal(await one.cloud.wants(), true, "room left: it wants to fire");
+  assert.equal(await one.cloud.wants(), false, "that fire and the prep now fill the cap");
 
   const full = overflowOf({ preps: async () => 2 });
   await poolRun({ found: work(["a", "b", "c"]), cloud: full.cloud });

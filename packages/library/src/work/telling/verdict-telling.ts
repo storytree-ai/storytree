@@ -28,6 +28,8 @@ export interface FlakeSeen {
 
 export type TellingFlight = Pick<WorkInFlight, "releaseOnVerdict" | "holds" | "createArc" | "addIncrement" | "editIncrement">;
 
+const VERDICT_TITLES = ["Red: ", "Green again: ", "Still red after a fix: "];
+
 export class VerdictTelling {
   readonly #records: SchemaRecords;
   readonly #flight: TellingFlight | undefined;
@@ -93,7 +95,8 @@ export class VerdictTelling {
     if (state === "passing") {
       const title = `Green again: ${contract.fields.title}`;
       if (told.has(`${contractId} ${entry.at} ${title}`)) return undefined;
-      await this.#records.create("fyi", { ...fyi, title, what: `${contract.fields.title} was verified passing${by === "" ? "" : ` by ${by}`} at ${entry.at}, after failing.` }, write);
+      const replaces = await this.#replaced(contractId, entry.at);
+      await this.#records.create("fyi", { ...fyi, title, what: `${contract.fields.title} was verified passing${by === "" ? "" : ` by ${by}`} at ${entry.at}, after failing.`, ...replaces }, write);
       return { contract: contractId, title, at: entry.at, released: [] };
     }
     const verdict = `VERDICT ${entry.at}: ${contract.fields.title} verified failing${by === "" ? "" : ` by ${by}`}${entry.note === undefined ? "." : `: ${entry.note}.`}`;
@@ -112,10 +115,20 @@ export class VerdictTelling {
       const carried = folded === undefined ? 1 : (folded.fields.carries ?? 1) + 1;
       const count = carried === 1 ? "" : ` It carries ${carried} still-red verdicts.`;
       const what = `${verdict}${after}${count} ${doing}`;
-      if (folded === undefined) await this.#records.create("fyi", { ...fyi, title, what }, write);
+      if (folded === undefined) await this.#records.create("fyi", { ...fyi, title, what, ...(await this.#replaced(contractId, entry.at)) }, write);
       else await this.#records.edit(folded.id, { at: entry.at, what, carries: carried }, write);
     }
     return { contract: contractId, title, at: entry.at, released, ...(investigated.length === 0 ? {} : { investigated }) };
+  }
+
+  async #replaced(contractId: string, before: string): Promise<{ replaces?: string[] }> {
+    const [fyis, questions] = await Promise.all([this.#records.list("fyi"), this.#records.list("question")]);
+    const named = new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
+    const replaces = fyis
+      .filter(({ id, fields }) => fields.about === contractId && fields.at < before && VERDICT_TITLES.some((prefix) => fields.title.startsWith(prefix)) && !named.has(id))
+      .sort(byCreation)
+      .map(({ id }) => id);
+    return replaces.length === 0 ? {} : { replaces };
   }
 
   async #investigate(contract: SchemaRecord<"contract">, entry: HealthEntry, write: WriteOptions): Promise<string[]> {

@@ -1,6 +1,6 @@
 import type { Change, Line } from "@storytree/library";
 
-import type { LogFoldSnapshot } from "../readings.js";
+import type { LogFoldSnapshot } from "../fold/readings.js";
 
 import type { Keeping, KeptReading } from "./page-reading.js";
 

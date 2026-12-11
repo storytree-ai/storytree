@@ -7,13 +7,13 @@ import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOp
 
 import { thisMachine, type ActivityLog } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
-import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
+import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../fold/readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { endClaim } from "./end-claim.js";
 import { dropHold, holdFor, moveHold } from "./hold.js";
 
-export { attributeFrom, claimFrom, claimsFrom } from "../readings.js";
-export type { Attributed, Claim, ClaimsOptions } from "../readings.js";
+export { attributeFrom, claimFrom, claimsFrom } from "../fold/readings.js";
+export type { Attributed, Claim, ClaimsOptions } from "../fold/readings.js";
 
 export interface ClaimContext {
   readonly log: ActivityLog;

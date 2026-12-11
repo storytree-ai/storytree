@@ -1,6 +1,6 @@
 import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
-import type { SessionVerbContext } from "../sessions/verbs.js";
+import type { SessionVerbContext } from "../activity/verb-context.js";
 import { thisMachine } from "./activity-log.js";
 import { freshnessMs, readTwoMachines } from "./observe.js";
 

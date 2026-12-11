@@ -1,111 +1,27 @@
 import type { Line } from "@storytree/library";
-import { ENDING_KINDS, ends } from "./claims/endings.js";
-import { tierOf, WATCHED_HARNESSES, type Tier } from "@storytree/project-and-caller/caller";
+import { ENDING_KINDS, ends } from "./endings.js";
+import { tierOf } from "@storytree/project-and-caller/caller";
+import { labelOf } from "./labels.js";
+import type { BranchInFolder, CloseOut, Listing, PullState, RunningCommand, Session, SessionApp, SessionOptions, SessionState } from "./session-shape.js";
+
+export { ENDING_KINDS, ENDING_KINDS_SQL, ENDS_STANDING_ON_ID, ENDS_STANDING_ON_UNDER, ends } from "./endings.js";
+export type { Ending, Held } from "./endings.js";
+
+export { CLOUD_MACHINE, labelOf, machineLabel, modelLabel } from "./labels.js";
+export type { BranchInFolder, CloseOut, Listing, PullState, RunningCommand, Session, SessionApp, SessionOptions, SessionState } from "./session-shape.js";
 
 export const QUIET_MS = 30 * 60 * 1000;
-
-export const CLOUD_MACHINE = "cloud";
-
-const CLOUD_HOSTNAME = "vm";
-
-export function machineLabel(hostname: string, names?: ReadonlyMap<string, string>): string {
-  return names?.get(hostname) ?? (hostname === CLOUD_HOSTNAME ? CLOUD_MACHINE : hostname);
-}
-
-const CLAUDE_FAMILIES = ["opus", "sonnet", "haiku", "fable"];
-
-export function modelLabel(model: string): string {
-  const name = model.toLowerCase();
-  const family = CLAUDE_FAMILIES.find((one) => new RegExp(`(^|[^a-z])${one}([^a-z]|$)`).test(name));
-  if (family !== undefined) return family;
-  const generation = /^(?:kimi-)?(k\d+)(?![a-z0-9])/.exec(name);
-  return generation?.[1] ?? model;
-}
 
 export const LONGEST_COMMAND_MS = 12 * 60 * 60 * 1000;
 
 export const CLAUDE_CODE_COMMAND_MS = 10 * 60 * 1000;
 
-export type SessionState = "working" | "waiting" | "ended" | "gone";
-
 export const LEAVE_MS = 60 * 60 * 1000;
-
-export type Listing = "listed" | "done" | "hidden";
-
-export interface CloseOut {
-  safe: boolean;
-  why: string;
-  at: string;
-  verified: boolean;
-  needsYou?: string;
-}
-
-export type SessionApp = "claude-desktop" | "codex";
 
 const MAIN_BRANCHES = new Set(["main", "master"]);
 
 export function isMainBranch(branch: string): boolean {
   return MAIN_BRANCHES.has(branch);
-}
-
-export interface RunningCommand {
-  command: string;
-  since: string;
-}
-
-export interface Session {
-  session: string;
-  harness?: string;
-  label: string;
-  folder?: string;
-  machine?: string;
-  model?: string;
-  worktrees: string[];
-  startedAt: string;
-  lastSeenAt: string;
-  state: SessionState;
-  hooksRunning: boolean;
-  tier: Tier;
-  branches: string[];
-  openWork: string[];
-  branchesByFolder: BranchInFolder[];
-  running: RunningCommand[];
-  app?: SessionApp;
-  archived: boolean;
-  title?: string;
-  name?: string;
-  status?: string;
-  closeOut?: CloseOut;
-  listing: Listing;
-}
-
-export interface BranchInFolder {
-  folder?: string;
-  branch: string;
-  open: boolean;
-  pr?: PullState;
-}
-
-export interface PullState {
-  number: number;
-  draft: boolean;
-  checks?: "pending" | "passing" | "failing";
-  queued: boolean;
-  checksSince?: string;
-  queuedSince?: string;
-  queueWaiting?: true;
-}
-
-export interface SessionOptions {
-  readonly now?: Date;
-  readonly quietMs?: number;
-  readonly leaveMs?: number;
-}
-
-const LABELS: Readonly<Record<string, string>> = Object.fromEntries(WATCHED_HARNESSES.map((harness) => [harness.id, harness.label]));
-
-export function labelOf(harness: string | undefined): string {
-  return harness === undefined ? "an unnamed harness" : (LABELS[harness] ?? harness);
 }
 
 const ABOUT_OTHERS: ReadonlySet<Line["kind"]> = new Set(["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked", "manager-reported"]);

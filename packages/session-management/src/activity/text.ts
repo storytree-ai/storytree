@@ -1,4 +1,4 @@
-import { labelOf } from "../sessions/index.js";
+import { labelOf } from "../fold/readings.js";
 import type { Line } from "@storytree/library";
 
 const BECAUSE = { idle: "idle", gone: "gone", restart: "machine restarted", "closed-out": "closed out", stopped: "heartbeat stopped" } as const;

@@ -1,6 +1,6 @@
 import { verb, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
-import type { SessionVerbContext } from "../sessions/verbs.js";
+import type { SessionVerbContext } from "../activity/verb-context.js";
 import type { Claim } from "./claims.js";
 
 function partOf(claim: Claim): string {

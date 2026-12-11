@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { ACTIVITY_DATABASE, openActivityLog, type ActivityLog, type LockedLog } from "../activity/index.js";
 import { claim, claimRefusal, readClaims } from "./index.js";
-import { claimsFrom, sessionsFrom } from "../readings.js";
+import { claimsFrom, sessionsFrom } from "../fold/readings.js";
 import { readSessions } from "../sessions/index.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";

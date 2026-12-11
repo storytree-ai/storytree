@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import type { Beat } from "../readings.js";
+import type { Beat } from "../fold/readings.js";
 
 export const BEATS_SCHEMA_FILE = import.meta.url;
 

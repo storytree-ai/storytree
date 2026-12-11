@@ -5,7 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./readings": "./src/readings.ts",
+    "./readings": "./src/fold/readings.ts",
     "./claim-mark": "./src/claims/claim-mark.ts",
     "./arc-sessions": "./src/claims/arc-sessions.ts",
     "./page-reading": "./src/page-reading/index.ts",

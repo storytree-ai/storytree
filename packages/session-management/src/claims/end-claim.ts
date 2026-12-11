@@ -1,7 +1,7 @@
 import type { IncrementStatus, Library, Line, NewLine, WriteOptions } from "@storytree/library";
 
 import type { LockedLog } from "../activity/activity-log.js";
-import type { Ending } from "./endings.js";
+import type { Ending } from "../fold/readings.js";
 import { dropEnded, type LeaseScope } from "./hold.js";
 
 type On = { capability: string; increment?: undefined } | { increment: string; capability?: undefined };

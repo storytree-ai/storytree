@@ -1,7 +1,7 @@
 import type { Library, Line } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";
-import type { PlacedFile } from "../claims/file-owners.js";
+import type { PlacedFile } from "../activity/verb-context.js";
 import { ContextFold, readingLines, transcriptOf, type ModelUsage } from "../context/index.js";
 import { dollarsOf } from "./prices.js";
 

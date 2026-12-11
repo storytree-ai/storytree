@@ -10,7 +10,7 @@ import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/
 import { learn } from "../hooks/learned-limits.js";
 import { BRANCH_GIT_STEP, gitRunner, type GitRunner } from "./branch-states.js";
 import { allOpenPullsThrough, type OpenPull } from "../claims/merges.js";
-import { logReading } from "../readings.js";
+import { logReading } from "../fold/readings.js";
 import { lookAsApp, projectFolder, resolveBranches, sessionsFrom } from "./index.js";
 
 test("4.10 each branch a session worked on is marked resolved once its pull request merged (any machine), or, on the machine it was worked on, once it has nothing ahead of main or is deleted; one still ahead stays open, and one that gains work after it resolved is open again; a state is written only when it changes", async () => {

@@ -126,7 +126,7 @@ test("4.40 · a burst of lines from one session judges only that session again: 
   assert.deepEqual(after, sessionsFrom([...lines, ...[1, 2, 3].map((n) => ({ seq: last.seq + n, project: "p", at, session: busy, source: "hook", kind: "file-edited", files: ["/work/y.ts"] }) as Line)], options));
 });
 
-test("4.46 · a fold names the sessions with a line of their own it has never folded, and folds such a session's earlier lines as what they say of it alone: it reads as the whole history reads it, and the claims and branches the fold holds stand", () => {
+test("23.1 · a fold names the sessions with a line of their own it has never folded, and folds such a session's earlier lines as what they say of it alone: it reads as the whole history reads it, and the claims and branches the fold holds stand", () => {
   const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
   const line = (seq: number, session: string, kind: string, more: Record<string, unknown> = {}) => ({ seq, project: "p", at: at(seq), session, source: "hook", kind, ...more }) as Line;
   const here = line(2, "here", "session-started", { folder: "/here" });
@@ -151,7 +151,7 @@ test("4.46 · a fold names the sessions with a line of their own it has never fo
   assert.equal(fold.sessions(options).find(({ session }) => session === "here")?.name, undefined, "a session it already knows is left as it is");
 });
 
-test("4.48 · the open pull requests in CI and in the merge queue are counted from their branch states, each once by its latest line, by the one in-CI test: its checks pending, or in the queue", () => {
+test("23.2 · the open pull requests in CI and in the merge queue are counted from their branch states, each once by its latest line, by the one in-CI test: its checks pending, or in the queue", () => {
   const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
   const state = (seq: number, of: string, more: Record<string, unknown>) => ({ seq, project: "p", at: at(seq), session: "watch", source: "hook", kind: "branch-state", of, open: true, how: "ahead", ...more }) as Line;
   const fold = new LogFold();

@@ -1,9 +1,8 @@
 import path from "node:path";
 
-import { verb, VerbRefusal, type Verb, type VerbContext, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
+import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
-import type { ActivityLog } from "../activity/index.js";
-import type { PlacedFile } from "../claims/file-owners.js";
+import type { SessionVerbContext } from "../activity/verb-context.js";
 import { SESSION_NAME_LIMIT } from "./name.js";
 
 import { NOTICEBOARD_BOARD, NOTICEBOARD_VERBS } from "../claims/board-verbs.js";
@@ -12,10 +11,7 @@ import { MACHINE_VERBS } from "../machines/verbs.js";
 
 export { MACHINE_VERBS };
 
-export interface SessionVerbContext extends VerbContext {
-  readonly log: ActivityLog;
-  placeFiles?(paths: readonly string[]): Promise<readonly PlacedFile[]>;
-}
+export type { SessionVerbContext };
 
 const name = verb({
   command: { family: "session", name: "name", summary: `name this session's row in the sessions list, in ${SESSION_NAME_LIMIT} characters or fewer; again when the work shifts` },

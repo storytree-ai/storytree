@@ -1,7 +1,7 @@
 import type { Library } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";
-import { holdersOf, isMainBranch, LogFold, type Claim, type Restart } from "../readings.js";
+import { holdersOf, isMainBranch, LogFold, type Claim, type Restart } from "../fold/readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { COMMANDS_MS, isClosed, thisRestart } from "./claims.js";
 import { ghAllOpenPulls, type AllOpenPulls, type OpenPull } from "./merges.js";

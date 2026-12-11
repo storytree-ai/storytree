@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { Line } from "@storytree/library";
 import { due, type MergeContext } from "../claims/merges.js";
-import type { SessionApp } from "../readings.js";
+import type { SessionApp } from "../fold/readings.js";
 import { scrub } from "../transcripts/scrub.js";
 
 export interface AppPlaces {

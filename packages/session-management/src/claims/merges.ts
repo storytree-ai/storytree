@@ -7,7 +7,7 @@ import type { Library, Line } from "@storytree/library";
 import type { ActivityLog } from "../activity/index.js";
 export { currentBranch } from "../activity/branch.js";
 import { ask } from "../sessions/ask.js";
-import { claimsFrom, partOf } from "../readings.js";
+import { claimsFrom, partOf } from "../fold/readings.js";
 import { readClaims, type Claim } from "./claims.js";
 import { endClaim } from "./end-claim.js";
 

@@ -4,8 +4,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const script = new URL('./firewall.sh', import.meta.url).pathname;
+const script = fileURLToPath(new URL('./firewall.sh', import.meta.url));
 const linuxOnly = { skip: process.platform !== 'linux' && 'platform:linux: firewall.sh runs only on the Mint box' };
 
 function run(args, { tailscale = true, defaults = 'IPV6=no\n', uid = '1000' } = {}) {

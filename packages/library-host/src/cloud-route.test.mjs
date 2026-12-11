@@ -4,8 +4,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const script = new URL('./cloud-route.sh', import.meta.url).pathname;
+const script = fileURLToPath(new URL('./cloud-route.sh', import.meta.url));
 const linuxOnly = { skip: process.platform !== 'linux' && 'platform:linux: cloud-route.sh runs only on the Mint box' };
 const unit = name => execFileSync('bash', ['-c', `source "$1"; ${name}`, 'cloud-route-test', script], { encoding: 'utf8' });
 const settings = text => text.split('\n').filter(l => /^[A-Za-z]+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]);

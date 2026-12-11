@@ -1,12 +1,16 @@
-import type { Project } from "../../project/index.js";
-import type { SchemaRecord } from "../../records/index.js";
+import type { SchemaRecord, SchemaRecords, Transactions } from "../../records/index.js";
 
 export interface ArcMessage {
   readonly record: SchemaRecord;
   readonly project: string;
 }
 
-type MessageProject = Pick<Project, "name" | "transactions" | "records" | "factory">;
+interface MessageProject {
+  readonly name: string;
+  readonly transactions: Transactions;
+  readonly records: SchemaRecords;
+  readonly factory: MessageProject | undefined;
+}
 
 export async function arcMessages(project: MessageProject, id: string): Promise<ArcMessage[]> {
   const [local, external, replaced] = await Promise.all([

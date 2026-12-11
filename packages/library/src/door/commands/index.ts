@@ -227,8 +227,7 @@ function linkingLines(linking: readonly Stored[], id: string): string[] {
   return linking.map((record) => `  ${record.id}  [${record.type}]  ${labelOf(record.fields)}${justificationSaid(record.fields, id, "  ")}`);
 }
 
-async function linkedFromLines(library: Library, record: Stored): Promise<string[]> {
-  const linking = await library.linkingIn(record.id);
+async function linkedFromLines(library: Library, record: Stored, linking: readonly Stored[]): Promise<string[]> {
   return [...(await supersededLines(library, record)), ...(linking.length === 0 ? [] : ["Linked from:", ...linkingLines(linking, record.id)])];
 }
 
@@ -278,7 +277,8 @@ const read = verb({
     const missing = ids.filter((_, index) => records[index] === null);
     if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}" in ${where}`).join("\n"));
     const named = await Promise.all((records as Stored[]).map((record) => withDependsOn(library, record)));
-    const parts = bare ? named.map((): string[] => []) : await Promise.all(named.map(async (record) => [...(record.type === "story" || record.type === "capability" ? (await attachedTo(library, record.id, record.type === "story")).lines : await decisionLinks(library, record)), ...(await linkedFromLines(library, record))]));
+    const linkingAll = bare ? new Map<string, Stored[]>() : await library.linkingInAll(named.map((record) => record.id));
+    const parts = bare ? named.map((): string[] => []) : await Promise.all(named.map(async (record) => [...(record.type === "story" || record.type === "capability" ? (await attachedTo(library, record.id, record.type === "story")).lines : await decisionLinks(library, record)), ...(await linkedFromLines(library, record, linkingAll.get(record.id) ?? []))]));
     if (field !== undefined) {
       if (named.length > 1 || withLinked) throw new VerbRefusal("--field reads one record's field; give one id", { misuse: true });
       const record = named[0]!;

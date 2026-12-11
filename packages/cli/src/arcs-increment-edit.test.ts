@@ -16,7 +16,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("3.51 · `arc increment new --none-needed <reason>` passes an explicit-none prediction to parking, and `arc increment edit --none-needed <reason>` replaces it", async () => {
+test("arc-surface 3.51 · `arc increment new --none-needed <reason>` passes an explicit-none prediction to parking, and `arc increment edit --none-needed <reason>` replaces it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -33,7 +33,7 @@ test("3.51 · `arc increment new --none-needed <reason>` passes an explicit-none
   });
 });
 
-test("3.51 · `arc increment edit --none-needed none` clears an increment's existing noneNeeded reason through the command line", async () => {
+test("arc-surface 3.51 · `arc increment edit --none-needed none` clears an increment's existing noneNeeded reason through the command line", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);

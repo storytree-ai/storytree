@@ -167,7 +167,7 @@ for (const harness of ["claude-code", "codex"] as const) test(`3.22 ${harness} s
   });
 });
 
-test("3.3 with storytree stopped, with garbage input, or outside a storytree project, the command exits cleanly in under half a second and writes nothing", async () => {
+test("22.1 with storytree stopped, with garbage input, or outside a storytree project, the command exits cleanly in under half a second and writes nothing", async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
@@ -252,7 +252,7 @@ test("3.77 a session id that is not a plain file name (a path out of the folder,
   });
 });
 
-test("3.3 a session whose remembered folder is empty, only blank, or unreadable writes nothing for its command from outside the project, and traces no failure", { timeout: 150_000 }, async () => {
+test("22.1 a session whose remembered folder is empty, only blank, or unreadable writes nothing for its command from outside the project, and traces no failure", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
@@ -303,7 +303,7 @@ test("a folder set up for a project that was then deleted writes no lines under 
   });
 });
 
-test("3.4 it runs on Windows without a Unix shell, and it never prints anything the agent would see, even when storytree cannot be reached", async () => {
+test("22.2 it runs on Windows without a Unix shell, and it never prints anything the agent would see, even when storytree cannot be reached", async () => {
   const project = uniqueProjectName();
   const silent = createServer(() => {});
   await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));

@@ -8,6 +8,7 @@ import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { readSessions } from "../sessions/index.js";
 import { claim, claimRefusal, land, readAttribution, release, releaseFor } from "./index.js";
 import { withWorld, arcOf, clockPastLastLine } from "../testing/claims-world.js";
+import { refusalText } from "../tools.js";
 
 test('5.1 session A claims "email form", and the claim shows A and the reason', async () => {
   await withWorld(async ({ log, project, emailForm, as }) => {
@@ -21,13 +22,14 @@ test('5.1 session A claims "email form", and the claim shows A and the reason', 
 });
 
 test("5.2 B's claim on it is refused, naming A, and a claim-refused line records it; once A has been idle past the quiet time, B's claim succeeds", async () => {
-  await withWorld(async ({ log, project, emailForm, as }) => {
+  await withWorld(async ({ log, library, project, emailForm, as }) => {
     const quietMs = 1_000;
     assert.equal((await claim(as("A"), emailForm, "building the email form")).ok, true);
 
     const refused = await claim(as("B"), emailForm, "I want it too");
     assert.equal(refused.ok, false);
     assert.ok(!refused.ok && refused.refused === "held");
+    assert.match(await refusalText(library, emailForm, refused), /^"1 · Email form" \(capability_[0-9a-f]+\) is held by Claude Code session A/, "the refusal names the held capability by its title");
     assert.deepEqual({ session: refused.holder.session, label: refused.holder.label, reason: refused.holder.reason }, {
       session: "A",
       label: "Claude Code",

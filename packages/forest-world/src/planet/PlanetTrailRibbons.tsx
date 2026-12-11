@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, PerspectiveCamera, ShaderMaterial, Vector3, type Camera, type Mesh, type Object3D } from 'three';
 import { usePlanetGrowth } from './PlanetGrowth.js';
-import { advanceLaneClock, LANE_DOTS, LANE_STRANDS, laneDrawn, laneScale, laneDrawSeconds, laneHead, laneHeads, laneProgress, laneShown, restShown, SEA_LANE, SEA_LANE_FILL, SEA_LANE_ONE, type LaneRoute, type RestStretch } from './lanes.js';
+import { advanceLaneClock, LANE_DASH, laneDrawn, laneScale, laneDrawSeconds, laneHead, laneHeads, laneProgress, laneShown, restShown, SEA_LANE, type LaneRoute, type RestStretch } from './lanes.js';
 
 export function laneRibbon(route: { points: Vector3[]; widths: readonly number[] }, lift = 0): BufferGeometry {
   const position: number[] = [], sideways: number[] = [], along: number[] = [], index: number[] = [];
@@ -61,78 +61,67 @@ export function drawLane(material: ShaderMaterial, progress: number, head: numbe
   material.uniforms.uScale!.value = scale;
 }
 
-export function laneDots(stretches: readonly RestStretch[], lift = 0.08): BufferGeometry {
-  const position: number[] = [], ahead: number[] = [], corner: number[] = [], size: number[] = [], order: number[] = [], across: number[] = [],
-    ends: number[] = [], bright: number[] = [], index: number[] = [];
+export function laneDashes(stretches: readonly RestStretch[], lift = 0.08): BufferGeometry {
+  const position: number[] = [], sideways: number[] = [], along: number[] = [], length: number[] = [], index: number[] = [];
   for (const stretch of stretches) {
-    const perStrand = stretch.dots.length / stretch.strands;
-    stretch.dots.forEach(({ at, along, across: out, ends: [from, to] }, k) => {
-      const p = at.clone().addScaledVector(at.clone().normalize(), lift), first = position.length / 3;
-      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-        position.push(...p.toArray());
-        ahead.push(...along.toArray());
-        corner.push(u, v);
-        size.push(stretch.size);
-        order.push(k % perStrand);
-        across.push(out);
-        ends.push(from, to);
-        bright.push(stretch.bright);
+    const first = position.length / 3;
+    stretch.points.forEach((point, i) => {
+      const radial = point.clone().normalize(), p = point.clone().addScaledVector(radial, lift);
+      const tangent = stretch.points[Math.min(stretch.points.length - 1, i + 1)]!.clone().sub(stretch.points[Math.max(0, i - 1)]!);
+      const side = radial.clone().cross(tangent).normalize().multiplyScalar(stretch.width / 2);
+      for (const sign of [-1, 1]) {
+        position.push(...p.clone().addScaledVector(side, sign).toArray());
+        sideways.push(...side.clone().multiplyScalar(sign).toArray());
+        along.push(stretch.along[i]!);
+        length.push(stretch.length);
       }
-      index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+      const v = first + 2 * i;
+      if (i) index.push(v - 2, v - 1, v, v - 1, v + 1, v);
     });
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
-  geometry.setAttribute('ahead', new Float32BufferAttribute(ahead, 3));
-  geometry.setAttribute('corner', new Float32BufferAttribute(corner, 2));
-  geometry.setAttribute('size', new Float32BufferAttribute(size, 1));
-  geometry.setAttribute('order', new Float32BufferAttribute(order, 1));
-  geometry.setAttribute('across', new Float32BufferAttribute(across, 1));
-  geometry.setAttribute('ends', new Float32BufferAttribute(ends, 2));
-  geometry.setAttribute('bright', new Float32BufferAttribute(bright, 1));
+  geometry.setAttribute('sideways', new Float32BufferAttribute(sideways, 3));
+  geometry.setAttribute('along', new Float32BufferAttribute(along, 1));
+  geometry.setAttribute('length', new Float32BufferAttribute(length, 1));
   geometry.setAttribute('shown', new Float32BufferAttribute(new Array<number>(position.length / 3).fill(1), 1));
   geometry.setIndex(index);
   geometry.computeBoundingSphere();
   return geometry;
 }
 
-export const LANE_BRIGHT = { mix: 0.6, opacity: 0.33 } as const;
-
-export function laneDotMaterial(): ShaderMaterial {
+export function laneDashMaterial(): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { uColour: { value: new Color(SEA_LANE) }, uBright: { value: new Color(SEA_LANE_FILL) }, uOpacity: { value: LANE_DOTS.opacity }, uScale: { value: 1 },
-      uFan: { value: LANE_STRANDS.fan * SEA_LANE_ONE }, uMix: { value: LANE_BRIGHT.mix }, uMore: { value: LANE_BRIGHT.opacity } },
-    vertexShader: `attribute vec3 ahead; attribute vec2 corner; attribute float size; attribute float order; attribute float shown;
-attribute float across; attribute vec2 ends; attribute float bright;
-uniform float uScale; uniform float uFan;
-varying vec2 vCorner; varying float vShown; varying float vBright;
+    uniforms: { uColour: { value: new Color(SEA_LANE) }, uOpacity: { value: LANE_DASH.opacity }, uScale: { value: 1 },
+      uDash: { value: LANE_DASH.dash }, uGap: { value: LANE_DASH.gap } },
+    vertexShader: `attribute float along; attribute float length; attribute float shown; attribute vec3 sideways;
+uniform float uScale;
+varying float vAlong; varying float vLength; varying float vShown;
 void main() {
-  vec3 side = normalize(cross(normalize(position), ahead)), forward = normalize(cross(side, normalize(position)));
-  vCorner = corner;
-  vBright = bright;
-  vShown = shown * (mod(order + 0.5, uScale) < 1.0 ? 1.0 : 0.0);
-  float spread = smoothstep(0.0, uFan * uScale, min(ends.x, ends.y));
-  vec3 centre = position + side * across * uScale * spread;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(centre + (forward * corner.x + side * corner.y) * size * uScale * 0.5, 1.0);
+  vAlong = along;
+  vLength = length;
+  vShown = shown;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position + sideways * (uScale - 1.0), 1.0);
 }`,
-    fragmentShader: `uniform vec3 uColour; uniform vec3 uBright; uniform float uOpacity; uniform float uMix; uniform float uMore;
-varying vec2 vCorner; varying float vShown; varying float vBright;
+    fragmentShader: `uniform vec3 uColour; uniform float uOpacity; uniform float uScale; uniform float uDash; uniform float uGap;
+varying float vAlong; varying float vLength; varying float vShown;
 void main() {
-  if (vShown < 0.5 || dot(vCorner, vCorner) > 1.0) discard;
-  gl_FragColor = vec4(mix(uColour, uBright, uMix * vBright), min(1.0, uOpacity * (1.0 + uMore * vBright)));
+  float dash = uDash * uScale, gap = uGap * uScale, start = gap * 0.5;
+  if (vShown < 0.5 || vAlong < start || vAlong > vLength - start || mod(vAlong - start, dash + gap) >= dash) discard;
+  gl_FragColor = vec4(uColour, uOpacity);
 }`,
     transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
 }
 
-export function drawDots(material: ShaderMaterial, geometry: BufferGeometry, stretches: readonly RestStretch[], selected: boolean, island: (story: string) => number, scale = 1): boolean {
-  material.uniforms.uOpacity!.value = LANE_DOTS.opacity * (selected ? LANE_DOTS.dim : 1);
+export function drawDashes(material: ShaderMaterial, geometry: BufferGeometry, stretches: readonly RestStretch[], selected: boolean, island: (story: string) => number, scale = 1): boolean {
+  material.uniforms.uOpacity!.value = LANE_DASH.opacity * (selected ? LANE_DASH.dim : 1);
   material.uniforms.uScale!.value = scale;
   const shown = geometry.getAttribute('shown') as Float32BufferAttribute;
   let at = 0, changed = false;
   for (const stretch of stretches) {
     const value = restShown(stretch, island) ? 1 : 0;
-    for (let i = 0; i < stretch.dots.length * 4; i++, at++) if (shown.getX(at) !== value) { shown.setX(at, value); changed = true; }
+    for (let i = 0; i < stretch.points.length * 2; i++, at++) if (shown.getX(at) !== value) { shown.setX(at, value); changed = true; }
   }
   if (changed) shown.needsUpdate = true;
   return changed;
@@ -146,20 +135,19 @@ export function worldPerPixel(object: Object3D, geometry: BufferGeometry, camera
 }
 
 export function RestLanes({ stretches, selected, scale }: { stretches: readonly RestStretch[]; selected: boolean; scale: { current: number } }) {
-  const dots = useMemo(() => ({ geometry: laneDots(stretches), material: laneDotMaterial() }), [stretches]);
-  useEffect(() => () => { dots.geometry.dispose(); dots.material.dispose(); }, [dots]);
+  const dashes = useMemo(() => ({ geometry: laneDashes(stretches), material: laneDashMaterial() }), [stretches]);
+  useEffect(() => () => { dashes.geometry.dispose(); dashes.material.dispose(); }, [dashes]);
   const { invalidate } = useThree();
   const growth = usePlanetGrowth();
   const mesh = useRef<Mesh>(null);
-  drawDots(dots.material, dots.geometry, stretches, selected, growth.island, scale.current);
-  useEffect(() => { invalidate(); }, [dots, selected, invalidate]);
+  drawDashes(dashes.material, dashes.geometry, stretches, selected, growth.island, scale.current);
+  useEffect(() => { invalidate(); }, [dashes, selected, invalidate]);
   useFrame(({ camera, size }) => {
-    if (mesh.current) scale.current = laneScale(worldPerPixel(mesh.current, dots.geometry, camera, size.height));
-    if (drawDots(dots.material, dots.geometry, stretches, selected, growth.island, scale.current)) invalidate();
+    if (mesh.current) scale.current = laneScale(worldPerPixel(mesh.current, dashes.geometry, camera, size.height));
+    if (drawDashes(dashes.material, dashes.geometry, stretches, selected, growth.island, scale.current)) invalidate();
   });
-  return <group name="pathways:rest-lanes" userData={{ stretches: stretches.length, strands: stretches.reduce((n, s) => n + s.strands, 0),
-    dots: stretches.reduce((n, s) => n + s.dots.length, 0) }}>
-    <mesh ref={mesh} name="lane-dots" geometry={dots.geometry} material={dots.material} raycast={ignoreRay} renderOrder={1} />
+  return <group name="pathways:rest-lanes" userData={{ stretches: stretches.length }}>
+    <mesh ref={mesh} name="lane-dashes" geometry={dashes.geometry} material={dashes.material} raycast={ignoreRay} renderOrder={1} />
   </group>;
 }
 

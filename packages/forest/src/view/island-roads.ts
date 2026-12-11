@@ -1,4 +1,4 @@
-import { BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, FrontSide, Group, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from "three";
+import { BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from "three";
 import { inTunnelMouth, MOUTH_ROOM, type IslandRoads } from "../territories/island-roads.js";
 import { LIGHT, type IslandRelief } from "../territories/island-relief.js";
 import { hollowRing, PICK_GOLD, RING_LEAST_PX } from "./open-work.js";
@@ -138,51 +138,28 @@ function standingPosts(group: Group, roads: IslandRoads, relief: IslandRelief, o
   });
 }
 
-export const PORTAL = { stone: "#f3efe4", band: 0.28, wing: 2.2, spring: 0.12, mouth: "#15191c", lean: 1.0, most: 0.3, floor: 0.7, dusk: 0.8, lip: 2.2 } as const;
+export const PORTAL = { stone: "#f3efe4", mouth: "#15191c", band: 0.4, length: 1.7, start: 0.06, floor: 0.7, dusk: 0.35 } as const;
 const roadHalf = (width: number, scale: number) => (width - MOUTH_ROOM * scale) / 2;
 
 function tunnelPortals(group: Group, roads: IslandRoads, relief: IslandRelief, onGround: (p: Point) => Vector3): void {
-  const mouth = new MeshBasicMaterial({ color: PORTAL.mouth, transparent: true, opacity: 1, side: FrontSide, forceSinglePass: true, depthWrite: false });
+  const mouth = new MeshBasicMaterial({ color: PORTAL.mouth, transparent: true, opacity: 1, side: DoubleSide, forceSinglePass: true, depthWrite: false });
   roads.portals.forEach((portal, i) => {
-    const r = portal.width / 2, band = r * PORTAL.band, spring = r * PORTAL.spring, tall = spring + r + band;
-    const tunnel = relief.tunnels.find((t) => [t.pts[0]!, t.pts.at(-1)!].some((q) => Math.hypot(q.x - portal.at.x, q.z - portal.at.z) < 1e-6));
-    const run = tunnel === undefined ? Infinity : tunnel.pts.reduce((s, q, k) => (k ? s + Math.hypot(q.x - tunnel.pts[k - 1]!.x, q.z - tunnel.pts[k - 1]!.z) : 0), 0);
-    const base = onGround(portal.at).y + relief.raise(portal.at) + 0.02 * relief.scale, lean = Math.min(PORTAL.lean, run * PORTAL.most / tall);
-    const face = (u: number, v: number) => {
-      const g = onGround({ x: portal.at.x + portal.along.x * u + portal.into.x * v * lean, z: portal.at.z + portal.along.z * u + portal.into.z * v * lean });
-      return [g.x, base + v, g.z];
+    const r = portal.width / 2, band = r * PORTAL.band, start = PORTAL.start * relief.scale, end = start + r * PORTAL.length;
+    const base = onGround(portal.at).y + relief.raise(portal.at) + 0.02 * relief.scale;
+    const world = (u: number, w: number): Point => ({ x: portal.at.x + portal.along.x * u + portal.into.x * w, z: portal.at.z + portal.along.z * u + portal.into.z * w });
+    const flat = (u: number, w: number, lift = 0) => { const g = onGround(world(u, w)); return [g.x, base + lift * relief.scale, g.z]; };
+    const outline = (reach: number) => {
+      const centre = end - r;
+      return [[-reach, start], ...Array.from({ length: 13 }, (_, k) => { const a = Math.PI - k * Math.PI / 12; return [reach * Math.cos(a), centre + reach * Math.sin(a)]; }), [reach, start]] as [number, number][];
     };
-    const outline = (w: number) => [[-w, 0], [-w, spring], ...Array.from({ length: 13 }, (_, k) => { const a = Math.PI - k * Math.PI / 12; return [w * Math.cos(a), spring + w * Math.sin(a)]; }), [w, 0]] as [number, number][];
-    const inner = outline(r), dark: number[] = [], ring: number[] = [], colours: number[] = [];
-    const stone = new Color(PORTAL.stone), front = shade(stone, { x: -portal.into.x, z: -portal.into.z }), top = stone.clone().multiplyScalar(WALL_SHADE.lit + 0.1);
-    const out = new Vector3(-portal.into.x, 0.2, -portal.into.z);
-    const wound = (a: number[], b: number[], c: number[]) => {
-      const n = new Vector3(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!).cross(new Vector3(c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!));
-      return n.dot(out) >= 0 ? [...a, ...b, ...c] : [...a, ...c, ...b];
-    };
-    const tri = (into: number[], a: number[], b: number[], c: number[]) => into.push(...wound(a, b, c));
-    const quad = (a: number[], b: number[], c: number[], d: number[], colour: Color) => { tri(ring, a, b, c); tri(ring, a, c, d); for (let k = 0; k < 6; k++) colours.push(colour.r, colour.g, colour.b); };
-    const wide = r + band * PORTAL.wing, high = spring + r + band;
-    const edge = ([u, v]: [number, number]): [number, number] => {
-      if (v <= spring + 1e-9) return [Math.sign(u) * wide, v];
-      const du = u, dv = v - spring, t = Math.min(Math.abs(du) > 1e-9 ? wide / Math.abs(du) : Infinity, (high - spring) / dv);
-      return [du * t, spring + dv * t];
-    };
+    const inner = outline(r), outer = outline(r + band), dark: number[] = [], ring: number[] = [], colours: number[] = [];
+    const stone = new Color(PORTAL.stone), middle = (start + end) / 2;
+    for (let k = 1; k + 1 < inner.length; k++) dark.push(...flat(0, middle, 0.01), ...flat(inner[k]![0], inner[k]![1], 0.01), ...flat(inner[k + 1]![0], inner[k + 1]![1], 0.01));
     for (let k = 0; k + 1 < inner.length; k++) {
-      const [a, b] = [inner[k]!, inner[k + 1]!], [c, d] = [edge(a), edge(b)];
-      tri(dark, face(0, spring), face(a[0], a[1]), face(b[0], b[1]));
-      quad(face(a[0], a[1]), face(c[0], c[1]), face(d[0], d[1]), face(b[0], b[1]), front);
+      const [a, b, c, d] = [inner[k]!, inner[k + 1]!, outer[k + 1]!, outer[k]!], out = world((c[0] + d[0]) / 2 - (a[0] + b[0]) / 2, (c[1] + d[1]) / 2 - (a[1] + b[1]) / 2);
+      const lit = shade(stone, { x: out.x - portal.at.x, z: out.z - portal.at.z });
+      for (const q of [a, b, c, a, c, d]) { ring.push(...flat(q[0], q[1], 0.03)); colours.push(lit.r, lit.g, lit.b); }
     }
-    for (const side of [-1, 1]) {
-      const corner = face(side * wide, high), atTop = edge([0, spring + r]), atSide = edge([side * r * Math.SQRT1_2, spring + r * Math.SQRT1_2]);
-      tri(ring, corner, face(atTop[0], atTop[1]), face(atSide[0], atSide[1]));
-      for (let k = 0; k < 3; k++) colours.push(front.r, front.g, front.b);
-    }
-    const back = (u: number, v: number) => { const q = face(u, v); return [q[0]! + portal.into.x * band * PORTAL.lip, q[1]!, q[2]! + portal.into.z * band * PORTAL.lip]; };
-    out.set(0, 1, 0);
-    quad(face(-wide, high), face(wide, high), back(wide, high), back(-wide, high), top);
-    out.set(-portal.into.x, 0.2, -portal.into.z);
-    tri(dark, face(-r, 0), face(r, 0), face(0, spring));
     const made = (positions: number[], material: MeshBasicMaterial, name: string, order: number) => {
       const geometry = new BufferGeometry();
       geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
@@ -193,23 +170,21 @@ function tunnelPortals(group: Group, roads: IslandRoads, relief: IslandRelief, o
       return mesh;
     };
     made(dark, mouth, `tunnel-mouth:${i}`, 4).raycast = () => {};
-    const half = Math.min(r * 0.8, roadHalf(portal.width, relief.scale)), deep = Math.max(...inner.map(([, v]) => v)) * lean * PORTAL.floor;
-    const ground = (u: number, w: number) => { const g = onGround({ x: portal.at.x + portal.along.x * u + portal.into.x * w, z: portal.at.z + portal.along.z * u + portal.into.z * w }); return [g.x, base + 0.01 * relief.scale, g.z]; };
-    const lit = new Color(ROAD.colour).lerp(new Color(PORTAL.mouth), 0.45);
-    const before = -r * PORTAL.dusk, rows = [[before, 0], [0, 1], [deep, 0]] as const, floorAt: number[] = [], floorColours: number[] = [];
+    const half = Math.min(r * 0.8, roadHalf(portal.width, relief.scale)), road = new Color(ROAD.colour), sunk = road.clone().lerp(new Color(PORTAL.mouth), 0.9);
+    const rows = [[start, road, 1], [start + (end - start) * PORTAL.dusk, road.clone().lerp(sunk, 0.5), 1], [end - r * 0.2, sunk, 0]] as const, floorAt: number[] = [], floorColours: number[] = [];
     for (let k = 0; k + 1 < rows.length; k++) {
-      const [[w0, a0], [w1, a1]] = [rows[k]!, rows[k + 1]!];
-      floorAt.push(...ground(-half, w0), ...ground(half, w0), ...ground(half, w1), ...ground(-half, w0), ...ground(half, w1), ...ground(-half, w1));
-      for (const a of [a0, a0, a1, a0, a1, a1]) floorColours.push(lit.r, lit.g, lit.b, a);
+      const [[w0, c0, a0], [w1, c1, a1]] = [rows[k]!, rows[k + 1]!];
+      floorAt.push(...flat(-half, w0, 0.02), ...flat(half, w0, 0.02), ...flat(half, w1, 0.02), ...flat(-half, w0, 0.02), ...flat(half, w1, 0.02), ...flat(-half, w1, 0.02));
+      for (const [c, a] of [[c0, a0], [c0, a0], [c1, a1], [c0, a0], [c1, a1], [c1, a1]] as const) floorColours.push(c.r, c.g, c.b, a);
     }
     const floor = made(floorAt, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, side: DoubleSide, forceSinglePass: true, depthWrite: false }), `tunnel-floor:${i}`, 4.05);
     floor.geometry.setAttribute("color", new Float32BufferAttribute(floorColours, 4));
     floor.raycast = () => {};
-    const arch = made(ring, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, side: FrontSide, forceSinglePass: true, depthWrite: false }), `tunnel-portal:${i}`, 4.1);
-    arch.geometry.setAttribute("color", new Float32BufferAttribute(colours, 3));
+    const lip = made(ring, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, side: DoubleSide, forceSinglePass: true, depthWrite: false }), `tunnel-portal:${i}`, 4.1);
+    lip.geometry.setAttribute("color", new Float32BufferAttribute(colours, 3));
     const gate = roads.gates.findIndex((g) => Math.hypot(g.at.x - portal.border.x, g.at.z - portal.border.z) < 1e-6);
-    arch.userData = gate < 0 ? { portal: true, links: portal.links, base } : { portal: true, links: portal.links, base, gate: true, index: gate, between: roads.gates[gate]!.between };
-    if (gate < 0) arch.raycast = () => {};
+    lip.userData = gate < 0 ? { portal: true, links: portal.links, base } : { portal: true, links: portal.links, base, gate: true, index: gate, between: roads.gates[gate]!.between };
+    if (gate < 0) lip.raycast = () => {};
   });
 }
 

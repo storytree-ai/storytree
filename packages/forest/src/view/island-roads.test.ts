@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Box3, Color, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3, type Object3D } from "three";
+import { Box3, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3, type Object3D } from "three";
 
 import { islandRoads } from "../territories/island-roads.js";
 import { islandRelief } from "../territories/island-relief.js";
@@ -8,7 +8,7 @@ import { linkLayout, LIBRARY_LAND } from "../territories/link-layout.js";
 import type { Coast, Point } from "../territories/territories.js";
 import { capabilityPlates } from "./nameplates.js";
 import { presentTerritories } from "./globe-surfaces.js";
-import { gateOf, islandRoadMarks, landFill, LIT, PORTAL, ringGate, ROAD } from "./island-roads.js";
+import { gateOf, islandRoadMarks, landFill, LIT, PORTAL, ringGate, ROAD, WALL_SHADE } from "./island-roads.js";
 import { openWorkLayer, openWorkMarks, RING_PX, sizeOpenWork } from "./open-work.js";
 import { answerFeedbackPicks, FEEDBACK_PICK_EVENT, feedbackPick, gateAfterSelection, pickClick } from "./planet-navigation.js";
 import { territoryLand } from "./territory-land.js";
@@ -274,26 +274,41 @@ test("3.88 · a tunnel portal that stands as its road's gate is picked as that g
   assert.ok(asGate > 0, "a portal stands as its road's gate");
 });
 
-test("3.77 a road that must cross a third territory goes under it: at each portal a stone arch standing up in the rise's face, its dark mouth where the road ends, a little wider than the road (ADR-1253 D3, question_921aee319481)", () => {
+test("3.77 · a road that must cross a third territory goes under it: at each mouth a hole lying in the land, dark, as wide as the portal, edged by a stone lip, nothing standing up from the land (ADR-1253 D3, ADR-1504 D2)", () => {
   const tunnelled = islandRoads(sixMap, sixLinks, docks, capabilityPlates(sixMap)), relief = islandRelief(sixMap, tunnelled);
   const drawn = islandRoadMarks(tunnelled, flat, landFill(sixMap, territoryLand(sixMap, flat, coast, new Map(), tunnelled)), relief);
   assert.ok(tunnelled.portals.length >= 2, "b's road to e goes under a third territory");
+  const stone = new Color(PORTAL.stone), flatTo = 0.1 * relief.scale;
   tunnelled.portals.forEach((p, i) => {
-    const arch = drawn.getObjectByName(`tunnel-portal:${i}`) as Mesh, mouth = drawn.getObjectByName(`tunnel-mouth:${i}`) as Mesh;
-    assert.ok(arch !== undefined && mouth !== undefined, "an arch and its mouth at every portal");
+    const lip = drawn.getObjectByName(`tunnel-portal:${i}`) as Mesh, mouth = drawn.getObjectByName(`tunnel-mouth:${i}`) as Mesh, floor = drawn.getObjectByName(`tunnel-floor:${i}`) as Mesh;
+    assert.ok(lip !== undefined && mouth !== undefined && floor !== undefined, "a lip, a mouth and a floor at every portal");
     const points = (m: Mesh) => { const a = m.geometry.getAttribute("position"); return Array.from({ length: a.count }, (_, k) => ({ x: a.getX(k), y: a.getY(k), z: a.getZ(k) })); };
-    const base = relief.raise(p.at), across = (v: { x: number; z: number }) => Math.abs((v.x - p.at.x) * p.along.x + (v.z - p.at.z) * p.along.z);
+    const across = (v: { x: number; z: number }) => Math.abs((v.x - p.at.x) * p.along.x + (v.z - p.at.z) * p.along.z);
     const inward = (v: { x: number; z: number }) => (v.x - p.at.x) * p.into.x + (v.z - p.at.z) * p.into.z;
-    assert.ok(points(mouth).every((v) => inward(v) > -1e-4), "its mouth leaning into the land it goes under");
-    assert.ok(points(arch).every((v) => inward(v) > -1e-4), "and its stone");
-    assert.ok(Math.max(...points(mouth).map((v) => v.y)) - base >= p.width / 2 * 0.9, "its mouth stands up as high as half its width");
-    assert.ok(Math.max(...points(mouth).map(across)) >= p.width / 2 - 1e-4, "and as wide as the portal");
-    assert.ok(Math.max(...points(arch).map(across)) > p.width / 2, "the stone round the mouth");
+    for (const [name, m] of [["mouth", mouth], ["lip", lip], ["floor", floor]] as const)
+      assert.ok(points(m).every((v) => Math.abs(v.y - relief.height) <= flatTo && Math.abs(relief.raise(v) - relief.height) < 1e-9), `${name} ${i} lies in the land at the plateau's height, nothing standing up from it`);
+    const opening = points(mouth), r = p.width / 2;
+    assert.ok(opening.every((v) => inward(v) > -1e-4), "its mouth on the side toward the land it goes under");
+    assert.ok(Math.max(...opening.map(inward)) - Math.min(...opening.map(inward)) > 0.1 * relief.scale, "a hole with some length into the land, not a line");
+    assert.ok(Math.max(...opening.map(across)) >= r * 0.9 && Math.max(...opening.map(across)) <= r * 1.1, "about as wide as the portal");
+    assert.ok(Math.max(...points(lip).map(across)) > r, "the stone lip round the mouth");
+    assert.ok(Math.max(...points(lip).map(inward)) >= Math.max(...opening.map(inward)), "and beyond its far end");
     assert.ok(p.width < Math.max(...tunnelled.segments.filter((s) => s.links.join() === p.links.join()).map((s) => s.width)) + 1.2, "a little wider than its road: a small footprint");
     assert.equal(`#${((mouth.material as MeshBasicMaterial).color.getHexString())}`, PORTAL.mouth, "its mouth dark");
+    const colours = lip.geometry.getAttribute("color");
+    for (let k = 0; k < colours.count; k++) {
+      const ratio = [colours.getX(k) / stone.r, colours.getY(k) / stone.g, colours.getZ(k) / stone.b];
+      assert.ok(Math.abs(ratio[0]! - ratio[1]!) < 1e-3 && Math.abs(ratio[1]! - ratio[2]!) < 1e-3 && ratio[0]! >= WALL_SHADE.away - 1e-3 && ratio[0]! <= WALL_SHADE.lit + 0.1 + 1e-3, "the lip stone, shaded by where it faces");
+    }
+    for (const m of [mouth, lip]) {
+      const position = m.geometry.getAttribute("position"), side = (m.material as MeshBasicMaterial).side;
+      for (let k = 0; k + 2 < position.count; k += 3) {
+        const a = new Vector3().fromBufferAttribute(position, k), b = new Vector3().fromBufferAttribute(position, k + 1), c = new Vector3().fromBufferAttribute(position, k + 2);
+        assert.ok(side === DoubleSide || b.sub(a).cross(c.sub(a)).y > 0, "seen from above, not culled away");
+      }
+    }
   });
 });
-
 
 test("3.93 · the feedback pick answers a gate with its story, pair and name, else a capability's territory, else the island, each with its box in the window, and answers nothing in Library or over open water", () => {
   const world = new Group();

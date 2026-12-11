@@ -9,7 +9,7 @@ export { currentBranch } from "../activity/branch.js";
 import { ask } from "../sessions/ask.js";
 import { claimsFrom, partOf } from "../readings.js";
 import { readClaims, type Claim } from "./claims.js";
-import { endClaim } from "./endings.js";
+import { endClaim } from "./end-claim.js";
 
 export interface MergedPull {
   readonly number: number;
@@ -78,7 +78,7 @@ async function endMergedOn(context: MergeContext, watch: MergeWatch, asked: (bra
           .catch(() => undefined);
       }
       const ender = { session: context.session, ...(context.harness === undefined ? {} : { harness: context.harness }), source: context.source, folder: context.folder };
-      written.push((await endClaim(log, ender, partOf(claim), { by: "merge", holder: claim.session, branch: claim.branch, pr: pull.number })).line);
+      written.push((await endClaim(log, ender, partOf(claim), { by: "merge", holder: claim.session, branch: claim.branch, pr: pull.number }, context)).line);
     }
     return written;
   });

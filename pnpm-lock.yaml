@@ -919,6 +919,9 @@ importers:
       '@storytree/agent-pool':
         specifier: workspace:*
         version: link:../agent-pool
+      '@storytree/app':
+        specifier: workspace:*
+        version: link:../app
       '@storytree/app-setup':
         specifier: workspace:*
         version: link:../app-setup

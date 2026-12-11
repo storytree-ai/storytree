@@ -106,6 +106,10 @@ const switchFactory = verb({
   },
 });
 
+export const appGuidance: readonly string[] = [
+  "`switch_factory` switches the factory folder when the user asks.",
+];
+
 export const SETTINGS_FAMILIES: readonly VerbFamily<SettingsPlace>[] = [
   { name: "settings", summary: "show or set your storytree settings", order: 25, verbs: [show, set, switchFactory] },
 ];

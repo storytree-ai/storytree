@@ -576,7 +576,7 @@ test("4.36 a folder under .claude/worktrees that git no longer lists goes once i
   });
 });
 
-test("19.4 · a worktree set up from the local file that names teardown commands has them run in it, in order, by a process of their own once the reaper would remove it, and is removed on a later pass once they have finished, a failed one included; a worktree never set up runs none", async () => {
+test("5.100 · a worktree set up from the local file that names teardown commands has them run in it, in order, by a process of their own once the reaper would remove it, and is removed on a later pass once they have finished, a failed one included; a worktree never set up runs none", async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {
@@ -619,7 +619,7 @@ test("19.4 · a worktree set up from the local file that names teardown commands
   }
 });
 
-test("19.4 · a set-up worktree whose teardown marker is read mid-write, empty between its truncation and its write, stays for a later pass (regression: reaped mid-teardown on CI's own-health run, 2026-11-02)", async () => {
+test("5.100 · a set-up worktree whose teardown marker is read mid-write, empty between its truncation and its write, stays for a later pass (regression: reaped mid-teardown on CI's own-health run, 2026-11-02)", async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {

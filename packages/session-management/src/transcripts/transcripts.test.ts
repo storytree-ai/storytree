@@ -16,7 +16,7 @@ import { pruneTranscripts, scrub, shipTranscript, storedContextReading, storedSe
 
 const fake = (...parts: string[]) => parts.join("");
 
-test("9.12 obvious secrets are replaced by a marker naming what was removed, and the record still parses", () => {
+test("25.1 obvious secrets are replaced by a marker naming what was removed, and the record still parses", () => {
   const planted: [string, string, string][] = [
     [fake("sk-", "ant-api03-", "a".repeat(40)), "[scrubbed: API key]", "Anthropic"],
     [fake("sk-", "proj-", "b".repeat(40)), "[scrubbed: API key]", "OpenAI"],
@@ -37,7 +37,7 @@ test("9.12 obvious secrets are replaced by a marker naming what was removed, and
   assert.equal(scrub(plain), plain, "ordinary text passes untouched");
 });
 
-test("9.13 raw records older than 180 days are deleted by the retention pass, and the reading worked out from them is kept", async () => {
+test("25.2 raw records older than 180 days are deleted by the retention pass, and the reading worked out from them is kept", async () => {
   const project = uniqueProjectName();
   const log = await openActivityLog(testServerUrl());
   try {
@@ -63,7 +63,7 @@ test("9.13 raw records older than 180 days are deleted by the retention pass, an
   }
 });
 
-test("9.13 storytree session prune-transcripts runs the retention pass on the log: raw records older than 180 days are gone, a fresh one stays, the reading is kept, and the answer says how many records it deleted", async () => {
+test("25.2 storytree session prune-transcripts runs the retention pass on the log: raw records older than 180 days are gone, a fresh one stays, the reading is kept, and the answer says how many records it deleted", async () => {
   const prune = SESSION_VERBS.find((one) => "name" in one.command && one.command.name === "prune-transcripts");
   assert.ok(prune, "the session family has a prune-transcripts verb");
   const door: DoorWords = { door: "command", say: (step) => `storytree ${step.command ?? step.tool!}` };
@@ -100,7 +100,7 @@ test("9.13 storytree session prune-transcripts runs the retention pass on the lo
   }
 });
 
-test("9.14 a reading asked again over a grown transcript parses only the records stored since, and reads as the whole does", async () => {
+test("25.3 a reading asked again over a grown transcript parses only the records stored since, and reads as the whole does", async () => {
   const project = uniqueProjectName();
   const log = await openActivityLog(testServerUrl());
   try {
@@ -184,7 +184,7 @@ test("9.17 a subagent's reading on another machine comes from its records stored
   }
 });
 
-test("9.21 transcript records a cache keeps on disk are readable only by the user who runs it", { skip: process.platform === "win32" && "platform:posix: Windows has no POSIX file modes" }, async () => {
+test("25.4 transcript records a cache keeps on disk are readable only by the user who runs it", { skip: process.platform === "win32" && "platform:posix: Windows has no POSIX file modes" }, async () => {
   const project = uniqueProjectName();
   const log = await openActivityLog(testServerUrl());
   try {

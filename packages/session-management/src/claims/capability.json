@@ -1,6 +1,3 @@
 {
-  "capability": "5 · Claims",
-  "exceptions": {
-    "worktree-setup.ts": "19 · Worktree setup"
-  }
+  "capability": "5 · Claims"
 }

@@ -1,6 +1,3 @@
 {
-  "capability": "3 · Hooks",
-  "exceptions": {
-    "context-nudge.ts": "9 · Context readings"
-  }
+  "capability": "3 · Hooks"
 }

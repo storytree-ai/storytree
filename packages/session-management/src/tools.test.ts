@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { testServerUrl, uniqueProjectName } from "@storytree/library/testing/pg";
 
-import { reportContract, sessionTools, type ToolCall } from "./tools.js";
+import { reportContract, sessionTools, type ToolCall } from "./index.js";
 
 type Act = (args: Record<string, unknown>, call: { owner: undefined; locate: { dataDir: string } }) => Promise<{ text: string; data?: Record<string, unknown> }>;
 

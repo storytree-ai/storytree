@@ -27,6 +27,7 @@
     "./friction/verbs": "./src/friction/verbs.ts",
     "./friction/closing": "./src/friction/closing.ts",
     "./schedules/verbs": "./src/schedules/verbs.ts",
+    "./question-prep": "./src/schedules/question-prep-cloud.ts",
     "./activity/verbs": "./src/activity/verbs.ts",
     "./measures/verbs": "./src/measures/verbs.ts"
   },

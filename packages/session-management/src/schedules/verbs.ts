@@ -11,6 +11,7 @@ import type { SessionVerbContext } from "../sessions/verbs.js";
 import { dueAt } from "./due.js";
 import { homeDir, poolProjects, withNamedLibraries } from "./pool-record.js";
 import { questionsToPrep, readPrecheck, type PrecheckReading } from "./prechecks.js";
+import { cloudRoute } from "./question-prep-cloud.js";
 import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
 
 const OUTCOMES = ["ok", "concern", "failed", "missed", "skipped"] as const;
@@ -232,6 +233,7 @@ const prepWake = verb({
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
     const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
     const { recorded, told } = await priorAttempts(context);
+    const cloud = await cloudRoute(home);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
@@ -285,6 +287,8 @@ const prepWake = verb({
         await context.library.recordFyi(fields);
         told.add(key);
       },
+      reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
+      ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),
     });

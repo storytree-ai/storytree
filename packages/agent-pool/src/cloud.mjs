@@ -104,7 +104,7 @@ export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")
 }
 
 export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = Date.now, say, body = async (one) => one.body ?? "",
-  plugins = async () => [], history = async () => [],
+  plugins = async () => [], history = async () => [], preps = async () => 0,
   read = (path) => readFile(path, "utf8"), write = (path, text) => writeFile(path, text) }) {
   const at = (ms) => new Date(ms).toISOString();
   let ledger, until = 0, said = new Set(), counted;
@@ -135,13 +135,13 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   return {
     live,
     watching: async () => (await load()).lanes.filter((lane) => lane.state !== "landed" && lane.state !== "failed").map((lane) => lane.increment),
-    wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), liveOnes().length < config.cap),
+    wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), liveOnes().length + await preps() < config.cap),
     overflow: async (found, { attempts, running = [] } = {}) => {
       if (!config.enabled) return;
       const refused = whyRefused(config);
       if (refused) { once(`cloud overflow is switched on, but ${refused}: firing nothing`); return; }
       const flying = await live(found);
-      const room = config.cap - flying.length;
+      const room = config.cap - flying.length - await preps();
       if (room <= 0 || now() < until) return;
       const { token, trigger: stored } = await secrets();
       const trigger = config.trigger ?? stored;

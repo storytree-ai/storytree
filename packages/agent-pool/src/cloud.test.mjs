@@ -23,10 +23,10 @@ function work(ids, extra = {}) {
   };
 }
 
-function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins, history } = {}) {
+function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins, history, preps } = {}) {
   const fires = [];
   const cloud = cloudOverflow({
-    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}), ...(history ? { history } : {}),
+    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}), ...(history ? { history } : {}), ...(preps ? { preps } : {}),
     read: async () => { if (!ledger.text) throw Object.assign(new Error("none"), { code: "ENOENT" }); return ledger.text; },
     write: async (_, text) => { ledger.text = text; },
     fire: async (request) => { fires.push(request); return answer ? answer(request) : { session: `session_${request.text}`, url: `https://sessions.example/session_${request.text}` }; },
@@ -587,4 +587,27 @@ test("3.50 · another increment's standing claim does not stand for this lane: i
     history: async (lane) => { asked.push(lane.increment); return []; }, body: async () => REPORT });
   assert.deepEqual(await mine.cloud.live(own), ["a"]);
   assert.deepEqual(asked, ["a"], "a lane with its own standing claim is not looked back on");
+});
+
+test("3.58 · the live cloud prep attempts count against the cloud cap beside the live lanes: with them the overflow fires no more than the room left, and with the cap taken it wants nothing and fires nothing", async () => {
+  const none = overflowOf({ preps: async () => 0 });
+  await poolRun({ found: work(["a", "b", "c"]), cloud: none.cloud });
+  assert.deepEqual(none.fires.map((fire) => fire.text), ["a", "b"], "no prep live: the whole cap of two");
+
+  const one = overflowOf({ preps: async () => 1 });
+  assert.equal(await one.cloud.wants(), true, "one prep live under a cap of two: room left, it wants to fire");
+  await poolRun({ found: work(["a", "b", "c"]), cloud: one.cloud });
+  assert.deepEqual(one.fires.map((fire) => fire.text), ["a"], "one prep live under a cap of two leaves room for one fire");
+  assert.equal(await one.cloud.wants(), false, "that fire and the prep now fill the cap");
+
+  const full = overflowOf({ preps: async () => 2 });
+  await poolRun({ found: work(["a", "b", "c"]), cloud: full.cloud });
+  assert.deepEqual(full.fires, [], "two preps live under a cap of two: nothing fires");
+  assert.equal(await full.cloud.wants(), false, "the cap taken by preps: it does not want to fire");
+
+  const ledger = { text: JSON.stringify({ lanes: [{ increment: "z", session: "session_z", at: new Date(T0).toISOString(), state: "live" }], fireErrors: 0 }) };
+  const both = overflowOf({ ledger, preps: async () => 1 });
+  await poolRun({ found: work(["a", "b", "z"]), cloud: both.cloud });
+  assert.deepEqual(both.fires, [], "one live lane and one live prep fill a cap of two");
+  assert.equal(await both.cloud.wants(), false);
 });

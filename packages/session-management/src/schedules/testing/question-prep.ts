@@ -28,6 +28,8 @@ export interface AttemptJournal {
   readonly files: AttemptFiles;
   readonly launch?: { readonly state: string; readonly at: string; readonly error?: string };
   readonly leaseTicket?: string;
+  readonly route?: string;
+  readonly cloud?: { readonly session: string; readonly url?: string };
   readonly outcome?: {
     readonly state: "failed" | "succeeded";
     readonly at: string;
@@ -61,11 +63,23 @@ export interface ScheduledOutcome {
 
 export type Wake = PrepWake & { readonly concerns?: readonly AttemptSummary[]; readonly standing?: readonly AttemptSummary[]; readonly runs?: readonly string[] };
 
+export interface CloudFired {
+  readonly run: PrepRun;
+  readonly payload: string;
+}
+
+export interface CloudOptions {
+  readonly room: number;
+  readonly deadlineMs?: number;
+  readonly fire?: (run: PrepRun, payload: string) => Promise<{ session: string; url?: string }>;
+}
+
 export interface Box {
   readonly dir: string;
   readonly launched: PrepRun[];
   readonly told: Told[];
   readonly recorded: ScheduledOutcome[];
+  readonly fired: CloudFired[];
   readonly live: Set<number>;
   readonly units: Map<string, "active" | "terminal">;
   wake(raised: readonly string[], options?: {
@@ -77,6 +91,8 @@ export interface Box {
     record?: (outcome: ScheduledOutcome) => void | Promise<unknown>;
     unitState?: (unit: string) => "active" | "terminal" | undefined;
     graceMs?: number;
+    cloud?: CloudOptions;
+    reported?: (attempt: string) => "ok" | "failed" | undefined;
   }): Promise<Wake>;
   pending(): Promise<string[]>;
   journal(run: PrepRun): Promise<AttemptJournal>;
@@ -124,6 +140,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
   const launched: PrepRun[] = [];
   const told: Told[] = [];
   const recorded: ScheduledOutcome[] = [];
+  const fired: CloudFired[] = [];
   const live = new Set<number>();
   const units = new Map<string, "active" | "terminal">();
   const exists = (file: string) => access(file).then(() => true, () => false);
@@ -133,9 +150,10 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
     launched,
     told,
     recorded,
+    fired,
     live,
     units,
-    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs } = {}) =>
+    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported } = {}) =>
       wakeQuestionPrep({
         dir,
         raised,
@@ -151,6 +169,19 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
         ...(held === undefined ? {} : { held }),
         ...(places === undefined ? {} : { places }),
         ...(graceMs === undefined ? {} : { graceMs }),
+        ...(cloud === undefined
+          ? {}
+          : {
+              cloud: {
+                room: cloud.room,
+                ...(cloud.deadlineMs === undefined ? {} : { deadlineMs: cloud.deadlineMs }),
+                fire: cloud.fire ?? (async (run, payload) => {
+                  fired.push({ run, payload });
+                  return { session: `session_${fired.length}`, url: `https://cloud.example/session_${fired.length}` };
+                }),
+              },
+            }),
+        ...(reported === undefined ? {} : { reported }),
       }),
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
     journal,

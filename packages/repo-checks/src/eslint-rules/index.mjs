@@ -4,6 +4,7 @@ import ghNumberNamesRepo from "./gh-number-names-repo.mjs";
 import gitEndOfOptions from "./git-end-of-options.mjs";
 import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
 import noComments from "./no-comments.mjs";
+import noFileUrlPathname from "./no-file-url-pathname.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
 import noNonExcludingLock from "./no-non-excluding-lock.mjs";
@@ -56,5 +57,6 @@ export default {
     "no-unawaited-release": noUnawaitedRelease,
     "no-whole-list-process-mock": noWholeListProcessMock,
     "no-non-excluding-lock": noNonExcludingLock,
+    "no-file-url-pathname": noFileUrlPathname,
   },
 };

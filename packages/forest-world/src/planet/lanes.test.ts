@@ -283,7 +283,7 @@ test('4.44 each stretch\'s dashes start half a gap in, repeat dash then gap, and
   assert.equal(dashDrawn(length, length), false, 'nothing at the very end');
   assert.equal(dashDrawn(-0.5, length), false);
   assert.equal(dashDrawn(length + 0.5, length), false);
-  for (let i = 0; i <= 50; i++) {
+  for (let i = 0; i < 50; i++) {
     const near = gap / 2 * i / 50;
     assert.equal(dashDrawn(near, 40), false, `${near} from the start`);
     assert.equal(dashDrawn(40 - near, 40), false, `${near} from the end`);

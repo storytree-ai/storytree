@@ -365,7 +365,7 @@ test("6.16 the starter pack's user-fork bar and grill-me's liveness check let an
   }
 });
 
-const GIT_TEST_TIMEOUT_MS = 60_000;
+const GIT_TEST_TIMEOUT_MS = 20_000;
 
 function timedOut(what: string): Error {
   return Object.assign(new Error(`${what} timed out`), { code: "ETIMEDOUT" });
@@ -387,11 +387,11 @@ function answered<T extends { readonly state: string } | undefined>(result: T, w
 }
 
 function madeIn(folder: string, options: Parameters<typeof makeRepository>[1]): ReturnType<typeof makeRepository> {
-  return answered(makeRepository(folder, options), "making a repository");
+  return answered(makeRepository(folder, { timeoutMs: GIT_TEST_TIMEOUT_MS, ...options }), "making a repository");
 }
 
 function committedIn(folder: string, options: Parameters<typeof firstCommit>[1]): ReturnType<typeof firstCommit> {
-  return answered(firstCommit(folder, options), "the first commit");
+  return answered(firstCommit(folder, { timeoutMs: GIT_TEST_TIMEOUT_MS, ...options }), "the first commit");
 }
 
 const SLOW_GIT = ["#!/bin/sh", 'echo "$1" >> "$(dirname "$0")/calls"', "exec sleep 3", ""].join("\n");
@@ -419,7 +419,7 @@ test("6.10 · a git call that does not answer within its time limit is ended: ma
 });
 
 test("6.10 a folder in no git repository gets one, whose first commit holds the project's marker; a folder already in one is left as it is; with no git nothing is made, and with no git identity the repository waits, its marker staged, for the first commit once git has one; the setup goes on", async (t) => {
-  await retryStep(t, "git", () => withTempDir(async (dir) => {
+  await retryStep({ diagnostic: (message) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) }, "git", () => withTempDir(async (dir) => {
     const noConfig = path.join(dir, "no-gitconfig");
     writeFileSync(noConfig, "");
     const bare: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: noConfig, GIT_CONFIG_NOSYSTEM: "1" };

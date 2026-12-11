@@ -401,7 +401,7 @@ wsproxy arrives from 127.0.0.1, which pg_hba already admits with a password, and
 stops if that line is missing. A tunnel connection therefore looks like a local client to
 Postgres; what gates it is Access's service token and the role's password.
 
-The owner runs it (ADR-1512 D6; no lane does), from PowerShell on the laptop. First the token,
+The owner runs it (ADR-1512 D4; no lane does), from PowerShell on the laptop. First the token,
 from GCP Secret Manager into a private file in his home on the box:
 
 ```powershell

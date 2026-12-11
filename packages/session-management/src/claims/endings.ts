@@ -66,10 +66,14 @@ export function ends(line: Line, id: string, held: Held): boolean {
   }
 }
 
-export const ENDS_STANDING = `(
-      (e.kind = 'released' AND coalesce(e.holder, e.session) = l.session AND (e.id = l.id OR e.id = l.under))
-      OR (e.kind = 'landed' AND e.session = l.session AND e.id = l.id)
-      OR (e.kind = 'merged' AND e.holder = l.session AND e.id = l.id)
-      OR (e.kind = 'closed' AND (e.id = l.id OR e.id = l.under)))`;
+export const ENDS_STANDING_ON_ID = `(
+      (e.kind = 'released' AND coalesce(e.holder, e.session) = l.session)
+      OR (e.kind = 'landed' AND e.session = l.session)
+      OR (e.kind = 'merged' AND e.holder = l.session)
+      OR e.kind = 'closed')`;
+
+export const ENDS_STANDING_ON_UNDER = `(
+      (e.kind = 'released' AND coalesce(e.holder, e.session) = l.session)
+      OR e.kind = 'closed')`;
 
 export const ENDING_KINDS_SQL = ENDING_KINDS.map((kind) => `'${kind}'`).join(", ");

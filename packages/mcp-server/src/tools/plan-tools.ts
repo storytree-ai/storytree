@@ -281,6 +281,7 @@ function editPlanTool(define: Define): void {
       leaves_out: z.array(z.string().min(1)).optional().describe("The default rules of an agent role an increment leaves out, replacing those it had; an empty list leaves it leaving out none"),
       objective: z.string().min(1).optional().describe("What an increment delivers, in a sentence"),
       body: z.string().min(1).optional().describe("An increment's body, replacing it: how the work breaks down"),
+      append_body: z.string().min(1).optional().describe("An increment's body is added to: the text goes after its stored body, the library applying it"),
       capabilities: z.array(z.string().min(1)).optional().describe("An increment's capabilities, replacing them: the ones it changes, and nothing else"),
       none_needed: z.string().min(1).optional().describe("An increment's explicit none-needed reason, replacing it, or \"none\" to clear it"),
       links: z.array(z.string().min(1)).optional().describe("An increment's links, replacing them: its stories, notes or decisions, and the contracts it makes true"),
@@ -382,6 +383,7 @@ interface Changes {
   leaves_out?: string[] | undefined;
   objective?: string | undefined;
   body?: string | undefined;
+  append_body?: string | undefined;
   capabilities?: string[] | undefined;
   none_needed?: string | undefined;
   links?: string[] | undefined;
@@ -398,7 +400,7 @@ const EDITABLE = {
   contract: ["title", "description", "capability", "edge", "proved_by", "proof"],
   edge: ["description"],
   arc: ["title", "description", "stories", "intent", "end_state", "priority", "rules"],
-  increment: ["title", "objective", "body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "machine", "escape"],
+  increment: ["title", "objective", "body", "append_body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "machine", "escape"],
   anchor: ["what", "audience"],
 } as const;
 
@@ -420,11 +422,11 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
     const drawn = await drawnBy(call, story);
     if (drawn !== undefined) return { text: `Not corrected: storytree draws ${drawn.said} capabilities and links from its code's imports, so only a capability's title and description, and the store links you judged, are corrected here; importing the folder again redraws the rest from the code as it stands.`, refused: true };
   }
-  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, escape, parent, ...rest } = changes;
+  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, escape, parent, append_body: appendBody, ...rest } = changes;
   const own = kind === "increment" ? await incrementFields(target, { capabilities, none_needed: noneNeeded, machine, escape }, call) : { fields: {} };
   if ("refused" in own) return own.refused;
   const fields = {
-    ...optional({ ...rest, dependsOn, endState, provedBy, storeLinks }),
+    ...optional({ ...rest, appendBody, dependsOn, endState, provedBy, storeLinks }),
     ...(priority === undefined ? {} : { priority: priority === "none" ? undefined : priority }),
     ...(rules === undefined ? {} : { rules: rules === "none" ? undefined : rules }),
     ...(leavesOut === undefined ? {} : { leavesOut: leavesOut.length === 0 ? undefined : leavesOut }),

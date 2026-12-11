@@ -251,3 +251,36 @@ test("3.49 · `arc increment new --pool never` parks the increment with pool nev
   await assert.rejects(verbOf(increment, "add").act({ arc: plan.id, title: "Landed", objective: "Done", body: "The steps.", pool: "never", disposition: "landed" }, context, WORDS), misuse);
   assert.equal(await logged(), before, "a refused add records nothing");
 });
+
+test("3.57 · `arc increment edit --append-body <text|@file>` adds the text after the increment's stored body, keeping it word for word; empty text is refused with nothing written, and --body still replaces", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const library = await storytree.openProject(project);
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const body = "Red first.\n\n- one\n- two\n\nThen green, `kept` as typed.";
+  const added = "Residue:\n\n1. the first  point\n2. the second";
+  const work = await library.addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body });
+  const bodyOf = async () => ((await library.get(work.id))?.fields as { body?: string }).body;
+
+  await verbOf(increment, "edit").act({ increment: work.id, "append-body": added }, context, WORDS);
+  assert.equal(await bodyOf(), `${body}\n\n${added}`);
+
+  for (const empty of ["", "  \n "]) {
+    await assert.rejects(verbOf(increment, "edit").act({ increment: work.id, "append-body": empty }, context, WORDS), VerbRefusal);
+  }
+  assert.equal(await bodyOf(), `${body}\n\n${added}`, "nothing written");
+
+  await verbOf(increment, "edit").act({ increment: work.id, body: "Replaced whole." }, context, WORDS);
+  assert.equal(await bodyOf(), "Replaced whole.", "--body still replaces");
+});

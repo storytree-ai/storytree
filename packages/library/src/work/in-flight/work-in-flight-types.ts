@@ -39,6 +39,7 @@ export interface IncrementEdit {
   readonly title?: string;
   readonly objective?: string;
   readonly body?: string;
+  readonly appendBody?: string;
   readonly rules?: string | undefined;
   readonly leavesOut?: string[] | undefined;
   readonly capabilities?: string[] | undefined;

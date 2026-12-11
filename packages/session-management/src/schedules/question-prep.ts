@@ -43,6 +43,7 @@ export interface PrepSummary {
 export interface PrepWake {
   readonly state: "started" | "running" | "idle" | "failed";
   readonly run?: string;
+  readonly runs: readonly string[];
   readonly pending: readonly string[];
   readonly failed: readonly string[];
   readonly concerns: readonly PrepSummary[];
@@ -110,7 +111,7 @@ interface NamedAttempt {
 }
 
 interface Settlement {
-  running: boolean;
+  running: Set<string>;
   concerns: PrepSummary[];
   standing: PrepSummary[];
   said: string;
@@ -278,13 +279,7 @@ function outcomeNote(name: string, outcome: AttemptOutcome): string {
   ].join("; ");
 }
 
-async function cleanPids(dir: string, files: PrepFiles): Promise<void> {
-  const pid = (await readText(files.pid))?.trim();
-  await rm(files.pid, { force: true });
-  if (pid === undefined || pid === "") return;
-  const shared = path.join(dir, "prep.pid");
-  if ((await readText(shared))?.trim() === pid) await rm(shared, { force: true });
-}
+const cleanPid = (files: PrepFiles): Promise<void> => rm(files.pid, { force: true });
 
 async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<void> {
   const outcome = named.attempt.outcome!;
@@ -343,14 +338,14 @@ function withConcern(settled: Settlement, named: NamedAttempt): Settlement {
   return { ...settled, concerns: [summaryOf(named), ...settled.concerns], said };
 }
 
-async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promise<Settlement> {
+async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
   const { dir, now } = input;
   const at = now.toISOString();
   const grace = input.graceMs ?? DEFAULT_GRACE_MS;
   const names = (await readdir(dir)).flatMap((file) => /^(.*)\.questions\.json$/.exec(file)?.[1] ?? []).sort();
   const attempts: NamedAttempt[] = [];
   const current = new Set<string>();
-  let running = names.length === 0 && pidAlive;
+  const running = new Set<string>();
   for (const name of names) {
     let attempt: Attempt;
     try {
@@ -368,7 +363,7 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
     const exact = exactAttempt(name, attempt, files);
     const unit = exact ? input.unitState?.(attempt.unit!) : undefined;
     if (attempt.outcome === undefined && unit === "active") {
-      running = true;
+      for (const question of attempt.questions) running.add(question);
       continue;
     }
     if (attempt.outcome === undefined) {
@@ -384,8 +379,8 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
         const age = now.getTime() - Date.parse(attempt.startedAt);
         const ownPid = Number((await readText(files.pid))?.trim());
         const ownAlive = Number.isInteger(ownPid) && ownPid > 0 && input.alive(ownPid);
-        if (pidAlive || ownAlive || age < grace) {
-          running = true;
+        if (ownAlive || age <= grace) {
+          for (const question of attempt.questions) running.add(question);
           continue;
         }
       }
@@ -395,7 +390,7 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
       const diagnostic = canonicalEvidence ? (await freshText(files.err, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
       const base = outcomeOf(name, attempt, files, at, code, report, terminal, ended, sessionId, diagnostic);
       const reason = !terminal && !ended && code === undefined
-        ? `run ${name} ended with no end mark: no process holds prep.pid and ${Math.round(grace / 1000)} seconds have passed`
+        ? `run ${name} ended with no end mark: its pid is not live and ${Math.round(grace / 1000)} seconds have passed`
         : base.reason;
       named.attempt = { ...attempt, outcome: { ...base, reason } };
       attempt = named.attempt;
@@ -406,57 +401,37 @@ async function settleEarlierRuns(input: PrepWakeInput, pidAlive: boolean): Promi
     if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !surfaced.has(question))) current.add(name);
     await publishOutcome(input, named, at);
     if (named.attempt.leaseTicket !== undefined) await input.releaseLease(named.attempt.leaseTicket);
-    await cleanPids(dir, files);
+    await cleanPid(files);
     await atomicWrite(path.join(dir, `${name}.handled`), "");
   }
   await resolveEarlierFailures(dir, attempts, at);
   return { running, ...visibilityOf(attempts, current) };
 }
 
-async function pidLive(input: PrepWakeInput): Promise<boolean> {
-  const pid = Number((await readText(path.join(input.dir, "prep.pid")))?.trim());
-  return Number.isInteger(pid) && pid > 0 && input.alive(pid);
-}
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
-  const { dir, process, now } = input;
-  await mkdir(dir, { recursive: true });
-  let settled = await settleEarlierRuns(input, await pidLive(input));
-  const pending = unique([...(await readPending(dir)), ...input.raised]);
-  const result = (state: PrepWake["state"], said: string, run?: string, failed: readonly string[] = [], keepPending = false): PrepWake => ({
-    state,
-    ...(run === undefined ? {} : { run }),
-    pending: state === "started" || (state === "failed" && !keepPending) ? [] : pending,
-    failed,
-    concerns: settled.concerns,
-    standing: settled.standing,
-    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
-  });
-  if (settled.running) {
-    await writePending(dir, pending);
-    return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);
-  }
-  if (pending.length === 0) return result("idle", "question prep: nothing to start.");
+type QuestionStart =
+  | { readonly kind: "outage"; readonly reason: string }
+  | { readonly kind: "held" }
+  | { readonly kind: "started"; readonly run: PrepRun }
+  | { readonly kind: "failed"; readonly run: PrepRun; readonly reason: string; readonly named: NamedAttempt };
 
+async function startQuestion(input: PrepWakeInput, question: string): Promise<QuestionStart> {
+  const { dir, now } = input;
   const name = await nextName(dir, now);
   const unit = attemptUnit(name);
-  const run = runOf(dir, name, unit, pending);
+  const run = runOf(dir, name, unit, [question]);
   let lease: { readonly ticket: string } | undefined;
   try {
     lease = await input.takeLease(run);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    await writePending(dir, pending);
-    return result("failed", `question prep: the lease could not be taken (${reason}); ${pending.length} question${pending.length === 1 ? "" : "s"} remain pending.`, undefined, [], true);
+    return { kind: "outage", reason: error instanceof Error ? error.message : String(error) };
   }
-  if (lease === undefined) {
-    await writePending(dir, pending);
-    return result("running", `question prep: a session is running; ${pending.length} question${pending.length === 1 ? "" : "s"} pending for its follow-on.`);
-  }
-  const started: Attempt = { questions: pending, startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
+  if (lease === undefined) return { kind: "held" };
+  const attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
   try {
-    await writeFile(run.files.brief, briefOf(run, process, input.places));
-    await writeJson(journalOf(dir, run.name), started);
+    await writeFile(run.files.brief, briefOf(run, input.process, input.places));
+    await writeJson(journalOf(dir, run.name), attempt);
   } catch (error) {
     await input.releaseLease(lease.ticket);
     throw error;
@@ -474,30 +449,81 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
       reason: `launch: ${reason}`,
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(diagnostic === undefined ? {} : { diagnostic }),
-      questions: pending,
+      questions: [question],
       files: run.files,
     };
-    const named: NamedAttempt = { name: run.name, attempt: { ...started, launch: { state: "failed", at, error: reason }, outcome } };
+    const named: NamedAttempt = { name: run.name, attempt: { ...attempt, launch: { state: "failed", at, error: reason }, outcome } };
     await saveAttempt(dir, named);
     await publishOutcome(input, named, at);
     await input.releaseLease(lease.ticket);
-    await cleanPids(dir, run.files);
+    await cleanPid(run.files);
     await atomicWrite(path.join(dir, `${run.name}.handled`), "");
-    settled = withConcern(settled, named);
-    await writePending(dir, []);
-    return result("failed", `question prep: the start failed (${reason}); ${pending.length} question${pending.length === 1 ? "" : "s"} told as failed.`, run.name, pending);
+    return { kind: "failed", run, reason, named };
   }
-  await writeJson(journalOf(dir, run.name), { ...started, launch: { state: "succeeded", at: now.toISOString() } });
-  await writePending(dir, []);
-  return result("started", `question prep: started ${run.name} for ${pending.join(", ")}.`, run.name);
+  await writeJson(journalOf(dir, run.name), { ...attempt, launch: { state: "succeeded", at: now.toISOString() } });
+  return { kind: "started", run };
+}
+
+export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
+  const { dir } = input;
+  await mkdir(dir, { recursive: true });
+  let settled = await settleEarlierRuns(input);
+  const pending = unique([...(await readPending(dir)), ...input.raised]);
+  const remaining: string[] = [];
+  const started: PrepRun[] = [];
+  const failed: string[] = [];
+  const attempted: string[] = [];
+  const failures: string[] = [];
+  let outage: string | undefined;
+  for (const question of pending) {
+    if (outage !== undefined || settled.running.has(question)) {
+      remaining.push(question);
+      continue;
+    }
+    const start = await startQuestion(input, question);
+    if (start.kind === "outage") outage = start.reason;
+    if (start.kind === "outage" || start.kind === "held") {
+      remaining.push(question);
+      continue;
+    }
+    attempted.push(start.run.name);
+    if (start.kind === "started") {
+      started.push(start.run);
+      continue;
+    }
+    settled = withConcern(settled, start.named);
+    failed.push(question);
+    failures.push(`${start.run.name} failed to start (${start.reason})`);
+  }
+  if (pending.length > 0) await writePending(dir, remaining);
+  const state: PrepWake["state"] = started.length > 0 ? "started" : failed.length > 0 || outage !== undefined ? "failed" : remaining.length > 0 ? "running" : "idle";
+  const parts = [
+    ...(started.length === 0 ? [] : [`started ${started.map((run) => `${run.name} for ${run.questions.join(", ")}`).join("; ")}`]),
+    ...failures,
+    ...(failed.length === 0 ? [] : [`${plural(failed.length, "question")} told as failed`]),
+    ...(outage === undefined ? [] : [`the lease could not be taken (${outage}); ${plural(remaining.length, "question")} remain pending`]),
+  ];
+  const said = state === "idle"
+    ? "question prep: nothing to start."
+    : state === "running"
+      ? `question prep: a session is running; ${plural(remaining.length, "question")} pending for its follow-on.`
+      : `question prep: ${parts.join("; ")}.`;
+  return {
+    state,
+    ...(attempted[0] === undefined ? {} : { run: attempted[0] }),
+    runs: started.map((run) => run.name),
+    pending: remaining,
+    failed,
+    concerns: settled.concerns,
+    standing: settled.standing,
+    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
+  };
 }
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 export function prepUnitCommand(run: PrepRun, env: { readonly home: string; readonly path: string; readonly repoDir: string; readonly runLane: string }): string[] {
-  const pidFile = path.join(path.dirname(run.files.brief), "prep.pid");
   const script = [
-    `echo $$ > ${quoted(pidFile)}`,
     `echo $$ > ${quoted(run.files.pid)}`,
     `bash ${quoted(env.runLane)} ${quoted(run.files.brief)} ${quoted(run.files.log)} ${quoted(run.files.err)}`,
     "status=$?",

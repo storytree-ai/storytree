@@ -72,6 +72,8 @@ export interface Library
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  markFyisUnheard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  placeFyis(ids: readonly string[], arc: string, options?: WriteOptions): Promise<string[]>;
   close(): Promise<void>;
 }
 

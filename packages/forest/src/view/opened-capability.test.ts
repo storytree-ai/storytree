@@ -9,7 +9,7 @@ import { nestedLayout, partCrossings, regionOf } from "../territories/nested-ter
 import { territoryAt, type Coast, type Point } from "../territories/territories.js";
 import { capabilityPlates } from "./nameplates.js";
 import { islandRoadMarks, landFill } from "./island-roads.js";
-import { CLASH, dockedClashes, hiddenByOpening, hideForOpening, namesShown, openedAt, openedMarks, openedOn, OpenedStore, opensAt, reachPlates, readsUnder, rollUp, touches, UNDER_READS } from "./opened-capability.js";
+import { CLASH, dockedClashes, namesShown, openedAt, openedMarks, openedOn, OpenedStore, opensAt, reachPlates, readsUnder, rollUp, UNDER_READS } from "./opened-capability.js";
 import { globeHover, pickGlobe } from "./planet-navigation.js";
 import { clipToConvex, PARKED_FILL, territoryLand, WORD_FILL } from "./territory-land.js";
 import { landColour } from "./island-roads.js";
@@ -31,13 +31,13 @@ const lanes = { "d->a": ["p", "r"], "z1->a": ["p"], "z2->a": ["q"], "a->c": ["q"
 const crossings = partCrossings(map, roads, "a", lanes, docks);
 const partLinks = [{ from: "p", to: "q" }, { from: "q", to: "r" }];
 const sized = (n: number) => [...Array.from({ length: n }, (_, k) => ({ capability: ["p", "q", "r", "s", "t", "u", "v", "w"][k]!, title: `part ${k}`, lines: 400 - k * 40 })), { capability: "a", title: "1 · Alpha", lines: 50 }];
-const opened = (n: number, words?: Parameters<typeof openedMarks>[8], id = "a", clashes?: Parameters<typeof openedMarks>[9]) => {
+const opened = (n: number, words?: Parameters<typeof openedMarks>[7], id = "a", clashes?: Parameters<typeof openedMarks>[8]) => {
   const layout = nestedLayout(regionOf(map, A), sized(n), partLinks, crossings)!;
   const local = crossings.map((c) => ({ local: { x: c.local.x - layout.centre.x, z: c.local.z - layout.centre.z }, links: c.links }));
   const inner = islandRoads(layout.map, [...partLinks, ...crossings.flatMap((c) => c.links.map((key) => { const [from, to] = key.split("->") as [string, string]; return { from, to }; }))], local, capabilityPlates(layout.map));
   const land = territoryLand(map, flat, coast, new Map(), roads);
   const cells = map.cells.filter((cell) => cell.territory === A).map((cell) => cell.polygon);
-  return { layout, inner, marks: openedMarks(id, layout, inner, [], cells, coast, flat, landFill(map, land), words, clashes) };
+  return { layout, inner, marks: openedMarks(id, layout, inner, cells, coast, flat, landFill(map, land), words, clashes) };
 };
 const length = (pts: readonly Point[]) => pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - pts[i]!.x, p.z - pts[i]!.z), 0);
 const drawables = (group: Object3D) => { let n = 0; group.traverse((o) => { if (o instanceof Mesh || o instanceof LineSegments) n++; }); return n; };
@@ -92,20 +92,17 @@ test("3.112 · an opened capability's parts are drawn as border lines on its lan
   assert.equal(marks.getObjectByName("territory:p"), undefined, "a part has no fill of its own: it keeps its capability's colour");
 });
 
-test("3.112 · opening a capability hides the island's roads into it and its junction, and the parts' roads carry them on from its border; closing shows them as they were", () => {
+test("3.112 · an opened capability's part fills are drawn beneath the island's roads and junctions, so none of them is covered", () => {
+  const words = new Map([["p", { status: "unhealthy" as const }], ["q", { status: "healthy" as const }], ["r", { status: "proposed" as const }]]);
   const land = territoryLand(map, flat, coast, new Map(), roads);
-  const marks = islandRoadMarks(roads, flat, landFill(map, land), islandRelief(map, roads));
-  const shown = (name: string) => marks.getObjectByName(name)!.visible;
-  const into = roads.segments.flatMap((s, i) => (s.links.includes("d->a") ? [i] : []));
-  const elsewhere = roads.segments.findIndex((s) => s.links.every((key) => !touches(key, "a")));
-  assert.ok(shown("territory-junction:a") && into.every((i) => shown(`road:${i}`)));
-  const close = hideForOpening(marks, map, roads, "a");
-  assert.equal(shown("territory-junction:a"), false, "Alpha's junction gives way to its parts'");
-  for (const i of into) assert.equal(shown(`road:${i}`), false, "d's road into Alpha is drawn again by the opened marks");
-  assert.ok(elsewhere >= 0, "the island has a road with no end at Alpha");
-  assert.equal(shown(`road:${elsewhere}`), true, "a road with no end at Alpha stays");
-  close();
-  assert.ok(shown("territory-junction:a") && into.every((i) => shown(`road:${i}`)), "closed, the island is as it was");
+  const island = islandRoadMarks(roads, flat, landFill(map, land), islandRelief(map, roads));
+  const orders: number[] = [];
+  island.traverse((o) => { if ((o.name.startsWith("road:") || o.name.startsWith("territory-junction:")) && o instanceof Mesh) orders.push(o.renderOrder); });
+  assert.ok(orders.length > 0, "the island draws road and junction marks");
+  const fills = opened(3, words).marks.getObjectByName("part-fills") as Mesh;
+  assert.ok(fills, "the parts' fills are drawn");
+  assert.ok(fills.renderOrder < Math.min(...orders), `part-fills order ${fills.renderOrder} lies below the island's roads and junctions (${Math.min(...orders)})`);
+  assert.ok(opened(3, words).marks.getObjectByName("part-borders") instanceof LineSegments, "the part borders are drawn as lines");
 });
 
 test("3.114 · closed, the island's gate on the capability's border carries the count of part roads it rolls up", () => {
@@ -121,20 +118,6 @@ test("3.114 · closed, the island's gate on the capability's border carries the 
   let seaPosts = 0;
   marks.traverse((o) => { if (o.userData.gate === true && o.userData.index === sea) { seaPosts++; assert.deepEqual(o.userData.partRoads, { a: 2 }, "the sea road in carries z1's to p and z2's to q"); } });
   assert.ok(seaPosts > 0);
-});
-
-test("3.112 · the island's roads it hides are drawn again by the opened capability off its land, up to its border", () => {
-  const { roads: hidden, kept } = hiddenByOpening(map, roads, "a");
-  assert.ok(hidden.length > 0);
-  const own = map.territories[A];
-  for (const stretch of kept) {
-    if (stretch.links.some((key) => !touches(key, "a"))) continue;
-    for (const p of stretch.pts) assert.notEqual(territoryAt(map, p.x, p.z), own, "a road of Alpha's alone is drawn again only off its land");
-  }
-  const d = kept.filter((s) => s.links.includes("d->a") && s.links.every((key) => touches(key, "a")));
-  assert.ok(d.length > 0);
-  const gate = roads.gates.find((g) => g.entrances.includes("d->a"))!;
-  assert.ok(d.some((s) => [s.pts[0]!, s.pts.at(-1)!].some((p) => Math.hypot(p.x - gate.at.x, p.z - gate.at.z) < 1.5)), "up to its gate into Alpha");
 });
 
 test("3.115 · an opened capability adds at most five draws however many parts it has, and one capability is open at a time", () => {

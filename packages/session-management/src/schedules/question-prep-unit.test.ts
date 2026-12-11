@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { access, mkdtemp, readFile, writeFile, chmod } from "node:fs/promises";
+import { access, chmod, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -76,7 +76,7 @@ test("18.5 · a journal written before per-attempt units, whose unit is exactly 
     await box.unitStarts(run, 4242);
     box.live.delete(4242);
 
-    const adopted = await box.wake([Q[1]], { at: 3_600, unitState: (unit) => unit === legacy ? "active" : undefined });
+    const adopted = await box.wake([Q[0]], { at: 3_600, unitState: (unit) => unit === legacy ? "active" : undefined });
     assert.equal(adopted.state, "running");
     assert.equal(box.launched.length, 1, "no duplicate launch");
     assert.equal((await box.journal(run)).outcome, undefined);
@@ -86,7 +86,7 @@ test("18.5 · a journal written before per-attempt units, whose unit is exactly 
     assert.equal((await box.journal(run)).outcome?.state, "succeeded");
     assert.equal(box.told.length, 0);
     assert.equal(settled.state, "started", "the follow-on for the pending question starts");
-    assert.deepEqual(box.launched[1]?.questions, [Q[1]]);
+    assert.deepEqual(box.launched[1]?.questions, [Q[0]]);
   });
 });
 
@@ -170,7 +170,7 @@ test("18.5 · for any service-shaped caller PATH over any home, in any order and
   }));
 });
 
-test("18.5 · the prep unit's script writes its own global and attempt pids, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves both pids for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
+test("18.5 · the prep unit's script writes only its own attempt pid, never a box-wide prep.pid, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves the attempt pid for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-unit-"));
   try {
     const run: PrepRun = {
@@ -188,7 +188,7 @@ test("18.5 · the prep unit's script writes its own global and attempt pids, run
       },
     };
     const runLane = path.join(dir, "run-lane.sh");
-    await writeFile(runLane, `printf '%s\\n' "$1" "$2" "$3" > "${dir}/lane.args"\ncat "${dir}/prep.pid" > "${dir}/lane.pid"\nprintf '%s\\n' "$PPID" > "${dir}/lane.ppid"\nexit 7\n`);
+    await writeFile(runLane, `printf '%s\\n' "$1" "$2" "$3" > "${dir}/lane.args"\ncat "${run.files.pid}" > "${dir}/lane.pid"\nprintf '%s\\n' "$PPID" > "${dir}/lane.ppid"\nexit 7\n`);
     await chmod(runLane, 0o755);
     const argv = prepUnitCommand(run, { home: dir, path: process.env.PATH ?? "", repoDir: dir, runLane });
     const script = argv.at(-1)!.replaceAll("$$", () => "$");
@@ -197,12 +197,11 @@ test("18.5 · the prep unit's script writes its own global and attempt pids, run
 
     assert.equal(result.status, 7, "the unit exits with the lane's status");
     assert.deepEqual((await readFile(path.join(dir, "lane.args"), "utf8")).split("\n").slice(0, 3), [run.files.brief, run.files.log, run.files.err]);
-    assert.equal((await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), (await readFile(path.join(dir, "lane.ppid"), "utf8")).trim(), "prep.pid held the starting shell's own pid while the lane ran");
+    assert.equal((await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), (await readFile(path.join(dir, "lane.ppid"), "utf8")).trim(), "the attempt pid held the starting shell's own pid while the lane ran");
     assert.equal((await readFile(run.files.exit, "utf8")).trim(), "7");
     assert.equal(await readFile(run.files.ended, "utf8"), "7\n");
-    const pid = (await readFile(path.join(dir, "prep.pid"), "utf8")).trim();
-    assert.equal(pid, (await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), "the global pid remains for reconciliation");
-    assert.equal((await readFile(run.files.pid, "utf8")).trim(), pid, "the attempt pid remains for outcome-first cleanup");
+    assert.equal((await readFile(run.files.pid, "utf8")).trim(), (await readFile(path.join(dir, "lane.pid"), "utf8")).trim(), "the attempt pid remains for outcome-first cleanup");
+    assert.equal((await readdir(dir)).includes("prep.pid"), false, "no box-wide pid file is written");
   } finally {
     await removeTemp(dir);
   }

@@ -204,12 +204,12 @@ const prepWake = verb({
   command: {
     family: "schedule",
     name: "prep-wake",
-    summary: "hand the questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session on the Mint box, or keeps them pending while one runs",
+    summary: "hand the questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease",
     usage: "schedule prep-wake [<question>|<project>:<question>…] [--precheck] [--held <why>] [--dir <folder>]",
   },
   tool: {
     name: "prep_questions",
-    description: "The one front door to question prep, by hand or automatic: hands the named question ids (a question in another project the box names is `<project>:<question>`), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session (or keeps them pending while one runs) as the same attempt an on-raise or scheduled prep is: the shared lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
+    description: "The one front door to question prep, by hand or automatic: hands the named question ids (a question in another project the box names is `<project>:<question>`), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
   },
   inputs: {
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised, each `<project>:<question>` when in another project the pool record names; none for an end-mark wake" },
@@ -261,7 +261,7 @@ const prepWake = verb({
       },
       takeLease: async (run) => takeLease({
         db: await leasesPool(server),
-        key: "question-prep",
+        key: `question-prep:${run.questions[0]}`,
         capacity: 1,
         policy: "refuse",
         reap: false,
@@ -289,7 +289,7 @@ const prepWake = verb({
       ...(places === undefined ? {} : { places }),
     });
     const text = precheck === true && woke.state === "idle" ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
-    return { text, data: { state: woke.state, run: woke.run, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
+    return { text, data: { state: woke.state, run: woke.run, runs: woke.runs, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
   },
 });
 

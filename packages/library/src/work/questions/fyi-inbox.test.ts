@@ -225,3 +225,44 @@ test("12.31 · markFyisUnheard clears the heard time of the FYIs it names and no
     assert.deepEqual(await lib.history(), history);
   });
 });
+
+test("12.32 · placeFyis puts each FYI it names on the arc, so arcMessages lists it and unplacedFyis no longer does; one already on that arc is left unedited, and an id naming no FYI, an arc naming no arc or an FYI already on another arc refuses with none placed", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+    const arc = await lib.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+    const other = await lib.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+    const [one, two, three] = [await fyi("PR #1", "08:00"), await fyi("PR #2", "09:00"), await fyi("PR #3", "10:00")];
+    const onOther = await lib.recordFyi({ title: "About the other arc", what: "It happened", about: other.id, by: "watcher", at: "2026-12-01T11:00:00.000Z" });
+    const arcOf = async (id: string) => ((await lib.get(id))!.fields as { arc?: string }).arc;
+    const messages = async (id: string) => (await lib.arcMessages(id)).map(({ record }) => record.id);
+    assert.deepEqual((await lib.unplacedFyis()).map(({ id }) => id).sort(), [one.id, two.id, three.id].sort());
+
+    const history = await lib.history();
+    await assert.rejects(lib.placeFyis([one.id, "fyi_000000000000"], arc.id), /fyi_000000000000/);
+    await assert.rejects(lib.placeFyis([one.id], "arc_000000000000"), /arc_000000000000/);
+    await assert.rejects(lib.placeFyis([one.id], one.id), new RegExp(one.id));
+    await assert.rejects(lib.placeFyis([one.id, onOther.id], arc.id), new RegExp(onOther.id));
+    assert.deepEqual(await lib.history(), history, "a refusal places none");
+
+    assert.deepEqual((await lib.placeFyis([one.id, two.id], arc.id, { actor: "person:owner" })).sort(), [one.id, two.id].sort());
+    assert.equal(await arcOf(one.id), arc.id);
+    assert.equal(await arcOf(two.id), arc.id);
+    assert.equal((await lib.history({ id: one.id })).at(-1)!.actor, "person:owner");
+    assert.equal(await arcOf(three.id), undefined, "an FYI not named stays unplaced");
+    assert.equal(await arcOf(onOther.id), other.id, "an FYI on another arc stays there");
+    assert.ok((await messages(arc.id)).includes(one.id) && (await messages(arc.id)).includes(two.id), "the arc's messages show them");
+    assert.ok(!(await messages(arc.id)).includes(three.id));
+    assert.deepEqual((await lib.unplacedFyis()).map(({ id }) => id), [three.id], "they leave fyi unplaced");
+
+    const placed = await lib.history();
+    assert.deepEqual(await lib.placeFyis([one.id, two.id], arc.id), [], "ones already on that arc are left as they are");
+    assert.deepEqual(await lib.history(), placed);
+
+    const item = await lib.addIncrement({ arc: other.id, title: "Work", objective: "Test it", body: "Red then green" });
+    await lib.closeIncrement(item.id, { pr: "#1", disposition: "landed" });
+    assert.deepEqual(await lib.placeFyis([three.id], other.id), [three.id], "a closed arc takes it");
+    assert.equal(await arcOf(three.id), other.id);
+  });
+});

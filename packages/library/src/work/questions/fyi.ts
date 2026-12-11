@@ -10,6 +10,7 @@ interface FyiLibrary {
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
   markFyisUnheard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  placeFyis(ids: readonly string[], arc: string, options?: WriteOptions): Promise<string[]>;
   get(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
   holds(): Promise<Holds>;
@@ -153,9 +154,29 @@ const unheard = verb({
   },
 });
 
+const place = verb({
+  command: { family: "fyi", name: "place", summary: "put FYIs on the arc they belong to, so its messages show them and the sweep no longer lists them", usage: "fyi place <id> [<id> …] --arc <arc>" },
+  tool: NO_TOOL,
+  inputs: {
+    ids: { kind: "text", word: 0, many: true, describe: "the FYIs' ids" },
+    arc: { kind: "text", describe: "the arc to place them on, which is also where the write lands" },
+  },
+  writes: true,
+  async act({ ids, arc }, context: FyiContext) {
+    if (ids.length === 0) throw new VerbRefusal("this needs the id of at least one FYI", { misuse: true });
+    let placed: string[];
+    try {
+      placed = await context.library.placeFyis(ids, arc, context.writer);
+    } catch (error) {
+      throw new VerbRefusal((error as Error).message);
+    }
+    return { text: placed.length === 0 ? `Each was already on ${arc}; nothing changed.` : `Placed on ${arc}: ${placed.join(", ")}` };
+  },
+});
+
 export const FYI_FAMILY: VerbFamily<FyiContext> = {
   name: "fyi",
-  summary: "what the owner should know after the fact: new, list, unplaced, read, heard, unheard",
+  summary: "what the owner should know after the fact: new, list, unplaced, read, heard, unheard, place",
   order: 3.5,
-  verbs: [create, list, unplaced, read, heard, unheard],
+  verbs: [create, list, unplaced, read, heard, unheard, place],
 };

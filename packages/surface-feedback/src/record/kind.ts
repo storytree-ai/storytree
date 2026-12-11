@@ -76,6 +76,7 @@ export const feedbackKinds: readonly StoryRecordKind[] = [{ kind: "feedback", ve
 export interface FeedbackRoute {
   readonly route: NonNullable<FieldsOf<"feedback">["route"]>;
   readonly routedTo?: string;
+  readonly arc?: string;
   readonly routeReason: string;
   readonly replaces?: readonly string[];
 }
@@ -109,8 +110,15 @@ export async function routeFeedback(library: Pick<Library, "get" | "editStoryRec
   const note = await library.get(id);
   if (note?.type !== "feedback") return null;
   await checkMessageLinks(library, route);
-  const target = route.route === "closed" || route.routedTo === undefined ? null : await library.get(route.routedTo);
-  const arc = target !== null && target.type === route.route && typeof target.fields["arc"] === "string" ? target.fields["arc"] : undefined;
+  let arc: string | undefined;
+  if (route.route === "closed") {
+    if (route.arc === undefined) throw new RangeError("a note routed to closed names the live arc it is placed on");
+    if ((await library.get(route.arc))?.type !== "arc") throw new RangeError(`${route.arc} is not a live arc`);
+    arc = route.arc;
+  } else {
+    const target = route.routedTo === undefined ? null : await library.get(route.routedTo);
+    arc = target !== null && target.type === route.route && typeof target.fields["arc"] === "string" ? target.fields["arc"] : undefined;
+  }
   const routed = await library.editStoryRecord(id, { ...route, status: "routed", arc }, {
     ...options,
     checkCurrent: (current) => {

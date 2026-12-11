@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BufferGeometry, Mesh, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
-import { drawDots, drawLane, laneDotMaterial, laneDots, laneMaterial, laneRibbon, worldPerPixel } from './PlanetTrailRibbons.js';
-import { LANE_DOTS, laneScale, SEA_LANE, SEA_LANE_FILL, strandSpread } from './lanes.js';
+import { drawDashes, drawLane, laneDashMaterial, laneDashes, laneMaterial, laneRibbon, worldPerPixel } from './PlanetTrailRibbons.js';
+import { LANE_DASH, laneDashSpans, laneScale, SEA_LANE, type RestStretch } from './lanes.js';
 
 test('4.9 · The rendered lane front crosses unevenly sampled road sections by physical distance, including between samples', () => {
   const geometry = laneRibbon({ points: [0, 1, 2, 10].map(x => new Vector3(x, 100, 0)), widths: [0.5, 0.5, 0.5, 0.5] });
@@ -19,37 +19,98 @@ test('4.9 · The rendered lane front crosses unevenly sampled road sections by p
   material.dispose();
 });
 
-test('4.44 · the dots at rest are round quads in the lane blue, one per dot at its size and place in its strand, set across the route and fanning in by its distance from the stretch\'s ends, brighter on a busy stretch, scaled together, dimmed while a story is selected and hidden while their islands rise', () => {
-  const dots = [-0.1, 0.1].flatMap(across => [0, 1, 2].map(x => ({ at: new Vector3(x, 100, 0), along: new Vector3(1, 0, 0), across, ends: [x + 0.5, 2.5 - x] as const })));
-  const stretches = [{ id: 's', size: 0.4, strands: 2, carries: [['p'], ['q']], bright: 0.25, islands: [['a', 'b'] as const], dots }];
-  const geometry = laneDots(stretches), material = laneDotMaterial();
-  const position = geometry.getAttribute('position'), corner = geometry.getAttribute('corner');
-  assert.equal(position.count, 24, 'four corners a dot');
-  for (let i = 0; i < position.count; i++) {
-    const dot = dots[Math.floor(i / 4)]!, centre = dot.at;
-    assert.ok(new Vector3().fromBufferAttribute(position, i).sub(centre).projectOnPlane(centre.clone().normalize()).length() < 1e-5, 'about its dot\'s place');
-    assert.ok(Math.abs(Math.abs(corner.getX(i)) - 1) < 1e-9 && Math.abs(Math.abs(corner.getY(i)) - 1) < 1e-9, 'each corner of a unit square the shader rounds and sizes');
-    assert.ok(Math.abs(geometry.getAttribute('size').getX(i) - 0.4) < 1e-6, 'its size');
-    assert.equal(geometry.getAttribute('order').getX(i), Math.floor(i / 4) % 3, 'its place in its strand, for the scale to keep every second at the next step');
-    assert.ok(Math.abs(geometry.getAttribute('across').getX(i) - dot.across) < 1e-6, 'its strand\'s place across the route');
-    assert.deepEqual([geometry.getAttribute('ends').getX(i), geometry.getAttribute('ends').getY(i)], [...dot.ends], 'how far it is from the stretch\'s two ends');
-    assert.equal(geometry.getAttribute('bright').getX(i), 0.25, 'how bright its stretch is');
+const stretches: RestStretch[] = [
+  { id: 's', width: 0.16, points: [0, 0.5, 3].map(x => new Vector3(x, 100, 0)), along: [0, 0.5, 3], length: 3, islands: [['a', 'b'] as const] },
+  { id: 't', width: 0.2, points: [5, 9].map(x => new Vector3(x, 100, 0)), along: [0, 4], length: 4, islands: [['c', 'd'] as const] },
+];
+
+test('4.44 · the dashed line at rest is ribbon quads only over each stretch\'s dash spans, in the lane blue, half its stretch\'s width across the route, one set of dashes a stretch, doubling at scale 2, dimmed while a story is selected and hidden while their islands rise', () => {
+  const expected = (scale: number) => stretches.map(stretch => laneDashSpans(stretch.length, scale).map(([from, to]) =>
+    [from, ...stretch.along.filter(d => d > from && d < to), to]));
+  const shape = (scale: number) => expected(scale).map(spans => spans.map(span => span.length));
+  assert.deepEqual(shape(1), [[3, 2, 2], [2, 2, 2, 2]], 'at scale 1: three dashes on the first stretch (the first holding a route point), four on the second');
+  assert.deepEqual(shape(2), [[3, 2], [2, 2]], 'at scale 2 the dashes are twice as long and twice as far apart, so fewer');
+  for (const scale of [1, 2]) {
+    const geometry = laneDashes(stretches, scale);
+    const position = geometry.getAttribute('position'), sideways = geometry.getAttribute('sideways');
+    const along = geometry.getAttribute('along'), length = geometry.getAttribute('length'), shown = geometry.getAttribute('shown');
+    const spans = expected(scale).flatMap((perStretch, s) => perStretch.map(distances => ({ s, distances })));
+    const vertices = spans.reduce((sum, span) => sum + 2 * span.distances.length, 0);
+    assert.equal(position.count, vertices, `scale ${scale}: two vertices for each end and each route point inside a dash`);
+    const ranges: [number, number][] = [];
+    let at = 0;
+    for (const { s, distances } of spans) {
+      ranges.push([at, at + 2 * distances.length]);
+      distances.forEach((distance, i) => {
+        const stretch = stretches[s]!, k = at + 2 * i;
+        const centre = new Vector3(s === 0 ? distance : 5 + distance, 100, 0);
+        centre.addScaledVector(centre.clone().normalize(), 0.08);
+        const a = new Vector3().fromBufferAttribute(position, k), b = new Vector3().fromBufferAttribute(position, k + 1);
+        assert.ok(a.clone().add(b).multiplyScalar(0.5).distanceTo(centre) < 1e-4, `${stretch.id} ${distance} is on the route, lifted off the sea`);
+        assert.ok(Math.abs(a.distanceTo(b) - stretch.width) < 1e-4, `${stretch.id} is its own width across, not scaled`);
+        assert.ok(Math.abs(b.clone().sub(a).normalize().x) < 1e-4, 'across the route');
+        for (const v of [k, k + 1]) {
+          assert.ok(Math.abs(new Vector3().fromBufferAttribute(sideways, v).length() - stretch.width / 2) < 1e-5, 'half its width sideways');
+          assert.ok(Math.abs(along.getX(v) - distance) < 1e-6, `${stretch.id} vertex ${v} is ${distance} along, inside its dash`);
+          assert.ok(Math.abs(length.getX(v) - stretch.length) < 1e-6, 'its stretch\'s length');
+          assert.equal(shown.getX(v), 1);
+        }
+      });
+      at += 2 * distances.length;
+    }
+    const triangles = Array.from(geometry.index!.array);
+    assert.equal(triangles.length, 6 * spans.reduce((sum, span) => sum + span.distances.length - 1, 0), 'two triangles a step along each dash');
+    for (let k = 0; k < triangles.length; k += 3) {
+      const inside = ranges.filter(([from, to]) => triangles.slice(k, k + 3).every(v => v >= from && v < to));
+      assert.equal(inside.length, 1, `triangle ${k / 3} lies within one dash, never bridging two`);
+    }
+    geometry.dispose();
   }
+  assert.equal(laneDashes(stretches).getAttribute('position').count, laneDashes(stretches, 1).getAttribute('position').count, 'scale 1 is the default');
+});
+
+test('4.44 · on a bent, unevenly sampled stretch every dash end lies on the route segment it falls on, across that segment\'s direction', () => {
+  const spots: [number, number][] = [[0, 0], [0.3, 0], [2, 0], [2, 0.6], [2, 3]];
+  const points = spots.map(([x, z]) => new Vector3(x, 100, z));
+  const along = [0, 0.3, 2, 2.6, 5];
+  const bent: RestStretch = { id: 'bent', width: 0.16, points, along, length: 5, islands: [['a', 'b'] as const] };
+  const onRoute = (distance: number) => {
+    const i = Math.max(1, along.findIndex(d => d >= distance));
+    const t = (distance - along[i - 1]!) / (along[i]! - along[i - 1]!);
+    return { at: points[i - 1]!.clone().lerp(points[i]!, t), direction: points[i]!.clone().sub(points[i - 1]!).normalize() };
+  };
+  const geometry = laneDashes([bent]), position = geometry.getAttribute('position'), distance = geometry.getAttribute('along');
+  assert.ok(position.count >= 2 * 2 * laneDashSpans(5).length, 'a pair of vertices at each end of every dash');
+  for (let k = 0; k < position.count; k += 2) {
+    const d = distance.getX(k), a = new Vector3().fromBufferAttribute(position, k), b = new Vector3().fromBufferAttribute(position, k + 1);
+    const { at, direction } = onRoute(d), route = at.clone().addScaledVector(at.clone().normalize(), 0.08);
+    assert.ok(a.clone().add(b).multiplyScalar(0.5).distanceTo(route) < 1e-4, `${d} along sits on the route at ${at.toArray().map(n => n.toFixed(3))}`);
+    if (!along.includes(Number(d.toFixed(5)))) assert.ok(Math.abs(b.clone().sub(a).normalize().dot(direction)) < 1e-4, `${d} along is across its own segment's direction`);
+  }
+  geometry.dispose();
+});
+
+test('4.44 · the dashed line at rest is in the lane blue, scaled together, dimmed while a story is selected and hidden, dash by dash, while its islands rise, and the fills and the map\'s pixel reading scale with it', () => {
+  const geometry = laneDashes(stretches, 2), material = laneDashMaterial();
+  const shown = geometry.getAttribute('shown');
   assert.equal(`#${material.uniforms.uColour!.value.getHexString()}`, SEA_LANE);
-  assert.equal(`#${material.uniforms.uBright!.value.getHexString()}`, SEA_LANE_FILL, 'a busy stretch tinted towards the fill');
-  const fan = material.uniforms.uFan!.value as number;
-  assert.ok(strandSpread([fan, 99]) === 1 && strandSpread([fan * 0.99, 99]) < 1, 'its strands fanning in over the distance strandSpread does');
-  drawDots(material, geometry, stretches, false, () => 1, 8);
-  assert.equal(material.uniforms.uOpacity!.value, LANE_DOTS.opacity);
-  assert.equal(material.uniforms.uScale!.value, 8, 'scaled with every lane');
-  drawDots(material, geometry, stretches, true, () => 1);
-  assert.equal(material.uniforms.uOpacity!.value, LANE_DOTS.opacity * LANE_DOTS.dim, 'dim while a story is selected');
-  assert.ok(Array.from({ length: 24 }, (_, i) => i).every(i => geometry.getAttribute('shown').getX(i) === 1));
-  drawDots(material, geometry, stretches, true, story => story === 'a' ? 0.3 : 1);
-  assert.ok(Array.from({ length: 24 }, (_, i) => i).every(i => geometry.getAttribute('shown').getX(i) === 0), 'hidden while an island of its lane rises');
+  assert.deepEqual(Object.keys(material.uniforms).sort(), ['uColour', 'uOpacity', 'uScale'], 'a colour, an opacity and the lane scale: the dashes are geometry, with no fan, brightening or shader pattern');
+  assert.equal(material.uniforms.uScale!.value, 1);
+  assert.equal(material.uniforms.uOpacity!.value, LANE_DASH.opacity);
+  assert.equal(drawDashes(material, geometry, stretches, false, () => 1, 2), false, 'nothing to redraw while all stand');
+  assert.equal(material.uniforms.uOpacity!.value, LANE_DASH.opacity);
+  assert.equal(material.uniforms.uScale!.value, 2, 'scaled with every lane');
+  drawDashes(material, geometry, stretches, true, () => 1, 2);
+  assert.equal(material.uniforms.uOpacity!.value, LANE_DASH.opacity * LANE_DASH.dim, 'dim while a story is selected');
+  const rising = (story: string) => story === 'a' ? 0.3 : 1;
+  assert.equal(drawDashes(material, geometry, stretches, true, rising, 2), true, 'a change to redraw');
+  assert.deepEqual(Array.from({ length: 18 }, (_, i) => shown.getX(i)), [...Array(10).fill(0), ...Array(8).fill(1)], 'every dash of the stretch whose island rises is hidden, the others standing');
+  assert.equal(drawDashes(material, geometry, stretches, true, rising, 2), false);
+  assert.equal(drawDashes(material, geometry, stretches, false, () => 1, 2), true);
+  assert.ok(Array.from({ length: 18 }, (_, i) => i).every(i => shown.getX(i) === 1), 'shown again once risen');
   const lane = laneMaterial(SEA_LANE, 1);
   drawLane(lane, 1, 0, 10, 8);
-  assert.equal(lane.uniforms.uScale!.value, 8, 'a fill scales with the dots');
+  assert.equal(lane.uniforms.uScale!.value, 8, 'a fill scales with the dashes');
   const mesh = new Mesh(geometry);
   mesh.scale.setScalar(2);
   mesh.updateMatrixWorld();

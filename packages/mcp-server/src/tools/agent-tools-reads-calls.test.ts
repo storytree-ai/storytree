@@ -220,7 +220,7 @@ test('6.4 a bad call gets a readable refusal rather than a crash, and with story
 
     await withAgent(folder, claudeCode("claude-1", { dataDir: path.join(folder, "..", "stopped", "pgdata") }), async (agent) => {
       const calls = stoppedCalls(folder);
-      const offlineTools = ["check_setup", "set_up_project", "list_all_runs", "list_own_runs", "stop_own_run", "clear_own_runs", "hook_event", "heartbeat", "lane_messages", "plugin_contract", "new_plugin", "check_plugin"];
+      const offlineTools = ["check_setup", "set_up_project", "list_all_runs", "list_own_runs", "stop_own_run", "clear_own_runs", "hook_event", "heartbeat", "lane_messages", "plugin_contract", "new_plugin", "check_plugin", "switch_factory"];
       assert.deepEqual(calls.map(([tool]) => tool).sort(), TOOLS.filter((tool) => !offlineTools.includes(tool)), "every library tool is tried");
       for (const [tool, args] of calls) {
         const answer = await agent.call(tool, args);

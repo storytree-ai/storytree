@@ -53,7 +53,7 @@ test("7.12 with a module switched off, the card handed at session start leaves o
     const offered = (await session.client.listTools()).tools.map((tool) => tool.name).filter((tool) => !session.harnessTools.includes(tool)).sort();
     const taught = [...new Set([...card.matchAll(/`([^`]+)`/g)].map(([, name]) => name!))].sort();
     assert.deepEqual(taught.filter((tool) => !offered.includes(tool)), [], "every tool it teaches is served");
-    assert.match(card, /Switched off on this computer, so not served here: arc-surface\. The user switches one on with: storytree settings set module <module> on/);
+    assert.match(card, /Switched off on this computer, so not served here: app, arc-surface, forest\. The user switches one on with: storytree settings set module <module> on/);
     for (const section of setupGuidance) assert.ok(card.includes(section), `App setup's section stays: ${section.slice(0, 60)}`);
     for (const tool of ["check_setup", "set_up_project", "wire_pipeline"]) assert.ok(taught.includes(tool) && offered.includes(tool), `${tool} is still served and taught`);
   } finally {

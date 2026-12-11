@@ -23,9 +23,7 @@ export function seaLaneWidth(sharing: number): number {
   return Math.min(SEA_LANE_CAP, SEA_LANE_ONE + (SEA_LANE_CAP - SEA_LANE_ONE) * rise);
 }
 
-export const LANE_DOTS = { size: 0.5, pitch: 3.1, opacity: 0.75, dim: 0.7 } as const;
-
-export const LANE_STRANDS = { cap: 4, gap: 1.1, fan: 9 } as const;
+export const LANE_DASH = { width: SEA_LANE_ONE / 2, dash: 10 / 17.6, gap: 7 / 17.6, opacity: 0.75, dim: 0.7 } as const;
 
 export const LANE_MIN_PX = 4.5;
 
@@ -36,59 +34,28 @@ export function laneScale(worldPerPixel: number): number {
 
 export interface RestStretch {
   id: string;
-  size: number;
-  strands: number;
-  carries: string[][];
-  bright: number;
-  dots: { at: Vector3; along: Vector3; across: number; ends: readonly [number, number] }[];
+  width: number;
+  points: Vector3[];
+  along: number[];
+  length: number;
   islands: (readonly [string, string])[];
 }
 
-export function strandSpread(ends: readonly [number, number], scale = 1): number {
-  const t = Math.min(1, Math.max(0, Math.min(...ends) / (LANE_STRANDS.fan * SEA_LANE_ONE * scale)));
-  return t * t * (3 - 2 * t);
+export function laneDashSpans(length: number, scale = 1): [number, number][] {
+  const dash = LANE_DASH.dash * scale, period = (LANE_DASH.dash + LANE_DASH.gap) * scale, edge = LANE_DASH.gap * scale / 2, end = length - edge;
+  const spans: [number, number][] = [];
+  for (let k = 0; edge + k * period < end - 1e-9; k++) spans.push([edge + k * period, Math.min(edge + k * period + dash, end)]);
+  return spans;
 }
 
 export function restLanes(plan: PlanetLanes): RestStretch[] {
   const islands = new Map(plan.edges.map(edge => [`${edge.from}->${edge.to}`, edge.islands]));
-  const chains = new Map(plan.edges.map(edge => [`${edge.from}->${edge.to}`, edge.segments.map(ref => ref.id)]));
-  const segments = new Map(plan.segments.map(segment => [segment.id, segment]));
-  const size = SEA_LANE_ONE * LANE_DOTS.size;
   return plan.segments.flatMap(segment => {
-    const points = segment.points;
-    const walk = [0];
-    for (let i = 1; i < points.length; i++) walk.push(walk[i - 1]! + points[i]!.distanceTo(points[i - 1]!));
-    const length = walk.at(-1)!;
+    const points = segment.points, along = [0];
+    for (let i = 1; i < points.length; i++) along.push(along[i - 1]! + points[i]!.distanceTo(points[i - 1]!));
+    const length = along.at(-1)!;
     if (!(length > 0)) return [];
-    const ends = [[points[0]!, points[1]!.clone().sub(points[0]!)], [points.at(-1)!, points.at(-1)!.clone().sub(points.at(-2)!)]] as const;
-    const side = (lane: string) => {
-      const chain = chains.get(lane) ?? [], at = chain.indexOf(segment.id);
-      return [chain[at - 1], chain[at + 1]].reduce((sum, id) => {
-        const next = id === undefined ? undefined : segments.get(id);
-        if (!next) return sum;
-        return sum + ends.reduce((total, [end, along]) => {
-          const near = next.points[0]!.distanceTo(end) < 1e-3 ? next.points : next.points.at(-1)!.distanceTo(end) < 1e-3 ? [...next.points].reverse() : undefined;
-          if (!near) return total;
-          const away = near[Math.min(near.length - 1, 4)]!.clone().sub(end).normalize();
-          return total + end.clone().normalize().cross(along).normalize().dot(away);
-        }, 0);
-      }, 0);
-    };
-    const lanes = segment.links.map(link => ({ link, side: side(link) })).sort((a, b) => a.side - b.side || (a.link < b.link ? -1 : 1));
-    const strands = Math.max(1, Math.min(LANE_STRANDS.cap, lanes.length));
-    const carries = Array.from({ length: strands }, (_, strand) => lanes.slice(Math.round(strand * lanes.length / strands), Math.round((strand + 1) * lanes.length / strands)).map(lane => lane.link));
-    const count = Math.max(1, Math.round(length / (size * LANE_DOTS.pitch))), dots: RestStretch['dots'] = [];
-    for (let strand = 0; strand < strands; strand++) {
-      const across = (strand - (strands - 1) / 2) * LANE_STRANDS.gap * SEA_LANE_ONE;
-      for (let k = 0, i = 1; k < count; k++) {
-        const distance = Math.min(length, (k + 0.5 + (strand % 2) / 2) * length / count);
-        while (i < points.length - 1 && walk[i]! < distance) i++;
-        const a = points[i - 1]!, b = points[i]!, t = (distance - walk[i - 1]!) / (walk[i]! - walk[i - 1]! || 1);
-        dots.push({ at: a.clone().lerp(b, t), along: b.clone().sub(a).normalize(), across, ends: [distance, length - distance] });
-      }
-    }
-    const bright = Math.min(1, Math.max(0, (Math.sqrt(lanes.length) - Math.sqrt(LANE_STRANDS.cap)) / (Math.sqrt(SEA_LANE_FULL) - Math.sqrt(LANE_STRANDS.cap))));
-    return [{ id: segment.id, size, strands, carries, bright, dots, islands: segment.links.flatMap(link => islands.has(link) ? [islands.get(link)!] : []) }];
+    return [{ id: segment.id, width: LANE_DASH.width, points, along, length, islands: segment.links.flatMap(link => islands.has(link) ? [islands.get(link)!] : []) }];
   });
 }
 

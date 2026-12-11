@@ -22,7 +22,7 @@ const measure = page => page.evaluate(() => {
 const atRest = page => page.evaluate(() => {
   const group = window.__globe.scene.getObjectByName('globe-lanes');
   let meshes = 0;
-  group?.traverse(object => { if (object.isMesh && object.name !== 'lane-dots') meshes++; });
+  group?.traverse(object => { if (object.isMesh && object.name !== 'lane-dashes') meshes++; });
   let roads = 0;
   window.__globe.scene.traverse(object => { if (object.name.startsWith('pathway:')) roads++; });
   return { lanes: group?.getObjectByName('pathways:selection-lanes')?.userData.lanes.length ?? 0, meshes, roads };

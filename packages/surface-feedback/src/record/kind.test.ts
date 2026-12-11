@@ -117,6 +117,7 @@ test("3.4 · sendFeedback writes a feedback record, with the element it points a
 test("3.5 · routeFeedback marks a new feedback record routed with its route, target and reason; a missing, non-feedback or already routed record is refused with nothing written, and a routed record must carry its route and reason", async () => {
   await withProject(async (lib) => {
     const note = { text: "The gear menu hides the version", surface: "gear", version: "0.3.99", window: { width: 800, height: 600 }, theme: "light" as const, at: "2026-10-24T09:00:00.000Z" };
+    const arc = await lib.createArc({ title: "Gear", intent: "An intent", endState: "An end state" });
     const sent = await sendFeedback(lib, note);
     const routed = await routeFeedback(lib, sent.id, { route: "increment", routedTo: "increment_000000000001", routeReason: "The gear menu's arc owns it" }, { actor: "session:manager" });
     const expected = { ...note, status: "routed", screenshot: false, route: "increment", routedTo: "increment_000000000001", routeReason: "The gear menu's arc owns it" };
@@ -124,24 +125,23 @@ test("3.5 · routeFeedback marks a new feedback record routed with its route, ta
     assert.deepEqual(await fieldsOf(lib, sent.id), expected, "the route is written");
     assert.equal((await lib.history({ id: sent.id })).at(-1)!.actor, "session:manager");
 
-    await assert.rejects(routeFeedback(lib, sent.id, { route: "closed", routeReason: "again" }), /already routed/);
+    await assert.rejects(routeFeedback(lib, sent.id, { route: "closed", arc: arc.id, routeReason: "again" }), /already routed/);
     assert.deepEqual(await fieldsOf(lib, sent.id), expected, "a second route writes nothing");
-    assert.equal(await routeFeedback(lib, "feedback_000000000000", { route: "closed", routeReason: "gone" }), null);
-    const arc = await lib.createArc({ title: "Gear", intent: "An intent", endState: "An end state" });
-    assert.equal(await routeFeedback(lib, arc.id, { route: "closed", routeReason: "not a note" }), null);
+    assert.equal(await routeFeedback(lib, "feedback_000000000000", { route: "closed", arc: arc.id, routeReason: "gone" }), null);
+    assert.equal(await routeFeedback(lib, arc.id, { route: "closed", arc: arc.id, routeReason: "not a note" }), null);
     assert.equal((await fieldsOf(lib, arc.id))?.title, "Gear", "a record of another kind is left as it is");
 
     const other = await sendFeedback(lib, { ...note, text: "Another" });
-    await assert.rejects(routeFeedback(lib, other.id, untyped({ route: "closed", routeReason: "" })), (error: Error) => error.name === "SchemaError", "a route needs its reason");
+    await assert.rejects(routeFeedback(lib, other.id, untyped({ route: "closed", arc: arc.id, routeReason: "" })), (error: Error) => error.name === "SchemaError", "a route needs its reason");
     assert.equal((await fieldsOf(lib, other.id))?.status, "new", "a refused route writes nothing");
-    const closed = await routeFeedback(lib, other.id, { route: "closed", routeReason: "Covered by increment_000000000002" });
+    const closed = await routeFeedback(lib, other.id, { route: "closed", arc: arc.id, routeReason: "Covered by increment_000000000002" });
     assert.equal(closed?.fields.status, "routed");
     assert.equal(closed?.fields.route, "closed");
     assert.equal(closed?.fields.routedTo, undefined);
   });
 });
 
-test("3.6 · routeFeedback copies an increment or question target's arc into the note in the same routed write, stores no arc for closed, and keeps an already routed note's placement unchanged", async () => {
+test("3.6 · routeFeedback to an increment or question copies that target's arc into the note's one arc field in the same routed write; routing to closed stores the live arc the route names, a closed route naming no arc or a record that is not a live arc is refused with nothing written, and an already routed note keeps its placement", async () => {
   await withProject(async (lib) => {
     const arc = await lib.createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
     const increment = await lib.addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
@@ -157,13 +157,32 @@ test("3.6 · routeFeedback copies an increment or question target's arc into the
     assert.deepEqual(history.map(({ action }) => action), ["created", "updated"], "placement is part of the one routed write");
     assert.equal(history.at(-1)?.record.fields.arc, arc.id);
     const placed = await fieldsOf(lib, forIncrement.id);
-    await assert.rejects(routeFeedback(lib, forIncrement.id, { route: "closed", routeReason: "Again" }), /already routed/);
+    await assert.rejects(routeFeedback(lib, forIncrement.id, { route: "closed", arc: arc.id, routeReason: "Again" }), /already routed/);
     assert.deepEqual(await fieldsOf(lib, forIncrement.id), placed, "a second route changes neither route nor placement");
 
     const answered = await routeFeedback(lib, forQuestion.id, { route: "question", routedTo: question.id, routeReason: "Its question owns it" });
     assert.equal((answered?.fields as Record<string, unknown>).arc, arc.id);
-    const closed = await routeFeedback(lib, forClosed.id, { route: "closed", routeReason: "Nothing to do" });
+    const own = await lib.createArc({ title: "Own notes", intent: "Where a closed note sits", endState: "Every note is placed" });
+    const gone = await lib.createArc({ title: "Retired", intent: "Gone", endState: "Gone" });
+    await lib.retire(gone.id, "no longer wanted");
+    const unplaced = async (): Promise<void> => {
+      const fields = (await fieldsOf(lib, forClosed.id))!;
+      assert.deepEqual([fields.status, Object.hasOwn(fields, "arc")], ["new", false], "a refused route writes nothing");
+    };
+    await assert.rejects(routeFeedback(lib, forClosed.id, { route: "closed", routeReason: "Nothing to do" }), /arc/, "a closed route naming no arc is refused");
+    await unplaced();
+    for (const [what, named] of [["an increment", increment.id], ["a question", question.id], ["a retired arc", gone.id], ["no record", "arc_000000000000"]] as const) {
+      await assert.rejects(routeFeedback(lib, forClosed.id, { route: "closed", arc: named, routeReason: "Nothing to do" }), /arc/, `${what} is not a live arc`);
+      await unplaced();
+    }
+    const closed = await routeFeedback(lib, forClosed.id, { route: "closed", arc: own.id, routeReason: "Nothing to do" });
     assert.equal(closed?.fields.status, "routed");
-    assert.equal(Object.hasOwn(closed!.fields, "arc"), false, "closed has no arc");
+    assert.equal(closed?.fields.arc, own.id, "closed stores the arc the route names");
+    const closedHistory = await lib.history({ id: forClosed.id });
+    assert.deepEqual(closedHistory.map(({ action }) => action), ["created", "updated"], "placement is part of the one routed write");
+    assert.equal(closedHistory.at(-1)?.record.fields.arc, own.id);
+    assert.deepEqual((await lib.arcMessages(own.id)).map(({ record }) => record.id), [forClosed.id]);
+    await assert.rejects(routeFeedback(lib, forClosed.id, { route: "closed", arc: arc.id, routeReason: "Again" }), /already routed/);
+    assert.equal((await fieldsOf(lib, forClosed.id))?.arc, own.id, "an already routed closed note keeps its placement");
   });
 });

@@ -30,6 +30,7 @@
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
     "@storytree/app-setup": "workspace:*",
+    "@storytree/app": "workspace:*",
     "zod": "^4.6.5",
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",

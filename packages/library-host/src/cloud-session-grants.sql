@@ -76,12 +76,10 @@ GRANT SELECT, INSERT ON embedding TO :"cloud_role";
 ALTER TABLE record ENABLE ROW LEVEL SECURITY;
 ALTER TABLE record_event ENABLE ROW LEVEL SECURITY;
 
--- LANE_KINDS: the kinds a pool lane writes. The plan, questions, friction and resteers, health, and
--- knowledge notes. A kind is added here, and to contract 30.6's test, when a lane comes to write it.
 CREATE OR REPLACE FUNCTION cloud_session_kinds() RETURNS text[]
   LANGUAGE sql IMMUTABLE
   AS $kinds$ SELECT ARRAY['story', 'capability', 'contract', 'arc', 'increment', 'question', 'friction', 'resteer',
-    'health', 'decision', 'principle', 'research', 'pattern', 'definition', 'fyi', 'guardrail', 'prediction', 'escape']::text[] $kinds$;
+    'health', 'decision', 'principle', 'research', 'pattern', 'definition', 'fyi', 'guardrail', 'prediction', 'escape', 'drill']::text[] $kinds$;
 REVOKE ALL ON FUNCTION cloud_session_kinds() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION cloud_session_kinds() TO :"cloud_role";
 

@@ -80,7 +80,7 @@ test("5.4 · STORIES is this repo's marked packages by folder name: every folder
   assert.deepEqual([...STORIES].sort(), folders);
 });
 
-function plantTree(t, { root: rootManifest = { name: "storytree" }, packages = {}, apps = {} }) {
+function plantTree(t, { root: rootManifest = { name: "storytree" }, packages = {}, apps = {}, files = {} }) {
   const dir = mkdtempSync(path.join(tmpdir(), "package-boundaries-"));
   t.after(() => removeTemp(dir));
   if (rootManifest) writeFileSync(path.join(dir, "package.json"), JSON.stringify(rootManifest));
@@ -89,6 +89,10 @@ function plantTree(t, { root: rootManifest = { name: "storytree" }, packages = {
       mkdirSync(path.join(dir, group, folder), { recursive: true });
       writeFileSync(path.join(dir, group, folder, "package.json"), JSON.stringify(manifest));
     }
+  }
+  for (const [relative, source] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
+    writeFileSync(path.join(dir, relative), source);
   }
   return dir;
 }
@@ -203,6 +207,214 @@ test("5.5 · boundaryProblems includes the undiscovered-part refusal", (t) => {
   });
   assert.ok(
     boundaryProblems(planted).includes(refused("@storytree/ci-health", "services", ["@storytree/service-host"])),
+    `boundaryProblems: ${JSON.stringify(boundaryProblems(planted))}`,
+  );
+});
+
+const verbsModule = (halves) => `export const verbs = [{ ${halves} }];\n`;
+const toolHalf = 'tool: { name: "switch_factory", description: "Switch the factory" }';
+const commandHalf = 'command: { name: "switch-factory", description: "Switch the factory" }';
+const toolAbsent = 'tool: { absent: "not offered to the model" }';
+const commandAbsent = 'command: { absent: "not offered on the command line" }';
+const verbsDeclarer = (name, entries) => ({
+  name,
+  story: "story_0123456789ab",
+  exports: entries,
+  storytree: { verbs: Object.keys(entries).map((from) => ({ from, export: "verbs" })) },
+});
+const notOffered = (name, half, from, hostName) =>
+  `${name} declares verbs whose ${half} half (${from}) is mounted only by ${hostName}, which does not depend on it, so it is never offered: add it to the dependencies or devDependencies of ${hostName} (escape_9160ef47f89d)`;
+
+test("5.6 · a verbs declarer whose tool half only the front door depends on is refused naming the tool half and mcp-server, and a devDependency on it clears it", (t) => {
+  const tree = (mcpDevDependencies) => ({
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs", {}, mcpDevDependencies),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": verbsModule(`${toolHalf}, ${commandAbsent}`) },
+  });
+  assert.deepEqual(undiscovered(plantTree(t, tree({}))), [notOffered("@storytree/app", "tool", "./surfaces/verbs", "@storytree/mcp-server")]);
+  assert.deepEqual(undiscovered(plantTree(t, tree({ "@storytree/app": "workspace:*" }))), []);
+});
+
+test("5.6 · a verbs declarer whose command half only mcp-server depends on is refused naming the command half and cli, and a dependency on it clears it", (t) => {
+  const tree = (cliDependencies) => ({
+    packages: {
+      cli: host("@storytree/cli", "verbs", cliDependencies),
+      "mcp-server": host("@storytree/mcp-server", "verbs", { "@storytree/app": "workspace:*" }),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": verbsModule(`${toolAbsent}, ${commandHalf}`) },
+  });
+  assert.deepEqual(undiscovered(plantTree(t, tree({}))), [notOffered("@storytree/app", "command", "./surfaces/verbs", "@storytree/cli")]);
+  assert.deepEqual(undiscovered(plantTree(t, tree({ "@storytree/app": "workspace:*" }))), []);
+});
+
+test("5.6 · a tool half reached through relative imports is found: a .js specifier resolving to a .ts file, a specifier resolved by appending .ts, and a ../ inside the declarer's folder", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: {
+      "packages/app/surfaces/verbs.ts": 'import { verbs } from "../lib/mid.js";\nexport { verbs };\n',
+      "packages/app/lib/mid.ts": 'export { verbs } from "./leaf";\n',
+      "packages/app/lib/leaf.ts": verbsModule(`${toolHalf}, ${commandAbsent}`),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [notOffered("@storytree/app", "tool", "./surfaces/verbs", "@storytree/mcp-server")]);
+});
+
+test("5.6 · a command half reached through a dynamic import of a folder's index.ts is found", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs"),
+      "mcp-server": host("@storytree/mcp-server", "verbs", { "@storytree/app": "workspace:*" }),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: {
+      "packages/app/surfaces/verbs.ts": 'export const load = () => import("./halves");\n',
+      "packages/app/surfaces/halves/index.ts": verbsModule(`${toolAbsent}, ${commandHalf}`),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [notOffered("@storytree/app", "command", "./surfaces/verbs", "@storytree/cli")]);
+});
+
+test("5.6 · a half written absent is no half: tool: { absent: ... } is not a tool half, also across a line break", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": `export const verbs = [{\n  tool:\n  {\n    absent: "not offered",\n  },\n  ${commandHalf},\n}];\n` },
+  });
+  assert.deepEqual(undiscovered(planted), []);
+});
+
+test("5.6 · a half that holds a multi-line object is found: tool:, a line break, then { name ... }", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": 'export const verbs = [{\n  tool:\n  {\n    name: "switch_factory",\n  },\n  command: { absent: "none" },\n}];\n' },
+  });
+  assert.deepEqual(undiscovered(planted), [notOffered("@storytree/app", "tool", "./surfaces/verbs", "@storytree/mcp-server")]);
+});
+
+test("5.6 · a file outside the declarer's folder reached by ../../ is not followed", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: {
+      "packages/app/surfaces/verbs.ts": 'export { verbs } from "../../other/verbs.ts";\n',
+      "packages/other/verbs.ts": verbsModule(`${toolHalf}, ${commandAbsent}`),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), []);
+});
+
+test("5.6 · an export given as an object is read through its import or its default, and each entry's own from names its problem", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", {
+        "./a": { types: "./a.d.ts", import: "./a.ts" },
+        "./b": { default: "./b.ts" },
+      }),
+    },
+    files: {
+      "packages/app/a.ts": verbsModule(`${toolHalf}, ${commandAbsent}`),
+      "packages/app/b.ts": verbsModule(`${toolHalf}, ${commandAbsent}`),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [
+    notOffered("@storytree/app", "tool", "./a", "@storytree/mcp-server"),
+    notOffered("@storytree/app", "tool", "./b", "@storytree/mcp-server"),
+  ]);
+});
+
+test("5.6 · a host that discovers no verbs is not asked to depend: mcp-server without #parts/verbs gives no problem for a tool half", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": { name: "@storytree/mcp-server", story: "story_fedcba987654" },
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": verbsModule(`${toolHalf}, ${commandAbsent}`) },
+  });
+  assert.deepEqual(undiscovered(planted), []);
+});
+
+test("5.6 · a declaration 5.5 already refuses is not refused again for its halves: only the 5.5 sentence comes back", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs"),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": verbsModule(`${toolHalf}, ${commandHalf}`) },
+  });
+  assert.deepEqual(undiscovered(planted), [refused("@storytree/app", "verbs", ["@storytree/cli", "@storytree/mcp-server"])]);
+});
+
+test("5.6 · a module that cannot be read, or an export that names none, contributes nothing and does not crash", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: {
+        ...verbsDeclarer("@storytree/app", { "./missing": "./missing.ts" }),
+        storytree: { verbs: [{ from: "./missing", export: "verbs" }, { from: "./unlisted", export: "verbs" }] },
+      },
+    },
+  });
+  assert.deepEqual(undiscovered(planted), []);
+});
+
+test("5.6 · with both halves unmounted the problems come back sorted by package name, then text, with the command half before the tool half", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs"),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      desktop: host("@storytree/desktop", "verbs", { "@storytree/zed": "workspace:*", "@storytree/alpha": "workspace:*" }),
+      zed: verbsDeclarer("@storytree/zed", { "./verbs": "./verbs.ts" }),
+      alpha: verbsDeclarer("@storytree/alpha", { "./b": "./b.ts", "./a": "./a.ts" }),
+    },
+    files: {
+      "packages/zed/verbs.ts": verbsModule(`${toolHalf}, ${commandHalf}`),
+      "packages/alpha/a.ts": verbsModule(`${toolHalf}, ${commandHalf}`),
+      "packages/alpha/b.ts": verbsModule(`${toolAbsent}, ${commandHalf}`),
+    },
+  });
+  assert.deepEqual(undiscovered(planted), [
+    notOffered("@storytree/alpha", "command", "./a", "@storytree/cli"),
+    notOffered("@storytree/alpha", "command", "./b", "@storytree/cli"),
+    notOffered("@storytree/alpha", "tool", "./a", "@storytree/mcp-server"),
+    notOffered("@storytree/zed", "command", "./verbs", "@storytree/cli"),
+    notOffered("@storytree/zed", "tool", "./verbs", "@storytree/mcp-server"),
+  ]);
+});
+
+test("5.6 · boundaryProblems includes the unmounted-half refusal", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: host("@storytree/cli", "verbs", { "@storytree/app": "workspace:*" }),
+      "mcp-server": host("@storytree/mcp-server", "verbs"),
+      app: verbsDeclarer("@storytree/app", { "./surfaces/verbs": "./surfaces/verbs.ts" }),
+    },
+    files: { "packages/app/surfaces/verbs.ts": verbsModule(`${toolHalf}, ${commandAbsent}`) },
+  });
+  assert.ok(
+    boundaryProblems(planted).includes(notOffered("@storytree/app", "tool", "./surfaces/verbs", "@storytree/mcp-server")),
     `boundaryProblems: ${JSON.stringify(boundaryProblems(planted))}`,
   );
 });

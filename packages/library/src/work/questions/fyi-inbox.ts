@@ -17,6 +17,7 @@ export interface FyiInbox {
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
   markFyisUnheard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
+  placeFyis(ids: readonly string[], arc: string, options?: WriteOptions): Promise<string[]>;
 }
 
 const newestFirst = (one: SchemaRecord<"fyi">, other: SchemaRecord<"fyi">): number => other.fields.at.localeCompare(one.fields.at);
@@ -122,6 +123,23 @@ export function fyiMethods(records: FyiStore): FyiInbox {
         cleared.push(record.id);
       }
       return cleared;
+    },
+    async placeFyis(ids, arc, options = {}) {
+      const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
+      const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
+      if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was placed`);
+      const target = couldBeId(arc) ? await records.get(arc) : null;
+      if (target?.type !== "arc") throw new Error(`no arc ${arc}; nothing was placed`);
+      const fyis = found as SchemaRecord<"fyi">[];
+      const elsewhere = fyis.filter(({ fields }) => fields.arc !== undefined && fields.arc !== arc);
+      if (elsewhere.length > 0) throw new Error(`${elsewhere.map(({ id, fields }) => `${id} is on ${fields.arc}`).join(", ")}; nothing was placed`);
+      const placed: string[] = [];
+      for (const record of fyis) {
+        if (record.fields.arc !== undefined || placed.includes(record.id)) continue;
+        await records.edit(record.id, { arc }, options);
+        placed.push(record.id);
+      }
+      return placed;
     },
   };
 }

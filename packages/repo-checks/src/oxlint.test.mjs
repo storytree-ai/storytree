@@ -13,7 +13,7 @@ import { lint, RULES } from "./lint.mjs";
 import * as oxlint from "./oxlint.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 
-const REFUSED = "This comment's content goes to a decision or the library, not the code (ADR-1366, ADR-1369).";
+const REFUSED = "This comment's content goes to a decision or the library, not the code (ADR-1517).";
 const MOVE = String.raw`Any attack string /\s+/ plus some rejecting suffix will cause quadratic runtime because of this quantifier.`;
 const GIT_FETCH = `passes an input-built argument to git fetch with no "--" before it (CodeQL's js/second-order-command-line-injection): a value opening with "-" is read as an option; put "--" before the first input-built argument`;
 const UNPLACED = `runs the write "storytree arc new" naming no place: a write naming none of "--project", "--arc" or "--increment" is refused (ADR-1348 D3, escape_d6cd4011df60); pass one of them`;

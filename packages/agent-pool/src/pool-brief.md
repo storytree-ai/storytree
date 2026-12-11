@@ -52,7 +52,7 @@ Rules for every pool lane (ADR-0955): one dispatcher starts each lane from one p
   - Work you find that is outside your increment becomes a new increment on its arc, with the Sonnet explorer's park-time capability prediction or an explicit none-needed reason in storytree's own project, never a hidden extra in your PR.
   - Work whose pull request lands on another repository is parked in that repository's own library, from its checkout, never on an arc here: the watcher hands over only a pull request on the repository of its increment's library.
   - If your increment fixes an escape (a defect that reached main), name what caused it and the story it hit before you land: the `edit_plan` tool with `escape`, or `pnpm storytree arc increment edit <increment> --escape-of <pr|increment> --escape-story <story>`.
-- **The shared library** is Postgres 16 on this box (ADR-1512). Never start, stop or reconfigure the box's postgresql service. Avoid looping over whole-library reads in scripts.
+- **The shared library** is Postgres 16 on this box (ADR-0928). Never start, stop or reconfigure the box's postgresql service. Avoid looping over whole-library reads in scripts.
 - **Before ending:**
   - run the `list_own_runs` tool or `pnpm storytree processes`, and stop or clear your runs (`stop_own_run` and `clear_own_runs`, or `processes stop` and `processes clear`);
   - make sure the worktree is clean;

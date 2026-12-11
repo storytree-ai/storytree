@@ -10,7 +10,7 @@ Rules for a planning lane of project {project} (ADR-0955 D4). The dispatcher sta
   - **The arc needs an owner decision first:** raise the question on it (`storytree question new --arc <arc> --title … --stakes … --statement … --context … --options …`), written so he can answer it cold.
   - **The open work only looks stuck:** a wait whose blocker landed is stale; clear it, saying why (`storytree arc increment unwait … --reason "<blocker> closed <disposition>"`), which makes the work ready again.
 - Claims: you write no capability, so you claim none; never claim, release or close another session's work.
-- **The shared library** is Postgres on the pool's machine (ADR-1512). Never start, stop or reconfigure its postgresql service. Avoid looping over whole-library reads.
+- **The shared library** is Postgres on the pool's machine (ADR-0928). Never start, stop or reconfigure its postgresql service. Avoid looping over whole-library reads.
 - **You exit when you end a turn**, so never end one while something you started is still running: ending the turn to wait exits the lane and strands what it has not written. Run commands in the foreground, and poll anything already in the background inside the same turn.
 - **Before ending:** run `storytree processes` and stop or clear your runs (`storytree processes stop` and `storytree processes clear`), then `storytree session close-out --safe yes|no --why "…"`.
 - **Your report** goes to {lanes}/pool-<arc>.report.md (never /tmp): what you read, what you parked, cleared or asked (with ids), and SAFE TO CLOSE yes or no.

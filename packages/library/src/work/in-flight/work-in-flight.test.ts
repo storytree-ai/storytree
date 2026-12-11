@@ -342,6 +342,49 @@ for (const backend of BACKENDS) {
     assert.deepEqual(again?.fields.links, [capability.id], "an edit naming what it studies on links is allowed");
   });
 
+  contract("10.73", "an increment naming its own read-only arc in leavesOut is parked with a capabilities list, and an edit setting the list and that leavesOut is accepted", async ({ work, flight }) => {
+    const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments\n- Read-only: this arc studies, it never writes." });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+
+    const parked = await flight.addIncrement({ arc: readOnlyArc.id, ...WORK, capabilities: [capability.id], leavesOut: [readOnlyArc.id] });
+    assert.deepEqual([parked.fields.capabilities, parked.fields.leavesOut], [[capability.id], [readOnlyArc.id]], "parked with its list and the arc it leaves out");
+
+    const bare = await flight.addIncrement({ arc: readOnlyArc.id, ...WORK });
+    const edited = await flight.editIncrement(bare.id, { capabilities: [capability.id], leavesOut: [readOnlyArc.id] });
+    assert.deepEqual([edited?.fields.capabilities, edited?.fields.leavesOut], [[capability.id], [readOnlyArc.id]], "an edit setting both is accepted");
+  });
+
+  contract("10.73", "leaving out its arc carves out only the arc's rule: an increment's own read-only rules or needs clause still refuse its capabilities list, naming what makes it read-only and pointing to links, and nothing is written", async ({ work, flight, transactions }) => {
+    const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const history = await transactions.history();
+    const refused = async (fields: Partial<NewIncrement>, makes: string): Promise<void> => {
+      await assert.rejects(
+        flight.addIncrement({ arc: readOnlyArc.id, ...WORK, ...fields, capabilities: [capability.id], leavesOut: [readOnlyArc.id] }),
+        (error: unknown) => error instanceof Error && error.message.includes(makes) && error.message.includes("links"),
+        `refused, naming ${makes} and links`,
+      );
+    };
+    await refused({ rules: "Read-only: study the form, claim nothing." }, "Read-only: study the form, claim nothing.");
+    await refused({ body: "needs: read-only. Then read the form." }, "needs: read-only");
+    assert.deepEqual(await transactions.history(), history, "nothing was written");
+  });
+
+  contract("10.73", "an increment leaving out a different arc than its own is still refused a capabilities list on a read-only arc, naming leavesOut and that arc, and nothing is written", async ({ work, flight, transactions }) => {
+    const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
+    const otherArc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const capability = await work.addCapability({ title: "Email form", story: story.id });
+    const history = await transactions.history();
+    await assert.rejects(
+      flight.addIncrement({ arc: readOnlyArc.id, ...WORK, capabilities: [capability.id], leavesOut: [otherArc.id] }),
+      (error: unknown) => error instanceof Error && error.message.includes("leavesOut") && error.message.includes(otherArc.id),
+    );
+    assert.deepEqual(await transactions.history(), history, "nothing was written");
+  });
+
   contract("10.73", "an increment whose rules, arc rules or needs clause only mention read-only elsewhere is ordinary work and keeps its capabilities list", async ({ work, flight }) => {
     const arc = await flight.createArc({ ...ARC, rules: "- Never break a read-only rule\n- Not Read-only: this arc writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });

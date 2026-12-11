@@ -375,6 +375,22 @@ test("5.89 · a workspace for work made read-only by its arc's rules claims the 
   });
 });
 
+test("5.89 · a workspace for an increment whose leavesOut names its read-only arc claims its listed capabilities with the increment", async () => {
+  await withWorld(async ({ log, library, project, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = (await library.addCapability({ title: "Form", story: story.id })).id;
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const arc = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied", rules: "- Read-only: study the form." })).id;
+    const { id: carved } = await library.addIncrement({ arc, title: "carved out", objective: "Build", body: "Build the form", leavesOut: [arc] });
+    await library.editIncrement(carved, { capabilities: [form, mail] });
+    const claimed = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
+
+    const made = await makeWorkspace(as("A"), carved, "building it");
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(await claimed("A"), [carved, form, mail].sort(), "the increment and its listed capabilities");
+  });
+});
+
 test("5.89 · an attached Codex workspace for read-only work claims the increment alone, though a listed capability is held by another live session", async () => {
   await withWorld(async ({ dir, log, library, project, site, as }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });

@@ -3,8 +3,9 @@ import { liveRecord, type SchemaRecord, type SchemaRecords } from "../../records
 const READ_ONLY_RULE = /^(?:read-only|library-only)/i;
 const NEEDS_CLAUSE = /needs:.*?(?:\.(?=\s|$)|$)/is;
 
-export function readOnlyReason(work: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly arcRules?: string | undefined }): string | undefined {
-  for (const text of [work.rules, work.arcRules]) {
+export function readOnlyReason(work: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly arcRules?: string | undefined; readonly leavesOut?: readonly string[] | undefined; readonly arc?: string | undefined }): string | undefined {
+  const carvedOut = work.arc !== undefined && (work.leavesOut ?? []).includes(work.arc);
+  for (const text of [work.rules, carvedOut ? undefined : work.arcRules]) {
     for (const line of (text ?? "").split(/\r?\n/)) {
       const rule = line.trim().replace(/^-\s+/, "").trim();
       if (READ_ONLY_RULE.test(rule)) return rule;
@@ -18,10 +19,10 @@ export function readOnlyListingRefusal(reason: string): string {
   return `read-only work lists no capabilities (${reason}): a listed capability is claimed by the lane and would block the writers of what it studies, so put what it studies on links instead`;
 }
 
-export async function checkReadOnlyListing(records: SchemaRecords, arc: string, fields: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly capabilities?: readonly string[] | undefined }): Promise<void> {
+export async function checkReadOnlyListing(records: SchemaRecords, arc: string, fields: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly capabilities?: readonly string[] | undefined; readonly leavesOut?: readonly string[] | undefined }): Promise<void> {
   if ((fields.capabilities ?? []).length === 0) return;
   const owner = await liveRecord(records, arc, ["arc"]);
-  const reason = readOnlyReason({ rules: fields.rules, body: fields.body, arcRules: owner?.fields.rules });
+  const reason = readOnlyReason({ rules: fields.rules, body: fields.body, arcRules: owner?.fields.rules, leavesOut: fields.leavesOut, arc });
   if (reason !== undefined) throw new RangeError(readOnlyListingRefusal(reason));
 }
 

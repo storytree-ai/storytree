@@ -2,7 +2,7 @@
 -- settled as its option A): what a pool lane does in the storytree project's database,
 -- storytree_storytree, through storytree's own writes, and nothing more. Until it is applied, a cloud
 -- session signs in as storytree_library, the role that owns every table (ADR-1093). The database
--- enforces it, whatever code a cloud session runs. Safe to run again. Library contracts 30.6 and 30.7
+-- enforces it, whatever code a cloud session runs. Safe to run again. Library contracts 28.29 and 28.30
 -- run this file as written, with only its two names filled in.
 --
 -- RUN IT on the Mint box, connected to the database storytree_storytree (not `postgres`), as an

@@ -108,7 +108,7 @@ test("5.93 · holdForPull moves each lease to the pull request's holder session,
       assert.deepEqual((await leasesOn(log, project, id)).map(({ session }) => session), [pullHolder(12)], `${id} is held by the pull request alone`);
     }
 
-    assert.deepEqual(await letGo(as("C"), 12, "pull request closed"), [work, emailForm]);
+    assert.deepEqual(await letGo(as("C"), 12, "pull request closed"), [emailForm, work]);
     for (const id of [work, emailForm]) assert.deepEqual(await leasesOn(log, project, id), [], `${id} let go`);
   });
 });

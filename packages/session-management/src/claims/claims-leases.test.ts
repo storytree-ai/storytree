@@ -3,10 +3,13 @@ import { test } from "node:test";
 import { holdLease, queueOf } from "@storytree/leases";
 import { type Library } from "@storytree/library";
 import { saysUnreachable } from "@storytree/library/connection-error";
+import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { type Pool } from "pg";
 import { type ActivityLog } from "../activity/index.js";
 import { pullHolder } from "../readings.js";
-import { claim, closed, holdForPull, land, letGo, release, releaseFor } from "./index.js";
+import { closeOut } from "../sessions/index.js";
+import { claim, closed, holdForPull, land, letGo, release, releaseFor, type MergeWatch } from "./index.js";
+import { endMergedClaims } from "./merges.js";
 import { arcOf, clockPastLastLine, withWorld } from "../testing/claims-world.js";
 
 const keyOf = (project: string, id: string): string => `claim:${project}/${id}`;
@@ -110,6 +113,44 @@ test("5.93 · holdForPull moves each lease to the pull request's holder session,
 
     assert.deepEqual(await letGo(as("C"), 12, "pull request closed"), [emailForm, work]);
     for (const id of [work, emailForm]) assert.deepEqual(await leasesOn(log, project, id), [], `${id} let go`);
+  });
+});
+
+test("5.93 · a claim whose branch's pull request merged leaves no lease once the merge ends it, and a claim on another branch keeps its lease", async () => {
+  await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
+    assert.equal((await claim(as("A", { branch: "feature/signup" }), emailForm, "building the email form")).ok, true);
+    assert.equal((await claim(as("B", { branch: "feature/reset" }), passwordReset, "building the reset")).ok, true);
+    assert.equal((await leasesOn(log, project, emailForm)).length, 1);
+
+    const mergedAt = new Date(Date.now() + 60_000).toISOString();
+    const merges: MergeWatch = { mergedPulls: async (_folder, branch) => (branch === "feature/signup" ? [{ number: 7, mergedAt }] : []), everyMs: 0 };
+    await endMergedClaims({ log, project, folder: "/work/site", session: "C", harness: "claude-code", source: "tool" }, merges);
+
+    assert.equal((await log.since(project, 0)).lines.filter((line) => line.kind === "merged").length, 1, "the merge ended exactly one claim");
+    assert.deepEqual(await leasesOn(log, project, emailForm), [], "the merged claim's lease ends");
+    assert.deepEqual(await leasesOn(log, project, passwordReset), [{ session: "B", reason: "building the reset" }], "the claim on another branch stands");
+  });
+});
+
+test("5.93 · a session's close-out leaves no lease on the claims it released, and another session's lease stays", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const { park } = await arcOf(library);
+    const work = await park("email form");
+    const other = await park("welcome email");
+    assert.equal((await claim(as("A"), work, "driving the email form")).ok, true);
+    assert.equal((await claim(as("A"), emailForm, "building the email form")).ok, true);
+    assert.equal((await claim(as("B"), passwordReset, "fixing the reset link")).ok, true);
+    assert.equal((await claim(as("B"), other, "driving the welcome email")).ok, true);
+    for (const id of [work, emailForm]) assert.equal((await leasesOn(log, project, id)).length, 1, id);
+
+    await withTempDir(async (home) => {
+      const { released } = await closeOut(as("A"), { safe: true, why: "done" }, { home });
+      assert.deepEqual([...released].sort(), [emailForm, work].sort());
+    });
+
+    for (const id of [work, emailForm]) assert.deepEqual(await leasesOn(log, project, id), [], `${id} released by the close-out`);
+    assert.deepEqual(await leasesOn(log, project, passwordReset), [{ session: "B", reason: "fixing the reset link" }]);
+    assert.deepEqual(await leasesOn(log, project, other), [{ session: "B", reason: "driving the welcome email" }]);
   });
 });
 

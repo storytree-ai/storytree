@@ -311,3 +311,25 @@ test("4.55 · in the panel, a parent capability's microscope offers its child ca
   await draw("records");
   assert.deepEqual(titled(), ["index.ts", "store.ts"]);
 });
+
+test("4.55 · a level with children is drawn as a pending land until it is laid out and then as its territories, and a level with no children is never pending", () => {
+  const window = new Window();
+  const drawnAs = (level: ScopeLevel, later: boolean) => {
+    const host = window.document.createElement("div") as unknown as HTMLElement;
+    host.innerHTML = scopeDrawing(level, later);
+    return host;
+  };
+  const crowd = ["u", "v", "w"].map((id) => ({ id: `late-${id}`, title: `Late ${id}`, lines: 30 }));
+  const level: ScopeLevel = { id: "late", path: ["late-story", "late"], titles: ["Late story", "Late"], children: crowd, roads: [{ from: "late-u", to: "late-v" }], gates: [] };
+
+  assert.ok(drawnAs(level, true).querySelector("[data-scope-pending]") !== null, "not yet laid out: drawn pending");
+  assert.equal(drawnAs(level, true).querySelectorAll("[data-scope-child]").length, 0, "and no territory yet");
+  assert.equal(drawnAs(level, false).querySelectorAll("[data-scope-child]").length, 3, "drawn in full it lays out");
+  const later = drawnAs(level, true);
+  assert.ok(later.querySelector("[data-scope-pending]") === null, "laid out: no longer pending");
+  assert.equal(later.querySelectorAll("[data-scope-child]").length, 3);
+
+  const empty = drawnAs({ ...level, id: "empty", path: ["late-story", "empty"], children: [], roads: [] }, true);
+  assert.ok(empty.querySelector("[data-scope-pending]") === null, "a level with nothing to lay out is not pending");
+  assert.ok(empty.querySelector("circle.scope-territory") !== null, "it draws its land whole");
+});

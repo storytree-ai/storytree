@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
+import { waitUntil } from "@storytree/test-waits";
 
 import type { StorySurvey } from "@storytree/library";
 
 import { microscope } from "../drill-down/microscope.js";
 import { sceneParts } from "../render/scene-parts.js";
 import { publishIsland } from "../territories/drawn-islands.js";
-import { islandRoads } from "../territories/island-roads.js";
+import { islandRoads, islandRoadsWhenRouted, roadsVersion, shelveRoadsOn } from "../territories/island-roads.js";
 import { linkLayout, LIBRARY_LAND, type Link } from "../territories/link-layout.js";
 import { keptPartSeeds, nestedLayout, partCrossings, regionOf, type NestedLayout } from "../territories/nested-territories.js";
 import type { Coast, Point } from "../territories/territories.js";
-import { scopeDrawing } from "./microscope.js";
+import { panelScope, scopeDrawing, scopeSection } from "./microscope.js";
 import { capabilityPlates } from "./nameplates.js";
 
 const STORY = "shaped";
@@ -170,4 +171,78 @@ test("4.55 · a capability the map can open has its gates on the land's edge, th
     const onEdge = path.some((ring) => ring.some((p, k) => toSegment(at!, p, ring[(k + 1) % ring.length]!) < tolerance * 1.5));
     assert.ok(onEdge, `the gate post ${post} sits on the coast`);
   }
+});
+
+const COAST_TO_THE_PIXEL = 0.25;
+const coastGap = (path: readonly (readonly Point[])[], p: Point) => Math.min(...path.flatMap((ring) => ring.map((q, k) => toSegment(p, q, ring[(k + 1) % ring.length]!))));
+const gatePosts = (host: HTMLElement) => new Map([...host.querySelectorAll(".scope-gate")].map((gate) => [gate.getAttribute("data-scope-gate")!, subpaths(`M${gate.getAttribute("data-scope-post")}`).flat()[0]!]));
+
+test("4.55 · a gate whose road crosses the territory's border sits on the coast, at the point of the coast nearest where its road crosses, even when the crossing is a little off the outline", () => {
+  publishIsland(STORY, { map, roads: islandRouted, docks: [], parts: [opened!] });
+  const host = drawn();
+  const { path, place } = wrapped(host);
+  const posts = gatePosts(host);
+  assert.ok(crossings.some((crossing) => coastGap(path, place(crossing.local)) > COAST_TO_THE_PIXEL * 2), "the fixture has a crossing well off the outline, so a post left at it is off the coast");
+  for (const { name, reaches } of level.gates) {
+    const crossing = crossings.find(({ links }) => links.some((link) => reaches.some((part) => link.includes(part))));
+    assert.ok(crossing !== undefined, `${name} has a crossing`);
+    const post = posts.get(name)!, road = place(crossing.local);
+    assert.ok(coastGap(path, post) < COAST_TO_THE_PIXEL, `${name}'s post ${post.x},${post.z} is on the coast`);
+    assert.ok(far(post, road) < coastGap(path, road) + COAST_TO_THE_PIXEL, `${name}'s post is where its road meets the border, not elsewhere on the coast`);
+  }
+});
+
+test("4.55 · a gate that reaches no part has no road crossing the border, and sits on the coast at the point nearest its place around the land", () => {
+  publishIsland(STORY, { map, roads: islandRouted, docks: [], parts: [opened!] });
+  const loose = { ...level, gates: [...level.gates, { name: "Nowhere", reaches: [] }] };
+  const host = drawn(loose);
+  const { path } = wrapped(host);
+  const post = gatePosts(host).get("Nowhere")!;
+  const angle = -Math.PI / 2 + (2 * Math.PI * 2) / 3, place = { x: 100 * Math.cos(angle), z: 100 * Math.sin(angle) };
+  assert.ok(coastGap(path, place) > COAST_TO_THE_PIXEL * 2, "the fixture's coast is not at the gate's place, so a post left there is off the coast");
+  assert.ok(coastGap(path, post) < COAST_TO_THE_PIXEL, `the post ${post.x},${post.z} is on the coast`);
+  assert.ok(far(post, place) < coastGap(path, place) + COAST_TO_THE_PIXEL, "the post is the coast's nearest point to the gate's place");
+});
+
+const scope = microscope(plan, surveys);
+const stand = { map, roads: islandRouted, docks: [], parts: [opened!] };
+
+async function openedPanel() {
+  shelveRoadsOn(undefined);
+  publishIsland(STORY, stand);
+  const host = new Window().document.createElement("aside") as unknown as HTMLElement;
+  host.ownerDocument.body.appendChild(host as never);
+  host.innerHTML = scopeSection(scope, "a");
+  panelScope().draw(host);
+  const section = () => host.querySelector<HTMLElement>(".panel-microscope")!;
+  await waitUntil(() => host.querySelector("[data-scope-pending]") === null && (section().querySelector(".scope-roads")?.getAttribute("d") ?? "") !== "", 10_000, "the opened map's roads routed and drawn on the panel");
+  return { host, section };
+}
+
+test("4.55 · another story's island published while the panel's microscope is open leaves the panel's microscope as it was", async () => {
+  const { section } = await openedPanel();
+  const kept = section(), before = kept.outerHTML;
+  publishIsland("elsewhere", { ...stand, parts: [] });
+  assert.ok(section() === kept, "the open microscope is the same element, not rebuilt");
+  assert.equal(kept.outerHTML, before);
+});
+
+test("4.55 · roads routed for another map while the panel's microscope is open leave the panel's microscope as it was", async () => {
+  const { section } = await openedPanel();
+  const kept = section(), before = kept.outerHTML, version = roadsVersion();
+  const other = linkLayout(shares, round(RADIUS), islandLinks, []);
+  assert.ok(other !== map, "a different map");
+  islandRoadsWhenRouted({ map: other, links: islandLinks, docks: [], names: capabilityPlates(other) }, async (ask) => islandRoads(ask.map, ask.links, ask.docks, ask.names), new AbortController().signal);
+  await waitUntil(() => roadsVersion() > version, 10_000, "the other map's roads routed");
+  assert.ok(section() === kept, "the open microscope is the same element, not rebuilt");
+  assert.equal(kept.outerHTML, before);
+});
+
+test("4.55 · news that changes what the open microscope draws redraws it: the opened map's parts resized draw a different land", async () => {
+  const { section } = await openedPanel();
+  const kept = section(), before = kept.outerHTML;
+  const resized = { ...opened!, shares: opened!.shares.map((share, k) => (k === 0 ? { ...share, lines: share.lines * 6 } : share)) };
+  publishIsland(STORY, { ...stand, parts: [resized] });
+  await waitUntil(() => section().querySelector("[data-scope-pending]") === null && section().outerHTML !== before, 10_000, "the microscope redrawn with the parts resized");
+  assert.ok(section() !== kept, "the microscope was rebuilt");
 });

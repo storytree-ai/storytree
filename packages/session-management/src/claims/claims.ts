@@ -77,7 +77,7 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
     const branch = branchFor(standing, context.branch, found.part.increment ?? under.under);
     if (mine && current.holder === "live" && !(options.moveBranch && context.branch !== undefined && branch !== current.branch)) return { ok: true, claim: current, alreadyHeld: true };
     if (!mine && current?.holder === "live" && !takesOver(current, context)) {
-      await holdFor(context, id, current, liveHold(context, standing, id));
+      await holdFor(context, id, current, (entry) => entry.session === current.session);
       await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: current.session, reason, ...file, ...underOf(standing, context.session, found.part) });
       return held(standing.values(), current);
     }

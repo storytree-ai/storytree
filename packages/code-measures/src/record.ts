@@ -215,6 +215,7 @@ async function parkLoopRises({ project, machine, rows, cards, db, library, short
         "Readings:",
         reading,
       ].join("\n"),
+      noneNeeded: "The lane judges the rise and may change no code, or only code it finds by judging, so no capability can be predicted when it is parked.",
     });
     parked.push(`parked ${added.id} (${found.title})`);
   }

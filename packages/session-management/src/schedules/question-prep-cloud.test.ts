@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { test } from "node:test";
+
+import { liveCloudPreps, type PrepRun } from "./question-prep.js";
+import { PROCESS, Q, withBox, type AttemptJournal, type PrepLeaseGuard } from "./testing/question-prep.js";
+
+const HOUR = 3_600;
+
+const places = [
+  { project: "storytree", checkout: "/srv/checkouts/storytree03" },
+  { project: "other", checkout: "/srv/checkouts/other" },
+];
+
+function trackedGuard(events: string[]): PrepLeaseGuard {
+  const held = new Map<string, string>();
+  let next = 0;
+  const releaseLease = async (ticket: string): Promise<void> => {
+    events.push(`release ${ticket}`);
+    for (const [question, one] of held) if (one === ticket) held.delete(question);
+  };
+  return {
+    takeLease: async (run) => {
+      const question = run.questions[0]!;
+      if (held.has(question)) return undefined;
+      const ticket = String(++next);
+      held.set(question, ticket);
+      events.push(`take ${ticket}`);
+      return { ticket, inUse: 0, release: () => releaseLease(ticket) };
+    },
+    releaseLease,
+  };
+}
+
+test("18.9 · a question raised with cloud room takes its lease and journals its cloud route and ticket before the one fire, which carries the attempt's name and the question, then journals the cloud session and link, and starts nothing on the box", async () => {
+  await withBox(async (box) => {
+    const observed: AttemptJournal[] = [];
+    const woke = await box.wake([Q[0]], {
+      cloud: {
+        room: 1,
+        fire: async (run: PrepRun, payload: string) => {
+          box.fired.push({ run, payload });
+          observed.push(await box.journal(run));
+          return { session: "session_01abc", url: "https://cloud.example/session_01abc" };
+        },
+      },
+    });
+
+    assert.equal(box.fired.length, 1, "one fire");
+    const { run, payload } = box.fired[0]!;
+    assert.equal(payload, `Question prep ${run.name} for ${Q[0]}`);
+    assert.deepEqual(run.questions, [Q[0]]);
+    assert.equal(box.launched.length, 0, "nothing starts on the box");
+    assert.equal(observed[0]!.route, "cloud", "the intent is journaled as a cloud route before the fire");
+    assert.equal(observed[0]!.leaseTicket, "1", "the lease is taken before the fire");
+    assert.equal(observed[0]!.cloud, undefined, "no session is journaled before the fire answers");
+    const journal = await box.journal(run);
+    assert.deepEqual(journal.cloud, { session: "session_01abc", url: "https://cloud.example/session_01abc" });
+    assert.equal(journal.route, "cloud");
+    assert.equal(journal.outcome, undefined);
+    assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending }, { state: "started", runs: [run.name], pending: [] });
+    assert.deepEqual(await box.pending(), []);
+  });
+});
+
+test("18.9 · only as many questions go to the cloud as its room, the rest starting on the box; a question of another project, or one raised with no room, starts on the box and is never fired", async () => {
+  await withBox(async (box) => {
+    const woke = await box.wake([Q[0], Q[1], Q[2]], { cloud: { room: 1 } });
+
+    assert.deepEqual(box.fired.map(({ run }) => run.questions), [[Q[0]]], "the first question takes the one room");
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[1]], [Q[2]]], "the others start on the box");
+    assert.equal(woke.state, "started");
+    assert.deepEqual(woke.pending, []);
+  });
+
+  await withBox(async (box) => {
+    await box.wake([`other:${Q[0]}`, Q[1]], { places, cloud: { room: 2 } });
+
+    assert.deepEqual(box.fired.map(({ run }) => run.questions), [[Q[1]]], "an unqualified id is the launcher's own project's, so it goes");
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[`other:${Q[0]}`]], "another project's question is prepped on the box, which holds its checkout");
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 0 } });
+
+    assert.deepEqual(box.fired, []);
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0]]]);
+  });
+});
+
+test("18.9 · a live cloud attempt of the launcher's own takes a room beside the dispatcher's: with room for one and one attempt live, the next question starts on the box", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1);
+
+    await box.wake([Q[1]], { at: 60, cloud: { room: 1 } });
+
+    assert.equal(box.fired.length, 1, "no second fire: the first attempt is live and holds the one room");
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[1]]]);
+
+    await box.wake([Q[2]], { at: 120, cloud: { room: 2 } });
+    assert.deepEqual(box.fired.map(({ run }) => run.questions), [[Q[0]], [Q[2]]], "with room for two and one live, one more fires");
+  });
+});
+
+test("18.9 · a fire that throws starts the same attempt on the box, tells no failure, and the wake's line names the fire's failure", async () => {
+  await withBox(async (box) => {
+    const fireNames: string[] = [];
+    const woke = await box.wake([Q[0]], {
+      cloud: { room: 1, fire: async (run) => { fireNames.push(run.name); throw new Error("HTTP 503 from the cloud task"); } },
+    });
+
+    assert.equal(box.launched.length, 1, "the box starts it");
+    assert.deepEqual(box.launched[0]!.questions, [Q[0]]);
+    assert.deepEqual(fireNames, [box.launched[0]!.name], "the same attempt, not a second one");
+    assert.equal(woke.state, "started");
+    assert.deepEqual(woke.pending, []);
+    assert.ok(woke.said.includes("HTTP 503 from the cloud task"), woke.said);
+    assert.equal(box.told.length, 0);
+    assert.equal(box.recorded.length, 0);
+    assert.equal((await box.journal(box.launched[0]!)).launch?.state, "succeeded");
+  });
+});
+
+test("18.9 · a cloud attempt the library reports ok becomes a success with nothing recorded or told again, resolves an earlier failure of the question, and releases its lease after the outcome", async () => {
+  const events: string[] = [];
+  await withBox(async (box) => {
+    const failedStart = await box.wake([Q[0]], {
+      launch: () => { throw new Error("systemd-run refused"); },
+    });
+    assert.equal(failedStart.state, "failed");
+    const earlier = "prep-2026-12-04-09-1";
+    box.recorded.length = 0;
+    box.told.length = 0;
+
+    await box.wake([Q[0]], { at: 60, cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1, "the question is fired to the cloud");
+    const run = box.fired[0]!.run;
+    assert.equal(events.at(-1), "take 2");
+
+    const running = await box.wake([Q[0]], { at: 120, cloud: { room: 1 }, reported: () => undefined });
+    assert.deepEqual({ state: running.state, pending: running.pending }, { state: "running", pending: [Q[0]] }, "an unreported attempt is running; the question stays pending");
+    assert.equal(box.fired.length, 1, "no second fire for a live attempt");
+
+    const woke = await box.wake([], {
+      at: 180,
+      cloud: { room: 1 },
+      reported: (attempt) => (attempt === run.name ? "ok" : undefined),
+    });
+
+    const journal = await box.journal(run);
+    assert.equal(journal.outcome?.state, "succeeded");
+    assert.deepEqual(box.recorded, [], "the cloud session recorded it itself");
+    assert.deepEqual(box.told, []);
+    assert.equal(woke.concerns?.length ?? 0, 0);
+    assert.equal(woke.standing?.length ?? 0, 0, "the earlier failure is resolved");
+    assert.notEqual((await box.journal({ ...run, name: earlier })).resolvedAt, undefined, "the earlier failed attempt is marked resolved");
+    assert.equal(events.filter((event) => event === "release 2").length, 1, "the lease is released");
+    assert.equal(box.launched.length, 0);
+  }, trackedGuard(events));
+});
+
+test("18.9 · a cloud attempt the library reports failed becomes a failure told once for its question, with nothing recorded again", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1, "the question is fired to the cloud");
+    const run = box.fired[0]!.run;
+
+    const woke = await box.wake([], { at: 60, cloud: { room: 1 }, reported: (attempt) => (attempt === run.name ? "failed" : undefined) });
+
+    assert.equal((await box.journal(run)).outcome?.state, "failed");
+    assert.equal(box.told.length, 1);
+    assert.deepEqual({ title: box.told[0]!.title, about: box.told[0]!.about, attempt: box.told[0]!.attempt }, { title: "Question prep failed", about: Q[0], attempt: run.name });
+    assert.deepEqual(box.recorded, [], "the cloud session recorded its failure itself");
+    assert.equal(woke.concerns?.length, 1);
+
+    await box.wake([], { at: 120, cloud: { room: 1 }, reported: () => "failed" });
+    assert.equal(box.told.length, 1, "told once");
+  });
+});
+
+test("18.9 · a cloud attempt with no report fails once the cloud deadline passes (two hours unless given), naming the cloud session, recorded failed and told, and releases its lease only after both", async () => {
+  const events: string[] = [];
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1, "the question is fired to the cloud");
+    const run = box.fired[0]!.run;
+    const quiet = { cloud: { room: 1 }, reported: () => undefined };
+
+    const early = await box.wake([], { ...quiet, at: 2 * HOUR - 1 });
+    assert.equal(early.state, "idle");
+    assert.equal((await box.journal(run)).outcome, undefined, "inside the two hours it is still running");
+
+    await box.wake([], {
+      ...quiet,
+      at: 2 * HOUR + 1,
+      record: (outcome) => {
+        events.push(`record ${outcome.outcome}`);
+        box.recorded.push(outcome);
+      },
+      tell: async (fyi) => {
+        events.push("tell");
+        box.told.push(fyi);
+      },
+    });
+
+    const outcome = (await box.journal(run)).outcome;
+    assert.equal(outcome?.state, "failed");
+    assert.ok(outcome?.reason.includes("session_1"), `the reason names the cloud session: ${outcome?.reason}`);
+    assert.equal(box.recorded.length, 1);
+    assert.deepEqual({ process: box.recorded[0]!.process, outcome: box.recorded[0]!.outcome, attempt: box.recorded[0]!.attempt }, { process: PROCESS, outcome: "failed", attempt: run.name });
+    assert.ok(box.recorded[0]!.note.includes(`[attempt=${run.name}]`));
+    assert.equal(box.told.length, 1);
+    assert.equal(box.told[0]!.about, Q[0]);
+    const release = events.indexOf("release 1");
+    assert.ok(events.indexOf("record failed") !== -1 && events.indexOf("record failed") < release, events.join(" | "));
+    assert.ok(events.indexOf("tell") !== -1 && events.indexOf("tell") < release, events.join(" | "));
+  }, trackedGuard(events));
+});
+
+test("18.9 · a given cloud deadline replaces the two hours: unreported after it fails, and before it still runs", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1, deadlineMs: 600_000 } });
+    assert.equal(box.fired.length, 1, "the question is fired to the cloud");
+    const run = box.fired[0]!.run;
+    const quiet = { cloud: { room: 1, deadlineMs: 600_000 }, reported: () => undefined };
+
+    await box.wake([], { ...quiet, at: 599 });
+    assert.equal((await box.journal(run)).outcome, undefined);
+
+    await box.wake([], { ...quiet, at: 601 });
+    assert.equal((await box.journal(run)).outcome?.state, "failed");
+  });
+});
+
+test("agent-pool 3.58 · the live cloud preps are the journals with a cloud route and no outcome: a box attempt, a finished cloud attempt, an unreadable journal and a missing folder count none", async () => {
+  await withBox(async (box) => {
+    assert.equal(await liveCloudPreps(path.join(box.dir, "absent")), 0, "a folder it cannot read counts as no prep");
+    assert.equal(await liveCloudPreps(box.dir), 0);
+
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    await box.wake([Q[1]], { at: 60, cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1);
+    assert.equal(box.launched.length, 1, "the second question is a box attempt");
+    assert.equal(await liveCloudPreps(box.dir), 1, "the live cloud attempt only");
+
+    await writeFile(path.join(box.dir, "prep-garbled.questions.json"), "{not json");
+    assert.equal(await liveCloudPreps(box.dir), 1, "an unreadable journal counts as no prep");
+
+    await box.wake([], { at: 120, cloud: { room: 1 }, reported: () => "ok" });
+    assert.equal((await box.journal(box.fired[0]!.run)).outcome?.state, "succeeded");
+    assert.equal(await liveCloudPreps(box.dir), 0, "a cloud attempt with an outcome is no longer live");
+  });
+});

@@ -227,6 +227,18 @@ test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood a
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${stood}`);
 });
 
+test("3.8 · recordMeasures parks the sibling-loop increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async (t) => {
+  const { library, record, nextDay } = await loopFixture(t, false);
+  const parks: Parameters<RecordLibrary["addIncrement"]>[0][] = [];
+  const watching: RecordLibrary = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };
+  await record(watching);
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+  const rose = await record(watching);
+  assert.equal(parks.length, 1, `one increment is parked: ${rose}`);
+  const { noneNeeded, capabilities } = parks[0]!;
+  assert.ok((noneNeeded ?? "").trim() !== "" || (capabilities ?? []).length > 0, `the parked increment names a prediction: ${JSON.stringify(parks[0])}`);
+});
+
 test("3.8 · recordMeasures racing another run, whose shape arc and open increment appear between its look at the arc and its own make, parks no second increment, keeps the arc the other run made, adds its reading to that increment and still records its readings", async (t) => {
   const { library, alpha, record, nextDay, loops, parked } = await loopFixture(t, false);
   await record();

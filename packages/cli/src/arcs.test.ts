@@ -15,7 +15,7 @@ const arcs = family(ARC_FAMILIES.find((declared) => declared.name === "arc")!);
 before(() => command.build());
 after(() => command.remove());
 
-test("3.52 · `arc show` labels listed capabilities as the park-time prediction, shows explicit none with its reason apart from an unchecked empty list, and says the taking session claims what it actually needs including later discoveries", async () => {
+test("arc-surface 3.52 · `arc show` labels listed capabilities as the park-time prediction, shows explicit none with its reason apart from an unchecked empty list, and says the taking session claims what it actually needs including later discoveries", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);

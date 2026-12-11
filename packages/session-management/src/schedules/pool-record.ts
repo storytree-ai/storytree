@@ -35,6 +35,39 @@ export async function poolProjects(home: string = homeDir()): Promise<PoolProjec
   );
 }
 
+export interface PoolCloud {
+  readonly trigger: string;
+  readonly token: string;
+  readonly cap: number;
+}
+
+async function readJson(file: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const value: unknown = JSON.parse(await readFile(file, "utf8"));
+    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const recordOf = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
+
+export async function poolCloud(home: string = homeDir()): Promise<PoolCloud | undefined> {
+  const pool = await readJson(process.env.AGENT_POOL_CONFIG ?? path.join(home, ".storytree", "agent-pool.json"));
+  const cloud = recordOf(pool?.cloud);
+  if (cloud.enabled !== true || recordOf(recordOf(pool?.engines).claude).active !== true) return undefined;
+  const secrets = await readJson(path.join(home, ".storytree", "secrets.json"));
+  const trigger = typeof cloud.trigger === "string" && cloud.trigger !== "" ? cloud.trigger : secrets?.CLOUD_TRIGGER_ID;
+  const token = secrets?.CLOUD_TRIGGER_TOKEN;
+  if (typeof trigger !== "string" || trigger === "" || typeof token !== "string" || token === "") return undefined;
+  return { trigger, token, cap: typeof cloud.cap === "number" ? cloud.cap : 2 };
+}
+
+export async function liveCloudLanes(home: string = homeDir()): Promise<number> {
+  const ledger = await readJson(path.join(home, "storytree-lanes", "pool-cloud.json"));
+  return Array.isArray(ledger?.lanes) ? (ledger.lanes as readonly { readonly state?: unknown }[]).filter((lane) => lane?.state === "live").length : 0;
+}
+
 export async function withNamedLibraries<T>(server: Storytree | undefined, own: string, body: (others: readonly NamedLibrary[]) => Promise<T>): Promise<T> {
   const named = server === undefined ? [] : (await poolProjects()).map(({ name }) => name).filter((name) => name !== own);
   const held = server === undefined || named.length === 0 ? [] : await server.listProjects();

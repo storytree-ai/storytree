@@ -408,6 +408,7 @@ async function pool(b) {
   const bodyOf = async (one) => one.body ?? await b.body(one);
   const cloud = b.cloud ?? cloudOverflow({ config: b.cloudConfig ?? { enabled: false, cap: 2 }, secrets: () => cloudSecrets(b.secretsFile), file: join(L, "pool-cloud.json"), now: b.now, say: dated, body: bodyOf,
     plugins: b.plugins ?? ((one) => withLibrary(one.project ?? "storytree", (library) => readPlugins(library, one.id))),
+    preps: b.preps ?? (async () => (await import("@storytree/session-management/question-prep")).liveCloudPreps(join(L, "question-prep"))),
     history: b.history ?? (async (lane) => {
       const { openActivityLog } = await import("@storytree/session-management");
       return withLibrary(lane.project ?? "storytree", async (_library, storytree) => claimHistory(await openActivityLog(storytree), lane.project ?? "storytree", lane.increment, lane.at));

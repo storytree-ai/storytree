@@ -54,16 +54,73 @@ function workspaceManifests(root) {
     }
     for (const folder of folders) {
       const manifest = readManifest(path.join(root, group, folder, "package.json"));
-      if (manifest && typeof manifest.name === "string") manifests.push(manifest);
+      if (manifest && typeof manifest.name === "string") manifests.push({ manifest, dir: path.join(root, group, folder) });
     }
   }
   return manifests;
 }
 
+const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.[^"']*)["']/g;
+const VERBS_HALVES = [
+  { half: "command", host: "@storytree/cli", pattern: /\bcommand:\s*\{(?!\s*absent\s*:)/ },
+  { half: "tool", host: "@storytree/mcp-server", pattern: /\btool:\s*\{(?!\s*absent\s*:)/ },
+];
+
+function readSource(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function reachedSource(dir, entry) {
+  const inside = (file) => !path.relative(dir, file).startsWith("..");
+  const seen = new Set();
+  const queue = [entry];
+  let text = "";
+  while (queue.length > 0) {
+    const file = queue.shift();
+    if (seen.has(file) || !inside(file)) continue;
+    seen.add(file);
+    const source = readSource(file);
+    if (source === undefined) continue;
+    text += `${source}\n`;
+    for (const [, specifier] of source.matchAll(IMPORT_SPECIFIER)) {
+      const base = path.resolve(path.dirname(file), specifier);
+      const found = [base, base.replace(/\.js$/, ".ts"), `${base}.ts`, path.join(base, "index.ts")].find((candidate) => inside(candidate) && readSource(candidate) !== undefined);
+      if (found) queue.push(found);
+    }
+  }
+  return text;
+}
+
+function exportedFile(dir, manifest, from) {
+  const target = manifest.exports?.[from];
+  const file = typeof target === "string" ? target : target?.import ?? target?.default;
+  return typeof file === "string" ? path.resolve(dir, file) : undefined;
+}
+
+function unmountedHalfProblems(declarer, dir, hosts) {
+  const problems = [];
+  for (const { from } of declarer.storytree.verbs ?? []) {
+    const entry = exportedFile(dir, declarer, from);
+    if (!entry) continue;
+    const source = reachedSource(dir, entry);
+    for (const { half, host: hostName, pattern } of VERBS_HALVES) {
+      const host = hosts.find((candidate) => candidate.label === hostName);
+      if (!host || dependsOn(host.manifest, declarer.name) || !pattern.test(source)) continue;
+      problems.push({ name: declarer.name, kind: "verbs", text: `${declarer.name} declares verbs whose ${half} half (${from}) is mounted only by ${hostName}, which does not depend on it, so it is never offered: add it to the dependencies or devDependencies of ${hostName} (escape_9160ef47f89d)` });
+    }
+  }
+  return problems;
+}
+
 const dependsOn = (manifest, name) => name in { ...manifest.devDependencies, ...manifest.dependencies };
 
 export function undiscoveredPartProblems(root) {
-  const manifests = workspaceManifests(root);
+  const workspace = workspaceManifests(root);
+  const manifests = workspace.map(({ manifest }) => manifest);
   const hostsByKind = new Map();
   const addHost = (kind, host) => hostsByKind.set(kind, [...(hostsByKind.get(kind) ?? []), host]);
   for (const manifest of manifests) {
@@ -74,15 +131,19 @@ export function undiscoveredPartProblems(root) {
   }
   addHost("gateSteps", { label: "the root package.json", manifest: readManifest(path.join(root, "package.json")) ?? {} });
   const problems = [];
-  for (const declarer of manifests) {
+  for (const { manifest: declarer, dir } of workspace) {
     for (const kind of Object.keys(declarer.storytree ?? {})) {
       const hosts = hostsByKind.get(kind);
-      if (!hosts || hosts.some((host) => dependsOn(host.manifest, declarer.name))) continue;
+      if (!hosts) continue;
+      if (hosts.some((host) => dependsOn(host.manifest, declarer.name))) {
+        if (kind === "verbs") problems.push(...unmountedHalfProblems(declarer, dir, hosts));
+        continue;
+      }
       const labels = hosts.map((host) => host.label).sort();
       problems.push({ name: declarer.name, kind, text: `${declarer.name} declares ${kind} in its package.json storytree block, but no host that discovers ${kind} depends on it, so they are never mounted: add it to the dependencies or devDependencies of ${labels.join(" or ")} (escape_9160ef47f89d)` });
     }
   }
-  return problems.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0)).map((problem) => problem.text);
+  return problems.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.text < b.text ? -1 : a.text > b.text ? 1 : 0)).map((problem) => problem.text);
 }
 
 export const STORIES = markedPackages(fileURLToPath(new URL("../../..", import.meta.url))).map(({ folder }) => folder);

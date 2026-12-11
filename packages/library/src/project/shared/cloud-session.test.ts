@@ -72,7 +72,7 @@ test("28.29 · The cloud sessions' account opens the project as itself, reads ev
     for (const [id, type] of [
       ["arc-overflow", "arc"], ["increment-overflow", "increment"], ["question-overflow", "question"], ["friction-overflow", "friction"],
       ["resteer-overflow", "resteer"], ["principle-overflow", "principle"], ["research-overflow", "research"], ["fyi-overflow", "fyi"],
-      ["escape-overflow", "escape"],
+      ["escape-overflow", "escape"], ["drill-overflow", "drill"],
     ] as const) {
       await cloud.transactions.save({ id, type, fields: { title: `A ${type}` } });
       assert.equal((await cloud.transactions.edit({ id, fields: { title: `The ${type}` } }))?.fields.title, `The ${type}`, type);

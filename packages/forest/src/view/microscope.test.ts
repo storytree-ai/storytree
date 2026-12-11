@@ -85,11 +85,12 @@ function page(drawn: StoryPanel = story) {
     };
     return section().querySelector(".scope-roads")!.getAttribute("d")!.includes(`M${end(from)}L${end(to)}`);
   };
-  return { draw, section, shown, trail, gates, click, press, road, host, folds };
+  const strays = () => (section().querySelector(".scope-roads")?.getAttribute("d") ?? "").split(/(?=M)/).filter((line) => line !== "" && ![...section().querySelectorAll(".scope-gate")].some((gate) => line.startsWith(`M${gate.getAttribute("data-scope-post")}L`)));
+  return { draw, section, shown, trail, gates, click, press, road, strays, host, folds };
 }
 
 test("4.55 · the panel's microscope shows the one thing it is rooted on, drills into a capability's parts as deep as the code goes with a breadcrumb back up, and names the neighbour at each gate", async () => {
-  const { draw, section, shown, trail, gates, click, press, road, host, folds } = page();
+  const { draw, section, shown, trail, gates, click, press, road, strays, host, folds } = page();
 
   await draw(undefined);
   assert.deepEqual(shown(), ["a", "b"]);
@@ -113,7 +114,7 @@ test("4.55 · the panel's microscope shows the one thing it is rooted on, drills
   assert.deepEqual(shown(), ["src/a/x/deep", "src/a/x/wide", "src/a/x"]);
   assert.deepEqual(trail(), ["Story s", "The a", "x"]);
   assert.deepEqual(gates(), ["Story t", "The a", B], "x's gates name the capability's own files beside it and the capabilities its code reaches");
-  assert.ok(road("src/a/x", "src/a/x/deep"), "a road joins two parts where one's file imports the other's");
+  assert.deepEqual(strays(), [], "no straight line joins two parts where one's file imports the other's: the only roads are the gates'");
   await click('[data-scope-child="src/a/x/deep"]');
   assert.deepEqual(shown(), ["src/a/x/deep/inner", "src/a/x/deep"]);
   assert.deepEqual(trail(), ["Story s", "The a", "x", "deep"]);
@@ -149,7 +150,7 @@ test("4.55 · news that leaves the story unchanged draws the panel the same once
   assert.equal(renderStoryPanel(unchanged, undefined), before, "the panel's HTML is the same after its microscope was laid out");
 });
 
-test("4.55 · a capability whose code is one part opens on that part's parts, the capability named on the way; a dependency only the plan records ends at its gate; a level of many roads draws them fine", () => {
+test("4.55 · a capability whose code is one part opens on that part's parts, the capability named on the way; a dependency only the plan records ends at its gate; a level of many roads between its children draws no straight line between them, only its gates' roads", () => {
   const window = new Window();
   const one = microscope({
     story: "s", title: "Story s",
@@ -171,9 +172,18 @@ test("4.55 · a capability whose code is one part opens on that part's parts, th
 
   const many = Array.from({ length: 12 }, (_, k) => ({ id: `p${k}`, title: `p${k}`, lines: 10 }));
   const roads = many.flatMap((a, i) => many.slice(i + 1).map((b) => ({ from: a.id, to: b.id })));
-  const busy = (level: typeof roads) => scopeDrawing({ id: "m", path: ["s", "m"], titles: ["S", "M"], children: many, roads: level, gates: [] }).includes('class="scope-roads busy"');
-  assert.equal(busy(roads), true, "sixty-six roads drawn fine");
-  assert.equal(busy(roads.slice(0, 3)), false, "three drawn full");
+  const drawn = (level: typeof roads) => {
+    const shown = window.document.createElement("div") as unknown as HTMLElement;
+    shown.innerHTML = scopeDrawing({ id: "m", path: ["s", "m"], titles: ["S", "M"], children: many, roads: level, gates: [{ name: "G", reaches: ["p0", "p5"] }] });
+    return shown;
+  };
+  const lines = (shown: HTMLElement) => (shown.querySelector(".scope-roads")?.getAttribute("d") ?? "").split(/(?=M)/).filter((line) => line !== "");
+  const post = (shown: HTMLElement) => shown.querySelector(".scope-gate")!.getAttribute("data-scope-post")!;
+  const junction = (shown: HTMLElement, id: string) => { const each = shown.querySelector(`[data-scope-junction="${id}"]`)!; return `${each.getAttribute("cx")} ${each.getAttribute("cy")}`; };
+  for (const among of [roads, roads.slice(0, 3), []]) {
+    const shown = drawn(among);
+    assert.deepEqual(lines(shown), [`M${post(shown)}L${junction(shown, "p0")}`, `M${post(shown)}L${junction(shown, "p5")}`], `${among.length} roads between children draw no straight line; the gate's two roads are drawn`);
+  }
 });
 
 const LIB = "packages/library/src";

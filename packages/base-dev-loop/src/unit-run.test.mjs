@@ -286,13 +286,43 @@ test("reported", () => {});`,
   });
   let runner;
   const windowsProcesses = async () => [
-    { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
-    { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "blocked.test.mjs")}` },
-    { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 40, commandLine: "node -e setTimeout" },
+    { pid: runner.pid, ppid: process.pid, cpuMs: 300, createdMs: 10_000, commandLine: "node --test" },
+    { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, createdMs: 10_100, commandLine: `node ${path.join(root, "blocked.test.mjs")}` },
+    { pid: runner.pid + 2, ppid: runner.pid + 1, cpuMs: 40, createdMs: 10_200, commandLine: "node -e setTimeout" },
   ];
   const result = await runUnit({ root, files: ["blocked.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
   assert.deepEqual(result.exitHung, []);
   assert.equal(result.code, 0);
+});
+
+async function orphanedListingUnit(t, orphan) {
+  const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes") });
+  let runner;
+  let readings = 0;
+  const windowsProcesses = async () => {
+    readings++;
+    return [
+      { pid: runner.pid, ppid: process.pid, cpuMs: 300, createdMs: 10_000, commandLine: "node --test" },
+      { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, createdMs: 10_100, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
+      orphan(runner.pid, readings),
+    ];
+  };
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 15_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  return { result, root };
+}
+
+test("4.1 on Windows a process created before the stuck file's process, whose parent id is that process's reused pid, is not its child: the file is still killed as a hung exit", async (t) => {
+  const { result, root } = await orphanedListingUnit(t, (pid) => ({ pid: pid + 2, ppid: pid + 1, cpuMs: 40, createdMs: 5_000, commandLine: "postgres.exe" }));
+  assert.equal(result.timedOut, false, "the orphan held the exit watch off to the unit's deadline");
+  assert.notEqual(result.code, 0);
+  assert.deepEqual(relative(root, result.exitHung), ["nested/exit-hang.test.mjs"]);
+});
+
+test("4.1 on Windows a busy process created before the runner, whose parent id is the runner's reused pid, is not in the runner's tree: it holds nothing off", async (t) => {
+  const { result, root } = await orphanedListingUnit(t, (pid, readings) => ({ pid: pid + 2, ppid: pid, cpuMs: 10_000 * readings, createdMs: 5_000, commandLine: "postgres.exe" }));
+  assert.equal(result.timedOut, false, "the busy orphan held the exit watch off to the unit's deadline");
+  assert.notEqual(result.code, 0);
+  assert.deepEqual(relative(root, result.exitHung), ["nested/exit-hang.test.mjs"]);
 });
 
 const exitHang = (...names) => `import { writeFileSync } from "node:fs"; import { test } from "node:test";
@@ -499,6 +529,8 @@ test("4.34 · on Windows the default process listing reads this process with its
   const after = await own();
   const between = used() - outer;
   assert.equal(before.ppid, process.ppid);
+  const startedMs = Date.now() - process.uptime() * 1_000;
+  assert.ok(Math.abs(after.createdMs - startedMs) < 5_000, `created at ${after.createdMs}, in milliseconds since the epoch, where node reads this process starting at ${startedMs.toFixed(0)}`);
   assert.match(after.commandLine, /unit-run\.test\.mjs/);
   const grew = after.cpuMs - before.cpuMs;
   assert.ok(grew >= spun - 50 && grew <= between + 50, `${grew} ms of CPU in the listing, against ${spun.toFixed(0)} ms spun and ${between.toFixed(0)} ms used between the listings' calls by node's own reading`);

@@ -9,15 +9,16 @@ export function treeRows(table, pid) {
   const children = Map.groupBy(table, (row) => row.ppid);
   const found = table.filter((row) => row.pid === pid);
   const seen = new Set([pid]);
-  const walk = (parent) => {
+  const walk = (parent, parentCreatedMs) => {
     for (const row of children.get(parent) ?? []) {
       if (seen.has(row.pid)) continue;
+      if (row.createdMs != null && row.createdMs < parentCreatedMs) continue;
       seen.add(row.pid);
       found.push(row);
-      walk(row.pid);
+      walk(row.pid, row.createdMs);
     }
   };
-  walk(pid);
+  walk(pid, found[0]?.createdMs);
   return found;
 }
 
@@ -35,7 +36,7 @@ function powershellJson(script) {
 }
 
 export function windowsProcesses() {
-  return powershellJson("ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; cpuMs = [math]::Round(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000); commandLine = $_.CommandLine } })");
+  return powershellJson("ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; cpuMs = [math]::Round(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000); createdMs = if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } else { $null }; commandLine = $_.CommandLine } })");
 }
 
 export function windowsThreads(pids) {

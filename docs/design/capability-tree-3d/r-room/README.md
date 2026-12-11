@@ -90,4 +90,4 @@ Run from the checkout root:
    `--retake` the stills go to the capture kit's scratch folder. `REST`, `CLOSE` and `SECOND_REST` change the zooms, and
    `SECOND` names the second island.
 
-This sketch's code carries no comments (ADR-1369); read it with the comments it was written with at commit 028c0ff7.
+This sketch's code carries no comments (ADR-1517); read it with the comments it was written with at commit 028c0ff7.

@@ -166,4 +166,4 @@ Run from the checkout root.
    work. Looked at against a busier island (one whose capabilities carry several increments, with one being built), the
    tabs may want to stand by the territory's settlement instead of its wrench.
 
-This sketch's code carries no comments (ADR-1369); read it with the comments it was written with at commit 028c0ff7.
+This sketch's code carries no comments (ADR-1517); read it with the comments it was written with at commit 028c0ff7.

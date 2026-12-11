@@ -110,4 +110,4 @@ Run from the checkout root.
 4. **Round 1's next steps** still stand: a leaned wrench at other angles, and round 13's sizes against room, a link's
    direction at rest, the panel's selection on the map, and the queue at scale.
 
-This sketch's code carries no comments (ADR-1369); read it with the comments it was written with at commit 028c0ff7.
+This sketch's code carries no comments (ADR-1517); read it with the comments it was written with at commit 028c0ff7.

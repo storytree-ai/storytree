@@ -119,4 +119,4 @@ milliseconds.
 5. **Health on the gate.** A gate shows the called chip's contracts; colouring each pad by whether those contracts
    pass when called that way would make a red link findable at a glance.
 
-This sketch's code carries no comments (ADR-1369); read it with the comments it was written with at commit 028c0ff7.
+This sketch's code carries no comments (ADR-1517); read it with the comments it was written with at commit 028c0ff7.

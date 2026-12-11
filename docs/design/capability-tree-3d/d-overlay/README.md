@@ -112,4 +112,4 @@ the lines, the landing and the wrenches in the island's plate and cuts the selec
 `tools/panel.tsx` is the story panel; `tools/look.mjs` takes one quick still while drawing. `?bend=0.2` changes the
 lines' curve.
 
-This sketch's code carries no comments (ADR-1369); read it with the comments it was written with at commit 028c0ff7.
+This sketch's code carries no comments (ADR-1517); read it with the comments it was written with at commit 028c0ff7.

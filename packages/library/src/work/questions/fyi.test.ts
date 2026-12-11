@@ -331,3 +331,38 @@ test("12.31 · fyi unheard is declared a write, so a door hands it the session a
   assert.equal(unheard.writes, true, "a door runs it as a write, handing it the session as writer");
   assert.deepEqual([unheard.inputs.ids?.kind, (unheard.inputs.ids as { many?: boolean } | undefined)?.many], ["text", true], "the ids input takes many words");
 });
+
+test("12.32 · fyi place puts the named FYIs on the arc, so the arc's messages show them and fyi unplaced no longer lists them; one already on that arc is left as it is, and an id naming no FYI, an --arc naming no arc or an FYI on another arc is refused, placing none", async (t) => {
+  const { library, act, arcOf } = await fyiVerbs(t);
+  const arc = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+  const other = await library.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+  const make = (about: string, at: string) => library.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+  const [one, two, left] = [await make("PR #1", "08:00"), await make("PR #2", "09:00"), await make("PR #3", "10:00")];
+  const onOther = await make(other.id, "11:00");
+
+  const history = await library.history();
+  await assert.rejects(act("place", { ids: [one.id, "fyi_000000000000"], arc: arc.id }), VerbRefusal);
+  await assert.rejects(act("place", { ids: [one.id], arc: "arc_000000000000" }), VerbRefusal);
+  await assert.rejects(act("place", { ids: [one.id, onOther.id], arc: arc.id }), VerbRefusal);
+  assert.deepEqual(await library.history(), history, "a refusal places none");
+
+  const said = await act("place", { ids: [one.id, two.id], arc: arc.id });
+  assert.ok(said.includes(one.id) && said.includes(two.id) && said.includes(arc.id), said);
+  assert.equal(await arcOf(one.id), arc.id);
+  assert.equal(await arcOf(two.id), arc.id);
+  const messages = (await library.arcMessages(arc.id)).map(({ record }) => record.id);
+  assert.ok(messages.includes(one.id) && messages.includes(two.id) && !messages.includes(left.id), messages.join(", "));
+  const unplaced = await act("unplaced", {});
+  assert.ok(!unplaced.includes(one.id) && !unplaced.includes(two.id) && unplaced.includes(left.id), unplaced);
+
+  const placed = await library.history();
+  await act("place", { ids: [one.id], arc: arc.id });
+  assert.deepEqual(await library.history(), placed, "one already on that arc is left as it is");
+});
+
+test("12.32 · fyi place is declared a write, so a door hands it the session as writer, and takes any number of FYI ids", () => {
+  const place = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!.verbs.find((one) => mounted(one.command) && one.command.name === "place");
+  assert.ok(place, "fyi place is declared");
+  assert.equal(place.writes, true, "a door runs it as a write, handing it the session as writer");
+  assert.deepEqual([place.inputs.ids?.kind, (place.inputs.ids as { many?: boolean } | undefined)?.many], ["text", true], "the ids input takes many words");
+});

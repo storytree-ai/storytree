@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, PerspectiveCamera, ShaderMaterial, Vector3, type Camera, type Mesh, type Object3D } from 'three';
 import { usePlanetGrowth } from './PlanetGrowth.js';
-import { advanceLaneClock, LANE_DASH, laneDrawn, laneScale, laneDrawSeconds, laneHead, laneHeads, laneProgress, laneShown, restShown, SEA_LANE, type LaneRoute, type RestStretch } from './lanes.js';
+import { advanceLaneClock, LANE_DASH, laneDashSpans, laneDrawn, laneScale, laneDrawSeconds, laneHead, laneHeads, laneProgress, laneShown, restShown, SEA_LANE, type LaneRoute, type RestStretch } from './lanes.js';
 
 export function laneRibbon(route: { points: Vector3[]; widths: readonly number[] }, lift = 0): BufferGeometry {
   const position: number[] = [], sideways: number[] = [], along: number[] = [], index: number[] = [];
@@ -61,23 +61,38 @@ export function drawLane(material: ShaderMaterial, progress: number, head: numbe
   material.uniforms.uScale!.value = scale;
 }
 
-export function laneDashes(stretches: readonly RestStretch[], lift = 0.08): BufferGeometry {
-  const position: number[] = [], sideways: number[] = [], along: number[] = [], length: number[] = [], index: number[] = [];
+export function laneDashes(stretches: readonly RestStretch[], scale = 1, lift = 0.08): BufferGeometry {
+  const position: number[] = [], sideways: number[] = [], along: number[] = [], length: number[] = [], index: number[] = [], counts: number[] = [];
   for (const stretch of stretches) {
-    const first = position.length / 3;
-    stretch.points.forEach((point, i) => {
-      const radial = point.clone().normalize(), p = point.clone().addScaledVector(radial, lift);
-      const tangent = stretch.points[Math.min(stretch.points.length - 1, i + 1)]!.clone().sub(stretch.points[Math.max(0, i - 1)]!);
-      const side = radial.clone().cross(tangent).normalize().multiplyScalar(stretch.width / 2);
-      for (const sign of [-1, 1]) {
-        position.push(...p.clone().addScaledVector(side, sign).toArray());
-        sideways.push(...side.clone().multiplyScalar(sign).toArray());
-        along.push(stretch.along[i]!);
-        length.push(stretch.length);
-      }
-      const v = first + 2 * i;
-      if (i) index.push(v - 2, v - 1, v, v - 1, v + 1, v);
-    });
+    const before = position.length / 3;
+    for (const [from, to] of laneDashSpans(stretch.length, scale)) {
+      const first = position.length / 3;
+      const samples = [{ distance: from, at: stretch.points[0]!, tangent: undefined as Vector3 | undefined },
+        ...stretch.points.flatMap((point, i) => stretch.along[i]! > from && stretch.along[i]! < to
+          ? [{ distance: stretch.along[i]!, at: point, tangent: stretch.points[i + 1]!.clone().sub(stretch.points[i - 1]!) }] : []),
+        { distance: to, at: stretch.points[0]!, tangent: undefined as Vector3 | undefined }];
+      samples.forEach((sample, k) => {
+        let { at, tangent } = sample;
+        if (!tangent) {
+          let i = 1;
+          while (i < stretch.points.length - 1 && stretch.along[i]! < sample.distance) i++;
+          const a = stretch.points[i - 1]!, b = stretch.points[i]!;
+          at = a.clone().lerp(b, (sample.distance - stretch.along[i - 1]!) / (stretch.along[i]! - stretch.along[i - 1]! || 1));
+          tangent = b.clone().sub(a);
+        }
+        const radial = at.clone().normalize(), p = at.clone().addScaledVector(radial, lift);
+        const side = radial.clone().cross(tangent).normalize().multiplyScalar(stretch.width / 2);
+        for (const sign of [-1, 1]) {
+          position.push(...p.clone().addScaledVector(side, sign).toArray());
+          sideways.push(...side.clone().multiplyScalar(sign).toArray());
+          along.push(sample.distance);
+          length.push(stretch.length);
+        }
+        const v = first + 2 * k;
+        if (k) index.push(v - 2, v - 1, v, v - 1, v + 1, v);
+      });
+    }
+    counts.push(position.length / 3 - before);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
@@ -86,28 +101,25 @@ export function laneDashes(stretches: readonly RestStretch[], lift = 0.08): Buff
   geometry.setAttribute('length', new Float32BufferAttribute(length, 1));
   geometry.setAttribute('shown', new Float32BufferAttribute(new Array<number>(position.length / 3).fill(1), 1));
   geometry.setIndex(index);
+  geometry.userData.counts = counts;
   geometry.computeBoundingSphere();
   return geometry;
 }
 
 export function laneDashMaterial(): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { uColour: { value: new Color(SEA_LANE) }, uOpacity: { value: LANE_DASH.opacity }, uScale: { value: 1 },
-      uDash: { value: LANE_DASH.dash }, uGap: { value: LANE_DASH.gap } },
-    vertexShader: `attribute float along; attribute float length; attribute float shown; attribute vec3 sideways;
+    uniforms: { uColour: { value: new Color(SEA_LANE) }, uOpacity: { value: LANE_DASH.opacity }, uScale: { value: 1 } },
+    vertexShader: `attribute float shown; attribute vec3 sideways;
 uniform float uScale;
-varying float vAlong; varying float vLength; varying float vShown;
+varying float vShown;
 void main() {
-  vAlong = along;
-  vLength = length;
   vShown = shown;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position + sideways * (uScale - 1.0), 1.0);
 }`,
-    fragmentShader: `uniform vec3 uColour; uniform float uOpacity; uniform float uScale; uniform float uDash; uniform float uGap;
-varying float vAlong; varying float vLength; varying float vShown;
+    fragmentShader: `uniform vec3 uColour; uniform float uOpacity;
+varying float vShown;
 void main() {
-  float dash = uDash * uScale, gap = uGap * uScale, start = gap * 0.5;
-  if (vShown < 0.5 || vAlong < start || vAlong > vLength - start || mod(vAlong - start, dash + gap) >= dash) discard;
+  if (vShown < 0.5) discard;
   gl_FragColor = vec4(uColour, uOpacity);
 }`,
     transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
@@ -117,12 +129,12 @@ void main() {
 export function drawDashes(material: ShaderMaterial, geometry: BufferGeometry, stretches: readonly RestStretch[], selected: boolean, island: (story: string) => number, scale = 1): boolean {
   material.uniforms.uOpacity!.value = LANE_DASH.opacity * (selected ? LANE_DASH.dim : 1);
   material.uniforms.uScale!.value = scale;
-  const shown = geometry.getAttribute('shown') as Float32BufferAttribute;
+  const shown = geometry.getAttribute('shown') as Float32BufferAttribute, counts = geometry.userData.counts as number[];
   let at = 0, changed = false;
-  for (const stretch of stretches) {
+  stretches.forEach((stretch, s) => {
     const value = restShown(stretch, island) ? 1 : 0;
-    for (let i = 0; i < stretch.points.length * 2; i++, at++) if (shown.getX(at) !== value) { shown.setX(at, value); changed = true; }
-  }
+    for (let i = 0; i < counts[s]!; i++, at++) if (shown.getX(at) !== value) { shown.setX(at, value); changed = true; }
+  });
   if (changed) shown.needsUpdate = true;
   return changed;
 }
@@ -135,18 +147,23 @@ export function worldPerPixel(object: Object3D, geometry: BufferGeometry, camera
 }
 
 export function RestLanes({ stretches, selected, scale }: { stretches: readonly RestStretch[]; selected: boolean; scale: { current: number } }) {
-  const dashes = useMemo(() => ({ geometry: laneDashes(stretches), material: laneDashMaterial() }), [stretches]);
+  const [step, setStep] = useState(scale.current);
+  const dashes = useMemo(() => ({ geometry: laneDashes(stretches, step), material: laneDashMaterial(),
+    spans: stretches.reduce((n, s) => n + laneDashSpans(s.length, step).length, 0) }), [stretches, step]);
   useEffect(() => () => { dashes.geometry.dispose(); dashes.material.dispose(); }, [dashes]);
   const { invalidate } = useThree();
   const growth = usePlanetGrowth();
   const mesh = useRef<Mesh>(null);
-  drawDashes(dashes.material, dashes.geometry, stretches, selected, growth.island, scale.current);
+  drawDashes(dashes.material, dashes.geometry, stretches, selected, growth.island, step);
   useEffect(() => { invalidate(); }, [dashes, selected, invalidate]);
   useFrame(({ camera, size }) => {
-    if (mesh.current) scale.current = laneScale(worldPerPixel(mesh.current, dashes.geometry, camera, size.height));
-    if (drawDashes(dashes.material, dashes.geometry, stretches, selected, growth.island, scale.current)) invalidate();
+    if (mesh.current && dashes.geometry.getAttribute('position').count > 0) {
+      scale.current = laneScale(worldPerPixel(mesh.current, dashes.geometry, camera, size.height));
+      if (scale.current !== step) setStep(scale.current);
+    }
+    if (drawDashes(dashes.material, dashes.geometry, stretches, selected, growth.island, step)) invalidate();
   });
-  return <group name="pathways:rest-lanes" userData={{ stretches: stretches.length }}>
+  return <group name="pathways:rest-lanes" userData={{ stretches: stretches.length, dashes: dashes.spans }}>
     <mesh ref={mesh} name="lane-dashes" geometry={dashes.geometry} material={dashes.material} raycast={ignoreRay} renderOrder={1} />
   </group>;
 }

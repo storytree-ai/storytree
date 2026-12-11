@@ -41,10 +41,11 @@ export interface RestStretch {
   islands: (readonly [string, string])[];
 }
 
-export function dashDrawn(distance: number, length: number, scale = 1): boolean {
-  const gap = LANE_DASH.gap * scale, dash = LANE_DASH.dash * scale, start = gap / 2;
-  if (distance < start || distance > length - start) return false;
-  return (distance - start) % (dash + gap) < dash;
+export function laneDashSpans(length: number, scale = 1): [number, number][] {
+  const dash = LANE_DASH.dash * scale, period = (LANE_DASH.dash + LANE_DASH.gap) * scale, edge = LANE_DASH.gap * scale / 2, end = length - edge;
+  const spans: [number, number][] = [];
+  for (let k = 0; edge + k * period < end - 1e-9; k++) spans.push([edge + k * period, Math.min(edge + k * period + dash, end)]);
+  return spans;
 }
 
 export function restLanes(plan: PlanetLanes): RestStretch[] {

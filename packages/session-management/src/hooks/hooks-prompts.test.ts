@@ -230,7 +230,7 @@ function adviceNamed(context: string | undefined, tokens: number, guidance: numb
   assert.ok(context?.includes(guidance.toLocaleString("en-US")), "names current guidance");
 }
 
-test("9.9 past context guidance, the Claude Code prompt hook advises handing off and starting fresh once per session; it never refuses a prompt, and Codex or absent readings get no advice", async (t) => {
+test("3.81 past context guidance, the Claude Code prompt hook advises handing off and starting fresh once per session; it never refuses a prompt, and Codex or absent readings get no advice", async (t) => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   const log = await openActivityLog(testServerUrl());

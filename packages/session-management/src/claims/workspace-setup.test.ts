@@ -17,7 +17,7 @@ function localSetup(site: string, setup: unknown, ignored: readonly string[] = [
   writeFileSync(path.join(site, ".git", "info", "exclude"), [".storytree/", ...ignored].join("\n") + "\n");
 }
 
-test("19.1 · a workspace made in a project whose untracked `.storytree/worktree.local.json` names setup commands, files to copy and folders to share runs each command in the new worktree, copies each file or folder from the main checkout and shares each folder, and its answer reports each step", async () => {
+test("5.97 · a workspace made in a project whose untracked `.storytree/worktree.local.json` names setup commands, files to copy and folders to share runs each command in the new worktree, copies each file or folder from the main checkout and shares each folder, and its answer reports each step", async () => {
   await withWorld(async ({ site, park, as }) => {
     writeFileSync(path.join(site, ".env"), "SECRET=1\n");
     mkdirSync(path.join(site, "config", "local"), { recursive: true });
@@ -45,7 +45,7 @@ test("19.1 · a workspace made in a project whose untracked `.storytree/worktree
   });
 });
 
-test("19.2 · a setup step that fails (a command exiting non-zero, a path with `..`, an absolute path or a link leading out of the repository, a path git does not ignore, a missing source, a copy over the cap, or a local file git tracks or cannot parse) is reported naming why, the rest still run, and the claim and the worktree are kept", async () => {
+test("5.98 · a setup step that fails (a command exiting non-zero, a path with `..`, an absolute path or a link leading out of the repository, a path git does not ignore, a missing source, a copy over the cap, or a local file git tracks or cannot parse) is reported naming why, the rest still run, and the claim and the worktree are kept", async () => {
   await withWorld(async ({ dir, log, project, site, park, as }) => {
     writeFileSync(path.join(dir, "outside.txt"), "not the repository's\n");
     mkdirSync(path.join(dir, "outside"));
@@ -93,7 +93,7 @@ test("19.2 · a setup step that fails (a command exiting non-zero, a path with `
   });
 });
 
-test("19.3 · a workspace made in a project with no `.storytree/worktree.local.json` is made exactly as before: nothing is run, copied or shared, and its answer reports no setup", async () => {
+test("5.99 · a workspace made in a project with no `.storytree/worktree.local.json` is made exactly as before: nothing is run, copied or shared, and its answer reports no setup", async () => {
   await withWorld(async ({ site, park, as }) => {
     writeFileSync(path.join(site, ".env"), "SECRET=1\n");
 
@@ -105,7 +105,7 @@ test("19.3 · a workspace made in a project with no `.storytree/worktree.local.j
   });
 });
 
-test("19.1 · the workspace command and the make_workspace tool each report the setup they ran, a line a step, and a failed step with why under a head line counting the failures", async () => {
+test("5.97 · the workspace command and the make_workspace tool each report the setup they ran, a line a step, and a failed step with why under a head line counting the failures", async () => {
   await withWorld(async ({ log, library, project, site, park, as }) => {
     writeFileSync(path.join(site, ".env"), "SECRET=1\n");
     localSetup(site, { copy: [".env", "missing.env"], setup: ["node -e \"process.exit(0)\""] }, [".env", "missing.env"]);
@@ -132,7 +132,7 @@ test("19.1 · the workspace command and the make_workspace tool each report the 
   });
 });
 
-test("19.9 · a workspace made in a project that names no worktree setup says, when the worktree's lockfile names its package manager, that nothing was installed and the one command that installs it", async () => {
+test("5.105 · a workspace made in a project that names no worktree setup says, when the worktree's lockfile names its package manager, that nothing was installed and the one command that installs it", async () => {
   await withWorld(async ({ site, park, as }) => {
     const verb = WORKSPACE_FAMILIES[0]!.bare!;
     git(site, "pull", "--ff-only");
@@ -157,7 +157,7 @@ test("19.9 · a workspace made in a project that names no worktree setup says, w
   });
 });
 
-test("19.5 · a Codex session attaching the worktree its app just made at the prepared commit has it set up from the local file, reported in the attach's answer, and set up once however often it attaches; a Claude Code session attaching its own worktree runs no setup", async () => {
+test("5.101 · a Codex session attaching the worktree its app just made at the prepared commit has it set up from the local file, reported in the attach's answer, and set up once however often it attaches; a Claude Code session attaching its own worktree runs no setup", async () => {
   await withWorld(async ({ dir, log, library, project, site, park, as }) => {
     writeFileSync(path.join(site, ".env"), "SECRET=1\n");
     localSetup(site, { copy: [".env"], setup: ["node -e \"require('fs').appendFileSync('installed.txt', 'once\\n')\""] }, [".env", "installed.txt"]);
@@ -235,7 +235,7 @@ function checkedInSetup(site: string, setup: unknown, local?: unknown, ignored: 
 
 const WRITES = (name: string) => `node -e "require('fs').writeFileSync('${name}', 'ran')"`;
 
-test("19.6 · a checked-in `.storytree/worktree.json` is read beside the local file, the local file winning key by key, and its setup and teardown commands run only once the user has approved that exact set: before then, or after they change, the workspace is made without them and its answer names the command that approves them", async () => {
+test("5.102 · a checked-in `.storytree/worktree.json` is read beside the local file, the local file winning key by key, and its setup and teardown commands run only once the user has approved that exact set: before then, or after they change, the workspace is made without them and its answer names the command that approves them", async () => {
   await withWorld(async ({ dir, site, park, as }) => {
     await withHome(path.join(dir, "home"), true, async () => {
       writeFileSync(path.join(site, "a.env"), "A\n");
@@ -276,7 +276,7 @@ test("19.6 · a checked-in `.storytree/worktree.json` is read beside the local f
   });
 });
 
-test("19.8 · when an agent runs alone (its harness says no one is attending), an unapproved checked-in setup's commands are skipped and the workspace's answer says no one is here to approve them, rather than asking", async () => {
+test("5.104 · when an agent runs alone (its harness says no one is attending), an unapproved checked-in setup's commands are skipped and the workspace's answer says no one is here to approve them, rather than asking", async () => {
   await withWorld(async ({ dir, site, park, as }) => {
     await withHome(path.join(dir, "home"), false, async () => {
       checkedInSetup(site, { setup: [WRITES("checked.txt")] }, undefined, ["checked.txt"]);
@@ -294,7 +294,7 @@ test("19.8 · when an agent runs alone (its harness says no one is attending), a
   });
 });
 
-test("19.7 · `storytree workspace approve-setup <fingerprint>` records the user's approval of the checked-in setup's commands only from a person at their own terminal, and is refused, recording nothing, when the fingerprint is not the checked-in file's current one", async () => {
+test("5.103 · `storytree workspace approve-setup <fingerprint>` records the user's approval of the checked-in setup's commands only from a person at their own terminal, and is refused, recording nothing, when the fingerprint is not the checked-in file's current one", async () => {
   await withWorld(async ({ dir, site, park, as }) => {
     await withHome(path.join(dir, "home"), true, async () => {
       checkedInSetup(site, { setup: [WRITES("checked.txt")] }, undefined, ["checked.txt"]);

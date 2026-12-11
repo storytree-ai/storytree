@@ -14,7 +14,7 @@ interface Looked {
   readonly given: readonly Given[];
 }
 
-test("3.7, 9.9 · a prompt lookup cut off by its time limit returns nothing and leaves the definitions and context-nudge ledgers without its ids, even after it settles; the same lookup in time returns its answer and records both", async (t) => {
+test("3.7, 3.81 · a prompt lookup cut off by its time limit returns nothing and leaves the definitions and context-nudge ledgers without its ids, even after it settles; the same lookup in time returns its answer and records both", async (t) => {
   const session = `given-within-time-${process.pid}-${Date.now()}`;
   const definition = `definition-${session}`;
   t.after(() => {

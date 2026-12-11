@@ -87,9 +87,11 @@ test("3.80 · A beat records the increment its lane's fire named, kept by later 
         const acts = new Map<string, Act>();
         hookTools().registerHarnessTools?.((name, _description, _input, act) => void acts.set(name, act as unknown as Act));
         const reach: ReachLog = async () => log;
-        const beat = async (args: Record<string, unknown>) => {
+        const EPOCH = Date.parse("2026-12-01T00:00:00Z");
+        const beat = async (args: Record<string, unknown>, minute: number) => {
           const answer = await acts.get("heartbeat")!({ cwd: folder, ...args }, { reach, locate: undefined });
           assert.equal(answer.data?.recorded, true, `the beat was recorded: ${answer.text}`);
+          await withTestClient((db) => db.query("UPDATE session_beats SET beat_at = $3 WHERE project = $1 AND session = $2", [project, args.session, new Date(EPOCH + minute * 60_000)]), ACTIVITY_DATABASE);
         };
         const ofIncrements = (...increments: string[]) => log.beats.ofIncrements(project, increments);
         const first = "increment_aaaaaaaaaaaa";
@@ -98,25 +100,21 @@ test("3.80 · A beat records the increment its lane's fire named, kept by later 
         const sessionB = `${project}-b`;
 
         assert.equal((await ofIncrements(first, second)).size, 0, "no beat carries them yet");
-        await beat({ session: sessionA, lane: true, increment: first });
+        await beat({ session: sessionA, lane: true, increment: first }, 1);
         const tagged = (await ofIncrements(first)).get(first);
-        assert.equal(tagged?.session, sessionA);
-        assert.equal(tagged?.lane, true);
-        assert.equal(tagged?.ended, undefined);
-        assert.ok(Number.isFinite(Date.parse(tagged?.at ?? "")), "its time is a time");
+        assert.deepEqual(tagged, { session: sessionA, at: new Date(EPOCH + 60_000).toISOString(), lane: true });
         assert.deepEqual([...(await ofIncrements(first, second)).keys()], [first], "an increment no beat carries is absent");
 
-        await beat({ session: sessionA, lane: true });
-        assert.equal((await ofIncrements(first)).get(first)?.session, sessionA, "a later beat that names none keeps the increment");
-        assert.ok(Date.parse((await ofIncrements(first)).get(first)!.at) > Date.parse(tagged!.at), "and is the latest beat carrying it");
+        await beat({ session: sessionA, lane: true }, 2);
+        assert.deepEqual((await ofIncrements(first)).get(first), { session: sessionA, at: new Date(EPOCH + 2 * 60_000).toISOString(), lane: true }, "a later beat that names none keeps the increment, and is the one read");
 
-        await beat({ session: sessionB, increment: first });
-        const latest = (await ofIncrements(first)).get(first);
-        assert.equal(latest?.session, sessionB, "the latest beat carrying it, whichever session");
-        assert.equal(latest?.lane, undefined);
+        await beat({ session: sessionB, increment: first }, 0);
+        assert.equal((await ofIncrements(first)).get(first)?.session, sessionA, "the latest by its time, not the last written");
+        await beat({ session: sessionB, increment: first }, 3);
+        assert.deepEqual((await ofIncrements(first)).get(first), { session: sessionB, at: new Date(EPOCH + 3 * 60_000).toISOString() }, "the latest beat carrying it, whichever session, with no lane mark");
 
-        await beat({ session: sessionA, lane: true, increment: second });
-        await beat({ session: sessionB, ended: true });
+        await beat({ session: sessionA, lane: true, increment: second }, 4);
+        await beat({ session: sessionB, ended: true }, 5);
         const both = await ofIncrements(first, second);
         assert.deepEqual([both.get(first)?.session, both.get(second)?.session], [sessionB, sessionA]);
         assert.ok(both.get(first)?.ended, "an ended beat says when it ended, and still carries the increment");

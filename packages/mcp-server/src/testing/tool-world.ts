@@ -85,6 +85,7 @@ export const TOOLS = [
   "show_pool_policy",
   "stale_claims",
   "stop_own_run",
+  "switch_factory",
   "take_starter_pack",
   "wire_pipeline",
   "write_note",

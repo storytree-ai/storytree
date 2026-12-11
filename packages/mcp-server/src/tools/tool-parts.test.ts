@@ -88,6 +88,10 @@ test("6.95 the tool server serves no tool of a part this computer switches off, 
   const setupOff = await served(["app-setup"]);
   for (const tool of setupTools) assert.ok(!setupOff.includes(tool), `${tool}, in App setup's tool part, goes with it`);
   for (const tool of ["check_setup", "set_up_project", ...mapTools]) assert.ok(setupOff.includes(tool), `${tool} stays with App setup off`);
+  assert.ok(all.includes("switch_factory"), "switch_factory, declared on the app's settings verbs, is served with nothing off");
+  const appOff = await served(["app"]);
+  assert.ok(!appOff.includes("switch_factory"), "switch_factory goes with the app part");
+  for (const tool of ["check_setup", "set_up_project", "show_plan", ...mapTools, ...setupTools]) assert.ok(appOff.includes(tool), `${tool} stays with the app off`);
 });
 
 test("6.98 with a factory folder chosen and a factory plugin named to stand in for experiments, a part nothing stands on, the tool server serves the plugin's verb tools where experiments' were, and not once experiments is on again", async (t) => {

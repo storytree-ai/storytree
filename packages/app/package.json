@@ -75,6 +75,13 @@
         "export": "LAG_FAMILIES"
       }
     ],
+    "guidance": [
+      {
+        "from": "./surfaces/verbs",
+        "export": "appGuidance",
+        "order": 90
+      }
+    ],
     "pageChannels": [
       {
         "from": "./lag/bridge",

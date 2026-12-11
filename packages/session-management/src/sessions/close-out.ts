@@ -2,7 +2,7 @@ import type { Library, Line, WriteOptions } from "@storytree/library";
 import { listRuns } from "../processes/listing/index.js";
 
 import type { ActivityLog } from "../activity/index.js";
-import { endClaim } from "../claims/endings.js";
+import { endClaim } from "../claims/end-claim.js";
 import { rememberClosedOut } from "../hooks/close-out-reminder.js";
 import { partOf, standingFrom } from "../readings.js";
 import { resolveBranches, type BranchWatch } from "./branch-states.js";
@@ -41,7 +41,7 @@ export async function closeOut(context: CloseOutContext, said: { safe: boolean; 
     for (const [id, claim] of standingFrom(await log.standing())) {
       if (claim.session !== context.session) continue;
       const returning = context.library === undefined ? undefined : { library: context.library, session: context.session, ...(context.writer === undefined ? {} : { writer: context.writer }) };
-      await endClaim(log, who, partOf(claim), { by: "holder" }, returning);
+      await endClaim(log, who, partOf(claim), { by: "holder" }, context, returning);
       released.push(id);
     }
     const line = await log.append({ ...who, kind: "closed-out", safe: said.safe, why: said.why.trim(), ...(running === undefined ? {} : { running }) });

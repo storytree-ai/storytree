@@ -2,13 +2,15 @@ import { statSync } from "node:fs";
 import { uptime } from "node:os";
 import path from "node:path";
 
+import type { QueueEntry } from "@storytree/leases";
 import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOptions } from "@storytree/library";
 
 import { thisMachine, type ActivityLog } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
 import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
-import { endClaim } from "./endings.js";
+import { endClaim } from "./end-claim.js";
+import { dropHold, holdFor, moveHold } from "./hold.js";
 
 export { attributeFrom, claimFrom, claimsFrom } from "../readings.js";
 export type { Attributed, Claim, ClaimsOptions } from "../readings.js";
@@ -67,7 +69,7 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
   if (standing?.session === context.session && standing.holder === "live" && !moves) return { ok: true, claim: standing, alreadyHeld: true };
   const found = await claimable(context, id, options.throughOwnerWait === true);
   if (!("part" in found)) return found;
-  return context.log.locked(context.project, async (log) => {
+  const answer = await context.log.locked<ClaimAnswer>(context.project, async (log) => {
     const standing = await heldNow(log, context);
     const current = standing.get(id);
     const mine = current?.session === context.session;
@@ -75,6 +77,7 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
     const branch = branchFor(standing, context.branch, found.part.increment ?? under.under);
     if (mine && current.holder === "live" && !(options.moveBranch && context.branch !== undefined && branch !== current.branch)) return { ok: true, claim: current, alreadyHeld: true };
     if (!mine && current?.holder === "live" && !takesOver(current, context)) {
+      await holdFor(context, id, current, (entry) => entry.session === current.session);
       await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: current.session, reason, ...file, ...underOf(standing, context.session, found.part) });
       return held(standing.values(), current);
     }
@@ -83,21 +86,45 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
       await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: listing.session, reason, ...file, ...underOf(standing, context.session, found.part) });
       return held(standing.values(), listing, listing.increment);
     }
-    context.writer?.signal?.throwIfAborted();
-    if (found.status === "proposal") await context.library.advanceIncrement(id, "active", { ...context.writer, actor: `session:${context.session}` });
-    const line = await log.append({
-      ...who(context),
-      kind: "claimed",
-      ...found.part,
-      reason,
-      ...(current === undefined || mine ? {} : { takenOverFrom: current.session, ...(current.quiet === undefined ? {} : { quietSince: current.quiet.since, takenBecause: current.quiet.because }) }),
-      ...(branch === undefined ? {} : { branch }),
-      ...file,
-      ...under,
-    });
+    await holdFor(context, id, { session: context.session, reason }, liveHold(context, standing, id));
+    let line: Line;
+    try {
+      context.writer?.signal?.throwIfAborted();
+      if (found.status === "proposal") await context.library.advanceIncrement(id, "active", { ...context.writer, actor: `session:${context.session}` });
+      line = await log.append({
+        ...who(context),
+        kind: "claimed",
+        ...found.part,
+        reason,
+        ...(current === undefined || mine ? {} : { takenOverFrom: current.session, ...(current.quiet === undefined ? {} : { quietSince: current.quiet.since, takenBecause: current.quiet.because }) }),
+        ...(branch === undefined ? {} : { branch }),
+        ...file,
+        ...under,
+      });
+    } catch (error) {
+      if (!mine) await dropHold(context, id, context.session);
+      throw error;
+    }
     const claimed: Claim = { ...claimOf(line.session, line.harness, found.part, reason, line.at, branch), holder: "live" } as Claim;
     return current === undefined || mine ? { ok: true, claim: claimed } : { ok: true, claim: claimed, takenOverFrom: current };
   });
+  if (answer.ok && answer.alreadyHeld !== true && found.part.increment !== undefined) await clearCapabilityWaits(context, found.part.increment, reason);
+  return answer;
+}
+
+function liveHold(context: ClaimContext, standing: ReadonlyMap<string, Claim>, id: string): (entry: QueueEntry) => boolean {
+  return (entry) => {
+    if (entry.session === context.session) return true;
+    const holder = standing.get(id);
+    return holder !== undefined && holder.session === entry.session && holder.holder === "live" && !takesOver(holder, context);
+  };
+}
+
+async function clearCapabilityWaits(context: ClaimContext, increment: string, reason: string): Promise<void> {
+  const stored = ((await context.library.get(increment))?.fields as { waits?: { on: string }[] } | undefined)?.waits ?? [];
+  for (const { on } of stored) {
+    if (on.startsWith("capability_")) await context.library.removeWait(increment, on, { ...context.writer, reason: `cleared by ${context.session}, which now holds ${increment}: ${reason}` });
+  }
 }
 
 export type ClaimAllAnswer =
@@ -199,7 +226,7 @@ export async function release(context: ClaimContext, id: string): Promise<Releas
   return context.log.locked(context.project, async (log) => {
     const current = (await heldNow(log, context)).get(id);
     if (current?.session !== context.session) return current === undefined ? { ok: false, refused: "not-held" } : { ok: false, refused: "not-held", holder: current };
-    const { returned } = await endClaim(log, who(context), partOf(current), { by: "holder" }, context);
+    const { returned } = await endClaim(log, who(context), partOf(current), { by: "holder" }, context, context);
     return returned ? { ok: true, returned } : { ok: true };
   });
 }
@@ -212,6 +239,7 @@ export async function holdForPull(context: ClaimContext, session: string, pr: nu
     for (const claim of own) {
       const onHanded = [claim.increment, claim.under].some((id) => id !== undefined && handed.has(id));
       if (claim.branch !== branch && !onHanded) continue;
+      await moveHold(context, claim.increment ?? claim.capability!, session, { session: pullHolder(pr), reason: claim.reason });
       await log.append({ session: pullHolder(pr), harness: "watcher", source: context.source ?? "tool", kind: "claimed", ...partOf(claim),
         reason: claim.reason, takenOverFrom: session, branch, ...(claim.under === undefined ? {} : { under: claim.under }) });
       moved.push(claim.increment ?? claim.capability!);
@@ -231,7 +259,7 @@ export async function letGo(context: ClaimContext, pr: number, reason: string, {
   return context.log.locked(context.project, async (log) => {
     const held = [...(await heldNow(log, context)).values()].filter((claim) => claim.session === holder)
       .sort((a, b) => Number(a.capability === undefined) - Number(b.capability === undefined));
-    for (const claim of held) await endClaim(log, who(context), partOf(claim), { by: "manager", holder, reason }, context);
+    for (const claim of held) await endClaim(log, who(context), partOf(claim), { by: "manager", holder, reason }, context, context);
     return held.map((claim) => claim.increment ?? claim.capability!);
   });
 }
@@ -264,7 +292,7 @@ export async function releaseAsked(given: ClaimContext, increment: string): Prom
     const taken = [...standing.values()].filter((claim) => claim.session === context.session && claim.under === increment);
     const released: string[] = [];
     for (const claim of [standing.get(increment)!, ...taken]) {
-      await endClaim(log, who(context), partOf(claim), { by: "holder" }, context);
+      await endClaim(log, who(context), partOf(claim), { by: "holder" }, context, context);
       released.push(claim.increment ?? claim.capability!);
     }
     return released;
@@ -276,7 +304,7 @@ export async function releaseFor(context: ClaimContext, id: string, holder: stri
     const current = (await heldNow(log, context)).get(id);
     if (current?.session !== holder) return current === undefined ? { ok: false, refused: "not-held" } : { ok: false, refused: "not-held", holder: current };
     if (current.holder === "live" && !(await isClosed(context.library, id))) return { ok: false, refused: "live", holder: current };
-    const { returned } = await endClaim(log, who(context), partOf(current), { by: "manager", holder, reason }, context);
+    const { returned } = await endClaim(log, who(context), partOf(current), { by: "manager", holder, reason }, context, context);
     return returned ? { ok: true, returned } : { ok: true };
   });
 }
@@ -286,7 +314,7 @@ export async function land(context: ClaimContext, capability: string): Promise<L
   return context.log.locked(context.project, async (log) => {
     const current = (await heldNow(log, context)).get(capability);
     if (current !== undefined && current.session !== context.session) return { ok: false, refused: "held", holder: current };
-    return { ok: true, line: (await endClaim(log, who(context), { capability }, { by: "landing" })).line };
+    return { ok: true, line: (await endClaim(log, who(context), { capability }, { by: "landing" }, context)).line };
   });
 }
 
@@ -302,7 +330,7 @@ export async function closeRefusal(context: ClaimContext, increment: string): Pr
 }
 
 export async function closed(context: ClaimContext, increment: string, disposition: "landed" | "failed" | "withdrawn"): Promise<Line> {
-  return context.log.locked(context.library.name, async (log) => (await endClaim(log, who(context), { increment }, { by: "close", disposition })).line);
+  return context.log.locked(context.library.name, async (log) => (await endClaim(log, who(context), { increment }, { by: "close", disposition }, { log: context.log, project: context.library.name })).line);
 }
 
 export async function readClaims(log: ActivityLog, project: string, options: ClaimsOptions = {}): Promise<Claim[]> {

@@ -7,7 +7,7 @@ import { repoFile } from "./nodes.mjs";
 export const RECORD = "STORYTREE_LINT_RECORD";
 const RULE = "storytree/no-comments";
 const KEPT = [/^(?:(?:the|this|a)\s+)?(?:wait|sleep|pause|delay)\b.*\bunder test\b/i, /^@ts-(?:expect-error|ignore)\b/, /^\/\s*<reference\b.*\/>$/];
-const REFUSED = "This comment's content goes to a decision or the library, not the code (ADR-1366, ADR-1369).";
+const REFUSED = "This comment's content goes to a decision or the library, not the code (ADR-1517).";
 const NEEDS_REASON = "This next-line disable of storytree/no-comments needs a reason: end it with -- <reason>.";
 const ONLY_NEXT_LINE = "This disable would silence storytree/no-comments, but only a next-line disable with a reason keeps a comment: // eslint-disable-next-line storytree/no-comments -- <reason>, on the line before it.";
 

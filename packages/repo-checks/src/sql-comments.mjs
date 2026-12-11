@@ -6,7 +6,7 @@ import { addedLines, onAddedLine } from "./oxlint.mjs";
 
 const SQL_TOKEN = /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g;
 
-const MESSAGE = "SQL comment: put the text in a decision, the library or the package's README instead, the code carries no comments (ADR-1369)";
+const MESSAGE = "SQL comment: put the text in a decision, the library or the package's README instead, the code carries no comments (ADR-1517)";
 
 export async function sqlCommentProblems(root) {
   const added = addedLines(root);

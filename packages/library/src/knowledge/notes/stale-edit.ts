@@ -1,15 +1,13 @@
 import type { SchemaRecords, WriteOptions } from "../../records/index.js";
 import { VerbRefusal } from "../../verbs/verb.js";
 
-export const RECENT_MS = 15 * 60 * 1000;
-
 export async function refuseStaleEdit(library: Pick<SchemaRecords, "history">, id: string, writer: WriteOptions, read: string | undefined, now = Date.now()): Promise<void> {
   const seen = read === undefined ? undefined : Number(read);
   if (seen !== undefined && !(Number.isSafeInteger(seen) && seen > 0)) throw new VerbRefusal(`--read is a history entry's seq, a whole number above 0, not ${JSON.stringify(read)}`, { misuse: true });
   const newest = (await library.history({ id })).at(-1);
   if (newest === undefined) return;
   const stale = seen === undefined
-    ? newest.actor !== undefined && newest.actor !== writer.actor && now - Date.parse(newest.at) < RECENT_MS
+    ? newest.actor !== undefined && newest.actor !== writer.actor
     : newest.seq !== seen;
   if (!stale) return;
   const since = seen === undefined ? `another writer changed it ${Math.max(0, Math.round((now - Date.parse(newest.at)) / 1000))} s ago` : `it changed since history entry ${seen}`;

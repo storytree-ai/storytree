@@ -170,7 +170,8 @@ test("18.2 · `schedule ran` records a scheduled process's run with its outcome,
     const feedback = await library.writeKnowledge("process", { ...PROCESS, title: "Route the feedback", schedule: "every run", precheck: "feedback-waiting" });
     const note = await sendFeedback(library, NOTE);
     await assert.rejects(ran.act({ process: feedback.id, outcome: "skipped" }, context, WORDS), VerbRefusal, "skipped is refused while its precheck finds work");
-    await routeFeedback(library, note.id, { route: "closed", routeReason: "covered" });
+    const own = await library.createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
+    await routeFeedback(library, note.id, { route: "closed", arc: own.id, routeReason: "covered" });
     assert.match((await ran.act({ process: feedback.id, outcome: "skipped" }, context, WORDS)).text, /: skipped, no feedback note waits to be routed\.$/);
     const [skippedLine] = await log.lines(context.project, { kinds: ["process-ran"], latestBy: ["process"] }).then((lines) => lines.filter((line) => line.kind === "process-ran" && line.process === feedback.id));
     assert.equal(skippedLine?.kind === "process-ran" ? skippedLine.outcome : undefined, "skipped");

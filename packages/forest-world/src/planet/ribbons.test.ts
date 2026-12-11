@@ -69,6 +69,27 @@ test('4.44 · the dashed line at rest is ribbon quads only over each stretch\'s 
   assert.equal(laneDashes(stretches).getAttribute('position').count, laneDashes(stretches, 1).getAttribute('position').count, 'scale 1 is the default');
 });
 
+test('4.44 · on a bent, unevenly sampled stretch every dash end lies on the route segment it falls on, across that segment\'s direction', () => {
+  const spots: [number, number][] = [[0, 0], [0.3, 0], [2, 0], [2, 0.6], [2, 3]];
+  const points = spots.map(([x, z]) => new Vector3(x, 100, z));
+  const along = [0, 0.3, 2, 2.6, 5];
+  const bent: RestStretch = { id: 'bent', width: 0.16, points, along, length: 5, islands: [['a', 'b'] as const] };
+  const onRoute = (distance: number) => {
+    const i = Math.max(1, along.findIndex(d => d >= distance));
+    const t = (distance - along[i - 1]!) / (along[i]! - along[i - 1]!);
+    return { at: points[i - 1]!.clone().lerp(points[i]!, t), direction: points[i]!.clone().sub(points[i - 1]!).normalize() };
+  };
+  const geometry = laneDashes([bent]), position = geometry.getAttribute('position'), distance = geometry.getAttribute('along');
+  assert.ok(position.count >= 2 * 2 * laneDashSpans(5).length, 'a pair of vertices at each end of every dash');
+  for (let k = 0; k < position.count; k += 2) {
+    const d = distance.getX(k), a = new Vector3().fromBufferAttribute(position, k), b = new Vector3().fromBufferAttribute(position, k + 1);
+    const { at, direction } = onRoute(d), route = at.clone().addScaledVector(at.clone().normalize(), 0.08);
+    assert.ok(a.clone().add(b).multiplyScalar(0.5).distanceTo(route) < 1e-4, `${d} along sits on the route at ${at.toArray().map(n => n.toFixed(3))}`);
+    if (!along.includes(Number(d.toFixed(5)))) assert.ok(Math.abs(b.clone().sub(a).normalize().dot(direction)) < 1e-4, `${d} along is across its own segment's direction`);
+  }
+  geometry.dispose();
+});
+
 test('4.44 · the dashed line at rest is in the lane blue, scaled together, dimmed while a story is selected and hidden, dash by dash, while its islands rise, and the fills and the map\'s pixel reading scale with it', () => {
   const geometry = laneDashes(stretches, 2), material = laneDashMaterial();
   const shown = geometry.getAttribute('shown');

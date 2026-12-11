@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -21,6 +22,7 @@ test("2.21 the Codex version connecting reads is the one Codex on the PATH says 
     mkdirSync(path.dirname(desktop), { recursive: true });
     if (process.platform === "win32") copyFileSync(process.execPath, desktop);
     else symlinkSync(process.execPath, desktop);
+    spawnSync(desktop, ["--version"], { encoding: "utf8", windowsHide: true });
     assert.equal(installedCodexVersion(options), process.versions.node);
 
     if (process.platform === "win32") writeFileSync(path.join(bin, "codex.cmd"), "@echo codex-cli 0.150.2\r\n");

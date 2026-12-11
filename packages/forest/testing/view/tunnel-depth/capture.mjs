@@ -57,7 +57,7 @@ const faceOn = (page, island, at) => page.evaluate(({ island, at }) => {
 const tunnelCost = page => page.evaluate(() => {
   const found = { meshes: 0, triangles: 0 };
   window.__globe.scene.traverse(o => {
-    if (!o.isMesh || !/^(tunnel-|relief-rise)/.test(o.name)) return;
+    if (!o.isMesh || !/^tunnel-/.test(o.name)) return;
     found.meshes++;
     found.triangles += (o.geometry.index?.count ?? o.geometry.getAttribute('position').count) / 3;
   });

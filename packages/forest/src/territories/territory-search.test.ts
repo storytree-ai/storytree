@@ -4,7 +4,8 @@ import { afterEach, test } from "node:test";
 import { quietFor, waitUntil } from "@storytree/test-waits";
 import { islandLayout, LIBRARY_LAND, linkLayout, prepareIsland, type Seeds } from "./link-layout.js";
 import { awaitingLayout, keepArrangement, keptArrangement, pageTerritorySearcher, searchFirst, searchInWorker, searchIsland, shelveOn, storageShelf, structureKey, subscribeKept, type SearchAnswer, type SearchAsk, type SearchWorker, type TerritorySearcher } from "./kept-layout.js";
-import { borderLength, networkScore, searchTerritories } from "./territory-search.js";
+import { borderLength, networkScore, searchTerritories, TUNNEL } from "./territory-search.js";
+import * as searching from "./territory-search.js";
 import { islandRoads, roadMeasures } from "./island-roads.js";
 import { answerSearch } from "./search-worker.js";
 import { capabilityPlates } from "../view/nameplates.js";
@@ -110,7 +111,7 @@ test("3.80 a kept arrangement for the island's structure draws from its seeds an
   let answer: (a: SearchAnswer) => void = () => {};
   const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise((resolve) => { answer = resolve; }); };
   const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
-  keepArrangement("s", { key: structureKey(shares), seeds });
+  keepArrangement("s", { key: structureKey(shares), seeds, checked: true });
   searchIsland("s", ask, searcher);
   assert.equal(asked.length, 0, "the structure the arrangement was kept for asks no search");
   assert.ok(grownFrom(islandLayout("s", shares, coast, links, docks), seeds), "drawn from the kept seeds");
@@ -133,7 +134,7 @@ test("3.94 a new link or a lane moved to another dock keeps the island's kept se
   const asked: SearchAsk[] = [];
   const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise(() => {}); };
   const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
-  keepArrangement("s", { key: structureKey(shares), seeds });
+  keepArrangement("s", { key: structureKey(shares), seeds, checked: true });
   const moved = [{ ...docks[0]!, links: [] }, { ...docks[1]!, links: ["b->y", "z1->a"] }];
   searchIsland("s", { ...ask, links: [...links, { from: "c", to: "b" }] }, searcher);
   searchIsland("s", { ...ask, docks: moved }, searcher);
@@ -144,10 +145,14 @@ test("3.94 a new link or a lane moved to another dock keeps the island's kept se
   assert.equal(asked.length, 1, "a new territory asks a search");
   assert.deepEqual([...asked[0]!.fixed!].sort(), ["", "a", "b", "c", "d"], "the territories already kept may not move");
   shelveOn(undefined);
-  keepArrangement("t", { key: structureKey(shares), seeds });
+  keepArrangement("t", { key: structureKey(shares), seeds, checked: true });
   searchIsland("t", { ...ask, shares: shares.filter((s) => s.capability !== "d") }, searcher);
-  assert.equal(asked.length, 1, "a territory dropped leaves the rest where they were kept, with nothing to search");
+  assert.equal(asked.length, 2, "a territory dropped leaves the rest where they were kept, searched with no territory fixed: one check of them");
+  assert.equal(asked[1]!.check, true, "the ask is a check");
+  assert.equal(asked[1]!.fixed, undefined, "with no territory fixed");
+  assert.deepEqual(asked[1]!.kept, keptArrangement("t")?.seeds, "of the seeds kept");
   assert.equal(keptArrangement("t")?.key, structureKey(shares.filter((s) => s.capability !== "d")), "kept again under the new structure");
+  assert.notEqual(keptArrangement("t")?.checked, true, "and not yet checked for it");
 });
 
 test("3.94 a planned island whose capabilities nest keeps its place: a top part with no seed of its own is placed by the kept seed of the capability it is named after, awaits no layout, asks no search, is kept again under the new structure and is drawn from that seed", () => {
@@ -155,14 +160,17 @@ test("3.94 a planned island whose capabilities nest keeps its place: a top part 
   const asked: SearchAsk[] = [];
   const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise(() => {}); };
   const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
-  keepArrangement("s", { key: structureKey(shares), seeds });
+  keepArrangement("s", { key: structureKey(shares), seeds, checked: true });
   const top = "top:s:a", into = (id: string | undefined) => (id === "a" || id === "b" ? top : id);
   const folded = [{ capability: top, lines: 1600 }, ...shares.slice(2)];
   const foldedLinks = links.map((l) => ({ from: into(l.from)!, to: into(l.to)! })), foldedDocks = docks.map((d) => ({ ...d, links: d.links.map((l) => l.split("->").map((id) => into(id)).join("->")) }));
   assert.equal(awaitingLayout("s", folded, searcher), false, "the top part is placed by the kept seed of the capability it holds, so the island awaits no layout");
   searchIsland("s", { ...ask, shares: folded, links: foldedLinks, docks: foldedDocks }, searcher);
-  assert.equal(asked.length, 0, "every territory placed, so no search is asked");
+  assert.equal(asked.length, 1, "every territory placed, so nothing is searched with territories fixed: one check of the seeds kept");
+  assert.equal(asked[0]!.check, true, "the ask is a check");
+  assert.equal(asked[0]!.fixed, undefined, "with no territory fixed");
   const now = keptArrangement("s");
+  assert.deepEqual(asked[0]!.kept, now?.seeds, "of the seeds kept, the top part's included");
   assert.equal(now?.key, structureKey(folded), "kept again under the new structure");
   const placed = { [top]: seeds.a, c: seeds.c, d: seeds.d, "": seeds[""] };
   for (const [id, at] of Object.entries(placed)) assert.deepEqual(now?.seeds[id], at, `${id || "the Unclaimed code"} keeps its seed`);
@@ -315,7 +323,7 @@ test("3.80 an island kept for its structure while it waits its turn is passed ov
   const asked: { story: string; signal: AbortSignal; answer: (a: SearchAnswer) => void }[] = [];
   const searcher = (story: string): TerritorySearcher => (_, signal) => new Promise((answer) => asked.push({ story, signal, answer }));
   for (const story of ["one", "two", "three"]) searchIsland(story, ask, searcher(story));
-  keepArrangement("two", { key: structureKey(shares), seeds: { a: { x: 2, z: 0 } } });
+  keepArrangement("two", { key: structureKey(shares), seeds: { a: { x: 2, z: 0 } }, checked: true });
   asked[0]!.answer({ found: undefined });
   await waitUntil(() => asked.length === 2, 2000, "the island behind the one kept meanwhile searched");
   assert.equal(asked[1]!.story, "three", "the island kept while it waited is passed over");
@@ -384,4 +392,116 @@ test("3.80 the territory worker answers the search the page posts, or why it fai
   assert.ok(seeds !== undefined && Object.keys(seeds).length === shares.length && grownFrom(linkLayout(shares, coast, links, docks, seeds), seeds), "seeds the island grows from, one in each territory");
   const failed = answerSearch({ ...ask, coast: null as unknown as Coast });
   assert.match("error" in failed ? failed.error : "", /null/, "it says what failed");
+});
+
+test("3.94 an arrangement kept before it was checked draws at once and is asked one check, with the seeds kept and no territory fixed; its answer keeps it as checked, and a checked arrangement asks nothing more", async () => {
+  shelveOn(undefined);
+  const asked: { ask: SearchAsk; answer: (a: SearchAnswer) => void }[] = [];
+  const searcher: TerritorySearcher = (given) => new Promise((answer) => asked.push({ ask: given, answer }));
+  const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
+  keepArrangement("s", { key: structureKey(shares), seeds });
+  assert.equal(awaitingLayout("s", shares, searcher), false, "it draws at once");
+  searchIsland("s", ask, searcher);
+  searchIsland("s", ask, searcher);
+  assert.equal(asked.length, 1, "one check, and asking again while it runs asks no other");
+  assert.equal(asked[0]!.ask.check, true, "the ask is a check");
+  assert.deepEqual(asked[0]!.ask.kept, seeds, "of the seeds kept");
+  assert.equal(asked[0]!.ask.fixed, undefined, "with no territory fixed");
+  assert.ok(grownFrom(islandLayout("s", shares, coast, links, docks), seeds), "drawn from the seeds kept while it is checked");
+  assert.equal(keptArrangement("s")?.seeds, seeds, "and kept as they were");
+  const found = { a: { x: 1, z: 2 }, b: { x: 3, z: 4 }, c: { x: 5, z: 6 }, d: { x: 7, z: 8 }, "": { x: 9, z: 9 } };
+  asked[0]!.answer({ found: { seeds: found, score: 1, start: 2 } });
+  const now = await waitUntil(() => { const k = keptArrangement("s"); return k?.seeds === found ? k : undefined; }, 2000, "the answer kept");
+  assert.equal(now.key, structureKey(shares), "under the same key");
+  assert.equal(now.checked, true, "as checked");
+  searchIsland("s", { ...ask, links: [...links, { from: "c", to: "b" }] }, searcher);
+  searchIsland("s", { ...ask, docks: [{ ...docks[0]!, links: [] }, { ...docks[1]!, links: ["b->y", "z1->a"] }] }, searcher);
+  searchIsland("s", { ...ask, shares: shares.map((s) => ({ ...s, lines: s.lines * 2 })) }, searcher);
+  assert.equal(asked.length, 1, "a new link, a lane moved to another dock and a change of lines ask nothing more of a checked arrangement");
+});
+
+test("3.94 a check that answers nothing, an error or a failure still marks the seeds kept as checked, so the key is not checked again", async () => {
+  shelveOn(undefined);
+  const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
+  const outcomes: [string, () => Promise<SearchAnswer>][] = [["nothing", () => Promise.resolve({ found: undefined })], ["error", () => Promise.resolve({ error: "no worker" })], ["failure", () => Promise.reject(new Error("the worker died"))]];
+  let calls = 0, outcome = outcomes[0]![1];
+  const searcher: TerritorySearcher = () => { calls++; return outcome(); };
+  for (const [story, answer] of outcomes) {
+    outcome = answer;
+    keepArrangement(story, { key: structureKey(shares), seeds });
+    const before = calls;
+    searchIsland(story, ask, searcher);
+    assert.equal(calls, before + 1, `a check is asked for the arrangement kept for ${story}`);
+    await waitUntil(() => keptArrangement(story)?.checked === true || undefined, 2000, `the arrangement checked after ${story}`);
+    assert.equal(keptArrangement(story)?.seeds, seeds, `${story} leaves the seeds kept`);
+    searchIsland(story, ask, searcher);
+    assert.equal(calls, before + 1, `and ${story} is not checked again for that key`);
+  }
+});
+
+test("3.94 an arrangement kept from a search's answer, the first search of an island or a capability added with the kept territories fixed, is kept as checked and asks no check", async () => {
+  shelveOn(undefined);
+  const asked: { ask: SearchAsk; answer: (a: SearchAnswer) => void }[] = [];
+  const searcher: TerritorySearcher = (given) => new Promise((answer) => asked.push({ ask: given, answer }));
+  const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
+  searchIsland("first", ask, searcher);
+  assert.equal(asked[0]!.ask.check, undefined, "the first search of an island is no check");
+  asked[0]!.answer({ found: { seeds, score: 1, start: 2 } });
+  await waitUntil(() => keptArrangement("first")?.seeds === seeds || undefined, 2000, "the first search kept");
+  assert.equal(keptArrangement("first")?.checked, true, "kept as checked");
+  searchIsland("first", ask, searcher);
+  assert.equal(asked.length, 1, "and asks no check");
+  keepArrangement("added", { key: structureKey(shares), seeds, checked: true });
+  const more = [...shares, { capability: "e", lines: 200 }], found = { ...seeds, e: { x: 5, z: 5 } };
+  searchIsland("added", { ...ask, shares: more }, searcher);
+  assert.equal(asked.length, 2, "a capability added asks its search");
+  assert.deepEqual([...asked[1]!.ask.fixed!].sort(), ["", "a", "b", "c", "d"], "with the kept territories fixed");
+  assert.equal(asked[1]!.ask.check, undefined, "which is no check");
+  asked[1]!.answer({ found: { seeds: found, score: 1, start: 2 } });
+  await waitUntil(() => keptArrangement("added")?.seeds === found || undefined, 2000, "the search with a capability added kept");
+  assert.equal(keptArrangement("added")?.key, structureKey(more));
+  assert.equal(keptArrangement("added")?.checked, true, "kept as checked");
+  searchIsland("added", { ...ask, shares: more }, searcher);
+  assert.equal(asked.length, 2, "and asks no check");
+});
+
+const checkIsland = prepareIsland(shares, coast, links, docks)!;
+const scoreOf = (seeds: Seeds) => {
+  const map = linkLayout(shares, coast, links, docks, seeds);
+  return networkScore(checkIsland, owners(map), roadMeasures(map, links, docks, capabilityPlates(map)))!;
+};
+const swapped = (seeds: Seeds, a: string, b: string): Seeds => ({ ...seeds, [a]: seeds[b]!, [b]: seeds[a]! });
+
+test("3.94 an arrangement is well below a fresh search's when it scores a tunnel's cost worse, and each patch of land a territory takes when searched again from its seeds costs 1", () => {
+  assert.equal(searching.WELL, TUNNEL);
+  assert.equal(searching.MOVE, 1);
+});
+
+test("3.94 a kept arrangement scoring a tunnel's cost or more worse than a fresh search is searched again from its seeds, each patch of land a territory takes costing 1, and the answer is the one that scores better with that cost", { timeout: 120_000 }, () => {
+  const steps = 8, fresh = searchTerritories({ ...ask, steps })!, kept = swapped(fresh.seeds, "b", "");
+  const worse = scoreOf(kept);
+  assert.ok(worse - fresh.score >= TUNNEL, `precondition: the kept arrangement, ${worse}, is a tunnel's cost or more worse than a fresh search's ${fresh.score}`);
+  const answered = answerSearch({ ...ask, kept, check: true, steps });
+  assert.ok("found" in answered && answered.found !== undefined, `the check answers an arrangement: ${JSON.stringify(answered)}`);
+  const { seeds, score } = answered.found;
+  assert.notDeepEqual(seeds, kept, "the seeds are searched again, not the ones kept");
+  assert.ok(score < worse, `the answer, ${score}, scores better than the one kept, ${worse}`);
+  const before = linkLayout(shares, coast, links, docks, kept), after = linkLayout(shares, coast, links, docks, seeds);
+  const taken = before.cells.filter((cell, c) => cell.territory >= 0 && before.territories[cell.territory]?.capability !== after.territories[after.cells[c]!.territory]?.capability).length;
+  assert.ok(taken > 0 && taken < before.cells.length, `some land changes hands, ${taken} patches`);
+  assert.ok(Math.abs(score - (scoreOf(seeds) + searching.MOVE * taken)) < 1e-6, `the score, ${score}, is the network's ${scoreOf(seeds)} and ${taken} patches at 1`);
+});
+
+test("3.94 a kept arrangement less than a tunnel's cost worse than a fresh search's is answered unchanged: its seeds come back exactly as given, with the score it draws at", { timeout: 120_000 }, () => {
+  const steps = 8, fresh = searchTerritories({ ...ask, steps })!, kept = swapped(fresh.seeds, "c", "d");
+  const worse = scoreOf(kept);
+  assert.ok(worse - fresh.score > 0 && worse - fresh.score < TUNNEL, `precondition: the kept arrangement, ${worse}, is worse than a fresh search's ${fresh.score} by less than a tunnel`);
+  const again = searchTerritories({ ...ask, kept, steps })!;
+  assert.notDeepEqual(again.seeds, kept, "precondition: an ordinary search from it finds another arrangement");
+  const answered = answerSearch({ ...ask, kept, check: true, steps });
+  assert.ok("found" in answered && answered.found !== undefined, `the check answers: ${JSON.stringify(answered)}`);
+  assert.deepEqual(answered.found.seeds, kept, "nothing moves");
+  assert.ok(Math.abs(answered.found.score - worse) < 1e-6, `at the score it draws at, ${answered.found.score}`);
+  const own = answerSearch({ ...ask, kept: fresh.seeds, check: true, steps });
+  assert.ok("found" in own && own.found !== undefined && JSON.stringify(own.found.seeds) === JSON.stringify(fresh.seeds), "a fresh search's own seeds come back as they are");
 });

@@ -6,7 +6,7 @@ import { saysUnreachable } from "@storytree/library/connection-error";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { type Pool } from "pg";
 import { type ActivityLog } from "../activity/index.js";
-import { pullHolder } from "../readings.js";
+import { pullHolder } from "../fold/readings.js";
 import { closeOut } from "../sessions/index.js";
 import { claim, closed, holdForPull, land, letGo, release, releaseFor, type MergeWatch } from "./index.js";
 import { endMergedClaims } from "./merges.js";

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
 
 import type { LinesStart } from "../index.js";
-import { claimsFrom, LogFold, sessionsFrom, type LogFoldSnapshot } from "../readings.js";
+import { claimsFrom, LogFold, sessionsFrom, type LogFoldSnapshot } from "../fold/readings.js";
 import { heldReading, joinedReads, liveReading, pageReading, type Keeping, type KeptReading, type LiveReads, type News, type Timers } from "./index.js";
 
 class Clock implements Timers {

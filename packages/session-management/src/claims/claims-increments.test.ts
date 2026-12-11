@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { openActivityLog } from "../activity/index.js";
 import { readClaim, readClaims } from "../index.js";
-import { claimFrom, claimsFrom } from "../readings.js";
+import { claimFrom, claimsFrom } from "../fold/readings.js";
 import { countingStore } from "@storytree/project-and-caller/testing/egress";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";

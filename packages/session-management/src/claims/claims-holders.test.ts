@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { type NewLine } from "@storytree/library";
 import { openActivityLog, type LockedLog } from "../activity/index.js";
 import { lineText, readClaims } from "../index.js";
-import { claimsFrom, LONGEST_COMMAND_MS, STOPPED_MS } from "../readings.js";
+import { claimsFrom, LONGEST_COMMAND_MS, STOPPED_MS } from "../fold/readings.js";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { readSessions } from "../sessions/index.js";
 import { claim, claimRefusal, land, readAttribution, release, releaseFor } from "./index.js";

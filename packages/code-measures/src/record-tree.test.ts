@@ -130,8 +130,8 @@ const P_LOOPED = 'import { q } from "./q.js";\nexport const p = 1;\nexport const
 
 type RecordLibrary = NonNullable<Parameters<typeof codeMeasures.recordMeasures>[0]["library"]>;
 
-async function loopFixture(t: TestContext, looped: boolean, version = 1) {
-  const { storytree, library } = await project(t);
+async function loopFixture(t: TestContext, looped: boolean, version = 1, named?: string) {
+  const { storytree, library } = await project(t, named);
   const alpha = await library.addStory({ title: "Alpha tools" });
   const beta = await library.addStory({ title: "Beta kit" });
   const caps = {
@@ -225,6 +225,17 @@ test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood a
   const none = parkLine(stood);
   assert.ok(none !== undefined, `the answer says whether an increment was parked: ${stood}`);
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${stood}`);
+});
+
+test("3.8 · recordMeasures run in storytree's own project parks the sibling-loop increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", async (t) => {
+  const { alpha, record, nextDay, parked } = await loopFixture(t, false, 1, "storytree");
+  await record();
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+  const rose = await record();
+  const [one, ...more] = await parked(alpha.id);
+  assert.ok(one !== undefined && more.length === 0, `one increment is parked on Alpha tools' shape arc: ${rose}`);
+  const fields = one.fields as { noneNeeded?: string; capabilities?: string[] };
+  assert.ok((fields.noneNeeded ?? "").trim() !== "" || (fields.capabilities ?? []).length > 0, `the parked increment carries a prediction: ${JSON.stringify(fields)}`);
 });
 
 test("3.8 · recordMeasures racing another run, whose shape arc and open increment appear between its look at the arc and its own make, parks no second increment, keeps the arc the other run made, adds its reading to that increment and still records its readings", async (t) => {

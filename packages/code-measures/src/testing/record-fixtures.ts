@@ -79,11 +79,10 @@ export function sampler(id: string, answer: { value: number; runs: number; sprea
   return { measure: id, member: `async sample({ folder, commit, tree }) { asked.push({ measure: ${JSON.stringify(id)}, folder, commit, tree }); return ${JSON.stringify(answer)}; }` };
 }
 
-export async function project(t: TestContext): Promise<{ storytree: Storytree; library: Library }> {
+export async function project(t: TestContext, name = `t-${randomBytes(4).toString("hex")}`): Promise<{ storytree: Storytree; library: Library }> {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
-  const name = `t-${randomBytes(4).toString("hex")}`;
   t.after(async () => {
     try {
       await storytree.dropProject(name);

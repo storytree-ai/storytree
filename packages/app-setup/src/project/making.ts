@@ -129,12 +129,16 @@ export type RepositoryMade =
 
 export const IDENTITY_FIX = 'ask the user for the name and email their commits should carry, and with their words run git config --global user.name "<name>" and git config --global user.email "<email>"; the next check_setup then makes the first commit';
 
-export function makeRepository(folder: string, { env = process.env }: { env?: NodeJS.ProcessEnv } = {}): RepositoryMade {
-  const run = gitIn(folder, env);
+export const GIT_ANSWER_MS = 30_000;
+
+export function makeRepository(folder: string, { env = process.env, timeoutMs = GIT_ANSWER_MS }: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): RepositoryMade {
+  const run = gitIn(folder, env, timeoutMs);
   try {
     return { state: "already", root: canonical(run("rev-parse", "--show-toplevel")) };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { state: "could not", reason: "git is not installed" };
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { state: "could not", reason: "git is not installed" };
+    if (code === "ETIMEDOUT") return { state: "could not", reason: gitError(error) };
   }
   try {
     run("init", "-q");
@@ -148,22 +152,29 @@ export function makeRepository(folder: string, { env = process.env }: { env?: No
   return made;
 }
 
-export function firstCommit(folder: string, { env = process.env }: { env?: NodeJS.ProcessEnv } = {}): Exclude<RepositoryMade, { state: "already" }> | undefined {
-  const run = gitIn(folder, env);
+export function firstCommit(folder: string, { env = process.env, timeoutMs = GIT_ANSWER_MS }: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Exclude<RepositoryMade, { state: "already" }> | undefined {
+  const run = gitIn(folder, env, timeoutMs);
   try {
     if (canonical(run("rev-parse", "--show-toplevel")) !== canonical(path.resolve(folder))) return undefined;
     if (run("rev-list", "-n", "1", "--all") !== "") return undefined;
     const staged = run("ls-files");
     if (staged === ROOT_MARKER_FILE) return commitMarker(run, ROOT_MARKER_FILE);
     if (staged.split("\n").some((file) => !file.startsWith(`${STORYTREE_FOLDER}/`))) return undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? { state: "could not", reason: gitError(error) } : undefined;
   }
   return commitMarker(run);
 }
 
-function gitIn(folder: string, env: NodeJS.ProcessEnv): (...args: string[]) => string {
-  return (...args) => execFileSync("git", args, { cwd: folder, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
+function gitIn(folder: string, env: NodeJS.ProcessEnv, timeoutMs: number): (...args: string[]) => string {
+  return (...args) => {
+    try {
+      return execFileSync("git", args, { cwd: folder, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, timeout: timeoutMs }).trim();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw Object.assign(new Error(`git did not answer within ${timeoutMs / 1000} seconds`), { code: "ETIMEDOUT" });
+      throw error;
+    }
+  };
 }
 
 function commitMarker(run: (...args: string[]) => string, staged: string = STORYTREE_FOLDER): Exclude<RepositoryMade, { state: "already" }> {

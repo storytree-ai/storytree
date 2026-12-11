@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,6 +8,7 @@ import { findProject, forgetTrunk, machineOf, PROJECT_FILE, registerTrunk, requi
 import { git, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { connect, ProjectNameError, type Storytree } from "@storytree/library";
+import { retryStep } from "@storytree/test-waits";
 
 import { firstCommit, makeRepository, setUpProject, suggestProjectName, unusedName, userFactory } from "./making.js";
 import { takeStarterPack } from "./starter-pack.js";
@@ -363,8 +365,61 @@ test("6.16 the starter pack's user-fork bar and grill-me's liveness check let an
   }
 });
 
-test("6.10 a folder in no git repository gets one, whose first commit holds the project's marker; a folder already in one is left as it is; with no git nothing is made, and with no git identity the repository waits, its marker staged, for the first commit once git has one; the setup goes on", async () => {
+const GIT_TEST_TIMEOUT_MS = 20_000;
+
+function timedOut(what: string): Error {
+  return Object.assign(new Error(`${what} timed out`), { code: "ETIMEDOUT" });
+}
+
+function timedGit(cwd: string, ...args: string[]): string {
+  try {
+    return execFileSync("git", ["-c", "user.name=storytree test", "-c", "user.email=test@storytree.invalid", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GIT_TEST_TIMEOUT_MS });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw timedOut(`git ${args.join(" ")}`);
+    throw error;
+  }
+}
+
+function answered<T extends { readonly state: string } | undefined>(result: T, what: string): T {
+  const reason = result !== undefined && result.state === "could not" ? (result as { reason?: string }).reason ?? "" : "";
+  if (/did not answer/.test(reason)) throw timedOut(what);
+  return result;
+}
+
+function madeIn(folder: string, options: Parameters<typeof makeRepository>[1]): ReturnType<typeof makeRepository> {
+  return answered(makeRepository(folder, { timeoutMs: GIT_TEST_TIMEOUT_MS, ...options }), "making a repository");
+}
+
+function committedIn(folder: string, options: Parameters<typeof firstCommit>[1]): ReturnType<typeof firstCommit> {
+  return answered(firstCommit(folder, { timeoutMs: GIT_TEST_TIMEOUT_MS, ...options }), "the first commit");
+}
+
+const SLOW_GIT = ["#!/bin/sh", 'echo "$1" >> "$(dirname "$0")/calls"', "exec sleep 3", ""].join("\n");
+
+test("6.10 · a git call that does not answer within its time limit is ended: makeRepository and firstCommit each say they could not because git did not answer, and run no further git call nor leave a repository", { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
   await withTempDir(async (dir) => {
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "git"), SLOW_GIT, { mode: 0o755 });
+    const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+    const folder = path.join(dir, "site");
+    mkdirSync(folder);
+    writeMarker(folder, "{}\n");
+    const made = makeRepository(folder, { env, timeoutMs: 200 });
+    assert.equal(made.state, "could not");
+    assert.match(made.state === "could not" ? made.reason : "", /did not answer/);
+    assert.equal(existsSync(path.join(folder, ".git")), false, "no repository is left behind");
+    assert.deepEqual(readFileSync(path.join(bin, "calls"), "utf8").trim().split("\n"), ["rev-parse"], "no git call follows the one that did not answer");
+    rmSync(path.join(bin, "calls"));
+    const committed = firstCommit(folder, { env, timeoutMs: 200 });
+    assert.equal(committed?.state, "could not");
+    assert.match(committed?.state === "could not" ? committed.reason : "", /did not answer/);
+    assert.deepEqual(readFileSync(path.join(bin, "calls"), "utf8").trim().split("\n"), ["rev-parse"], "firstCommit stops at the git call that did not answer");
+  });
+});
+
+test("6.10 a folder in no git repository gets one, whose first commit holds the project's marker; a folder already in one is left as it is; with no git nothing is made, and with no git identity the repository waits, its marker staged, for the first commit once git has one; the setup goes on", async (t) => {
+  await retryStep({ diagnostic: (message) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) }, "git", () => withTempDir(async (dir) => {
     const noConfig = path.join(dir, "no-gitconfig");
     writeFileSync(noConfig, "");
     const bare: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: noConfig, GIT_CONFIG_NOSYSTEM: "1" };
@@ -381,53 +436,53 @@ test("6.10 a folder in no git repository gets one, whose first commit holds the 
     };
 
     const empty = project("empty");
-    assert.deepEqual(makeRepository(empty, { env: signed }), { state: "made" });
-    assert.equal(path.resolve(git(empty, "rev-parse", "--show-toplevel").trim()), empty, "git prints / on Windows too");
-    assert.equal(git(empty, "log", "--format=%an <%ae>").trim(), "A User <user@example.invalid>", "one commit, under the user's identity");
-    assert.deepEqual(git(empty, "show", "--name-only", "--format=", "HEAD").trim().split("\n"), STORYTREE_FILES, "the first commit holds the .storytree folder alone");
+    assert.deepEqual(madeIn(empty, { env: signed }), { state: "made" });
+    assert.equal(path.resolve(timedGit(empty, "rev-parse", "--show-toplevel").trim()), empty, "git prints / on Windows too");
+    assert.equal(timedGit(empty, "log", "--format=%an <%ae>").trim(), "A User <user@example.invalid>", "one commit, under the user's identity");
+    assert.deepEqual(timedGit(empty, "show", "--name-only", "--format=", "HEAD").trim().split("\n"), STORYTREE_FILES, "the first commit holds the .storytree folder alone");
 
     const inside = path.join(empty, "sub");
     mkdirSync(inside);
-    assert.deepEqual(makeRepository(inside, { env: signed }), { state: "already", root: empty });
+    assert.deepEqual(madeIn(inside, { env: signed }), { state: "already", root: empty });
     assert.equal(existsSync(path.join(inside, ".git")), false, "a folder inside a repository gets no second one");
-    assert.equal(git(empty, "rev-list", "--count", "HEAD").trim(), "1");
+    assert.equal(timedGit(empty, "rev-list", "--count", "HEAD").trim(), "1");
 
     const anonymous = project("anonymous");
     const nobody = { ...bare, HOME: dir, USERPROFILE: dir };
-    const unnamed = makeRepository(anonymous, { env: nobody });
+    const unnamed = madeIn(anonymous, { env: nobody });
     assert.equal(unnamed.state, "no identity");
     assert.match(unnamed.state === "no identity" ? unnamed.reason : "", /identity|user\.name|user\.email/i);
-    assert.equal(path.resolve(git(anonymous, "rev-parse", "--show-toplevel").trim()), anonymous, "with no identity the repository is kept");
-    assert.deepEqual(git(anonymous, "ls-files").trim().split("\n"), STORYTREE_FILES, "its .storytree folder staged, alone, for the first commit");
-    assert.deepEqual(firstCommit(anonymous, { env: nobody })?.state, "no identity", "still no identity: still no commit");
-    assert.deepEqual(firstCommit(anonymous, { env: signed }), { state: "made" }, "once git has an identity the first commit is made");
-    assert.equal(git(anonymous, "log", "--format=%an <%ae>").trim(), "A User <user@example.invalid>");
-    assert.deepEqual(git(anonymous, "show", "--name-only", "--format=", "HEAD").trim().split("\n"), STORYTREE_FILES);
-    assert.equal(firstCommit(anonymous, { env: signed }), undefined, "a repository with a commit is no longer waiting for its first");
-    assert.equal(firstCommit(empty, { env: signed }), undefined);
+    assert.equal(path.resolve(timedGit(anonymous, "rev-parse", "--show-toplevel").trim()), anonymous, "with no identity the repository is kept");
+    assert.deepEqual(timedGit(anonymous, "ls-files").trim().split("\n"), STORYTREE_FILES, "its .storytree folder staged, alone, for the first commit");
+    assert.deepEqual(committedIn(anonymous, { env: nobody })?.state, "no identity", "still no identity: still no commit");
+    assert.deepEqual(committedIn(anonymous, { env: signed }), { state: "made" }, "once git has an identity the first commit is made");
+    assert.equal(timedGit(anonymous, "log", "--format=%an <%ae>").trim(), "A User <user@example.invalid>");
+    assert.deepEqual(timedGit(anonymous, "show", "--name-only", "--format=", "HEAD").trim().split("\n"), STORYTREE_FILES);
+    assert.equal(committedIn(anonymous, { env: signed }), undefined, "a repository with a commit is no longer waiting for its first");
+    assert.equal(committedIn(empty, { env: signed }), undefined);
 
     const older = path.join(dir, "older");
     mkdirSync(older);
     writeFileSync(path.join(older, ROOT_MARKER_FILE), "{}\n");
     writeFileSync(path.join(older, "notes.txt"), "the user's own\n");
-    git(older, "init", "-q");
-    git(older, "add", "--", ROOT_MARKER_FILE);
-    assert.deepEqual(firstCommit(older, { env: signed }), { state: "made" });
-    assert.deepEqual(git(older, "show", "--name-only", "--format=", "HEAD").trim().split("\n"), [ROOT_MARKER_FILE]);
+    timedGit(older, "init", "-q");
+    timedGit(older, "add", "--", ROOT_MARKER_FILE);
+    assert.deepEqual(committedIn(older, { env: signed }), { state: "made" });
+    assert.deepEqual(timedGit(older, "show", "--name-only", "--format=", "HEAD").trim().split("\n"), [ROOT_MARKER_FILE]);
 
     const theirs = project("theirs");
-    git(theirs, "init", "-q");
-    assert.equal(firstCommit(theirs, { env: signed }), undefined);
-    git(theirs, "add", "--", ".storytree", "notes.txt");
-    assert.equal(firstCommit(theirs, { env: signed }), undefined);
-    assert.equal(firstCommit(path.join(dir, "no-such-folder"), { env: signed }), undefined);
+    timedGit(theirs, "init", "-q");
+    assert.equal(committedIn(theirs, { env: signed }), undefined);
+    timedGit(theirs, "add", "--", ".storytree", "notes.txt");
+    assert.equal(committedIn(theirs, { env: signed }), undefined);
+    assert.equal(committedIn(path.join(dir, "no-such-folder"), { env: signed }), undefined);
 
     const gitless = project("gitless");
-    const missing = makeRepository(gitless, { env: { ...signed, PATH: path.join(dir, "no-bin"), Path: path.join(dir, "no-bin") } });
+    const missing = madeIn(gitless, { env: { ...signed, PATH: path.join(dir, "no-bin"), Path: path.join(dir, "no-bin") } });
     assert.equal(missing.state, "could not");
     assert.match(missing.state === "could not" ? missing.reason : "", /git is not installed/);
     assert.equal(existsSync(path.join(gitless, ".git")), false);
-  });
+  }), { retryable: (error) => (error as NodeJS.ErrnoException).code === "ETIMEDOUT" });
 });
 
 test("6.11 the user's factory is found by its mark: with none of storytree's names, a factory the user brought, marked and with a folder of its own, is found, the first by name of several; one of storytree's names comes first, and a marked project with no folder is not found (ADR-1086 D4)", async () => {

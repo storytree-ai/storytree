@@ -218,3 +218,42 @@ test("3.50 · the dispatcher judges its cloud lanes by the beats reader it is gi
   assert.deepEqual([lane.state, lane.why], ["failed", "never started: no beat and no claim within 10 minutes of its fire"]);
   assert.deepEqual(asked.slice(0, 1), [["x", fired]], "the given beats reader is asked of the lane");
 });
+
+test("3.50 · with no beats reader given, the dispatcher reads each cloud lane's latest beat from its project's activity log by the lane's own increment: a lane with a beat is not never started, one with none is", async (t) => {
+  const { dropTestDatabases, testServerUrl, uniqueProjectName } = await import("@storytree/library/testing/pg");
+  const { openActivityLog } = await import("@storytree/session-management");
+  const server = new URL(testServerUrl());
+  const password = decodeURIComponent(server.password);
+  server.password = "";
+  const b = await box(t, { survey: async () => poolWork(["x", "y"]), cloudConfig: { enabled: true, cap: 2, reviews: true, trigger: "trig_01abc" }, count: async () => 0 });
+  const previousHome = process.env.STORYTREE_HOME;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = previousHome;
+  });
+  process.env.STORYTREE_HOME = b.lanesDir;
+  await Promise.all([
+    writeFile(join(b.lanesDir, "settings.json"), JSON.stringify({ library: { location: "postgres", address: server.href } })),
+    writeFile(join(b.lanesDir, "auth.json"), JSON.stringify({ postgres: { key: password } })),
+  ]);
+  const project = uniqueProjectName();
+  const log = await openActivityLog(testServerUrl(), { machine: "launch-operations-test" });
+  try {
+    await log.beats.beat(project, `${project}-session`, { lane: true, increment: "x" });
+    await log.beats.beat(project, `${project}-other`, { lane: true, increment: "z" });
+    await log.beats.beat(`${project}-else`, `${project}-elsewhere`, { lane: true, increment: "y" });
+    const fired = new Date(now() - 60 * 60_000).toISOString();
+    const lane = (increment) => ({ increment, session: `session_${increment}`, at: fired, state: "live", project });
+    await writeFile(join(b.lanesDir, "pool-cloud.json"), JSON.stringify({ lanes: [lane("x"), lane("y")], fireErrors: 0, beatsSeen: new Date(now() - 90 * 60_000).toISOString() }));
+    b.sleep = async () => { b.events.push("sleep"); await new Promise((go) => setImmediate(go)); if (b.events.filter((one) => one === "sleep").length === 2) await writeFile(join(b.lanesDir, "pool-stop"), ""); };
+    b.history = async () => [];
+    b.body = async () => "";
+    assert.equal(await main(["pool"], b), 0);
+    const [x, y] = JSON.parse(await readFile(join(b.lanesDir, "pool-cloud.json"), "utf8")).lanes;
+    assert.deepEqual([x.state, x.why], ["failed", "no claim within 30 minutes of its fire"], "the lane's beat, found by its increment in its project, spares it the never-started verdict");
+    assert.deepEqual([y.state, y.why], ["failed", "never started: no beat and no claim within 10 minutes of its fire"], "another project's beat for its increment is not its own");
+  } finally {
+    await log.close();
+    await dropTestDatabases([`storytree_${project}`]);
+  }
+});

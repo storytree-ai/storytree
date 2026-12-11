@@ -128,16 +128,12 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
       seen[lane.increment] = beat && Date.parse(beat.at) >= Date.parse(lane.at) ? { beat } : {};
       if (!stands(lane)) Object.assign(seen[lane.increment], { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
     }
+    if (ledger.beatsSeen === undefined && Object.values(seen).some((one) => one.beat)) { ledger.beatsSeen = at(now()); await save(); }
     return seen;
   };
   const live = async (found) => {
     await load();
-    const seen = await lookBack(found);
-    if (ledger.beatsSeen === undefined && Object.values(seen).some((one) => one.beat)) {
-      ledger.beatsSeen = at(now());
-      await save();
-    }
-    const judged = judgeLanes(ledger.lanes, found, now(), seen, ledger.beatsSeen);
+    const judged = judgeLanes(ledger.lanes, found, now(), await lookBack(found), ledger.beatsSeen);
     if (JSON.stringify(judged) !== JSON.stringify(ledger.lanes)) {
       for (const [i, lane] of judged.entries()) if (lane.state !== ledger.lanes[i].state) say(`cloud lane for ${lane.increment} ${lane.state}${lane.why ? `: ${lane.why}` : ""}`);
       ledger.lanes = judged;

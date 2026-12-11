@@ -814,6 +814,41 @@ test("18.5 · `schedule prep-wake` whose systemd-run fails durably records and t
   });
 });
 
+test("18.10 · a later \"Question prep failed\" FYI about a question names in its replaces each earlier one about that question no message yet replaces, so only the newest stays on the arc, while another question's FYIs are left and a question's first failure replaces nothing", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
+    await withFakeSystemdRun('echo "Failed to connect to bus" >&2\nexit 1', async (box) => {
+      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+      const a = (await library.raiseQuestion({ ...ask, title: "Provider" })).id;
+      const b = (await library.raiseQuestion({ ...ask, title: "Region" })).id;
+      const seen = new Set<string>();
+      const failedFyis = async (about: string) => (await library.list("fyi")).filter(({ fields }) => fields.title === "Question prep failed" && fields.about === about).sort((x, y) => x.id.localeCompare(y.id));
+      const live = async () => new Set((await library.arcMessages(arc.id)).map(({ record }) => record.id));
+      const wake = async (question: string) => {
+        const woke = await prepWake.act({ questions: [question], dir: box.dir }, context, WORDS);
+        assert.equal(woke.data?.state, "failed", woke.text);
+        return (await failedFyis(question)).filter(({ id }) => !seen.has(id)).map(({ id }) => { seen.add(id); return id; });
+      };
+      const replacesOf = async (id: string) => ((await library.get(id))?.fields as { replaces?: string[] } | undefined)?.replaces;
+
+      const [a1] = await wake(a);
+      const [b1] = await wake(b);
+      assert.equal(await replacesOf(a1!), undefined, "the first failure about a question replaces nothing");
+      assert.equal(await replacesOf(b1!), undefined, "another question's first failure replaces nothing, and names no FYI about the first question");
+
+      const [a2] = await wake(a);
+      assert.deepEqual(await replacesOf(a2!), [a1], "the second failure about a replaces the first about a only");
+
+      const [a3] = await wake(a);
+      assert.deepEqual(await replacesOf(a3!), [a2], "the third failure replaces only the one no message yet replaces");
+
+      assert.deepEqual([...await live()].filter((id) => [a1, a2, a3, b1].includes(id)).sort(), [a3, b1].sort(), "on the arc, a's newest and b's only failure stay live");
+    });
+  });
+});
+
 test("18.5 · `schedule prep-wake` with a live pid in the old prep.pid still starts an attempt for each raised question: that file blocks nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {

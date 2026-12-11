@@ -199,6 +199,12 @@ async function priorAttempts(context: SessionVerbContext) {
   return { recorded, told };
 }
 
+async function unreplacedFailures(context: SessionVerbContext, about: string) {
+  const [fyis, questions] = await Promise.all([context.library.list("fyi"), context.library.list("question")]);
+  const replaced = new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
+  return fyis.filter(({ id, fields }) => fields.title === "Question prep failed" && fields.about === about && !replaced.has(id)).map(({ id }) => id);
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -278,13 +284,15 @@ const prepWake = verb({
       },
       async tell(fyi) {
         const { attempt, ...fields } = fyi;
+        const earlier = await unreplacedFailures(context, fyi.about);
+        const withReplaces = earlier.length === 0 ? fields : { ...fields, replaces: earlier };
         if (attempt === undefined) {
-          await context.library.recordFyi(fields);
+          await context.library.recordFyi(withReplaces);
           return;
         }
         const key = `${attempt}:${fyi.about}`;
         if (told.has(key)) return;
-        await context.library.recordFyi(fields);
+        await context.library.recordFyi(withReplaces);
         told.add(key);
       },
       reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),

@@ -219,6 +219,55 @@ test("1.3 · In a pool lane (STORYTREE_LANE_RUN set) the mod beats as a lane, ad
   assert.deepEqual(own.sent.find((one) => one.tool === "heartbeat")?.args, { session: "session-1", cwd: "/work/start" });
 });
 
+test("1.4 · A prompt carrying a routine fire payload that names an increment tags every later beat with that increment, in a lane or not; a prompt or payload naming none, an id outside the payload, or a malformed id leaves the beats untagged", async () => {
+  const fire = (text: string) => `<routine-fire-payload>\n{"text":"${text}"}\n</routine-fire-payload>`;
+  const prompt = (text: string) => ({ ...base, hook_event_name: "UserPromptSubmit", prompt: text });
+  const beatsOf = (sent: { tool: string; args: Record<string, unknown> | undefined }[]) => sent.filter((one) => one.tool === "heartbeat").map((one) => one.args);
+
+  const fresh = loaded();
+  await fresh.own("session.start", { cwd: "/work/start" });
+  assert.deepEqual(beatsOf(fresh.sent), [{ session: "session-1", cwd: "/work/start" }], "before any prompt, no increment key");
+  await fresh.raise("UserPromptSubmit", prompt(`Start. ${fire("increment_0123456789ab")}`));
+  await fresh.tick();
+  assert.deepEqual(beatsOf(fresh.sent).at(-1), { session: "session-1", cwd: "/work/start", increment: "increment_0123456789ab" }, "a timer beat after the prompt names the increment");
+  await fresh.tick();
+  assert.deepEqual(beatsOf(fresh.sent).at(-1), { session: "session-1", cwd: "/work/start", increment: "increment_0123456789ab" }, "and every beat after it");
+  await fresh.raise("UserPromptSubmit", prompt("carry on"));
+  await fresh.tick();
+  assert.deepEqual(beatsOf(fresh.sent).at(-1), { session: "session-1", cwd: "/work/start", increment: "increment_0123456789ab" }, "a later prompt naming none leaves the tag as it was");
+  await fresh.own("session.end", { reason: "prompt_input_exit", sessionId: "session-1" });
+  assert.deepEqual(beatsOf(fresh.sent).at(-1), { session: "session-1", cwd: "/work/start", ended: true, increment: "increment_0123456789ab" }, "the end's beat too");
+
+  const lane = loaded();
+  lane.env.set("STORYTREE_LANE_RUN", "lane-1");
+  await lane.own("session.start", { cwd: "/work/start" });
+  assert.deepEqual(beatsOf(lane.sent).at(-1), { session: "session-1", cwd: "/work/start", lane: true });
+  await lane.raise("UserPromptSubmit", prompt(fire("increment_fedcba987654")));
+  await lane.tick();
+  assert.deepEqual(beatsOf(lane.sent).at(-1), { session: "session-1", cwd: "/work/start", lane: true, increment: "increment_fedcba987654" }, "a lane's beat carries both");
+
+  const untagged = [
+    ["a prompt naming none", "build it"],
+    ["a payload naming none", fire("hello there")],
+    ["an increment named outside the payload", "please look at increment_0123456789ab"],
+    ["an id one character short", fire("increment_0123456789a")],
+    ["an id that is not hex", fire("increment_zzzzzzzzzzzz")],
+  ] as const;
+  for (const [why, text] of untagged) {
+    const one = loaded();
+    await one.own("session.start", { cwd: "/work/start" });
+    await one.raise("UserPromptSubmit", prompt(text));
+    await one.tick();
+    assert.deepEqual(beatsOf(one.sent).at(-1), { session: "session-1", cwd: "/work/start" }, why);
+  }
+
+  const both = loaded();
+  await both.own("session.start", { cwd: "/work/start" });
+  await both.raise("UserPromptSubmit", prompt(`see increment_aaaaaaaaaaaa. ${fire("increment_bbbbbbbbbbbb")}`));
+  await both.tick();
+  assert.deepEqual(beatsOf(both.sent).at(-1), { session: "session-1", cwd: "/work/start", increment: "increment_bbbbbbbbbbbb" }, "the payload's increment, not another named beside it");
+});
+
 const turn = (turnId: string, reason: string, extra: Input = {}): Input => ({ answer: "", durationMs: 10, isAborted: reason === "aborted", turnId, reason, ...extra });
 
 test("3.1 · At each main-loop turn's end, and each minute while a turn runs when a figure moved, the session's usage reaches hook_event; an idle or ended session sends none", async () => {

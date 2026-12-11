@@ -37,11 +37,12 @@ export function hookTools(): ToolExtension {
         cwd: z.string().min(1).describe("The session's folder, which names its project"),
         ended: z.boolean().optional().describe("The session ended: its last word"),
         lane: z.boolean().optional().describe("The session is a pool lane's engine, which messages may be sent to"),
-      }), async ({ session, cwd, ended, lane }, { reach, locate }) => {
+        increment: z.string().min(1).optional().describe("The increment the session's fire named, kept by later beats that name none"),
+      }), async ({ session, cwd, ended, lane, increment }, { reach, locate }) => {
         const where = route(cwd, locate);
         if (where.status !== "routed") return { text: "", data: { recorded: false } };
         try {
-          await (await reach(where)).beats.beat(where.project, session, { ended: ended === true, lane: lane === true });
+          await (await reach(where)).beats.beat(where.project, session, { ended: ended === true, lane: lane === true, ...(increment === undefined ? {} : { increment }) });
           return { text: "", data: { recorded: true } };
         } catch {
           return { text: "", data: { recorded: false } };

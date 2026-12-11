@@ -5,6 +5,8 @@ import { blind, HANDED, pickPool, readOnly } from "./feed.mjs";
 export const fireUrl = (trigger) => `https://api.anthropic.com/v1/claude_code/routines/${encodeURIComponent(trigger)}/fire`;
 export const CLAIM_GRACE_MS = 30 * 60_000;
 export const FIRE_BACKOFF_MS = 30 * 60_000;
+export const NEVER_STARTED_MS = 10 * 60_000;
+export const SILENT_MS = 60_000;
 
 const BOX_ONLY = /\binfra\/|\bsystemd\b|\bssh mint\b|\bmint box\b|\bthe box\b|\bwatcher\b|\bdispatcher\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b|\blaptop\b|\bwindows\b|\bmacos\b|\bfactory\b/i;
 const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b/i;
@@ -68,7 +70,7 @@ export async function claimHistory(log, project, increment, since) {
   return lines.map((line) => ({ session: line.session, at: line.at }));
 }
 
-export function judgeLanes(lanes, found, now, seen = {}) {
+export function judgeLanes(lanes, found, now, seen = {}, beatsSeen = undefined) {
   const byId = new Map(found.increments.map((one) => [one.id, one]));
   return lanes.map((lane) => {
     if (lane.state === "landed" || lane.state === "failed") return lane;
@@ -78,7 +80,11 @@ export function judgeLanes(lanes, found, now, seen = {}) {
     if (lane.state === "handed") return lane;
     if ((found.holds.waitsFor?.[one.id] ?? []).some((hold) => hold.holds && HANDED.test(hold.note))) return { ...lane, state: "handed" };
     const claim = found.claims.find((held) => held.increment === one.id && Date.parse(held.since) >= Date.parse(lane.at));
-    if (claim?.holder === "live") return lane.claimed ? lane : { ...lane, claimed: claim.session };
+    const beat = seen[one.id]?.beat;
+    if (claim?.holder === "live") {
+      if (beat && (beat.ended || now - Date.parse(beat.at) > SILENT_MS)) return { ...lane, claimed: lane.claimed ?? claim.session, state: "failed", why: `went silent at ${beat.at}, holding its claim` };
+      return lane.claimed ? lane : { ...lane, claimed: claim.session };
+    }
     if (claim) return { ...lane, state: "failed", why: `its holder ${claim.session} reads idle` };
     const past = seen[one.id];
     const claimed = lane.claimed ?? past?.history?.[0]?.session;
@@ -86,6 +92,7 @@ export function judgeLanes(lanes, found, now, seen = {}) {
       const report = reportLine(past?.body);
       return { ...lane, claimed, state: "failed", why: report ? `ended without a hand-over: ${report}` : "its claim was released with no hand-over" };
     }
+    if (!beat && beatsSeen !== undefined && Date.parse(lane.at) >= Date.parse(beatsSeen) && now - Date.parse(lane.at) > NEVER_STARTED_MS) return { ...lane, state: "failed", why: `never started: no beat and no claim within ${NEVER_STARTED_MS / 60_000} minutes of its fire` };
     if (now - Date.parse(lane.at) > CLAIM_GRACE_MS) return { ...lane, state: "failed", why: `no claim within ${CLAIM_GRACE_MS / 60_000} minutes of its fire` };
     return lane;
   });
@@ -104,7 +111,7 @@ export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")
 }
 
 export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = Date.now, say, body = async (one) => one.body ?? "",
-  plugins = async () => [], history = async () => [], preps = async () => 0,
+  plugins = async () => [], history = async () => [], beats = async () => undefined, preps = async () => 0,
   read = (path) => readFile(path, "utf8"), write = (path, text) => writeFile(path, text) }) {
   const at = (ms) => new Date(ms).toISOString();
   let ledger, until = 0, said = new Set(), counted;
@@ -116,14 +123,17 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   const lookBack = async (found) => {
     const seen = {};
     const stands = (lane) => found.claims.some((held) => held.increment === lane.increment && Date.parse(held.since) >= Date.parse(lane.at));
-    for (const lane of liveOnes().filter((one) => !stands(one))) {
-      seen[lane.increment] = { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") };
+    for (const lane of liveOnes()) {
+      const beat = await beats(lane).catch(() => undefined);
+      seen[lane.increment] = beat && Date.parse(beat.at) >= Date.parse(lane.at) ? { beat } : {};
+      if (!stands(lane)) Object.assign(seen[lane.increment], { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
     }
+    if (ledger.beatsSeen === undefined && Object.values(seen).some((one) => one.beat)) { ledger.beatsSeen = at(now()); await save(); }
     return seen;
   };
   const live = async (found) => {
     await load();
-    const judged = judgeLanes(ledger.lanes, found, now(), await lookBack(found));
+    const judged = judgeLanes(ledger.lanes, found, now(), await lookBack(found), ledger.beatsSeen);
     if (JSON.stringify(judged) !== JSON.stringify(ledger.lanes)) {
       for (const [i, lane] of judged.entries()) if (lane.state !== ledger.lanes[i].state) say(`cloud lane for ${lane.increment} ${lane.state}${lane.why ? `: ${lane.why}` : ""}`);
       ledger.lanes = judged;

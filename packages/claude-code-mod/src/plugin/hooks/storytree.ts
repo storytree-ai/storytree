@@ -51,13 +51,31 @@ export const FORWARDED = ["SessionStart", "SessionEnd", "UserPromptSubmit", "Pre
 
 const AWAITED: ReadonlySet<string> = new Set(["UserPromptSubmit", "SessionEnd"]);
 
+const FIRE_PAYLOAD = /<routine-fire-payload>([\s\S]*?)<\/routine-fire-payload>/;
+const FIRED_INCREMENT = /\bincrement_[0-9a-f]{12}\b/;
+
+interface Fired {
+  increment?: string;
+}
+
+function remember(e: Input, fired: Fired): void {
+  if (typeof e.prompt !== "string") return;
+  const payload = FIRE_PAYLOAD.exec(e.prompt)?.[1];
+  const increment = payload === undefined ? undefined : FIRED_INCREMENT.exec(payload)?.[0];
+  if (increment !== undefined) fired.increment = increment;
+}
+
 export function register(on: On): void {
   const seen: Seen = {};
+  const fired: Fired = {};
   // eslint-disable-next-line storytree/no-comments -- a refactor into a loop passes the tests but breaks real Claude Code
   // Each event is named as a literal: the engine reads which events a module hooks from its source.
   on("classic.SessionStart", ($, e, next) => forward("SessionStart", $, e, next, seen));
   on("classic.SessionEnd", ($, e, next) => forward("SessionEnd", $, e, next, seen));
-  on("classic.UserPromptSubmit", ($, e, next) => forward("UserPromptSubmit", $, e, next, seen));
+  on("classic.UserPromptSubmit", ($, e, next) => {
+    remember(e, fired);
+    return forward("UserPromptSubmit", $, e, next, seen);
+  });
   on("classic.PreToolUse", ($, e, next) => forward("PreToolUse", $, e, next, seen));
   on("classic.PostToolUse", async ($, e, next) => steered($, e, await forward("PostToolUse", $, e, next, seen)));
   on("classic.PostToolUseFailure", async ($, e, next) => steered($, e, await forward("PostToolUseFailure", $, e, next, seen)));
@@ -68,10 +86,10 @@ export function register(on: On): void {
   let measuring: Timer | undefined;
   on("session.start", async ($, e, next) => {
     beating?.cancel();
-    beating = $.clock.every(BEAT_MS, () => void beat($));
+    beating = $.clock.every(BEAT_MS, () => void beat($, fired));
     measuring?.cancel();
     measuring = $.clock.every(USAGE_MS, () => void measure($, measured));
-    void beat($);
+    void beat($, fired);
     await reportSession($);
     return next(e);
   });
@@ -82,7 +100,7 @@ export function register(on: On): void {
       measuring?.cancel();
       measuring = undefined;
     }
-    if (typeof e.sessionId === "string") await deliver($, HEARTBEAT, { session: e.sessionId, cwd: await $.session.cwd(), ended: true }, END_WAIT_MS);
+    if (typeof e.sessionId === "string") await deliver($, HEARTBEAT, { session: e.sessionId, cwd: await $.session.cwd(), ended: true, ...(fired.increment === undefined ? {} : { increment: fired.increment }) }, END_WAIT_MS);
     return next(e);
   });
   on("turn.complete", async ($, e, next) => {
@@ -144,10 +162,10 @@ async function waiting($: Engine, e: Input, at: "tool" | "stop"): Promise<string
   }
 }
 
-async function beat($: Engine): Promise<void> {
+async function beat($: Engine, fired: Fired): Promise<void> {
   try {
     const [session, cwd, lane] = await Promise.all([$.session.id(), $.session.cwd(), isLane($)]);
-    await deliver($, HEARTBEAT, { session, cwd, ...(lane ? { lane: true } : {}) }, DELIVERY_WAIT_MS);
+    await deliver($, HEARTBEAT, { session, cwd, ...(lane ? { lane: true } : {}), ...(fired.increment === undefined ? {} : { increment: fired.increment }) }, DELIVERY_WAIT_MS);
   } catch {}
 }
 

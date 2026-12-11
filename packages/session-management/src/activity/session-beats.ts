@@ -13,11 +13,17 @@ export const BEATS_SCHEMA: readonly string[] = [
     PRIMARY KEY (project, session)
   )`,
   `ALTER TABLE session_beats ADD COLUMN IF NOT EXISTS lane boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE session_beats ADD COLUMN IF NOT EXISTS increment text`,
 ];
 
+export interface IncrementBeat extends Beat {
+  readonly session: string;
+}
+
 export interface SessionBeats {
-  beat(project: string, session: string, options?: { ended?: boolean; lane?: boolean }): Promise<void>;
+  beat(project: string, session: string, options?: { ended?: boolean; lane?: boolean; increment?: string }): Promise<void>;
   of(project: string, sessions: readonly string[]): Promise<Map<string, Beat>>;
+  ofIncrements(project: string, increments: readonly string[]): Promise<Map<string, IncrementBeat>>;
 }
 
 interface Queries {
@@ -31,16 +37,32 @@ export class PgSessionBeats implements SessionBeats {
     this.#pool = pool;
   }
 
-  async beat(project: string, session: string, options: { ended?: boolean; lane?: boolean } = {}): Promise<void> {
+  async beat(project: string, session: string, options: { ended?: boolean; lane?: boolean; increment?: string } = {}): Promise<void> {
     await this.#pool.query(
-      `INSERT INTO session_beats (project, session, ended_at, lane) VALUES ($1, $2, CASE WHEN $3 THEN now() END, $4)
-        ON CONFLICT (project, session) DO UPDATE SET beat_at = now(), ended_at = EXCLUDED.ended_at, lane = EXCLUDED.lane`,
-      [project, session, options.ended === true, options.lane === true],
+      `INSERT INTO session_beats (project, session, ended_at, lane, increment) VALUES ($1, $2, CASE WHEN $3 THEN now() END, $4, $5)
+        ON CONFLICT (project, session) DO UPDATE SET beat_at = now(), ended_at = EXCLUDED.ended_at, lane = EXCLUDED.lane,
+          increment = COALESCE(EXCLUDED.increment, session_beats.increment)`,
+      [project, session, options.ended === true, options.lane === true, options.increment ?? null],
     );
   }
 
   of(project: string, sessions: readonly string[]): Promise<Map<string, Beat>> {
     return beatsOf(this.#pool, project, sessions);
+  }
+
+  async ofIncrements(project: string, increments: readonly string[]): Promise<Map<string, IncrementBeat>> {
+    if (increments.length === 0) return new Map();
+    const { rows } = await this.#pool.query<{ increment: string; session: string; beat_at: Date; ended_at: Date | null; lane: boolean }>(
+      `SELECT DISTINCT ON (increment) increment, session, beat_at, ended_at, lane FROM session_beats
+        WHERE project = $1 AND increment = ANY($2::text[]) ORDER BY increment, beat_at DESC`,
+      [project, increments],
+    );
+    return new Map(rows.map((row) => [row.increment, {
+      session: row.session,
+      at: row.beat_at.toISOString(),
+      ...(row.ended_at === null ? {} : { ended: row.ended_at.toISOString() }),
+      ...(row.lane ? { lane: true as const } : {}),
+    }]));
   }
 }
 

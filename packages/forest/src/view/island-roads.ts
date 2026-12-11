@@ -1,4 +1,4 @@
-import { BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, FrontSide, Group, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from "three";
+import { BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from "three";
 import { inTunnelMouth, MOUTH_ROOM, type IslandRoads } from "../territories/island-roads.js";
 import { LIGHT, type IslandRelief } from "../territories/island-relief.js";
 import { hollowRing, PICK_GOLD, RING_LEAST_PX } from "./open-work.js";

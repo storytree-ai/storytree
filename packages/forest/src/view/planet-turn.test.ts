@@ -474,7 +474,7 @@ test("3.105 · while an arc is selected, a click on island land that is no part 
   assert.deepEqual(JSON.parse(await picks()).at(-1)?.slice(0, 2), ["one", "one-cap"], "the click on the part still picked it");
 });
 
-test("3.112 · zoomed to the parts level over a capability with code parts, it opens: its parts drawn and named, its junction given way; zoomed back out, the island is as it was", async t => {
+test("3.112 · zoomed to the parts level over a capability with code parts, it opens: its parts drawn and named, its junction still shown where it was; zoomed back out, the island is as it was", async t => {
   const { page } = await openedMap(t, true, { width: 800, height: 600 }, { parted: true });
   type Mark = { name: string; visible: boolean; parent: Mark | null; userData: Record<string, unknown>; getObjectByName(name: string): Mark | undefined; getWorldPosition(into: unknown): { project(camera: unknown): { x: number; y: number } }; position: { constructor: new () => unknown } };
   const read = () => page.evaluate(() => {
@@ -512,7 +512,7 @@ test("3.112 · zoomed to the parts level over a capability with code parts, it o
   }, now => now.opened?.routed === true && now.names.length > 0 && now.names.length === now.opened.parts, "opened with its parts' roads routed and named");
   assert.ok(open.zoom >= DETAIL_ZOOM.parts, `opened at the parts level (${open.zoom.toFixed(1)})`);
   assert.deepEqual([open.opened?.parts, open.names], [2, ["a", "b"]], "its two parts are drawn and named");
-  assert.equal(open.junction, false, "its junction gives way to its parts'");
+  assert.equal(open.junction, true, "its junction stays shown while opened");
   const back = await until(async () => { await page.mouse.move(centre.x, centre.y); await page.mouse.wheel(0, 240); }, now => now.zoom < DETAIL_ZOOM.parts * 0.8 && now.opened === undefined, "closed again");
-  assert.deepEqual([back.junction, back.names], [true, []], "zoomed back out, its junction shows again and its parts are not named");
+  assert.deepEqual([back.junction, back.names], [true, []], "zoomed back out, its junction is still shown and its parts are not named");
 });

@@ -11,7 +11,7 @@ import { OPEN_WORK_LIFT, ROAD_LIFT, type OpenedLand } from "./drawn-land.js";
 import { landFill } from "./island-roads.js";
 import { reducedMotion } from "./island-overlays.js";
 import { capabilityPlates } from "./nameplates.js";
-import { disposeOpened, dockedClashes, hiddenByOpening, hideForOpening, openedMarks, reachPlates, type OpenedStore } from "./opened-capability.js";
+import { disposeOpened, dockedClashes, openedMarks, reachPlates, type OpenedStore } from "./opened-capability.js";
 import type { GlobeSurfaces } from "./globe-surfaces.js";
 import { OpenedTopMarks } from "./top-marks.js";
 
@@ -36,7 +36,7 @@ export function OpenedCapability({ story, parts, drawn, docks, radius, opened, i
   const inner = useInnerRoads(layout, parts, crossings);
   useOpenedNames(opened, story, parts, layout, inner, clashes);
   const marks = useOpenedMarks({ drawn, parts, layout, inner, clashes, at, radius });
-  useMountedMarks(marks, inner, drawn, capability);
+  useMountedMarks(marks, drawn);
   const top = useTopMarks({ capability, layout, drawn, radius, inside, circled, inner, selection });
   top.visible(surfaces.sessionTints, surfaces.territories !== false);
   return <primitive object={top.root} />;
@@ -93,25 +93,22 @@ function useOpenedMarks({ drawn, parts, layout, inner, clashes, at, radius }: { 
   const { capability } = parts;
   return useMemo(() => {
     if (layout === undefined) return undefined;
-    const kept = inner === undefined ? [] : hiddenByOpening(drawn.map, drawn.roads, capability).kept;
     const relief = drawn.relief, onGround = onIslandSurface(radius, ROAD_LIFT);
     const cells = drawn.map.cells.filter((cell) => cell.territory === at).map((cell) => cell.polygon);
     const words = new Map(parts.shares.flatMap(({ capability: part, status, parked, title, description }) => status === undefined ? [] : [[part, { status, ...(parked === undefined ? {} : { parked }), title, ...(description === undefined ? {} : { description }) }] as const]));
-    return openedMarks(capability, layout, inner, kept, cells, drawn.map.coast, (p) => { const v = onGround(p); v.y += relief.raise(p); return v; }, landFill(drawn.map, drawn.group), words, clashes);
+    return openedMarks(capability, layout, inner, cells, drawn.map.coast, (p) => { const v = onGround(p); v.y += relief.raise(p); return v; }, landFill(drawn.map, drawn.group), words, clashes);
   }, [layout, inner, drawn, capability, at, radius, parts, clashes]);
 }
 
-function useMountedMarks(marks: Group | undefined, inner: IslandRoads | undefined, drawn: OpenedLand, capability: string): void {
+function useMountedMarks(marks: Group | undefined, drawn: OpenedLand): void {
   const { invalidate, gl, camera, scene } = useThree();
   useLayoutEffect(() => {
     if (marks === undefined) return;
     drawn.group.add(marks);
-    const roads = drawn.group.getObjectByName("island-roads");
-    const shown = inner === undefined || roads === undefined ? () => {} : hideForOpening(roads, drawn.map, drawn.roads, capability);
     const frame = requestAnimationFrame(() => gl.compile(marks, camera, scene));
     invalidate();
-    return () => { cancelAnimationFrame(frame); shown(); marks.removeFromParent(); disposeOpened(marks); invalidate(); };
-  }, [marks, inner, drawn, capability, gl, camera, scene, invalidate]);
+    return () => { cancelAnimationFrame(frame); marks.removeFromParent(); disposeOpened(marks); invalidate(); };
+  }, [marks, drawn, gl, camera, scene, invalidate]);
 }
 
 type TopUse = { capability: string; layout: NestedLayout | undefined; drawn: OpenedLand; radius: number; inside: ReadonlyMap<string, ClaimTint>; circled: ReadonlySet<string> | undefined; inner: IslandRoads | undefined; selection: string | undefined };

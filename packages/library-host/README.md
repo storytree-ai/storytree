@@ -1,6 +1,6 @@
 # Storytree's library on Mint
 
-Operator tooling for ADR-0928, not a product package. Storytree's own library is
+Operator tooling for ADR-1512, not a product package. Storytree's own library is
 Postgres 16 on the Mint box; these scripts provision its roles, back it up to Cloud
 Storage every six hours, and prove a backup restores. Run from the repository root
 with Node 24, installed workspace dependencies, PostgreSQL 16 clients and the
@@ -379,7 +379,7 @@ uploads. A restore/hash/count/upload failure exits nonzero; inspect the service
 journal and timer log. A scratch left after power loss is evidence, not permission
 to drop it without checking its ownership.
 
-## Cloud sessions' HTTPS route (ADR-1093)
+## Cloud sessions' HTTPS route (ADR-1512 D3, D4)
 
 A Claude Code cloud session cannot reach port 5432 or the tailnet, so it reaches the library
 over HTTPS instead: Cloudflare Access (a service token) and the owner's tunnel `mint-library`,
@@ -401,7 +401,7 @@ wsproxy arrives from 127.0.0.1, which pg_hba already admits with a password, and
 stops if that line is missing. A tunnel connection therefore looks like a local client to
 Postgres; what gates it is Access's service token and the role's password.
 
-The owner runs it (ADR-0928 D5; no lane does), from PowerShell on the laptop. First the token,
+The owner runs it (ADR-1512 D4; no lane does), from PowerShell on the laptop. First the token,
 from GCP Secret Manager into a private file in his home on the box:
 
 ```powershell

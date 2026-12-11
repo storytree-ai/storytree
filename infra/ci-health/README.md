@@ -1,7 +1,7 @@
 # storytree 0.3's sign-in route for CI, and CI's health role
 
 This folder began as CI's Google identity for recording own health in the library on Cloud SQL
-(ADR-0744 D3-D4). Since the library moved to the Mint box (ADR-0928), the **Own health** workflow
+(ADR-0744 D3-D4). Since the library moved to the Mint box (ADR-1512), the **Own health** workflow
 (`.github/workflows/own-health.yml`) records there instead: it joins the tailnet and connects by the
 repository variable `HEALTH_PG_ADDRESS` as CI's health role, with the password `HEALTH_PG_PASSWORD`
 (packages/library-host/README.md). The Cloud SQL instance was deleted on 2026-10-15, and with it the

@@ -18,7 +18,7 @@ server named by its address (see [Keys](docs/keys.md)).
 
 Storytree 0.3 keeps its own plan in the kind of library it gives every project, and the library is
 its only copy (ADR-0641, in 0.2's decision log). Since 2026-10-08 that library is Postgres 16 on
-the Mint box (ADR-0928), shared by every machine that develops 0.3, and its project `storytree` holds 0.3's own
+the Mint box (ADR-1512), shared by every machine that develops 0.3, and its project `storytree` holds 0.3's own
 stories, their capabilities and contracts, the notes filed behind their front covers, and the
 decisions made for them. Sessions plan and edit them through the storytree tools, as a user's agent
 does, and an edit is live when it is written. There are no story or decision files to edit, with

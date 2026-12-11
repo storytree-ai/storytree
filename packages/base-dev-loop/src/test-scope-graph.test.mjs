@@ -372,7 +372,7 @@ test("2.11 · the real workspace: a session-management test-file-only change sel
   const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
   const decide = (file) => api("classifyGraph")([file], ws, graph);
 
-  const testFile = "packages/session-management/src/log-fold.test.ts";
+  const testFile = "packages/session-management/src/fold/log-fold.test.ts";
   assert.deepEqual(shape(decide(testFile)), { mode: "graph", dirs: ["packages/session-management"], select: { "packages/session-management": [testFile] } });
 
   const pages = ws.filter((p) => p.runsPage).map((p) => p.dir);

@@ -1,7 +1,7 @@
 # Process ledger
 
 `@storytree/session-management/processes` owns local process ownership and observation: Session
-management's capabilities 12 to 16, folded in from the retired Process ledger story (ADR-1071 D3). It requires neither a running app/database nor a
+management's 12 · Tracked runs, with its children 13 · Probe a process and 15 · Stop owned runs, folded in from the retired Process ledger story (ADR-1071 D3). It requires neither a running app/database nor a
 claim. Listing, stopping and closing have exported empty homes (`/listing`, `/stopping`,
 `/closing`) for the following lanes.
 

@@ -167,6 +167,26 @@ test("5.94 · a live claim recorded only as a claimed line still refuses another
   });
 });
 
+test("5.94 · when the claimant has a lease row of its own on a key whose claim the log shows another session holding live, its claim is refused naming that holder with a claim-refused line, and afterwards the key holds the holder's lease and not the claimant's", async () => {
+  await withWorld(async ({ log, project, emailForm, as }) => {
+    await log.append(project, { session: "A", harness: "claude-code", source: "tool", kind: "claimed", capability: emailForm, reason: "taken before leases" });
+    const own = await holdLease({
+      db: await log.leases(),
+      key: keyOf(project, emailForm),
+      holder: { reason: "B's own row", machine: "elsewhere", pid: 4243, session: "B" },
+      live: () => true,
+    });
+    assert.equal(own.ok, true);
+
+    const refused = await claim(as("B"), emailForm, "I want it too");
+    assert.ok(!refused.ok && refused.refused === "held", JSON.stringify(refused));
+    assert.equal(refused.holder.session, "A");
+    const refusals = (await log.since(project, 0)).lines.filter((line) => line.kind === "claim-refused");
+    assert.deepEqual(refusals.map((line) => line.kind === "claim-refused" && [line.session, line.holder, line.capability]), [["B", "A", emailForm]]);
+    assert.deepEqual(await leasesOn(log, project, emailForm), [{ session: "A", reason: "taken before leases" }], "A's lease, not B's");
+  });
+});
+
 test("5.94 · a lease left on a key whose claim the log shows ended does not refuse: the next claim is granted and the key holds only the new holder's lease", async () => {
   await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
     assert.equal((await claim(as("A"), emailForm, "building the email form")).ok, true);

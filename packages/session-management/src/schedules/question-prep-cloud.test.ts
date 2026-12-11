@@ -234,7 +234,7 @@ test("18.9 · a given cloud deadline replaces the two hours: unreported after it
   });
 });
 
-test("3.58 · the live cloud preps are the journals with a cloud route and no outcome: a box attempt, a finished cloud attempt, an unreadable journal and a missing folder count none", async () => {
+test("agent-pool 3.58 · the live cloud preps are the journals with a cloud route and no outcome: a box attempt, a finished cloud attempt, an unreadable journal and a missing folder count none", async () => {
   await withBox(async (box) => {
     assert.equal(await liveCloudPreps(path.join(box.dir, "absent")), 0, "a folder it cannot read counts as no prep");
     assert.equal(await liveCloudPreps(box.dir), 0);

@@ -44,7 +44,8 @@ test("4.1 · `feedback list` shows each new feedback note, oldest first, with it
   const later = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T10:00:00.000Z"), { screenshot: Uint8Array.from([0xff, 0xd8]) });
   const earlier = await sendFeedback(library, note("The gear menu is slow", "2026-10-24T09:00:00.000Z"));
   const done = await sendFeedback(library, note("Already handled", "2026-10-24T08:00:00.000Z"));
-  await routeFeedback(library, done.id, { route: "closed", routeReason: "Covered by increment_000000000009" });
+  const own = await library.createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
+  await routeFeedback(library, done.id, { route: "closed", arc: own.id, routeReason: "Covered by increment_000000000009" });
 
   const waiting = (await list.act({ all: false }, context, WORDS)).text;
   assert.match(waiting, /^2 feedback notes wait to be routed:/);
@@ -70,10 +71,10 @@ test("4.2 · `feedback route <feedback> --to increment|question|closed --reason`
 
   await refused({ feedback: sent.id, to: "question", target: work.id, reason: "r" }, /is an increment, not a question/);
   await refused({ feedback: sent.id, to: "increment", reason: "r" }, /--target/);
-  await refused({ feedback: sent.id, to: "closed", target: work.id, reason: "r" }, /no --target/);
+  await refused({ feedback: sent.id, to: "closed", arc: arc.id, target: work.id, reason: "r" }, /no --target/);
   await refused({ feedback: sent.id, to: "elsewhere", reason: "r" }, /--to is one of/);
-  await refused({ feedback: arc.id, to: "closed", reason: "r" }, /is an arc, not a feedback note/);
-  await refused({ feedback: "feedback_000000000000", to: "closed", reason: "r" }, /no feedback note/);
+  await refused({ feedback: arc.id, to: "closed", arc: arc.id, reason: "r" }, /is an arc, not a feedback note/);
+  await refused({ feedback: "feedback_000000000000", to: "closed", arc: arc.id, reason: "r" }, /no feedback note/);
 
   const answer = await route.act({ feedback: sent.id, to: "increment", target: work.id, reason: "The arcs drawer's arc owns it" }, context, WORDS);
   assert.equal(answer.text, `Routed ${sent.id} to increment ${work.id}.`);
@@ -82,7 +83,7 @@ test("4.2 · `feedback route <feedback> --to increment|question|closed --reason`
   assert.deepEqual([fields.status, (routed.fields as Record<string, unknown>).route, (routed.fields as Record<string, unknown>).routedTo, (routed.fields as Record<string, unknown>).routeReason], ["routed", "increment", work.id, "The arcs drawer's arc owns it"]);
   assert.equal((await library.history({ id: sent.id })).at(-1)!.actor, "session:manager");
 
-  await assert.rejects(route.act({ feedback: sent.id, to: "closed", reason: "again" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /already routed: increment/.test(error.message));
+  await assert.rejects(route.act({ feedback: sent.id, to: "closed", arc: arc.id, reason: "again" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /already routed: increment/.test(error.message));
   assert.equal(((await library.get(sent.id))!.fields as Record<string, unknown>).route, "increment", "a second route writes nothing");
 });
 
@@ -141,19 +142,47 @@ test("4.25 · feedback route --replaces a,b records on the routed note the earli
   const earlier = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T09:00:00.000Z"));
   const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
   const voice = "voice.note_0123456789ab";
+  const own = await library.createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
   const sent = await sendFeedback(library, note("The drawer still hides the island", "2026-10-24T10:00:00.000Z"));
   const other = await sendFeedback(library, note("Unrelated", "2026-10-24T11:00:00.000Z"));
 
   for (const [bad, replaces] of [["fyi_000000000000", `${earlier.id},fyi_000000000000`], ["nonsense", "nonsense"], ["question_000000000000", "question_000000000000"]] as const) {
-    await assert.rejects(route.act({ feedback: sent.id, to: "closed", reason: "Covered", replaces }, context, WORDS), (error: Error) => error instanceof VerbRefusal && error.message.includes(bad), `refuses ${bad}`);
+    await assert.rejects(route.act({ feedback: sent.id, to: "closed", arc: own.id, reason: "Covered", replaces }, context, WORDS), (error: Error) => error instanceof VerbRefusal && error.message.includes(bad), `refuses ${bad}`);
     const fields = (await library.get(sent.id))!.fields as Record<string, unknown>;
     assert.deepEqual([fields.status, fields.replaces], ["new", undefined], "a refusal leaves the note unrouted and writes nothing");
   }
 
-  const answer = await route.act({ feedback: sent.id, to: "closed", reason: "Covered", replaces: `${earlier.id},${fyi.id},${voice}` }, context, WORDS);
+  const answer = await route.act({ feedback: sent.id, to: "closed", arc: own.id, reason: "Covered", replaces: `${earlier.id},${fyi.id},${voice}` }, context, WORDS);
   assert.equal(answer.text, `Routed ${sent.id} to closed.`);
   const routed = (await library.get(sent.id))!.fields as Record<string, unknown>;
   assert.deepEqual([routed.status, routed.replaces], ["routed", [earlier.id, fyi.id, voice]]);
-  await route.act({ feedback: other.id, to: "closed", reason: "Nothing replaced" }, context, WORDS);
+  await route.act({ feedback: other.id, to: "closed", arc: own.id, reason: "Nothing replaced" }, context, WORDS);
   assert.equal(((await library.get(other.id))!.fields as Record<string, unknown>).replaces, undefined, "a note routed without --replaces carries none");
+});
+
+test("4.26 · `feedback route <feedback> --to closed --arc <arc>` stores that arc on the note, which then shows among the arc's messages; a closed route naming no --arc is refused, saying to name the project's own-notes arc when none fits, as is --arc on an increment or question route, each with nothing written", async (t) => {
+  const { library, context } = await aProject(t);
+  const own = await library.createArc({ title: "Own notes", intent: "Where closed notes sit", endState: "Every note is placed" });
+  const other = await library.createArc({ title: "Other arc", intent: "Elsewhere", endState: "Elsewhere" });
+  const work = await library.addIncrement({ arc: other.id, title: "Keep the island in view", objective: "It stays in view", body: "…" });
+  const sent = await sendFeedback(library, note("Already covered elsewhere", "2026-10-24T10:00:00.000Z"));
+  const unrouted = async (): Promise<void> => {
+    const fields = (await library.get(sent.id))!.fields as Record<string, unknown>;
+    assert.deepEqual([fields.status, Object.hasOwn(fields, "arc")], ["new", false], "a refusal writes nothing");
+  };
+
+  await assert.rejects(route.act({ feedback: sent.id, to: "closed", reason: "Covered" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /--arc/.test(error.message) && /own-notes/.test(error.message));
+  await unrouted();
+  await assert.rejects(route.act({ feedback: sent.id, to: "increment", target: work.id, arc: other.id, reason: "r" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /--arc/.test(error.message));
+  await unrouted();
+  await assert.rejects(route.act({ feedback: sent.id, to: "question", target: work.id, arc: other.id, reason: "r" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /--arc/.test(error.message));
+  await unrouted();
+  await assert.rejects(route.act({ feedback: sent.id, to: "closed", arc: work.id, reason: "Covered" }, context, WORDS), (error: Error) => error instanceof VerbRefusal && /arc/.test(error.message));
+  await unrouted();
+
+  const answer = await route.act({ feedback: sent.id, to: "closed", arc: own.id, reason: "Covered" }, context, WORDS);
+  assert.equal(answer.text, `Routed ${sent.id} to closed.`);
+  assert.equal(((await library.get(sent.id))!.fields as Record<string, unknown>).arc, own.id);
+  assert.deepEqual((await library.arcMessages(own.id)).map(({ record }) => record.id), [sent.id]);
+  assert.deepEqual(await library.arcMessages(other.id), [], "the note shows on no other arc");
 });

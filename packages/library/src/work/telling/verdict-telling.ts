@@ -95,7 +95,7 @@ export class VerdictTelling {
     if (state === "passing") {
       const title = `Green again: ${contract.fields.title}`;
       if (told.has(`${contractId} ${entry.at} ${title}`)) return undefined;
-      const replaces = await this.#replaced(contractId, entry.at);
+      const replaces = await this.#replaced(contractId, entry.at, true);
       await this.#records.create("fyi", { ...fyi, title, what: `${contract.fields.title} was verified passing${by === "" ? "" : ` by ${by}`} at ${entry.at}, after failing.`, ...replaces }, write);
       return { contract: contractId, title, at: entry.at, released: [] };
     }
@@ -121,11 +121,13 @@ export class VerdictTelling {
     return { contract: contractId, title, at: entry.at, released, ...(investigated.length === 0 ? {} : { investigated }) };
   }
 
-  async #replaced(contractId: string, before: string): Promise<{ replaces?: string[] }> {
+  async #replaced(contractId: string, before: string, green = false): Promise<{ replaces?: string[] }> {
     const [fyis, questions] = await Promise.all([this.#records.list("fyi"), this.#records.list("question")]);
     const named = new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
-    const replaces = fyis
-      .filter(({ id, fields }) => fields.about === contractId && fields.at < before && VERDICT_TITLES.some((prefix) => fields.title.startsWith(prefix)) && !named.has(id))
+    const earlier = fyis.filter(({ fields }) => fields.about === contractId && fields.at < before);
+    const opened = green ? earlier.filter(({ fields }) => fields.title.startsWith("Red: ")).map(({ fields }) => fields.at).sort().pop() : undefined;
+    const replaces = earlier
+      .filter(({ id, fields }) => (VERDICT_TITLES.some((prefix) => fields.title.startsWith(prefix)) || (opened !== undefined && fields.at >= opened)) && !named.has(id))
       .sort(byCreation)
       .map(({ id }) => id);
     return replaces.length === 0 ? {} : { replaces };

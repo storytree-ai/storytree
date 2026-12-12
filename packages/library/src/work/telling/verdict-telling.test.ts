@@ -101,7 +101,7 @@ for (const backend of BACKENDS) {
     assert.equal(((await records.get(fix.id))?.fields as { waitsFor?: unknown }).waitsFor, undefined, "the release 10.44 does is unchanged");
   });
 
-  contract("32.11", "a verdict FYI the telling writes about a contract (Red, Green again, Still red after a fix) names as replaces every earlier verdict FYI about that contract not already replaced, heard or not, so the arc's messages hold only the newest; one already replaced is not named again, and a verdict on another contract and another FYI about the contract are untouched", async ({ work, flight, records, transactions }) => {
+  contract("32.11", "a verdict FYI the telling writes about a contract (Red, Green again, Still red after a fix) names as replaces every earlier verdict FYI about that contract not already replaced, heard or not, and a Green again also every other FYI about the contract, from any writer, written at or after the Red that opened the run of verdicts (that Red live or replaced), so the arc's messages hold only the newest verdict; one already replaced is not named again, and a Red or Still red after a fix replaces only verdict FYIs, an FYI about the contract written before that Red and a verdict or other FYI on another contract are untouched", async ({ work, flight, records, transactions }) => {
     const health = new HealthRecord(records, work, flight);
     const inbox = fyiMethods(records);
     const { capability, contract, sibling } = await smallPlan(work);
@@ -132,15 +132,25 @@ for (const backend of BACKENDS) {
     await later();
     const red = await one(() => health.recordVerified(contract.id, "failing", { by: "run 2" }), "Red");
     assert.equal((await replacesOf(red.id)).replaces, undefined, "the first verdict has nothing earlier to replace");
-    assert.deepEqual(await live(contract.id), [note.id, red.id].sort());
+    const session = await inbox.recordFyi({ title: "Why it is red", what: "The factory clone is stale", about: contract.id, by: "session:build" });
+    await later();
+    const owner = await inbox.recordFyi({ title: "Owner during the red", what: "Still wrong", about: contract.id, by: "person:owner" });
+    await later();
+    const elsewhere = await inbox.recordFyi({ title: "Sibling note during the red", what: "Unrelated", about: sibling.id, by: "session:build" });
+    await later();
+    assert.deepEqual(await live(contract.id), [note.id, red.id, session.id, owner.id].sort());
 
     const green = await one(() => health.recordVerified(contract.id, "passing", { by: "run 3" }), "Green again");
-    assert.deepEqual((await replacesOf(green.id)).replaces, [red.id], "a Green again replaces the Red before it");
-    assert.deepEqual(await live(contract.id), [note.id, green.id].sort(), "only the newest verdict stays on the arc's messages");
+    assert.deepEqual([...(await replacesOf(green.id)).replaces ?? []].sort(), [red.id, session.id, owner.id].sort(), "a Green again replaces the Red before it and the other FYIs about the contract written during the red, a person's included, not the one written before the Red");
+    assert.deepEqual(await live(contract.id), [note.id, green.id].sort(), "only the newest verdict, and the note written before the red, stay on the arc's messages");
 
+    const afterGreen = await inbox.recordFyi({ title: "After the green", what: "Noted", about: contract.id, by: "session:build" });
+    await later();
     const redAgain = await one(() => health.recordVerified(contract.id, "failing", { by: "run 4" }), "Red");
-    assert.deepEqual((await replacesOf(redAgain.id)).replaces, [green.id], "a Red replaces the Green again before it, and not the Red the Green again already replaced");
-    assert.deepEqual(await live(contract.id), [note.id, redAgain.id].sort());
+    assert.deepEqual((await replacesOf(redAgain.id)).replaces, [green.id], "a Red replaces the Green again before it, and not the Red the Green again already replaced, nor an FYI that is no verdict");
+    assert.deepEqual(await live(contract.id), [note.id, afterGreen.id, redAgain.id].sort());
+    const midRed = await inbox.recordFyi({ title: "Mid red", what: "Looking into it", about: contract.id, by: "session:build" });
+    await later();
 
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const wait = { releaser: "event", note: "the next run", checkBack: tomorrow } as const;
@@ -148,22 +158,22 @@ for (const backend of BACKENDS) {
     await later();
     await inbox.markFyisHeard([redAgain.id]);
     const still = await one(() => health.recordVerified(contract.id, "failing", { by: "run 5", note: "still accepts bad@" }), "Still red after a fix");
-    assert.deepEqual((await replacesOf(still.id)).replaces, [redAgain.id], "a Still red after a fix replaces the Red before it, heard or not");
-    assert.deepEqual(await live(contract.id), [note.id, still.id].sort());
+    assert.deepEqual((await replacesOf(still.id)).replaces, [redAgain.id], "a Still red after a fix replaces the Red before it, heard or not, and not the FYI written after that Red");
+    assert.deepEqual(await live(contract.id), [note.id, afterGreen.id, midRed.id, still.id].sort());
 
     await flight.addWaitFor(fix.id, wait);
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 6", note: "retry still accepts bad@" })), [], "a still-red folded into the unheard one writes no new FYI");
     assert.deepEqual((await replacesOf(still.id)).replaces, [redAgain.id], "and the folded one still replaces what it did");
-    assert.deepEqual(await live(contract.id), [note.id, still.id].sort());
+    assert.deepEqual(await live(contract.id), [note.id, afterGreen.id, midRed.id, still.id].sort());
 
     await later();
     const greenAgain = await one(() => health.recordVerified(contract.id, "passing", { by: "run 7" }), "Green again");
-    assert.deepEqual((await replacesOf(greenAgain.id)).replaces, [still.id], "a Green again replaces the Still red before it, and not the Red the Still red already replaced");
-    assert.deepEqual(await live(contract.id), [note.id, greenAgain.id].sort());
+    assert.deepEqual([...(await replacesOf(greenAgain.id)).replaces ?? []].sort(), [still.id, midRed.id].sort(), "a Green again replaces the Still red before it and the FYI written after the Red the Still red replaced, and not the Red the Still red already replaced, nor the FYI written before that Red");
+    assert.deepEqual(await live(contract.id), [note.id, afterGreen.id, greenAgain.id].sort());
 
-    assert.deepEqual(await live(sibling.id), [sibRed.id], "a verdict on another contract stays on the arc's messages");
+    assert.deepEqual(await live(sibling.id), [sibRed.id, elsewhere.id].sort(), "a verdict and another FYI on another contract stay on the arc's messages");
     const named = (await records.list("fyi")).flatMap(({ fields }) => fields.replaces ?? []);
-    assert.ok(!named.includes(sibRed.id) && !named.includes(note.id), "and no verdict FYI names it or the other FYI about the contract as replaced");
+    assert.ok(![sibRed.id, elsewhere.id, note.id, afterGreen.id].some((id) => named.includes(id)), "and no verdict FYI names it, an FYI on it, or an FYI about the contract from before the run's Red as replaced");
     assert.equal((await replacesOf(sibRed.id)).replaces, undefined);
   });
 

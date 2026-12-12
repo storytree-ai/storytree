@@ -21,3 +21,5 @@ Pictures, 1440 x 960:
 
 Taken with `node --import tsx packages/forest/testing/view/sea-dashes/capture.mjs` (append `--retake` to write here).
 Not committed: the pictures go up with `pnpm evidence:upload` and are linked from the pull request (ADR-1234).
+
+In the evidence bucket for #1770, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1770/knowledge-core-closer.png`, `1770/knowledge-core-middle.png`, `1770/knowledge-core-opening.png`, `1770/library-closer.png`, `1770/library-middle.png`, `1770/library-opening.png`, `1770/rest-closer.png`, `1770/rest-middle.png`, `1770/rest-opening.png`, `1770/measurements.json`.

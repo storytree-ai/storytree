@@ -6,6 +6,22 @@ const SHAPES: readonly (readonly [RegExp, string])[] = [
   [/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@"'\\]+:)[^\s@"'\\/]+(@)/gi, "$1[scrubbed: password]$2"],
 ];
 
+const SECRET_NAME = /^(?:PGPASSWORD|CF_ACCESS_CLIENT_SECRET|.*_(?:TOKEN|SECRET|PASSWORD))$/;
+const MIN_SECRET_LENGTH = 8;
+
+function secretForms(): [string, string][] {
+  const forms: [string, string][] = [];
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value === undefined || value.length < MIN_SECRET_LENGTH || !SECRET_NAME.test(name)) continue;
+    const marker = `[scrubbed: value of ${name}]`;
+    forms.push([value, marker]);
+    const escaped = JSON.stringify(value).slice(1, -1);
+    if (escaped !== value) forms.push([escaped, marker]);
+  }
+  return forms.sort((a, b) => b[0].length - a[0].length);
+}
+
 export function scrub(text: string): string {
-  return SHAPES.reduce((scrubbed, [shape, marker]) => scrubbed.replace(shape, marker), text);
+  const masked = secretForms().reduce((scrubbed, [value, marker]) => scrubbed.replaceAll(value, () => marker), text);
+  return SHAPES.reduce((scrubbed, [shape, marker]) => scrubbed.replace(shape, marker), masked);
 }

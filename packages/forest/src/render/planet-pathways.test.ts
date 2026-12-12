@@ -6,7 +6,7 @@ import { workStates } from '@storytree/arc-surface';
 import { sheetLayout } from '../view/sheet-navigation.js';
 import { territories, territoryAt } from '../territories/territories.js';
 import type { InstanceDescriptor } from '@storytree/forest-world';
-import { buildPlanetPathways, clipToCoast, laneRoutes, plateTransform, rimLoops, routeTrails, seaLaneWidth, SHIPPED_COAST } from '@storytree/forest-world/geometry';
+import { buildPlanetPathways, planetPathwayDrawing, clipToCoast, laneRoutes, plateTransform, rimLoops, routeTrails, seaLaneWidth, SHIPPED_COAST } from '@storytree/forest-world/geometry';
 
 const health = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
 const capability = (id: string, dependsOn: string[]) => ({ id, title: id, dependsOn, proposed: true, status: "proposed" as const, contracts: [], health });
@@ -136,4 +136,16 @@ test('3.43 a built story whose package depends on an imported story\'s has a lan
   assert.deepEqual(scene.links, [{ from: 'new', to: 'old' }], 'one lane, island to island; a built-to-built package dependency draws none');
   assert.deepEqual(selectionLanes(scene, 'new'), [{ from: 'new', to: 'old', dir: 'up' }]);
   assert.deepEqual(selectionLanes(scene, 'old'), [{ from: 'new', to: 'old', dir: 'down' }]);
+});
+
+test('3.6 every recorded builds-on link to a capability drawn inside a group has its lane chain, and nothing is left out', () => {
+  const nested = { arcs: [], stories: [
+    { id: 'lib', title: 'lib', health, capabilities: [capability('G', []), { ...capability('G1', []), parent: 'G' }] },
+    { id: 'app', title: 'app', health, capabilities: [capability('p1', ['G1'])] },
+  ] };
+  const drawn = forestScene(nested, [], workStates([]));
+  const layout = sheetLayout(drawn, new Map(storyNodes(nested, []).map(({ id, place }) => [id, place])));
+  const drawing = planetPathwayDrawing(drawn, layout.spots, layout.radius);
+  assert.equal(drawing.issue, undefined);
+  assert.deepEqual(drawing.plan.lanes.edges.map(e => `${e.from}->${e.to}`), ['p1->top:lib:G']);
 });

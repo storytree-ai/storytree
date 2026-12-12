@@ -1,6 +1,6 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import type { CoastPoint } from '../coast-clip.js';
-import type { ForestScene } from '../scene.js';
+import { islandOwn, type ForestScene } from '../scene.js';
 import { onIslandSurface } from './island-surface.js';
 import { laneRoutes, type LaneRoute, type LitLink } from './lanes.js';
 import type { PlanetPathways } from './pathways.js';
@@ -31,7 +31,7 @@ export function litIsland(scene: ForestScene, lit: readonly LitLink[]): string |
   const lane = lit[0];
   if (lane === undefined) return undefined;
   const own = lane.dir === 'up' ? lane.from : lane.to;
-  return scene.islands.find(island => island.story === own || island.trees.some(tree => tree.capability === own))?.story;
+  return scene.islands.find(island => islandOwn(island).includes(own))?.story;
 }
 
 export function seaLanes(plan: Pick<PlanetPathways, 'plates' | 'lanes'>, lit: readonly LitLink[], selected: SelectedIsland | undefined): { lanes: LaneRoute[]; ports: SeaPort[] } {

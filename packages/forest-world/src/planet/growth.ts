@@ -1,4 +1,4 @@
-import type { ForestScene } from '../scene.js';
+import { islandOwn, type ForestScene } from '../scene.js';
 import { roadDrawSeconds } from './lanes.js';
 import type { PlanetPathways } from './pathways.js';
 
@@ -44,7 +44,7 @@ export function growthPlan(stages: readonly GrowthStage[], options: GrowthOption
   if (options.fromPoint) { plan.globe = { start: 0, seconds: GLOBE_SWELL }; at = GLOBE_SWELL; }
   stages.forEach((stage, index) => {
     const { islands } = stage.scene;
-    const storyOf = new Map(islands.flatMap(i => [[i.story, i.story] as const, ...i.trees.flatMap(t => t.capability === undefined ? [] : [[t.capability, i.story] as const])]));
+    const storyOf = new Map(islands.flatMap(i => islandOwn(i).map(own => [own, i.story] as const)));
     const fresh = islands.filter(i => !plan.islands.has(i.story)).map(i => i.story);
     const ends = (l: { from: string; to: string }) => `${storyOf.get(l.from)}->${storyOf.get(l.to)}`;
     const links = (stage.scene.links ?? []).filter(l => storyOf.has(l.from) && storyOf.has(l.to) && roadOn.get(linkKey(l)) !== ends(l));

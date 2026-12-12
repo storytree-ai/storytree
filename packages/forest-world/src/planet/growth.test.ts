@@ -175,3 +175,11 @@ test('5.7 a host scrubbing a growth to a fixed moment sees that moment even unde
   assert.equal(at(growthNow(undefined, halfway, true)), 1, 'the canvas\'s clock under reduced motion: whole at once');
   assert.ok(at(growthNow(undefined, halfway, false)) < 1, 'the canvas\'s clock without it: growing');
 });
+
+test('5.1 a road ending on a capability drawn inside a group grows like any other: it leaves the island it builds on once that has risen', () => {
+  const grouped: Island = { ...island('old', ['o1']), land: { territories: [{ capability: 'top:old:G', lines: 10 }], files: [] } };
+  const plan = growthPlan([{ id: 'grouped', scene: { islands: [grouped, island('new', ['n1'])], links: [{ from: 'n1', to: 'top:old:G' }] } }]);
+  const road = plan.roads.get('n1->top:old:G');
+  assert.ok(road, 'the road is drawn');
+  assert.ok(road.start >= end(plan.islands.get('old')!) - 1e-9 && plan.islands.get('new')!.start >= end(road) - 1e-9, 'new rises as the road from old arrives');
+});

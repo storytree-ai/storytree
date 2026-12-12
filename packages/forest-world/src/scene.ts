@@ -27,6 +27,14 @@ export interface IslandLand {
   files: readonly { path: string; lines: number; capability?: string }[];
 }
 
+export function islandOwn(island: Island): string[] {
+  return [
+    island.story,
+    ...island.trees.flatMap(tree => tree.capability === undefined ? [] : [tree.capability]),
+    ...(island.land?.territories ?? []).flatMap(territory => territory.capability === undefined ? [] : [territory.capability]),
+  ];
+}
+
 export interface ForestScene {
   islands: Island[];
   links?: readonly { from: string; to: string; typeOnly?: true }[];

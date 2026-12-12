@@ -279,13 +279,20 @@ export class DecisionLog {
     const pair = (from: string, to: string): string => `${from} ${to}`;
     const edges = new Set<string>();
     const clauseEdges: [string, string][] = [];
+    const overtaken = new Map<string, string[]>();
     for (const record of all.filter((one) => one.fields.status === "accepted")) {
-      for (const to of record.fields.supersedes ?? []) edges.add(pair(record.id, to));
+      const targets = [...(record.fields.supersedes ?? [])];
+      for (const to of targets) edges.add(pair(record.id, to));
       for (const { decision } of partlySupersedes(record.fields)) {
         edges.add(pair(record.id, decision));
         clauseEdges.push([record.id, decision]);
+        targets.push(decision);
       }
+      overtaken.set(record.id, targets);
     }
+    const fields = new Map(all.map((record) => [record.id, record.fields]));
+    const joined = (a: string, b: string): boolean => decisionEdgeTargets(fields.get(a) ?? {}).includes(b) || decisionEdgeTargets(fields.get(b) ?? {}).includes(a);
+    const viaChain = (from: string, to: string): boolean => (overtaken.get(from) ?? []).some((middle) => joined(to, middle));
     const notes = new Set<string>();
     const noted: [string, string][] = [];
     for (const record of all) {
@@ -297,7 +304,7 @@ export class DecisionLog {
     }
     const unpaired: SupersessionPair[] = [
       ...clauseEdges.filter(([from, to]) => !notes.has(pair(from, to))).map(([from, to]) => ({ kind: "no-note" as const, from, to })),
-      ...noted.filter(([from, to]) => !edges.has(pair(from, to))).map(([from, to]) => ({ kind: "no-edge" as const, from, to })),
+      ...noted.filter(([from, to]) => !edges.has(pair(from, to)) && !viaChain(from, to)).map(([from, to]) => ({ kind: "no-edge" as const, from, to })),
     ];
     const backlog = unpaired.filter(({ from }) => (created.get(from) ?? "") < PAIRS_FROM);
     return { flagged: unpaired.filter((one) => !backlog.includes(one)), backlog: backlog.length };
@@ -377,7 +384,7 @@ function clausesNamed(text: string, number: number | undefined): string[] {
   return [...new Set([...text.matchAll(named)].flatMap((match) => match[1]!.match(/D\d+/g) ?? []))];
 }
 
-const IN_PLACE_NOTE = /\b(?:narrowed|annotated|replaced|superseded|amended|overtaken|withdrawn)\b[^.\n]*?\bby\s+(ADR-\d+|decision_[0-9a-f]{12})(?![0-9a-f])/gi;
+const IN_PLACE_NOTE = /(?<!\bas\s)(?<!(?:ADR-\d+|decision_[0-9a-f]{12}|D\d+)(?:['’]s)?,\s)(?:\b(?:narrowed|annotated|replaced|superseded|amended|overtaken|withdrawn)\b[^.\n]*?\bby\s+|\brestated\s+in\b[^.\n]*?\b)(ADR-\d+|decision_[0-9a-f]{12})(?![0-9a-f])/gi;
 
 function notesIn(text: string, byNumber: ReadonlyMap<number, string>): string[] {
   return [...text.matchAll(IN_PLACE_NOTE)].flatMap((match) => {

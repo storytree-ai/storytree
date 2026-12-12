@@ -1374,19 +1374,6 @@ test("1.17 · a release whose delete fails rejects with that error, leaves the t
   const failing = {
     query: (sql: unknown, ...rest: unknown[]) =>
       typeof sql === "string" && sql.startsWith("DELETE") ? Promise.reject(failure) : (real.query as (...args: unknown[]) => unknown)(sql, ...rest),
-    connect: async (): Promise<pg.PoolClient> => {
-      const client = await real.connect();
-      return new Proxy(client, {
-        get(target, property) {
-          if (property === "query") {
-            return (sql: unknown, ...rest: unknown[]) =>
-              typeof sql === "string" && sql.startsWith("DELETE") ? Promise.reject(failure) : (target.query as (...args: unknown[]) => unknown)(sql, ...rest);
-          }
-          const value = Reflect.get(target, property) as unknown;
-          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
-        },
-      });
-    },
   } as unknown as pg.Pool;
 
   await assert.rejects(seam.releaseLease(failing, lease.ticket), (error: unknown) => error === failure);

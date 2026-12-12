@@ -6,7 +6,7 @@ import { workStates } from '@storytree/arc-surface';
 import { sheetLayout } from '../view/sheet-navigation.js';
 import { territories, territoryAt } from '../territories/territories.js';
 import type { InstanceDescriptor } from '@storytree/forest-world';
-import { buildPlanetPathways, planetPathwayDrawing, clipToCoast, laneRoutes, plateTransform, rimLoops, routeTrails, seaLaneWidth, SHIPPED_COAST } from '@storytree/forest-world/geometry';
+import { buildPlanetPathways, planetPathwayDrawing, clipToCoast, plateTransform, rimLoops, routeTrails, SHIPPED_COAST } from '@storytree/forest-world/geometry';
 
 const health = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
 const capability = (id: string, dependsOn: string[]) => ({ id, title: id, dependsOn, proposed: true, status: "proposed" as const, contracts: [], health });
@@ -20,7 +20,7 @@ const { spots, radius: RADIUS } = sheetLayout(scene, new Map(storyNodes(tree, []
 const owner = new Map(tree.stories.flatMap(s => s.capabilities.map(c => [c.id, s.id])));
 const links = tree.stories.flatMap(s => s.capabilities.flatMap(c => c.dependsOn.filter(to => owner.get(to) !== s.id).map(to => `${c.id}->${to}`))).sort();
 
-test('3.6 every recorded builds-on link between stories has one continuous lane chain, with shared trunks drawn once, as wide as the lit lanes they carry', () => {
+test('3.6 every recorded builds-on link between stories has one continuous lane chain, with shared trunks routed once', () => {
   const plan = buildPlanetPathways(scene, spots, RADIUS);
   assert.deepEqual(plan.lanes.edges.map(e => `${e.from}->${e.to}`).sort(), links);
   const segments = new Map(plan.lanes.segments.map(s => [s.id, s]));
@@ -43,14 +43,6 @@ test('3.6 every recorded builds-on link between stories has one continuous lane 
     assert.deepEqual([...segment.links].sort(), [...users.get(segment.id)!].sort(), 'no invented or orphan trail');
   }
   assert.ok(plan.lanes.segments.some(s => s.links.length > 1), 'the cost-grid still merges lanes');
-  const lit = laneRoutes(plan.lanes, plan.lanes.edges.map(e => ({ from: e.from, to: e.to, dir: 'up' as const })));
-  for (const segment of plan.lanes.segments) {
-    const middle = segment.points[Math.floor(segment.points.length / 2)]!;
-    for (const lane of lit.filter(l => segment.links.includes(`${l.from}->${l.to}`))) {
-      const i = lane.points.findIndex(p => p.distanceTo(middle) < 1e-9);
-      if (i >= 0) assert.equal(lane.widths[i], seaLaneWidth(segment.links.length), `${segment.id} counts its ${segment.links.length} links`);
-    }
-  }
   assert.equal(buildPlanetPathways(forestScene({ arcs: [], stories: [] }, [], workStates([])), new Map(), RADIUS).lanes.edges.length, 0);
 });
 

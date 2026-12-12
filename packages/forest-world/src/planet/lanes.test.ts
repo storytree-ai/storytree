@@ -3,7 +3,8 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import type { ForestScene, Island } from '../scene.js';
 import { buildPlanetPathways, laneDrawSeconds, laneProgress, laneRoutes, SEA_LANE } from '../geometry.js';
-import { advanceLaneClock, LANE_DASH, laneDashSpans, LANE_MIN_PX, laneScale, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_CAP, SEA_LANE_FILL, seaLaneWidth, type LaneRoute, type LitLink } from './lanes.js';
+import { advanceLaneClock, LANE_MIN_PX, laneScale, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_FILL, type LaneRoute, type LitLink } from './lanes.js';
+import * as rules from './lanes.js';
 import { clearOfLand, gentleCurve, type PlanetLanes, type PlanetPathways } from './pathways.js';
 import { plateTransform } from './planet.js';
 
@@ -16,15 +17,15 @@ const scene: ForestScene = { islands: [island('a', ['a1', 'a2']), island('b', ['
   links: [{ from: 'a2', to: 'a1' }, { from: 'b1', to: 'a1' }, { from: 'b2', to: 'b1' }, { from: 'b2', to: 'a2' }] };
 const spots = new Map([['a', { x: R * Math.sin(0.3), y: 0, z: R * Math.cos(0.3) }], ['b', { x: -R * Math.sin(0.3), y: 0, z: R * Math.cos(0.3) }]]);
 
-test('4.8 a lit link\'s lane is one unbroken solid pale fill at sea between islands, routed on its own from the dock of the island built on to the dock of the island building on it, one pale tone in and out alike', () => {
+test('4.8 a selected story\'s lit lanes are one unbroken solid pale strand per linked story at sea, routed on its own from the dock of the island built on to the dock of the island building on it, one pale tone in and out alike, all of a story pair\'s links one strand', () => {
   const plan = buildPlanetPathways(scene, spots, R);
   const lit: LitLink[] = [{ from: 'b1', to: 'a1', dir: 'down' }, { from: 'b2', to: 'a2', dir: 'up' }, { from: 'a2', to: 'a1', dir: 'up' }];
-  const lanes = laneRoutes(plan.lanes, lit);
-  assert.deepEqual(lanes.map(l => [l.from, l.to, l.colour]), [['b1', 'a1', SEA_LANE_FILL], ['b2', 'a2', SEA_LANE_FILL]],
-    'a link within one island lights nothing, and both ways are one tone');
+  const strands = laneRoutes(plan.lanes, lit);
+  assert.deepEqual(strands.map(l => [l.from, l.to, l.dir, l.colour, l.links]), [['b1', 'a1', 'down', SEA_LANE_FILL, ['b1->a1', 'b2->a2']]],
+    'a link within one island lights nothing, both ways between b and a are one strand in one tone, named by its first link');
   const segments = new Map(plan.lanes.segments.map(s => [s.id, s]));
   const dock = (story: string, link: string) => plan.lanes.docks.find(d => d.story === story && d.links.includes(link))!.point;
-  for (const lane of lanes) {
+  for (const lane of strands) {
     const chain = plan.lanes.edges.find(e => e.from === lane.from && e.to === lane.to)!.segments;
     assert.ok(chain.length > 0);
     const route = chain.flatMap(ref => segments.get(ref.id)!.points);
@@ -38,7 +39,7 @@ test('4.8 a lit link\'s lane is one unbroken solid pale fill at sea between isla
     assert.ok(Math.abs(lane.length - lane.points.slice(1).reduce((sum, p, i) => sum + p.distanceTo(lane.points[i]!), 0)) < 1e-6);
   }
   const [alone] = laneRoutes(plan.lanes, [{ from: 'b1', to: 'a1', dir: 'down' }]);
-  assert.ok(alone!.widths.every(w => w === seaLaneWidth(1)), 'a lane alone is the narrowest line');
+  assert.ok(alone!.widths.length > 0 && alone!.widths.every(w => w === rules.LANE_STRAND.width), 'a strand is one width wherever it runs');
   assert.deepEqual(laneRoutes(plan.lanes, [{ from: 'x', to: 'y', dir: 'up' }]), [], 'a link with no route lights nothing');
 });
 
@@ -77,7 +78,7 @@ test('4.41 a lane never crosses another island\'s land: it is routed around an i
   }
 });
 
-test('4.42 lanes heading the same way share a channel: two islands\' lanes to a far one merge into one trunk, carried as one line', () => {
+test('4.42 lanes heading the same way share a channel: two islands\' lanes to a far one merge into one trunk', () => {
   const at = (angle: number, lean: number) => ({ x: R * Math.sin(angle) * Math.cos(lean), y: R * Math.sin(lean), z: R * Math.cos(angle) * Math.cos(lean) });
   const fan = new Map([['a', at(0.45, 0)], ['b', at(-0.3, 0.1)], ['c', at(-0.3, -0.1)]]);
   const three: ForestScene = { islands: [island('a', ['a1']), island('b', ['b1']), island('c', ['c1'])], links: [{ from: 'b1', to: 'a1' }, { from: 'c1', to: 'a1' }] };
@@ -91,56 +92,120 @@ test('4.42 lanes heading the same way share a channel: two islands\' lanes to a 
   for (const lane of lanes) {
     const i = lane.points.findIndex(p => p.distanceTo(on) < 1e-9);
     assert.ok(i >= 0, 'both run down the trunk\'s one line');
-    assert.equal(lane.widths[i], seaLaneWidth(2), 'a line as wide as the two it carries');
   }
 });
 
-test('4.8 a type-only link stays marked on its lane', () => {
+test('4.8 a strand all of whose links are type-only stays marked on its lane', () => {
   const typed: ForestScene = { ...scene, links: [{ from: 'b1', to: 'a1' }, { from: 'b2', to: 'a2', typeOnly: true }, { from: 'b2', to: 'a1', typeOnly: true }] };
   const plan = buildPlanetPathways(typed, spots, R);
   for (const segment of plan.lanes.segments) {
     assert.equal(segment.typeOnlyLinks ?? 0, segment.links.filter(link => link !== 'b1->a1').length, `${segment.id} counts its type-only links`);
   }
   assert.deepEqual(plan.lanes.edges.map(e => [e.from, e.to, e.typeOnly === true]), [['b1', 'a1', false], ['b2', 'a2', true], ['b2', 'a1', true]]);
-  const lanes = laneRoutes(plan.lanes, [{ from: 'b1', to: 'a1', dir: 'up' }, { from: 'b2', to: 'a2', dir: 'up' }]);
-  assert.deepEqual(lanes.map(lane => lane.typeOnly === true), [false, true]);
+  const mixed = laneRoutes(plan.lanes, [{ from: 'b1', to: 'a1', dir: 'up' }, { from: 'b2', to: 'a2', dir: 'up' }]);
+  assert.deepEqual(mixed.map(lane => [lane.links, lane.typeOnly === true]), [[['b1->a1', 'b2->a2'], false]], 'a strand with any link that is more than a type is not type-only');
+  const typed2 = laneRoutes(plan.lanes, [{ from: 'b2', to: 'a2', dir: 'up' }, { from: 'b2', to: 'a1', dir: 'up' }]);
+  assert.deepEqual(typed2.map(lane => [lane.links, lane.typeOnly === true]), [[['b2->a1', 'b2->a2'], true]], 'a strand all of whose links are type-only stays marked');
 });
 
-test('4.8 lanes sharing a stretch, in and out alike, are one line down its middle, widening smoothly by how many share it up to a cap', () => {
-  const point = (x: number, y: number) => new Vector3(x, y, R);
-  const line = (id: string, from: [number, number], to: [number, number], links: string[]) => ({
-    id, links, points: Array.from({ length: 21 }, (_, i) => point(from[0], from[1]).lerp(point(to[0], to[1]), i / 20)),
-  });
+const sheet = (x: number, y: number) => new Vector3(x, y, R);
+const stepped = (point: (t: number) => [number, number], steps: number) => Array.from({ length: steps + 1 }, (_, i) => sheet(...point(i / steps)));
+
+function bundle(tips: readonly number[], fork: 'near' | 'far', order: readonly number[] = tips.map((_, i) => i)) {
+  const names = tips.map((_, i) => `s${i}`);
   const plan: PlanetLanes = {
     docks: [],
-    segments: [line('left-a', [-20, -10], [-10, 0], ['b1->a1']), line('right-a', [10, 0], [20, -10], ['b1->a1']),
-      line('left-b', [-20, 10], [-10, 0], ['a2->b2']), line('right-b', [10, 0], [20, 10], ['a2->b2']),
-      line('trunk', [-10, 0], [10, 0], ['b1->a1', 'a2->b2'])],
+    segments: [{ id: 'trunk', links: names.map(name => `${name}1->a1`), points: stepped(t => [-160 + 160 * t, 0], 320) },
+      ...tips.map((tip, i) => ({ id: names[i]!, links: [`${names[i]}1->a1`], points: stepped(t => [20 * t, tip * t * t], 40) }))],
+    edges: tips.map((_, i) => ({ from: `${names[i]}1`, to: 'a1',
+      segments: fork === 'near' ? [{ id: names[i]!, reversed: true }, { id: 'trunk', reversed: true }] : [{ id: 'trunk', reversed: false }, { id: names[i]!, reversed: false }],
+      islands: [names[i]!, 'a'] as const })),
+  };
+  const routes = laneRoutes(plan, order.map(i => ({ from: `${names[i]}1`, to: 'a1', dir: 'down' as const })));
+  return { plan, routes, names, index: (route: LaneRoute) => names.findIndex(name => route.from === `${name}1`) };
+}
+const lateral = (points: readonly Vector3[], x: number) => points.reduce((best, p) => Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best).y;
+const spread = (tips: readonly number[], scale: number, at = -80) => {
+  const { plan, routes, index } = bundle(tips, 'near');
+  const strands = rules.strandPoints(plan, routes, scale);
+  return routes.map((route, i) => ({ story: index(route), y: lateral(strands[i]!, at) })).sort((a, b) => a.story - b.story).map(s => s.y);
+};
+const fanned = (count: number) => Array.from({ length: count }, (_, i) => ((count - 1) / 2 - i) * 2);
+const extent = (ys: readonly number[]) => Math.max(...ys) - Math.min(...ys);
+const biggestTurn = (points: readonly Vector3[]) => {
+  const steps = points.slice(1).map((p, i) => p.clone().sub(points[i]!)).filter(step => step.length() > 1e-9);
+  return Math.max(0, ...steps.slice(1).map((step, i) => Math.acos(Math.min(1, step.clone().normalize().dot(steps[i]!.clone().normalize()))) * 180 / Math.PI));
+};
+
+test('4.8 one lit story pair is one strand: its links both ways, grouped in the order the selection first names them, each carrying its links, the segment under each point, one strand width, type-only only when all its links are', () => {
+  const trunk = { id: 'trunk', links: ['b1->a1', 'a2->b2', 'c1->a1'], points: stepped(t => [-30 + 30 * t, 0], 30) };
+  const arm = (id: string, link: string, tip: number) => ({ id, links: [link], points: stepped(t => [20 * t, tip * t], 20) });
+  const plan: PlanetLanes = {
+    docks: [],
+    segments: [trunk, arm('b', 'b1->a1', 10), arm('c', 'c1->a1', -10)],
     edges: [
-      { from: 'b1', to: 'a1', segments: [{ id: 'right-a', reversed: true }, { id: 'trunk', reversed: true }, { id: 'left-a', reversed: true }], islands: ['b', 'a'] },
-      { from: 'a2', to: 'b2', segments: [{ id: 'left-b', reversed: false }, { id: 'trunk', reversed: false }, { id: 'right-b', reversed: false }], islands: ['a', 'b'] },
+      { from: 'b1', to: 'a1', segments: [{ id: 'b', reversed: true }, { id: 'trunk', reversed: true }], islands: ['b', 'a'] },
+      { from: 'a2', to: 'b2', segments: [{ id: 'trunk', reversed: false }, { id: 'b', reversed: false }], islands: ['a', 'b'] },
+      { from: 'c1', to: 'a1', segments: [{ id: 'c', reversed: true }, { id: 'trunk', reversed: true }], islands: ['c', 'a'] },
     ],
   };
-  const [down, up] = laneRoutes(plan, [{ from: 'b1', to: 'a1', dir: 'down' }, { from: 'a2', to: 'b2', dir: 'up' }]);
-  for (const lane of [down!, up!]) lane.points.forEach((p, i) => {
-    if (Math.abs(p.x) < 9.99) {
-      assert.equal(p.y, 0, 'on the shared trunk both run down its middle');
-      assert.equal(lane.widths[i], seaLaneWidth(2), 'wider where two share it');
-    } else if (Math.abs(p.x) > 10.01) assert.equal(lane.widths[i], seaLaneWidth(1), 'the narrowest line where it runs alone');
+  const strands = laneRoutes(plan, [{ from: 'c1', to: 'a1', dir: 'down' }, { from: 'a2', to: 'b2', dir: 'up' }, { from: 'b1', to: 'a1', dir: 'down' }]);
+  assert.deepEqual(strands.map(s => [s.from, s.to, s.dir, s.links]), [['c1', 'a1', 'down', ['c1->a1']], ['a2', 'b2', 'up', ['a2->b2', 'b1->a1']]],
+    'one strand for c, one for b whatever way its links run, named by the first link lit, the c strand first as lit first');
+  const [, both] = strands;
+  assert.ok(both!.points[0]!.distanceTo(sheet(20, 10)) < 1e-9 && both!.points.at(-1)!.distanceTo(sheet(-30, 0)) < 1e-9, 'it runs down the route of its first link: b\'s tip to the trunk\'s far end');
+  assert.equal(both!.stretches.length, both!.points.length, 'a segment named for every point');
+  both!.points.forEach((p, i) => {
+    if (p.x > 1e-9) assert.equal(both!.stretches[i], 'b', `point ${i} lies on b's arm`);
+    if (p.x < -1e-9) assert.equal(both!.stretches[i], 'trunk', `point ${i} lies on the trunk`);
   });
-  const widths = Array.from({ length: 400 }, (_, i) => seaLaneWidth(i + 1));
-  assert.equal(widths[0], 0.32, 'one lane is today\'s single width');
-  assert.equal(Math.max(...widths), SEA_LANE_CAP, 'the busiest trunk reaches the cap');
-  assert.ok(SEA_LANE_CAP <= 1.15 + 1e-9, 'a cap no wider than the old widest step');
-  const full = widths.indexOf(SEA_LANE_CAP);
-  assert.ok(full >= 31, `no step to the cap: below it every link more is wider (cap reached at ${full + 1})`);
-  for (let i = 1; i < full; i++) {
-    assert.ok(widths[i]! > widths[i - 1]!, `${i + 1} sharing is wider than ${i}`);
-    if (i > 1) assert.ok(widths[i]! - widths[i - 1]! <= widths[i - 1]! - widths[i - 2]! + 1e-12, 'each link more adds no more than the last: a smooth curve');
+  assert.ok(strands.every(s => s.widths.length === s.points.length && s.widths.every(w => w === rules.LANE_STRAND.width)), 'every strand one width all along');
+});
+
+test('4.8 strands share a stretch side by side, a strand gap apart and centred on its line, where the whole bundle fits, at each lane scale; one alone stays on its line', () => {
+  assert.deepEqual(rules.LANE_STRAND, { width: 1.5 / 17.6, gap: 2.4 / 17.6, fit: 15, minPx: 1.2 });
+  for (const scale of [1, 4]) for (const count of [1, 2, 3, 4]) {
+    const ys = spread(fanned(count), scale), gap = rules.LANE_STRAND.gap * scale;
+    ys.forEach((y, i) => assert.ok(Math.abs(y - ((count - 1) / 2 - i) * gap) < 2e-3, `${count} strands at scale ${scale}: strand ${i} stands ${y.toFixed(4)} off the line, not ${(((count - 1) / 2 - i) * gap).toFixed(4)}`));
   }
-  assert.ok(widths.slice(full).every(w => w === SEA_LANE_CAP), 'and never past the cap');
-  const eight = fork(Array.from({ length: 8 }, (_, i) => ({ from: `e${i}`, arm: 'east' as const, dir: i % 2 ? 'up' as const : 'down' as const })));
-  assert.equal(eight[0]!.widths[0], seaLaneWidth(8), 'eight on the trunk, in and out alike, count as eight');
+});
+
+test('4.8 where the whole bundle would not fit in 15 ground units, the strands are packed within the resting width curve\'s width for their count less one strand\'s, laid out again at each lane scale', () => {
+  const packed = (count: number, scale: number) => (rules.restWidth(count) - rules.LANE_STRAND.width) * scale;
+  const seven = spread(fanned(7), 16), eight = spread(fanned(8), 16);
+  assert.ok(Math.abs(extent(seven) - 6 * rules.LANE_STRAND.gap * 16) < 2e-3, `seven strands at scale 16 still fit (${(6 * rules.LANE_STRAND.gap * 16).toFixed(2)} wide): ${extent(seven).toFixed(3)}`);
+  assert.ok(Math.abs(extent(eight) - packed(8, 16)) < 2e-3, `eight at scale 16 would take ${(7 * rules.LANE_STRAND.gap * 16).toFixed(2)} so they pack to ${packed(8, 16).toFixed(3)}: ${extent(eight).toFixed(3)}`);
+  const sixteen = fanned(16);
+  assert.ok(Math.abs(extent(spread(sixteen, 1)) - 15 * rules.LANE_STRAND.gap) < 2e-3, 'sixteen at scale 1 stand a gap apart');
+  assert.ok(Math.abs(extent(spread(sixteen, 8)) - packed(16, 8)) < 2e-3, `sixteen at scale 8 pack to ${packed(16, 8).toFixed(3)}: ${extent(spread(sixteen, 8)).toFixed(3)}`);
+  assert.ok(Math.abs(extent(spread(sixteen, 16)) - packed(16, 16)) < 4e-3, 'and again at scale 16: the width curve\'s width, scaled');
+});
+
+test('4.8 on a stretch the strands are ordered by the side each leaves at the fork, whatever order they were lit in, at either end of the route, so they do not cross', () => {
+  const tips = [8, 0, -8];
+  for (const fork of ['near', 'far'] as const) for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+    const { plan, routes, index } = bundle(tips, fork, order);
+    const strands = rules.strandPoints(plan, routes, 4);
+    const named = (story: number) => strands[routes.findIndex(route => index(route) === story)]!;
+    assert.ok(lateral(named(0), -80) - lateral(named(1), -80) > 0.4, `${fork} fork, lit ${order}: the strand to the upper arm stands above the middle one`);
+    assert.ok(lateral(named(1), -80) - lateral(named(2), -80) > 0.4, `${fork} fork, lit ${order}: the middle one above the lower`);
+    for (let x = -150; x <= -3; x += 1.5) {
+      const [up, mid, down] = [0, 1, 2].map(story => lateral(named(story), x));
+      assert.ok(up! >= mid! - 1e-6 && mid! >= down! - 1e-6, `${fork} fork, lit ${order}: no crossing ${x} along the trunk (${up!.toFixed(3)}, ${mid!.toFixed(3)}, ${down!.toFixed(3)})`);
+    }
+  }
+});
+
+test('4.8 strands merge into one line at both ends of their route and ease off and onto the bundle across each junction without a kink', () => {
+  for (const fork of ['near', 'far'] as const) {
+    const { plan, routes } = bundle([8, 0, -8], fork), strands = rules.strandPoints(plan, routes, 4);
+    assert.ok(Math.max(...routes.map((route, i) => Math.abs(lateral(strands[i]!, -80) - lateral(route.points, -80)))) > 0.4, `${fork} fork: the outer strands really are off the line mid-trunk`);
+    routes.forEach((route, i) => {
+      const strand = strands[i]!;
+      assert.ok(strand[0]!.distanceTo(route.points[0]!) < 1e-6 && strand.at(-1)!.distanceTo(route.points.at(-1)!) < 1e-6, `${fork} fork: strand ${i} meets the centre line at both of its ends`);
+      assert.ok(biggestTurn(strand) < 10, `${fork} fork: strand ${i} turns at most ${biggestTurn(strand).toFixed(1)} degrees between steps half a unit long, the centre line's own turn being ${biggestTurn(route.points).toFixed(1)}`);
+    });
+  }
 });
 
 test('4.9 lit lanes start together and their fronts keep one steady pace, so the selection settles in its longest lane\'s time; whole at once under reduced motion', () => {
@@ -234,15 +299,13 @@ function trunkOfThree(): PlanetLanes {
   };
 }
 
-test('4.44 at rest every stretch of every lane is one line half a lane wide however many lanes share it: the trunk three share is drawn once and as wide as an arm, along its route, its distances measured, with no strands, dots or brightness', () => {
+test('4.44 at rest every stretch of every lane is one solid line, wider where more linked story pairs ride it: the trunk three pairs share is drawn once, wider than an arm, along its route, its distances measured, with no strands, dots or brightness', () => {
   const plan = trunkOfThree(), stretches = restLanes(plan);
   assert.deepEqual(stretches.map(s => s.id).sort(), plan.segments.map(s => s.id).sort(), 'one stretch for every segment of the plan, each once');
-  assert.equal(LANE_DASH.width, SEA_LANE_ONE / 2, 'half a lane wide');
   for (const stretch of stretches) {
     const segment = plan.segments.find(s => s.id === stretch.id)!;
-    assert.equal(stretch.width, LANE_DASH.width, `${stretch.id} is half a lane wide, the trunk of three no wider than an arm`);
     assert.deepEqual(stretch.points, segment.points, `${stretch.id} runs along its segment's route`);
-    assert.deepEqual(Object.keys(stretch).sort(), ['along', 'id', 'islands', 'length', 'points', 'width'], 'a line and where it is, with no strands, dots or brightness');
+    assert.deepEqual(Object.keys(stretch).sort(), ['along', 'id', 'islands', 'length', 'pairs', 'points', 'width'], 'a line and where it is, with no strands, dots or brightness');
     const walk = segment.points.map((_, i) => segment.points.slice(1, i + 1).reduce((sum, p, k) => sum + p.distanceTo(segment.points[k]!), 0));
     assert.equal(stretch.along.length, segment.points.length);
     stretch.along.forEach((distance, i) => assert.ok(Math.abs(distance - walk[i]!) < 1e-9, `${stretch.id} point ${i} is ${walk[i]} along, not ${distance}`));
@@ -250,8 +313,11 @@ test('4.44 at rest every stretch of every lane is one line half a lane wide howe
     assert.ok(Math.abs(stretch.length - walk.at(-1)!) < 1e-9 && stretch.along.at(-1) === stretch.length, `${stretch.id} is ${walk.at(-1)} long`);
   }
   assert.equal(stretches.find(s => s.id === 'trunk')!.length, 30);
-  const trunk = stretches.find(s => s.id === 'trunk')!;
-  assert.equal(trunk.width, stretches.find(s => s.id === 'b')!.width, 'a lane alone and three together draw as one line');
+  const trunk = stretches.find(s => s.id === 'trunk')!, arm = stretches.find(s => s.id === 'b')!;
+  assert.deepEqual([trunk.pairs, arm.pairs], [3, 1], 'three story pairs ride the trunk, one an arm');
+  assert.equal(trunk.width, rules.restWidth(3));
+  assert.equal(arm.width, rules.restWidth(1));
+  assert.ok(trunk.width > arm.width, 'the trunk three pairs share is wider than an arm');
   assert.deepEqual(trunk.islands, [['b', 'a'], ['c', 'a'], ['d', 'a']], 'the trunk keeps every island pair of the lanes riding it');
   assert.ok(restShown(trunk, () => 1) && !restShown(stretches.find(s => s.id === 'b')!, story => story === 'b' ? 0.5 : 1), 'in a growth a stretch shows once both islands of a lane on it have risen (4.33)');
   assert.ok(restShown(trunk, story => story === 'b' ? 0.5 : 1), 'the trunk shows while another of its lanes stands');
@@ -259,49 +325,25 @@ test('4.44 at rest every stretch of every lane is one line half a lane wide howe
   assert.deepEqual(restLanes(bare), [], 'a stretch of no length draws nothing');
 });
 
-test('4.44 the dashed line has the picked mock\'s dashes: 10 px long and 7 px apart at 2.2 px a ground unit with lanes drawn eight times, so a lane is 5.6 px, in the lane blue at 0.75 and dimmed to 0.7 of that', () => {
-  const pixel = 1 / (2.2 * 8);
-  assert.ok(Math.abs(LANE_DASH.dash - 10 * pixel) < 1e-9, `dashes ${LANE_DASH.dash} long`);
-  assert.ok(Math.abs(LANE_DASH.gap - 7 * pixel) < 1e-9, `gaps ${LANE_DASH.gap} long`);
-  assert.ok(Math.abs(SEA_LANE_ONE / pixel - 5.632) < 1e-9, 'one lane is about 5.6 px');
-  assert.equal(LANE_DASH.opacity, 0.75);
-  assert.equal(LANE_DASH.dim, 0.7);
+test('4.44 a stretch\'s width counts the distinct linked story pairs riding it, never its capability links: two stories with any number of links between them, either way round, count once', () => {
+  const plan = trunkOfThree(), trunk = plan.segments.find(s => s.id === 'trunk')!, arm = plan.segments.find(s => s.id === 'b')!;
+  trunk.links.push('b2->a2', 'a3->b3');
+  arm.links.push('b2->a2', 'a3->b3');
+  plan.edges.push(
+    { from: 'b2', to: 'a2', segments: [{ id: 'b', reversed: true }, { id: 'trunk', reversed: true }], islands: ['b', 'a'] },
+    { from: 'a3', to: 'b3', segments: [{ id: 'trunk', reversed: false }, { id: 'b', reversed: false }], islands: ['a', 'b'] },
+  );
+  const stretches = restLanes(plan);
+  assert.deepEqual(stretches.map(s => [s.id, s.pairs]).sort(), [['b', 1], ['c', 1], ['d', 1], ['trunk', 3]], 'three links between b and a, two of them against the grain, are one pair');
+  assert.deepEqual(stretches.map(s => [s.id, s.width]).sort(), [['b', rules.restWidth(1)], ['c', rules.restWidth(1)], ['d', rules.restWidth(1)], ['trunk', rules.restWidth(3)]]);
 });
 
-const closeTo = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-
-test('4.44 each stretch\'s dashes are spans from half a gap in, one dash long and one period apart, the last cut where the end\'s half gap begins, none starting past it', () => {
-  const { dash, gap } = LANE_DASH, period = dash + gap;
-  const cut = laneDashSpans(gap / 2 + 3 * period + dash / 2 + gap / 2);
-  assert.equal(cut.length, 4, 'three whole dashes and a cut one');
-  [0, 1, 2].forEach(k => assert.ok(closeTo(cut[k]![0], gap / 2 + k * period) && closeTo(cut[k]![1], gap / 2 + k * period + dash), `dash ${k} runs ${cut[k]}`));
-  assert.ok(closeTo(cut[3]![0], gap / 2 + 3 * period) && closeTo(cut[3]![1], gap / 2 + 3 * period + dash / 2), `the last is cut at the end's half gap: ${cut[3]}`);
-  const gapEnd = laneDashSpans(2 * period + gap / 2);
-  assert.equal(gapEnd.length, 2, 'a dash that would start in the end\'s half gap is not drawn');
-  assert.ok(closeTo(gapEnd[1]![1], gap / 2 + period + dash), 'the last whole dash is untouched');
-  assert.deepEqual(laneDashSpans(0), [], 'a stretch of no length has no dashes');
-  assert.deepEqual(laneDashSpans(gap * 0.9), [], 'nor one too short for a dash between its two half gaps');
-  const only = laneDashSpans(gap + 0.1);
-  assert.equal(only.length, 1);
-  assert.ok(closeTo(only[0]![0], gap / 2) && closeTo(only[0]![1], gap / 2 + 0.1), 'a short stretch is one dash cut to fit');
-  for (const scale of [1, 2, 4]) for (let length = 0; length < 30; length += 0.37) {
-    const spans = laneDashSpans(length, scale), edge = gap * scale / 2;
-    spans.forEach(([from, to], i) => {
-      assert.ok(from >= edge - 1e-9 && to <= length - edge + 1e-9 && to > from, `${length}: ${from}..${to} keeps half a gap from both ends`);
-      if (i > 0) assert.ok(closeTo(from - spans[i - 1]![0], period * scale), 'one period from the last dash');
-      if (i < spans.length - 1) assert.ok(closeTo(to - from, dash * scale), 'a whole dash unless last');
-    });
+test('4.44 the resting line\'s width is 1.8 x pairs^0.42 px at 17.6 px a ground unit, drawn solid in the lane blue at 0.78, dimmed to 0.38 while a story is selected, never under 1.2 px', () => {
+  assert.deepEqual(rules.LANE_REST, { opacity: 0.78, dimmed: 0.38, minPx: 1.2 });
+  for (const [pairs, px] of [[1, 1.8], [6, 3.82], [61, 10.12]] as const) {
+    assert.ok(Math.abs(rules.restWidth(pairs) * 17.6 - px) < 0.05, `${pairs} pairs are ${(rules.restWidth(pairs) * 17.6).toFixed(2)} px at the mock's closer zoom, not ${px}`);
   }
-});
-
-test('4.44 zoomed out, a stretch\'s dash spans scale with the lane size: at scale 2 they start twice as far in, run twice as long and repeat twice as far apart', () => {
-  const { dash, gap } = LANE_DASH, period = dash + gap, length = 2 * gap + 6 * period + dash;
-  const double = laneDashSpans(length, 2);
-  assert.equal(double.length, 4);
-  [0, 1, 2].forEach(k => assert.ok(closeTo(double[k]![0], gap + 2 * k * period) && closeTo(double[k]![1], gap + 2 * k * period + 2 * dash), `dash ${k} runs ${double[k]}`));
-  assert.ok(closeTo(double[3]![0], gap + 6 * period) && closeTo(double[3]![1], length - gap), 'the last cut at a doubled half gap from the end');
-  assert.ok(laneDashSpans(length).length > double.length, 'bigger dashes, fewer of them');
-  assert.deepEqual(laneDashSpans(length, 1), laneDashSpans(length), 'scale 1 is the default');
+  assert.ok(rules.restWidth(2) > rules.restWidth(1) && rules.restWidth(2) - rules.restWidth(1) > rules.restWidth(3) - rules.restWidth(2), 'each pair more adds less than the last');
 });
 
 test('4.44 a lane\'s route bends in gentle curves, not corners: a right-angle bend becomes an arc that keeps its ends and stays near the route', () => {
@@ -342,18 +384,7 @@ test('4.41 a curved lane still keeps off land: each stretch takes the widest cur
   assert.deepEqual(clearOfLand(corner, new Map([['c', across]])), corner, 'where no curve keeps clear, the routed line as it is');
 });
 
-test('4.8 a selected story fills only its share of each stretch, as wide as its own lit lanes there and never wider than the stretch', () => {
-  const plan = trunkOfThree();
-  const lanes = laneRoutes(plan, [{ from: 'b1', to: 'a1', dir: 'down' }, { from: 'c1', to: 'a1', dir: 'down' }]);
-  for (const lane of lanes) lane.points.forEach((p, i) => {
-    if (p.x < -1e-9) {
-      assert.equal(lane.widths[i], seaLaneWidth(2), 'on the trunk it carries two of three: two lanes\' width');
-      assert.ok(lane.widths[i]! < seaLaneWidth(3), 'partly filled: narrower than the trunk');
-    } else if (p.x > 1e-9) assert.equal(lane.widths[i], seaLaneWidth(1), 'alone on its arm it fills the arm');
-  });
-});
-
-test('4.44 zoomed out past the mock\'s one-lane width on screen, every lane size scales up together by a power of two, so lanes stay seen and the dashes keep their places within a step', () => {
+test('4.44 zoomed out past the mock\'s one-lane width on screen, every lane size scales up together by a power of two, so lanes stay seen', () => {
   assert.equal(laneScale(0.01), 1, 'zoomed in, lanes are their ground width');
   for (const worldPerPixel of [0.2, 0.5, 1, 1.7, 4]) {
     const scale = laneScale(worldPerPixel), px = SEA_LANE_ONE * scale / worldPerPixel;

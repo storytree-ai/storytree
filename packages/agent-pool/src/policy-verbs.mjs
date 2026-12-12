@@ -3,7 +3,6 @@ import { hostname } from "node:os";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 
 import { compilePolicy, POLICY_FIELDS, policyRecord, seedPolicy, setPolicy } from "./policy.mjs";
-import { cloudLog } from "./cloud.mjs";
 import { poolConfig } from "./pool-config.mjs";
 
 const SEED_AND_COMPILE_ABSENT = "the command line only: it makes the record once from a machine's file, or writes the record into that file, and both are done by hand on the machine whose file it is";
@@ -108,6 +107,7 @@ const cloudLogVerb = verb({
     lines: { kind: "text", optional: true, describe: "how many of the last transcript lines to show per lane; 20 unless given" },
   },
   async act({ increment, lines }, context) {
+    const { cloudLog } = await import("./cloud.mjs");
     const options = lines === undefined || lines === "" ? {} : { lines: Number(lines) };
     return { text: await cloudLog(context.log, context.project, increment, options) };
   },

@@ -112,115 +112,140 @@ interface Laid { arc: number[]; runs: Run[]; chain: Ref[] }
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const FAN = 9 * SEA_LANE_ONE, FADE = 40, BLEND = 26 * PIXEL, SMOOTHING = 6 * PIXEL + 0.2, LOOK = 25, HEADING = 12;
 
-export function strandPoints(plan: Pick<PlanetLanes, 'segments'>, routes: readonly Lane[], scale: number): Vector3[][] {
+interface Table { has(id: string): boolean; length(id: string): number; size(id: string): number; indexOn(id: string, point: Vector3): number; at(id: string, distance: number): Vector3 }
+interface Bundle { place: Map<number, number>; step: number; half: number }
+
+function tableOf(plan: Pick<PlanetLanes, 'segments'>): Table {
   const segments = new Map(plan.segments.map(segment => {
     const along = [0];
     for (let i = 1; i < segment.points.length; i++) along.push(along[i - 1]! + segment.points[i]!.distanceTo(segment.points[i - 1]!));
     return [segment.id, { points: segment.points, along, length: along.at(-1)! }] as const;
   }));
-  const at = (id: string, distance: number): Vector3 => {
-    const { points, along, length } = segments.get(id)!, d = Math.max(0, Math.min(length, distance));
-    let lo = 0, hi = points.length - 1;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (along[mid]! <= d) lo = mid; else hi = mid; }
-    return points[lo]!.clone().lerp(points[hi]!, (d - along[lo]!) / (along[hi]! - along[lo]! || 1));
+  return {
+    has: id => segments.has(id),
+    length: id => segments.get(id)!.length,
+    size: id => segments.get(id)!.points.length,
+    indexOn: (id, point) => segments.get(id)!.points.findIndex(p => p.distanceTo(point) < 1e-6),
+    at(id, distance) {
+      const { points, along, length } = segments.get(id)!, d = Math.max(0, Math.min(length, distance));
+      let lo = 0, hi = points.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (along[mid]! <= d) lo = mid; else hi = mid; }
+      return points[lo]!.clone().lerp(points[hi]!, (d - along[lo]!) / (along[hi]! - along[lo]! || 1));
+    },
   };
-  const indexOn = (id: string, point: Vector3) => segments.get(id)!.points.findIndex(p => p.distanceTo(point) < 1e-6);
-  const laid: Laid[] = routes.map(route => {
-    const arc = [0];
-    for (let i = 1; i < route.points.length; i++) arc.push(arc[i - 1]! + route.points[i]!.distanceTo(route.points[i - 1]!));
-    const runs: Run[] = [];
-    route.stretches.forEach((id, k) => {
-      if (id === undefined || !segments.has(id)) return;
-      const last = runs.at(-1);
-      if (last !== undefined && last.id === id && last.last === k - 1) { last.last = k; last.end = arc[k]!; return; }
-      const joined = last !== undefined && last.last === k - 1;
-      runs.push({ id, reversed: false, first: k, last: k, start: joined ? arc[k - 1]! : arc[k]!, end: arc[k]!, joined });
-    });
-    for (const run of runs) {
-      const from = indexOn(run.id, route.points[run.first]!), to = indexOn(run.id, route.points[run.last]!), size = segments.get(run.id)!.points.length;
-      run.reversed = run.first === run.last ? from === 0 && size > 1 : to < from;
-    }
-    return { arc, runs, chain: runs.map(run => [run.id, run.reversed] as const) };
+}
+
+function layOut(table: Table, route: Lane): Laid {
+  const arc = [0];
+  for (let i = 1; i < route.points.length; i++) arc.push(arc[i - 1]! + route.points[i]!.distanceTo(route.points[i - 1]!));
+  const runs: Run[] = [];
+  route.stretches.forEach((id, k) => {
+    if (id === undefined || !table.has(id)) return;
+    const last = runs.at(-1);
+    if (last !== undefined && last.id === id && last.last === k - 1) { last.last = k; last.end = arc[k]!; return; }
+    const joined = last !== undefined && last.last === k - 1;
+    runs.push({ id, reversed: false, first: k, last: k, start: joined ? arc[k - 1]! : arc[k]!, end: arc[k]!, joined });
   });
+  for (const run of runs) {
+    const from = table.indexOn(run.id, route.points[run.first]!), to = table.indexOn(run.id, route.points[run.last]!);
+    run.reversed = run.first === run.last ? from === 0 && table.size(run.id) > 1 : to < from;
+  }
+  return { arc, runs, chain: runs.map(run => [run.id, run.reversed] as const) };
+}
 
-  const walk = (chain: readonly Ref[], id: string, end: 0 | 1): Ref[] => {
-    const k = chain.findIndex(ref => ref[0] === id), forward = (end === 1) !== chain[k]![1];
-    return forward ? chain.slice(k + 1) : chain.slice(0, k).reverse().map(([i, r]) => [i, !r] as const);
-  };
-  const along = (list: readonly Ref[], distance: number): Vector3 => {
-    let point = at(list[0]![0], 0);
-    for (const [id, reversed] of list) {
-      const { length } = segments.get(id)!;
-      if (distance <= length) return at(id, reversed ? length - distance : distance);
-      distance -= length;
-      point = at(id, reversed ? 0 : length);
-    }
-    return point;
-  };
-  const side = (prev: Ref, wa: readonly Ref[], wb: readonly Ref[]) => {
-    const { length } = segments.get(prev[0])!, reach = Math.min(HEADING, length);
-    const from = at(prev[0], prev[1] ? 0 : length), back = at(prev[0], prev[1] ? reach : length - reach);
-    const normal = from.clone().normalize(), flat = (v: Vector3) => v.addScaledVector(normal, -v.dot(normal));
-    const heading = flat(from.clone().sub(back)).normalize(), right = heading.clone().cross(normal);
-    const angle = (w: readonly Ref[]) => { const d = flat(along(w, LOOK).sub(from)); return Math.atan2(d.dot(right), d.dot(heading)); };
-    return angle(wa) - angle(wb);
-  };
-  const compare = (id: string, a: Laid, b: Laid) => {
-    let sum = 0;
-    for (const end of [1, 0] as const) {
-      const wa = walk(a.chain, id, end), wb = walk(b.chain, id, end);
-      let prev: Ref = [id, end === 0], k = 0;
-      while (wa[k] !== undefined && wb[k] !== undefined && wa[k]![0] === wb[k]![0]) prev = wa[k++]!;
-      if (wa[k] === undefined || wb[k] === undefined) continue;
-      sum += Math.sign(side(prev, wa.slice(k), wb.slice(k))) * (end === 1 ? 1 : -1);
-    }
-    return sum;
-  };
+function walk(chain: readonly Ref[], id: string, end: 0 | 1): Ref[] {
+  const k = chain.findIndex(ref => ref[0] === id), forward = (end === 1) !== chain[k]![1];
+  return forward ? chain.slice(k + 1) : chain.slice(0, k).reverse().map(([i, r]) => [i, !r] as const);
+}
 
-  const gap = LANE_STRAND.gap * scale;
-  const bundles = new Map<string, { place: Map<number, number>; step: number; half: number }>();
-  for (const id of segments.keys()) {
+function along(table: Table, list: readonly Ref[], distance: number): Vector3 {
+  let point = table.at(list[0]![0], 0);
+  for (const [id, reversed] of list) {
+    const length = table.length(id);
+    if (distance <= length) return table.at(id, reversed ? length - distance : distance);
+    distance -= length;
+    point = table.at(id, reversed ? 0 : length);
+  }
+  return point;
+}
+
+function side(table: Table, prev: Ref, wa: readonly Ref[], wb: readonly Ref[]): number {
+  const length = table.length(prev[0]), reach = Math.min(HEADING, length);
+  const from = table.at(prev[0], prev[1] ? 0 : length), back = table.at(prev[0], prev[1] ? reach : length - reach);
+  const normal = from.clone().normalize(), flat = (v: Vector3) => v.addScaledVector(normal, -v.dot(normal));
+  const heading = flat(from.clone().sub(back)).normalize(), right = heading.clone().cross(normal);
+  const angle = (w: readonly Ref[]) => { const d = flat(along(table, w, LOOK).sub(from)); return Math.atan2(d.dot(right), d.dot(heading)); };
+  return angle(wa) - angle(wb);
+}
+
+function compare(table: Table, id: string, a: Laid, b: Laid): number {
+  let sum = 0;
+  for (const end of [1, 0] as const) {
+    const wa = walk(a.chain, id, end), wb = walk(b.chain, id, end);
+    let prev: Ref = [id, end === 0], k = 0;
+    while (wa[k] !== undefined && wb[k] !== undefined && wa[k]![0] === wb[k]![0]) prev = wa[k++]!;
+    if (wa[k] === undefined || wb[k] === undefined) continue;
+    sum += Math.sign(side(table, prev, wa.slice(k), wb.slice(k))) * (end === 1 ? 1 : -1);
+  }
+  return sum;
+}
+
+function bundlesOf(table: Table, laid: readonly Laid[], scale: number): Map<string, Bundle> {
+  const gap = LANE_STRAND.gap * scale, bundles = new Map<string, Bundle>();
+  for (const id of new Set(laid.flatMap(l => l.runs.map(run => run.id)))) {
     const riders = laid.flatMap((l, i) => l.runs.some(run => run.id === id) ? [i] : []);
-    if (riders.length === 0) continue;
-    const rank = new Map(riders.map(a => [a, riders.reduce((n, b) => n + (a === b ? 0 : compare(id, laid[a]!, laid[b]!)), 0)]));
+    const rank = new Map(riders.map(a => [a, riders.reduce((n, b) => n + (a === b ? 0 : compare(table, id, laid[a]!, laid[b]!)), 0)]));
     riders.sort((a, b) => rank.get(a)! - rank.get(b)! || a - b);
     const m = riders.length;
     const step = m < 2 ? 0 : (m - 1) * gap <= LANE_STRAND.fit ? gap : Math.max(0, restWidth(m) - LANE_STRAND.width) * scale / (m - 1);
     bundles.set(id, { place: new Map(riders.map((r, i) => [r, i])), step, half: (m - 1) / 2 * step });
   }
+  return bundles;
+}
 
+function offsetsAlong(laid: Laid, route: number, bundles: ReadonlyMap<string, Bundle>, scale: number): number[] {
+  const { arc, runs } = laid, first = runs[0]!.first, last = runs.at(-1)!.last, total = arc[last]! - arc[first]!;
+  const level = runs.map(run => { const b = bundles.get(run.id)!; return (b.place.get(route)! - (b.place.size - 1) / 2) * b.step * (run.reversed ? -1 : 1); });
+  const fan = (id: string) => Math.min(Math.max(FAN * scale, 4 * bundles.get(id)!.half), total / 2);
+  const offset = new Array<number>(arc.length).fill(0);
+  runs.forEach((run, i) => {
+    const length = run.end - run.start, blend = Math.min(FADE, Math.max(BLEND * scale, bundles.get(run.id)!.half)), next = runs[i + 1];
+    for (let k = run.first; k <= run.last; k++) {
+      const u = arc[k]! - run.start, w = arc[k]! - arc[first]!;
+      let o = level[i]!;
+      if (i > 0 && run.joined && u < blend) o = level[i - 1]! + (level[i]! - level[i - 1]!) * smooth(0.5 + 0.5 * u / blend);
+      if (next !== undefined && next.joined && length - u < blend) o += (level[i + 1]! - level[i]!) * smooth(0.5 - 0.5 * (length - u) / blend);
+      const ease = Math.min(1, w / fan(runs[0]!.id), (total - w) / fan(runs.at(-1)!.id));
+      offset[k] = o * smooth(Math.max(0, Number.isNaN(ease) ? 0 : ease));
+    }
+  });
+  return offset;
+}
+
+function averaged(arc: readonly number[], offset: readonly number[], first: number, last: number, radius: number): (k: number) => number {
+  const n = arc.length, cumulative = [0];
+  for (let k = 1; k < n; k++) cumulative.push(cumulative[k - 1]! + (offset[k - 1]! + offset[k]!) / 2 * (arc[k]! - arc[k - 1]!));
+  const integral = (a: number) => {
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arc[mid]! <= a) lo = mid; else hi = mid; }
+    const span = arc[hi]! - arc[lo]! || 1, t = a - arc[lo]!;
+    return cumulative[lo]! + offset[lo]! * t + (offset[hi]! - offset[lo]!) / (2 * span) * t * t;
+  };
+  return k => {
+    const reach = Math.min(radius, arc[k]! - arc[first]!, arc[last]! - arc[k]!);
+    return reach > 1e-9 ? (integral(arc[k]! + reach) - integral(arc[k]! - reach)) / (2 * reach) : offset[k]!;
+  };
+}
+
+export function strandPoints(plan: Pick<PlanetLanes, 'segments'>, routes: readonly Lane[], scale: number): Vector3[][] {
+  const table = tableOf(plan), laid = routes.map(route => layOut(table, route)), bundles = bundlesOf(table, laid, scale);
   return routes.map((route, r) => {
     const { arc, runs } = laid[r]!, n = route.points.length;
     if (runs.length === 0) return route.points.map(p => p.clone());
-    const offsets = runs.map(run => { const b = bundles.get(run.id)!; return (b.place.get(r)! - (b.place.size - 1) / 2) * b.step * (run.reversed ? -1 : 1); });
-    const first = runs[0]!.first, last = runs.at(-1)!.last, total = arc[last]! - arc[first]!;
-    const fan = (id: string) => Math.max(FAN * scale, 4 * bundles.get(id)!.half);
-    const offset = new Array<number>(n).fill(0);
-    runs.forEach((run, i) => {
-      const length = run.end - run.start, blend = Math.min(FADE, Math.max(BLEND * scale, bundles.get(run.id)!.half));
-      for (let k = run.first; k <= run.last; k++) {
-        const u = arc[k]! - run.start;
-        let o = offsets[i]!;
-        if (i > 0 && run.joined && u < blend) o = offsets[i - 1]! + (offsets[i]! - offsets[i - 1]!) * smooth(0.5 + 0.5 * u / blend);
-        const next = runs[i + 1];
-        if (next !== undefined && next.joined && length - u < blend) o += (offsets[i + 1]! - offsets[i]!) * smooth(0.5 - 0.5 * (length - u) / blend);
-        const w = arc[k]! - arc[first]!, ease = Math.min(1, w / Math.min(fan(runs[0]!.id), total / 2), (total - w) / Math.min(fan(runs.at(-1)!.id), total / 2));
-        offset[k] = o * smooth(Math.max(0, Number.isNaN(ease) ? 0 : ease));
-      }
-    });
-    const radius = SMOOTHING * scale;
-    const cumulative = [0];
-    for (let k = 1; k < n; k++) cumulative.push(cumulative[k - 1]! + (offset[k - 1]! + offset[k]!) / 2 * (arc[k]! - arc[k - 1]!));
-    const integral = (a: number) => {
-      let lo = 0, hi = n - 1;
-      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arc[mid]! <= a) lo = mid; else hi = mid; }
-      const span = arc[hi]! - arc[lo]! || 1, t = a - arc[lo]!;
-      return cumulative[lo]! + offset[lo]! * t + (offset[hi]! - offset[lo]!) / (2 * span) * t * t;
-    };
+    const first = runs[0]!.first, last = runs.at(-1)!.last;
+    const smoothed = averaged(arc, offsetsAlong(laid[r]!, r, bundles, scale), first, last, SMOOTHING * scale);
     return route.points.map((p, k) => {
-      if (k < first || k > last) return p.clone();
-      const reach = Math.min(radius, arc[k]! - arc[first]!, arc[last]! - arc[k]!);
-      const o = reach > 1e-9 ? (integral(arc[k]! + reach) - integral(arc[k]! - reach)) / (2 * reach) : offset[k]!;
+      const o = k < first || k > last ? 0 : smoothed(k);
       if (o === 0) return p.clone();
       const radial = p.clone().normalize(), tangent = route.points[Math.min(n - 1, k + 1)]!.clone().sub(route.points[Math.max(0, k - 1)]!);
       return p.clone().addScaledVector(tangent.cross(radial).normalize(), o);

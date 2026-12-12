@@ -92,6 +92,21 @@ test("3.59 · pool cloud log shows the sessions that claimed the increment even 
   });
 });
 
+test("3.59 · pool cloud log prints the claim history oldest first even when the claim lines were appended newest first", async () => {
+  await withLog(async (log, project) => {
+    const session = `${project}-lane`;
+    const claim = (kind, at) => log.append(project, { session, source: "tool", kind, increment: INCREMENT, reason: "cloud lane" }, { at });
+    await claim("released", "2026-12-03T08:00:00.000Z");
+    await claim("claimed", "2026-12-01T10:00:00.000Z");
+    await claim("claimed", "2026-12-02T09:15:00.000Z");
+
+    const shown = await cloud.cloudLog(log, project, INCREMENT);
+    const at = ["2026-12-01T10:00:00.000Z", "2026-12-02T09:15:00.000Z", "2026-12-03T08:00:00.000Z"];
+    for (const stamp of at) assert.ok(shown.includes(stamp), `${stamp} in:\n${shown}`);
+    assert.ok(shown.indexOf(at[0]) < shown.indexOf(at[1]) && shown.indexOf(at[1]) < shown.indexOf(at[2]), `oldest first:\n${shown}`);
+  });
+});
+
 test("3.59 · pool cloud log for an increment no beat, transcript or claim names answers that nothing was found, and does not throw", async () => {
   await withLog(async (log, project) => {
     await log.beats.beat(project, `${project}-lane`, { lane: true, increment: OTHER });
@@ -113,7 +128,7 @@ test("3.59 · pool cloud log is a command-only verb in the pool family's inner f
     assert.equal(logVerb.command.family, "pool cloud");
     assert.equal(logVerb.tool?.name, undefined, "command only: no tool");
     assert.equal(logVerb.inputs.increment.word, 0);
-    assert.ok(logVerb.inputs.lines, "an optional lines input");
+    assert.equal(logVerb.inputs.lines?.optional, true, "lines is declared as an optional input");
 
     const lane = `${project}-lane`;
     await log.beats.beat(project, lane, { lane: true, increment: INCREMENT });

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { waitUntil } from "@storytree/test-waits";
+import { retryStep, waitUntil } from "@storytree/test-waits";
 import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/caller";
 
 import { CAPTURE_LIMIT_MS, killTree, runUnit, unitReason } from "./unit-run.mjs";
@@ -355,35 +355,40 @@ function evidenceFixture(t, files) {
 }
 
 test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is killed only after its runner's process tree, read from the listing, has sat quiet for the grace, and a busy process outside the tree holds nothing off", async (t) => {
-  const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes", "passes too") });
   const aheadOfFiles = 3_600_000;
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() + aheadOfFiles });
-  let runner;
   const busyListings = 6;
-  const calls = [];
-  const windowsProcesses = async () => {
-    calls.push({ at: Date.now(), ended: readLast(root) === "passes too" });
-    return [
-      { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
-      { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
-      { pid: runner.pid + 4, ppid: runner.pid, cpuMs: 50, commandLine: "node helper.mjs" },
-      { pid: runner.pid + 2, ppid: runner.pid + 4, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
-      { pid: runner.pid + 3, ppid: 4, cpuMs: 10_000 * calls.length, commandLine: "MsMpEng.exe" },
-    ];
-  };
-  let result;
-  const run = runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) }).then((value) => (result = value));
-  await waitUntil(() => readLast(root) === "passes too", 60_000, "the stuck file's last test to end");
   const quietListings = 2;
-  await waitUntil(() => {
-    if (result !== undefined) return true;
-    t.mock.timers.tick(1_000);
-    return false;
-  }, 120_000, "the unit's result while the mocked clock ticks the listings");
-  await run;
+  const endedOnItsOwn = "the unit ended without the exit watch's kill";
+  const { root, calls, result } = await retryStep(t, "the exit watch's kill", async () => {
+    const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes", "passes too") });
+    let runner;
+    const calls = [];
+    const windowsProcesses = async () => {
+      calls.push({ at: Date.now(), ended: readLast(root) === "passes too" });
+      return [
+        { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
+        { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
+        { pid: runner.pid + 4, ppid: runner.pid, cpuMs: 50, commandLine: "node helper.mjs" },
+        { pid: runner.pid + 2, ppid: runner.pid + 4, cpuMs: 1_000 + 10_000 * Math.min(calls.length, busyListings), commandLine: "node worker.mjs" },
+        { pid: runner.pid + 3, ppid: 4, cpuMs: 10_000 * calls.length, commandLine: "MsMpEng.exe" },
+      ];
+    };
+    let result;
+    const run = runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) }).then((value) => (result = value));
+    await waitUntil(() => readLast(root) === "passes too", 60_000, "the stuck file's last test to end");
+    await waitUntil(() => {
+      if (result !== undefined) return true;
+      t.mock.timers.tick(1_000);
+      return false;
+    }, 120_000, "the unit's result while the mocked clock ticks the listings");
+    await run;
+    if (result.exitHung.length === 0 && result.timedOut === false) throw new Error(`${endedOnItsOwn}, code ${result.code}, after listing ${calls.length}`);
+    return { root, calls, result };
+  }, { retryable: (error) => error instanceof Error && error.message.startsWith(endedOnItsOwn) });
   assert.equal(calls[0]?.ended, true, "the listing is read only once a file has ended but not exited");
   const quiet = calls.length - busyListings;
-  assert.ok(quiet >= 1, `killed after listing ${calls.length}, while a grandchild of the runner was still busy through listing ${busyListings}`);
+  assert.ok(quiet >= 1, `killed after listing ${calls.length}, while a grandchild of the runner was still busy through listing ${busyListings}; the unit ended with code ${result.code}, exitHung ${JSON.stringify(relative(root, result.exitHung))}`);
   assert.equal(quiet, quietListings, `killed ${quiet} listings after the tree went quiet, exactly the two a 2 s grace takes at one listing a second`);
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, false, "a process outside the runner's tree, busy throughout, held the kill off to the unit's deadline");

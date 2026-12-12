@@ -15,7 +15,7 @@ const phase = message => console.error(`[chart lanes +${Math.round(performance.n
 const until = async (page, what, predicate, arg, timeout = 180_000) => { phase(`wait for ${what}`); await page.waitForFunction(predicate, arg, { timeout, polling: 200 }); };
 const library = seed.tree.stories.find(story => story.title === 'The library').id;
 const sea = page => page.evaluate(() => {
-  const rest = window.__globe.scene.getObjectByName('pathways:rest-lanes'), dashes = rest?.getObjectByName('lane-dashes');
+  const rest = window.__globe.scene.getObjectByName('pathways:rest-lanes'), dashes = rest?.getObjectByName('lane-rest');
   const lit = window.__globe.scene.getObjectByName('pathways:selection-lanes')?.userData.lanes ?? [];
   return { stretches: rest?.userData.stretches ?? 0,
     opacity: Number((dashes?.material.uniforms.uOpacity.value ?? 0).toFixed(3)), lit: lit.length };
@@ -48,11 +48,11 @@ await runCapture({
   views: [{
     name: 'at-rest', prepare: still,
     measure: async ({ page }) => (results.rest = await sea(page)),
-    expect: found => assert.ok(found.stretches > 0 && found.lit === 0 && found.opacity === 0.75, 'at rest every stretch is one dashed line, none filled'),
+    expect: found => assert.ok(found.stretches > 0 && found.lit === 0 && found.opacity === 0.78, 'at rest every stretch is one dashed line, none filled'),
   }, {
     name: 'the-library-selected', prepare: selectLibrary,
     measure: async ({ page }) => (results.library = await sea(page)),
-    expect: found => assert.ok(found.lit > 0 && found.stretches === results.rest.stretches && found.opacity < 0.75, 'The library fills its lanes over the dashes, dimmed'),
+    expect: found => assert.ok(found.lit > 0 && found.stretches === results.rest.stretches && found.opacity < 0.78, 'The library fills its lanes over the dashes, dimmed'),
   }],
 });
 writeFileSync(path.join(captureOutput(pictures), 'measurements.json'), JSON.stringify(results, null, 1) + '\n');

@@ -995,3 +995,394 @@ test("1.8 · `storytree leases move` of a ticket that already holds a place is r
   assert.deepEqual(await moves.movesOf(db, key), []);
   await held.release();
 });
+
+type Ending = "released" | "refused" | "abandoned" | "reaped";
+
+interface HistoryRow {
+  ticket: number;
+  key: string;
+  session: string | null;
+  reason: string;
+  machine: string;
+  pid: number;
+  since: Date;
+  held_at: Date | null;
+  ended_at: Date;
+  ending: Ending;
+}
+
+interface HistoryEntry {
+  ticket: string;
+  key: string;
+  reason: string;
+  machine: string;
+  pid: number;
+  session?: string;
+  since: Date;
+  heldAt?: Date;
+  endedAt: Date;
+  ending: Ending;
+}
+
+const history = leases as unknown as { historyOf(db: pg.Pool, key: string, since?: Date): Promise<HistoryEntry[]> };
+
+const historyRows = async (db: pg.Pool, key: string): Promise<HistoryRow[]> =>
+  (await db.query<HistoryRow>("SELECT ticket, key, session, reason, machine, pid, since, held_at, ended_at, ending FROM lease_history WHERE key = $1 ORDER BY ended_at, ticket", [key])).rows;
+const summary = (rows: readonly HistoryRow[]): Array<[number, string, string | null, string, number, Ending]> =>
+  rows.map((row) => [row.ticket, row.reason, row.session, row.machine, row.pid, row.ending]);
+
+test("1.17 · a granted ticket released through its lease leaves one released history row with its key, reason, machine, process, session, when it queued, when it was granted and when it ended, and a standing ticket leaves none", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.takeLease({ db, key, capacity: 1, holder: holder(8101), alive: () => true });
+  const w = waiter(db, key, { reason: "waits", machine: MACHINE, pid: 8102, session: "session-8102" });
+  await looks(w.g, 1);
+  await db.query("UPDATE lease_tickets SET since = since - interval '90 minutes' WHERE key = $1 AND pid = 8102", [key]);
+  assert.deepEqual(await historyRows(db, key), [], "tickets that still stand are not history");
+
+  await first.release();
+  const afterFirst = await historyRows(db, key);
+  assert.deepEqual(summary(afterFirst), [[Number(first.ticket), "test", null, MACHINE, 8101, "released"]]);
+  assert.ok(afterFirst[0]!.held_at !== null && afterFirst[0]!.held_at >= afterFirst[0]!.since, "a ticket granted at once was held from when it queued");
+  assert.ok(afterFirst[0]!.ended_at >= afterFirst[0]!.held_at, "it ended after it was granted");
+
+  w.g.open();
+  const lease = await w.lease;
+  await lease.release();
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [
+    [Number(first.ticket), "test", null, MACHINE, 8101, "released"],
+    [Number(lease.ticket), "waits", "session-8102", MACHINE, 8102, "released"],
+  ]);
+  assert.equal(rows[1]!.key, key);
+  assert.ok(rows[1]!.held_at !== null && rows[1]!.held_at.getTime() - rows[1]!.since.getTime() >= 90 * 60_000, "the wait is held_at minus since, here the backdated hour and a half");
+  assert.ok(rows[1]!.ended_at >= rows[1]!.held_at, "it ended after it was granted");
+});
+
+test("1.17 · releasing a ticket by its id leaves one released history row, and releasing it again leaves no second", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const taken = await seam.takeLease({ db, key, capacity: 1, holder: holder(8201), alive: () => true });
+  await seam.releaseLease(db, taken.ticket);
+  await seam.releaseLease(db, taken.ticket);
+  assert.deepEqual(summary(await historyRows(db, key)), [[Number(taken.ticket), "test", null, MACHINE, 8201, "released"]]);
+});
+
+test("1.17 · releasing a hold by key and session leaves one released history row with that session, and a release that deletes nothing leaves none", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const held = await seam.holdLease({ db, key, holder: sessionHolder(8301, "session-a"), live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+
+  assert.equal(await seam.releaseLease({ db, key, session: "session-b" }), false);
+  assert.deepEqual(await historyRows(db, key), [], "another session's release ends nothing");
+  assert.equal(await seam.releaseLease({ db, key, session: "session-a" }), true);
+  assert.equal(await seam.releaseLease({ db, key, session: "session-a" }), false);
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [[Number(held.held.ticket), "test", "session-a", MACHINE, 8301, "released"]]);
+  assert.ok(rows[0]!.held_at !== null && rows[0]!.held_at >= rows[0]!.since && rows[0]!.ended_at >= rows[0]!.held_at);
+});
+
+test("1.17 · a refusal-policy take that is not granted leaves one refused history row that was never held, and the standing holder leaves none", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.takeLease({ db, key, capacity: 1, holder: holder(8401), alive: () => true });
+  const refused = await seam.takeLease({
+    db,
+    key,
+    capacity: 1,
+    policy: "refuse",
+    holder: { reason: "turned-away", machine: MACHINE, pid: 8402, session: "session-8402" },
+    alive: () => true,
+  });
+  assert.equal(refused, undefined);
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [[rows[0]!.ticket, "turned-away", "session-8402", MACHINE, 8402, "refused"]]);
+  assert.equal(rows[0]!.held_at, null, "a refused ticket was never granted");
+  assert.ok(rows[0]!.ended_at >= rows[0]!.since);
+  assert.notEqual(String(rows[0]!.ticket), first.ticket);
+  await first.release();
+});
+
+test("1.17 · a queue-policy taker whose sleep throws leaves one abandoned history row that was never held", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.takeLease({ db, key, capacity: 1, holder: holder(8501), alive: () => true });
+  const stop = new Error("the wait limit ran out");
+  await assert.rejects(
+    seam.takeLease({
+      db,
+      key,
+      capacity: 1,
+      holder: { reason: "gave-up", machine: MACHINE, pid: 8502, session: "session-8502" },
+      alive: () => true,
+      sleep: async () => { throw stop; },
+    }),
+    stop,
+  );
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [[rows[0]!.ticket, "gave-up", "session-8502", MACHINE, 8502, "abandoned"]]);
+  assert.equal(rows[0]!.held_at, null);
+  assert.ok(rows[0]!.ended_at >= rows[0]!.since);
+  await first.release();
+});
+
+test("1.17 · a take that gives up on a look error after its ticket was queued leaves one abandoned history row, and one that failed before its ticket existed leaves none", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.takeLease({ db, key, capacity: 1, holder: holder(8601), alive: () => true });
+  const g = gate();
+  let reads = 0;
+  const failing = seam.takeLease({
+    db,
+    key,
+    capacity: () => {
+      reads += 1;
+      if (reads >= 2) throw new Error("capacity reader failed");
+      return 1;
+    },
+    holder: { reason: "look-failed", machine: MACHINE, pid: 8602, session: "session-8602" },
+    alive: () => true,
+    sleep: g.sleep,
+  });
+  const outcome = assert.rejects(failing, /capacity reader failed/);
+  await looks(g, 1);
+  g.open();
+  await outcome;
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [[rows[0]!.ticket, "look-failed", "session-8602", MACHINE, 8602, "abandoned"]]);
+  assert.equal(rows[0]!.held_at, null);
+
+  const never = newKey();
+  await assert.rejects(
+    seam.takeLease({ db, key: never, capacity: () => { throw new Error("capacity reader failed"); }, holder: holder(8603), alive: () => true }),
+    /capacity reader failed/,
+  );
+  assert.deepEqual(await historyRows(db, never), [], "a ticket that never stood is not history");
+  await first.release();
+});
+
+test("1.17 · a dead same-machine ticket dropped by takeLease leaves one reaped history row that was held, and the taker's standing ticket leaves none", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const dead = await seam.takeLease({
+    db,
+    key,
+    capacity: 1,
+    holder: { reason: "died-holding", machine: MACHINE, pid: 8701, session: "session-8701" },
+    alive: () => true,
+  });
+  const taker = await seam.takeLease({ db, key, capacity: 1, holder: holder(8702), alive: (pid) => pid !== 8701 });
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [[Number(dead.ticket), "died-holding", "session-8701", MACHINE, 8701, "reaped"]]);
+  assert.ok(rows[0]!.held_at !== null && rows[0]!.held_at >= rows[0]!.since && rows[0]!.ended_at >= rows[0]!.held_at);
+  await taker.release();
+});
+
+test("1.17 · a ticket gone by holdLease's liveness reader leaves one reaped history row, and the new holder's standing ticket leaves none", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const first = await seam.holdLease({ db, key, holder: sessionHolder(8801, "session-a"), live: () => true });
+  assert.ok(first.ok, JSON.stringify(first));
+  const second = await seam.holdLease({ db, key, holder: sessionHolder(8802, "session-b"), live: async () => false });
+  assert.ok(second.ok, JSON.stringify(second));
+  const rows = await historyRows(db, key);
+  assert.deepEqual(summary(rows), [[Number(first.held.ticket), "test", "session-a", MACHINE, 8801, "reaped"]]);
+  assert.ok(rows[0]!.held_at !== null && rows[0]!.ended_at >= rows[0]!.held_at);
+  await seam.releaseLease(db, second.held.ticket);
+});
+
+test("1.18 · historyOf lists a key's ended tickets in the order they ended, from a time inclusive, as entries with their times and ending, and leaves out other keys", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const other = newKey();
+  const ended = [8901, 8902, 8903].map((pid) => ({ pid, session: `session-${pid}` }));
+  for (const { pid, session } of ended) {
+    const held = await seam.holdLease({ db, key, holder: { ...holder(pid), reason: `r-${pid}`, session }, live: () => true });
+    assert.ok(held.ok, JSON.stringify(held));
+    await seam.releaseLease({ db, key, session });
+  }
+  const bystander = await seam.takeLease({ db, key: other, capacity: 1, holder: holder(8999), alive: () => true });
+  await bystander.release();
+  for (const [pid, at] of [[8901, "03:00"], [8902, "01:00"], [8903, "02:00"]] as const) {
+    await db.query(
+      "UPDATE lease_history SET since = $3::timestamptz - interval '2 hours', held_at = $3::timestamptz - interval '1 hour', ended_at = $3 WHERE key = $1 AND pid = $2",
+      [key, pid, `2026-01-01T${at}:00Z`],
+    );
+  }
+
+  const all = await history.historyOf(db, key);
+  assert.deepEqual(all.map((entry) => entry.pid), [8902, 8903, 8901], "in the order they ended, not the order they queued");
+  const middle = all[1]!;
+  assert.equal(middle.ticket, String((await historyRows(db, key)).find((row) => row.pid === 8903)!.ticket));
+  assert.equal(middle.key, key);
+  assert.equal(middle.reason, "r-8903");
+  assert.equal(middle.machine, MACHINE);
+  assert.equal(middle.session, "session-8903");
+  assert.equal(middle.ending, "released");
+  assert.equal(middle.since.toISOString(), "2026-01-01T00:00:00.000Z");
+  assert.equal(middle.heldAt?.toISOString(), "2026-01-01T01:00:00.000Z");
+  assert.equal(middle.endedAt.toISOString(), "2026-01-01T02:00:00.000Z");
+
+  const since = await history.historyOf(db, key, new Date("2026-01-01T02:00:00Z"));
+  assert.deepEqual(since.map((entry) => entry.pid), [8903, 8901], "a ticket that ended at the time itself is listed");
+  assert.deepEqual((await history.historyOf(db, key, new Date("2026-01-01T04:00:00Z"))), []);
+});
+
+async function historyVerb(): Promise<Verb<VerbInputs, VerbPlace>> {
+  const loaded = (await import(verbsModule)) as { LEASES_FAMILIES: readonly VerbFamily<VerbPlace>[] };
+  return loaded.LEASES_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "history")!;
+}
+
+test("1.18 · `storytree leases history <key>` lists the key's ended tickets oldest first, one line each with ticket, reason, how long it waited and how it ended, only those ended at or after --since, and its data carries the rows", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  const key = newKey();
+  const held = await seam.holdLease({ db, key, holder: { reason: "holder", machine: MACHINE, pid: 61, session: "session-61" }, live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+  const turnedAway = await seam.takeLease({ db, key, capacity: 1, policy: "refuse", holder: { reason: "turned-away", machine: MACHINE, pid: 63, session: "session-63" }, alive: () => true });
+  assert.equal(turnedAway, undefined);
+  await seam.releaseLease({ db, key, session: "session-61" });
+  for (const pid of [62, 64]) {
+    const lease = await seam.takeLease({ db, key, capacity: 1, holder: { reason: `done-${pid}`, machine: MACHINE, pid, session: `session-${pid}` }, alive: () => true });
+    await lease.release();
+  }
+  for (const [pid, hoursAgo] of [[61, 5], [63, 4], [62, 3], [64, 1]] as const) {
+    await db.query(
+      `UPDATE lease_history SET ended_at = now() - make_interval(hours => $3),
+         since = now() - make_interval(hours => $3) - interval '90 minutes',
+         held_at = CASE WHEN held_at IS NULL THEN NULL ELSE now() - make_interval(hours => $3) - interval '30 minutes' END
+       WHERE key = $1 AND pid = $2`,
+      [key, pid, hoursAgo],
+    );
+  }
+
+  const context = verbContext(storytree, "manager-session");
+  const everything = await verbHistory.act({ key }, context, words);
+  const lines = everything.text.split("\n");
+  const at = (reason: string): number => lines.findIndex((line) => line.includes(reason));
+  assert.deepEqual([at("holder"), at("turned-away"), at("done-62"), at("done-64")].map((n) => n >= 0), [true, true, true, true], everything.text);
+  assert.ok(at("holder") < at("turned-away") && at("turned-away") < at("done-62") && at("done-62") < at("done-64"), `oldest first: ${everything.text}`);
+  assert.match(lines[at("holder")]!, /waited 1h00m/);
+  assert.match(lines[at("holder")]!, /released/);
+  assert.match(lines[at("turned-away")]!, /refused/);
+  assert.match(lines[at("done-62")]!, new RegExp(`ticket ${(await historyRows(db, key)).find((row) => row.pid === 62)!.ticket}\\b`));
+  assert.match(lines[at("done-62")]!, /waited 1h00m/);
+  const rows = (everything.data as { history: HistoryEntry[] }).history;
+  assert.deepEqual(rows.map((row) => [row.pid, row.reason, row.session, row.machine, row.key, row.ending]), [
+    [61, "holder", "session-61", MACHINE, key, "released"],
+    [63, "turned-away", "session-63", MACHINE, key, "refused"],
+    [62, "done-62", "session-62", MACHINE, key, "released"],
+    [64, "done-64", "session-64", MACHINE, key, "released"],
+  ]);
+  assert.ok(rows[0]!.since instanceof Date && rows[0]!.heldAt instanceof Date && rows[0]!.endedAt instanceof Date);
+  assert.equal(rows[1]!.heldAt, undefined, "a refused ticket was never held");
+  assert.equal(rows[0]!.heldAt!.getTime() - rows[0]!.since.getTime(), 60 * 60_000, "its wait is held_at minus since");
+
+  const recent = await verbHistory.act({ key, since: new Date(Date.now() - 3.5 * 3_600_000).toISOString() }, context, words);
+  assert.deepEqual((recent.data as { history: HistoryEntry[] }).history.map((row) => row.pid), [62, 64]);
+  assert.doesNotMatch(recent.text, /turned-away|holder/);
+});
+
+test("1.18 · `storytree leases history` of a key with no ended ticket says so and carries no rows", async (t) => {
+  const storytree = await server(t);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  const answer = await verbHistory.act({ key: newKey() }, verbContext(storytree, "manager-session"), words);
+  assert.deepEqual((answer.data as { history: HistoryEntry[] }).history, []);
+  assert.match(answer.text, /no ended ticket|No ended ticket/i);
+});
+
+test("1.18 · `storytree leases history <key>` says on a granted ticket's line how long it held, and on a never-granted ticket's line no held duration", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  const key = newKey();
+  const granted = await seam.takeLease({ db, key, capacity: 1, holder: { reason: "ran-long", machine: MACHINE, pid: 71, session: "session-71" }, alive: () => true });
+  await granted.release();
+  const held = await seam.holdLease({ db, key, holder: { reason: "occupying", machine: MACHINE, pid: 72, session: "session-72" }, live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+  const turnedAway = await seam.takeLease({ db, key, capacity: 1, policy: "refuse", holder: { reason: "turned-away", machine: MACHINE, pid: 73, session: "session-73" }, alive: () => true });
+  assert.equal(turnedAway, undefined);
+  await seam.releaseLease({ db, key, session: "session-72" });
+  await db.query(
+    `UPDATE lease_history SET ended_at = now() - interval '1 hour',
+       held_at = now() - interval '1 hour' - interval '125 minutes',
+       since = now() - interval '1 hour' - interval '170 minutes'
+     WHERE key = $1 AND pid = 71`,
+    [key],
+  );
+  await db.query(
+    `UPDATE lease_history SET ended_at = now() - interval '30 minutes', held_at = now() - interval '45 minutes', since = now() - interval '50 minutes'
+     WHERE key = $1 AND pid = 72`,
+    [key],
+  );
+  await db.query(`UPDATE lease_history SET ended_at = now() - interval '20 minutes', since = now() - interval '35 minutes' WHERE key = $1 AND pid = 73`, [key]);
+
+  const answer = await verbHistory.act({ key }, verbContext(storytree, "manager-session"), words);
+  const lines = answer.text.split("\n");
+  const lineOf = (reason: string): string => lines.find((line) => line.includes(reason)) ?? `no line for ${reason} in ${answer.text}`;
+  assert.match(lineOf("ran-long"), /waited 45m/);
+  assert.match(lineOf("ran-long"), /held 2h05m/);
+  assert.match(lineOf("occupying"), /waited 5m/);
+  assert.match(lineOf("occupying"), /held 15m/);
+  assert.match(lineOf("turned-away"), /refused/);
+  assert.doesNotMatch(lineOf("turned-away"), /held/);
+});
+
+test("1.18 · `storytree leases history <key>` declares --since optional and, run without it, lists every ended ticket of the key however long ago it ended", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  assert.equal((verbHistory.inputs.since as { optional?: true } | undefined)?.optional, true, "--since may be left out");
+  assert.equal((verbHistory.inputs.key as { optional?: true } | undefined)?.optional, undefined, "the key is required");
+  const key = newKey();
+  for (const [pid, daysAgo] of [[81, 400], [82, 30], [83, 0]] as const) {
+    const lease = await seam.takeLease({ db, key, capacity: 1, holder: { reason: `old-${pid}`, machine: MACHINE, pid, session: `session-${pid}` }, alive: () => true });
+    await lease.release();
+    await db.query(
+      `UPDATE lease_history SET ended_at = now() - make_interval(days => $3), held_at = now() - make_interval(days => $3) - interval '1 minute', since = now() - make_interval(days => $3) - interval '2 minutes'
+       WHERE key = $1 AND pid = $2`,
+      [key, pid, daysAgo],
+    );
+  }
+  const answer = await verbHistory.act({ key }, verbContext(storytree, "manager-session"), words);
+  assert.deepEqual((answer.data as { history: HistoryEntry[] }).history.map((row) => row.pid), [81, 82, 83]);
+});
+
+test("1.18 · `storytree leases history <key> --since <not a time>` is refused as a VerbRefusal saying --since is not a time", async (t) => {
+  const storytree = await server(t);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  await assert.rejects(
+    verbHistory.act({ key: newKey(), since: "last tuesday-ish" }, verbContext(storytree, "manager-session"), words),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "--since last tuesday-ish is not a time",
+  );
+});
+
+test("1.17 · a release whose delete fails rejects with that error, leaves the ticket standing with no history row, and leaves no transaction open", async (t) => {
+  const observer = await seam.leasesPool(await server(t));
+  const real = new pg.Pool({ ...observer.options, max: 1, application_name: "release-delete-fails" });
+  t.after(() => real.end());
+  const key = newKey();
+  const lease = await seam.takeLease({ db: real, key, capacity: 1, holder: holder(8701), alive: () => true });
+  const failure = new Error("the delete failed");
+  const failing = {
+    query: (sql: unknown, ...rest: unknown[]) =>
+      typeof sql === "string" && sql.startsWith("DELETE") ? Promise.reject(failure) : (real.query as (...args: unknown[]) => unknown)(sql, ...rest),
+  } as unknown as pg.Pool;
+
+  await assert.rejects(seam.releaseLease(failing, lease.ticket), (error: unknown) => error === failure);
+  await assert.rejects(seam.releaseLease({ db: failing, key, session: "session-8701" }), (error: unknown) => error === failure);
+
+  assert.deepEqual((await moves.queueOf(observer, key)).map((entry) => String(entry.ticket)), [String(lease.ticket)], "the failed release left the ticket standing");
+  assert.deepEqual(await historyRows(observer, key), [], "a release that did not delete is not history");
+  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'release-delete-fails' AND state = 'idle in transaction'");
+  assert.equal(open.rowCount, 0, "the failed release's transaction was rolled back");
+  await seam.releaseLease(real, lease.ticket);
+  assert.deepEqual(summary(await historyRows(observer, key)), [[Number(lease.ticket), "test", null, MACHINE, 8701, "released"]]);
+});

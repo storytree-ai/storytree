@@ -14,7 +14,7 @@ async function changeSharedLeases<T>(change: (client: pg.Client) => Promise<T>):
     await client.query("BEGIN");
     try {
       await client.query("SET LOCAL lock_timeout = '5s'");
-      await client.query("LOCK TABLE storytree_setup, lease_tickets, lease_moves IN ACCESS EXCLUSIVE MODE");
+      await client.query("LOCK TABLE storytree_setup, lease_tickets, lease_moves, lease_history IN ACCESS EXCLUSIVE MODE");
       const result = await change(client);
       await client.query("COMMIT");
       return result;
@@ -101,6 +101,7 @@ test("1.16 · The cloud sessions' account opens the lease database through lease
     await changeSharedLeases(async (client) => {
       await client.query(`DROP OWNED BY "${cloud}"`);
       await client.query("DELETE FROM lease_tickets WHERE key = $1", [key]);
+      await client.query("DELETE FROM lease_history WHERE key = $1", [key]);
     });
     await dropTestRoles([cloud]);
   }
@@ -134,6 +135,40 @@ test("1.16 · cloud-session-leases-grants.sql as written refuses an account that
     );
     assert.deepEqual(await cloudPrivileges(cloud), before, "the refused run grants nothing and revokes nothing");
   } finally {
+    await dropTestRoles([cloud]);
+  }
+});
+
+test("1.17 · the cloud sessions' account under cloud-session-leases-grants.sql as written takes and releases a lease and a released history row appears for the owner", async () => {
+  const run = uniqueProjectName();
+  const cloud = `${run}-cloud`;
+  const key = `heavy-run:${run}`;
+  const holder = { session: "cloud-lane", reason: "pnpm gate", machine: "cloud", pid: process.pid };
+  const onBox = await connect({ url: testServerUrl() });
+  let inCloud: Storytree | undefined;
+  try {
+    const owner = await leasesPool(onBox);
+    await createTestRole(cloud, { createdb: false });
+    await changeSharedLeases((client) => client.query(cloudSessionGrants(cloud)));
+
+    inCloud = await connect({ url: testRoleUrl(cloud) });
+    const db = await leasesPool(inCloud);
+    const lease = await takeLease({ db, key, capacity: 1, holder, alive: () => true });
+    await lease.release();
+
+    const rows = await owner.query<{ ticket: number; session: string; reason: string; machine: string; pid: number; held_at: Date | null; ended_at: Date; ending: string }>(
+      "SELECT ticket, session, reason, machine, pid, held_at, ended_at, ending FROM lease_history WHERE key = $1",
+      [key],
+    );
+    assert.deepEqual(rows.rows.map(({ held_at, ended_at, ...row }) => row), [{ ticket: Number(lease.ticket), ...holder, ending: "released" }]);
+    assert.ok(rows.rows[0]!.held_at instanceof Date && rows.rows[0]!.ended_at >= rows.rows[0]!.held_at);
+  } finally {
+    await Promise.allSettled([onBox.close(), inCloud?.close()]);
+    await changeSharedLeases(async (client) => {
+      await client.query(`DROP OWNED BY "${cloud}"`);
+      await client.query("DELETE FROM lease_tickets WHERE key = $1", [key]);
+      await client.query("DELETE FROM lease_history WHERE key = $1", [key]);
+    });
     await dropTestRoles([cloud]);
   }
 });

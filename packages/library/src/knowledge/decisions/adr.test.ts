@@ -182,6 +182,96 @@ test("31.18 · supersessionPairs and `adr pairs` flag a clause-scoped supersedes
   }
 });
 
+async function noteWorld(t: TestContext) {
+  const world = await adrWorld(t);
+  const { library } = world;
+  const decide = (title: string, text: string, more: object = {}) => library.recordDecision({ status: "accepted", title, text, ...more });
+  const note = async (id: string, line: string): Promise<void> => {
+    const text = (await library.decision(id))!.record.fields.text;
+    await library.editNote(id, { text: `${text}\n\n${line}` });
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T12:00:00.000Z") });
+  t.after(() => t.mock.timers.reset());
+  return { ...world, decide, note };
+}
+
+test("31.18 · supersessionPairs counts a clause-superseded decision's note \"D2 is restated in D4 of\" a decision, named by its ADR number, its id or both, or \"In place, <date>: restated in\" it, as the in-place note for that decision's supersedesClauses edge, and a note naming another decision is no note for it", async (t) => {
+  const { library, decide, note } = await noteWorld(t);
+  const scoping = async (title: string) => {
+    const scoped = await decide(`${title} retries`, "D1. Retry. D2. Thrice.");
+    const superseding = await decide(`${title} twice`, "D1. Twice. D4. Twice again.", { supersedesClauses: [{ decision: scoped.id, clauses: ["D2"] }], justifications: { [scoped.id]: "Twice replaces its D2." } });
+    return { scoped, superseding };
+  };
+  const both = await scoping("Both");
+  const numbered = await scoping("Numbered");
+  const identified = await scoping("Identified");
+  const elsewhere = await decide("Mail footers", "D1. A footer.");
+  const wrong = await scoping("Wrong");
+  const placed = await scoping("Placed");
+
+  const unnoted = (await library.supersessionPairs()).flagged;
+  assert.deepEqual([both, numbered, identified, wrong, placed].map(({ superseding }) => unnoted.some((pair) => pair.kind === "no-note" && pair.from === superseding.id)), [true, true, true, true, true], "no note yet: each clause edge is flagged");
+
+  await note(both.scoped.id, `D2 is restated in D4 of ${adrOf(both.superseding)} (${both.superseding.id}).`);
+  await note(numbered.scoped.id, `D2 is restated in D4 of ${adrOf(numbered.superseding)}.`);
+  await note(identified.scoped.id, `D2 is restated in D4 of ${identified.superseding.id}.`);
+  await note(wrong.scoped.id, `D2 is restated in D4 of ${adrOf(elsewhere)}.`);
+  await note(placed.scoped.id, `*(In place, 2026-12-11: restated in ${adrOf(placed.superseding)} (${placed.superseding.id}), which keeps its D2 twice.)*`);
+
+  assert.deepEqual([...(await library.supersessionPairs()).flagged].sort((a, b) => a.kind.localeCompare(b.kind)), [
+    { kind: "no-edge", from: elsewhere.id, to: wrong.scoped.id },
+    { kind: "no-note", from: wrong.superseding.id, to: wrong.scoped.id },
+  ]);
+});
+
+test("31.18 · supersessionPairs does not flag a decision whose text cites another's history, \"(ADR-A D7, as narrowed by ADR-B D3)\" or \"ADR-A as narrowed by ADR-B\", optionally continued \"..., restated in ADR-C D2\" or \"ADR-A D1, as restated in ADR-C D2\", as noting the narrowing decision, while \"Narrowed by\" it with no edge is still flagged", async (t) => {
+  const { library, decide } = await noteWorld(t);
+  const base = await decide("Mail by queue", "D1. Queue. D7. Retry.");
+  const narrowing = await decide("Receipts first", "D1. Receipts first. D3. Receipts jump.");
+  await decide("Retries follow", `D1. Retry as before (${adrOf(base)} D7, as narrowed by ${adrOf(narrowing)} D3).`);
+  await decide("Bounces follow", `D1. Bounce as ${adrOf(base)} as narrowed by ${adrOf(narrowing)}.`);
+  await decide("Receipts follow", `D1. Receipts as ${base.id} as narrowed by ${narrowing.id}.`);
+  const restating = await decide("Receipts restated", "D1. Receipts again. D2. Receipts once.");
+  await decide("Chain follows", `D1. Retry (${adrOf(base)} D7 as narrowed by ${adrOf(narrowing)} D3, restated in ${adrOf(restating)} D2's second point).`);
+  await decide("Restated follows", `D1. Retry as ${adrOf(base)} D1, as restated in ${adrOf(restating)} D2.`);
+  const noting = await decide("Footers follow", `D1. Short. *Narrowed by ${adrOf(narrowing)}.*`);
+
+  assert.deepEqual((await library.supersessionPairs()).flagged, [{ kind: "no-edge", from: narrowing.id, to: noting.id }]);
+});
+
+test("31.18 · supersessionPairs does not flag a note by a decision that overtakes the noted one through a chain, X superseding or clause-superseding Z while the noted Y and Z share a link, supersession or clause supersession either way, while a note by a decision with no chain is still flagged", async (t) => {
+  const { library, decide, note } = await noteWorld(t);
+  type Held = { id: string };
+  const edgeTo = (field: "links" | "supersedes" | "supersedesClauses", target: Held) => ({
+    [field]: field === "supersedesClauses" ? [{ decision: target.id, clauses: ["D1"] }] : [target.id],
+    justifications: { [target.id]: "It follows or replaces the target." },
+  });
+  const chain = async (name: string, shape: "Y has the edge" | "Z has the edge", field: "links" | "supersedes" | "supersedesClauses", overtakes: "supersedes" | "supersedesClauses") => {
+    const first = await decide(`${shape === "Y has the edge" ? "Z" : "Y"} of ${name}`, "D1. First.");
+    const second = await decide(`${shape === "Y has the edge" ? "Y" : "Z"} of ${name}`, "D1. Second.", edgeTo(field, first));
+    if (field === "supersedesClauses") await note(first.id, `*Narrowed by ${adrOf(second)}.*`);
+    const [y, z] = shape === "Y has the edge" ? [second, first] : [first, second];
+    const x = await decide(`X of ${name}`, "D1. Third.", edgeTo(overtakes, z));
+    if (overtakes === "supersedesClauses") await note(z.id, `*Narrowed by ${adrOf(x)}.*`);
+    await note(y.id, `*Narrowed again, 2026-12-13, by ${adrOf(x)} D1.*`);
+    return { x, y };
+  };
+  await chain("Y links Z", "Y has the edge", "links", "supersedesClauses");
+  await chain("Y supersedes Z", "Y has the edge", "supersedes", "supersedes");
+  await chain("Y clause-supersedes Z", "Y has the edge", "supersedesClauses", "supersedesClauses");
+  await chain("Z links Y", "Z has the edge", "links", "supersedes");
+  await chain("Z supersedes Y", "Z has the edge", "supersedes", "supersedesClauses");
+  await chain("Z clause-supersedes Y", "Z has the edge", "supersedesClauses", "supersedes");
+
+  const loneZ = await decide("Lone Z", "D1. Z.");
+  const loneX = await decide("Lone X", "D1. X.", edgeTo("supersedesClauses", loneZ));
+  await note(loneZ.id, `*Narrowed by ${adrOf(loneX)}.*`);
+  const loneY = await decide("Lone Y", "D1. Y.");
+  await note(loneY.id, `*Narrowed again, 2026-12-13, by ${adrOf(loneX)} D1.*`);
+
+  assert.deepEqual((await library.supersessionPairs()).flagged, [{ kind: "no-edge", from: loneX.id, to: loneY.id }]);
+});
+
 test("31.27 · `adr new --why <target>=<text>` writes each decision link's and supersession's justification, split on the first =; `adr new` linking or superseding a decision with no --why for it is refused naming justification and the target, with nothing written", async (t) => {
   const { library, context, verbOf } = await adrWorld(t);
   const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });

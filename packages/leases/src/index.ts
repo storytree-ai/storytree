@@ -53,24 +53,9 @@ type Ending = "released" | "refused" | "abandoned" | "reaped";
 
 const markEnding = (client: pg.PoolClient, ending: Ending): Promise<unknown> => client.query("SELECT set_config('storytree.lease_ending', $1, true)", [ending]);
 
-async function deleteAs(db: pg.Pool, ending: Ending, sql: string, params: unknown[]): Promise<number> {
-  const client = await db.connect();
-  client.on("error", ignore);
-  let failed = false;
-  try {
-    await client.query("BEGIN");
-    await markEnding(client, ending);
-    const { rowCount } = await client.query(sql, params);
-    await client.query("COMMIT");
-    return rowCount ?? 0;
-  } catch (error) {
-    failed = true;
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.off("error", ignore);
-    client.release(failed);
-  }
+async function deleteAs(db: pg.Pool, ending: Ending, condition: string, params: unknown[]): Promise<number> {
+  const { rowCount } = await db.query(`DELETE FROM lease_tickets WHERE ${condition} AND set_config('storytree.lease_ending', $${params.length + 1}, true) IS NOT NULL`, [...params, ending]);
+  return rowCount ?? 0;
 }
 
 export class LeaseOutage extends Error {
@@ -160,10 +145,10 @@ export async function releaseLease(
   ticket?: string | number,
 ): Promise<void | boolean> {
   if (!("db" in first)) {
-    await deleteAs(first, "released", "DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+    await deleteAs(first, "released", "ticket = $1", [ticket]);
     return;
   }
-  return (await deleteAs(first.db, "released", "DELETE FROM lease_tickets WHERE key = $1 AND session = $2", [first.key, first.session])) === 1;
+  return (await deleteAs(first.db, "released", "key = $1 AND session = $2", [first.key, first.session])) === 1;
 }
 
 export function takeLease(options: TakeLeaseOptions & { readonly policy: "refuse" }): Promise<Lease | undefined>;
@@ -217,7 +202,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
   };
 
   const giveUp = async (error: unknown): Promise<never> => {
-    if (ticket !== undefined) await deleteAs(db, "abandoned", "DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
+    if (ticket !== undefined) await deleteAs(db, "abandoned", "ticket = $1", [ticket]).catch(() => undefined);
     throw isOutage(error) ? new LeaseOutage(error) : error;
   };
 
@@ -245,7 +230,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
     try {
       await sleep(pollMs);
     } catch (error) {
-      await deleteAs(db, "abandoned", "DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
+      await deleteAs(db, "abandoned", "ticket = $1", [ticket]).catch(() => undefined);
       throw error;
     }
   }

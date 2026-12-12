@@ -1372,6 +1372,8 @@ test("1.17 · a release whose delete fails rejects with that error, leaves the t
   const lease = await seam.takeLease({ db: real, key, capacity: 1, holder: holder(8701), alive: () => true });
   const failure = new Error("the delete failed");
   const failing = {
+    query: (sql: unknown, ...rest: unknown[]) =>
+      typeof sql === "string" && sql.startsWith("DELETE") ? Promise.reject(failure) : (real.query as (...args: unknown[]) => unknown)(sql, ...rest),
     connect: async (): Promise<pg.PoolClient> => {
       const client = await real.connect();
       return new Proxy(client, {

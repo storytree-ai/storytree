@@ -37,6 +37,87 @@ test("25.1 obvious secrets are replaced by a marker naming what was removed, and
   assert.equal(scrub(plain), plain, "ordinary text passes untouched");
 });
 
+function withEnv<T>(vars: Record<string, string>, run: () => T): T {
+  const before = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, vars);
+  try {
+    return run();
+  } finally {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+const markerOf = (name: string) => `[scrubbed: value of ${name}]`;
+
+test("25.5 the exact value of PGPASSWORD, CF_ACCESS_CLIENT_SECRET and any variable named *_TOKEN, *_SECRET or *_PASSWORD is replaced by a marker naming the variable, wherever it appears, though it matches no shape", () => {
+  const secrets: Record<string, string> = {
+    PGPASSWORD: "plain.pass+word(1)[x]*$^",
+    CF_ACCESS_CLIENT_SECRET: "zebra-quartz-meadow-4821",
+    ST25_DEPLOY_TOKEN: "quiet harbour lantern 77",
+    ST25_SIGNING_SECRET: "m1ssing-l1nk-0f-chain",
+    ST25_ADMIN_PASSWORD: "tangerine#orbit#2026",
+  };
+  withEnv(secrets, () => {
+    for (const [name, value] of Object.entries(secrets)) {
+      assert.equal(scrub(`${name}=${value} and again ${value}!`), `${name}=${markerOf(name)} and again ${markerOf(name)}!`, name);
+    }
+    const both = scrub(`one ${secrets.PGPASSWORD} two ${secrets.CF_ACCESS_CLIENT_SECRET}`);
+    assert.equal(both, `one ${markerOf("PGPASSWORD")} two ${markerOf("CF_ACCESS_CLIENT_SECRET")}`, "every named variable's value is masked in one text");
+    assert.equal(scrub("PGPASSWORD ST25_DEPLOY_TOKEN are only names"), "PGPASSWORD ST25_DEPLOY_TOKEN are only names", "a name alone is left");
+  });
+});
+
+test("25.5 a secret value that reads escaped inside a JSON string is masked there, and the record still parses", () => {
+  const secrets: Record<string, string> = {
+    ST25_JSON_PASSWORD: 'he said "open" \\ then\nwent in',
+    PGPASSWORD: "tab\there/slash-9981",
+  };
+  withEnv(secrets, () => {
+    for (const [name, value] of Object.entries(secrets)) {
+      const record = JSON.stringify({ type: "user", message: { content: `before ${value} after`, other: [value] } });
+      const scrubbed = scrub(record);
+      const parsed = JSON.parse(scrubbed) as { message: { content: string; other: string[] } };
+      assert.equal(parsed.message.content, `before ${markerOf(name)} after`, `${name}: masked in a string`);
+      assert.deepEqual(parsed.message.other, [markerOf(name)], `${name}: masked in an array of strings`);
+      assert.equal(scrubbed.includes(JSON.stringify(value).slice(1, -1)), false, `${name}: the escaped form is gone`);
+    }
+  });
+});
+
+test("25.5 a value shorter than 8 characters is left alone, one of 8 is masked, and a variable whose name does not end in _TOKEN, _SECRET or _PASSWORD is left alone", () => {
+  withEnv({ ST25_SHORT_TOKEN: "abc1234", ST25_EIGHT_TOKEN: "abc12345", ST25_TOKEN_PATH: "/var/lib/st25-path", ST25_SECRET_NOTE: "ordinary words here" }, () => {
+    assert.equal(scrub("a abc1234 b"), "a abc1234 b", "seven characters stay");
+    assert.equal(scrub("a abc12345 b"), `a ${markerOf("ST25_EIGHT_TOKEN")} b`, "eight characters are masked");
+    assert.equal(scrub("/var/lib/st25-path ordinary words here"), "/var/lib/st25-path ordinary words here", "names not ending in the suffixes are not secrets");
+  });
+});
+
+test("25.5 a transcript shipped holding a secret value is stored masked, whole records still parsing", async () => {
+  const project = uniqueProjectName();
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (dir) => {
+      const value = 'violet "kettle" \\ 5521';
+      await withEnv({ ST25_SHIP_TOKEN: value }, async () => {
+        const transcript = path.join(dir, "S.jsonl");
+        const record = JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "c1", content: `seen ${value} here` }] } });
+        writeFileSync(transcript, `${record}\n`);
+        await shipTranscript(log, project, "S", transcript);
+        const stored = await log.transcripts.text(project, "S");
+        assert.ok(stored !== undefined, "the record is stored");
+        assert.equal(stored.includes("kettle"), false, "the value is not stored");
+        const parsed = JSON.parse(stored) as { message: { content: { content: string }[] } };
+        assert.equal(parsed.message.content[0]!.content, `seen ${markerOf("ST25_SHIP_TOKEN")} here`);
+      });
+    });
+  } finally {
+    await log.close();
+  }
+});
+
 test("25.2 raw records older than 180 days are deleted by the retention pass, and the reading worked out from them is kept", async () => {
   const project = uniqueProjectName();
   const log = await openActivityLog(testServerUrl());

@@ -80,27 +80,59 @@ export async function settle(page: Page, frames = 12, timeoutMs?: number): Promi
   if (await page.evaluate(`document.querySelector('[data-layout="laying-out"]') !== null`)) await settledMap(page, timeoutMs === undefined ? { frames } : { frames, timeoutMs });
 }
 
-export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000 }: { frames?: number; timeoutMs?: number } = {}): Promise<void> {
-  const held = await page.evaluate(`(async ({ frames, timeoutMs }) => {
-    const until = performance.now() + timeoutMs;
-    for (let run = 0; run < frames;) {
-      if (performance.now() > until) return false;
-      globalThis.__globe?.invalidate();
-      await new Promise(requestAnimationFrame);
-      run = document.querySelector('[data-layout="settled"]') === null ? 0 : run + 1;
+interface LayoutDiagnostics { progress: string; islands: string[] }
+
+async function layoutDiagnostics(page: Page): Promise<LayoutDiagnostics> {
+  return page.evaluate<LayoutDiagnostics>(`(() => {
+    const mark = document.querySelector('[data-layout="laying-out"]');
+    const titles = new Map((globalThis.storytreeGlobe?.islands?.() ?? []).map(island => [island.story, island.title]));
+    const islands = JSON.parse(mark?.dataset.layoutIslands ?? "[]").map(island =>
+      titles.get(island.story) + " (" + island.story + "): " + island.state);
+    return { progress: mark?.textContent ?? "no layout mark on the page", islands };
+  })()`);
+}
+
+function indented(islands: string[]): string {
+  return islands.length === 0 ? "" : `\n${islands.map(island => `  ${island}`).join("\n")}`;
+}
+
+function settledLine({ progress, islands }: LayoutDiagnostics): string {
+  const counts = /^laying out (\d+) of (\d+)/.exec(progress);
+  const settled = counts === null ? progress : `${Number(counts[2]) - Number(counts[1])} of ${counts[2]} islands settled`;
+  return `${settled}${indented(islands)}`;
+}
+
+interface SettleOptions {
+  frames?: number;
+  timeoutMs?: number;
+  progressMs?: number;
+  progress?: (line: string) => void;
+}
+
+export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000, progressMs = 60_000, progress = line => { process.stderr.write(`${line}\n`); } }: SettleOptions = {}): Promise<void> {
+  let begin: number | null = null, run = 0, reports = 0;
+  for (;;) {
+    const chunk: { status: "settled" | "timeout" | "progress"; run: number; begin: number } = await page.evaluate(`(async ({ frames, timeoutMs, reportMs, begin, run }) => {
+      begin = begin ?? performance.now();
+      for (; run < frames;) {
+        const elapsed = performance.now() - begin;
+        if (elapsed > timeoutMs) return { status: "timeout", run, begin };
+        if (elapsed >= reportMs) return { status: "progress", run, begin };
+        globalThis.__globe?.invalidate();
+        await new Promise(requestAnimationFrame);
+        run = document.querySelector('[data-layout="settled"]') === null ? 0 : run + 1;
+      }
+      return { status: "settled", run, begin };
+    })(${JSON.stringify({ frames, timeoutMs, reportMs: (reports + 1) * progressMs, begin, run })})`);
+    ({ begin, run } = chunk);
+    if (chunk.status === "settled") return;
+    if (chunk.status === "progress") {
+      reports++;
+      progress(settledLine(await layoutDiagnostics(page)));
+      continue;
     }
-    return true;
-  })(${JSON.stringify({ frames, timeoutMs })})`);
-  if (held !== true) {
-    const diagnostics = await page.evaluate<{ progress: string; islands: string[] }>(`(() => {
-      const mark = document.querySelector('[data-layout="laying-out"]');
-      const titles = new Map((globalThis.storytreeGlobe?.islands?.() ?? []).map(island => [island.story, island.title]));
-      const islands = JSON.parse(mark?.dataset.layoutIslands ?? "[]").map(island =>
-        titles.get(island.story) + " (" + island.story + "): " + island.state);
-      return { progress: mark?.textContent ?? "no layout mark on the page", islands };
-    })()`);
-    const unsettled = diagnostics.islands.length === 0 ? "" : `\n${diagnostics.islands.map((island: string) => `  ${island}`).join("\n")}`;
-    throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${diagnostics.progress}${unsettled}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
+    const diagnostics = await layoutDiagnostics(page);
+    throw new Error(`the map did not say it had settled within ${timeoutMs} ms: ${diagnostics.progress}${indented(diagnostics.islands)}; a seed's \`layouts\`, given to the bridge, open its islands laid out`);
   }
 }
 

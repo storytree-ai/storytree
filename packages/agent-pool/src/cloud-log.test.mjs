@@ -102,10 +102,12 @@ test("3.59 · pool cloud log for an increment no beat, transcript or claim names
   });
 });
 
-test("3.59 · pool cloud log is a command-only verb in the family pool cloud, taking the increment as its first word and an optional lines count, and prints the lane's log from the context's log and project", async () => {
+test("3.59 · pool cloud log is a command-only verb in the pool family's inner family cloud, taking the increment as its first word and an optional lines count, and prints the lane's log from the context's log and project", async () => {
   await withLog(async (log, project) => {
-    const family = POOL_FAMILIES.find((one) => one.name === "pool cloud");
-    assert.ok(family, `families: ${POOL_FAMILIES.map((one) => one.name)}`);
+    const pool = POOL_FAMILIES.find((one) => one.name === "pool");
+    assert.ok(pool, `families: ${POOL_FAMILIES.map((one) => one.name)}`);
+    const family = pool.families?.find((one) => one.name === "cloud");
+    assert.ok(family, `inner families: ${pool.families?.map((one) => one.name)}`);
     const logVerb = family.verbs.find((one) => one.command.name === "log");
     assert.ok(logVerb, "the verb log");
     assert.equal(logVerb.command.family, "pool cloud");

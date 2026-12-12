@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -463,6 +465,13 @@ test("2.28 · one lane-reoffered line offers a tripped increment to the pool aga
   assert.equal(await main(["reoffer", "increment_abc"], options), 2, "a reoffer must say what was fixed");
   assert.equal(await main(["reoffer", "increment_abc", "--reason", "x"], { ...options, offer: async () => { throw new Error("nothing to clear"); } }), 1);
   assert.match(said.at(-1), /^reoffer refused: nothing to clear/);
+});
+
+test("2.28 · feed.mjs run as a script with no arguments prints its reoffer usage on stderr and exits 2 without opening the library", () => {
+  const ran = spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./feed.mjs", import.meta.url))], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: "", CODEX_THREAD_ID: "" } });
+  assert.equal(ran.status, 2, ran.stderr);
+  assert.equal(ran.stdout, "");
+  assert.match(ran.stderr, /^usage: feed\.mjs reoffer <increment> \[--project <name>\] --reason "what was fixed"$/m);
 });
 
 test("2.30 · one survey of every project the machine names offers each one's ready work, each increment naming its project, under that project's own claims, holds and failed lanes; storytree alone is surveyed as before", async () => {

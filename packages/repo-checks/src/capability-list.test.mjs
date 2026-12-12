@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 import { connect } from "@storytree/library";
@@ -641,4 +642,21 @@ test("4.1 in CI a pull request whose branch names no increment but whose body do
   assert.equal(result.code, 0, textOf(result.err));
   assert.ok(textOf(result.out).endsWith(`${WHOLE_TAKEN} has no review finding standing`), textOf(result.out));
   assert.ok(textOf(result.out).includes(`is on ${WHOLE_TAKEN}'s list`));
+});
+
+test("4.1 run as a script, a pull request naming no increment prints its refusal on stderr and nothing on stdout, and exits 1; a local run naming none prints its not-checked line on stdout and exits 0", () => {
+  const script = fileURLToPath(new URL("./capability-list.mjs", import.meta.url));
+  const cwd = path.resolve(path.dirname(script), "../../..");
+  const scripted = (extra) => spawnSync(process.execPath, ["--import", "tsx", script], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: "cloud/fix-the-till", ...extra } });
+
+  const refused = scripted({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request" });
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.equal(refused.stdout, "");
+  assert.equal(refused.stderr.trimEnd().split("\n").length, 1, refused.stderr);
+  assert.match(refused.stderr, /^branch cloud\/fix-the-till names no increment: every pull request must name its increment/);
+
+  const skipped = scripted({});
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.equal(skipped.stdout, "not checked: branch cloud/fix-the-till names no increment\n");
+  assert.equal(skipped.stderr, "");
 });

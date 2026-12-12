@@ -118,5 +118,5 @@ export async function surveyBenchmark({ folder, commit, tree, runs }: { folder: 
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === SURVEY_RUN) {
   const [folder, treeFile] = process.argv.slice(2) as [string, string];
-  process.stdout.write(`${JSON.stringify(await surveyHere(folder, treeFile))}\n`);
+  void surveyHere(folder, treeFile).then((survey) => process.stdout.write(`${JSON.stringify(survey)}\n`));
 }

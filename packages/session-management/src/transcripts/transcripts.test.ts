@@ -40,14 +40,22 @@ test("25.1 obvious secrets are replaced by a marker naming what was removed, and
 function withEnv<T>(vars: Record<string, string>, run: () => T): T {
   const before = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]));
   Object.assign(process.env, vars);
-  try {
-    return run();
-  } finally {
+  const restore = () => {
     for (const [name, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+  };
+  let result: T;
+  try {
+    result = run();
+  } catch (error) {
+    restore();
+    throw error;
   }
+  if (result instanceof Promise) return result.finally(restore) as T;
+  restore();
+  return result;
 }
 
 const markerOf = (name: string) => `[scrubbed: value of ${name}]`;

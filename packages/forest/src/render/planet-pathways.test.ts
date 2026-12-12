@@ -6,7 +6,8 @@ import { workStates } from '@storytree/arc-surface';
 import { sheetLayout } from '../view/sheet-navigation.js';
 import { territories, territoryAt } from '../territories/territories.js';
 import type { InstanceDescriptor } from '@storytree/forest-world';
-import { buildPlanetPathways, planetPathwayDrawing, clipToCoast, plateTransform, rimLoops, routeTrails, SHIPPED_COAST } from '@storytree/forest-world/geometry';
+import { buildPlanetPathways, growthPlan, linkKey, planetPathwayDrawing, clipToCoast, plateTransform, rimLoops, routeTrails, SHIPPED_COAST } from '@storytree/forest-world/geometry';
+import { fc, propertyCheck } from '@storytree/property-checks';
 
 const health = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
 const capability = (id: string, dependsOn: string[]) => ({ id, title: id, dependsOn, proposed: true, status: "proposed" as const, contracts: [], health });
@@ -140,4 +141,50 @@ test('3.6 every recorded builds-on link to a capability drawn inside a group has
   const drawing = planetPathwayDrawing(drawn, layout.spots, layout.radius);
   assert.equal(drawing.issue, undefined);
   assert.deepEqual(drawing.plan.lanes.edges.map(e => `${e.from}->${e.to}`), ['p1->top:lib:G']);
+});
+
+const plannedStories = fc.record({
+  stories: fc.array(fc.array(fc.option(fc.nat(), { nil: undefined }), { minLength: 1, maxLength: 3 }), { minLength: 2, maxLength: 3 }),
+  links: fc.array(fc.record({ from: fc.nat(), to: fc.nat() }), { minLength: 1, maxLength: 4 }),
+}).map(({ stories, links }) => {
+  const ids: string[][] = stories.map((parents, s) => parents.map((_, c) => `s${s}c${c}`));
+  const parentOf = new Map<string, string | undefined>(stories.flatMap((parents, s) => parents.map((pick, c): [string, string | undefined] => [`s${s}c${c}`, pick === undefined || c === 0 ? undefined : `s${s}c${pick % c}`])));
+  const all = ids.flat();
+  const deps = new Map<string, string[]>();
+  for (const { from, to } of links) {
+    const [a, b] = [all[from % all.length]!, all[to % all.length]!];
+    if (a !== b) deps.set(a, [...deps.get(a) ?? [], b]);
+  }
+  const rootOf = (id: string): string => { const up = parentOf.get(id); return up === undefined ? id : rootOf(up); };
+  const storyOfCapability = new Map(ids.flatMap((own, s) => own.map(id => [id, `s${s}`] as const)));
+  const grouped = new Set(all.flatMap(id => parentOf.get(id) === undefined ? [] : [rootOf(id)]));
+  const ownerOf = new Map<string, string>([
+    ...storyOfCapability,
+    ...[...grouped].map(root => [`top:${storyOfCapability.get(root)}:${root}`, storyOfCapability.get(root)!] as const),
+    ...ids.map((_, s) => [`s${s}`, `s${s}`] as const),
+  ]);
+  const planned = { arcs: [], stories: ids.map((own, s) => ({ id: `s${s}`, title: `s${s}`, health, capabilities: own.map(id => ({ ...capability(id, deps.get(id) ?? []), ...(parentOf.get(id) === undefined ? {} : { parent: parentOf.get(id)! }) })) })) };
+  return { planned, ownerOf };
+});
+
+test('3.6 · every builds-on link between two islands, its ends nested in a group at any depth included, keeps its lane chain, its selection lanes and its growth road (escape_f5c2158b0896)', async (t) => {
+  await propertyCheck(t, { why: { pattern: 'escape_f5c2158b0896' }, runs: 5 }, fc.property(plannedStories, ({ planned, ownerOf }) => {
+    const drawn = forestScene(planned, [], workStates([]));
+    const crossing = (drawn.links ?? []).filter(link => {
+      assert.ok(ownerOf.has(link.from) && ownerOf.has(link.to), `the scene's link ${link.from}->${link.to} names an end the plan knows`);
+      return ownerOf.get(link.from) !== ownerOf.get(link.to);
+    });
+    const layout = sheetLayout(drawn, new Map(storyNodes(planned, []).map(({ id, place }) => [id, place])));
+    const drawing = planetPathwayDrawing(drawn, layout.spots, layout.radius);
+    assert.equal(drawing.issue, undefined, 'no link is left out');
+    const lanes = new Set(drawing.plan.lanes.edges.map(edge => `${edge.from}->${edge.to}`));
+    const roads = growthPlan([{ scene: drawn }]).roads;
+    for (const link of crossing) {
+      const key = linkKey(link);
+      assert.ok(lanes.has(key), `${key} has its lane edge`);
+      assert.ok(roads.has(key), `${key} has its growth road`);
+      assert.ok(selectionLanes(drawn, ownerOf.get(link.from)).some(lane => linkKey(lane) === key && lane.dir === 'up'), `${key} lights from ${ownerOf.get(link.from)}`);
+      assert.ok(selectionLanes(drawn, ownerOf.get(link.to)).some(lane => linkKey(lane) === key && lane.dir === 'down'), `${key} lights from ${ownerOf.get(link.to)}`);
+    }
+  }));
 });

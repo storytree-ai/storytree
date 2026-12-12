@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 
 import { compilePolicy, POLICY_FIELDS, policyRecord, seedPolicy, setPolicy } from "./policy.mjs";
+import { cloudLog } from "./cloud.mjs";
 import { poolConfig } from "./pool-config.mjs";
 
 const SEED_AND_COMPILE_ABSENT = "the command line only: it makes the record once from a machine's file, or writes the record into that file, and both are done by hand on the machine whose file it is";
@@ -98,10 +99,25 @@ const compile = verb({
   },
 });
 
+const cloudLogVerb = verb({
+  consumers: ["agent", "user"],
+  command: { family: "pool cloud", name: "log", summary: "what a cloud lane did for an increment: its last beat, start facts, the tail of its transcript and its claim history, read from the activity log", usage: "pool cloud log <increment> [--lines <n>]" },
+  tool: { absent: "the command line only: a box-side reader for the owner and the box's shell, to see a cloud lane the box cannot attach to" },
+  inputs: {
+    increment: { kind: "text", word: 0, describe: "the increment whose cloud lane to read" },
+    lines: { kind: "text", optional: true, describe: "how many of the last transcript lines to show per lane; 20 unless given" },
+  },
+  async act({ increment, lines }, context) {
+    const options = lines === undefined || lines === "" ? {} : { lines: Number(lines) };
+    return { text: await cloudLog(context.log, context.project, increment, options) };
+  },
+});
+
 export const poolGuidance = [
   "In storytree's own project, `show_pool_policy` reads the agent pool's policy kept for a machine, with who last changed it and his words for why; `set_pool_policy` changes fields of it, only when the owner asks, and keeps his words for why.",
 ];
 
 export const POOL_FAMILIES = [
   { name: "pool", summary: "the agent pool's policy, kept in the library: show it, set a field with his words for why, seed it from the machine file, compile it into that file", order: 15.5, verbs: [show, set, seed, compile] },
+  { name: "pool cloud", summary: "the agent pool's cloud lanes: read what one did from the activity log", order: 15.6, verbs: [cloudLogVerb] },
 ];

@@ -54,7 +54,7 @@ Your job is that pull request and nothing else. Work from {checkout} and follow 
   under .claude/worktrees, and ${closed
     ? `work there without claiming the increment: ${increment} already closed on an earlier pull request, so claim only the capabilities you edit.`
     : `claim the increment there: \`${use.storytree} workspace attach ${increment} --folder <worktree> --reason "fix PR #${pr}"\`.`}
-  The claims are held for PR #${pr} until it merges; working on its branch, you take them over (ADR-1037 D2).
+  The claims are held for PR #${pr} until it merges; working on its branch, you take them over (ADR-1529 D5).
 ${security ? securitySteps({ pr, increment, checks: security, closed, project, use })
     : `- Read the failing log (\`gh run view <run> --log-failed\`, or \`gh pr checks ${pr}\`). Suspect a stale branch first: ${use.stale}. Then fix what is really broken, see ${use.gate} green and push.`}
   Never force-push, squash or \`gh pr merge\`. Before every push, read \`gh pr view ${pr} --json state\`: once it is not OPEN

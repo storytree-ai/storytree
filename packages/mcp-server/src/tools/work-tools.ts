@@ -420,7 +420,7 @@ async function sharedCapability(target: string, capabilities: readonly string[],
     const heldElsewhere = (id: string) => claims.some((one) => one.capability === id && one.holder === "live" && one.session !== claim.session);
     const capability = capabilities.find((id) => listed.includes(id) && !heldElsewhere(id));
     if (capability !== undefined)
-      return `${capability} is already on the capabilities list of ${claim.increment}, which ${claim.label} session ${claim.session} holds (${claim.reason}): two sessions never plan changes to the same capability (ADR-0949 D2). Leave it off this list, or take other work.`;
+      return `${capability} is already on the capabilities list of ${claim.increment}, which ${claim.label} session ${claim.session} holds (${claim.reason}): two sessions never plan changes to the same capability (ADR-1528 D3). Leave it off this list, or take other work.`;
   }
   return undefined;
 }

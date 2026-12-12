@@ -278,7 +278,7 @@ function refusalReason(refusal: EditRefusal, after: boolean): string {
     return `[storytree] ${lead}: it is in ${what}, and ${refusal.holder.label} session ${refusal.holder.session} ${where} (${refusal.holder.reason}). Back off (ADR-0944 D3): ${after ? "undo your change there, " : ""}push what is unfinished to its branch, name that branch in the increment's residue, release your claims, and take other work.`;
   }
   const list = [...refusal.listed, refusal.capability].join(",");
-  return `[storytree] ${lead}: it is in ${what}, which the capabilities list of your increment ${refusal.increment} does not name (ADR-0949 D3). If you mean to change it, add it to the list and claim it${after ? "" : ", then edit again"}: the edit_plan and claim tools, or \`storytree arc increment edit ${refusal.increment} --capabilities ${list}\` and \`storytree workspace claim ${refusal.capability} --reason …\`${after ? "; if not, undo your change there" : ""}.`;
+  return `[storytree] ${lead}: it is in ${what}, which the capabilities list of your increment ${refusal.increment} does not name (ADR-1528 D5). If you mean to change it, add it to the list and claim it${after ? "" : ", then edit again"}: the edit_plan and claim tools, or \`storytree arc increment edit ${refusal.increment} --capabilities ${list}\` and \`storytree workspace claim ${refusal.capability} --reason …\`${after ? "; if not, undo your change there" : ""}.`;
 }
 
 function severalReason(refusal: Extract<EditRefusal, { refused: "held" | "unlisted" }>, after: boolean): string {
@@ -288,7 +288,7 @@ function severalReason(refusal: Extract<EditRefusal, { refused: "held" | "unlist
   const lead = after ? `Your last shell command changed ${refusal.file}, which an edit tool would have been refused` : `Your edit to ${refusal.file} was refused before it happened`;
   const sayHeld = held.map((one) => `"${one.title}" (${one.capability}) is held by ${one.holder.label} session ${one.holder.session} ${one.on === undefined ? "" : `on the capabilities list of ${one.on} `}(${one.holder.reason})`);
   const sayUnlisted = unlisted.map((one) => `"${one.title}" (${one.capability})`);
-  const said = [...sayHeld, ...(unlisted.length === 0 ? [] : [`${sayUnlisted.join(", ")} ${unlisted.length === 1 ? "is" : "are"} not named by the capabilities list of your increment ${unlisted[0]!.increment} (ADR-0949 D3)`])].join("; ");
+  const said = [...sayHeld, ...(unlisted.length === 0 ? [] : [`${sayUnlisted.join(", ")} ${unlisted.length === 1 ? "is" : "are"} not named by the capabilities list of your increment ${unlisted[0]!.increment} (ADR-1528 D5)`])].join("; ");
   const backOff = held.length === 0 ? "" : ` Back off from the held ${held.length === 1 ? "one" : "ones"} (ADR-0944 D3): ${after ? "undo your change there, " : ""}push what is unfinished to its branch, name that branch in the increment's residue, release your claims, and take other work.`;
   if (unlisted.length === 0) return `[storytree] ${lead}: it is in several capabilities, and ${said}.${backOff}`;
   const list = [...new Set([...unlisted[0]!.listed, ...unlisted.map((one) => one.capability)])].join(",");

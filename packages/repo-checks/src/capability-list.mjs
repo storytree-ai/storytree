@@ -231,7 +231,7 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
   }
   if (verdict.unlisted.length > 0) {
     const lines = verdict.unlisted.map(({ capability, title, files }) => `  ${title} (${capability}): ${files.join(", ")}`);
-    err.push(`This branch changes capabilities ${increment} does not list:\n${lines.join("\n")}\nAdd each to its capabilities list if the increment changes it (\`storytree arc increment edit ${increment} --capabilities …\`, or the edit_plan tool), or take the change out of this branch (ADR-0949 D3).`);
+    err.push(`This branch changes capabilities ${increment} does not list:\n${lines.join("\n")}\nAdd each to its capabilities list if the increment changes it (\`storytree arc increment edit ${increment} --capabilities …\`, or the edit_plan tool), or take the change out of this branch (ADR-1528 D6).`);
     code = 1;
   } else out.push(`every capability this branch changes (${verdict.checked} file${verdict.checked === 1 ? "" : "s"} placed) is on ${increment}'s list`);
   if (verdict.review === undefined) out.push(`not checked: ${increment}'s review standing is checked in CI`);

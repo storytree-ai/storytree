@@ -27,7 +27,7 @@ export type PlanGiven = { readonly [K in keyof typeof PLAN_INPUTS]?: string | un
 
 export function incrementOf({ capabilities, "none-needed": noneNeeded, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, pool, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
   if (touches !== undefined) {
-    throw new VerbRefusal("--touches is retired (ADR-0949 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
+    throw new VerbRefusal("--touches is retired (ADR-1528 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
   }
   if (pool !== undefined && pool !== "never") {
     throw new VerbRefusal(`--pool is never, or left off: not "${pool}"`, { misuse: true });

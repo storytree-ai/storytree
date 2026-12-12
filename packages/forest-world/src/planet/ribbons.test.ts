@@ -71,7 +71,7 @@ test('4.44 · the resting line is in the lane blue at 0.78, dimmed to 0.38 while
   const geometry = ribbons.laneRest(stretches, 2), material = ribbons.laneRestMaterial();
   const shown = geometry.getAttribute('shown');
   assert.equal(`#${material.uniforms.uColour!.value.getHexString()}`, SEA_LANE);
-  assert.deepEqual(Object.keys(material.uniforms).sort(), ['uColour', 'uOpacity', 'uScale'], 'a colour, an opacity and the lane scale: no dashes, fan, brightening or shader pattern');
+  assert.deepEqual(Object.keys(material.uniforms).sort(), ['uColour', 'uMin', 'uOpacity', 'uScale'], 'a colour, an opacity, the lane scale and the least width: no dashes, fan, brightening or shader pattern');
   assert.equal(material.uniforms.uOpacity!.value, 0.78);
   assert.equal(ribbons.drawRest(material, geometry, stretches, false, () => 1, 2), false, 'nothing to redraw while all stand');
   assert.equal(material.uniforms.uOpacity!.value, 0.78);
@@ -111,4 +111,22 @@ test('4.44 · zoomed out, the fills scale with the lane scale and the map\'s pix
   assert.equal(laneScale(0), 1, 'and with no reading, lanes are their ground width');
   geometry.dispose();
   lane.dispose();
+});
+
+test('4.44 · neither the resting line nor a strand draws under 1.2 px: each material carries the least width, 1.2 pixels of ground, set by what the draw is told of the zoom and none when it is told nothing', () => {
+  const lane = laneMaterial(SEA_LANE, 1);
+  assert.equal(lane.uniforms.uMin!.value, 0, 'no floor before it is told the zoom');
+  drawLane(lane, 1, 0, 10, 2, 0.5);
+  assert.ok(Math.abs(lane.uniforms.uMin!.value - 0.6) < 1e-9, `a strand's floor is 1.2 px of ground at 0.5 units a pixel: ${lane.uniforms.uMin!.value}`);
+  drawLane(lane, 1, 0, 10, 2);
+  assert.equal(lane.uniforms.uMin!.value, 0, 'told no zoom, no floor');
+  const line = ribbons.laneRestMaterial(), geometry = ribbons.laneRest(stretches, 2);
+  assert.equal(line.uniforms.uMin!.value, 0);
+  ribbons.drawRest(line, geometry, stretches, false, () => 1, 2, 0.25);
+  assert.ok(Math.abs(line.uniforms.uMin!.value - 0.3) < 1e-9, `the line's floor is 1.2 px of ground at 0.25 units a pixel: ${line.uniforms.uMin!.value}`);
+  ribbons.drawRest(line, geometry, stretches, false, () => 1, 2);
+  assert.equal(line.uniforms.uMin!.value, 0, 'told no zoom, no floor');
+  geometry.dispose();
+  lane.dispose();
+  line.dispose();
 });

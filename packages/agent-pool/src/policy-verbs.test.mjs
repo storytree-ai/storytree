@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 
 import { useStoryKinds } from "@storytree/library";
@@ -120,4 +122,12 @@ test("3.52 · every pool verb run for a project other than storytree is refused 
     await assert.rejects(run("set", { "<fields>": { "cloud.cap": "9" }, said: "wrong library" }, other), VerbRefusal);
     assert.equal((await policyRecord(library, "mint")).fields.cloud.cap, 2, "a set for another project changed nothing");
   });
+});
+
+test("3.59 · the verbs module loads synchronously through require under tsx and its pool cloud family still carries the log verb", () => {
+  const verbsPath = createRequire(import.meta.url).resolve("@storytree/agent-pool/verbs");
+  const script = `const verbs = require(${JSON.stringify(verbsPath)}); const cloud = verbs.POOL_FAMILIES[0].families.find((family) => family.name === "cloud"); process.stdout.write(JSON.stringify(cloud.verbs.map((declared) => declared.command.family + " " + declared.command.name)));`;
+  const ran = spawnSync(process.execPath, ["--import", "tsx", "-e", script], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" });
+  assert.equal(ran.status, 0, String(ran.stderr).split("\n").filter((line) => line.length < 300 && /ERROR|Error/.test(line)).join("\n"));
+  assert.deepEqual(JSON.parse(ran.stdout), ["pool cloud log"]);
 });

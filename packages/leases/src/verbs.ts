@@ -31,7 +31,7 @@ function queueSaid(queue: readonly QueueEntry[], now: number): string {
 
 function historyLine(entry: HistoryEntry): string {
   const waited = lasted(entry.since, (entry.heldAt ?? entry.endedAt).getTime());
-  const parts = [entry.reason, entry.machine, `process ${entry.pid}`, ...(entry.session === undefined ? [] : [entry.session]), `waited ${waited}`, entry.ending];
+  const parts = [entry.reason, entry.machine, `process ${entry.pid}`, ...(entry.session === undefined ? [] : [entry.session]), `waited ${waited}`, ...(entry.heldAt === undefined ? [] : [`held ${lasted(entry.heldAt, entry.endedAt.getTime())}`]), entry.ending];
   return `  ticket ${entry.ticket}: ${parts.join(", ")}`;
 }
 

@@ -187,3 +187,35 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
     },
   };
 }
+
+const firstRecord = (lines) => {
+  for (const line of lines) {
+    try { return JSON.parse(line) ?? {}; } catch { continue; }
+  }
+  return {};
+};
+
+async function laneText(log, project, session, beat, lines) {
+  const state = beat ? `last beat ${beat.at}, ${beat.ended ? `ended ${beat.ended}` : "not ended"}` : "no beat";
+  const raw = (await log.transcripts.text(project, session))?.split("\n").filter(Boolean) ?? [];
+  const first = firstRecord(raw);
+  const facts = [first.version ? `version ${first.version}` : undefined, first.gitBranch ? `branch ${first.gitBranch}` : undefined].filter(Boolean);
+  return [`${session}: ${state}`, ...(facts.length ? [`  ${facts.join(", ")}`] : []), ...(lines > 0 ? raw.slice(-lines) : [])].join("\n");
+}
+
+export async function cloudLog(log, project, increment, { lines = 20 } = {}) {
+  const history = (await log.lines(project, { kinds: ["claimed", "released"], where: { increment } })).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const named = (await log.beats.ofIncrements(project, [increment])).get(increment);
+  const claimed = [...new Set(history.map((line) => line.session))].filter((session) => session !== named?.session);
+  const beats = await log.beats.of(project, claimed);
+  const lanes = [
+    ...(named ? [[named.session, named]] : []),
+    ...claimed.map((session) => [session, beats.get(session)]),
+  ];
+  if (!lanes.length) return `Nothing found for ${increment}: no cloud lane beat, transcript or claim names it.`;
+  const texts = await Promise.all(lanes.map(([session, beat]) => laneText(log, project, session, beat, lines)));
+  return [
+    ...texts,
+    ...(history.length ? ["claim history, oldest first:", ...history.map((line) => `${line.at} ${line.kind} ${line.session}`)] : []),
+  ].join("\n");
+}

@@ -1294,3 +1294,62 @@ test("1.18 · `storytree leases history` of a key with no ended ticket says so a
   assert.deepEqual((answer.data as { history: HistoryEntry[] }).history, []);
   assert.match(answer.text, /no ended ticket|No ended ticket/i);
 });
+
+test("1.18 · `storytree leases history <key>` says on a granted ticket's line how long it held, and on a never-granted ticket's line no held duration", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  const key = newKey();
+  const granted = await seam.takeLease({ db, key, capacity: 1, holder: { reason: "ran-long", machine: MACHINE, pid: 71, session: "session-71" }, alive: () => true });
+  await granted.release();
+  const held = await seam.holdLease({ db, key, holder: { reason: "occupying", machine: MACHINE, pid: 72, session: "session-72" }, live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+  const turnedAway = await seam.takeLease({ db, key, capacity: 1, policy: "refuse", holder: { reason: "turned-away", machine: MACHINE, pid: 73, session: "session-73" }, alive: () => true });
+  assert.equal(turnedAway, undefined);
+  await seam.releaseLease({ db, key, session: "session-72" });
+  await db.query(
+    `UPDATE lease_history SET ended_at = now() - interval '1 hour',
+       held_at = now() - interval '1 hour' - interval '125 minutes',
+       since = now() - interval '1 hour' - interval '170 minutes'
+     WHERE key = $1 AND pid = 71`,
+    [key],
+  );
+  await db.query(
+    `UPDATE lease_history SET ended_at = now() - interval '30 minutes', held_at = now() - interval '45 minutes', since = now() - interval '50 minutes'
+     WHERE key = $1 AND pid = 72`,
+    [key],
+  );
+  await db.query(`UPDATE lease_history SET ended_at = now() - interval '20 minutes', since = now() - interval '35 minutes' WHERE key = $1 AND pid = 73`, [key]);
+
+  const answer = await verbHistory.act({ key }, verbContext(storytree, "manager-session"), words);
+  const lines = answer.text.split("\n");
+  const lineOf = (reason: string): string => lines.find((line) => line.includes(reason)) ?? `no line for ${reason} in ${answer.text}`;
+  assert.match(lineOf("ran-long"), /waited 45m/);
+  assert.match(lineOf("ran-long"), /held 2h05m/);
+  assert.match(lineOf("occupying"), /waited 5m/);
+  assert.match(lineOf("occupying"), /held 15m/);
+  assert.match(lineOf("turned-away"), /refused/);
+  assert.doesNotMatch(lineOf("turned-away"), /held/);
+});
+
+test("1.18 · `storytree leases history <key>` declares --since optional and, run without it, lists every ended ticket of the key however long ago it ended", async (t) => {
+  const storytree = await server(t);
+  const db = await seam.leasesPool(storytree);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  assert.equal((verbHistory.inputs.since as { optional?: true } | undefined)?.optional, true, "--since may be left out");
+  assert.equal((verbHistory.inputs.key as { optional?: true } | undefined)?.optional, undefined, "the key is required");
+  const key = newKey();
+  for (const [pid, daysAgo] of [[81, 400], [82, 30], [83, 0]] as const) {
+    const lease = await seam.takeLease({ db, key, capacity: 1, holder: { reason: `old-${pid}`, machine: MACHINE, pid, session: `session-${pid}` }, alive: () => true });
+    await lease.release();
+    await db.query(
+      `UPDATE lease_history SET ended_at = now() - make_interval(days => $3), held_at = now() - make_interval(days => $3) - interval '1 minute', since = now() - make_interval(days => $3) - interval '2 minutes'
+       WHERE key = $1 AND pid = $2`,
+      [key, pid, daysAgo],
+    );
+  }
+  const answer = await verbHistory.act({ key }, verbContext(storytree, "manager-session"), words);
+  assert.deepEqual((answer.data as { history: HistoryEntry[] }).history.map((row) => row.pid), [81, 82, 83]);
+});

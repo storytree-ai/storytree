@@ -58,6 +58,54 @@ test("arc-surface 3.51 · `arc increment edit --none-needed none` clears an incr
   });
 });
 
+test("arc-surface 3.51 · `arc increment edit --help` lists `--none-needed <reason>, or none to clear` in its usage", async () => {
+  await inWorld(command, async (world) => {
+    const help = await world.run(["arc", "increment", "edit", "--help"]);
+
+    assert.equal(help.code, 0, help.stderr);
+    assert.match(help.stdout, /arc increment edit <increment>[^\n]*\[--none-needed <reason>, or none to clear\]/);
+  });
+});
+
+test("arc-surface 3.51 · `arc increment edit --capabilities` on an increment holding a none-needed reason is refused naming `--none-needed none`, with the reason kept and the capabilities still empty", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const story = await library.addStory({ title: "Sign up" });
+    const form = await library.addCapability({ story: story.id, title: "Form" });
+    const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Library study", "--objective", "Study", "--body", "Read the records", "--none-needed", "Library research only"]);
+    assert.equal(parked.code, 0, parked.stderr);
+    const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
+    const fieldsOf = async () => (await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string };
+
+    const refused = await world.run(["arc", "increment", "edit", id, "--capabilities", form.id]);
+
+    assert.notEqual(refused.code, 0, refused.stdout);
+    assert.match(refused.stderr, /--none-needed none/);
+    assert.equal((await fieldsOf()).noneNeeded, "Library research only");
+    assert.deepEqual((await fieldsOf()).capabilities ?? [], []);
+  });
+});
+
+test("arc-surface 3.51 · `arc increment edit --none-needed none --capabilities <cap>` clears the reason and sets the capabilities list in one edit", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const story = await library.addStory({ title: "Sign up" });
+    const form = await library.addCapability({ story: story.id, title: "Form" });
+    const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Library study", "--objective", "Study", "--body", "Read the records", "--none-needed", "Library research only"]);
+    assert.equal(parked.code, 0, parked.stderr);
+    const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
+
+    const edited = await world.run(["arc", "increment", "edit", id, "--none-needed", "none", "--capabilities", form.id]);
+
+    assert.equal(edited.code, 0, edited.stderr);
+    const fields = (await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string };
+    assert.equal(fields.noneNeeded, undefined);
+    assert.deepEqual(fields.capabilities, [form.id]);
+  });
+});
+
 test("4.13 `arc increment edit --remedies` adds live friction to an increment's remedies, keeping those it had, so `friction route --to tool` accepts it; friction that is not live is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

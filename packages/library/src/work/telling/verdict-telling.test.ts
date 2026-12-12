@@ -218,6 +218,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(((await records.get(fix.id))?.fields as { waitsFor?: unknown[] }).waitsFor, [{ releaser: "event", note: "the next run", checkBack: tomorrow }], "a fix made to wait after the red is not released by it");
 
     const rowsBeforeRepeat = (await health.healthHistory(contract.id)).length;
+    await later();
     await onCi(contract.id, "failing", "CI run 5");
     assert.equal((await health.healthHistory(contract.id)).length, rowsBeforeRepeat, "the repeat that releases the fix adds no history row: the current record carries it");
     const [uncured, ...more] = await flight.tellUntold(from);

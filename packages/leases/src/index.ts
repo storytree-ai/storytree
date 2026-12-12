@@ -25,7 +25,53 @@ const tables: readonly string[] = [
     reason  text NOT NULL,
     at      timestamptz NOT NULL DEFAULT now()
   )`,
+  `CREATE TABLE IF NOT EXISTS lease_history (
+    ticket    integer NOT NULL,
+    key       text NOT NULL,
+    session   text,
+    reason    text NOT NULL,
+    machine   text NOT NULL,
+    pid       integer NOT NULL,
+    since     timestamptz NOT NULL,
+    held_at   timestamptz,
+    ended_at  timestamptz NOT NULL DEFAULT now(),
+    ending    text NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS lease_history_key_ended ON lease_history (key, ended_at)`,
+  `CREATE OR REPLACE FUNCTION lease_tickets_ended() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+  BEGIN
+    INSERT INTO lease_history (ticket, key, session, reason, machine, pid, since, held_at, ending)
+    VALUES (OLD.ticket, OLD.key, OLD.session, OLD.reason, OLD.machine, OLD.pid, OLD.since, OLD.held_at,
+            COALESCE(NULLIF(current_setting('storytree.lease_ending', true), ''), 'released'));
+    RETURN OLD;
+  END
+  $$`,
+  `CREATE OR REPLACE TRIGGER lease_tickets_ended AFTER DELETE ON lease_tickets FOR EACH ROW EXECUTE FUNCTION lease_tickets_ended()`,
 ];
+
+type Ending = "released" | "refused" | "abandoned" | "reaped";
+
+const markEnding = (client: pg.PoolClient, ending: Ending): Promise<unknown> => client.query("SELECT set_config('storytree.lease_ending', $1, true)", [ending]);
+
+async function deleteAs(db: pg.Pool, ending: Ending, sql: string, params: unknown[]): Promise<number> {
+  const client = await db.connect();
+  client.on("error", ignore);
+  let failed = false;
+  try {
+    await client.query("BEGIN");
+    await markEnding(client, ending);
+    const { rowCount } = await client.query(sql, params);
+    await client.query("COMMIT");
+    return rowCount ?? 0;
+  } catch (error) {
+    failed = true;
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.off("error", ignore);
+    client.release(failed);
+  }
+}
 
 export class LeaseOutage extends Error {
   constructor(cause: unknown) {
@@ -114,11 +160,10 @@ export async function releaseLease(
   ticket?: string | number,
 ): Promise<void | boolean> {
   if (!("db" in first)) {
-    await first.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+    await deleteAs(first, "released", "DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
     return;
   }
-  const { rowCount } = await first.db.query("DELETE FROM lease_tickets WHERE key = $1 AND session = $2", [first.key, first.session]);
-  return rowCount === 1;
+  return (await deleteAs(first.db, "released", "DELETE FROM lease_tickets WHERE key = $1 AND session = $2", [first.key, first.session])) === 1;
 }
 
 export function takeLease(options: TakeLeaseOptions & { readonly policy: "refuse" }): Promise<Lease | undefined>;
@@ -143,7 +188,10 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
       }
       const all = await client.query<TicketRow>("SELECT ticket, machine, pid, held_at, place FROM lease_tickets WHERE key = $1 ORDER BY ticket", [key]);
       const dead = reap ? all.rows.filter((row) => row.machine === holder.machine && row.ticket !== ticket && !alive(row.pid)).map((row) => row.ticket) : [];
-      if (dead.length > 0) await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [dead]);
+      if (dead.length > 0) {
+        await markEnding(client, "reaped");
+        await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [dead]);
+      }
       const live = all.rows.filter((row) => !dead.includes(row.ticket));
       const held = live.filter((row) => row.held_at !== null).length;
       const mine = live.find((row) => row.ticket === ticket)!;
@@ -152,7 +200,10 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
       const places = typeof capacity === "number" ? capacity : await capacity();
       const granted = inUse + older < places;
       if (granted) await client.query("UPDATE lease_tickets SET held_at = now() WHERE ticket = $1", [ticket]);
-      else if (policy === "refuse") await client.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+      else if (policy === "refuse") {
+        await markEnding(client, "refused");
+        await client.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
+      }
       await client.query("COMMIT");
       return { granted, inUse };
     } catch (error) {
@@ -166,7 +217,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
   };
 
   const giveUp = async (error: unknown): Promise<never> => {
-    if (ticket !== undefined) await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
+    if (ticket !== undefined) await deleteAs(db, "abandoned", "DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
     throw isOutage(error) ? new LeaseOutage(error) : error;
   };
 
@@ -194,7 +245,7 @@ export async function takeLease(options: TakeLeaseOptions): Promise<Lease | unde
     try {
       await sleep(pollMs);
     } catch (error) {
-      await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
+      await deleteAs(db, "abandoned", "DELETE FROM lease_tickets WHERE ticket = $1", [ticket]).catch(() => undefined);
       throw error;
     }
   }
@@ -219,7 +270,10 @@ export async function holdLease({ db, key, holder, live }: HoldLeaseOptions): Pr
       if (await live(entryOf(row))) standing.push(row);
       else gone.push(row.ticket);
     }
-    if (gone.length > 0) await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [gone]);
+    if (gone.length > 0) {
+      await markEnding(client, "reaped");
+      await client.query("DELETE FROM lease_tickets WHERE ticket = ANY($1)", [gone]);
+    }
     const mine = standing.find((row) => row.session === holder.session);
     let result: HoldResult;
     if (mine !== undefined) result = { ok: true, held: entryOf(mine) };
@@ -349,4 +403,37 @@ export async function moveToFront(options: { readonly db: pg.Pool; readonly tick
     client.release(failed);
   }
   return queueOf(db, key);
+}
+
+export interface HistoryEntry {
+  readonly ticket: string;
+  readonly key: string;
+  readonly reason: string;
+  readonly machine: string;
+  readonly pid: number;
+  readonly session?: string;
+  readonly since: Date;
+  readonly heldAt?: Date;
+  readonly endedAt: Date;
+  readonly ending: Ending;
+}
+
+export async function historyOf(db: pg.Pool, key: string, since?: Date): Promise<HistoryEntry[]> {
+  const { rows } = await db.query<Omit<QueueRow, "place" | "moved_by" | "moved_reason"> & { ended_at: Date; ending: Ending }>(
+    `SELECT ticket, key, reason, machine, pid, session, since, held_at, ended_at, ending FROM lease_history
+     WHERE key = $1 AND ($2::timestamptz IS NULL OR ended_at >= $2) ORDER BY ended_at, ticket`,
+    [key, since ?? null],
+  );
+  return rows.map((row) => ({
+    ticket: String(row.ticket),
+    key: row.key,
+    reason: row.reason,
+    machine: row.machine,
+    pid: row.pid,
+    ...(row.session === null ? {} : { session: row.session }),
+    since: row.since,
+    ...(row.held_at === null ? {} : { heldAt: row.held_at }),
+    endedAt: row.ended_at,
+    ending: row.ending,
+  }));
 }

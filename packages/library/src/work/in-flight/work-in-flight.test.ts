@@ -286,22 +286,22 @@ for (const backend of BACKENDS) {
     assert.deepEqual(refixed?.fields.escape, { causedBy: "#4", commit: "415afe5", story: story.id }, "a named escape is kept");
   });
 
-  contract("10.73", "an increment made read-only work by its own rules, its arc's rules or its needs clause is refused a capabilities list, naming what makes it read-only and pointing to links, and nothing is written", async ({ work, flight, transactions }) => {
+  contract("10.73", "an increment made read-only work by its own rules, its arc's rules or its needs clause is refused a capabilities list, naming what makes it read-only and pointing to links, naming --leaves-out and the arc only when the arc's rules make it read-only, and nothing is written", async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments\n- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
     const history = await transactions.history();
-    const refused = async (fields: NewIncrement, makes: string): Promise<void> => {
+    const refused = async (fields: NewIncrement, makes: string, leavesOut?: string): Promise<void> => {
       await assert.rejects(
         flight.addIncrement({ ...fields, capabilities: [capability.id] }),
-        (error: unknown) => error instanceof Error && error.message.includes(makes) && error.message.includes("links"),
-        `refused, naming ${makes} and links`,
+        (error: unknown) => error instanceof Error && error.message.includes(makes) && error.message.includes("links") && (leavesOut === undefined ? !error.message.includes("--leaves-out") : error.message.includes(`--leaves-out ${leavesOut}`)),
+        leavesOut === undefined ? `refused, naming ${makes} and links, never --leaves-out` : `refused, naming ${makes}, links and --leaves-out ${leavesOut}`,
       );
     };
     await refused({ arc: arc.id, ...WORK, rules: "Read-only: study the form, claim nothing." }, "Read-only: study the form, claim nothing.");
     await refused({ arc: arc.id, ...WORK, rules: "- Code carries no comments\n- library-only: reads the library." }, "library-only: reads the library.");
-    await refused({ arc: readOnlyArc.id, ...WORK }, "Read-only: this arc studies, it never writes.");
+    await refused({ arc: readOnlyArc.id, ...WORK }, "Read-only: this arc studies, it never writes.", readOnlyArc.id);
     await refused({ arc: arc.id, ...WORK, body: "needs: read-only. Then read the form." }, "needs: read-only");
     assert.deepEqual(await transactions.history(), history, "nothing was written");
 
@@ -309,7 +309,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual([studied.fields.capabilities, studied.fields.links], [undefined, [capability.id]], "a read-only increment is parked with an empty list and names what it studies on its links");
   });
 
-  contract("10.73", "an edit that would leave an increment read-only work with a capabilities list is refused and writes nothing, while an edit emptying the list is never refused", async ({ work, flight, records, transactions }) => {
+  contract("10.73", "an edit that would leave an increment read-only work with a capabilities list is refused, naming --leaves-out and the arc when the arc's rules make it read-only, and writes nothing, while an edit emptying the list is never refused", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
@@ -329,8 +329,8 @@ for (const backend of BACKENDS) {
     );
     await assert.rejects(
       flight.editIncrement(bare.id, { capabilities: [capability.id] }),
-      (error: unknown) => error instanceof Error && error.message.includes("Read-only: this arc studies, it never writes.") && error.message.includes("links"),
-      "listing a capability on a read-only increment is refused",
+      (error: unknown) => error instanceof Error && error.message.includes("Read-only: this arc studies, it never writes.") && error.message.includes("links") && error.message.includes(`--leaves-out ${readOnlyArc.id}`),
+      "listing a capability on a read-only increment is refused, naming --leaves-out and its arc",
     );
     assert.deepEqual(await transactions.history(), history, "the refused edits wrote nothing");
 

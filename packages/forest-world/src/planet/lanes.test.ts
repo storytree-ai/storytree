@@ -92,6 +92,7 @@ test('4.42 lanes heading the same way share a channel: two islands\' lanes to a 
   for (const lane of lanes) {
     const i = lane.points.findIndex(p => p.distanceTo(on) < 1e-9);
     assert.ok(i >= 0, 'both run down the trunk\'s one line');
+    assert.equal(lane.widths[i], rules.LANE_STRAND.width, 'each a strand wide there, the trunk no widening the strand it carries');
   }
 });
 

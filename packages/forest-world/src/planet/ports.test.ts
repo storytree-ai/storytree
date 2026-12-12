@@ -67,8 +67,8 @@ test('4.40 the ports go on the island the lanes are lit for: the one building on
 
 test('4.40 the selected island has a port at each dock its lit lanes come ashore at, docks within a port\'s width sharing the busier one\'s, sized by the island against The library', () => {
   const { ports } = seaLanes(plan(), lit, { story: 'a', spot, radius: R });
-  assert.deepEqual(ports.map(p => p.dock.x > 0 ? 'east' : 'west'), ['east', 'west'], 'the dock six units beside the busier one shares its port');
-  assert.ok(['x1->a1', 'x3->a2'].every(key => ports[0]!.links.includes(key)) && ports[1]!.links.includes('a3->x4'), 'each strand lands at the port of its dock');
+  assert.deepEqual(ports.map(p => [p.dock.x > 0 ? 'east' : 'west', [...p.links].sort()]), [['east', ['x1->a1', 'x2->a1', 'x3->a2']], ['west', ['a3->x4']]],
+    'the dock six units beside the busier one shares its port, each port carrying exactly the links of the strands that land at it');
   const [busy, lone] = ports;
   assert.ok(Math.abs(busy!.size - 1) < 0.01, 'The library\'s size, at a port carrying more than one lane');
   assert.ok(Math.abs(lone!.size - PORT.small) < 0.01, 'a port carrying one lane is smaller');
@@ -114,8 +114,9 @@ test('4.40 a strand comes ashore at the dock of any of its links, not only the f
   const sea = plan(1, ['x2->a1']), { lanes, ports } = seaLanes(sea, lit, { story: 'a', spot, radius: R });
   const x = lanes.find(lane => lane.links.includes('x2->a1'))!;
   assert.deepEqual(x.links, ['x1->a1', 'x2->a1']);
-  const port = ports.find(p => x.links.some(key => p.links.includes(key)))!;
-  assert.ok(port, 'a port at the dock of its second link');
+  assert.deepEqual(ports.map(p => [p.dock.x > 0 ? 'east' : 'west', [...p.links].sort()]), [['east', ['x2->a1', 'x3->a2']], ['west', ['a3->x4']]],
+    'the strand lands at the dock of its second link, and the east port carries exactly the links that land there');
+  const port = ports.find(p => p.links.includes('x2->a1'))!;
   const berth = (w: Vector3) => { const p = toLocal(w); return Math.hypot(p.x - port.berth.x, p.z - port.berth.z); };
   assert.ok(Math.min(berth(x.points[0]!), berth(x.points.at(-1)!)) < 1e-6, 'and the strand ends on its berth');
 });

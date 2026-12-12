@@ -80,8 +80,11 @@ await runCapture({
       if (await page.evaluate(() => document.body.dataset.selected !== undefined)) { await page.keyboard.press('Escape'); await until(page, () => document.body.dataset.selected === undefined, undefined, 60_000); }
       if (!await page.evaluate(id => window.storytreeGlobe.face({ kind: 'capability', capability: id }), opened)) throw new Error(`no camera stop for ${capability.title}`);
       await until(page, () => window.storytreeGlobe.still());
-      await zoomTo(page, settle, DETAIL_ZOOM.parts * Number(arg('--zoom') ?? 0.6));
-      await until(page, id => window.__globe.scene.getObjectByName(`opened-capability:${id}`)?.userData.routed === true, opened);
+      await zoomTo(page, settle, DETAIL_ZOOM.parts * 1.6);
+      const routed = id => window.__globe.scene.getObjectByName(`opened-capability:${id}`)?.userData.routed === true;
+      await until(page, routed, opened);
+      await zoomTo(page, settle, DETAIL_ZOOM.parts * Number(arg('--zoom') ?? 1));
+      await until(page, routed, opened);
       await settle(page, 12);
     },
   }],

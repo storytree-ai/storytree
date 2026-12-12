@@ -118,6 +118,5 @@ export const poolGuidance = [
 ];
 
 export const POOL_FAMILIES = [
-  { name: "pool", summary: "the agent pool's policy, kept in the library: show it, set a field with his words for why, seed it from the machine file, compile it into that file", order: 15.5, verbs: [show, set, seed, compile] },
-  { name: "pool cloud", summary: "the agent pool's cloud lanes: read what one did from the activity log", order: 15.6, verbs: [cloudLogVerb] },
+  { name: "pool", summary: "the agent pool's policy, kept in the library: show it, set a field with his words for why, seed it from the machine file, compile it into that file", order: 15.5, verbs: [show, set, seed, compile], families: [{ name: "cloud", summary: "the agent pool's cloud lanes: read what one did from the activity log", verbs: [cloudLogVerb] }] },
 ];

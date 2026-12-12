@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, type Storytree } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { openActivityLog, thisMachine } from "@storytree/session-management";
 import { removeTemp } from "@storytree/test-waits";
 
 import * as liveKit from "./live.js";
@@ -116,4 +117,26 @@ test("2.70 · keeping writes the file whole through a scratch file renamed over 
   assert.deepEqual(JSON.parse(readFileSync(twin, "utf8")), { [territory("story_a")]: "old-a" },
     "the file the reader opened earlier is untouched: the new one replaced it by rename rather than being written in place");
   assert.ok(existsSync(file));
+});
+
+test("2.38 · a live library's answers read a project's code survey from the checkout this computer's activity log records for it, over the project's plan, and answer none for a project with no checkout here", async t => {
+  const { storytree, project, folder } = await liveLibrary(t);
+  const library = await storytree.openProject(project);
+  const story = await library.addStory({ title: "Shop" });
+  await library.addCapability({ title: "3 · Claims", story: story.id });
+  const src = path.join(folder, "packages", "shop", "src");
+  mkdirSync(src, { recursive: true });
+  writeFileSync(path.join(src, "claim.ts"), "export const claim = 1;\n");
+  const live = await liveKit.liveAnswers({ storytree, project, layoutsFile: path.join(folder, "layouts.json") });
+  t.after(() => live.close());
+  const survey = live.answers.codeSurvey;
+  assert.equal(typeof survey, "function", "the live answers carry a code survey read, not the stand-in's empty one");
+
+  assert.deepEqual(await survey!(project), {}, "a project whose activity log records no checkout here is answered with no code");
+
+  const log = await openActivityLog(storytree);
+  t.after(() => log.close());
+  await log.append(project, { session: "lane", harness: "claude-code", source: "hook", machine: thisMachine() ?? "unknown", folder, kind: "command-run", command: "ls" });
+  const answered = await survey!(project);
+  assert.deepEqual(answered[story.id]?.files, [{ path: "src/claim.ts", lines: 1 }], "the checkout's files are read onto the project's story");
 });

@@ -43,3 +43,14 @@ test('3.26 a link the code derives lights like a recorded one, and a story edge 
   ]);
   assert.deepEqual(selectionLanes(scene, 'world'), [{ from: 's1', to: 'w1', dir: 'down' }]);
 });
+
+test('3.26 selecting a story lights its links to a capability drawn inside a group, from either island', () => {
+  const NO_HEALTH = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
+  const capability = (id: string, more: { parent?: string; dependsOn?: string[] } = {}): AnnotatedCapability => ({ id, title: id, dependsOn: more.dependsOn ?? [], proposed: true, status: 'proposed' as const, contracts: [], health: NO_HEALTH, ...(more.parent === undefined ? {} : { parent: more.parent }) });
+  const story = (id: string, ...capabilities: AnnotatedCapability[]): AnnotatedStory => ({ id, title: id, capabilities, health: NO_HEALTH });
+  const tree = { arcs: [], stories: [story('lib', capability('G'), capability('G1', { parent: 'G' })), story('app', capability('p1', { dependsOn: ['G1'] }))] };
+  const drawn = forestScene(tree, [], workStates([]));
+  assert.deepEqual(drawn.links, [{ from: 'p1', to: 'top:lib:G' }]);
+  assert.deepEqual(selectionLanes(drawn, 'app'), [{ from: 'p1', to: 'top:lib:G', dir: 'up' }]);
+  assert.deepEqual(selectionLanes(drawn, 'lib'), [{ from: 'p1', to: 'top:lib:G', dir: 'down' }]);
+});

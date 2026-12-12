@@ -88,3 +88,12 @@ test('4.19 a road may end on an island as a whole, named by its story, as well a
   assert.deepEqual(drawing.plan.lanes.edges.map(e => `${e.from}->${e.to}`).sort(), ['b->c', 'b1->a1']);
   assert.ok(drawing.plan.lanes.docks.some(d => d.story === 'c' && d.links.includes('b->c')), 'the road docks on the whole island\'s coast');
 });
+
+test('4.4 a link from a capability on one island to a capability drawn inside a group on another has its road too, and nothing is left out', () => {
+  const grouped: Island = { ...island('a', ['a1']), land: { territories: [{ capability: 'top:a:G', title: 'G', lines: 10 }, { capability: 'a1', lines: 5 }], files: [] } };
+  const drawing = planetPathwayDrawing({ islands: [grouped, island('b', ['b1'])], links: [{ from: 'b1', to: 'top:a:G' }, { from: 'top:a:G', to: 'b1' }] }, spots, R);
+  assert.equal(drawing.issue, undefined, 'no link is left out');
+  assert.deepEqual(drawing.plan.lanes.edges.map(e => `${e.from}->${e.to}`).sort(), ['b1->top:a:G', 'top:a:G->b1']);
+  assert.ok(drawing.plan.lanes.docks.some(d => d.story === 'a' && d.links.includes('b1->top:a:G')), 'the road docks on a\'s coast');
+  assert.ok(drawing.plan.lanes.docks.some(d => d.story === 'b' && d.links.includes('b1->top:a:G')), 'the road docks on b\'s coast');
+});

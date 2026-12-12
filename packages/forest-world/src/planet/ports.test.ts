@@ -130,3 +130,12 @@ test('4.40 a port is a low building where the road ends with a capped tower eith
     }
   });
 });
+
+test('4.40 the ports go on the selected island when the lit lane\'s own end is a group drawn on it', () => {
+  const tree = (capability: string) => ({ capability, form: 'green' as const, status: 'healthy' as const, contracts: 1, x: 0, z: 0, scale: 1, turn: 0 });
+  const scene: ForestScene = { islands: [
+    { story: 'a', title: 'a', x: 0, z: 0, key: 'a', trees: [tree('a1')], land: { territories: [{ capability: 'top:a:G', lines: 10 }], files: [] } },
+    { story: 'b', title: 'b', x: 0, z: 0, key: 'b', trees: [tree('b1')] }] };
+  assert.equal(litIsland(scene, [{ from: 'b1', to: 'top:a:G', dir: 'down' }]), 'a');
+  assert.equal(litIsland(scene, [{ from: 'top:a:G', to: 'b1', dir: 'up' }]), 'a');
+});

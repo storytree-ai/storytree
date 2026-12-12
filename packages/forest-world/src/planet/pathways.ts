@@ -1,4 +1,4 @@
-import type { ForestScene, Island } from '../scene.js';
+import { islandOwn, type ForestScene, type Island } from '../scene.js';
 import { Quaternion, Vector3 } from 'three';
 import { clipToCoast, rimLoops, SHIPPED_COAST, type CoastPoint } from '../coast-clip.js';
 import { routeTrails, type TrailEdgeIn, type TrailEdgeOut, type TrailIsland, type TrailNetwork, type TrailSegment, type TrailTuning } from '../core/routing.js';
@@ -247,8 +247,7 @@ function chartPathways(scene: ForestScene, spots: ReadonlyMap<string, PlanetSpot
     g.chartRings = g.rings.map(ring => ring.map(local => ({ ...chart(onGround(g, local)), local })));
     g.r = Math.max(...g.chartRings.flat().map(p => Math.hypot(p.x - g.centre.x, p.y - g.centre.y)));
     grounds.set(g.id, g);
-    owners.set(island.story, g.id);
-    for (const tree of island.trees) if (tree.capability !== undefined) owners.set(tree.capability, g.id);
+    for (const own of islandOwn(island)) owners.set(own, g.id);
   }
   const links: Link[] = [...new Map((scene.links ?? []).map(edge => [keyOf(edge), edge])).values()].map(edge => {
     const source = owners.get(edge.from), target = owners.get(edge.to);
@@ -423,7 +422,7 @@ export function planetPathwayDrawing(scene: ForestScene, spots: ReadonlyMap<stri
 export interface PathwayDrawing { plan: PlanetPathways; issue: string | undefined }
 
 function drawnLinks(scene: ForestScene) {
-  const drawn = new Set(scene.islands.flatMap(island => [island.story, ...island.trees.flatMap(tree => tree.capability === undefined ? [] : [tree.capability])]));
+  const drawn = new Set(scene.islands.flatMap(islandOwn));
   const links = scene.links ?? [];
   const kept = links.filter(link => drawn.has(link.from) && drawn.has(link.to));
   const left = links.filter(link => !kept.includes(link)).map(link => `${link.from}->${link.to}`);

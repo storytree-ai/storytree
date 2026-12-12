@@ -1353,3 +1353,47 @@ test("1.18 · `storytree leases history <key>` declares --since optional and, ru
   const answer = await verbHistory.act({ key }, verbContext(storytree, "manager-session"), words);
   assert.deepEqual((answer.data as { history: HistoryEntry[] }).history.map((row) => row.pid), [81, 82, 83]);
 });
+
+test("1.18 · `storytree leases history <key> --since <not a time>` is refused as a VerbRefusal saying --since is not a time", async (t) => {
+  const storytree = await server(t);
+  const verbHistory = await historyVerb();
+  assert.ok(verbHistory, "the leases family has a verb named history");
+  await assert.rejects(
+    verbHistory.act({ key: newKey(), since: "last tuesday-ish" }, verbContext(storytree, "manager-session"), words),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "--since last tuesday-ish is not a time",
+  );
+});
+
+test("1.17 · a release whose delete fails rejects with that error, leaves the ticket standing with no history row, and leaves no transaction open", async (t) => {
+  const observer = await seam.leasesPool(await server(t));
+  const real = new pg.Pool({ ...observer.options, max: 1, application_name: "release-delete-fails" });
+  t.after(() => real.end());
+  const key = newKey();
+  const lease = await seam.takeLease({ db: real, key, capacity: 1, holder: holder(8701), alive: () => true });
+  const failure = new Error("the delete failed");
+  const failing = {
+    connect: async (): Promise<pg.PoolClient> => {
+      const client = await real.connect();
+      return new Proxy(client, {
+        get(target, property) {
+          if (property === "query") {
+            return (sql: unknown, ...rest: unknown[]) =>
+              typeof sql === "string" && sql.startsWith("DELETE") ? Promise.reject(failure) : (target.query as (...args: unknown[]) => unknown)(sql, ...rest);
+          }
+          const value = Reflect.get(target, property) as unknown;
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+    },
+  } as unknown as pg.Pool;
+
+  await assert.rejects(seam.releaseLease(failing, lease.ticket), (error: unknown) => error === failure);
+  await assert.rejects(seam.releaseLease({ db: failing, key, session: "session-8701" }), (error: unknown) => error === failure);
+
+  assert.deepEqual((await moves.queueOf(observer, key)).map((entry) => String(entry.ticket)), [String(lease.ticket)], "the failed release left the ticket standing");
+  assert.deepEqual(await historyRows(observer, key), [], "a release that did not delete is not history");
+  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'release-delete-fails' AND state = 'idle in transaction'");
+  assert.equal(open.rowCount, 0, "the failed release's transaction was rolled back");
+  await seam.releaseLease(real, lease.ticket);
+  assert.deepEqual(summary(await historyRows(observer, key)), [[Number(lease.ticket), "test", null, MACHINE, 8701, "released"]]);
+});

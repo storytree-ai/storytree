@@ -15,15 +15,17 @@ export function readOnlyReason(work: { readonly rules?: string | undefined; read
   return clause !== undefined && /read-only/i.test(clause) ? clause : undefined;
 }
 
-export function readOnlyListingRefusal(reason: string): string {
-  return `read-only work lists no capabilities (${reason}): a listed capability is claimed by the lane and would block the writers of what it studies, so put what it studies on links instead`;
+export function readOnlyListingRefusal(reason: string, arcRule?: string): string {
+  const advice = arcRule === undefined ? "" : `; or, if this increment writes code, leave the arc's rules out with --leaves-out ${arcRule} (edit_plan's leaves_out)`;
+  return `read-only work lists no capabilities (${reason}): a listed capability is claimed by the lane and would block the writers of what it studies, so put what it studies on links instead${advice}`;
 }
 
 export async function checkReadOnlyListing(records: SchemaRecords, arc: string, fields: { readonly rules?: string | undefined; readonly body?: string | undefined; readonly capabilities?: readonly string[] | undefined; readonly leavesOut?: readonly string[] | undefined }): Promise<void> {
   if ((fields.capabilities ?? []).length === 0) return;
   const owner = await liveRecord(records, arc, ["arc"]);
-  const reason = readOnlyReason({ rules: fields.rules, body: fields.body, arcRules: owner?.fields.rules, leavesOut: fields.leavesOut, arc });
-  if (reason !== undefined) throw new RangeError(readOnlyListingRefusal(reason));
+  const own = readOnlyReason({ rules: fields.rules, body: fields.body });
+  const reason = own ?? readOnlyReason({ arcRules: owner?.fields.rules, leavesOut: fields.leavesOut, arc });
+  if (reason !== undefined) throw new RangeError(readOnlyListingRefusal(reason, own === undefined ? arc : undefined));
 }
 
 export async function checkArcRules(records: SchemaRecords, arc: string, rules: string): Promise<void> {

@@ -43,19 +43,20 @@ export function seaLanes(plan: Pick<PlanetPathways, 'plates' | 'lanes'>, lit: re
   const toWorld = (l: Vector3) => l.clone().applyQuaternion(transform.quaternion).add(at);
   const docks = plan.lanes.docks.filter(dock => dock.story === selected.story);
   const ashore = lanes.flatMap((lane, i) => {
-    const key = `${lane.from}->${lane.to}`, dock = docks.find(d => d.links.includes(key));
+    const dock = docks.find(d => lane.links.some(link => d.links.includes(link)));
     if (dock === undefined) return [];
+    const keys = lane.links.filter(link => dock.links.includes(link));
     const inward = lane.points.at(-1)!.distanceTo(dock.point) <= lane.points[0]!.distanceTo(dock.point);
     const walk = lane.points.map((_, k) => inward ? k : lane.points.length - 1 - k);
-    return [{ i, key, dock, walk, local: lane.points.map(toLocal) }];
+    return [{ i, keys, dock, walk, local: lane.points.map(toLocal) }];
   });
   const landing = docks.map(dock => ({ dock, here: ashore.filter(a => a.dock === dock) })).filter(d => d.here.length > 0)
     .sort((a, b) => b.here.length - a.here.length);
   const kept: { dock: (typeof docks)[number]; here: typeof ashore; links: string[] }[] = [];
   for (const d of landing) {
     const near = kept.find(k => Math.hypot(k.dock.local.x - d.dock.local.x, k.dock.local.z - d.dock.local.z) < MERGE * scale);
-    if (near) near.links.push(...d.here.map(a => a.key));
-    else kept.push({ ...d, links: d.here.map(a => a.key) });
+    if (near) near.links.push(...d.here.flatMap(a => a.keys));
+    else kept.push({ ...d, links: d.here.flatMap(a => a.keys) });
   }
   const ports = kept.map(({ dock, here, links }): SeaPort => {
     let ox = 0, oz = 0;
@@ -71,12 +72,13 @@ export function seaLanes(plan: Pick<PlanetPathways, 'plates' | 'lanes'>, lit: re
   });
   const ended = [...lanes];
   for (const a of ashore) {
-    const port = ports.find(p => p.links.includes(a.key))!, lane = lanes[a.i]!;
+    const port = ports.find(p => p.links.includes(a.keys[0]!))!, lane = lanes[a.i]!;
     const off = (k: number) => { const p = a.local[a.walk[k]!]!; return Math.hypot(p.x - port.berth.x, p.z - port.berth.z); };
     let ci = a.walk.findIndex((_, k) => off(k) < SNAP * scale);
     if (ci < 0) ci = a.walk.reduce((best, _, k) => off(k) < off(best) ? k : best, 0);
     const r0 = a.local[a.walk[ci]!]!, rb = new Vector3(port.berth.x, r0.y, port.berth.z), width = lane.widths[a.walk[ci]!]!;
     const points = a.walk.slice(0, ci + 1).map(k => lane.points[k]!), widths = a.walk.slice(0, ci + 1).map(k => lane.widths[k]!);
+    const stretches = a.walk.slice(0, ci + 1).map(k => lane.stretches[k]);
     const prev = ci > 0 ? a.local[a.walk[ci - 1]!]! : undefined, tl = prev ? Math.hypot(r0.x - prev.x, r0.z - prev.z) : 0;
     const d = Math.hypot(rb.x - r0.x, rb.z - r0.z) * 0.4;
     const t = prev && tl > 1e-9 ? { x: (r0.x - prev.x) / tl, z: (r0.z - prev.z) / tl } : { x: -port.out.x, z: -port.out.z };
@@ -85,10 +87,11 @@ export function seaLanes(plan: Pick<PlanetPathways, 'plates' | 'lanes'>, lit: re
       const u = k / IN_STEPS, w = [(1 - u) ** 3, 3 * u * (1 - u) ** 2, 3 * u * u * (1 - u), u ** 3] as const;
       points.push(toWorld(new Vector3(w[0] * r0.x + w[1] * c1.x + w[2] * c2.x + w[3] * rb.x, r0.y, w[0] * r0.z + w[1] * c1.z + w[2] * c2.z + w[3] * rb.z)));
       widths.push(width);
+      stretches.push(undefined);
     }
-    if (a.walk[0] !== 0) { points.reverse(); widths.reverse(); }
+    if (a.walk[0] !== 0) { points.reverse(); widths.reverse(); stretches.reverse(); }
     const length = points.slice(1).reduce((sum, p, k) => sum + p.distanceTo(points[k]!), 0);
-    ended[a.i] = { ...lane, points, widths, length, width: Math.min(...widths) };
+    ended[a.i] = { ...lane, points, widths, stretches, length, width: Math.min(...widths) };
   }
   return { lanes: ended, ports };
 }

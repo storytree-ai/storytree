@@ -263,7 +263,7 @@ export function PlanetWorldCanvas({ scene, spots, storeSpots, radius, rotation =
   }, []);
   const watch = useMemo(viewportWatch, []);
   return <Canvas {...EXACT_COLOUR_CANVAS_PROPS} frameloop={startingFrameloop(watch)} resize={resize}
-    camera={{ position, near: 0.1, far: radius * 10, fov: SHEET_FOV }} onCreated={onCreated}>
+    gl={{ stencil: true }} camera={{ position, near: 0.1, far: radius * 10, fov: SHEET_FOV }} onCreated={onCreated}>
     <PaintWhileSeen watch={watch} />
     <color attach="background" args={['#101418']} />
     <Framing radius={radius} framing={framing} sideOffset={sideOffset} sheet={sheet} />
@@ -280,7 +280,7 @@ export function PlanetWorldCanvas({ scene, spots, storeSpots, radius, rotation =
         const spot = storeSpots?.get(store.address);
         return spot === undefined ? null : <StorePlate key={store.address} store={store} spot={spot} radius={radius} visible={exterior.plates && !hollow} children={storeChildren} />;
       })}
-      <group name="globe-lanes" visible={exterior.roads}><RestLanes stretches={rest} selected={sea.lanes.length > 0} scale={laneScale} /><SelectionLanes routes={sea.lanes} scale={laneScale} /></group>
+      <group name="globe-lanes" visible={exterior.roads}><RestLanes stretches={rest} selected={sea.lanes.length > 0} scale={laneScale} /><SelectionLanes routes={sea.lanes} plan={pathways.lanes} scale={laneScale} /></group>
       {inside}
     </group>
     <SheetLights />

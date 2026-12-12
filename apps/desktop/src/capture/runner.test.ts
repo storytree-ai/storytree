@@ -531,3 +531,35 @@ test("2.70 · a live capture's settling waits for a map that settles after three
     });
   });
 });
+
+test("2.71 · a settle wait prints how many islands have settled and each unsettled island once per interval of page time, and prints nothing when the map settles first", async t => {
+  const browser = await launchChrome();
+  t.after(() => browser.close());
+  const lines: string[] = [];
+  const opened = async (settledAt: number) => {
+    const page = await browser.newPage();
+    await page.setContent(VIRTUAL_CLOCK_PAGE(10, settledAt));
+    return page;
+  };
+
+  let page = await opened(35);
+  await settledMap(page, { frames: 2, progressMs: 100, progress: line => { lines.push(line); } });
+  assert.equal(lines.length, 3, "a map settling at 350 ms of page time is reported at 100, 200 and 300 ms, and not again once it settled");
+  for (const line of lines) {
+    assert.match(line, /33 of 35 islands settled/, "the count of settled islands of the total");
+    assert.match(line, /Beta story \(story_b\): searching/, "the searching island's title, id and state");
+    assert.match(line, /Gamma story \(story_c\): queued/, "the queued island's title, id and state");
+  }
+
+  lines.length = 0;
+  page = await opened(5);
+  await settledMap(page, { frames: 2, progressMs: 100, progress: line => { lines.push(line); } });
+  assert.deepEqual(lines, [], "a map settling at 50 ms, before the first interval, prints nothing");
+
+  const written: string[] = [];
+  t.mock.method(process.stderr, "write", (chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
+  page = await opened(35);
+  await settledMap(page, { frames: 2, progressMs: 100 });
+  t.mock.restoreAll();
+  assert.equal(written.filter(chunk => /33 of 35 islands settled/.test(chunk)).length, 3, "with no callback given, each line goes to the error stream");
+});

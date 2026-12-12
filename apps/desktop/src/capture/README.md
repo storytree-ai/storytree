@@ -51,7 +51,10 @@ The page's reads are then the app's own `pageReads` on that library, so it opens
 the app does, with two first reads bounded to fit a busy library: the first activity
 read holds only the newest `lines` (5,000 by default), later reads following on from
 its cursor, and the changes come back folded, each record's creation and only its
-latest later change. `project` is the library's first when not named. Every other
+latest later change. `project` is the library's first when not named. The code survey
+is read from the project's checkout on this computer as the app reads it (`{}` for a
+project with no checkout here), so no `survey` is passed by hand, and one passed is
+overridden by the live answer. Every other
 bridge method keeps the stand-in's quiet answer, so no change the page asks for
 reaches the library.
 

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { pageReads } from "@storytree/app";
 import { PAGE_READS_CHANNELS } from "@storytree/app/surfaces";
+import { readCodeSurvey } from "@storytree/forest/code-survey";
 import type { Change, Changes, Storytree } from "@storytree/library";
 import { openActivityLog, type ActivityLog } from "@storytree/session-management";
 
@@ -58,6 +59,10 @@ export async function liveAnswers({ storytree, project, lines = LINES, layoutsFi
       return reads.linesSince(name, Math.max(0, (newest[0]?.seq ?? 1) - 1));
     },
     changesSince: async (name, cursor, filter) => folded(await reads.changesSince(name, cursor, filter)),
+    codeSurvey: async name => {
+      const folder = await reads.projectFolder(name);
+      return folder === undefined ? {} : readCodeSurvey(folder, await reads.projectTree(name), await reads.projectImports(name));
+    },
   };
   const file = layoutsFile ?? liveLayoutsFile(current!);
   const layouts = await readLayouts(file);

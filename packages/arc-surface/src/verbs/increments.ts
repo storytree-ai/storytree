@@ -102,7 +102,7 @@ export const incrementEdit = verb({
     family: "arc increment",
     name: "edit",
     summary: "change only the named fields; --append-body adds to the stored body, --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --escape-of, --escape-commit and --escape-story the escape it fixes",
-    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--append-body <text|@file>] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
+    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--append-body <text|@file>] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--none-needed <reason>, or none to clear] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
   },
   tool: { absent: "the MCP server's own edit_plan edits an increment" },
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...PLAN_INPUTS, "append-body": { kind: "text", optional: true, describe: "text added after its stored body" } },
@@ -115,8 +115,12 @@ export const incrementEdit = verb({
       const had = ((await library.get(id))?.fields as { remedies?: string[] } | undefined)?.remedies ?? [];
       fields.remedies = [...new Set([...had, ...(fields.remedies as string[])])];
     }
-    const had = fields.capabilities === undefined ? [] : ((await library.get(id))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-    const added = ((fields.capabilities as string[] | undefined) ?? []).filter((capability) => !had.includes(capability));
+    const stored = fields.capabilities === undefined ? undefined : ((await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string } | undefined);
+    if (((fields.capabilities as string[] | undefined) ?? []).length > 0 && given["none-needed"] === undefined && stored?.noneNeeded !== undefined) {
+      throw new VerbRefusal(`${id} holds a none-needed reason ("${stored.noneNeeded}"): give --none-needed none in the same edit to clear it before setting capabilities`);
+    }
+    const had = stored?.capabilities ?? [];
+    const added =((fields.capabilities as string[] | undefined) ?? []).filter((capability) => !had.includes(capability));
     await refuseShared(id, added, context);
     const edited = await library.editIncrement(id, fields as never, context.writer).catch((error: unknown) => {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -13,7 +14,7 @@ import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { waitUntil } from "@storytree/test-waits";
 import { databasesOnTestServer, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { selectLines } from "./bounded.js";
-import { ACTIVITY_DATABASE, cachedLines, openActivityLog, type ActivityLog, type LinesCache } from "./index.js";
+import { ACTIVITY_DATABASE, cachedLines, forgetProjectActivity, openActivityLog, type ActivityLog, type LinesCache } from "./index.js";
 
 const WRITER = fileURLToPath(new URL("../testing/activity-writer.ts", import.meta.url));
 
@@ -500,6 +501,92 @@ test("2.19 · a locked write whose work waits on other work until its connection
       assert.deepEqual((await log.since(project, 0)).lines, [written], "the slow work's line is committed, and nothing else is");
     });
   } finally {
+    await watcher.end();
+  }
+});
+
+const LOCK_HOLDER_PORT = `SELECT a.client_port
+  FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+  WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 2
+    AND l.classid = hashtext('storytree.activity')::oid AND l.objid = hashtext($1)::oid`;
+
+test("2.23 · a locked write whose client stops reading the answer to a large read gives up the project's lock within about 30 s: the next writer's append proceeds inside 45 s and reads back as appended, and the stalled locked rejects once its connection is read again", { timeout: 120_000 }, async (t) => {
+  const project = uniqueProjectName();
+  const activity = new URL(testServerUrl());
+  activity.pathname = `/${ACTIVITY_DATABASE}`;
+  const watcher = new pg.Client({ connectionString: activity.href });
+  watcher.on("error", () => undefined);
+  await watcher.connect();
+  let stalledSocket: net.Socket | undefined;
+  try {
+    await watcher.query("SET tcp_user_timeout = '30s'");
+    const honoured = (await watcher.query<{ tcp_user_timeout: string }>("SHOW tcp_user_timeout")).rows[0]?.tcp_user_timeout;
+    if (honoured === "0") {
+      t.skip("platform:win32: this Postgres server cannot bound a stalled send, since its OS has no TCP_USER_TIMEOUT (it reads 0 after SET tcp_user_timeout = '30s'); the library's server is Postgres 16 on Linux, where this runs");
+      return;
+    }
+    await watcher.query(
+      `INSERT INTO activity (project, session, source, kind, detail)
+       SELECT $1, 'bulk', 'hook', 'turn-ended', jsonb_build_object('filler', repeat('x', 100000)) FROM generate_series(1, 400)`,
+      [project],
+    );
+    await withLog(async (log) => {
+      let stalled!: () => void;
+      const holding = new Promise<void>((resolve) => (stalled = resolve));
+      const outcome = log.locked(project, async (locked) => {
+        const port = (await watcher.query<{ client_port: number }>(LOCK_HOLDER_PORT, [project])).rows[0]?.client_port;
+        const handles = (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
+        stalledSocket = handles.find((handle): handle is net.Socket => handle instanceof net.Socket && handle.localPort === port);
+        assert.ok(stalledSocket, `the locked write's own socket, at local port ${port}`);
+        stalledSocket.pause();
+        const read = locked.lines(["turn-ended"]);
+        stalled();
+        return read;
+      }).then(() => undefined, (error: unknown) => error);
+      await holding;
+      try {
+        const next = await log.append(project, { session: "next", source: "tool", kind: "command-run", command: "proceed" }, { lockWaitMs: 45_000 });
+        assert.equal(commandOf(next), "proceed");
+      } finally {
+        stalledSocket!.resume();
+      }
+      assert.ok((await outcome) instanceof Error, "the stalled locked write was ended, not committed");
+    });
+  } finally {
+    await watcher.query("DELETE FROM activity WHERE project = $1", [project]);
+    await watcher.end();
+  }
+});
+
+const LOCK_WAITERS = `SELECT count(*)::int AS waiting FROM pg_locks
+  WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+    AND classid = hashtext('storytree.activity')::oid AND objid = hashtext($1)::oid`;
+
+test("2.24 · forgetProjectActivity takes the project's lock as a locked write does: it waits while a locked write holds it, and deletes after that write commits, so the line the write appended is deleted too", { timeout: 60_000 }, async () => {
+  const project = uniqueProjectName();
+  const watcher = new pg.Client({ connectionString: testServerUrl() });
+  watcher.on("error", () => undefined);
+  await watcher.connect();
+  const server = await connect({ url: testServerUrl() });
+  let forgetting: Promise<unknown> | undefined;
+  try {
+    await withLog(async (log) => {
+      await log.append(project, { session: "before", source: "tool", kind: "command-run", command: "earlier" });
+      await log.locked(project, async (locked) => {
+        forgetting = forgetProjectActivity(server, project).then(() => undefined, (error: unknown) => error);
+        await waitUntil(
+          async () => ((await watcher.query<{ waiting: number }>(LOCK_WAITERS, [project])).rows[0]?.waiting ?? 0) > 0,
+          15_000,
+          "forgetProjectActivity to wait for the project's lock the locked write holds",
+        );
+        await locked.append({ session: "during", source: "tool", kind: "command-run", command: "appended while forget waits" });
+      });
+      assert.equal(await forgetting, undefined, "forgetProjectActivity finished without an error");
+      assert.deepEqual((await log.since(project, 0)).lines, [], "the lines from before and from the locked write are all deleted");
+    });
+  } finally {
+    await forgetting;
+    await server.close();
     await watcher.end();
   }
 });

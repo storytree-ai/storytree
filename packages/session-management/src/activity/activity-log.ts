@@ -102,6 +102,15 @@ export interface DeliveredEvent {
 export { EVENT_WINDOW } from "./append-many.js";
 
 const LOCKED_WRITE_IDLE_LIMIT = "60s";
+const LOCKED_WRITE_SEND_LIMIT = "30s";
+
+async function beginLocked(client: PoolClient, project: string, lockWaitMs?: number): Promise<void> {
+  await client.query("BEGIN");
+  await client.query(`SET LOCAL idle_in_transaction_session_timeout = '${LOCKED_WRITE_IDLE_LIMIT}'`);
+  await client.query(`SET LOCAL tcp_user_timeout = '${LOCKED_WRITE_SEND_LIMIT}'`);
+  if (lockWaitMs !== undefined) await client.query(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(lockWaitMs))}ms'`);
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.activity'), hashtext($1))", [project]);
+}
 
 export interface LockedLog {
   lines(filter: LineFilter | readonly LineKind[]): Promise<Line[]>;
@@ -188,8 +197,7 @@ export async function forgetProjectActivity(server: Storytree, project: string):
   const client = await pool.connect();
   let broken = false;
   try {
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.activity'), hashtext($1))", [project]);
+    await beginLocked(client, project);
     for (const table of ["activity", "transcript_records", "transcript_readings", "session_beats", "lane_messages", "lane_sessions"]) await client.query(`DELETE FROM ${table} WHERE project = $1`, [project]);
     await client.query("COMMIT");
   } catch (error) {
@@ -418,10 +426,7 @@ class PgActivityLog implements ActivityLog {
     const client = await this.#pool.connect();
     let broken = false;
     try {
-      await client.query("BEGIN");
-      await client.query(`SET LOCAL idle_in_transaction_session_timeout = '${LOCKED_WRITE_IDLE_LIMIT}'`);
-      if (lockWaitMs !== undefined) await client.query(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(lockWaitMs))}ms'`);
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.activity'), hashtext($1))", [project]);
+      await beginLocked(client, project, lockWaitMs);
       const result = await work(client);
       await client.query("COMMIT");
       return result;

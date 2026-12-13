@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -500,6 +501,52 @@ test("2.19 · a locked write whose work waits on other work until its connection
       assert.deepEqual((await log.since(project, 0)).lines, [written], "the slow work's line is committed, and nothing else is");
     });
   } finally {
+    await watcher.end();
+  }
+});
+
+const LOCK_HOLDER_PORT = `SELECT a.client_port
+  FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+  WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 2
+    AND l.classid = hashtext('storytree.activity')::oid AND l.objid = hashtext($1)::oid`;
+
+test("2.23 · a locked write whose client stops reading the answer to a large read gives up the project's lock within about 30 s: the next writer's append proceeds inside 45 s and reads back as appended, and the stalled locked rejects once its connection is read again", { timeout: 120_000 }, async () => {
+  const project = uniqueProjectName();
+  const activity = new URL(testServerUrl());
+  activity.pathname = `/${ACTIVITY_DATABASE}`;
+  const watcher = new pg.Client({ connectionString: activity.href });
+  await watcher.connect();
+  let stalledSocket: net.Socket | undefined;
+  try {
+    await watcher.query(
+      `INSERT INTO activity (project, session, source, kind, detail)
+       SELECT $1, 'bulk', 'hook', 'turn-ended', jsonb_build_object('filler', repeat('x', 100000)) FROM generate_series(1, 400)`,
+      [project],
+    );
+    await withLog(async (log) => {
+      let stalled!: () => void;
+      const holding = new Promise<void>((resolve) => (stalled = resolve));
+      const outcome = log.locked(project, async (locked) => {
+        const port = (await watcher.query<{ client_port: number }>(LOCK_HOLDER_PORT, [project])).rows[0]?.client_port;
+        const handles = (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
+        stalledSocket = handles.find((handle): handle is net.Socket => handle instanceof net.Socket && handle.localPort === port);
+        assert.ok(stalledSocket, `the locked write's own socket, at local port ${port}`);
+        stalledSocket.pause();
+        const read = locked.lines(["turn-ended"]);
+        stalled();
+        return read;
+      }).then(() => undefined, (error: unknown) => error);
+      await holding;
+      try {
+        const next = await log.append(project, { session: "next", source: "tool", kind: "command-run", command: "proceed" }, { lockWaitMs: 45_000 });
+        assert.equal(commandOf(next), "proceed");
+      } finally {
+        stalledSocket!.resume();
+      }
+      assert.ok((await outcome) instanceof Error, "the stalled locked write was ended, not committed");
+    });
+  } finally {
+    await watcher.query("DELETE FROM activity WHERE project = $1", [project]);
     await watcher.end();
   }
 });

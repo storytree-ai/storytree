@@ -56,3 +56,27 @@ test("8.54 · storytree/no-file-url-pathname refuses, in test and non-test files
     ...passes([`const here = new URL("..", import.meta.url);`, `export const link = here.href;`]),
   ]);
 });
+
+test("8.54 · storytree/no-file-url-pathname refuses a destructured pathname from a file URL, in a declaration, an assignment or from a same-file const bound to one, each message naming escape_2ce6da2bac45 and fileURLToPath; a destructured pathname from an http(s) URL passes", () => {
+  const ICONS = "packages/mark/src/icons.ts";
+
+  lint([
+    {
+      lines: [
+        "export function iconPath(colourway: string, file: string) {",
+        "  const { pathname } = new URL(`../icons/${colourway}/${file}`, import.meta.url);",
+        "  return decodeURIComponent(pathname);",
+        "}",
+      ],
+      filename: ICONS,
+      lineNumbers: [2],
+    },
+    ...refused([`let pathname;`, `({ pathname } = new URL("x", import.meta.url));`, `export default pathname;`], 2),
+    ...refused([`const root = new URL("..", import.meta.url);`, `const { pathname } = root;`, `export default pathname;`], 2),
+  ]);
+
+  lint([
+    ...passes([`export function route(req) {`, `  const { pathname } = new URL(req.url, "http://localhost");`, `  return pathname;`, `}`]),
+    ...passes([`const { pathname } = new URL("https://github.com/x");`, `export default pathname;`]),
+  ]);
+});

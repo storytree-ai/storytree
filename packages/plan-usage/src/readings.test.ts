@@ -100,7 +100,7 @@ test("1.1 · with no options the reading is for this machine's host name, seen n
   assert.ok(Date.parse(reading!.seenAt) >= started - 1000 && Date.parse(reading!.seenAt) <= Date.now() + 1000);
 });
 
-test("1.1 · a later reading from the same machine replaces its earlier one", async (t) => {
+test("1.1 · a later reading from the same machine becomes that machine's live reading", async (t) => {
   const db = await database(t);
   await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "old"), { machine: "laptop", now: NOW });
   await recordClaudeStatusLine(db, statusLine(25, RESET_SECONDS + 3600, "new"), { machine: "laptop", now: at(5) });
@@ -237,4 +237,104 @@ test("1.2 · a store first created with the earlier one-row-per-engine-and-machi
   const live = inOrder(await liveReadings(db, at(7)));
   assert.deepEqual(live.filter((reading) => reading.engine === "claude").map(({ window, percent, session }) => ({ window, percent, session })), [{ window: "week", percent: 60, session: "new" }]);
   assert.deepEqual(live.filter((reading) => reading.engine === "kimi").map(({ window, percent }) => ({ window, percent })), [{ window: "five-hours", percent: 10 }, { window: "month", percent: 25 }]);
+});
+
+type HistoryFilter = { engine?: "claude" | "kimi"; window?: "week" | "month" | "five-hours"; since?: Date };
+
+const history = (db: unknown, filter?: HistoryFilter): Promise<PlanUsageReading[]> =>
+  (planUsage as unknown as { readingHistory(db: unknown, filter?: HistoryFilter): Promise<PlanUsageReading[]> }).readingHistory(db, filter);
+
+const claudeRow = (percent: number, session: string, machine: string, seenAt: Date): PlanUsageReading => ({
+  engine: "claude",
+  window: "week",
+  percent,
+  resetsAt: RESET,
+  source: "Claude Code status line",
+  machine,
+  session,
+  seenAt: seenAt.toISOString(),
+});
+
+test("1.5 · a later reading in the same UTC hour replaces that hour's row, whole", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "first"), { machine: "laptop", now: at(5) });
+  await recordClaudeStatusLine(db, statusLine(25, RESET_SECONDS, "second"), { machine: "laptop", now: at(55) });
+  assert.deepEqual(await history(db), [claudeRow(25, "second", "laptop", at(55))]);
+});
+
+test("1.5 · a reading in a later hour adds a row and leaves every earlier hour's row as it was", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "a"), { machine: "laptop", now: at(-70) });
+  await recordClaudeStatusLine(db, statusLine(20, RESET_SECONDS, "b"), { machine: "laptop", now: at(10) });
+  await recordClaudeStatusLine(db, statusLine(21, RESET_SECONDS, "c"), { machine: "laptop", now: at(20) });
+  await recordClaudeStatusLine(db, statusLine(30, RESET_SECONDS, "d"), { machine: "laptop", now: at(65) });
+  assert.deepEqual(await history(db), [
+    claudeRow(10, "a", "laptop", at(-70)),
+    claudeRow(21, "c", "laptop", at(20)),
+    claudeRow(30, "d", "laptop", at(65)),
+  ]);
+});
+
+test("1.5 · hours are UTC clock hours: readings a minute apart across the hour boundary are two rows", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "a"), { machine: "laptop", now: new Date("2026-12-04T12:59:59.000Z") });
+  await recordClaudeStatusLine(db, statusLine(11, RESET_SECONDS, "b"), { machine: "laptop", now: new Date("2026-12-04T13:00:00.000Z") });
+  assert.deepEqual((await history(db)).map(({ percent }) => percent), [10, 11]);
+});
+
+test("1.5 · each machine keeps its own row in an hour, read oldest first and by machine at the same instant", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(30, RESET_SECONDS, "m"), { machine: "mint", now: at(30) });
+  await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "l"), { machine: "laptop", now: at(10) });
+  await recordClaudeStatusLine(db, statusLine(20, RESET_SECONDS, "d"), { machine: "desktop", now: at(30) });
+  assert.deepEqual(await history(db), [
+    claudeRow(10, "l", "laptop", at(10)),
+    claudeRow(20, "d", "desktop", at(30)),
+    claudeRow(30, "m", "mint", at(30)),
+  ]);
+});
+
+test("1.5 · a Kimi reading lands in the history once per window, with no session", async (t) => {
+  const db = await database(t);
+  await recordKimi(db, kimiPayload(0.25, 0.1), "mint", at(1));
+  const rows = await history(db);
+  assert.deepEqual(inOrder(rows).map(({ engine, window, percent, machine, seenAt }) => ({ engine, window, percent, machine, seenAt })), [
+    { engine: "kimi", window: "five-hours", percent: 10, machine: "mint", seenAt: at(1).toISOString() },
+    { engine: "kimi", window: "month", percent: 25, machine: "mint", seenAt: at(1).toISOString() },
+  ]);
+  assert.ok(rows.every((row) => !("session" in row)));
+});
+
+test("1.5 · the history is filtered by engine, by window, and by both when given", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(40), { machine: "laptop", now: at(1) });
+  await recordKimi(db, kimiPayload(0.25, 0.1), "mint", at(2));
+  assert.deepEqual(brief(await history(db, { engine: "kimi" })), [
+    { engine: "kimi", window: "five-hours", percent: 10, machine: "mint" },
+    { engine: "kimi", window: "month", percent: 25, machine: "mint" },
+  ]);
+  assert.deepEqual(brief(await history(db, { window: "month" })), [{ engine: "kimi", window: "month", percent: 25, machine: "mint" }]);
+  assert.deepEqual(brief(await history(db, { engine: "claude", window: "week" })), [{ engine: "claude", window: "week", percent: 40, machine: "laptop" }]);
+  assert.deepEqual(await history(db, { engine: "claude", window: "month" }), []);
+});
+
+test("1.5 · the history since a time starts at that instant, inclusive, and gives nothing after the newest", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "a"), { machine: "laptop", now: at(-70) });
+  await recordClaudeStatusLine(db, statusLine(20, RESET_SECONDS, "b"), { machine: "laptop", now: at(10) });
+  await recordClaudeStatusLine(db, statusLine(30, RESET_SECONDS, "c"), { machine: "laptop", now: at(70) });
+  assert.deepEqual((await history(db, { since: at(10) })).map(({ percent }) => percent), [20, 30]);
+  assert.deepEqual((await history(db, { since: new Date(at(10).getTime() + 1) })).map(({ percent }) => percent), [30]);
+  assert.deepEqual(await history(db, { since: new Date(at(70).getTime() + 1) }), []);
+});
+
+test("1.5 · the history keeps a reading whose reset has passed, and the live readings still give only the newest", async (t) => {
+  const db = await database(t);
+  await recordClaudeStatusLine(db, statusLine(10, RESET_SECONDS, "old"), { machine: "laptop", now: at(-70) });
+  await recordClaudeStatusLine(db, statusLine(20, RESET_SECONDS, "new"), { machine: "laptop", now: at(10) });
+  assert.deepEqual((await history(db)).map(({ session }) => session), ["old", "new"]);
+  assert.deepEqual((await liveReadings(db, at(11))).map(({ session }) => session), ["new"]);
+  const past = new Date(new Date(RESET).getTime() + 86_400_000);
+  assert.deepEqual(await liveReadings(db, past), []);
+  assert.deepEqual((await history(db)).map(({ session }) => session), ["old", "new"]);
 });

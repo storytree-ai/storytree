@@ -14,7 +14,7 @@ import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { waitUntil } from "@storytree/test-waits";
 import { databasesOnTestServer, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { selectLines } from "./bounded.js";
-import { ACTIVITY_DATABASE, cachedLines, openActivityLog, type ActivityLog, type LinesCache } from "./index.js";
+import { ACTIVITY_DATABASE, cachedLines, forgetProjectActivity, openActivityLog, type ActivityLog, type LinesCache } from "./index.js";
 
 const WRITER = fileURLToPath(new URL("../testing/activity-writer.ts", import.meta.url));
 
@@ -515,6 +515,7 @@ test("2.23 · a locked write whose client stops reading the answer to a large re
   const activity = new URL(testServerUrl());
   activity.pathname = `/${ACTIVITY_DATABASE}`;
   const watcher = new pg.Client({ connectionString: activity.href });
+  watcher.on("error", () => undefined);
   await watcher.connect();
   let stalledSocket: net.Socket | undefined;
   try {
@@ -547,6 +548,39 @@ test("2.23 · a locked write whose client stops reading the answer to a large re
     });
   } finally {
     await watcher.query("DELETE FROM activity WHERE project = $1", [project]);
+    await watcher.end();
+  }
+});
+
+const LOCK_WAITERS = `SELECT count(*)::int AS waiting FROM pg_locks
+  WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+    AND classid = hashtext('storytree.activity')::oid AND objid = hashtext($1)::oid`;
+
+test("2.23 · forgetProjectActivity takes the project's lock as a locked write does: it waits while a locked write holds it, and deletes after that write commits, so the line the write appended is deleted too", { timeout: 60_000 }, async () => {
+  const project = uniqueProjectName();
+  const watcher = new pg.Client({ connectionString: testServerUrl() });
+  watcher.on("error", () => undefined);
+  await watcher.connect();
+  const server = await connect({ url: testServerUrl() });
+  let forgetting: Promise<unknown> | undefined;
+  try {
+    await withLog(async (log) => {
+      await log.append(project, { session: "before", source: "tool", kind: "command-run", command: "earlier" });
+      await log.locked(project, async (locked) => {
+        forgetting = forgetProjectActivity(server, project).then(() => undefined, (error: unknown) => error);
+        await waitUntil(
+          async () => ((await watcher.query<{ waiting: number }>(LOCK_WAITERS, [project])).rows[0]?.waiting ?? 0) > 0,
+          15_000,
+          "forgetProjectActivity to wait for the project's lock the locked write holds",
+        );
+        await locked.append({ session: "during", source: "tool", kind: "command-run", command: "appended while forget waits" });
+      });
+      assert.equal(await forgetting, undefined, "forgetProjectActivity finished without an error");
+      assert.deepEqual((await log.since(project, 0)).lines, [], "the lines from before and from the locked write are all deleted");
+    });
+  } finally {
+    await forgetting;
+    await server.close();
     await watcher.end();
   }
 });

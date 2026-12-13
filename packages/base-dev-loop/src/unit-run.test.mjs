@@ -329,13 +329,21 @@ const exitHang = (...names) => `import { writeFileSync } from "node:fs"; import 
 process.on("exit", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0));
 ${names.map((name) => `test(${JSON.stringify(name)}, () => writeFileSync("LAST", ${JSON.stringify(name)}));`).join("\n")}`;
 
-const readLast = (root) => {
+const exitHangSettled = (...names) => `import { readFileSync, writeFileSync } from "node:fs"; import { test } from "node:test";
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const ended = () => {
   try {
-    return readFileSync(path.join(root, "LAST"), "utf8");
+    return readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"${names.at(-1)}"'));
   } catch {
-    return undefined;
+    return false;
   }
 };
+process.on("exit", () => {
+  for (let waited = 0; waited < 20_000 && !ended(); waited += 20) pause(20);
+  writeFileSync("EXITING", "");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+});
+${names.map((name) => `test(${JSON.stringify(name)}, () => {});`).join("\n")}`;
 
 const relative = (root, files) => files.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort();
 
@@ -361,11 +369,12 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
   const quietListings = 2;
   const endedOnItsOwn = "the unit ended without the exit watch's kill";
   const { root, calls, result } = await retryStep(t, "the exit watch's kill", async () => {
-    const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes", "passes too") });
+    const root = fixture(t, { "nested/exit-hang.test.mjs": exitHangSettled("passes", "passes too") });
+    const settled = () => existsSync(path.join(root, "EXITING"));
     let runner;
     const calls = [];
     const windowsProcesses = async () => {
-      calls.push({ at: Date.now(), ended: readLast(root) === "passes too" });
+      calls.push({ at: Date.now(), ended: settled() });
       return [
         { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
         { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: `node ${path.join(root, "nested", "exit-hang.test.mjs")}` },
@@ -376,7 +385,7 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
     };
     let result;
     const run = runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) }).then((value) => (result = value));
-    await waitUntil(() => readLast(root) === "passes too", 60_000, "the stuck file's last test to end");
+    await waitUntil(settled, 60_000, "the stuck file's last test to end and its running record to settle");
     await waitUntil(() => {
       if (result !== undefined) return true;
       t.mock.timers.tick(1_000);

@@ -556,7 +556,7 @@ const LOCK_WAITERS = `SELECT count(*)::int AS waiting FROM pg_locks
   WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
     AND classid = hashtext('storytree.activity')::oid AND objid = hashtext($1)::oid`;
 
-test("2.23 · forgetProjectActivity takes the project's lock as a locked write does: it waits while a locked write holds it, and deletes after that write commits, so the line the write appended is deleted too", { timeout: 60_000 }, async () => {
+test("2.24 · forgetProjectActivity takes the project's lock as a locked write does: it waits while a locked write holds it, and deletes after that write commits, so the line the write appended is deleted too", { timeout: 60_000 }, async () => {
   const project = uniqueProjectName();
   const watcher = new pg.Client({ connectionString: testServerUrl() });
   watcher.on("error", () => undefined);

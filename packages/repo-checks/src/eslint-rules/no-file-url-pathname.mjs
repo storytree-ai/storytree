@@ -25,6 +25,7 @@ export default {
         const bindings = new Map();
         const targets = new Set();
         const reads = [];
+        const picks = [];
         walk(program, (node) => {
           if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
             const constant = node.parent?.kind === "const" && node.init;
@@ -32,6 +33,11 @@ export default {
           }
           if (node.type === "AssignmentExpression") targets.add(node.left);
           if (node.type === "MemberExpression" && !node.computed && node.property.name === "pathname") reads.push(node);
+          if (node.type === "Property" && !node.computed && node.key.name === "pathname" && node.parent?.type === "ObjectPattern") {
+            const holder = node.parent.parent;
+            if (holder?.type === "VariableDeclarator" && holder.id === node.parent) picks.push([node, holder.init]);
+            if (holder?.type === "AssignmentExpression" && holder.left === node.parent) picks.push([node, holder.right]);
+          }
         });
         const fileUrl = (node, seen = new Set()) => {
           if (node === undefined || node === null) return false;
@@ -50,6 +56,7 @@ export default {
           if (targets.has(read) || !fileUrl(read.object)) continue;
           context.report({ node: read, messageId: "filePathname" });
         }
+        for (const [pick, source] of picks) if (fileUrl(source)) context.report({ node: pick, messageId: "filePathname" });
       },
     };
   },

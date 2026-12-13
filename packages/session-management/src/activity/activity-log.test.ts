@@ -522,7 +522,7 @@ test("2.23 · a locked write whose client stops reading the answer to a large re
     await watcher.query("SET tcp_user_timeout = '30s'");
     const honoured = (await watcher.query<{ tcp_user_timeout: string }>("SHOW tcp_user_timeout")).rows[0]?.tcp_user_timeout;
     if (honoured === "0") {
-      t.skip("platform: this Postgres server cannot bound a stalled send, since its OS has no TCP_USER_TIMEOUT (it reads 0 after SET tcp_user_timeout = '30s'); the library's server is Postgres 16 on Linux, where this runs");
+      t.skip("platform:win32: this Postgres server cannot bound a stalled send, since its OS has no TCP_USER_TIMEOUT (it reads 0 after SET tcp_user_timeout = '30s'); the library's server is Postgres 16 on Linux, where this runs");
       return;
     }
     await watcher.query(

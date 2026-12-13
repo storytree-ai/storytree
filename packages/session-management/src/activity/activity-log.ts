@@ -85,6 +85,7 @@ export interface AppendOptions {
   readonly at?: string;
   readonly once?: boolean;
   readonly event?: DeliveredEvent;
+  readonly lockWaitMs?: number;
 }
 
 export interface Earlier {
@@ -236,7 +237,7 @@ class PgActivityLog implements ActivityLog {
     assertProject(project);
     const parsed = parseLine(this.#stamped(line));
     if (options.at !== undefined && Number.isNaN(Date.parse(options.at))) throw new RangeError(`a line's time must be an ISO 8601 time, not ${JSON.stringify(options.at)}`);
-    return this.#write(project, (client) => insert(client, project, parsed, options));
+    return this.#write(project, (client) => insert(client, project, parsed, options), options.lockWaitMs);
   }
 
   async appendMany(project: string, earlier: readonly Earlier[]): Promise<void> {
@@ -413,12 +414,13 @@ class PgActivityLog implements ActivityLog {
     }
   }
 
-  async #write<T>(project: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  async #write<T>(project: string, work: (client: PoolClient) => Promise<T>, lockWaitMs?: number): Promise<T> {
     const client = await this.#pool.connect();
     let broken = false;
     try {
       await client.query("BEGIN");
       await client.query(`SET LOCAL idle_in_transaction_session_timeout = '${LOCKED_WRITE_IDLE_LIMIT}'`);
+      if (lockWaitMs !== undefined) await client.query(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(lockWaitMs))}ms'`);
       await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.activity'), hashtext($1))", [project]);
       const result = await work(client);
       await client.query("COMMIT");

@@ -17,6 +17,7 @@ import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
 
 export const LIBRARY_POOL = { idleMs: 0, maxConnections: 4 };
+const DOOR_ANSWERED_LOCK_WAIT_MS = 2000;
 
 export type ClaimContext = {
   readonly log: ActivityLog;
@@ -490,7 +491,7 @@ class Opened {
   async answered(answer: { verb: string } & DoorOutcome): Promise<void> {
     const caller = commandSession();
     if (caller === undefined || route(this.#cwd).status !== "routed") return;
-    await (await this.#activityLog()).append(this.#routed().project, { ...caller, source: "tool", folder: this.#cwd, kind: "door-answered", door: "command", ...answer });
+    await (await this.#activityLog()).append(this.#routed().project, { ...caller, source: "tool", folder: this.#cwd, kind: "door-answered", door: "command", ...answer }, { lockWaitMs: DOOR_ANSWERED_LOCK_WAIT_MS });
   }
 
   async learned(where: string, word: string): Promise<{ verb: string; count: number }[]> {

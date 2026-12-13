@@ -233,16 +233,17 @@ type Named = Extract<Line, { kind: "session-named" }>;
 type Red = Extract<Line, { kind: "pr-red" }>;
 type FixStarted = Extract<Line, { kind: "fix-started" }>;
 
-function backedOffRefusals(refused: readonly Line[], endings: readonly Line[], landings: readonly Line[], handovers: readonly Line[]): Refusal[] {
+function backedOffRefusals(refused: readonly Line[], endings: readonly Line[], landings: readonly Line[], handovers: readonly Line[], claimed: readonly Line[]): Refusal[] {
   const backed: Refusal[] = [];
   for (const line of refused) {
     if (line.kind !== "claim-refused") continue;
     const increment = line.increment ?? line.under;
     if (increment === undefined) continue;
     const ended = endings.some((one) => one.session === line.session && one.seq > line.seq && (one.kind === "session-ended" || (one.kind === "turn-ended" && one.exits === true) || (one.kind === "released" && one.increment === increment)));
+    const neverClaimed = !claimed.some((one) => one.kind === "claimed" && one.session === line.session && (one.increment ?? one.under) === increment);
     const landed = landings.some((one) => one.kind === "closed" && one.session === line.session && one.increment === increment && one.disposition === "landed" && one.seq > line.seq);
     const handed = handovers.some((one) => one.kind === "claimed" && PULL_HOLDER.test(one.session) && one.takenOverFrom === line.session && (one.increment ?? one.under) === increment && one.seq > line.seq);
-    if (ended && !landed && !handed) backed.push(line);
+    if ((ended || neverClaimed) && !landed && !handed) backed.push(line);
   }
   return backed;
 }
@@ -507,7 +508,7 @@ export async function laneRows(context: { log: ActivityLog; library: Library; pr
     log.lines(project, { kinds: ["closed"], sessions: yieldingSessions, where: { increment: ids } }),
     log.lines(project, { kinds: ["claimed"], where: { takenOverFrom: yieldingSessions } }),
   ]);
-  const backed = backedOffRefusals(refused, endings, landings, handovers);
+  const backed = backedOffRefusals(refused, endings, landings, handovers, [...own, ...under]);
   const claimsOf = claimsByIncrement([...own, ...under]);
   const histories = new Map(await Promise.all(ids.map(async (id) => [id, await library.history({ id })] as const)));
   const sessionsOf = sessionsByIncrement([...own, ...under]);

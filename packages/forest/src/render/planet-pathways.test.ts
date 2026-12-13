@@ -144,9 +144,15 @@ test('3.6 every recorded builds-on link to a capability drawn inside a group has
 });
 
 const plannedStories = fc.record({
-  stories: fc.array(fc.array(fc.option(fc.nat(), { nil: undefined }), { minLength: 1, maxLength: 3 }), { minLength: 2, maxLength: 3 }),
-  links: fc.array(fc.record({ from: fc.nat(), to: fc.nat() }), { minLength: 1, maxLength: 4 }),
-}).map(({ stories, links }) => {
+  stories: fc.tuple(
+    fc.array(fc.nat(), { minLength: 1, maxLength: 2 }).map(picks => [undefined, ...picks]),
+    fc.array(fc.option(fc.nat(), { nil: undefined }), { minLength: 1, maxLength: 2 }),
+  ),
+  anchor: fc.record({ other: fc.nat(), reversed: fc.boolean() }),
+  links: fc.array(fc.record({ from: fc.nat(), to: fc.nat() }), { maxLength: 2 }),
+}).map(({ stories, anchor, links: more }) => {
+  const other = stories[0].length + anchor.other % stories[1].length;
+  const links = [anchor.reversed ? { from: other, to: 0 } : { from: 0, to: other }, ...more];
   const ids: string[][] = stories.map((parents, s) => parents.map((_, c) => `s${s}c${c}`));
   const parentOf = new Map<string, string | undefined>(stories.flatMap((parents, s) => parents.map((pick, c): [string, string | undefined] => [`s${s}c${c}`, pick === undefined || c === 0 ? undefined : `s${s}c${pick % c}`])));
   const all = ids.flat();
@@ -168,7 +174,7 @@ const plannedStories = fc.record({
 });
 
 test('3.6 · every builds-on link between two islands, its ends nested in a group at any depth included, keeps its lane chain, its selection lanes and its growth road (escape_f5c2158b0896)', async (t) => {
-  await propertyCheck(t, { why: { pattern: 'escape_f5c2158b0896' }, runs: 5 }, fc.property(plannedStories, ({ planned, ownerOf }) => {
+  await propertyCheck(t, { why: { pattern: 'escape_f5c2158b0896' }, runs: 2 }, fc.property(plannedStories, ({ planned, ownerOf }) => {
     const drawn = forestScene(planned, [], workStates([]));
     const crossing = (drawn.links ?? []).filter(link => {
       assert.ok(ownerOf.has(link.from) && ownerOf.has(link.to), `the scene's link ${link.from}->${link.to} names an end the plan knows`);

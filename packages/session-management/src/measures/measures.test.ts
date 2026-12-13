@@ -285,7 +285,7 @@ test("20.7 a session that claimed several increments is split among them by the 
   assert.doesNotMatch(text, /Not attributed:/);
 });
 
-test("20.8 · a refused session that ends without landing or hand-over is excluded from sessions, spend and fixes but listed with its own spend; landed, handed-over and ordinary-lane cases stay distinct", async () => {
+test("20.8 · a refused session, including one refused at its first claim with nothing to release, that ends without landing or hand-over is excluded from sessions, spend and fixes but listed with its own spend; landed, handed-over and ordinary-lane cases stay distinct", async () => {
   await withWorld(async ({ log, library, project, emailForm, sender, inc }) => {
     const hook = { source: "hook", folder: "/work", harness: "claude-code" } as const;
     const append = (session: string, line: Record<string, unknown>, at: string) => log.append(project, { ...hook, session, ...line } as NewLine, { at });
@@ -434,6 +434,7 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     };
     const cloudA = await addClosed("Cloud A");
     const cloudB = await addClosed("Cloud B");
+    const cloudC = await addClosed("Cloud C");
     await append("R1", { kind: "claimed", increment: cloudA, reason: "cloud lane" }, "2026-11-13T00:00:00.000Z");
     await append("R1", { kind: "claim-refused", increment: cloudA, holder: "holder-cloud", reason: "yield" }, "2026-11-13T00:01:00.000Z");
     await append("R1", { kind: "released", increment: cloudA }, "2026-11-13T00:02:00.000Z");
@@ -443,6 +444,9 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     await append("R2", { kind: "claimed", increment: cloudB, reason: "cloud lane" }, "2026-11-13T02:00:00.000Z");
     await append("R2", { kind: "claim-refused", increment: cloudB, holder: "holder-cloud-other", reason: "yield" }, "2026-11-13T02:01:00.000Z");
     await append("R2", { kind: "released", increment: cloudA }, "2026-11-13T02:02:00.000Z");
+    await append("R4", { kind: "claim-refused", capability: emailForm, under: cloudC, holder: "holder-cloud-first", reason: "cloud lane" }, "2026-11-13T03:00:00.000Z");
+    await append("R5", { kind: "claim-refused", capability: emailForm, under: cloudC, holder: "holder-cloud-then-claims", reason: "cloud lane" }, "2026-11-13T03:10:00.000Z");
+    await append("R5", { kind: "claimed", capability: emailForm, under: cloudC, reason: "claims after the refusal" }, "2026-11-13T03:11:00.000Z");
 
     const cloudRows = new Map((await laneRows({ log, library, project }, { from: "2026-11-13", to: "2026-11-13" })).map((one) => [one.increment, one]));
     const cloudBackedOff = cloudRows.get(cloudA)!;
@@ -458,6 +462,16 @@ test("20.8 · a refused session that ends without landing or hand-over is exclud
     const cloudOther = cloudRows.get(cloudB)!;
     assert.deepEqual(cloudOther.sessions, ["R2"], "a release of another increment is not this increment's ending");
     assert.deepEqual(backOffsOf(cloudOther), []);
+    const cloudFirst = cloudRows.get(cloudC)!;
+    assert.deepEqual(cloudFirst.sessions, ["R5"], "a session whose only line on the increment is a refusal at its first claim is not one of its sessions; one that claims after the refusal is");
+    assert.deepEqual(backOffsOf(cloudFirst), [{
+      yieldingSession: "R4", yieldingIncrement: cloudC,
+      contested: { kind: "capability", id: emailForm, title: "Email form" }, holder: "holder-cloud-first",
+      unattributed: {
+        tokens: "session R4 has no transcript stored in the log",
+        dollars: "session R4 has no transcript stored in the log",
+      },
+    }], "the refused-at-first-claim session is the increment's only back-off; the one that claimed after its refusal is not");
   });
 });
 

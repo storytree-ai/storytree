@@ -110,5 +110,5 @@ export async function layoutBenchmark({ seed, runs }: { seed: string; runs: numb
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === SELF) {
   const [seed] = process.argv.slice(2) as [LayoutSeed];
-  process.stdout.write(`${JSON.stringify(await layOutHere(seed))}\n`);
+  void layOutHere(seed).then((layout) => process.stdout.write(`${JSON.stringify(layout)}\n`));
 }

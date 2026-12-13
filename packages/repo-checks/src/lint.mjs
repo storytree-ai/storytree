@@ -6,6 +6,7 @@ import { lengthReport, lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 import { boundaryProblems } from "./package-boundaries.mjs";
 import { jsonLinesReadlineRepoProblems } from "./json-lines-readline.mjs";
+import { partAwaitProblems } from "./part-await.mjs";
 import { pgPoolOutsideLibraryRepoProblems } from "./pg-pool-outside-library.mjs";
 import { processMatchProblems } from "./process-match.mjs";
 import { sqlCommentProblems } from "./sql-comments.mjs";
@@ -20,6 +21,7 @@ export const RULES = [
   { name: "kill-wait", problems: killWaitRepoProblems },
   { name: "pg-pool-outside-library", problems: pgPoolOutsideLibraryRepoProblems },
   { name: "json-lines-readline", problems: jsonLinesReadlineRepoProblems },
+  { name: "part-await", problems: partAwaitProblems },
   { name: "workflow-env", problems: workflowEnvProblems },
   { name: "sql-comments", problems: sqlCommentProblems },
   { name: "oxlint", problems: oxlintProblems },

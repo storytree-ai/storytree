@@ -268,8 +268,10 @@ test("3.14 a hook cut off at its deadline before its line is written leaves the 
       await holder.query("ROLLBACK");
       assert.deepEqual((await linesOf(project)).map((line) => line.kind), [], "nothing was written before the deadline");
 
-      await runHook("claude-code", recorded("claude-code", "stop", folder), home);
-      assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["session-started", "turn-ended"], "the cut-off hook's line first, once");
+      const uploading = await runHook("claude-code", recorded("claude-code", "stop", folder), home, [], { STORYTREE_TEST_GUARD_MS: "30000" });
+      assert.equal(uploading.code, 0);
+      const failures = existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8").trim() : "none";
+      assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["session-started", "turn-ended"], `the cut-off hook's line first, once; hook failures: ${failures}`);
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       await holder.end();
@@ -319,8 +321,10 @@ test("3.14 a hook cut off at its deadline while it still asks the library whethe
       await holder.query("ROLLBACK");
       assert.deepEqual((await linesOf(project)).map((line) => line.kind), [], "nothing was written before the deadline");
 
-      await runHook("claude-code", recorded("claude-code", "stop", folder), home);
-      assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["session-started", "turn-ended"], "the cut-off hook's line first, once");
+      const uploading = await runHook("claude-code", recorded("claude-code", "stop", folder), home, [], { STORYTREE_TEST_GUARD_MS: "30000" });
+      assert.equal(uploading.code, 0);
+      const failures = existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8").trim() : "none";
+      assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["session-started", "turn-ended"], `the cut-off hook's line first, once; hook failures: ${failures}`);
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       await holder.end();

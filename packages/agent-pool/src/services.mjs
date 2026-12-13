@@ -19,7 +19,9 @@ export function outsideHost([command, args], { env = process.env, platform = pro
 
 export function stoppedOn75(status) {
   const lines = status.split("\n");
-  return lines.slice(lines.findLastIndex((line) => line.endsWith(" dispatcher started")) + 1).find((line) => / pool stopped: /.test(line));
+  const run = lines.slice(lines.findLastIndex((line) => line.endsWith(" dispatcher started")) + 1);
+  const ended = run.findIndex((line) => line.endsWith(" dispatcher ended"));
+  return ended > 0 && / pool stopped: /.test(run[ended - 1]) ? run[ended - 1] : undefined;
 }
 
 export function laneEnv(env, { home = homedir(), nodeBin = dirname(process.execPath), uid = process.getuid?.(), exists = existsSync } = {}) {

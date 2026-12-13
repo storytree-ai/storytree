@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -129,12 +129,12 @@ test("3.33 · stopping the dispatcher's service ends the dispatcher and leaves i
 test("3.33 · the dispatcher's service holds the dispatcher once a run of its own ended on exit 75, and not for one that ended so before it started", async (t) => {
   const lanesDir = await folder(t);
   const status = join(lanesDir, "pool.status");
-  await writeFile(status, "2026-11-03T00:00:00Z dispatcher started\n2026-11-03T00:01:00Z pool stopped: engine failing at once on increment_a\n");
+  await writeFile(status, "2026-11-03T00:00:00Z dispatcher started\n2026-11-03T00:01:00Z pool stopped: engine failing at once on increment_a\n2026-11-03T00:01:01Z dispatcher ended\n");
   const script = join(lanesDir, "launch.mjs");
   await writeFile(script, `import { appendFileSync, readFileSync } from "node:fs";
 const status = process.argv[3] + "/pool.status";
 const runs = readFileSync(status, "utf8").split("dispatcher started").length - 1;
-appendFileSync(status, "2026-11-03T00:02:00Z dispatcher started\\n" + (runs >= 2 ? "2026-11-03T00:03:00Z pool stopped: engine failing at once on increment_b\\n" : ""));
+appendFileSync(status, "2026-11-03T00:02:00Z dispatcher started\\n" + (runs >= 2 ? "2026-11-03T00:03:00Z pool stopped: engine failing at once on increment_b\\n2026-11-03T00:03:01Z dispatcher ended\\n" : ""));
 `);
   const stopping = new AbortController();
   const lines = [];
@@ -146,7 +146,49 @@ appendFileSync(status, "2026-11-03T00:02:00Z dispatcher started\\n" + (runs >= 2
   assert.equal(lines.filter((line) => line.startsWith("started the dispatcher")).length, 2, "the exit 75 from before its start held nothing; its own held the next start");
   assert.match(lines.at(-1), /left stopped: its last run ended on exit 75 \(pool stopped: engine failing at once on increment_b\); start it again with: storytree services restart agent-pool\/dispatcher/);
   assert.equal(stoppedOn75("2026-11-03T00:01:00Z pool stopped: engine failing at once on increment_a\n2026-11-03T00:02:00Z dispatcher started\n"), undefined, "an exit 75 before the dispatcher's last start holds nothing");
-  assert.match(stoppedOn75("2026-11-03T00:02:00Z dispatcher started\n2026-11-03T00:03:00Z pool stopped: engine failing at once on increment_b\n"), /increment_b$/);
+  assert.match(stoppedOn75("2026-11-03T00:02:00Z dispatcher started\n2026-11-03T00:03:00Z pool stopped: engine failing at once on increment_b\n2026-11-03T00:03:01Z dispatcher ended\n"), /increment_b$/);
+});
+
+test("3.33 · a pool stopped line the dispatcher wrote and kept dispatching after is no exit 75: stoppedOn75 finds none in a run that ended by pool-stop", () => {
+  const incident = [
+    "2026-11-03T00:02:00Z dispatcher started",
+    "2026-11-03T00:03:00Z pool stopped: the library cannot be reached (connection refused)",
+    "2026-11-03T00:04:00Z claimed increment_c",
+    "2026-11-03T00:05:00Z stopped by pool-stop",
+    "2026-11-03T00:05:01Z dispatcher ended",
+    "",
+  ].join("\n");
+  assert.equal(stoppedOn75(incident), undefined);
+});
+
+test("3.33 · the dispatcher's service starts the dispatcher once pool-stop goes, though the run's status holds a pool stopped line it kept dispatching after", async (t) => {
+  const lanesDir = await folder(t);
+  const status = join(lanesDir, "pool.status");
+  const stopFile = join(lanesDir, "pool-stop");
+  await writeFile(status, "");
+  await writeFile(stopFile, "");
+  const script = join(lanesDir, "launch.mjs");
+  await writeFile(script, `import { appendFileSync } from "node:fs";
+appendFileSync(process.argv[3] + "/pool.status", "2026-11-03T00:09:00Z dispatcher started\\n");
+`);
+  const stopping = new AbortController();
+  t.after(() => stopping.abort());
+  const lines = [];
+  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 20 });
+  const running = service.start({ stopping: stopping.signal, log: (line) => lines.push(line) });
+  await waitUntil(() => lines.some((line) => /left stopped: pool-stop is there/.test(line)), 10_000, "the dispatcher held for pool-stop");
+  await appendFile(status, [
+    "2026-11-03T00:02:00Z dispatcher started",
+    "2026-11-03T00:03:00Z pool stopped: the library cannot be reached (connection refused)",
+    "2026-11-03T00:05:00Z stopped by pool-stop",
+    "2026-11-03T00:05:01Z dispatcher ended",
+    "",
+  ].join("\n"));
+  await rm(stopFile);
+  await waitUntil(() => lines.some((line) => line.startsWith("started the dispatcher")), 3_000, "the dispatcher started once pool-stop went");
+  stopping.abort();
+  await running;
+  assert.equal(lines.some((line) => /exit 75/.test(line)), false, lines.join("\n"));
 });
 
 const FAKE_WATCHER = `

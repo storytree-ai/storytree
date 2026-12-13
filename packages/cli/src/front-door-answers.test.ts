@@ -48,6 +48,32 @@ test("1.17 every answer is recorded on the calling session as a door-answered li
   });
 });
 
+test("1.58 while another connection holds the project's activity lock, a read-only command still prints its answer and exits within a short bound: its own door-answered line waits only that bound for the lock, and is left out when the lock stays held", async () => {
+  await inWorld(command, async (world) => {
+    await (await world.library()).defineTerm({ term: "Mailer", meaning: "Sends the sign-up email" });
+    const bound = 10_000;
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const held = await log.locked(world.project, async () => {
+        const started = performance.now();
+        const running = world.run(["library", "search", "Mailer"], { CLAUDE_CODE_SESSION_ID: "locked-1" });
+        const outcome = await Promise.race([running.then((ran) => ({ ran })), new Promise<{ ran?: undefined }>((resolve) => setTimeout(() => resolve({}), bound))]);
+        return { outcome, waited: performance.now() - started, running };
+      });
+      const { ran } = held.outcome;
+      assert.ok(ran !== undefined, `the command was still waiting on the held lock after ${bound} ms`);
+      assert.equal(ran.code, 0, ran.stderr);
+      assert.match(ran.stdout, /Mailer/);
+      assert.ok(held.waited < bound, `the command took ${held.waited} ms`);
+      await held.running;
+      const lines = await log.lines(world.project, { sessions: ["locked-1"], kinds: ["door-answered"] });
+      assert.deepEqual(lines, [], "no door-answered line is written while the lock stays held");
+    } finally {
+      await log.close();
+    }
+  });
+});
+
 test("1.48 what a command reads from the library is counted as that command's, from a person's terminal too, and recorded beside the log in its machine's total for the day", async () => {
   await inWorld(command, async (world) => {
     await (await world.library()).defineTerm({ term: "Mailer", meaning: "Sends the sign-up email" });

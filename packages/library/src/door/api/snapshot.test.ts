@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { connect as dial, createServer, type AddressInfo, type Socket } from "node:net";
 import { test } from "node:test";
 
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { connect, RestoreRefusedError, type Library, type ProjectSnapshot, type SnapshotPage, type Storytree } from "../../index.js";
 import { connect as connectWithSeams } from "../../project/open/storytree.js";
 
@@ -272,6 +272,29 @@ test("1.53 a caller that stops reading after the head leaves the project readabl
 
     const after = await storytree.snapshot(name);
     assert.deepEqual({ ...after, takenAt: "" }, { ...before, takenAt: "" });
+    await library.close();
+  });
+});
+
+test("1.53 a caller holding only the head holds no transaction open on the project", async () => {
+  const name = uniqueProjectName();
+  await withServer([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+    const pages = storytree.snapshotPages(name, { pageSize: 2 })[Symbol.asyncIterator]();
+    try {
+      const head = await pages.next();
+      assert.equal(head.done, false);
+      assert.equal(kindOf(head.value as SnapshotPage), "head");
+
+      const open = await withTestClient(async (client) => (await client.query<{ state: string }>(
+        "SELECT state FROM pg_stat_activity WHERE datname = $1 AND xact_start IS NOT NULL AND pid <> pg_backend_pid()",
+        [`storytree_${name}`])).rows.map(({ state }) => state), "postgres");
+
+      assert.deepEqual(open, [], "no session on the project has a transaction open while the caller holds only the head");
+    } finally {
+      await pages.return?.(undefined);
+    }
     await library.close();
   });
 });

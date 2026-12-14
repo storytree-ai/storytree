@@ -1,7 +1,5 @@
 import type { NewLine } from "@storytree/library";
 
-import type { ActivityLog } from "../activity/index.js";
-
 const LONGEST = 300;
 
 const READS_THE_WEB: Readonly<Record<string, string>> = { WebFetch: "url", WebSearch: "query" };
@@ -26,13 +24,6 @@ export function outsideTextLine(common: Pick<NewLine, "session" | "harness" | "s
   if (typeof tool !== "string" || typeof input !== "object" || input === null) return undefined;
   const what = outsideTextRead(tool, input as Record<string, unknown>);
   return what === undefined ? undefined : { ...common, kind: "outside-text-read", what };
-}
-
-const MARKED = 20;
-
-export async function outsideTextReads(log: Pick<ActivityLog, "lines">, project: string, session: string): Promise<string[]> {
-  const lines = await log.lines(project, { sessions: [session], kinds: ["outside-text-read"], latestBy: ["what"], newest: MARKED });
-  return lines.flatMap((line) => (line.kind === "outside-text-read" ? [line.what] : []));
 }
 
 function cut(text: string): string {

@@ -6,7 +6,6 @@ import path from "node:path";
 import { runGit } from "../activity/git.js";
 import { due, projectTempFile, type MergeContext } from "../claims/merges.js";
 import { startTeardown, teardownState } from "../claims/worktree-setup.js";
-import { registeredHookScripts } from "../hooks/registered.js";
 import { readSessions } from "./sessions.js";
 import { changedAt, foldersInUse, gitWithin, headMovedAt, holdsUnknownContent, inside, linkedWorktrees, mainCheckout, reachableObjects, unlistedFolders, type Git, type Worktree } from "./worktree-leftovers.js";
 
@@ -274,7 +273,7 @@ function mainLine(cwd: string, git: (cwd: string, ...args: string[]) => string):
 }
 
 function defaultProtected(): string[] {
-  return [...registeredHookScripts(), ...(process.argv[1] === undefined ? [] : [process.argv[1]])];
+  return process.argv[1] === undefined ? [] : [process.argv[1]];
 }
 
 function lookedAt(project: string): Record<string, number> {

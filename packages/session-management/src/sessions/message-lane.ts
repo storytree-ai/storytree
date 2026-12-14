@@ -2,7 +2,7 @@ import type { Library, WriteOptions } from "@storytree/library";
 
 import type { ActivityLog, LaneMessage } from "../activity/index.js";
 import { readClaim } from "../claims/claims.js";
-import { outsideTextReads } from "../hooks/outside-text.js";
+import { outsideTextReads } from "./outside-text-reads.js";
 import { STOPPED_MS } from "../fold/readings.js";
 import { readSessions } from "./sessions.js";
 

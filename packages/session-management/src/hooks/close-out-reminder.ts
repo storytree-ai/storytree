@@ -1,3 +1,5 @@
+import type { NewLine } from "@storytree/library";
+
 import { currentBranch } from "../activity/branch.js";
 import { runGit, type Git } from "../activity/git.js";
 import { approvedHere, route } from "@storytree/project-and-caller";
@@ -11,6 +13,15 @@ export const LANE_RUN = "STORYTREE_LANE_RUN";
 
 export function rememberClosedOut(session: string): void {
   notYetGivenIds(session, ["closed-out"], "close-outs");
+}
+
+const CLOSE_OUT_COMMAND = /\bstorytree\s+session\s+close-out\b/;
+
+export function noteCloseOut(event: unknown, made: { readonly lines: readonly NewLine[] } | undefined): void {
+  for (const line of made?.lines ?? []) {
+    const closes = (line.kind === "tool-requested" && line.tool === "close_out") || (event === "PostToolUse" && line.kind === "command-run" && CLOSE_OUT_COMMAND.test(line.command));
+    if (closes) rememberClosedOut(line.session);
+  }
 }
 
 export function closeOutReminder(harness: string, input: unknown, git: Git = runGit, env: NodeJS.ProcessEnv = process.env): string | undefined {

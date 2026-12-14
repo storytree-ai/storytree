@@ -5,7 +5,7 @@ import { thisMachine, type ActivityLog, type BranchFacts } from "../activity/ind
 import { NO_REPOSITORY_COMMANDS } from "../activity/git.js";
 import type { Line, NewLine } from "@storytree/library";
 import { findProject, storytreeHome } from "@storytree/project-and-caller";
-import { learn, limitOf, type Step } from "../hooks/learned-limits.js";
+import { learn, limitOf, type Step } from "../activity/learned-limits.js";
 import { ask, type Answer } from "./ask.js";
 import { due, ghAllMergedPulls, projectTempFile, ghAllOpenPulls, type AllMergedPulls, type AllOpenPulls, type MergeContext, type MergedPull, type OpenPull } from "../claims/merges.js";
 

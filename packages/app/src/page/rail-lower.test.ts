@@ -19,6 +19,7 @@ test("2.72 · the left rail's lower section sits after its tab panels, takes no 
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
   await page.setContent(`<style>${appMenuStyles}</style><header id="bar"></header><main style="position:relative;height:700px"></main>`);
+  await page.addScriptTag({ content: "window.__name = (fn) => fn;" });
   await page.addScriptTag({ type: "module", content: `${stripTypeScriptTypes(source)}
     const kept = new Map();
     const storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); } };

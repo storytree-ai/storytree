@@ -1,5 +1,5 @@
 import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
-import type { LinesStart } from "../activity/index.js";
+import type { LinesStart } from "../sessions/index.js";
 
 export const ASK_EVERY_MS = 2_000;
 export const CLOCK_EVERY_MS = 60_000;

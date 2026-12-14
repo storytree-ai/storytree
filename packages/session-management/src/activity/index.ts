@@ -1,9 +1,11 @@
-export { ACTIVITY_DATABASE, forgetProjectActivity, openActivityLog, thisMachine } from "./activity-log.js";
+export { ACTIVITY_DATABASE, forgetProjectActivity, openActivityLog, thisMachine, thisRestart } from "./activity-log.js";
+export { due, projectTempFile } from "./due.js";
+export type { MergeContext } from "./due.js";
 export { currentBranch } from "./branch.js";
 export { callLines } from "./call-lines.js";
 export { cachedLines } from "./lines-cache.js";
 export type { LinesCache } from "./lines-cache.js";
-export type { ActivityLog, AppendOptions, BranchFacts, DeliveredEvent, DoorTally, Earlier, LinesStart, LockedLog, MachineTally, OpenOptions, StartOptions } from "./activity-log.js";
+export type { ActivityLog, AppendOptions, BranchFacts, DeliveredEvent, DoorTally, Earlier, LockedLog, MachineTally, LogQuery, LogReads, OpenOptions, Restart } from "./activity-log.js";
 export type { LineFilter } from "./bounded.js";
 export type { Pruned } from "./prune.js";
 export type { StampedRecord, StoredSession, TranscriptRecord, TranscriptRecords } from "./transcript-records.js";

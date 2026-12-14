@@ -1,4 +1,3 @@
-import { ENDING_KINDS_SQL, ENDS_STANDING_ON_ID, ENDS_STANDING_ON_UNDER } from "../fold/readings.js";
 import type { LineKind } from "@storytree/library";
 
 export interface LineFilter {
@@ -16,10 +15,10 @@ export interface LineFilter {
   readonly omit?: readonly string[];
 }
 
-const ROW = "seq, project, at, session, harness, source, kind, folder";
+export const ROW = "seq, project, at, session, harness, source, kind, folder";
 const COLUMN_FIELDS = new Set(["session", "harness", "source", "kind", "folder"]);
-const ABOUT_OTHERS = ["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked", "manager-reported"];
-const PLACING_ONLY = ["command", "files", "transcript", "task"];
+export const ABOUT_OTHERS = ["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked", "manager-reported"];
+export const PLACING_ONLY = ["command", "files", "transcript", "task"];
 
 export function withCommand(a: string): string {
   return `CASE WHEN ${a}.kind = 'command-run' AND NOT (${a}.detail ? 'command') AND ${a}.detail ? 'call'
@@ -71,154 +70,6 @@ export function selectLines(project: string, filter: LineFilter): { text: string
     : filter.oldest !== undefined ? `ORDER BY seq LIMIT ${param(filter.oldest)}`
     : "ORDER BY seq";
   return { text: `SELECT ${ROW}, ${detail} FROM (${picked}) AS picked ${order}`, values };
-}
-
-export const STANDING_CLAIMS = `
-WITH latest AS (
-  SELECT DISTINCT ON (coalesce(detail->>'increment', detail->>'capability')) seq, session, coalesce(detail->>'increment', detail->>'capability') AS id, detail->>'under' AS under
-  FROM activity WHERE project = $1 AND kind = 'claimed'
-  ORDER BY coalesce(detail->>'increment', detail->>'capability'), seq DESC
-), endings AS (
-  SELECT seq, kind, session, detail->>'holder' AS holder, coalesce(detail->>'increment', detail->>'capability') AS id
-  FROM activity WHERE project = $1 AND kind IN (${ENDING_KINDS_SQL})
-), standing AS (
-  SELECT l.id, l.session FROM latest l
-  WHERE NOT EXISTS (SELECT 1 FROM endings e WHERE e.id = l.id AND e.seq > l.seq AND ${ENDS_STANDING_ON_ID})
-    AND NOT EXISTS (SELECT 1 FROM endings e WHERE e.id = l.under AND e.seq > l.seq AND ${ENDS_STANDING_ON_UNDER})
-)
-SELECT ${ROW}, detail FROM activity
-WHERE project = $1 AND kind IN ('claimed', ${ENDING_KINDS_SQL}) AND coalesce(detail->>'increment', detail->>'capability') IN (SELECT id FROM standing)
-ORDER BY seq`;
-
-const MACHINE_STARTS = `SELECT DISTINCT ON (detail->>'machine') seq FROM activity WHERE project = $1 AND kind = 'machine-started'
-    ORDER BY detail->>'machine', (detail->>'startedAt')::timestamptz DESC, seq DESC`;
-
-export const FOLD_LINES = `
-WITH own AS (
-  SELECT seq, session, at, kind, folder, harness, source, detail->>'branch' AS branch, detail->>'machine' AS machine,
-    detail->>'how' AS how, detail->>'call' AS call
-  FROM activity WHERE project = $1 AND session = ANY($2::text[])
-), unfinished AS (
-  SELECT s.seq, s.session FROM own s
-  WHERE s.kind = 'command-started' AND s.at >= $3::timestamptz
-    AND NOT EXISTS (SELECT 1 FROM own r WHERE r.kind = 'command-run' AND r.session = s.session AND r.call = s.call)
-), placed AS (
-  SELECT min(seq) AS seq FROM own GROUP BY session, folder, branch, machine, harness, source, kind = ANY($4::text[])
-  UNION
-  SELECT max(seq) FROM own GROUP BY session, folder, branch, machine, harness, source, kind = ANY($4::text[])
-), picked AS (
-  SELECT seq, false AS whole FROM placed
-  UNION ALL
-  SELECT r.seq, false FROM own s JOIN own r ON r.kind = 'command-run' AND r.session = s.session AND r.call = s.call
-  WHERE s.kind = 'command-started' AND s.seq IN (SELECT seq FROM placed)
-  UNION ALL
-  SELECT seq, true FROM (
-    SELECT DISTINCT ON (session, kind, kind = 'session-started' AND how = 'compact') seq FROM own
-    WHERE kind IN ('prompt-submitted', 'turn-ended', 'session-ended', 'session-started', 'closed-out', 'session-named', 'claimed')
-    ORDER BY session, kind, kind = 'session-started' AND how = 'compact', seq DESC) AS latest
-  UNION ALL
-  SELECT seq, true FROM (
-    SELECT DISTINCT ON (session) seq FROM own WHERE kind = 'session-started' AND folder IS NOT NULL ORDER BY session, seq) AS first_start
-  UNION ALL
-  SELECT seq, true FROM unfinished
-  UNION ALL
-  SELECT o.seq, true FROM own o JOIN (SELECT session, min(seq) AS first FROM unfinished GROUP BY session) u ON u.session = o.session AND o.seq > u.first
-  WHERE o.kind IN ('turn-ended', 'session-started', 'session-ended')
-  UNION ALL
-  SELECT seq, true FROM (
-    SELECT DISTINCT ON (coalesce(detail->>'of', detail->>'branch')) seq FROM activity
-    WHERE project = $1 AND kind IN ('branch-state', 'merged')
-      AND coalesce(detail->>'of', detail->>'branch') IN (SELECT branch FROM own WHERE kind <> ALL($4::text[]) AND branch IS NOT NULL)
-    ORDER BY coalesce(detail->>'of', detail->>'branch'), seq DESC) AS branches
-  UNION ALL
-  SELECT seq, true FROM (
-    SELECT DISTINCT ON (kind = 'session-described', detail->>'of') seq FROM activity
-    WHERE project = $1 AND kind IN ('session-archived', 'session-unarchived', 'session-described') AND detail->>'of' = ANY($2::text[])
-    ORDER BY kind = 'session-described', detail->>'of', seq DESC) AS apps
-  UNION ALL
-  SELECT seq, true FROM (${MACHINE_STARTS}) AS starts
-)
-SELECT a.${ROW.split(", ").join(", a.")},
-  CASE WHEN p.whole THEN a.detail
-       WHEN a.kind = 'file-edited' THEN (a.detail - $5::text[]) || '{"files": []}'::jsonb
-       ELSE a.detail - $5::text[] END AS detail
-FROM (SELECT seq, bool_or(whole) AS whole FROM picked GROUP BY seq) p JOIN activity a ON a.seq = p.seq
-ORDER BY a.seq`;
-
-export function foldValues(project: string, sessions: readonly string[], commandsSince: string): unknown[] {
-  return [project, [...sessions], commandsSince, ABOUT_OTHERS, PLACING_ONLY];
-}
-
-export const STATE_LINES = `
-WITH own AS (
-  SELECT seq, session, at, kind, detail->>'how' AS how, detail->>'call' AS call FROM activity
-  WHERE project = $1 AND kind <> ALL($4::text[])
-    AND session IN (SELECT session FROM activity WHERE project = $1 AND at >= $2::timestamptz AND kind <> ALL($4::text[]))
-), unfinished AS (
-  SELECT s.seq, s.session FROM own s
-  WHERE s.kind = 'command-started' AND s.at >= $3::timestamptz
-    AND NOT EXISTS (SELECT 1 FROM own r WHERE r.kind = 'command-run' AND r.session = s.session AND r.call = s.call)
-), last_lines AS (
-  SELECT DISTINCT ON (session) seq, session, kind, call FROM own ORDER BY session, seq DESC
-), picked AS (
-  SELECT seq, false AS whole FROM last_lines
-  UNION ALL
-  SELECT r.seq, false FROM last_lines s JOIN own r ON r.kind = 'command-run' AND r.session = s.session AND r.call = s.call
-  WHERE s.kind = 'command-started'
-  UNION ALL
-  SELECT seq, false FROM (
-    SELECT DISTINCT ON (session, kind, kind = 'session-started' AND how = 'compact') seq FROM own
-    WHERE kind IN ('prompt-submitted', 'turn-ended', 'session-ended', 'session-started')
-    ORDER BY session, kind, kind = 'session-started' AND how = 'compact', seq DESC) AS latest
-  UNION ALL
-  SELECT seq, true FROM unfinished
-  UNION ALL
-  SELECT o.seq, false FROM own o JOIN (SELECT session, min(seq) AS first FROM unfinished GROUP BY session) u ON u.session = o.session AND o.seq > u.first
-  WHERE o.kind IN ('turn-ended', 'session-started', 'session-ended')
-  UNION ALL
-  SELECT seq, true FROM (${MACHINE_STARTS}) AS starts
-)
-SELECT a.${ROW.split(", ").join(", a.")},
-  CASE WHEN p.whole THEN a.detail
-       WHEN a.kind = 'file-edited' THEN (a.detail - $5::text[]) || '{"files": []}'::jsonb
-       ELSE a.detail - $5::text[] END AS detail
-FROM (SELECT seq, bool_or(whole) AS whole FROM picked GROUP BY seq) p JOIN activity a ON a.seq = p.seq
-ORDER BY a.seq`;
-
-export function stateValues(project: string, activeSince: string, commandsSince: string): unknown[] {
-  return [project, activeSince, commandsSince, ABOUT_OTHERS, PLACING_ONLY];
-}
-
-export const SESSIONS_IN_VIEW = `
-WITH branch_states AS (
-  SELECT DISTINCT ON (coalesce(detail->>'of', detail->>'branch')) coalesce(detail->>'of', detail->>'branch') AS branch, at, kind, detail->>'open' AS open
-  FROM activity WHERE project = $1 AND kind IN ('branch-state', 'merged')
-  ORDER BY coalesce(detail->>'of', detail->>'branch'), seq DESC
-), pairs AS (
-  SELECT DISTINCT session, detail->>'branch' AS branch FROM activity
-  WHERE project = $1 AND kind <> ALL($3::text[]) AND detail ? 'branch' AND detail->>'branch' NOT IN ('main', 'master')
-), closes AS (
-  SELECT DISTINCT ON (session) session, seq, detail->>'safe' AS safe, detail->>'running' AS running
-  FROM activity WHERE project = $1 AND kind = 'closed-out' ORDER BY session, seq DESC
-), records AS (
-  SELECT DISTINCT ON (detail->>'of') detail->>'of' AS session, kind FROM activity
-  WHERE project = $1 AND kind IN ('session-archived', 'session-unarchived') ORDER BY detail->>'of', seq DESC
-)
-SELECT session FROM activity WHERE project = $1 AND at >= $2::timestamptz AND kind <> ALL($3::text[])
-UNION
-SELECT p.session FROM pairs p LEFT JOIN branch_states b ON b.branch = p.branch
-WHERE b.branch IS NULL OR (b.kind = 'branch-state' AND b.open = 'true') OR b.at >= $2::timestamptz
-UNION
-SELECT c.session FROM closes c
-WHERE NOT EXISTS (SELECT 1 FROM activity r WHERE r.project = $1 AND r.session = c.session AND r.seq > c.seq
-    AND (r.kind IN ('claimed', 'prompt-submitted') OR (r.kind = 'session-started' AND r.detail->>'how' IS DISTINCT FROM 'compact')))
-  AND (c.safe IS DISTINCT FROM 'true' OR c.running IS DISTINCT FROM '0'
-    OR EXISTS (SELECT 1 FROM activity t WHERE t.project = $1 AND t.session = c.session AND t.seq > c.seq AND t.kind = 'turn-ended' AND (t.detail->>'background')::int > 0))
-UNION
-SELECT session FROM records WHERE kind = 'session-unarchived'`;
-
-export function inViewValues(project: string, since: string): unknown[] {
-  return [project, since, ABOUT_OTHERS];
 }
 
 export const BRANCH_FACTS = `

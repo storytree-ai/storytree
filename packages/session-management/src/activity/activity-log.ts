@@ -1,54 +1,46 @@
-import { hostname } from "node:os";
+import { hostname, uptime } from "node:os";
 
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
 import { leasesPool } from "@storytree/leases";
-import { leaveAfterMs, readExperiment } from "@storytree/project-and-caller";
+import { readExperiment } from "@storytree/project-and-caller";
 
-import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, FOLD_LINES, foldValues, inViewValues, selectLines, SESSION_COUNT, SESSIONS_IN_VIEW, STANDING_CLAIMS, STATE_LINES, stateValues, withCommand, type LineFilter } from "./bounded.js";
+import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, selectLines, SESSION_COUNT, withCommand, type LineFilter } from "./bounded.js";
 import { EVENT_WINDOW, insertMany } from "./append-many.js";
 import { pruneHistory, type Pruned } from "./prune.js";
-import { holdersOf, LONGEST_COMMAND_MS, type Beat } from "../fold/readings.js";
 import { PgLibraryReads, READS_SCHEMA, READS_SCHEMA_FILE, type LibraryReads } from "./library-reads.js";
-import { BEATS_SCHEMA, BEATS_SCHEMA_FILE, beatsOf, PgSessionBeats, type SessionBeats } from "./session-beats.js";
+import { BEATS_SCHEMA, BEATS_SCHEMA_FILE, beatsOf, PgSessionBeats, type Beat, type SessionBeats } from "./session-beats.js";
 import { LANE_MESSAGES_SCHEMA, LANE_MESSAGES_SCHEMA_FILE, PgLaneMessages, type LaneMessages } from "./lane-messages.js";
 import { PgTranscriptRecords, TRANSCRIPT_SCHEMA, TRANSCRIPT_SCHEMA_FILE, type TranscriptRecords } from "./transcript-records.js";
 
 export const ACTIVITY_DATABASE = "storytree-activity";
 
-export interface StartOptions {
-  readonly kinds: readonly LineKind[];
-  readonly now?: Date;
-  readonly leaveMs?: number;
+export interface LogQuery {
+  readonly text: string;
+  readonly values: readonly unknown[];
 }
 
-export interface LinesStart {
-  lines: Line[];
-  sessions: Line[];
-  claims: Line[];
-  cursor: number;
+export interface LogReads {
+  read(query: LogQuery): Promise<Line[]>;
+  readSessions(query: LogQuery): Promise<string[]>;
 }
 
 export interface ActivityLog {
   append(project: string, line: NewLine, options?: AppendOptions): Promise<Line>;
   appendMany(project: string, earlier: readonly Earlier[]): Promise<void>;
   since(project: string, cursor: number): Promise<LinesSince>;
-  start(project: string, options: StartOptions): Promise<LinesStart>;
-  sessionLines(project: string, sessions: readonly string[], options?: { now?: Date }): Promise<Line[]>;
+  reading(project: string): LogReads;
+  cursor(project: string): Promise<number>;
   lines(project: string, filter: LineFilter): Promise<Line[]>;
-  standing(project: string): Promise<Line[]>;
   lastSeen(project: string, sessions?: readonly string[]): Promise<Map<string, string>>;
-  foldLines(project: string, sessions: readonly string[], commandsSince: string): Promise<Line[]>;
-  stateLines(project: string, activeSince: string, commandsSince: string): Promise<Line[]>;
-  sessionsInView(project: string, since: string): Promise<string[]>;
   sessionCount(project: string): Promise<number>;
   doorTally(project: string, since: string): Promise<DoorTally>;
   branchFacts(project: string, machine: string | undefined): Promise<BranchFacts[]>;
   machineTally(project: string, since: string, recentSince: string): Promise<MachineTally[]>;
   locked<T>(project: string, work: (log: LockedLog) => Promise<T>): Promise<T>;
-  prune(project: string, options: { before: string; apply?: boolean }): Promise<Pruned>;
+  prune(project: string, options: { before: string; apply?: boolean; keep: (reads: LogReads) => Promise<readonly string[]> }): Promise<Pruned>;
   leases(): Promise<Pool>;
   readonly transcripts: TranscriptRecords;
   readonly beats: SessionBeats;
@@ -112,10 +104,8 @@ async function beginLocked(client: PoolClient, project: string, lockWaitMs?: num
   await client.query("SELECT pg_advisory_xact_lock(hashtext('storytree.activity'), hashtext($1))", [project]);
 }
 
-export interface LockedLog {
+export interface LockedLog extends LogReads {
   lines(filter: LineFilter | readonly LineKind[]): Promise<Line[]>;
-  standing(): Promise<Line[]>;
-  foldLines(sessions: readonly string[], commandsSince: string): Promise<Line[]>;
   lastSeen(sessions?: readonly string[]): Promise<Map<string, string>>;
   beats(sessions: readonly string[]): Promise<Map<string, Beat>>;
   now(): Promise<Date>;
@@ -131,6 +121,16 @@ export interface OpenOptions {
 
 export function thisMachine(): string | undefined {
   return hostname().trim() || undefined;
+}
+
+export interface Restart {
+  readonly machine: string;
+  readonly at: Date;
+}
+
+export function thisRestart(): Restart | undefined {
+  const machine = thisMachine();
+  return machine === undefined ? undefined : { machine, at: new Date(Date.now() - uptime() * 1000) };
 }
 
 const SCHEMA: readonly string[] = [
@@ -271,19 +271,15 @@ class PgActivityLog implements ActivityLog {
     return { lines, cursor: lines.at(-1)?.seq ?? cursor };
   }
 
-  async start(project: string, { kinds, now = new Date(), leaveMs = leaveAfterMs() }: StartOptions): Promise<LinesStart> {
+  reading(project: string): LogReads {
     assertProject(project);
-    const { rows: [latest] } = await this.#pool.query<{ seq: string | null }>("SELECT max(seq) AS seq FROM activity WHERE project = $1", [project]);
-    const cursor = Number(latest?.seq ?? 0);
-    const upTo = (lines: readonly Line[]) => lines.filter((line) => line.seq <= cursor);
-    const [lines, claims] = await Promise.all([this.lines(project, { kinds }), this.standing(project)]);
-    const inView = await this.sessionsInView(project, new Date(now.getTime() - Math.max(leaveMs, LONGEST_COMMAND_MS)).toISOString());
-    const sessions = await this.sessionLines(project, [...new Set([...inView, ...holdersOf(claims)])], { now });
-    return { lines: upTo(lines), sessions: upTo(sessions), claims: upTo(claims), cursor };
+    return readsOn(this.#pool, project);
   }
 
-  async sessionLines(project: string, sessions: readonly string[], { now = new Date() }: { now?: Date } = {}): Promise<Line[]> {
-    return this.foldLines(project, sessions, new Date(now.getTime() - LONGEST_COMMAND_MS - 60_000).toISOString());
+  async cursor(project: string): Promise<number> {
+    assertProject(project);
+    const { rows: [latest] } = await this.#pool.query<{ seq: string | null }>("SELECT max(seq) AS seq FROM activity WHERE project = $1", [project]);
+    return Number(latest?.seq ?? 0);
   }
 
   async lines(project: string, filter: LineFilter): Promise<Line[]> {
@@ -291,30 +287,9 @@ class PgActivityLog implements ActivityLog {
     return readLines(this.#pool, project, filter);
   }
 
-  async standing(project: string): Promise<Line[]> {
-    assertProject(project);
-    return (await this.#pool.query<ActivityRow>(STANDING_CLAIMS, [project])).rows.map(lineOf);
-  }
-
   async lastSeen(project: string, sessions?: readonly string[]): Promise<Map<string, string>> {
     assertProject(project);
     return lastSeenIn(this.#pool, project, sessions);
-  }
-
-  async foldLines(project: string, sessions: readonly string[], commandsSince: string): Promise<Line[]> {
-    assertProject(project);
-    if (sessions.length === 0) return [];
-    return (await this.#pool.query<ActivityRow>(FOLD_LINES, foldValues(project, sessions, commandsSince))).rows.map(lineOf);
-  }
-
-  async stateLines(project: string, activeSince: string, commandsSince: string): Promise<Line[]> {
-    assertProject(project);
-    return (await this.#pool.query<ActivityRow>(STATE_LINES, stateValues(project, activeSince, commandsSince))).rows.map(lineOf);
-  }
-
-  async sessionsInView(project: string, since: string): Promise<string[]> {
-    assertProject(project);
-    return (await this.#pool.query<{ session: string }>(SESSIONS_IN_VIEW, inViewValues(project, since))).rows.map((row) => row.session);
   }
 
   async branchFacts(project: string, machine: string | undefined): Promise<BranchFacts[]> {
@@ -364,9 +339,7 @@ class PgActivityLog implements ActivityLog {
     return this.#write(project, (client) =>
       work({
         lines: (filter) => readLines(client, project, Array.isArray(filter) ? { kinds: filter as readonly LineKind[] } : (filter as LineFilter)),
-        standing: async () => (await client.query<ActivityRow>(STANDING_CLAIMS, [project])).rows.map(lineOf),
-        foldLines: async (sessions, commandsSince) => sessions.length === 0 ? []
-          : (await client.query<ActivityRow>(FOLD_LINES, foldValues(project, sessions, commandsSince))).rows.map(lineOf),
+        ...readsOn(client, project),
         lastSeen: (sessions) => lastSeenIn(client, project, sessions),
         beats: (sessions) => beatsOf(client, project, sessions),
         now: async () => (await client.query<{ now: Date }>("SELECT now() AS now")).rows[0]!.now,
@@ -375,13 +348,11 @@ class PgActivityLog implements ActivityLog {
     );
   }
 
-  prune(project: string, { before, apply = false }: { before: string; apply?: boolean }): Promise<Pruned> {
+  prune(project: string, { before, apply = false, keep }: { before: string; apply?: boolean; keep: (reads: LogReads) => Promise<readonly string[]> }): Promise<Pruned> {
     assertProject(project);
     if (Number.isNaN(Date.parse(before))) throw new RangeError(`a prune's cutoff must be an ISO 8601 time, not ${JSON.stringify(before)}`);
     return this.#alone(async (client) => {
-      const views = (await client.query<{ session: string }>(SESSIONS_IN_VIEW, inViewValues(project, before))).rows.map((row) => row.session);
-      const holders = holdersOf((await client.query<ActivityRow>(STANDING_CLAIMS, [project])).rows.map(lineOf));
-      return pruneHistory(client, project, before, apply, [...new Set([...views, ...holders])]);
+      return pruneHistory(client, project, before, apply, [...new Set(await keep(readsOn(client, project)))]);
     });
   }
 
@@ -442,6 +413,13 @@ class PgActivityLog implements ActivityLog {
 }
 
 type Queryable = Pool | PoolClient;
+
+function readsOn(on: Queryable, project: string): LogReads {
+  return {
+    read: async ({ text, values }) => (await on.query<ActivityRow>(text, [project, ...values])).rows.map(lineOf),
+    readSessions: async ({ text, values }) => (await on.query<{ session: string }>(text, [project, ...values])).rows.map((row) => row.session),
+  };
+}
 
 async function readLines(on: Queryable, project: string, filter: LineFilter): Promise<Line[]> {
   const { text, values } = selectLines(project, filter);

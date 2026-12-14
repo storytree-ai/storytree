@@ -2,8 +2,7 @@ import type { Library, Line, WriteOptions } from "@storytree/library";
 import { listRuns } from "../processes/listing/index.js";
 
 import type { ActivityLog } from "../activity/index.js";
-import { endClaim } from "../claims/end-claim.js";
-import { partOf, standingFrom } from "../fold/readings.js";
+import { endClaimsOf } from "../claims/end-claim.js";
 import { resolveBranches, type BranchWatch } from "./branch-states.js";
 
 export interface CloseOutContext {
@@ -36,13 +35,8 @@ export async function closeOut(context: CloseOutContext, said: { safe: boolean; 
     ...(context.branch === undefined ? {} : { branch: context.branch }),
   };
   const { line, released } = await context.log.locked(context.project, async (log) => {
-    const released: string[] = [];
-    for (const [id, claim] of standingFrom(await log.standing())) {
-      if (claim.session !== context.session) continue;
-      const returning = context.library === undefined ? undefined : { library: context.library, session: context.session, ...(context.writer === undefined ? {} : { writer: context.writer }) };
-      await endClaim(log, who, partOf(claim), { by: "holder" }, context, returning);
-      released.push(id);
-    }
+    const returning = context.library === undefined ? undefined : { library: context.library, session: context.session, ...(context.writer === undefined ? {} : { writer: context.writer }) };
+    const released = await endClaimsOf(log, who, context.session, context, returning);
     const line = await log.append({ ...who, kind: "closed-out", safe: said.safe, why: said.why.trim(), ...(running === undefined ? {} : { running }) });
     return { line, released };
   });

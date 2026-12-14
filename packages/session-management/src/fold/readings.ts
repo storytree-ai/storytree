@@ -1,13 +1,16 @@
 import type { Line } from "@storytree/library";
 import { ENDING_KINDS, ends } from "./endings.js";
 import { tierOf } from "@storytree/project-and-caller/caller";
-import { labelOf } from "./labels.js";
+import { labelOf } from "../activity/labels.js";
+import type { Restart } from "../activity/activity-log.js";
+import type { Beat } from "../activity/session-beats.js";
 import type { BranchInFolder, CloseOut, Listing, PullState, RunningCommand, Session, SessionApp, SessionOptions, SessionState } from "./session-shape.js";
 
 export { ENDING_KINDS, ENDING_KINDS_SQL, ENDS_STANDING_ON_ID, ENDS_STANDING_ON_UNDER, ends } from "./endings.js";
 export type { Ending, Held } from "./endings.js";
 
-export { CLOUD_MACHINE, labelOf, machineLabel, modelLabel } from "./labels.js";
+export { CLOUD_MACHINE, labelOf, machineLabel, modelLabel } from "../activity/labels.js";
+export type { Beat, Restart };
 export type { BranchInFolder, CloseOut, Listing, PullState, RunningCommand, Session, SessionApp, SessionOptions, SessionState } from "./session-shape.js";
 
 export const QUIET_MS = 30 * 60 * 1000;
@@ -65,12 +68,6 @@ export interface ClaimsOptions {
   readonly beats?: ReadonlyMap<string, Beat>;
 }
 
-export interface Beat {
-  readonly at: string;
-  readonly ended?: string;
-  readonly lane?: true;
-}
-
 export const STOPPED_MS = 60_000;
 
 function stoppedBy(beat: Beat | undefined, lastSeen: string, now: number, running = false): boolean {
@@ -78,11 +75,6 @@ function stoppedBy(beat: Beat | undefined, lastSeen: string, now: number, runnin
   const last = beat.ended ?? beat.at;
   const after = Date.parse(lastSeen) > Date.parse(last) + (beat.ended === undefined ? STOPPED_MS : 0);
   return !after && (beat.ended !== undefined || now - Date.parse(beat.at) > STOPPED_MS);
-}
-
-export interface Restart {
-  readonly machine: string;
-  readonly at: Date;
 }
 
 export type QuietBecause = NonNullable<Extract<Line, { kind: "claimed" }>["takenBecause"]>;

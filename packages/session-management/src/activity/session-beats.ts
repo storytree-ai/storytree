@@ -1,6 +1,11 @@
 import type { Pool } from "pg";
 
-import type { Beat } from "../fold/readings.js";
+
+export interface Beat {
+  readonly at: string;
+  readonly ended?: string;
+  readonly lane?: true;
+}
 
 export const BEATS_SCHEMA_FILE = import.meta.url;
 

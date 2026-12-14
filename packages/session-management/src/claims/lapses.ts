@@ -1,7 +1,8 @@
 import type { Line } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";
-import { ends, labelOf, pullOf } from "../fold/readings.js";
+import { labelOf } from "../activity/labels.js";
+import { ends, pullOf } from "../fold/readings.js";
 import { readClaims } from "./claims.js";
 
 export type Lapse = {

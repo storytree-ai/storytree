@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";
+import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, sessionLines, start, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";
 import { machineNames } from "@storytree/session-management/machines";
 import { idleAfterMs, importsOf, leaveAfterMs, machineOf, storytreeHome, standingDelegations, trunkedProjects } from "@storytree/project-and-caller";
 import type { ChangesFilter, DayWindow, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
@@ -128,11 +128,11 @@ function logReads(r: Reading): Pick<PageReads, "linesSince" | "linesStart" | "se
     },
     linesStart: async (name, kinds) => {
       const project = await known(r, name);
-      return (await activityLogOf(r)).start(project, { kinds: kinds as LineKind[] });
+      return start(await activityLogOf(r), project, { kinds: kinds as LineKind[] });
     },
     sessionLines: async (name, sessions) => {
       const project = await known(r, name);
-      return (await activityLogOf(r)).sessionLines(project, sessions as string[]);
+      return sessionLines((await activityLogOf(r)).reading(project), sessions as string[]);
     },
     contextReadings: async (name, sessions) => {
       const project = await known(r, name);

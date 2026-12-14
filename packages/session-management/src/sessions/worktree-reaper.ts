@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import path from "node:path";
 
 import { runGit } from "../activity/git.js";
-import { due, projectTempFile, type MergeContext } from "../claims/merges.js";
+import { due, projectTempFile, type MergeContext } from "../activity/index.js";
 import { startTeardown, teardownState } from "../claims/worktree-setup.js";
 import { readSessions } from "./sessions.js";
 import { changedAt, foldersInUse, gitWithin, headMovedAt, holdsUnknownContent, inside, linkedWorktrees, mainCheckout, reachableObjects, unlistedFolders, type Git, type Worktree } from "./worktree-leftovers.js";

@@ -1,10 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { ActivityLog } from "../activity/index.js";
+import { thisRestart, type ActivityLog, type Restart } from "../activity/index.js";
 import type { Line } from "@storytree/library";
-import { thisRestart } from "../claims/claims.js";
-import type { Restart } from "../fold/readings.js";
 
 const SAME_START_MS = 60_000;
 

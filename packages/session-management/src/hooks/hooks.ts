@@ -13,7 +13,7 @@ import type { MergeContext, MergeWatch } from "../claims/index.js";
 import type { DeclaredCapabilities, ReadsCode } from "../claims/edit-gate.js";
 import { approvedHere, findProject, openNamedProject, ProjectFolderError, requireApproval, route, storytreeHome, type LocateOptions, type Route } from "@storytree/project-and-caller";
 import { claudeCodeLines } from "./claude-code.js";
-import { CLOSE_OUT_REMINDER, closeOutReminder, noteCloseOut } from "./close-out-reminder.js";
+import { CLOSE_OUT_REMINDER, closeOutReminder } from "./close-out-reminder.js";
 import { registeredHookScripts } from "./registered.js";
 import { codexLines } from "./codex.js";
 import { codexLaneMessages, withFollowUps, withSteers } from "./codex-lane.js";
@@ -123,7 +123,6 @@ async function answerHook({ argv, input: given, handOff: handing, merges, locate
       noteCodexHookRan({ storytreeHome: storytreeHome(), codexHome: process.env.CODEX_HOME || path.join(homedir(), ".codex") });
     }
     if (event === "SessionStart") noteSessionStart(harness, parsed);
-    noteCloseOut(event, hookLines(harness, parsed));
     if (flags.includes(ASK_SETUP)) return;
     if (flags.includes(BIG_INJECTION)) return void (await fileBigInjection(parsed));
     if (flags.includes(CLOSE_OUT_REMINDER)) {

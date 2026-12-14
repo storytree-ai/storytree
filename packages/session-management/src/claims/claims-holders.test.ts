@@ -8,6 +8,7 @@ import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { readSessions } from "../sessions/index.js";
 import { claim, claimRefusal, land, readAttribution, release, releaseFor } from "./index.js";
 import { withWorld, arcOf, clockPastLastLine } from "../testing/claims-world.js";
+import { FOLD_LINES } from "../sessions/session-lines.js";
 import { refusalText } from "../door/tools.js";
 
 test('5.1 session A claims "email form", and the claim shows A and the reason', async () => {
@@ -295,7 +296,7 @@ test("5.6 while a command A started is still running, past the quiet time, B's c
     let historyReads = 0;
     const locked = <T>(of: string, work: (locked: LockedLog) => Promise<T>) => log.locked(of, (inside) => work({
       ...inside,
-      foldLines: (sessions, since) => { historyReads++; return inside.foldLines(sessions, since); },
+      read: (query) => { if (query.text === FOLD_LINES) historyReads++; return inside.read(query); },
     }));
     const counted = new Proxy(log, {
       get(target, key) {

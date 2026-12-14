@@ -8,7 +8,9 @@ import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/p
 import { withLibrary } from "../testing/library.js";
 import { laneRows } from "../measures/lanes.js";
 import { openActivityLog } from "./index.js";
-import { ACTIVITY_FAMILIES } from "./verbs.js";
+import { standing } from "../claims/standing.js";
+import { ACTIVITY_FAMILIES } from "../sessions/verbs.js";
+import { foldLines, keptSessions, sessionLines, sessionsInView } from "../sessions/session-lines.js";
 
 const BEFORE = "2026-11-20T00:00:00.000Z";
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -82,13 +84,14 @@ test("2.20 · a prune deletes the old history-kind lines of a finished session a
 
     const window = { from: "2026-11-01", to: "2026-11-30" };
     const reads = async () => {
-      const inView = await log.sessionsInView(project, BEFORE);
+      const reading = log.reading(project);
+      const inView = await sessionsInView(reading, BEFORE);
       const sessions = [...new Set([...inView, "holder"])];
       return {
-        standing: await log.standing(project),
+        standing: await standing(reading),
         inView,
-        folds: await log.foldLines(project, sessions, COMMANDS_SINCE),
-        sessionLines: await log.sessionLines(project, sessions, { now: new Date("2026-11-25T01:00:00.000Z") }),
+        folds: await foldLines(reading, sessions, COMMANDS_SINCE),
+        sessionLines: await sessionLines(reading, sessions, { now: new Date("2026-11-25T01:00:00.000Z") }),
         branches: await Promise.all([log.branchFacts(project, "m1"), log.branchFacts(project, "m2")]),
         lanes: await laneRows({ log, library, project }, window),
       };
@@ -102,7 +105,7 @@ test("2.20 · a prune deletes the old history-kind lines of a finished session a
     assert.deepEqual(asWritten.branches[0]!.map((facts) => [facts.branch, facts.firstAt, facts.lastAt, facts.folder]), [["feat-x", "2026-11-03T01:00:00.000Z", "2026-11-03T04:00:00.000Z", "/w3"]], "the fixture: the branch's facts");
     assert.equal(asWritten.lanes.find((row) => row.increment === increment)?.backOffs?.length, 1, "the fixture: the closed increment's lane has one backed-off refusal");
 
-    const dry = await log.prune(project, { before: BEFORE });
+    const dry = await log.prune(project, { before: BEFORE, keep: keptSessions(BEFORE) });
     assert.equal(dry.applied, false);
     assert.equal(dry.before, BEFORE);
     assert.equal(dry.rows, gone.length, "the rows it would delete");
@@ -116,13 +119,13 @@ test("2.20 · a prune deletes the old history-kind lines of a finished session a
     assert.deepEqual(await everything(), linesBefore, "a dry run deletes nothing");
     assert.deepEqual(await reads(), asWritten, "and changes no read");
 
-    const applied = await log.prune(project, { before: BEFORE, apply: true });
+    const applied = await log.prune(project, { before: BEFORE, apply: true, keep: keptSessions(BEFORE) });
     assert.deepEqual({ ...applied, applied: false }, dry, "the applied tally is the dry run's");
     assert.equal(applied.applied, true);
     const goneSeqs = new Set(gone.map((line) => line.seq));
     assert.deepEqual(await everything(), linesBefore.filter((line) => !goneSeqs.has(line.seq)), "exactly the old history lines of finished sessions are gone");
     assert.deepEqual(await reads(), asWritten, "standing claims, sessions in view, folds, branch facts and lane rows read the same");
-    assert.deepEqual(await log.prune(project, { before: BEFORE }), { before: BEFORE, applied: false, rows: 0, bytes: 0, kinds: [] }, "nothing left to prune");
+    assert.deepEqual(await log.prune(project, { before: BEFORE, keep: keptSessions(BEFORE) }), { before: BEFORE, applied: false, rows: 0, bytes: 0, kinds: [] }, "nothing left to prune");
   } finally {
     try {
       await log.close();
@@ -148,9 +151,9 @@ test("2.20 · a command-started line of a finished session stays while its comma
     const last = await write("2026-11-01T00:05:00.000Z", { kind: "session-ended", reason: "done" });
     const merged = await log.append(project, { source: "tool", session: "watcher", kind: "branch-state", of: "feat-y", open: false, how: "merged" } as NewLine, { at: "2026-11-01T00:06:00.000Z" });
 
-    const dry = await log.prune(project, { before: BEFORE });
+    const dry = await log.prune(project, { before: BEFORE, keep: keptSessions(BEFORE) });
     assert.deepEqual(dry.kinds.map(({ kind, rows }) => [kind, rows]), [["command-run", 1], ["command-started", 1]], "only the second call's pair would go");
-    await log.prune(project, { before: BEFORE, apply: true });
+    await log.prune(project, { before: BEFORE, apply: true, keep: keptSessions(BEFORE) });
 
     const left = (await log.since(project, 0)).lines;
     assert.deepEqual(left.map((one) => one.seq), [first.seq, kept.seq, keptRun.seq, last.seq, merged.seq], `the kept run and its started line stay, ${goneStarted.seq} and ${goneRun.seq} go`);

@@ -6,6 +6,7 @@ import type { Line, NewLine } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { claimsFrom, readClaims } from "../claims/index.js";
+import { foldLines } from "./session-lines.js";
 import { LEAVE_MS, LONGEST_COMMAND_MS, QUIET_MS, readSessions, readSessionStates, sessionsFrom } from "./index.js";
 
 async function withProject(body: (log: ActivityLog, project: string) => Promise<void>): Promise<void> {
@@ -356,7 +357,7 @@ test("4.28 the sessions read from the lines that decide them, and the claims rea
       assert.deepEqual(working(await readSessionStates(log, project, options)), working(whole), `the sessions working, ${ms} ms after`);
       assert.deepEqual(await readClaims(log, project, options), claimsFrom(lines, options), `who holds what, ${ms} ms after`);
     }
-    const read = await log.foldLines(project, ["a", "b", "c", "d"], new Date(0).toISOString());
+    const read = await foldLines(log.reading(project), ["a", "b", "c", "d"], new Date(0).toISOString());
     assert.ok(read.length < lines.length, `the fold read ${read.length} of the log's ${lines.length} lines`);
   });
 });

@@ -126,7 +126,7 @@ test("4.40 · a burst of lines from one session judges only that session again: 
   assert.deepEqual(after, sessionsFrom([...lines, ...[1, 2, 3].map((n) => ({ seq: last.seq + n, project: "p", at, session: busy, source: "hook", kind: "file-edited", files: ["/work/y.ts"] }) as Line)], options));
 });
 
-test("23.1 · a fold names the sessions with a line of their own it has never folded, and folds such a session's earlier lines as what they say of it alone: it reads as the whole history reads it, and the claims and branches the fold holds stand", () => {
+test("4.61 · a fold names the sessions with a line of their own it has never folded, and folds such a session's earlier lines as what they say of it alone: it reads as the whole history reads it, and the claims and branches the fold holds stand", () => {
   const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
   const line = (seq: number, session: string, kind: string, more: Record<string, unknown> = {}) => ({ seq, project: "p", at: at(seq), session, source: "hook", kind, ...more }) as Line;
   const here = line(2, "here", "session-started", { folder: "/here" });
@@ -151,7 +151,7 @@ test("23.1 · a fold names the sessions with a line of their own it has never fo
   assert.equal(fold.sessions(options).find(({ session }) => session === "here")?.name, undefined, "a session it already knows is left as it is");
 });
 
-test("23.3 · A pull request is in CI while its checks are pending or it is in the merge queue", () => {
+test("4.62 · A pull request is in CI while its checks are pending or it is in the merge queue", () => {
   assert.equal(inCi({ checks: "pending", queued: false }), true);
   assert.equal(inCi({ checks: "passing", queued: true }), true);
   assert.equal(inCi({ checks: "failing", queued: false }), false);

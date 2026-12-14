@@ -32,6 +32,11 @@ function resolveSpecifier(root, packages, from, specifier) {
     const candidates = [...(written.endsWith(".js") ? [`${written.slice(0, -3)}.ts`] : []), ...[".ts", ".mjs", ".js", "/index.ts"].map((extension) => written + extension)];
     return candidates.find((file) => isFile(root, file)) ?? null;
   }
+  if (specifier.startsWith("#")) {
+    const owner = [...packages.values()].find(({ dir }) => from.startsWith(`${dir}/`));
+    const mapped = owner?.json.imports?.[specifier];
+    return typeof mapped === "string" ? path.posix.join(owner.dir, mapped) : null;
+  }
   const found = WORKSPACE_IMPORT.exec(specifier);
   const target = found && packages.get(found[1]);
   const exported = target?.json.exports?.[`.${found[2] ?? ""}`];

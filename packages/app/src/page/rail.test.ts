@@ -175,8 +175,8 @@ test("2.72 · the rail hands the page a lower section host below its tab panels:
   const on = open();
   const lower = on.rail.lower();
   assert.equal(lower.classList.contains("side-rail-lower"), true, "the host carries the side-rail-lower class");
-  assert.equal(on.rail.lower(), lower, "each call returns the same element");
-  assert.equal(lower.parentElement, on.side(), "it sits inside the rail");
+  assert.ok(on.rail.lower() === lower, "each call returns the same element");
+  assert.ok(lower.parentElement === on.side(), "it sits inside the rail");
   assert.equal(lower.getAttribute("role"), null, "it is not a tab panel");
   assert.equal(lower.hasAttribute("data-rail-tab"), false);
   const children = [...on.side().children];
@@ -185,5 +185,5 @@ test("2.72 · the rail hands the page a lower section host below its tab panels:
   assert.ok(children.indexOf(lower) > Math.max(...panels.map((panel) => children.indexOf(panel))), "it comes after every tab panel");
   assert.equal(lower.children.length, 0, "it starts empty");
   on.rail.stop();
-  assert.equal(on.content.querySelector(".side-rail-lower"), null, "stopping the rail removes it");
+  assert.ok(on.content.querySelector(".side-rail-lower") === null, "stopping the rail removes it");
 });

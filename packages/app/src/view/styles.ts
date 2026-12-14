@@ -34,6 +34,8 @@ main[data-rail-dragging] { cursor: col-resize; user-select: none; }
 .side-rail-badge-mark { margin-right: 1px; }
 .side-rail-panel { flex: 1; min-height: 0; overflow: hidden; }
 .side-rail-panel[hidden] { display: none; }
+.side-rail-lower { flex: 0 0 auto; min-height: 0; }
+.side-rail-lower:empty { display: none; }
 .app-bar { position: fixed; inset: 0 0 auto; height: var(--app-bar-height); z-index: 7; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; background: #101418; border-bottom: 1px solid #485159; }
 .app-factory { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; color: #a9b0ba; }
 .app-gear { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #eceae3; cursor: pointer; }

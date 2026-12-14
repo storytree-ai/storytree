@@ -342,7 +342,10 @@ const edit = verb({
     }
     const both = remove.find((field) => Object.hasOwn(values, field));
     if (both !== undefined) throw new VerbRefusal(`--${both} and --remove ${both} are both given: change the field or remove it`, { misuse: true });
-    if (remove.length > 0 && PLAN_TYPES.has(record.type)) throw new VerbRefusal(`a field of a ${record.type} is not removed with --remove: its edits can wait on an increment, which keeps no removal`);
+    if (remove.length > 0 && PLAN_TYPES.has(record.type)) {
+      const clearParent = record.type === "capability" && remove.includes("parent") ? "; clear a capability's parent with --parent none" : "";
+      throw new VerbRefusal(`a field of a ${record.type} is not removed with --remove: its edits can wait on an increment, which keeps no removal${clearParent}`);
+    }
     const fields: Fields = { ...values, ...Object.fromEntries(remove.map((field) => [field, undefined])) };
     if (Object.keys(fields).length === 0) return { text: `No fields given: ${id} is unchanged.` };
     const writer = context.writer!;

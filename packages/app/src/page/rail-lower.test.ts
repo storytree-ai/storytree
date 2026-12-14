@@ -3,11 +3,14 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { after, test } from "node:test";
-import { chromium } from "playwright-core";
+import { errors, chromium } from "playwright-core";
+
+import { retryStep } from "@storytree/test-waits";
 
 import { appMenuStyles } from "../view/styles.js";
 
 const FORCE_EXIT_AFTER_MS = 5000;
+const CLOSE_AFTER_MS = 5000;
 after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 type Box = { top: number; bottom: number; height: number };
@@ -15,8 +18,17 @@ type Laid = { rail: Box; panel: Box; lower: Box; lowerShown: boolean; list: { sc
 
 test("2.72 · the left rail's lower section sits after its tab panels, takes no height empty, and filled leaves the panels the rest to scroll in; collapsing the rail hides it", async t => {
   const source = await readFile(path.join(import.meta.dirname, "rail.ts"), "utf8");
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
-  t.after(() => browser.close());
+  const browser = await retryStep(
+    { diagnostic: message => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) },
+    "launch Chrome",
+    () => chromium.launch({ channel: "chrome", headless: true, timeout: 30_000 }),
+    { retryable: error => error instanceof errors.TimeoutError },
+  );
+  t.after(async () => {
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<void>(resolve => { timer = setTimeout(resolve, CLOSE_AFTER_MS); });
+    try { await Promise.race([browser.close(), expired]); } finally { clearTimeout(timer); }
+  });
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
   await page.setContent(`<style>${appMenuStyles}</style><header id="bar"></header><main style="position:relative;height:700px"></main>`);
   await page.addScriptTag({ content: "window.__name = (fn) => fn;" });

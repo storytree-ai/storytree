@@ -10,6 +10,7 @@ export interface UsageGauge {
 
 export interface CiTimesLines {
   readonly toMerge: string;
+  readonly legs?: string;
   readonly was: string;
   readonly spark: { readonly before: string; readonly week: string };
   readonly run: string;
@@ -63,11 +64,13 @@ export function ago(at: string, now: Date): string {
 }
 
 export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimesLines {
-  const { toMerge, run, queue } = reading;
+  const { toMerge, run, queue, legs } = reading;
+  const hasLegs = legs.checks !== undefined || legs.queue !== undefined;
   const spark = sparkline(toMerge.days);
   const bound = run.bound === undefined ? "" : `, ${SYSTEMS[run.bound] ?? run.bound} slowest`;
   return {
     toMerge: `${minutesSaid(toMerge.median)} to merge`,
+    ...(hasLegs ? { legs: `Checks ${minutesSaid(legs.checks)} · Queue ${minutesSaid(legs.queue)}` } : {}),
     was: toMerge.was === undefined ? "" : `${minutesSaid(toMerge.was)} last week`,
     spark: { before: spark.slice(0, 7), week: spark.slice(7) },
     run: `Run ${minutesSaid(run.median)}${bound}`,
@@ -80,6 +83,7 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
     detail: [
       `${reading.repository}, the last 7 days against the 7 before.`,
       `To merge: ready for review to merged, the median of ${toMerge.merged} pull requests this week; the bars, each day's median over two weeks, last week's dimmed.`,
+      ...(hasLegs ? ["Checks and Queue: the median passing pull-request run and the median passing merge-queue run over the last 7 days; independent medians, so they do not add up to time to merge."] : []),
       ...(reading.cycles === undefined ? [] : ["CI cycles: the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many of them failed."]),
       ...(reading.reviews === undefined ? [] : [`Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over ${reading.reviews.pulls} pull requests, the most ${reading.reviews.most}; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.`]),
       ...(reading.friction === undefined ? [] : [`Friction: the friction reports filed in the last 7 days, ${reading.friction.filed}, and the recurrences added to any report in those 7 days, ${reading.friction.recurrences}.`]),

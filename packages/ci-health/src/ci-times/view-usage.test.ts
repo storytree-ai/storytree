@@ -75,6 +75,8 @@ async function hoverOf(usage: PlanUsageReading[] | undefined): Promise<string[]>
 }
 
 const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const LEGS = "Checks 13 min · Queue 14 min";
+const LEGS_HOVER = "Checks and Queue: the median passing pull-request run and the median passing merge-queue run over the last 7 days; independent medians, so they do not add up to time to merge.";
 const WORDS = /resets|week|month|hour|\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|\b20\d\d\b/i;
 
 test("6.12 · the Usage bar shows one gauge per engine with a live reading, named by its engine, Claude before Kimi, filled to Claude's week percent and Kimi's month percent, with no window name or reset day on it", () => {
@@ -90,7 +92,7 @@ test("6.12 · the Usage bar shows one gauge per engine with a live reading, name
   assert.doesNotMatch(html, /61/, "Kimi's five hours is nowhere in the drawn markup");
   assert.doesNotMatch(strip(html), WORDS, "no window name or reset day anywhere in what is drawn");
   assert.deepEqual(bars(html).map(({ bar }) => bar), ["ci", "usage"], "after the CI bar");
-  assert.deepEqual(bars(html)[0]!.lines, [MERGE], "no gauge in the CI bar");
+  assert.deepEqual(bars(html)[0]!.lines, [MERGE, LEGS], "no gauge in the CI bar");
 });
 
 test("6.12 · an engine with no live reading shows nothing in the Usage bar, gauge or name, and with none there is no Usage bar", () => {
@@ -102,14 +104,15 @@ test("6.12 · an engine with no live reading shows nothing in the Usage bar, gau
   assert.deepEqual(usageBar(claude)!.lines, ["Claude"]);
   for (const none of [renderCiTimes({ ...BASE, usage: [] }, NOW), renderCiTimes({ ...BASE, usage: [KIMI_FIVE] }, NOW), renderCiTimes(BASE, NOW)]) {
     assert.deepEqual(gauges(none), []);
-    assert.deepEqual(bars(none).map(({ bar, lines }) => [bar, lines]), [["ci", [MERGE]]]);
+    assert.deepEqual(bars(none).map(({ bar, lines }) => [bar, lines]), [["ci", [MERGE, LEGS]]]);
   }
 });
 
 test("6.12 · the hover gives, after the time to merge lines, one line per live window of each engine shown, Claude then Kimi: its window, percent used, when it resets, source, machine and how long ago it was seen, Kimi's five hours only here", async () => {
   const hover = await hoverOf([KIMI_FIVE, CLAUDE, KIMI_MONTH]);
-  assert.equal(hover.length, 5);
-  const [claude, month, five] = hover.slice(2) as [string, string, string];
+  assert.equal(hover.length, 6);
+  assert.equal(hover[2], LEGS_HOVER);
+  const [claude, month, five] = hover.slice(3) as [string, string, string];
   for (const [line, parts] of [
     [claude, ["Claude", "week", "Thu", "Claude Code status line", "laptop", "10 min ago"]],
     [month, ["Kimi", "month", "Kimi Code CLI usage route", "mint", "3 h ago"]],
@@ -131,11 +134,11 @@ test("6.12 · the hover gives, after the time to merge lines, one line per live 
 
 test("6.12 · an engine with no live reading has no hover line, and with none the hover is the time to merge lines alone", async () => {
   const claudeOnly = await hoverOf([CLAUDE]);
-  assert.equal(claudeOnly.length, 3);
-  assert.ok(claudeOnly[2]!.includes("Claude") && !claudeOnly.join("\n").includes("Kimi"));
+  assert.equal(claudeOnly.length, 4);
+  assert.ok(claudeOnly[3]!.includes("Claude") && !claudeOnly.join("\n").includes("Kimi"));
   const kimiOnly = await hoverOf([KIMI_MONTH, KIMI_FIVE]);
-  assert.equal(kimiOnly.length, 4);
+  assert.equal(kimiOnly.length, 5);
   assert.ok(!kimiOnly.join("\n").includes("Claude"));
-  assert.equal((await hoverOf([])).length, 2);
-  assert.equal((await hoverOf(undefined)).length, 2);
+  assert.equal((await hoverOf([])).length, 3);
+  assert.equal((await hoverOf(undefined)).length, 3);
 });

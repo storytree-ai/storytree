@@ -1,4 +1,4 @@
-# The rail's lower section: CI, Friction and Usage bars holding the median time to merge, CI and review cycle counts, friction count and one plan-usage gauge per engine (contracts 6.6, 6.19, 6.20, 6.21, 6.12, 2.55; ADR-1535)
+# The rail's lower section: CI, Friction and Usage bars holding the median time to merge, CI and review cycle counts, friction count and one plan-usage gauge per engine, and the checks and queue legs (contracts 6.6, 6.22, 6.19, 6.20, 6.21, 6.12, 2.55; ADR-1535)
 
 CI health's figures no longer float over the map's bottom-left corner. They sit in the left rail's lower section, in
 normal flow below the Sessions and Arcs tab panels, as three stacked bars filling the rail's width, each a header with
@@ -11,7 +11,10 @@ The real desktop page on storytree's own map (the code-rows snapshot and its sur
 reading shaped like storytree's own on 2026-11-10 (research_34ce87f80d67's median: to merge 42 min this week).
 
 The **CI** bar holds, one to a line: `42 min to merge` with a bar for each day's median over two weeks and last week's
-bars dimmed (the median from ready for review to merged, this week); `2.3 CI cycles, 0.6 failed` (contract 6.19), the
+bars dimmed (the median from ready for review to merged, this week); `Checks 19 min · Queue 19 min` (contract 6.22), the
+median passing pull-request run and the median passing merge-queue run over the last 7 days (the reading's `legs.checks`
+and `legs.queue`), `—` for a leg with no passing run and no line with neither, its hover line saying they are independent
+medians that do not add up to time to merge; `2.3 CI cycles, 0.6 failed` (contract 6.19), the
 mean, per pull request merged in the last 7 days, of every CI run it took (checks and merge-queue runs, re-runs counted)
 and how many of them failed, each to one decimal and shown when zero; and `3.4 reviews to merge` (contract 6.20), the
 mean, per pull request merged in the last 7 days whose landed increment the QA ledger reviewed, of the reviews taken, code
@@ -31,12 +34,12 @@ The figures' hover (the whole section's title) gives the repository and comparis
 shown, then one line per live window after the count explanations, Claude week, Kimi month, Kimi five hours: the percent of
 that window's limit, its reset, source, machine and how long ago it was seen.
 
-The capture's reading carries `cycles: { runs: 2.3, failed: 0.6 }`, `reviews: { mean: 3.4, pulls: 31, most: 9 }`,
+The capture's reading carries `legs: { checks: 19, queue: 19, pulls: [] }`, `cycles: { runs: 2.3, failed: 0.6 }`, `reviews: { mean: 3.4, pulls: 31, most: 9 }`,
 `friction: { filed: 7, recurrences: 12 }`, a Claude week reading (42%, seen 5 minutes ago on `mint`), a Kimi month one (7%,
 resets in 20 days, seen 3 hours ago) and a Kimi five-hour one (61%). It asserts the figures sit inside `.side-rail-lower`,
 none over the map and not absolutely or fixed positioned, three bars in order (CI, Friction, Usage) with the bars' figures
-three, one and two, each bar's header and every figure whole and within the rail's width, the section below the tab panel
-and inside the window, one figure to a line, an eight-line hover; that clicking the Friction header collapses that bar alone
+four, one and two, each bar's header and every figure whole and within the rail's width, the section below the tab panel
+and inside the window, one figure to a line, a nine-line hover; that clicking the Friction header collapses that bar alone
 to its header, its figures still carried; and that with the rail collapsed from its toggle the figures take no room over the
 map.
 
@@ -62,3 +65,5 @@ In the evidence bucket for #1456, linked from the pull request body (ADR-1234; d
 In the evidence bucket for #1470, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1470/map-with-ci-times.png`, `1470/map-with-ci-times-rail-collapsed.png`, `1470/ci-times-close.png`.
 
 In the evidence bucket for #1801, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1801/rail-with-ci-bars.png`, `1801/rail-with-friction-bar-collapsed.png`, `1801/ci-times-close.png`, `1801/map-with-rail-collapsed.png`.
+
+In the evidence bucket for #1802, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1802/rail-with-ci-bars.png`, `1802/ci-times-close.png`, `1802/rail-with-friction-bar-collapsed.png`, `1802/map-with-rail-collapsed.png`.

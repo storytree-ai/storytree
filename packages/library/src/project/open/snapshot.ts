@@ -175,13 +175,13 @@ async function* cursorRows<Row extends QueryResultRow>(client: PoolClient, name:
 
 export async function* readSnapshotPages(pool: Pool, project: string, options: { readonly pageSize?: number } = {}): AsyncGenerator<SnapshotPage> {
   const pageSize = Math.max(1, Math.floor(options.pageSize ?? PAGE_SIZE));
+  yield { head: { format: "storytree-project-snapshot", version: 1, project, takenAt: new Date().toISOString() } };
   const client = await pool.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     try {
       const outsideRead = (await marksOutsideRead(client)) ? "outside_read" : "NULL::jsonb AS outside_read";
       const hasMedia = (await client.query<{ held: boolean }>("SELECT to_regclass('media') IS NOT NULL AS held")).rows[0]?.held === true;
-      yield { head: { format: "storytree-project-snapshot", version: 1, project, takenAt: new Date().toISOString() } };
       for await (const rows of cursorRows<RecordRow>(client, "snapshot_records",
         `SELECT id, type, version, fields,
                 to_json(created_at) #>> '{}' AS created_at, to_json(updated_at) #>> '{}' AS updated_at

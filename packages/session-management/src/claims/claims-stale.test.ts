@@ -114,6 +114,25 @@ test("5.33 a quiet holder whose claim was taken on the main line, on main or on 
   });
 });
 
+test("5.33 · a quiet holder whose command started between two of its other lines and has no run yet is not on the worklist, while a quiet holder with no command is", async () => {
+  await withWorld(async ({ log, project, library, as }) => {
+    const quietMs = 1_000;
+    const { park } = await arcOf(library);
+    const [building, idle] = [await park("building"), await park("idle")];
+    assert.ok((await claim(as("B"), building, "driving it")).ok);
+    assert.ok((await claim(as("C"), idle, "driving it")).ok);
+    const own = { session: "B", harness: "codex", source: "hook", folder: "/worktrees/B" } as const;
+    await log.append(project, { ...own, kind: "file-edited", files: ["a.ts"] });
+    await log.append(project, { ...own, kind: "command-started", command: "pnpm gate", call: "c1" });
+    await log.append(project, { ...own, kind: "file-edited", files: ["b.ts"] });
+    await clockPastLastLine(log, project, quietMs + 300, "B and C to be quiet, B's command still unfinished");
+
+    const worklist = await staleClaims({ log, project, folder: "." }, { quietMs, allOpenPulls: async () => new Map() });
+    assert.deepEqual(worklist.claims.map(({ increment, holder, route }) => [increment, holder, route]), [[idle, "C", "ask"]],
+      "B's command is still running, so only C is listed");
+  });
+});
+
 async function withOtherProject(body: (other: Library) => Promise<void>): Promise<void> {
   const name = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });

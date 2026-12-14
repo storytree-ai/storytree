@@ -3,7 +3,6 @@ import { listRuns } from "../processes/listing/index.js";
 
 import type { ActivityLog } from "../activity/index.js";
 import { endClaim } from "../claims/end-claim.js";
-import { rememberClosedOut } from "../hooks/close-out-reminder.js";
 import { partOf, standingFrom } from "../fold/readings.js";
 import { resolveBranches, type BranchWatch } from "./branch-states.js";
 
@@ -47,7 +46,6 @@ export async function closeOut(context: CloseOutContext, said: { safe: boolean; 
     const line = await log.append({ ...who, kind: "closed-out", safe: said.safe, why: said.why.trim(), ...(running === undefined ? {} : { running }) });
     return { line, released };
   });
-  rememberClosedOut(context.session);
   return { line, running, released };
 }
 

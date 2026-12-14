@@ -10,7 +10,7 @@
     "./arc-sessions": "./src/claims/arc-sessions.ts",
     "./page-reading": "./src/page-reading/index.ts",
     "./machines": "./src/machines/machines.ts",
-    "./verbs": "./src/sessions/verbs.ts",
+    "./verbs": "./src/door/verbs.ts",
     "./workspace-verbs": "./src/claims/verbs.ts",
     "./tools": "./src/door/tools.ts",
     "./hook-command": "./src/door/hook-command/storytree-hook.ts",

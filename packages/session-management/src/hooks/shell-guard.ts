@@ -10,7 +10,7 @@ import { approvedHere, importsOf, machineOf, route, type LocateOptions } from "@
 import { gated, refusalAnswer } from "./edit-gate.js";
 import type { HookFailure } from "./failures.js";
 import type { HookLines } from "./hooks.js";
-import { limitOf, withinLimit, type Step } from "./learned-limits.js";
+import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
 import { enqueue } from "./queue.js";
 import { shellEdits } from "./shell-edits.js";
 

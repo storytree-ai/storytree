@@ -7,7 +7,7 @@ import { openActivityLog } from "../activity/index.js";
 import type { Line } from "@storytree/library";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { learn } from "../hooks/learned-limits.js";
+import { learn } from "../activity/learned-limits.js";
 import { BRANCH_GIT_STEP, gitRunner, type GitRunner } from "./branch-states.js";
 import { allOpenPullsThrough, type OpenPull } from "../claims/merges.js";
 import { logReading } from "../fold/readings.js";

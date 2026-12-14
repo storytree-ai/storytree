@@ -14,6 +14,7 @@ import type { DeclaredCapabilities, ReadsCode } from "../claims/edit-gate.js";
 import { approvedHere, findProject, openNamedProject, ProjectFolderError, requireApproval, route, storytreeHome, type LocateOptions, type Route } from "@storytree/project-and-caller";
 import { claudeCodeLines } from "./claude-code.js";
 import { CLOSE_OUT_REMINDER, closeOutReminder } from "./close-out-reminder.js";
+import { registeredHookScripts } from "./registered.js";
 import { codexLines } from "./codex.js";
 import { codexLaneMessages, withFollowUps, withSteers } from "./codex-lane.js";
 import { cursorLines, cursorSession } from "./cursor.js";
@@ -505,7 +506,8 @@ async function lookAround(watcher: MergeContext, watch: MergeWatch | undefined):
   const { resolveBranches } = await import("../sessions/branch-states.js");
   await resolveBranches(watcher, watch).catch(() => []);
   const { reapWorktrees } = await import("../sessions/worktree-reaper.js");
-  await reapWorktrees(watcher, watch?.everyMs === undefined ? {} : { everyMs: watch.everyMs }).catch(() => []);
+  const protect = [...registeredHookScripts(), ...(process.argv[1] === undefined ? [] : [process.argv[1]])];
+  await reapWorktrees(watcher, { protect, ...(watch?.everyMs === undefined ? {} : { everyMs: watch.everyMs }) }).catch(() => []);
   const { pruneBaselinesWhenDue } = await import("./shell-edits.js");
   pruneBaselinesWhenDue(storytreeHome());
   const { recordAppStates } = await import("../sessions/app-records.js");

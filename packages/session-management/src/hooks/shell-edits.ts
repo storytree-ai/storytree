@@ -5,7 +5,7 @@ import path from "node:path";
 import type { NewLine } from "@storytree/library";
 
 import { filtersOff, runGit, type Git as RunGit } from "../activity/git.js";
-import { learn, limitOf, type Step } from "./learned-limits.js";
+import { learn, limitOf, type Step } from "../activity/learned-limits.js";
 
 export const OBSERVE_STEP: Step = { name: "shell-edits", floorMs: 5_000, ceilingMs: 8_000 };
 

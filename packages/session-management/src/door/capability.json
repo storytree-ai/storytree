@@ -1,3 +1,6 @@
 {
-  "capability": "21 · The front door"
+  "capability": "21 · The front door",
+  "exceptions": {
+    "verbs.ts": "3 · Hooks"
+  }
 }

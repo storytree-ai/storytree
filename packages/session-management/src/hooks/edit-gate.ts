@@ -7,7 +7,7 @@ import { cursorSession } from "./cursor.js";
 import { piEdit, piSession } from "./pi.js";
 import { antigravityEdit, antigravitySession } from "./antigravity.js";
 import { withDeadline } from "./deadlines.js";
-import { limitOf, withinLimit, type Step } from "./learned-limits.js";
+import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
 import { isSelfNamed, selfNamedEdit } from "./self-named.js";
 import type { HookFailure } from "./failures.js";
 

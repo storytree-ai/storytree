@@ -32,7 +32,6 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@storytree/friction": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/leases": "workspace:*",
     "pg": "^8.23.0",
@@ -41,7 +40,11 @@
     "koffi": "^3.3.2",
     "@storytree/plan-usage": "workspace:*"
   },
+  "peerDependencies": {
+    "@storytree/friction": "workspace:*"
+  },
   "devDependencies": {
+    "@storytree/friction": "workspace:*",
     "@storytree/property-checks": "workspace:*",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/test-waits": "workspace:*",

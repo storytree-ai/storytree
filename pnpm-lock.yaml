@@ -1229,9 +1229,6 @@ importers:
 
   packages/session-management:
     dependencies:
-      '@storytree/friction':
-        specifier: workspace:*
-        version: link:../friction
       '@storytree/leases':
         specifier: workspace:*
         version: link:../leases
@@ -1254,6 +1251,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/local-postgres':
         specifier: workspace:*
         version: link:../local-postgres

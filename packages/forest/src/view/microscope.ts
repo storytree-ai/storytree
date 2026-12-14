@@ -20,24 +20,11 @@ export function gateAt(k: number, n: number, radius = SCOPE_RADIUS): Point {
 const laidOut = new Map<string, NestedLayout | undefined>();
 const keyOf = (level: ScopeLevel) => JSON.stringify([level.children.map(({ id, lines }) => [id, lines]), level.roads, level.gates.map(({ reaches }) => reaches)]);
 
-type Whole = { readonly layout: NestedLayout; readonly roads: DrawnIsland["roads"] };
-type Shape = { readonly parts: SceneParts | undefined; readonly region: Coast; readonly crossings: readonly PartCrossing[]; readonly whole?: Whole };
+type Shape = { readonly parts: SceneParts; readonly region: Coast; readonly crossings: readonly PartCrossing[] };
 const shapes = new WeakMap<DrawnIsland, Map<string, Shape | undefined>>();
-
-function wholeShape(island: DrawnIsland): Shape | undefined {
-  const region = island.map.coast ?? [];
-  if (region.length === 0 || !(landArea(region) > 0)) return undefined;
-  return { parts: undefined, region, crossings: island.docks, whole: { layout: { centre: { x: 0, z: 0 }, map: island.map, seeds: undefined }, roads: island.roads } };
-}
 
 function shapeOf(level: ScopeLevel): Shape | undefined {
   const island = publishedIsland(level.path[0]!);
-  if (island !== undefined && level.path.length === 1) {
-    const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
-    shapes.set(island, held);
-    if (!held.has("")) held.set("", wholeShape(island));
-    return held.get("");
-  }
   const parts = island?.parts.find(({ capability }) => capability === level.id) ?? island?.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id));
   if (island === undefined || parts === undefined) return undefined;
   const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
@@ -50,19 +37,17 @@ function shapeOf(level: ScopeLevel): Shape | undefined {
   return held.get(parts.capability);
 }
 
-const shapedArgs = ({ parts, region, crossings }: Shape) => [region, parts!.shares, parts!.links, crossings, keptPartSeeds(parts!.story, parts!.capability)] as const;
+const shapedArgs = ({ parts, region, crossings }: Shape) => [region, parts.shares, parts.links, crossings, keptPartSeeds(parts.story, parts.capability)] as const;
 
 export function laidOutYet(level: ScopeLevel): boolean {
   if (level.children.length === 0) return true;
   const shape = shapeOf(level);
-  if (shape?.whole !== undefined) return true;
   return shape === undefined ? laidOut.has(keyOf(level)) : knownNestedLayout(...shapedArgs(shape)) !== undefined;
 }
 
 export function* scopeLayoutSteps(level: ScopeLevel): Generator<void, NestedLayout | undefined, void> {
   if (level.children.length === 0) return undefined;
   const shape = shapeOf(level);
-  if (shape?.whole !== undefined) return shape.whole.layout;
   if (shape !== undefined) return yield* nestedLayoutSteps(...shapedArgs(shape));
   const key = keyOf(level);
   if (laidOut.has(key)) return laidOut.get(key);
@@ -114,8 +99,7 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
   const fillOf = (child: ScopeLevel["children"][number]) => child.word === undefined && child.parked !== true ? own : child.parked === true ? PARKED_FILL : WORD_FILL[child.word ?? "untested"];
   const corners = shape?.region.flat() ?? [];
   const k = shape === undefined ? 1 : (2 * SCOPE_RADIUS) / Math.max(Math.max(...corners.map((p) => p.x)) - Math.min(...corners.map((p) => p.x)), Math.max(...corners.map((p) => p.z)) - Math.min(...corners.map((p) => p.z)));
-  const origin = shape?.whole === undefined ? { x: 0, z: 0 } : { x: (Math.min(...corners.map((p) => p.x)) + Math.max(...corners.map((p) => p.x))) / 2, z: (Math.min(...corners.map((p) => p.z)) + Math.max(...corners.map((p) => p.z))) / 2 };
-  const put = (p: Point): Point => layout === undefined ? p : shape === undefined ? { x: p.x + layout.centre.x, z: p.z + layout.centre.z } : { x: (p.x - origin.x) * k, z: (p.z - origin.z) * k };
+  const put = (p: Point): Point => layout === undefined ? p : shape === undefined ? { x: p.x + layout.centre.x, z: p.z + layout.centre.z } : { x: p.x * k, z: p.z * k };
   const places = layout === undefined ? new Map<string, Point>() : anchors(layout, put);
   const territories = layout === undefined ? `<circle class="scope-territory" r="${SCOPE_RADIUS}" fill="${own.colour}" fill-opacity="${own.opacity}"/>` : level.children.map((child) => {
     const t = layout.map.territories.findIndex(({ capability }) => capability === child.id);
@@ -125,7 +109,7 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
   }).join("");
   const borders = layout === undefined ? "" : `<path class="scope-borders" d="${layout.map.borders.filter(({ between: [a, b] }) => a !== b).map(({ from, to }) => `M${at(put(from))}L${at(put(to))}`).join("")}"/>`;
   const outline = shape === undefined || layout === undefined ? undefined : shape.region.map((ring) => ring.map((p) => put({ x: p.x - layout.centre.x, z: p.z - layout.centre.z })));
-  const inner = shape === undefined || layout === undefined ? undefined : shape.whole !== undefined ? shape.whole.roads : knownIslandRoads(innerRoadsAsk(layout, shape.parts!.links, shape.crossings));
+  const inner = shape === undefined || layout === undefined ? undefined : knownIslandRoads(innerRoadsAsk(layout, shape.parts.links, shape.crossings));
   const roads = (inner?.segments ?? []).map(({ pts }) => `M${pts.map((p) => at(put(p))).join("L")}`);
   const posts = outline === undefined || shape === undefined || layout === undefined ? level.gates.map((_, j) => gateAt(j, level.gates.length)) : postsOn(level, shape.crossings, outline, put, layout.centre);
   const gates = level.gates.map(({ name, reaches }, j) => {
@@ -198,11 +182,10 @@ export function panelScope(): PanelScope {
   const asked = new WeakSet<object>();
   const route = (level: ScopeLevel): void => {
     const shape = shapeOf(level);
-    if (shape === undefined || shape.whole !== undefined) return;
-    const layout = knownNestedLayout(...shapedArgs(shape))?.layout;
-    if (layout === undefined || asked.has(layout.map)) return;
+    const layout = shape === undefined ? undefined : knownNestedLayout(...shapedArgs(shape))?.layout;
+    if (shape === undefined || layout === undefined || asked.has(layout.map)) return;
     asked.add(layout.map);
-    islandRoadsWhenRouted(innerRoadsAsk(layout, shape.parts!.links, shape.crossings), pageIslandRouter(), new AbortController().signal);
+    islandRoadsWhenRouted(innerRoadsAsk(layout, shape.parts.links, shape.crossings), pageIslandRouter(), new AbortController().signal);
   };
   const root = (panel: HTMLElement, to: string, fresh = false): void => {
     const section = panel.querySelector<HTMLElement>(".panel-microscope");

@@ -46,8 +46,13 @@ const KIMI_FIVE: PlanUsageReading = {
   seenAt: "2026-11-10T09:00:00.000Z",
 };
 
-const lines = (html: string) => html.split("</span><span class=\"ci-times-item\"").map((line) => line.split(/<[^<>]*>/).join("").replace(/^[^>]*>/, ""));
-const text = (html: string) => html.split(/<[^<>]*>/).join("");
+const strip = (html: string) => html.split(/<[^<>]*>/).join("");
+const bars = (html: string) => [...html.matchAll(/<details\b([^<>]*)>([\s\S]*?)<\/details>/g)].map(([, tag, inner]) => ({
+  bar: /data-ci-bar="([^"]*)"/.exec(tag!)?.[1],
+  name: strip(/<summary\b[^<>]*>([\s\S]*?)<\/summary>/.exec(inner!)?.[1] ?? ""),
+  lines: inner!.replace(/<summary\b[\s\S]*?<\/summary>/, "").split(/<[a-z]+ class="ci-times-item"/).slice(1).map((one) => strip(one).replace(/^[^>]*>/, "").trim()),
+}));
+const usageBar = (html: string) => bars(html).find(({ bar }) => bar === "usage");
 const attribute = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const gauges = (html: string) =>
   (html.match(/<span\b[^<>]*\brole="meter"[^<>]*>[\s\S]*?<\/span>/g) ?? []).map((gauge) => {
@@ -58,7 +63,7 @@ const gauges = (html: string) =>
 
 function host(): CiTimesHost {
   class Sheet { text = ""; replaceSync(text: string) { this.text = text; } }
-  return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } } };
+  return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } }, addEventListener() {} };
 }
 
 async function hoverOf(usage: PlanUsageReading[] | undefined): Promise<string[]> {
@@ -69,37 +74,39 @@ async function hoverOf(usage: PlanUsageReading[] | undefined): Promise<string[]>
   return shown.title.split("\n");
 }
 
-const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const WORDS = /resets|week|month|hour|\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|\b20\d\d\b/i;
 
-test("6.12 · beside time to merge the strip shows one gauge per engine with a live reading, named by its engine, Claude before Kimi, filled to Claude's week percent and Kimi's month percent, with no window name or reset day on it", () => {
+test("6.12 · the Usage bar shows one gauge per engine with a live reading, named by its engine, Claude before Kimi, filled to Claude's week percent and Kimi's month percent, with no window name or reset day on it", () => {
   const html = renderCiTimes({ ...BASE, usage: [KIMI_FIVE, KIMI_MONTH, CLAUDE] }, NOW);
   assert.deepEqual(gauges(html), [
     { name: "Claude", value: "42", min: "0", max: "100", fill: "42" },
     { name: "Kimi", value: "7", min: "0", max: "100", fill: "7" },
   ]);
-  const strip = text(html);
-  assert.ok(strip.startsWith(MERGE), strip);
-  const rest = strip.slice(MERGE.length);
-  assert.ok(rest.indexOf("Claude") >= 0 && rest.indexOf("Claude") < rest.indexOf("Kimi"), `the strip names Claude before Kimi: ${JSON.stringify(rest)}`);
-  assert.doesNotMatch(rest, WORDS);
-  assert.doesNotMatch(rest, /61/, "Kimi's five hours is not on the strip");
+  const usage = usageBar(html)!;
+  assert.equal(usage.name, "Usage");
+  assert.deepEqual(usage.lines, ["Claude", "Kimi"]);
+  assert.doesNotMatch(usage.lines.join(" "), WORDS);
+  assert.doesNotMatch(html, /61/, "Kimi's five hours is nowhere in the drawn markup");
+  assert.doesNotMatch(strip(html), WORDS, "no window name or reset day anywhere in what is drawn");
+  assert.deepEqual(bars(html).map(({ bar }) => bar), ["ci", "usage"], "after the CI bar");
+  assert.deepEqual(bars(html)[0]!.lines, [MERGE], "no gauge in the CI bar");
 });
 
-test("6.12 · an engine with no live reading shows nothing on the strip, gauge or name, and with none the strip is time to merge alone", () => {
+test("6.12 · an engine with no live reading shows nothing in the Usage bar, gauge or name, and with none there is no Usage bar", () => {
   const kimi = renderCiTimes({ ...BASE, usage: [KIMI_FIVE, KIMI_MONTH] }, NOW);
   assert.deepEqual(gauges(kimi), [{ name: "Kimi", value: "7", min: "0", max: "100", fill: "7" }]);
-  assert.doesNotMatch(text(kimi), /Claude/);
+  assert.deepEqual(usageBar(kimi)!.lines, ["Kimi"]);
   const claude = renderCiTimes({ ...BASE, usage: [CLAUDE] }, NOW);
   assert.deepEqual(gauges(claude), [{ name: "Claude", value: "42", min: "0", max: "100", fill: "42" }]);
-  assert.doesNotMatch(text(claude), /Kimi/);
-  for (const none of [renderCiTimes({ ...BASE, usage: [] }, NOW), renderCiTimes(BASE, NOW)]) {
+  assert.deepEqual(usageBar(claude)!.lines, ["Claude"]);
+  for (const none of [renderCiTimes({ ...BASE, usage: [] }, NOW), renderCiTimes({ ...BASE, usage: [KIMI_FIVE] }, NOW), renderCiTimes(BASE, NOW)]) {
     assert.deepEqual(gauges(none), []);
-    assert.deepEqual(lines(none), [MERGE]);
+    assert.deepEqual(bars(none).map(({ bar, lines }) => [bar, lines]), [["ci", [MERGE]]]);
   }
 });
 
-test("6.12 · the strip's hover gives, after the time to merge lines, one line per live window of each engine shown, Claude then Kimi: its window, percent used, when it resets, source, machine and how long ago it was seen, Kimi's five hours only here", async () => {
+test("6.12 · the hover gives, after the time to merge lines, one line per live window of each engine shown, Claude then Kimi: its window, percent used, when it resets, source, machine and how long ago it was seen, Kimi's five hours only here", async () => {
   const hover = await hoverOf([KIMI_FIVE, CLAUDE, KIMI_MONTH]);
   assert.equal(hover.length, 5);
   const [claude, month, five] = hover.slice(2) as [string, string, string];

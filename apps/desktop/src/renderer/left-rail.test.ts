@@ -112,3 +112,56 @@ test("2.46 · while the left rail is resized, collapsed or shown again, the map 
   fills(restored, "shown again");
   await page.close();
 });
+
+test("2.72 · the left rail's lower section takes no height while empty, sits at the rail's bottom once filled with the tab panel and its scrolling list ending above it, and is hidden when the rail is collapsed", { timeout: 600_000 }, async () => {
+  const { browser, origin, bridge } = await onRenderer();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
+  await bridge.install(page);
+  await page.goto(`${origin}/index.html`, { waitUntil: "domcontentloaded", timeout: 180_000 });
+  await page.waitForFunction(() => document.body.dataset.state === "ready", undefined, { timeout: 180_000 });
+  const measure = () => page.evaluate(() => {
+    const rail = document.querySelector<HTMLElement>(".side-rail")!;
+    const lower = rail.querySelector<HTMLElement>(".side-rail-lower");
+    const panel = rail.querySelector<HTMLElement>("[role=tabpanel]:not([hidden])")!;
+    const list = panel.querySelector<HTMLElement>("[data-probe-list]");
+    const [r, p, l, i] = [rail, panel, lower, list].map((element) => element === null ? null : element.getBoundingClientRect());
+    return {
+      rail: { bottom: r!.bottom }, panel: { bottom: p!.bottom, height: p!.height },
+      lower: l === null ? null : { top: l.top, bottom: l.bottom, height: l.height },
+      list: i === null ? null : { height: i.height, scrollable: list!.scrollHeight > list!.clientHeight },
+    };
+  });
+  const empty = await measure();
+  assert.ok(empty.lower !== null, "the rail has a lower section");
+  assert.equal(empty.lower.height, 0, "empty, it takes no height");
+  assert.equal(empty.panel.bottom, empty.rail.bottom, "so the tab panel reaches the rail's bottom");
+  const before = empty.panel.height;
+
+  await page.evaluate(() => {
+    const lower = document.querySelector<HTMLElement>(".side-rail-lower")!;
+    const filler = document.createElement("div");
+    filler.style.height = "160px";
+    lower.append(filler);
+    const panel = document.querySelector<HTMLElement>(".side-rail [role=tabpanel]:not([hidden])")!;
+    const list = document.createElement("div");
+    list.dataset.probeList = "";
+    list.style.cssText = "height:100%;overflow:auto";
+    const tall = document.createElement("div");
+    tall.style.height = "6000px";
+    list.append(tall);
+    panel.append(list);
+  });
+  const filled = await measure();
+  assert.equal(filled.lower!.height, 160, "filled, it takes its content's height");
+  assert.equal(filled.lower!.bottom, filled.rail.bottom, "and sits at the rail's bottom");
+  assert.equal(filled.panel.bottom, filled.lower!.top, "the tab panel ends where it begins");
+  assert.equal(filled.panel.height, before - 160, "the tab panel gave up exactly that height");
+  assert.equal(filled.list!.height, filled.panel.height, "its list fills what is left");
+  assert.ok(filled.list!.scrollable, "and scrolls within it");
+
+  await page.click(".app-bar .side-rail-toggle");
+  assert.equal(await page.locator(".side-rail-lower").isVisible(), false, "collapsing the rail hides the section with it");
+  await page.click(".app-bar .side-rail-toggle");
+  assert.equal(await page.locator(".side-rail-lower").isVisible(), true, "showing the rail shows it again");
+  await page.close();
+});

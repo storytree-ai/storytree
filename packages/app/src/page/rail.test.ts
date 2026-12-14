@@ -170,3 +170,20 @@ test("2.57 · the rail shows a tab asked for from outside, shown again if it was
   sessionsOnly.show("arcs");
   assert.equal(content.querySelector(".side-rail")!.getAttribute("data-surface-id"), "sessions", "a rail with no such tab keeps the one on show");
 });
+
+test("2.72 · the rail hands the page a lower section host below its tab panels: the same element on each call, not a tab panel, inside the rail, and gone once the rail stops", () => {
+  const on = open();
+  const lower = on.rail.lower();
+  assert.equal(lower.classList.contains("side-rail-lower"), true, "the host carries the side-rail-lower class");
+  assert.equal(on.rail.lower(), lower, "each call returns the same element");
+  assert.equal(lower.parentElement, on.side(), "it sits inside the rail");
+  assert.equal(lower.getAttribute("role"), null, "it is not a tab panel");
+  assert.equal(lower.hasAttribute("data-rail-tab"), false);
+  const children = [...on.side().children];
+  const panels = children.filter((child) => child.getAttribute("role") === "tabpanel");
+  assert.deepEqual(panels.map((panel) => panel.id), ["rail-sessions", "rail-arcs"], "the two tab panels stay the only tab panels");
+  assert.ok(children.indexOf(lower) > Math.max(...panels.map((panel) => children.indexOf(panel))), "it comes after every tab panel");
+  assert.equal(lower.children.length, 0, "it starts empty");
+  on.rail.stop();
+  assert.equal(on.content.querySelector(".side-rail-lower"), null, "stopping the rail removes it");
+});

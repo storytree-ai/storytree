@@ -240,6 +240,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 20.14.5
+      playwright-core:
+        specifier: 1.60.0
+        version: 1.60.0(patch_hash=0c77033b0f352cfba0efd9013761086443ab7aca55cd0d3e22569e473880ce5e)
       tsx:
         specifier: ^4.23.15
         version: 4.23.15

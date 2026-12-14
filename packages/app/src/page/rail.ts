@@ -23,6 +23,7 @@ const TOGGLE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none"
 
 export interface Rail {
   panel(tab: RailTab): HTMLElement;
+  lower(): HTMLElement;
   badge(count: number): void;
   show(tab: RailTab): void;
   stop(): void;
@@ -47,7 +48,8 @@ function mountTabs(content: HTMLElement, tabs: readonly RailTab[], storage: Rail
   rail.setAttribute("aria-label", "Sessions and arcs");
   rail.innerHTML = `<div class="side-rail-tabs" role="tablist" aria-label="Rail">${tabs.map((tab) =>
     `<button type="button" role="tab" id="rail-tab-${tab}" data-rail-tab="${tab}" aria-controls="rail-${tab}">${NAMES[tab]}${tab === "arcs" ? `<span class="side-rail-badge" data-rail-badge hidden></span>` : ""}</button>`).join("")}</div>`
-    + tabs.map((tab) => `<div role="tabpanel" class="side-rail-panel" id="rail-${tab}" aria-labelledby="rail-tab-${tab}"></div>`).join("");
+    + tabs.map((tab) => `<div role="tabpanel" class="side-rail-panel" id="rail-${tab}" aria-labelledby="rail-tab-${tab}"></div>`).join("")
+    + `<div class="side-rail-lower"></div>`;
   content.prepend(rail);
   const buttons = [...rail.querySelectorAll<HTMLButtonElement>("[data-rail-tab]")];
   const show = (tab: RailTab): void => {
@@ -248,6 +250,7 @@ export function mountRail(content: HTMLElement, options: { project: string; tabs
 
   return {
     panel: (tab) => rail.querySelector<HTMLElement>(`#rail-${tab}`)!,
+    lower: () => rail.querySelector<HTMLElement>(".side-rail-lower")!,
     show(tab) {
       if (tabs.includes(tab)) choose(tab);
       if (sizing.collapsed()) sizing.setCollapsed(false);

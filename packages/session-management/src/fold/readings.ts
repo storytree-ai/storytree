@@ -479,18 +479,6 @@ export class LogFold {
     return state === undefined ? undefined : { ...pullState(pr, state), at: state.at };
   }
 
-  pullsInCi(): { inCi: number; inQueue: number } | undefined {
-    if (this.#branchStates.size === 0) return undefined;
-    const latest = new Map<number, BranchState>();
-    for (const state of this.#branchStates.values()) {
-      if (!state.open || state.pr === undefined) continue;
-      const seen = latest.get(state.pr);
-      if (seen === undefined || Date.parse(state.at) > Date.parse(seen.at)) latest.set(state.pr, state);
-    }
-    const pulls = [...latest.values()].map((state) => ({ checks: state.checks, queued: state.queued === true })).filter(inCi);
-    return { inCi: pulls.filter(({ queued }) => !queued).length, inQueue: pulls.filter(({ queued }) => queued).length };
-  }
-
   #closeOut(own: SessionFold, openWork: readonly string[]): CloseOut | undefined {
     if (own.closedOut === undefined || own.closedOut.reopened) return undefined;
     const { line } = own.closedOut;

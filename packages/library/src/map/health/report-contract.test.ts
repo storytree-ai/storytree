@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { connect } from "../../project/index.js";
+import { connect } from "../../door/api/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { reportContract } from "./report-contract.js";
 

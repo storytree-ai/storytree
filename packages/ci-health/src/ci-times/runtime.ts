@@ -1,7 +1,7 @@
 import type { Library, Storytree } from "@storytree/library";
 
 import { liveReadings, planUsageStore } from "@storytree/plan-usage";
-import { frictionWeek } from "@storytree/session-management/friction";
+import { frictionWeek } from "@storytree/friction";
 
 import { readCiOnRefresh, type CiLook } from "../read-ci/on-refresh.js";
 import type { GitHub } from "../read-ci/read-ci.js";

@@ -29,6 +29,7 @@
     "@storytree/test-waits": "workspace:*",
     "@storytree/mark": "workspace:*",
     "@huggingface/transformers": "^4.3.0",
+    "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/app": "workspace:*",
     "@storytree/app-setup": "workspace:*",

@@ -1,5 +1,5 @@
 import type { SchemaRecord } from "@storytree/library";
-import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
+import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
 
 import type { CutGroup, Lesson, Pointer } from "./learn.js";
 import type { LearnerWorld } from "./learner.js";

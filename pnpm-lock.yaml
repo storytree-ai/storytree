@@ -33,6 +33,9 @@ importers:
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:packages/code-measures
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:packages/friction
       '@storytree/library':
         specifier: workspace:*
         version: link:packages/library
@@ -84,6 +87,9 @@ importers:
       '@storytree/forest':
         specifier: workspace:^
         version: link:../../packages/forest
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../../packages/friction
       '@storytree/knowledge-core':
         specifier: workspace:*
         version: link:../../packages/knowledge-core
@@ -160,6 +166,9 @@ importers:
       '@storytree/claude-code-mod':
         specifier: workspace:*
         version: link:../claude-code-mod
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -191,6 +200,9 @@ importers:
       '@storytree/forest':
         specifier: workspace:*
         version: link:../forest
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -252,6 +264,9 @@ importers:
 
   packages/app-setup:
     dependencies:
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -382,6 +397,9 @@ importers:
       '@storytree/base-dev-loop':
         specifier: workspace:*
         version: link:../base-dev-loop
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -452,6 +470,9 @@ importers:
       '@storytree/forest':
         specifier: workspace:*
         version: link:../forest
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/keys':
         specifier: workspace:*
         version: link:../keys
@@ -667,6 +688,31 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
 
+  packages/friction:
+    dependencies:
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@storytree/local-postgres':
+        specifier: workspace:*
+        version: link:../local-postgres
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
   packages/keys:
     devDependencies:
       '@storytree/test-waits':
@@ -798,6 +844,9 @@ importers:
 
   packages/library-host:
     dependencies:
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -937,6 +986,9 @@ importers:
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:../code-measures
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -1177,6 +1229,9 @@ importers:
 
   packages/session-management:
     dependencies:
+      '@storytree/friction':
+        specifier: workspace:*
+        version: link:../friction
       '@storytree/leases':
         specifier: workspace:*
         version: link:../leases

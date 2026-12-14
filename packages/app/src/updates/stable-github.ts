@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { CATALOGUE } from "@storytree/forest/actions";
 import type { HealthRun, Library } from "@storytree/library";
-import { frictionRecords } from "@storytree/session-management/friction";
+import { frictionRecords } from "@storytree/friction";
 import { STABLE_BRANCH } from "./release-channel.js";
 import { type Git, versionAt } from "./release-source.js";
 import { stableCandidate, type LagVerdict, type PublishedBuild, type StableCandidate } from "./stable-candidate.js";

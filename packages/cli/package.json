@@ -21,6 +21,7 @@
     "build": "tsx src/bins/build.ts"
   },
   "dependencies": {
+    "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/app": "workspace:*",
     "@storytree/app-setup": "workspace:*",

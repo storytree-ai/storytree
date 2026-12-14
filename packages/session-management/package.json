@@ -23,9 +23,6 @@
     "./processes/testing": "./src/processes/testing/child.ts",
     "./testing/shared-tables": "./src/testing/shared-tables.ts",
     "./processes/verbs": "./src/processes/verbs.ts",
-    "./friction": "./src/friction/index.ts",
-    "./friction/verbs": "./src/friction/verbs.ts",
-    "./friction/closing": "./src/friction/closing.ts",
     "./schedules/verbs": "./src/schedules/verbs.ts",
     "./question-prep": "./src/schedules/question-prep-cloud.ts",
     "./activity/verbs": "./src/activity/verbs.ts",
@@ -35,6 +32,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/friction": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/leases": "workspace:*",
     "pg": "^8.23.0",
@@ -56,12 +54,6 @@
     "typescript": "~7.0.2"
   },
   "storytree": {
-    "storyKinds": [
-      {
-        "from": "./friction/closing",
-        "export": "frictionParts"
-      }
-    ],
     "hooks": [
       {
         "from": "./hook-command",
@@ -94,10 +86,6 @@
         "export": "PROCESSES_FAMILIES"
       },
       {
-        "from": "./friction/verbs",
-        "export": "FRICTION_FAMILIES"
-      },
-      {
         "from": "./activity/verbs",
         "export": "ACTIVITY_FAMILIES"
       },
@@ -120,11 +108,6 @@
         "from": "./tools",
         "export": "recordingGuidance",
         "order": 72
-      },
-      {
-        "from": "./friction/verbs",
-        "export": "frictionGuidance",
-        "order": 85
       },
       {
         "from": "./processes/listing",

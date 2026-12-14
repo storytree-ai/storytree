@@ -371,3 +371,58 @@ test("5.17 · storytree code-measures tree <story> --tree <file> reads each node
     }, "use.ts holds two code lines and a.ts, c.ts and e.ts one each; types.ts's two lines leave the tree with it, and its parts have no text at the commit");
   });
 });
+
+const EMIT_FILES = {
+  "alpha.test.ts": 'import { test } from "node:test";\nimport { a } from "./a.js";\ntest("1.1 · alpha", () => void a);\n',
+  "gamma.test.ts": 'import { test } from "node:test";\nimport { c } from "./c.js";\ntest("2.1 · gamma", () => void c);\n',
+  "epsilon.test.ts": 'import { test } from "node:test";\nimport { e } from "./e.js";\ntest("3.1 · epsilon", () => void e);\n',
+};
+
+interface Emitted {
+  readonly nodes: readonly { readonly id: string; readonly title: string; readonly parent?: string; readonly files: readonly string[]; readonly contracts: readonly string[] }[];
+}
+
+const emitRoundTrip = (extra: Readonly<Record<string, string>>, leftOut: readonly string[]) => async (t: TestContext) => {
+  const tree = treeVerb();
+  assert.equal(tree.writes, undefined, "it declares no write");
+  const folder = checkout(t, { ...EMIT_FILES, ...extra });
+  await withLibrary(async (library) => {
+    const story = await library.addStory({ title: "Tree fixture" });
+    const alpha = await library.addCapability({ story: story.id, title: "1 · Alpha" });
+    const gamma = await library.addCapability({ story: story.id, title: "2 · Gamma", parent: alpha.id }, { levels: [`${PACKAGE}/src/drafts`] });
+    const epsilon = await library.addCapability({ story: story.id, title: "3 · Epsilon" });
+    await library.addContract({ capability: alpha.id, title: "1.1 · Reads a page" });
+    await library.addContract({ capability: alpha.id, title: "1.2 · Reads a queue" });
+    await library.addContract({ capability: gamma.id, title: "2.1 · Writes a page" });
+    const before = await library.latestChanges();
+    const context: VerbContext = { folder, project: library.name, session: "s", library };
+
+    const emitted = await tree.act({ story: story.id, emit: true }, context, WORDS);
+    assert.equal(emitted.raw, true);
+    const proposal = JSON.parse(emitted.text) as Emitted;
+    const at = (file: string) => `${PACKAGE}/src/${file}`;
+    const byId = (nodes: Emitted["nodes"]) => [...nodes].map((node) => ({ ...node, files: [...node.files].sort(), contracts: [...node.contracts].sort() })).sort((x, y) => x.id.localeCompare(y.id));
+    assert.deepEqual(byId(proposal.nodes), byId([
+      { id: alpha.id, title: "1 · Alpha", files: [at("a.ts")], contracts: ["1.1 · Reads a page", "1.2 · Reads a queue"] },
+      { id: gamma.id, title: "2 · Gamma", parent: alpha.id, files: [at("c.ts")], contracts: ["2.1 · Writes a page"] },
+      { id: epsilon.id, title: "3 · Epsilon", files: [at("e.ts")], contracts: [] },
+    ]), "each capability with its id, title, parent when it has one, the source files placed on it and its contracts' titles");
+    assert.equal(Object.hasOwn(proposal.nodes.find(({ id }) => id === alpha.id)!, "parent"), false, "a top-level capability carries no parent");
+
+    const file = path.join(folder, "emitted.json");
+    writeFileSync(file, emitted.text);
+    const graded = async (proposed: boolean) => JSON.parse((await tree.act({ story: story.id, json: true, ...(proposed ? { tree: file } : {}) }, context, WORDS)).text) as Scorecard & { readings: { unplaced: string[]; pairs: { a: string; b: string; support: number }[] } };
+    const [plain, back] = [await graded(false), await graded(true)];
+    assert.deepEqual(back.nodes, plain.nodes, "the plan's own nodes");
+    assert.deepEqual(back.readings.pairs, plain.readings.pairs, "the plan's own file owners: Alpha and Gamma changed together in five merges");
+    assert.deepEqual(plain.readings.pairs.map(({ support }) => support), [5]);
+    assert.deepEqual([...back.readings.unplaced].sort(), leftOut.map(at), "only the files the plan leaves unplaced");
+    assert.deepEqual([...back.readings.unplaced].sort(), [...plain.readings.unplaced].sort());
+
+    assert.deepEqual(await library.latestChanges(), before, "nothing written to the library");
+  });
+};
+
+test("5.18 · storytree code-measures tree <story> --emit prints the plan's tree as a proposed tree file that grades back to the plan's own nodes and file owners, leaving no file unplaced when the plan places every one, and writes nothing", emitRoundTrip({}, []));
+
+test("5.18 · the emitted tree file, graded back through --tree, leaves unplaced only the files the plan leaves unplaced", emitRoundTrip({ "u.ts": "export const u = 0;\n" }, ["u.ts"]));

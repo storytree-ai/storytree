@@ -183,17 +183,19 @@ const TREE = verb({
   command: {
     family: "code-measures",
     name: "tree",
-    summary: "grade a story's capability tree, the plan's or a proposed one, on one scorecard (report only): co-change grouping and pairs over main's merges, levels, instability, common reuse, the sibling-cycle gate, fat per depth, the types crossing each boundary, meet depth, sibling entries, common reuse by pair and top-level technical names, with guidance leads apart",
-    usage: "code-measures tree <story> [--tree <file>] [--json]",
+    summary: "grade a story's capability tree, the plan's or a proposed one, on one scorecard, or with --emit print the plan's tree as a proposed tree file to edit and grade back with --tree (report only): co-change grouping and pairs over main's merges, levels, instability, common reuse, the sibling-cycle gate, fat per depth, the types crossing each boundary, meet depth, sibling entries, common reuse by pair and top-level technical names, with guidance leads apart",
+    usage: "code-measures tree <story> [--tree <file> | --emit] [--json]",
   },
   tool: { absent: "a report read at the command line over a checkout and its merge history" },
   inputs: {
     story: { kind: "text", word: 0, describe: "the story whose tree is graded, by id or title" },
     tree: { kind: "text", optional: true, describe: "a proposed tree file, JSON {\"nodes\": [{\"id\", \"title\", \"parent\"?, \"entry\"?, \"files\"? or \"capabilities\"?}], \"splits\"?: [{\"file\", \"into\": {\"<part>\": [names]}}], \"retargets\"?: [{\"file\", \"from\", \"to\"?, \"names\"?}]}: splits divide a file's exported names among parts, retargets move one file's import of another to a third or drop it; the plan's tree unless given" },
+    emit: { kind: "switch", describe: "print the plan's tree, each capability with its id, title, parent, placed source files and contracts' titles, as a proposed tree file --tree reads, instead of grading it" },
     json: { kind: "switch", describe: "the scorecard as JSON" },
   },
-  async act({ story, tree, json }, context: VerbContext) {
-    const { scorecardAt, scorecardText } = await import("./scorecard.js");
+  async act({ story, tree, emit, json }, context: VerbContext) {
+    const { emitAt, scorecardAt, scorecardText } = await import("./scorecard.js");
+    if (emit) return { text: JSON.stringify(await emitAt({ folder: context.folder, library: context.library, story }), null, 2), raw: true };
     const card = await scorecardAt({ folder: context.folder, library: context.library, story, ...(tree === undefined ? {} : { proposal: tree }) });
     if (json) return { text: JSON.stringify(card, null, 2), raw: true };
     return { text: scorecardText(card) };

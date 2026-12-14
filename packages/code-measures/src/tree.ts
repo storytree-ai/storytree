@@ -22,6 +22,7 @@ export interface ProposedNode {
   readonly entry?: string;
   readonly files?: readonly string[];
   readonly capabilities?: readonly number[];
+  readonly contracts?: readonly string[];
 }
 
 const numberOf = (title: string): number | undefined => {

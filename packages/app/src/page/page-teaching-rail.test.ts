@@ -226,29 +226,42 @@ test("2.57 · a click on an open-work row of the story panel puts the Arcs tab o
   assert.deepEqual(project.increments, ["inc-1"], "and the arcs open the increment");
 });
 
-test("2.55 · while a project's forest is on show the page mounts the CI times strip in its bottom-left, stops it when the project changes, and a teaching card keeps clear of it", async (t) => {
+test("2.55 · while a project's forest is on show the page mounts CI health's figures in the rail's lower section, none over the map, stops them when the project changes, and a teaching card keeps clear of them", async (t) => {
   const on = page(t);
   await settled();
   const site = on.last();
   assert.ok(site.mounted.includes("ci-times"));
   const host = site.hosts.ciTimes!;
-  assert.ok(host.parentElement === on.content, "beside the forest, where the map's corner is");
+  const lower = on.content.querySelector<HTMLElement>(".side-rail > .side-rail-lower");
+  assert.ok(lower !== null, "the rail has a lower section");
+  assert.ok(host.parentElement === lower, "the figures sit in the rail's lower section");
+  assert.equal(on.content.querySelectorAll(":scope > .ci-times").length, 0, "none floats over the map");
   assert.ok(host.classList.contains("ci-times"));
 
-  assert.equal(host.hidden, true, "hidden until the strip has a reading to show");
+  assert.equal(host.hidden, true, "hidden until the figures have a reading to show");
   host.getBoundingClientRect = () => ({ left: 12, top: 700, right: 260, bottom: 780, width: 248, height: 80 }) as DOMRect;
   host.hidden = false;
   on.land();
-  assert.deepEqual(site.readingNear!({ kind: "arc" }).map((box) => box.left), [12], "a card keeps clear of the strip");
+  assert.deepEqual(site.readingNear!({ kind: "arc" }).map((box) => box.left), [12], "a card keeps clear of the figures");
   host.hidden = true;
-  assert.deepEqual(site.readingNear!({ kind: "arc" }), [], "but not of a strip not on show");
+  assert.deepEqual(site.readingNear!({ kind: "arc" }), [], "but not of figures not on show");
 
   on.choose({ projects: ["site", "shop"], current: "shop" });
   await on.page.refresh();
   await settled();
-  assert.ok(site.stopped.includes("ci-times"), "the left project's strip is stopped");
+  assert.ok(site.stopped.includes("ci-times"), "the left project's figures are stopped");
   assert.equal(host.isConnected, false);
   assert.ok(on.last().mounted.includes("ci-times"));
+});
+
+test("2.55 · with neither the sessions nor the arcs surface on there is no rail and the figures are not mounted", async (t) => {
+  const on = page(t, { readSurfaces: async () => ({ ok: true, value: [{ id: "arcs", on: false, settings: [] }, { id: "sessions", on: false, settings: [] }] as never }) });
+  await settled();
+  const site = on.last();
+  assert.ok(on.content.querySelector(".side-rail") === null, "no rail");
+  assert.equal(site.mounted.includes("ci-times"), false);
+  assert.equal(site.hosts.ciTimes, undefined);
+  assert.equal(on.content.querySelector(".ci-times"), null, "nothing of them over the map either");
 });
 
 test("2.62 · the page draws the shared stores the plan's store links name, and a picked store opens its panel in the story panel's slot, drawn with the plan last read so it says who touches it, whose close deselects it", async (t) => {

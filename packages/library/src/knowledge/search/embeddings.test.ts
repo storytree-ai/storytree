@@ -6,9 +6,11 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
+import pg from "pg";
 
 import { Knowledge, type Embedder } from "../index.js";
-import { withCountedProject } from "../../testing/pg.js";
+import { createTestRole, dropTestRoles, testRoleUrl, uniqueProjectName, withCountedProject, withTestClient } from "../../testing/pg.js";
+import { databaseOf } from "../../testing/project-libraries.js";
 import { PgVectors } from "./embeddings.js";
 import { connect } from "../../project/index.js";
 
@@ -361,4 +363,76 @@ test("14.10 · a cache opened while another connection's read lock refuses its W
   } finally {
     await removeTemp(folder);
   }
+});
+
+const crunchy: Embedder = {
+  model: "test/crunchy",
+  async embed(texts) {
+    return texts.map((text) => Float32Array.of(...(/crunchy/i.test(text) ? [1, 0] : [0, 1])));
+  },
+};
+
+test("14.21 · a search whose vector write is refused with permission denied still ranks by meaning, keeps the vectors in the local file only and stores nothing in Postgres", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "storytree-vectors-"));
+  const reader = uniqueProjectName();
+  try {
+    await createTestRole(reader, { createdb: false });
+    await withCountedProject(async (project) => {
+      const database = databaseOf(project.name);
+      await withTestClient((client) => client.query(`GRANT CONNECT ON DATABASE "${database}" TO "${reader}"`));
+      await withTestClient((client) => client.query(`GRANT USAGE ON SCHEMA public TO "${reader}"; GRANT SELECT ON embedding TO "${reader}"`), database);
+      const seeded = new Knowledge(project.records);
+      await seeded.defineTerm({ term: "Banana", meaning: "A soft yellow fruit." });
+      await seeded.defineTerm({ term: "Apple", meaning: "A crunchy red fruit." });
+      const file = path.join(folder, "vectors.sqlite");
+      const restricted = new pg.Pool({ connectionString: testRoleUrl(reader, database) });
+      try {
+        const search = new Knowledge(project.records, undefined, {
+          embedder: async () => crunchy,
+          vectors: new PgVectors(restricted, file, domain),
+        });
+        const ranked = await search.rank("crunchy");
+        assert.equal(ranked.by, "meaning");
+        assert.deepEqual(ranked.hits.map(({ note, score }) => [(note.fields as { term: string }).term, score]), [["Apple", 1], ["Banana", 0]]);
+        const stored = await project.pool.query("SELECT count(*)::int AS n FROM embedding");
+        assert.equal(stored.rows[0].n, 0, "nothing reaches the library's search cache");
+        const { DatabaseSync } = await import("node:sqlite");
+        const local = new DatabaseSync(file);
+        try {
+          assert.equal((local.prepare("SELECT count(*) AS n FROM embedding_v2 WHERE model = ?").get(crunchy.model) as { n: number }).n, 2);
+        } finally {
+          local.close();
+        }
+      } finally {
+        await restricted.end();
+      }
+    });
+  } finally {
+    await dropTestRoles([reader]);
+    await removeTemp(folder);
+  }
+});
+
+test("14.21 · a vector write that fails for any reason other than permission denied still fails the search", async () => {
+  const refused = Object.assign(new Error("could not extend file: disk full"), { code: "53100" });
+  const pool = {
+    async query(sql: string) {
+      if (/^\s*INSERT/i.test(sql)) throw refused;
+      return { rows: [] };
+    },
+  };
+  const records = {
+    async list(type: string) {
+      return type === "definition" ? [{
+        id: "known-apple", type: "definition", version: 1,
+        createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+        fields: { term: "Apple", meaning: "A crunchy red fruit." },
+      }] : [];
+    },
+  };
+  const search = new Knowledge(records as never, undefined, {
+    embedder: async () => crunchy,
+    vectors: new PgVectors(pool as never),
+  });
+  await assert.rejects(search.rank("crunchy"), refused);
 });

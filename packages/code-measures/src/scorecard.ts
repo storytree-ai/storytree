@@ -160,7 +160,7 @@ export async function scorecardGroundAt({ folder, library }: { readonly folder: 
   return { folder, plan, survey, packageOf, units: history.kept };
 }
 
-export async function storyScorecardOf({ folder, plan, survey, packageOf, units }: ScorecardGround, found: PlanStory, proposal?: string): Promise<Scorecard> {
+function plannedTreeOf({ survey, packageOf }: ScorecardGround, found: PlanStory): { planned: Tree; pathname: (file: string) => string } {
   const read = survey[found.id];
   const pathname = (file: string): string => read?.mapped !== undefined
     ? `${read.mapped.folder.replaceAll("\\", "/").replace(/\/$/, "")}/${file}`
@@ -172,6 +172,23 @@ export async function storyScorecardOf({ folder, plan, survey, packageOf, units 
       .filter((file) => file.capability === capability)
       .map((file) => ({ path: pathname(file.path), ...(capability === undefined ? {} : { capability }) }))).filter((file) => isSource(file.path)),
   );
+  return { planned, pathname };
+}
+
+export function proposalOf(ground: ScorecardGround, found: PlanStory): { nodes: ProposedNode[] } {
+  const { planned } = plannedTreeOf(ground, found);
+  return {
+    nodes: planned.nodes.map((node) => ({
+      ...node,
+      files: Object.entries(planned.ownerOf).filter(([, owner]) => owner === node.id).map(([file]) => file),
+      contracts: (found.capabilities.find(({ id }) => id === node.id)?.contracts ?? []).map(({ title }) => title),
+    })),
+  };
+}
+
+export async function storyScorecardOf(ground: ScorecardGround, found: PlanStory, proposal?: string): Promise<Scorecard> {
+  const { folder, plan, survey, units } = ground;
+  const { planned, pathname } = plannedTreeOf(ground, found);
   const outside = plan.stories.filter(({ id }) => id !== found.id).flatMap(({ id }) => (survey[id]?.edges ?? [])
     .filter((edge) => edge.story === found.id)
     .flatMap((edge) => edge.files.flatMap((file) => (file.to === undefined ? [] : [{ story: id, to: pathname(file.to) }]))));
@@ -182,9 +199,19 @@ export async function storyScorecardOf({ folder, plan, survey, packageOf, units 
   return scorecardOf({ tree, units, imports: importsOf(files), exports: exportsOf(files), lines: new Map(files.map((file) => [file.path, linesOf(file)])), outside, ...(proposed === undefined ? {} : { refactor: proposed }) });
 }
 
-export async function scorecardAt({ folder, library, story, proposal }: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string; readonly proposal?: string }): Promise<Scorecard> {
+async function storyAt({ folder, library, story }: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string }): Promise<{ ground: ScorecardGround; found: PlanStory }> {
   const ground = await scorecardGroundAt({ folder, library });
   const found = ground.plan.stories.find((one) => one.id === story || one.title.toLowerCase() === story.toLowerCase());
   if (found === undefined) throw new VerbRefusal(`No story "${story}": give a story's id or its title.`, { misuse: true });
+  return { ground, found };
+}
+
+export async function scorecardAt({ folder, library, story, proposal }: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string; readonly proposal?: string }): Promise<Scorecard> {
+  const { ground, found } = await storyAt({ folder, library, story });
   return storyScorecardOf(ground, found, proposal);
+}
+
+export async function emitAt(of: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string }): Promise<{ nodes: ProposedNode[] }> {
+  const { ground, found } = await storyAt(of);
+  return proposalOf(ground, found);
 }

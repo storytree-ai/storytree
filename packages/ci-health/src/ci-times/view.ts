@@ -4,14 +4,19 @@ import type { CiTimesReading } from "./reading.js";
 export const READ_EVERY_MS = 60 * 1000;
 
 const STYLES = `
-.ci-times { position: absolute; left: calc(var(--rail-width, 0px) + 12px); bottom: 8px; z-index: 2; margin: 0; padding: 2px 8px;
-  max-width: calc(100% - var(--rail-width, 0px) - 72px); box-sizing: border-box; display: flex; overflow: hidden;
-  border-radius: 5px; background: rgb(16 20 24 / .95); color: #8d9693; font: 11px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
-  white-space: pre; pointer-events: auto; user-select: none; }
+.ci-times { box-sizing: border-box; width: 100%; margin: 0; padding: 0; border-top: 1px solid #2b3330; background: #12171a; color: #8d9693;
+  font: 11px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; user-select: none; }
 .ci-times[hidden] { display: none; }
-.ci-times-item { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ci-times-item:nth-child(1) { flex-shrink: 0.01; }
-.ci-times-item + .ci-times-item { margin-left: 14px; }
+.ci-times-bar + .ci-times-bar { border-top: 1px solid #1f2629; }
+.ci-times-bar > summary { display: flex; align-items: center; gap: 8px; padding: 5px 12px; background: #171d20; color: #a9b3af; font-weight: 600; cursor: pointer; list-style: none; }
+.ci-times-bar > summary::-webkit-details-marker { display: none; }
+.ci-times-bar > summary::before { content: "\\25B8"; display: inline-block; width: 1em; color: #8d9693; }
+.ci-times-bar[open] > summary::before { content: "\\25BE"; }
+.ci-times-bar > summary:hover { color: #eceae3; background: #1b2225; }
+.ci-times-bar > summary:focus-visible { outline: 2px solid #a9b3af; outline-offset: -2px; }
+.ci-times-bar[open] > summary { padding-bottom: 4px; }
+.ci-times-item { display: block; min-width: 0; padding: 0 12px 0 32px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ci-times-bar > .ci-times-item:last-child { padding-bottom: 6px; }
 .ci-times-spark { letter-spacing: 1px; color: #a9b3af; }
 .ci-times-spark-before { opacity: .45; }
 .ci-times-gauge { width: 34px; height: 5px; margin-left: 6px; vertical-align: middle; }
@@ -27,21 +32,27 @@ function gauge({ engine, name, percent }: UsageGauge): string {
   return `<span class="ci-times-item" data-ci-times="usage" data-engine="${engine}" role="meter" aria-label="${escape(name)}" aria-valuenow="${Math.round(shown)}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${Math.round(shown)}% used">${escape(name)}${bar}</span>`;
 }
 
-export function renderCiTimes(reading: CiTimesReading, now = new Date()): string {
+export type CiBar = "ci" | "friction" | "usage";
+
+const BAR_NAMES: Readonly<Record<CiBar, string>> = { ci: "CI", friction: "Friction", usage: "Usage" };
+
+export function renderCiTimes(reading: CiTimesReading, now = new Date(), closed: ReadonlySet<CiBar> = new Set()): string {
   const lines = ciTimesLines(reading, now);
+  const item = (kind: string, text: string | undefined) => (text === undefined ? "" : `<span class="ci-times-item" data-ci-times="${kind}">${escape(text)}</span>`);
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
-  const legs = lines.legs === undefined ? "" : `<span class="ci-times-item" data-ci-times="legs">${escape(lines.legs)}</span>`;
-  const cycles = lines.cycles === undefined ? "" : `<span class="ci-times-item" data-ci-times="cycles">${escape(lines.cycles)}</span>`;
-  const reviews = lines.reviews === undefined ? "" : `<span class="ci-times-item" data-ci-times="reviews">${escape(lines.reviews)}</span>`;
-  const friction = lines.friction === undefined ? "" : `<span class="ci-times-item" data-ci-times="friction">${escape(lines.friction)}</span>`;
-  const usage = lines.gauges.map(gauge).join("");
-  return `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${legs}${cycles}${reviews}${friction}${usage}`;
+  const bar = (name: CiBar, figures: string) => `<details class="ci-times-bar" data-ci-bar="${name}"${closed.has(name) ? "" : " open"}><summary>${BAR_NAMES[name]}</summary>${figures}</details>`;
+  return [
+    bar("ci", `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${item("legs", lines.legs)}${item("cycles", lines.cycles)}${item("reviews", lines.reviews)}`),
+    lines.friction === undefined ? "" : bar("friction", item("friction", lines.friction)),
+    lines.gauges.length === 0 ? "" : bar("usage", lines.gauges.map(gauge).join("")),
+  ].join("");
 }
 
 export interface CiTimesHost {
   hidden: boolean | string;
   innerHTML: string;
   title: string;
+  addEventListener(type: "toggle", listener: (event: { target: unknown }) => void, capture: boolean): void;
   readonly ownerDocument: {
     adoptedStyleSheets: Sheet[];
     readonly defaultView: { CSSStyleSheet: new () => Sheet } | null;
@@ -58,12 +69,23 @@ export function mountCiTimes(host: CiTimesHost, { read, everyMs = READ_EVERY_MS,
   sheet.replaceSync(STYLES);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   host.hidden = true;
+  const closed = new Set<CiBar>();
+  host.addEventListener("toggle", ({ target }) => {
+    const { dataset, open } = target as { dataset?: { ciBar?: string }; open?: boolean };
+    const name = dataset?.ciBar;
+    if (name === undefined || !(name in BAR_NAMES)) return;
+    if (open) closed.delete(name as CiBar);
+    else closed.add(name as CiBar);
+  }, true);
   let stopped = false;
+  let drawn = "";
   const draw = async () => {
     const reading = await read().catch(() => null);
     if (stopped || reading === null) return;
     host.hidden = reading === undefined;
-    host.innerHTML = reading === undefined ? "" : renderCiTimes(reading, now());
+    const markup = reading === undefined ? "" : renderCiTimes(reading, now(), closed);
+    if (markup !== drawn) host.innerHTML = markup;
+    drawn = markup;
     host.title = reading === undefined ? "" : ciTimesLines(reading, now()).detail;
   };
   void draw();

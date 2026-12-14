@@ -165,3 +165,16 @@ test("4.55 · a story the map has drawn has each gate on the coast, at the point
   assert.ok(coastGap(path, circle) > COAST_TO_THE_PIXEL * 2, "the fixture's coast is not at the roadless gate's place, so a post left there is off the coast");
   assert.ok(coastGap(path, post) < COAST_TO_THE_PIXEL, `${bare.name}'s post ${post.x},${post.z} is on the coast`);
 });
+
+test("4.55 · a story the map has drawn has its island centred in the drawing: the coast's bounding box is centred on the drawing's origin though the island's own coast is off-centre in its map frame", () => {
+  const own = box(map.coast!.flat());
+  assert.ok(Math.abs((own.x0 + own.x1) / 2) > RADIUS * 0.2, "the fixture's coast is off-centre on its map origin, so a drawing left in the map's frame is cut off");
+  const host = drawn();
+  const edge = host.querySelector(".scope-coast");
+  assert.ok(edge !== null && edge.tagName.toLowerCase() === "path", "the microscope draws a traced coast");
+  const drawnBox = box(subpaths(edge.getAttribute("d")).flat());
+  assert.ok(Math.abs((drawnBox.x0 + drawnBox.x1) / 2) < 0.2, `the coast's box is centred across, ${drawnBox.x0} to ${drawnBox.x1}`);
+  assert.ok(Math.abs((drawnBox.z0 + drawnBox.z1) / 2) < 0.2, `the coast's box is centred down, ${drawnBox.z0} to ${drawnBox.z1}`);
+  const view = host.querySelector("svg")!.getAttribute("viewBox")!.split(" ").map(Number);
+  assert.ok(drawnBox.x0 >= view[0]! && drawnBox.x1 <= view[0]! + view[2]! && drawnBox.z0 >= view[1]! && drawnBox.z1 <= view[1]! + view[3]!, "the island sits wholly inside the viewBox");
+});

@@ -223,6 +223,7 @@ const RUNTIME_EXPORTS = [
   "pullSaid",
   "readOnlyReason",
   "referenceEdgesOf",
+  "reportContract",
   "setInstalledAppUpdate",
   "useStoryKinds",
   "wordAndWhy",

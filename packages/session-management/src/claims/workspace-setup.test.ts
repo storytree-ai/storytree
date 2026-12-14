@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { git } from "@storytree/project-and-caller/testing/folders";
 import { makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
-import { sessionTools, type ToolCall } from "../tools.js";
+import { sessionTools, type ToolCall } from "../door/tools.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 import { teardownState } from "./worktree-setup.js";
 import { readSetupApproval, setSetupApproval } from "@storytree/project-and-caller";

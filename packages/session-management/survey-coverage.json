@@ -293,34 +293,6 @@
   "24": 861,
   "25": 9
  },
- "src/friction/closing.ts": {
-  "17": 28
- },
- "src/friction/drain/drain.ts": {
-  "17": 463
- },
- "src/friction/filing/capture.ts": {
-  "3": 49,
-  "17": 287
- },
- "src/friction/issue-draft.ts": {
-  "17": 60
- },
- "src/friction/kind.ts": {
-  "3": 7,
-  "17": 207
- },
- "src/friction/testing/pg.ts": {
-  "2": 10,
-  "17": 97,
-  "18": 100
- },
- "src/friction/verbs.ts": {
-  "17": 389
- },
- "src/friction/week.ts": {
-  "17": 6
- },
  "src/hooks/antigravity.ts": {
   "3": 18
  },

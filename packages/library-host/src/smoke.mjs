@@ -11,7 +11,7 @@ if (process.argv.includes('--dry-run')) {
   process.env.STORYTREE_HOME = o.ISOLATED;
   for (const name of Object.keys(process.env)) if (name.startsWith('PG')) delete process.env[name];
   const { connect, useStoryKinds } = await import('@storytree/library');
-  const { frictionParts } = await import('@storytree/session-management/friction/closing');
+  const { frictionParts } = await import('@storytree/friction/closing');
   useStoryKinds(frictionParts);
   const { claim, release, openActivityLog, readClaims } = await import('@storytree/session-management');
   const env = { STORYTREE_HOME: o.ISOLATED };

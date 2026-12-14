@@ -4,7 +4,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { useStoryKinds } from "@storytree/library";
-import { frictionParts } from "@storytree/session-management/friction/closing";
+import { frictionParts } from "@storytree/friction/closing";
 import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
 import { APP_FAMILIES } from "@storytree/app/lifecycle/verbs";
 import { SETTINGS_FAMILIES } from "@storytree/app/surfaces/verbs";
@@ -15,7 +15,7 @@ import { FEEDBACK_FAMILIES } from "@storytree/surface-feedback/verbs";
 import { LAG_FAMILIES } from "@storytree/app/lag/verbs";
 import { SESSION_FAMILIES } from "@storytree/session-management/verbs";
 import { WORKSPACE_FAMILIES } from "@storytree/session-management/workspace-verbs";
-import { FRICTION_FAMILIES } from "@storytree/session-management/friction/verbs";
+import { FRICTION_FAMILIES } from "@storytree/friction/verbs";
 import { SCHEDULE_FAMILIES } from "@storytree/session-management/schedules/verbs";
 import { ACTIVITY_FAMILIES } from "@storytree/session-management/activity/verbs";
 import { MEASURES_FAMILIES } from "@storytree/session-management/measures/verbs";
@@ -143,19 +143,19 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
 });
 
-test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape and drill, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Session management, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
+test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape and drill, from CI harvest, measure, from Code measures, friction and resteer, from Friction, pin, from Code map, and feedback, from Surface feedback, and hands Friction's closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("./parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
   assert.deepEqual(
     [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
-    [["pool-policy", "escape", "drill", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "ci-harvest", "code-measures", "map", "session-management", "session-management", "surface-feedback"]],
+    [["pool-policy", "escape", "drill", "measure", "friction", "resteer", "pin", "feedback"], ["agent-pool", "ci-harvest", "ci-harvest", "code-measures", "friction", "friction", "map", "surface-feedback"]],
   );
   const frictionClosing = frictionParts.find((part) => "remedies" in part)!;
   const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }], "the closing step is composed once, as Session management's");
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "friction" }], "the closing step is composed once, as Friction's");
   const handed = storyKinds.parts.flatMap((part, index) => frictionParts.includes(part as never) ? [storyKinds.owners[index]] : []);
-  assert.deepEqual(handed, frictionParts.map(() => "session-management"), "every part Session management hands, its two kinds and its closing step, is composed once, as its own");
+  assert.deepEqual(handed, frictionParts.map(() => "friction"), "every part Friction hands, its two kinds and its closing step, is composed once, as its own");
   t.after(useStoryKinds(storyKinds.parts));
   await inWorld(command, async (world) => {
     const library = await world.library();

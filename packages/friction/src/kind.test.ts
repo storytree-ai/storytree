@@ -24,7 +24,7 @@ const kindNamed = (name: string): StoryRecordKind => kindsOf(frictionParts).find
 const write = (library: Library, kind: "friction" | "resteer", fields: Record<string, unknown>) => library.writeKnowledge(kind, fields as never);
 const fieldsOf = async (library: Library, id: string): Promise<Record<string, unknown>> => ((await library.get(id))?.fields ?? {}) as Record<string, unknown>;
 
-test("17.33 · friction with no evidence is refused, and so is a re-steer marked a defect with no failure mode", async () => {
+test("1.21 · friction with no evidence is refused, and so is a re-steer marked a defect with no failure mode", async () => {
   await withLibrary(async (library) => {
     const before = await library.history();
 
@@ -52,7 +52,7 @@ test("17.33 · friction with no evidence is refused, and so is a re-steer marked
   });
 });
 
-test("17.34 · a friction report is filed open, refuses an edit naming its state, and routing moves it: nothing dismisses it, a route routes it, a delivery stamp resolves it", async () => {
+test("1.22 · a friction report is filed open, refuses an edit naming its state, and routing moves it: nothing dismisses it, a route routes it, a delivery stamp resolves it", async () => {
   await withLibrary(async (library) => {
     const before = await library.history();
     await assert.rejects(
@@ -93,7 +93,7 @@ test("17.34 · a friction report is filed open, refuses an edit naming its state
   });
 });
 
-test("17.35 · a recurrence on a resolved or dismissed friction report reopens it, clearing its judgement from its fields and keeping it in history; on an open or routed one it leaves the state", async () => {
+test("1.23 · a recurrence on a resolved or dismissed friction report reopens it, clearing its judgement from its fields and keeping it in history; on an open or routed one it leaves the state", async () => {
   await withLibrary(async (library) => {
     const recurrence = (n: number) => Array.from({ length: n }, (_, i) => ({ branch: `b${i}`, date: "2026-10-12", evidence: `\`pnpm test\` failed again (${i})` }));
 
@@ -123,7 +123,7 @@ test("17.35 · a recurrence on a resolved or dismissed friction report reopens i
   });
 });
 
-test("17.36 · a friction report written before reports carried a state reads one worked out from its route and stamp, and its next write stores it so", async () => {
+test("1.24 · a friction report written before reports carried a state reads one worked out from its route and stamp, and its next write stores it so", async () => {
   await withLibrary(async (library) => {
     const body = { ...head, statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" };
     const stored = [
@@ -152,7 +152,7 @@ test("17.36 · a friction report written before reports carried a state reads on
   });
 });
 
-test("17.30 · Session management hands friction and resteer to the library as story kinds, each declaring its capture command and tool, that it keeps history and that it rests on nothing; friction also declares its state, which states settle it and the field that names what resolved it", () => {
+test("1.18 · Session management hands friction and resteer to the library as story kinds, each declaring its capture command and tool, that it keeps history and that it rests on nothing; friction also declares its state, which states settle it and the field that names what resolved it", () => {
   const [friction, resteer] = [kindNamed("friction"), kindNamed("resteer")];
   assert.deepEqual(kindsOf(frictionParts).map(({ kind }) => kind).sort(), ["friction", "resteer"], "it hands these two kinds and no other");
   assert.deepEqual([friction.version, resteer.version], [2, 1]);
@@ -176,7 +176,7 @@ test("17.30 · Session management hands friction and resteer to the library as s
   assert.equal(resteer.note?.edited, undefined);
 });
 
-test("17.31 · With Session management's kinds handed, the library keeps friction and resteer as it did: library new and write_note refuse them naming the capture command and tool, a friction's line in search carries its state, library list leaves resolved and dismissed friction out unless --all, library find and search leave both out unless --history, linkingIn names a friction by what resolved it, and link refuses either, naming that it rests on nothing", async () => {
+test("1.19 · With Session management's kinds handed, the library keeps friction and resteer as it did: library new and write_note refuse them naming the capture command and tool, a friction's line in search carries its state, library list leaves resolved and dismissed friction out unless --all, library find and search leave both out unless --history, linkingIn names a friction by what resolved it, and link refuses either, naming that it rests on nothing", async () => {
   await withLibrary(async (library) => {
     const context: LibraryVerbContext = { library, project: library.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
     const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
@@ -223,7 +223,7 @@ test("17.31 · With Session management's kinds handed, the library keeps frictio
   });
 });
 
-test("17.32 · frictionRecords(library) gives the live friction records, each whole, in the order the library lists them, and none of a re-steer", async () => {
+test("1.20 · frictionRecords(library) gives the live friction records, each whole, in the order the library lists them, and none of a re-steer", async () => {
   await withLibrary(async (library) => {
     assert.deepEqual(await frictionDoor.frictionRecords(library), []);
     const first = await write(library, "friction", { ...friction, title: "First report" });

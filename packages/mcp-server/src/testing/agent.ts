@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 
 import { useStoryKinds } from "@storytree/library";
-import { frictionParts } from "@storytree/session-management/friction/closing";
+import { frictionParts } from "@storytree/friction/closing";
 import { findProject } from "@storytree/project-and-caller/routing";
 
 import { createAgentTools, type AgentToolOptions } from "../tools/index.js";

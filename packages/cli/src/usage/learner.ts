@@ -1,5 +1,5 @@
 import type { Library, Line, NewLine, SchemaRecord, WriteOptions } from "@storytree/library";
-import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/session-management/friction";
+import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
 
 import { checkDoors } from "./doors-check.js";
 import { BARS, evidenceOf, learnDoors, type Candidate, type CutGroup, type Fallback, type NewPointer, type Pointer, type Surfaces, type Want } from "./learn.js";

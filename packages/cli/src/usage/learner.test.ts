@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 
 import { connect, useStoryKinds, type Library } from "@storytree/library";
-import { recordFriction } from "@storytree/session-management/friction";
-import { frictionParts } from "@storytree/session-management/friction/closing";
+import { recordFriction } from "@storytree/friction";
+import { frictionParts } from "@storytree/friction/closing";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { openActivityLog, type ActivityLog } from "@storytree/session-management";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";

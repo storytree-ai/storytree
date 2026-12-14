@@ -26,6 +26,7 @@
     "@storytree/arc-surface": "workspace:*",
     "@storytree/ci-harvest": "workspace:*",
     "@storytree/code-measures": "workspace:*",
+    "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Library } from "@storytree/library";
-import { recordFriction, route } from "@storytree/session-management/friction";
+import { recordFriction, route } from "@storytree/friction";
 import { claim, readClaims } from "@storytree/session-management";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { git, writeMarker } from "@storytree/project-and-caller/testing/folders";

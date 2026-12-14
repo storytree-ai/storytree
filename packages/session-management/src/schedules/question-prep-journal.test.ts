@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { withTestClient } from "@storytree/library/testing/pg";
 import { waitUntil } from "@storytree/test-waits";
 
-import { withLibrary } from "../friction/testing/pg.js";
+import { withLibrary } from "../testing/library.js";
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptFiles, type AttemptJournal, type PrepLeaseGuard } from "./testing/question-prep.js";
 

@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import type { FieldsOf } from "@storytree/library";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
 
@@ -23,9 +25,8 @@ function fields(given: Readonly<Record<string, string | undefined>>): Record<str
 }
 
 async function branchIn(folder: string): Promise<string> {
-  const { runGit } = await import("../activity/git.js");
   try {
-    return runGit(["branch", "--show-current"], { cwd: folder, timeout: 5_000 }).trim() || "(no branch)";
+    return execFileSync("git", ["branch", "--show-current"], { cwd: folder, encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim() || "(no branch)";
   } catch {
     return "(no branch)";
   }
@@ -55,7 +56,7 @@ const frictionNew = verb({
   },
   writes: true,
   async act({ "about-storytree": aboutStorytree, "none-match": noneMatch, ...input }, context: VerbContext) {
-    const { closestFriction, frictionHome, recordFriction } = await import("./filing/capture.js");
+    const { closestFriction, frictionHome, recordFriction } = await import("../filing/capture.js");
     const home = frictionHome(context.library);
     const closest = await closestFriction(home, { title: input.title, statement: input.statement });
     if (!noneMatch && closest.length > 0) {
@@ -105,7 +106,7 @@ const reinforce = verb({
   },
   writes: true,
   async act({ friction, evidence, branch }, context: VerbContext) {
-    const { reinforceFriction } = await import("./filing/capture.js");
+    const { reinforceFriction } = await import("../filing/capture.js");
     const note = await reinforceFriction(context.library, friction, { branch: branch ?? await branchIn(context.folder), evidence }, context.writer!);
     return { text: `Reinforced friction ${note.id}.`, data: { id: note.id }, next: [{ command: `library read ${note.id}`, why: "see its recurrences" }] };
   },
@@ -122,7 +123,7 @@ const drain = verb({
   inputs: {},
   writes: true,
   async act(_input, context: VerbContext) {
-    const { leaseFriction, lookalikes, openFriction } = await import("./drain/drain.js");
+    const { leaseFriction, lookalikes, openFriction } = await import("../drain/drain.js");
     const open = await openFriction(context.library, { branch: await branchIn(context.folder) });
     const { taken: due, free } = await leaseFriction(context.library, open, context.writer === undefined ? {} : { writer: context.writer });
     if (due.length === 0) return { text: "No friction is due: every report from another branch is routed." };
@@ -173,7 +174,7 @@ const routeVerb = verb({
   },
   writes: true,
   async act({ friction, to, reason, theme, "discharged-by": dischargedBy }, context: VerbContext) {
-    const { route } = await import("./drain/drain.js");
+    const { route } = await import("../drain/drain.js");
     const routed = to as NonNullable<FieldsOf<"friction">["route"]>;
     const members = theme === undefined ? [] : listOf(theme).filter((member) => member !== friction);
     const note = await route(context.library, friction, routed, reason, {
@@ -223,7 +224,7 @@ const resteerNew = verb({
     if (redirect === undefined || evidence === undefined) {
       throw new VerbRefusal("A re-steer needs redirect (what the user redirected you to) and evidence (their own words inside double quotation marks); every other field is optional.", { misuse: true });
     }
-    const { recordResteer } = await import("./filing/capture.js");
+    const { recordResteer } = await import("../filing/capture.js");
     const note = await recordResteer(context.library, {
       ...fields(given),
       redirect,

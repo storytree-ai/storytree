@@ -14,7 +14,7 @@ import { removeTemp } from "@storytree/test-waits";
 import pg from "pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
-import { withLibrary } from "../friction/testing/pg.js";
+import { withLibrary } from "../testing/library.js";
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import type { PrepRun } from "./question-prep.js";
 import { Q, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";

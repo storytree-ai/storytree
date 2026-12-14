@@ -1,0 +1,46 @@
+{
+  "name": "@storytree/friction",
+  "story": "story_b4a081f7c622",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./closing": "./src/closing.ts",
+    "./verbs": "./src/door/verbs.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@storytree/library": "workspace:*",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  },
+  "storytree": {
+    "storyKinds": [
+      {
+        "from": "./closing",
+        "export": "frictionParts"
+      }
+    ],
+    "verbs": [
+      {
+        "from": "./verbs",
+        "export": "FRICTION_FAMILIES"
+      }
+    ],
+    "guidance": [
+      {
+        "from": "./verbs",
+        "export": "frictionGuidance",
+        "order": 85
+      }
+    ]
+  }
+}

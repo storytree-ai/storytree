@@ -5,7 +5,7 @@ import pg from "pg";
 
 import { connect, type Library } from "@storytree/library";
 import { nameThisMachine } from "@storytree/session-management/machines";
-import { recordFriction } from "@storytree/session-management/friction";
+import { recordFriction } from "@storytree/friction";
 import { claim, openActivityLog, release } from "@storytree/session-management";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 

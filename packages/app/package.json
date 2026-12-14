@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@storytree/mark": "workspace:*",
+    "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",

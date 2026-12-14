@@ -39,6 +39,7 @@
   "dependencies": {
     "posthog-node": "5.55.0",
     "@storytree/local-postgres": "workspace:*",
+    "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",

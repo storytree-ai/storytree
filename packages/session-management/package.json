@@ -25,7 +25,8 @@
     "./processes/verbs": "./src/processes/verbs.ts",
     "./schedules/verbs": "./src/schedules/verbs.ts",
     "./question-prep": "./src/schedules/question-prep-cloud.ts",
-    "./activity/verbs": "./src/door/verbs.ts",
+    "./activity": "./src/activity/index.ts",
+    "./activity/verbs": "./src/sessions/verbs.ts",
     "./measures/verbs": "./src/measures/verbs.ts"
   },
   "scripts": {

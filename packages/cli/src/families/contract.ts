@@ -81,7 +81,7 @@ const report: Verb = {
     const result = args.need("result", this.usage);
     if (result !== "red" && result !== "green") throw new Refusal(`--result is red or green, not "${result}"\nusage: storytree ${this.usage}`, { code: 2 });
     const note = args.text("note");
-    const [{ reportContract }, library] = await Promise.all([import("@storytree/session-management/tools"), writtenFor(args, context, this.usage)]);
+    const [{ reportContract }, library] = await Promise.all([import("@storytree/library"), writtenFor(args, context, this.usage)]);
     const caller = commandSession() ?? { session: person(), harness: "person" };
     const answer = await reportContract(library, { contract, result, ...(note === undefined ? {} : { note }) }, { writer: context.writer(), ...caller });
     return { text: answer.text };

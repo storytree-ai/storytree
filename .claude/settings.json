@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/packages/session-management/src/hooks/cold-blind-entry.mjs\" claude-code",
+            "command": "node \"$CLAUDE_PROJECT_DIR/packages/session-management/src/door/cold-blind-entry.mjs\" claude-code",
             "timeout": 10
           }
         ]

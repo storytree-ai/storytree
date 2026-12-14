@@ -5,7 +5,7 @@ import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/p
 
 import { openActivityLog } from "../activity/index.js";
 import { hookLines } from "./hooks.js";
-import { outsideTextReads } from "./outside-text.js";
+import { outsideTextReads } from "../sessions/outside-text-reads.js";
 
 const base = { session_id: "s-1", cwd: "/work", hook_event_name: "PostToolUse", tool_use_id: "call-1" };
 

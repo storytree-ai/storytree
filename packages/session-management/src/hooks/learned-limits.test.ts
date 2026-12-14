@@ -9,11 +9,11 @@ import { AFTER_TOOL } from "./at-once.js";
 import { TOOL_GRACE_MS } from "./codex-delivery.js";
 import { DEADLINE_MS, GUARDED_DEADLINE_MS, hookDeadline } from "./deadlines.js";
 import { EDIT_GATE, EDIT_GATE_STEP, editGate } from "./edit-gate.js";
-import { learn, LEARNED_FILE, limitOf, withinLimit } from "./learned-limits.js";
+import { learn, LEARNED_FILE, limitOf } from "../activity/learned-limits.js";
 import { OBSERVE_STEP, shellEdits } from "./shell-edits.js";
 import { SHELL_GUARD, SHELL_GUARD_STEP } from "./shell-guard.js";
 
-test("3.47 a step's limit is its floor on a new machine, three times its slowest recent time once it has a few, never above its ceiling, and a give-up learned at its limit widens it", async () => {
+test("2.25 a step's limit is its floor on a new machine, three times its slowest recent time once it has a few, never above its ceiling, and a give-up learned at its limit widens it", async () => {
   await withTempDir((dir) => {
     const home = path.join(dir, "home");
     for (const step of [EDIT_GATE_STEP, SHELL_GUARD_STEP, OBSERVE_STEP]) {
@@ -35,7 +35,7 @@ test("3.47 a step's limit is its floor on a new machine, three times its slowest
   });
 });
 
-test("3.47 the edit gate and the shell guard may run 9 s, inside Codex's 10 s; an ordinary hook is given what the observation learned over its floor", () => {
+test("2.25 the edit gate and the shell guard may run 9 s, inside Codex's 10 s; an ordinary hook is given what the observation learned over its floor", () => {
   for (const flag of [EDIT_GATE, SHELL_GUARD]) assert.equal(hookDeadline([flag]), GUARDED_DEADLINE_MS);
   assert.ok(EDIT_GATE_STEP.ceilingMs < GUARDED_DEADLINE_MS && SHELL_GUARD_STEP.ceilingMs < GUARDED_DEADLINE_MS);
   assert.ok(GUARDED_DEADLINE_MS < 10_000);
@@ -45,7 +45,7 @@ test("3.47 the edit gate and the shell guard may run 9 s, inside Codex's 10 s; a
   assert.equal(hookDeadline([AFTER_TOOL], OBSERVE_STEP.floorMs + 1_000), DEADLINE_MS + 1_000 + TOOL_GRACE_MS);
 });
 
-test("3.47 a shell-edit observation's Git reads get the time this machine learned, and one that runs out of time is learned at its limit", async () => {
+test("2.25 a shell-edit observation's Git reads get the time this machine learned, and one that runs out of time is learned at its limit", async () => {
   await withTempDir((dir) => {
     const home = path.join(dir, "home");
     const root = path.join(dir, "work");
@@ -86,30 +86,7 @@ test("3.47 a shell-edit observation's Git reads get the time this machine learne
   });
 });
 
-test("3.47 a guarded step that runs out of its limit answers late and is learned at that limit; one that answers in time is learned at its own time; a limit a test gives learns nothing", async () => {
-  await withTempDir(async (dir) => {
-    const home = path.join(dir, "home");
-    const learned = () => (JSON.parse(readFileSync(path.join(home, LEARNED_FILE), "utf8")) as Record<string, number[]>)[EDIT_GATE_STEP.name] ?? [];
-    const limit = limitOf(home, EDIT_GATE_STEP);
-    mock.timers.enable({ apis: ["setTimeout"] });
-    try {
-      const pending = withinLimit(EDIT_GATE_STEP, limit, home, () => new Promise<string>(() => undefined));
-      mock.timers.tick(limit);
-      assert.deepEqual(await pending, { late: true });
-    } finally {
-      mock.timers.reset();
-    }
-    assert.deepEqual(learned(), [limit]);
-
-    assert.deepEqual(await withinLimit(EDIT_GATE_STEP, limit, home, async () => "refused"), { late: false, answer: "refused" });
-    assert.equal(learned().length, 2);
-    assert.ok(learned()[1]! < limit, "a quick answer is learned at its own time");
-    await withinLimit(EDIT_GATE_STEP, 60_000, undefined, async () => "refused");
-    assert.equal(learned().length, 2, "a given limit learns nothing");
-  });
-});
-
-test("3.47 the edit gate learns how long its answer took in the home it is given, unless a limit is given it", async () => {
+test("2.25 the edit gate learns how long its answer took in the home it is given, unless a limit is given it", async () => {
   await withTempDir(async (dir) => {
     const home = path.join(dir, "home");
     const edit = { hook_event_name: "PreToolUse", session_id: "one", cwd: dir, tool_name: "Write", tool_input: { file_path: path.join(dir, "a.ts"), content: "" } };

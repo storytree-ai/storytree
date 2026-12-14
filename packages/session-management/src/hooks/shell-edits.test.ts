@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { runGit } from "../activity/git.js";
-import { LEARNED_FILE } from "./learned-limits.js";
+import { LEARNED_FILE } from "../activity/learned-limits.js";
 import { PRUNE_EVERY_MS, pruneBaselines, pruneBaselinesWhenDue, shellEdits } from "./shell-edits.js";
 
 const UNHURRIED = 60_000;

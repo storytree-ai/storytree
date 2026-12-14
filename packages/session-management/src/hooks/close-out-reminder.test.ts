@@ -4,10 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { openActivityLog } from "../activity/index.js";
-import { closeOut } from "../sessions/index.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
-import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { approveCheckout, dropTestProjects, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { CLOSE_OUT_REMINDER, runHook } from "./index.js";
 
 test("3.17 a turn (or a Pi run) that ends with its branch merged and no close-out is asked, once, to close out; a fresh branch with no commits of its own (made by checkout or as a workspace), a branch still ahead, main, a stop the reminder caused, a session that closed out, or a pool lane its runner started is not", async () => {
@@ -74,13 +72,26 @@ test("3.17 a turn (or a Pi run) that ends with its branch merged and no close-ou
       assert.equal(await settle(piSession), undefined, "a Pi session is asked once too");
       assert.equal(await stop(again, { stop_hook_active: true }), undefined, "never again for the turn the reminder itself caused");
 
-      const log = await openActivityLog(testServerUrl());
-      try {
-        await closeOut({ log, project: uniqueProjectName(), session: done, harness: "claude-code", folder: site }, { safe: true, why: "merged" });
-      } finally {
-        await log.close();
+      const sees = (harness: string, session: string, input: Record<string, unknown>) =>
+        runHook({ argv: [harness], input: JSON.stringify({ session_id: session, cwd: site, ...input }) });
+      const closedByTool = randomUUID();
+      const closedByShell = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      const [neverClosed, listedOnly, readOnly, wrongEvent] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await sees("claude-code", closedByTool, { hook_event_name: "PreToolUse", tool_name: "mcp__storytree__close_out", tool_use_id: "toolu_close_out", tool_input: { safe: true, why: "merged" } });
+      await sees("claude-code", closedByShell[0]!, { hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "toolu_shell", tool_input: { command: "pnpm storytree session close-out --safe yes --why merged" }, tool_response: { stdout: "" } });
+      await sees("claude-code", closedByShell[1]!, { hook_event_name: "PostToolUse", tool_name: "PowerShell", tool_use_id: "toolu_powershell", tool_input: { command: "pnpm -s storytree session close-out --safe no --why waiting" }, tool_response: { stdout: "" } });
+      await sees("codex", closedByShell[2]!, { hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "call_shell", tool_input: { command: "pnpm storytree session close-out --safe yes --why merged" }, tool_response: "" });
+      await sees("codex", closedByShell[3]!, { hook_event_name: "PreToolUse", tool_name: "mcp__storytree__close_out", tool_use_id: "call_close_out", tool_input: { safe: true, why: "merged" } });
+      await sees("claude-code", listedOnly, { hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "toolu_list", tool_input: { command: "pnpm storytree session list" }, tool_response: { stdout: "" } });
+      await sees("claude-code", readOnly, { hook_event_name: "PreToolUse", tool_name: "mcp__storytree__open", tool_use_id: "toolu_open", tool_input: { id: "x" } });
+      await sees("claude-code", wrongEvent, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "toolu_before", tool_input: { command: "pnpm storytree session close-out --safe yes --why merged" } });
+
+      assert.equal(await stop(closedByTool), undefined, "a session whose close_out tool call the hook saw is not asked");
+      for (const session of closedByShell) assert.equal(await stop(session, {}, session === closedByShell[2] || session === closedByShell[3] ? "codex" : "claude-code"), undefined, "a session whose close-out command or tool call the hook saw is not asked");
+      for (const [name, session] of [["never closed out", neverClosed], ["only listed sessions", listedOnly], ["only opened a record", readOnly], ["a close-out command seen before it ran", wrongEvent]] as const) {
+        const asking = JSON.parse((await stop(session)) ?? "{}") as { decision?: string };
+        assert.equal(asking.decision, "block", `${name}: still asked`);
       }
-      assert.equal(await stop(done), undefined, "a session that closed out here is not asked");
     });
   } finally {
     if (was === undefined) delete process.env.STORYTREE_HOME;

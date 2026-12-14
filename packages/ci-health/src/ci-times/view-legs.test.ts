@@ -60,12 +60,10 @@ test("6.22 · the hover says, directly after the to-merge line, that Checks and 
   assert.match(hover[1]!, /^To merge: /);
   assert.match(hover[3]!, /^Runs to merge: /);
   for (const part of [/Checks/, /median passing pull.request run/i, /Queue/, /median passing merge.queue run/i, /last 7 days/, /independent medians/, /do not add up to time to merge/]) assert.match(hover[2]!, part);
-});
 
-test("6.22 · with neither leg the hover has no legs line", async () => {
-  const shown = host();
-  const block = mountCiTimes(shown, { read: async () => ({ ...BASE, legs: { pulls: [] } }), now: () => NOW });
+  const bare = host();
+  const bareBlock = mountCiTimes(bare, { read: async () => ({ ...BASE, legs: { pulls: [] } }), now: () => NOW });
   await tick();
-  block.stop();
-  assert.equal(shown.title.split("\n").length, 2);
+  bareBlock.stop();
+  assert.equal(bare.title.split("\n").length, 2, "with neither leg the hover has no legs line");
 });

@@ -27,36 +27,66 @@ const reading = {
   ],
 };
 
-const strip = page => page.evaluate(() => {
+const lower = page => page.evaluate(() => {
+  const rail = document.querySelector('.side-rail');
+  const section = document.querySelector('.side-rail-lower');
   const element = document.querySelector('.ci-times');
-  const { left, top, right, bottom } = element.getBoundingClientRect();
+  const box = node => { const { left, top, right, bottom, width, height } = node.getBoundingClientRect(); return { left, top, right, bottom, width, height }; };
+  const panels = [...rail.querySelectorAll('[role=tabpanel]')].filter(panel => !panel.hidden);
   const items = [...element.querySelectorAll('.ci-times-item')];
-  const rows = [...new Set(items.map(line => Math.round(line.getBoundingClientRect().top)))];
   return {
-    hidden: element.hidden, box: { left, top, right, bottom, height: bottom - top }, window: { width: innerWidth, height: innerHeight },
-    lines: items.map(line => line.textContent), rows: rows.length, clipped: items.map(line => line.scrollWidth > line.clientWidth), hover: element.title,
+    hidden: element.hidden, inLower: element.parentElement === section, aboveMap: [...document.querySelectorAll('main > .ci-times')].length,
+    position: getComputedStyle(element).position, window: { width: innerWidth, height: innerHeight },
+    rail: box(rail), lower: box(section), ci: box(element), panelsBottom: Math.max(0, ...panels.map(panel => box(panel).bottom)),
+    bars: [...element.querySelectorAll('details.ci-times-bar')].map(bar => ({
+      bar: bar.dataset.ciBar, name: bar.querySelector('summary').textContent, open: bar.open, box: box(bar), summary: box(bar.querySelector('summary')),
+      lines: [...bar.querySelectorAll('.ci-times-item')].map(line => ({ text: line.textContent, box: box(line), clipped: line.scrollWidth > line.clientWidth })),
+    })),
+    rows: [...new Set(items.filter(line => line.offsetParent !== null).map(line => Math.round(line.getBoundingClientRect().top)))].length, hover: element.title,
   };
 });
-const inCorner = found => {
+const inRail = (found, open) => {
   assert.equal(found.hidden, false);
-  assert.deepEqual(found.lines.length, 6, 'time to merge, cycles, reviews, friction, Claude, Kimi');
-  assert.equal(found.lines[1], '2.3 runs to merge, 0.6 failed');
-  assert.equal(found.lines[2], '3.4 reviews to merge');
-  assert.equal(found.lines[3], 'Friction 7 this week');
-  assert.match(found.lines[4], /^Claude\b/);
-  assert.match(found.lines[5], /^Kimi\b/);
-  assert.doesNotMatch(found.lines.slice(4).join(' '), /resets|week|month|hour/i);
-  assert.equal(found.rows, 1, 'one line');
-  assert.deepEqual(found.clipped, [false, false, false, false, false, false], 'every figure whole');
+  assert.equal(found.inLower, true, 'inside the rail\'s lower section');
+  assert.equal(found.aboveMap, 0, 'none over the map');
+  assert.notEqual(found.position, 'absolute');
+  assert.notEqual(found.position, 'fixed');
+  assert.deepEqual(found.bars.map(bar => [bar.bar, bar.name]), [['ci', 'CI'], ['friction', 'Friction'], ['usage', 'Usage']], 'three bars in order');
+  assert.deepEqual(found.bars.map(bar => bar.open), open);
+  assert.ok(found.ci.left >= found.rail.left && found.ci.right <= found.rail.right + 0.5, `the bars fit the rail's width: ${JSON.stringify([found.ci, found.rail])}`);
+  assert.ok(found.ci.top >= found.panelsBottom - 0.5, 'below the tab panel, not over it');
+  assert.ok(found.lower.bottom <= found.window.height + 0.5, 'inside the window');
+  for (const bar of found.bars) {
+    assert.ok(bar.summary.right <= found.rail.right + 0.5, `the ${bar.name} header spans the rail`);
+    for (const line of bar.lines) {
+      assert.equal(line.clipped, false, `whole: ${line.text}`);
+      assert.ok(line.box.right <= found.rail.right + 0.5, `${line.text} within the rail's width`);
+    }
+  }
+  assert.deepEqual(found.bars.map(bar => bar.lines.length), [3, 1, 2]);
+  assert.equal(found.bars[0].lines[0].text.startsWith('42 min to merge'), true);
+  assert.equal(found.bars[0].lines[1].text, '2.3 CI cycles, 0.6 failed');
+  assert.equal(found.bars[0].lines[2].text, '3.4 reviews to merge');
+  assert.equal(found.bars[1].lines[0].text, 'Friction 7 this week');
+  assert.match(found.bars[2].lines[0].text, /^Claude\b/);
+  assert.match(found.bars[2].lines[1].text, /^Kimi\b/);
+  assert.doesNotMatch(found.bars[2].lines.map(line => line.text).join(' '), /resets|week|month|hour/i);
+  const shown = found.bars.filter(bar => bar.open).flatMap(bar => bar.lines);
+  assert.equal(found.rows, shown.length, 'one figure to a line');
   const hover = found.hover.split('\n');
-  assert.equal(hover.length, 8, 'hover: repository, time-to-merge meaning, runs-to-merge meaning, reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
+  assert.equal(hover.length, 8, 'hover: repository, time-to-merge meaning, CI-cycles meaning, reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
+  assert.match(hover[2], /^CI cycles: /);
   assert.equal(hover[3], "Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over 31 pull requests, the most 9; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.");
   assert.equal(hover[4], 'Friction: the friction reports filed in the last 7 days, 7, and the recurrences added to any report in those 7 days, 12.');
   assert.match(hover[5], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, \d+ min ago$/);
   assert.match(hover[6], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
   assert.match(hover[7], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
-  assert.ok(found.box.bottom <= found.window.height && found.box.top >= found.window.height - 45, `in the band the map opens with clear below its south edge: ${JSON.stringify(found)}`);
 };
+const gone = page => page.evaluate(() => {
+  const element = document.querySelector('.ci-times');
+  const { width, height } = element.getBoundingClientRect();
+  return { railHidden: document.querySelector('.side-rail').hidden, ciWidth: width, ciHeight: height };
+});
 
 await runCapture({
   folder: evidence, dist, seed, survey,
@@ -68,28 +98,39 @@ await runCapture({
     await settle(page, 60);
   },
   views: [{
-    name: 'map-with-ci-times',
-    measure: async ({ page }) => strip(page),
-    expect: found => {
-      inCorner(found);
-      assert.ok(found.box.left > 100, `beside the rail, not under it: ${JSON.stringify(found)}`);
-    },
+    name: 'rail-with-ci-bars',
+    measure: async ({ page }) => lower(page),
+    expect: found => inRail(found, [true, true, true]),
   }, {
     name: 'ci-times-close',
     picture: false,
     measure: async ({ page }) => {
-      await page.locator('.ci-times').screenshot({ path: path.join(folder, 'ci-times-close.png') });
-      return strip(page);
+      await page.locator('.side-rail-lower').screenshot({ path: path.join(folder, 'ci-times-close.png') });
+      return lower(page);
     },
     measurement: 'ci-times-close',
   }, {
-    name: 'map-with-ci-times-rail-collapsed',
+    name: 'rail-with-friction-bar-collapsed',
     prepare: async ({ page, settle }) => {
-      await page.evaluate(() => document.querySelector('main').style.setProperty('--rail-width', '0px'));
-      await page.evaluate(() => { const rail = document.querySelector('.side-rail'); if (rail) rail.hidden = true; });
+      await page.locator('.ci-times-bar[data-ci-bar="friction"] > summary').click();
       await settle(page, 6);
     },
-    measure: async ({ page }) => strip(page),
-    expect: found => { inCorner(found); assert.ok(found.box.left <= 16, 'at the map\'s left edge'); },
+    measure: async ({ page }) => lower(page),
+    expect: found => {
+      assert.deepEqual(found.bars.map(bar => bar.open), [true, false, true], 'the clicked bar collapsed, the others open');
+      assert.ok(found.bars[1].box.height < found.bars[0].box.height / 2, 'a collapsed bar is its header alone');
+      assert.deepEqual(found.bars.map(bar => bar.lines.length), [3, 1, 2], 'its figures are still carried');
+    },
+  }, {
+    name: 'map-with-rail-collapsed',
+    prepare: async ({ page, settle }) => {
+      await page.locator('.side-rail-toggle').click();
+      await settle(page, 6);
+    },
+    measure: async ({ page }) => gone(page),
+    expect: found => {
+      assert.equal(found.railHidden, true);
+      assert.equal(found.ciWidth + found.ciHeight, 0, 'the figures go with the rail, none left over the map');
+    },
   }],
 });

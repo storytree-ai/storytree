@@ -334,11 +334,11 @@ function railOf<View extends ForestGlobe>(c: Context<View>, name: string, surfac
   return mountRail(c.content, { project: name, tabs: (["sessions", "arcs"] as const).filter((tab: RailTab) => surfaceOn(surfaces, tab)), ...(toggleHost ? { toggleHost } : {}) });
 }
 
-function mountCiTimes<View extends ForestGlobe>(c: Context<View>, project: ProjectParts<View>): { stop(): void } {
+function mountCiTimes<View extends ForestGlobe>(c: Context<View>, project: ProjectParts<View>, rail: Rail): { stop(): void } {
   const ciHost = c.content.ownerDocument.createElement("aside");
   ciHost.className = "ci-times";
   ciHost.hidden = true;
-  c.content.append(ciHost);
+  rail.lower().append(ciHost);
   return project.ciTimes(ciHost);
 }
 
@@ -353,8 +353,10 @@ async function showForest<View extends ForestGlobe>(c: Context<View>, name: stri
   const project = c.parts.project(name, timedRead(c));
   mine.page = project.page;
   const rail = railOf(c, name, surfaces);
-  if (rail) mine.rail = rail;
-  mine.ciTimes = mountCiTimes(c, project);
+  if (rail) {
+    mine.rail = rail;
+    mine.ciTimes = mountCiTimes(c, project, rail);
+  }
   let started!: () => void;
   const startAfter = new Promise<void>((resolve) => { started = resolve; });
   const base: Base<View> = { c, name, mine, project, page: project.page, surfaces, rail, panelHost, drawn: { surveyed: {} }, started, startAfter };

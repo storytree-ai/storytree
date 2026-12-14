@@ -72,12 +72,16 @@ export class PgVectors implements VectorStore {
       const vector = vectors.get(key)!;
       return Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength);
     });
-    await this.#pool.query(
-      `INSERT INTO embedding (model, key, vector)
-       SELECT $1, key, vector FROM unnest($2::text[], $3::bytea[]) AS t(key, vector)
-       ON CONFLICT (model, key) DO NOTHING`,
-      [model, keys, blobs],
-    );
+    try {
+      await this.#pool.query(
+        `INSERT INTO embedding (model, key, vector)
+         SELECT $1, key, vector FROM unnest($2::text[], $3::bytea[]) AS t(key, vector)
+         ON CONFLICT (model, key) DO NOTHING`,
+        [model, keys, blobs],
+      );
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "42501") throw error;
+    }
     await this.#keep(model, vectors);
   }
 

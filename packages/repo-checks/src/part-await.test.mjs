@@ -20,10 +20,10 @@ const GUARDED = [
 
 const message = ({ module, line, pkg = "@storytree/agent-pool", kind = "verbs", from = "./verbs", chain }) => `${module}:${line} holds a top-level await, and ${pkg}'s ${kind} part ${from} reaches it by static import (${chain.join(" → ")}), so a factory plugin standing in for ${pkg} cannot load that part: the plugin loader requires it synchronously, which refuses a top-level await (escape_52f3a00865d7); run a script entry without await (main(...).then(...)) or reach the module by a dynamic import`;
 
-function workspace(t, files, { exports = { "./verbs": "./src/policy-verbs.mjs" }, storytree = { verbs: [{ from: "./verbs", export: "FAMILIES" }] } } = {}) {
+function workspace(t, files, { exports = { "./verbs": "./src/policy-verbs.mjs" }, storytree = { verbs: [{ from: "./verbs", export: "FAMILIES" }] }, imports } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "part-await-"));
   t.after(() => removeTemp(root));
-  const all = { [`${POOL}/package.json`]: JSON.stringify({ name: "@storytree/agent-pool", exports, storytree }), ...files };
+  const all = { [`${POOL}/package.json`]: JSON.stringify({ name: "@storytree/agent-pool", exports, storytree, ...(imports ? { imports } : {}) }), ...files };
   for (const [file, text] of Object.entries(all)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
@@ -147,4 +147,14 @@ test("8.55 · the .then guard form of a script entry passes, as does a module no
     "node_modules/left-pad/index.mjs": `await 1;\n`,
   });
   assert.deepEqual(await partAwaitProblems(root), []);
+});
+
+test("8.55 · a # specifier is followed through the importing module's own package's imports map into its file, so a part reaching a top-level await through a #alias is refused, and a # specifier the map does not name resolves to nothing (escape_52f3a00865d7, drill_f7f8f0b4d9b1)", async (t) => {
+  const root = workspace(t, {
+    [`${POOL}/src/policy-verbs.mjs`]: `import { RELEASE } from "#journey/release";\nimport "#journey/unmapped";\nexport const FAMILIES = [RELEASE];\n`,
+    [`${POOL}/src/release.ts`]: `export const RELEASE = await Promise.resolve("x");\n`,
+  }, { imports: { "#journey/release": "./src/release.ts" } });
+  assert.deepEqual(await partAwaitProblems(root), [
+    message({ module: `${POOL}/src/release.ts`, line: 1, chain: [`${POOL}/src/policy-verbs.mjs`, `${POOL}/src/release.ts`] }),
+  ]);
 });

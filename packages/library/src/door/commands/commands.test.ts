@@ -133,7 +133,7 @@ test("17.5 · library edit pr-cutover --at … --repository … writes the repos
   assert.deepEqual(await library.prCutover(), { at: "2026-11-02T09:00:00Z", repository: "storytree-ai/storytree", before: null }, "a deleted old repository");
 });
 
-test("17.12 · library edit --remove <field> removes an optional field, keeping the record and its other fields; a field the kind requires, one also given a value, or one on a story, capability or contract is refused with nothing written", async (t) => {
+test("17.12 · library edit --remove <field> removes an optional field, keeping the record and its other fields; a field the kind requires, one also given a value, or one on a story, capability or contract is refused with nothing written, a capability's parent with --parent none named as the way to clear it", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -166,6 +166,8 @@ test("17.12 · library edit --remove <field> removes an optional field, keeping 
   await refused({ fields: { trigger: "Daily" }, remove: ["trigger"] }, /--trigger.*--remove trigger|both/);
   const story = await library.addStory({ title: "Sign up", description: "Visitors sign up" });
   await refused({ id: story.id, remove: ["description"] }, /story/);
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  await refused({ id: form.id, remove: ["parent"] }, /--parent none/);
 });
 
 test("17.29 · library edit <question> --unbuilt records on a settled question the capabilities the owner's answer leaves unbuilt, as a comma-separated list; its wording stays refused", async (t) => {

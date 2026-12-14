@@ -7,7 +7,7 @@ import { waitUntil } from "@storytree/test-waits";
 import { openActivityLog } from "../activity/index.js";
 import { readContext } from "../context/index.js";
 import { claim, release, releaseFor } from "../claims/index.js";
-import { frictionParts } from "../friction/closing.js";
+import { frictionParts } from "@storytree/friction/closing";
 import { readSettings, setSetting } from "@storytree/project-and-caller";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";

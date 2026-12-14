@@ -9,7 +9,7 @@ import type { Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type VerbAnswer, type VerbContext } from "@storytree/library/verbs";
 
 import { withLibrary } from "../testing/pg.js";
-import { FRICTION_FAMILIES } from "../verbs.js";
+import { FRICTION_FAMILIES } from "../door/verbs.js";
 import { CaptureError, recordFriction, reinforceFriction } from "../index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -36,7 +36,7 @@ const report = (title: string, evidence = `src/${title}.ts: Error`) => ({ title,
 const filedNew = (title: string) => ({ ...report(title), "none-match": true });
 const resteer = { title: "Simpler", description: "Less UI", doing: "Many fields", redirect: "Just email", disposition: "taste", "judged-by": "owner" };
 
-test("17.1 · friction with vague evidence is refused and writes nothing; concrete evidence is captured with its writer", async () => {
+test("1.1 · friction with vague evidence is refused and writes nothing; concrete evidence is captured with its writer", async () => {
   await withLibrary(async (library) => {
     await inFolder("fix/mail", async (folder) => {
       await assert.rejects(run(library, folder, "session:s", "friction", "new", report("Slow", "It was slow and annoying")), (error: Error) => error instanceof CaptureError && /evidence must be concrete/.test(error.message));
@@ -52,7 +52,7 @@ test("17.1 · friction with vague evidence is refused and writes nothing; concre
   });
 });
 
-test("17.2 · a re-steer whose evidence is a paraphrase is refused; the quote and the self-report stay apart", async () => {
+test("1.2 · a re-steer whose evidence is a paraphrase is refused; the quote and the self-report stay apart", async () => {
   await withLibrary(async (library) => {
     await inFolder(undefined, async (folder) => {
       await assert.rejects(run(library, folder, "session:s", "resteer", "new", { ...resteer, evidence: "The owner wanted fewer fields" }), CaptureError);
@@ -67,7 +67,7 @@ test("17.2 · a re-steer whose evidence is a paraphrase is refused; the quote an
   });
 });
 
-test("17.3 · reinforce appends a dated recurrence on the calling branch to the existing friction, keeping the route of a routed one", async (t) => {
+test("1.3 · reinforce appends a dated recurrence on the calling branch to the existing friction, keeping the route of a routed one", async (t) => {
   pinDay(t);
   await withLibrary(async (library) => {
     await inFolder("fix/mail", async (folder) => {
@@ -90,7 +90,7 @@ test("17.3 · reinforce appends a dated recurrence on the calling branch to the 
   });
 });
 
-test("17.4 · capture stamps the calling folder's branch and UTC date and refuses a fourth report on that branch that day, routed ones counted, naming the cap and friction reinforce, with nothing written; a defect with no failure mode is refused", async (t) => {
+test("1.4 · capture stamps the calling folder's branch and UTC date and refuses a fourth report on that branch that day, routed ones counted, naming the cap and friction reinforce, with nothing written; a defect with no failure mode is refused", async (t) => {
   pinDay(t);
   await withLibrary(async (library) => {
     await inFolder("fix/mail", async (folder) => {
@@ -119,7 +119,7 @@ test("17.4 · capture stamps the calling folder's branch and UTC date and refuse
   });
 });
 
-test("17.5 · reinforcing through the public capture function appends dated concrete evidence to the same item, keeps a routed one's route and reopens a dismissed one; invalid recurrences write nothing", async (t) => {
+test("1.5 · reinforcing through the public capture function appends dated concrete evidence to the same item, keeps a routed one's route and reopens a dismissed one; invalid recurrences write nothing", async (t) => {
   pinDay(t);
   await withLibrary(async (library) => {
     const friction = await recordFriction(library, report("Slow mail", "src/mail.ts: TimeoutError"));
@@ -139,7 +139,7 @@ test("17.5 · reinforcing through the public capture function appends dated conc
   });
 });
 
-test("17.6 · the daily cap counts each writer's own reports: on a branch every session shares, a second session's report is accepted after another filed three that day, and each is still refused its own fourth; a report whose writer was not recorded counts toward every writer's three", async (t) => {
+test("1.6 · the daily cap counts each writer's own reports: on a branch every session shares, a second session's report is accepted after another filed three that day, and each is still refused its own fourth; a report whose writer was not recorded counts toward every writer's three", async (t) => {
   pinDay(t);
   await withLibrary(async (library) => {
     await inFolder("main", async (folder) => {
@@ -156,7 +156,7 @@ test("17.6 · the daily cap counts each writer's own reports: on a branch every 
   });
 });
 
-test("17.7 · a re-steer whose evidence is the user's exact words without quotation marks is refused naming the step that passes, and the same words inside double quotation marks are then recorded", async () => {
+test("1.7 · a re-steer whose evidence is the user's exact words without quotation marks is refused naming the step that passes, and the same words inside double quotation marks are then recorded", async () => {
   await withLibrary(async (library) => {
     await inFolder(undefined, async (folder) => {
       const words = "I know Your Feed was meant for part 5, but the tests expect the tab to be there as soon as people can sign in. Can you add it now?";

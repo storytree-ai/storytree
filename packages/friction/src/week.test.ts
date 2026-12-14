@@ -21,7 +21,7 @@ async function fileAt(t: TestContext, library: Library, at: number, title: strin
   });
 }
 
-test("17.37 · frictionWeek counts the reports created in [now less 7 days, now], settled ones included, and the recurrences dated on the 7 UTC days ending on now's day, on reports of any age", async (t) => {
+test("1.25 · frictionWeek counts the reports created in [now less 7 days, now], settled ones included, and the recurrences dated on the 7 UTC days ending on now's day, on reports of any age", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
   await withLibrary(async (library) => {
     const dismissed = await fileAt(t, library, NOW.getTime() - 3 * 24 * 60 * 60 * 1000, "dismissed in the week");
@@ -39,7 +39,7 @@ test("17.37 · frictionWeek counts the reports created in [now less 7 days, now]
   });
 });
 
-test("17.37 · frictionWeek over a library with no friction, or none in the week, is zero and zero", async (t) => {
+test("1.25 · frictionWeek over a library with no friction, or none in the week, is zero and zero", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
   await withLibrary(async (library) => {
     assert.deepEqual(await frictionWeek(library, NOW), { filed: 0, recurrences: 0 });
@@ -49,7 +49,7 @@ test("17.37 · frictionWeek over a library with no friction, or none in the week
   });
 });
 
-test("17.37 · frictionWeek of a product project counts its factory's friction, not the product's own", async (t) => {
+test("1.25 · frictionWeek of a product project counts its factory's friction, not the product's own", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
   await withProduct(async (product, factory) => {
     await fileAt(t, factory, NOW.getTime() - 24 * 60 * 60 * 1000, "factory friction", ["2026-03-10", "2026-03-11"]);

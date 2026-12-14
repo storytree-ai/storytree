@@ -17,7 +17,7 @@ function friction(library: Library, title: string, branch?: string) {
   });
 }
 
-test("17.8 · the friction drain takes three open reports from other branches, most recurrences first and oldest first on ties", async () => {
+test("1.8 · the friction drain takes three open reports from other branches, most recurrences first and oldest first on ties", async () => {
   await withLibrary(async (library) => {
     const own = await friction(library, "Own report", "claude/me");
     const routed = await friction(library, "Routed report", "claude/other");
@@ -41,7 +41,7 @@ test("17.8 · the friction drain takes three open reports from other branches, m
   });
 });
 
-test("17.9 · route records the routing judgement with its reason, and refuses a route with no reason", async () => {
+test("1.9 · route records the routing judgement with its reason, and refuses a route with no reason", async () => {
   await withLibrary(async (library) => {
     const report = await friction(library, "Seed refused", "claude/other");
     const { cursor } = await library.changesSince(0);
@@ -55,7 +55,7 @@ test("17.9 · route records the routing judgement with its reason, and refuses a
   });
 });
 
-test("17.10 · a tool route needs an open increment naming this friction, unless a delivered remedy is stamped", async () => {
+test("1.10 · a tool route needs an open increment naming this friction, unless a delivered remedy is stamped", async () => {
   await withLibrary(async (library) => {
     const report = await friction(library, "Seed refused", "claude/other");
     const arc = await library.createArc({ title: "Seeding", intent: "Seed live", endState: "Seed works" });
@@ -84,7 +84,7 @@ test("17.10 · a tool route needs an open increment naming this friction, unless
   });
 });
 
-test("17.11 · a report already routed is routed again only to the same route; routing it elsewhere is refused naming the earlier route and its reason, and nothing is written (regression, 2026-10-01: two passes 23 s apart, the later route silently replacing the earlier)", async () => {
+test("1.11 · a report already routed is routed again only to the same route; routing it elsewhere is refused naming the earlier route and its reason, and nothing is written (regression, 2026-10-01: two passes 23 s apart, the later route silently replacing the earlier)", async () => {
   await withLibrary(async (library) => {
     const report = await friction(library, "Seed refused", "claude/other");
     await route(library, report.id, "edit-existing", "Edited the seeding note in place.", { dischargedBy: "#8" });
@@ -98,7 +98,7 @@ test("17.11 · a report already routed is routed again only to the same route; r
   });
 });
 
-test("17.12 · every route but nothing needs an open increment remedying the report or a delivery stamp, and the drain offers a reopened report again, to be routed afresh", async () => {
+test("1.12 · every route but nothing needs an open increment remedying the report or a delivery stamp, and the drain offers a reopened report again, to be routed afresh", async () => {
   await withLibrary(async (library) => {
     const arc = await library.createArc({ title: "Seeding", intent: "Seed live", endState: "Seed works" });
     for (const to of ["adr", "principle", "guardrail", "process", "definition", "edit-existing"] as const) {
@@ -123,7 +123,7 @@ test("17.12 · every route but nothing needs an open increment remedying the rep
   });
 });
 
-test("17.13 · the friction drain leases what it lists to the session that asked: a second session draining meanwhile gets the next unleased reports, a route ends the lease, and a lapsed lease frees the report", async () => {
+test("1.13 · the friction drain leases what it lists to the session that asked: a second session draining meanwhile gets the next unleased reports, a route ends the lease, and a lapsed lease frees the report", async () => {
   await withLibrary(async (library) => {
     for (const name of ["A", "B", "C", "D", "E"]) await friction(library, `Report ${name}`, "claude/other");
     const [a, b, c, d, e] = await openFriction(library, { branch: "claude/me" });
@@ -144,7 +144,7 @@ test("17.13 · the friction drain leases what it lists to the session that asked
   });
 });
 
-test("17.13 · two sessions draining at the same moment are never handed the same report", async () => {
+test("1.13 · two sessions draining at the same moment are never handed the same report", async () => {
   await withLibrary(async (library) => {
     for (const name of ["A", "B", "C", "D", "E", "F"]) await friction(library, `Report ${name}`, "claude/other");
     const [first, second] = await Promise.all(["session:one", "session:two"].map((actor) => frictionDrain(library, { branch: "claude/me", writer: { actor } })));
@@ -154,7 +154,7 @@ test("17.13 · two sessions draining at the same moment are never handed the sam
   });
 });
 
-test("17.14 · route checks whether a report is already routed inside its write: a pass that read the report before another pass's route committed is refused, and nothing is written (regression, friction_2a561540827c: routed both ways 12 s apart)", async () => {
+test("1.14 · route checks whether a report is already routed inside its write: a pass that read the report before another pass's route committed is refused, and nothing is written (regression, friction_2a561540827c: routed both ways 12 s apart)", async () => {
   await withLibrary(async (library) => {
     const report = await friction(library, "Seed refused", "claude/other");
     const read = await library.search("");
@@ -173,7 +173,7 @@ test("17.14 · route checks whether a report is already routed inside its write:
   });
 });
 
-test("17.23 · routing a report with a theme records the route and reason on every report in it, each linked to the one routed, judging a dismissed one again; a report in it routed another way, or a forward route with no live remedy naming each report, is refused and nothing is written (ADR-1241)", async () => {
+test("1.15 · routing a report with a theme records the route and reason on every report in it, each linked to the one routed, judging a dismissed one again; a report in it routed another way, or a forward route with no live remedy naming each report, is refused and nothing is written (ADR-1241)", async () => {
   await withLibrary(async (library) => {
     const lead = await friction(library, "Push refused", "claude/other");
     const repeat = await friction(library, "Push refused again", "codex/third");
@@ -218,7 +218,7 @@ test("17.23 · routing a report with a theme records the route and reason on eve
   });
 });
 
-test("17.38 · routing a theme whose report already links a lookalike records the route on both without adding the reverse link that would close a loop; a theme link that would close a loop through other artifacts is still refused and nothing is written", async () => {
+test("1.26 · routing a theme whose report already links a lookalike records the route on both without adding the reverse link that would close a loop; a theme link that would close a loop through other artifacts is still refused and nothing is written", async () => {
   await withLibrary(async (library) => {
     const lookalike = await friction(library, "Push refused again", "codex/third");
     const lead = await library.writeKnowledge("friction", {

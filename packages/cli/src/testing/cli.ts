@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { setUpProject } from "@storytree/app-setup/project";
 import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
-import { frictionParts } from "@storytree/session-management/friction/closing";
+import { frictionParts } from "@storytree/friction/closing";
 import { removeTemp } from "@storytree/test-waits";
 
 import { buildCommand } from "../bins/build.js";

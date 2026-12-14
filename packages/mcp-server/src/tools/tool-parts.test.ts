@@ -9,7 +9,7 @@ import { useStoryKinds } from "@storytree/library";
 import { librarianToolParts } from "@storytree/library/librarian";
 import { mapToolParts } from "@storytree/map/tools";
 import { hookToolParts } from "@storytree/session-management";
-import { frictionParts } from "@storytree/session-management/friction/closing";
+import { frictionParts } from "@storytree/friction/closing";
 import { sessionToolParts } from "@storytree/session-management/tools";
 import { removeTemp } from "@storytree/test-waits";
 
@@ -31,19 +31,19 @@ test("6.75 the tool server mounts the tool parts its story packages' manifests n
   assert.deepEqual(served("another-project"), [false, true, true, true, true], "another project gets all but the librarian's (ADR-0644 U1)");
 });
 
-test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent runner, escape and drill, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Session management, and feedback, from Surface feedback, and hands Session management's friction closing step through useStoryKinds", async (t) => {
+test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent runner, escape and drill, from CI harvest, measure, from Code measures, pin, from Code map, friction and resteer, from Friction, and feedback, from Surface feedback, and hands Friction's closing step through useStoryKinds", async (t) => {
   assert.equal(import.meta.resolve("#parts/storyKinds"), new URL("../parts/story-kinds.ts", import.meta.url).href);
   const { default: storyKinds } = await import("#parts/storyKinds");
   const recordKinds = storyKinds.parts.flatMap((part, index) => "kind" in part ? [{ kind: part.kind, owner: storyKinds.owners[index] }] : []);
   assert.deepEqual(
     [recordKinds.map((part) => part.kind), recordKinds.map((part) => part.owner)],
-    [["pool-policy", "escape", "drill", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "ci-harvest", "code-measures", "map", "session-management", "session-management", "surface-feedback"]],
+    [["pool-policy", "escape", "drill", "measure", "pin", "friction", "resteer", "feedback"], ["agent-pool", "ci-harvest", "ci-harvest", "code-measures", "map", "friction", "friction", "surface-feedback"]],
   );
   const frictionClosing = frictionParts.find((part) => "remedies" in part)!;
   const closing = storyKinds.parts.flatMap((part, index) => part === frictionClosing ? [{ part, owner: storyKinds.owners[index] }] : []);
-  assert.deepEqual(closing, [{ part: frictionClosing, owner: "session-management" }], "the closing step is composed once, as Session management's");
+  assert.deepEqual(closing, [{ part: frictionClosing, owner: "friction" }], "the closing step is composed once, as Friction's");
   const handed = storyKinds.parts.flatMap((part, index) => frictionParts.includes(part as never) ? [storyKinds.owners[index]] : []);
-  assert.deepEqual(handed, frictionParts.map(() => "session-management"), "every part Session management hands, its two kinds and its closing step, is composed once, as its own");
+  assert.deepEqual(handed, frictionParts.map(() => "friction"), "every part Friction hands, its two kinds and its closing step, is composed once, as its own");
   t.after(useStoryKinds(storyKinds.parts));
   await withProject(async ({ library }) => {
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
@@ -69,13 +69,15 @@ test("6.95 the tool server serves no tool of a part this computer switches off, 
   };
   const all = await served([]);
   assert.ok(all.includes("hook_event"), "Session management's hook tool is served with nothing off");
-  const declaredTools = ["record_friction", "friction_drain", "route", "name_session", "close_out", "file_owners"];
-  for (const tool of declaredTools) assert.ok(all.includes(tool), `${tool}, declared on a verb, is served with nothing off`);
+  const frictionTools = ["record_friction", "friction_drain", "route"];
+  const declaredTools = ["name_session", "close_out", "file_owners"];
+  for (const tool of [...frictionTools, ...declaredTools]) assert.ok(all.includes(tool), `${tool}, declared on a verb, is served with nothing off`);
   const partTools = ["claim", "release", "make_workspace", "attach_workspace", "stale_claims", "read_context", "list_own_runs", "list_all_runs", "stop_own_run", "clear_own_runs", "report", "land", "present_question"];
   for (const tool of partTools) assert.ok(all.includes(tool), `${tool}, Session management's tool part, is served with nothing off`);
   const sessionsOff = await served(["session-management"]);
   for (const tool of declaredTools) assert.ok(!sessionsOff.includes(tool), `${tool}, declared on Session management's verbs, goes with it`);
   for (const tool of partTools) assert.ok(!sessionsOff.includes(tool), `${tool}, in Session management's tool part, goes with it`);
+  for (const tool of frictionTools) assert.ok(sessionsOff.includes(tool), `${tool}, declared on Friction's verbs, stays with Session management off`);
   assert.ok(!sessionsOff.includes("hook_event"), "its hook tool goes with it");
   assert.ok(sessionsOff.includes("check_setup"), "the server's own tools stay");
   const mapTools = ["focus", "health_worklist"];

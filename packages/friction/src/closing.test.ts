@@ -16,7 +16,7 @@ const report = async (library: Library, judgement: Record<string, string> = {}):
 };
 const frictionOf = async (library: Library, id: string): Promise<Record<string, unknown>> => ((await library.get(id))?.fields ?? {}) as Record<string, unknown>;
 
-test("17.28 · Closing an increment as landed resolves each friction in its remedies, stamped with its pull request (the increment when it has none), and a closure corrected to landed does the same", async () => {
+test("1.16 · Closing an increment as landed resolves each friction in its remedies, stamped with its pull request (the increment when it has none), and a closure corrected to landed does the same", async () => {
   useStoryKinds(frictionParts);
   await withLibrary(async (library) => {
     const arc = await library.createArc(ARC);
@@ -45,7 +45,7 @@ test("17.28 · Closing an increment as landed resolves each friction in its reme
   });
 });
 
-test("17.29 · Closing an increment failed or withdrawn returns each friction in its remedies that reads routed to open, its route cleared, unless another open increment still remedies it; a closure corrected from landed does the same to the reports it resolved", async () => {
+test("1.17 · Closing an increment failed or withdrawn returns each friction in its remedies that reads routed to open, its route cleared, unless another open increment still remedies it; a closure corrected from landed does the same to the reports it resolved", async () => {
   useStoryKinds(frictionParts);
   await withLibrary(async (library) => {
     const arc = await library.createArc(ARC);

@@ -9,13 +9,13 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 import type { Library } from "@storytree/library";
 import { consumersOf, mounted, VerbRefusal, type DoorWords, type VerbContext } from "@storytree/library/verbs";
 
-import { recordFriction } from "./filing/capture.js";
-import { withLibrary, withProduct } from "./testing/pg.js";
+import { recordFriction } from "../filing/capture.js";
+import { withLibrary, withProduct } from "../testing/pg.js";
 import { FRICTION_FAMILIES, FRICTION_TOOLS } from "./verbs.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
-test("17.17 · Session management declares the `friction` and `resteer` families the command line lists 13th and 14th: friction filed on one branch, with its links and the writer, is drained on another", async () => {
+test("2.3 · Session management declares the `friction` and `resteer` families the command line lists 13th and 14th: friction filed on one branch, with its links and the writer, is drained on another", async () => {
   await withLibrary(async (library) => {
     const [friction, resteer] = ["friction", "resteer"].map((name) => FRICTION_FAMILIES.find((family) => family.name === name)!);
     assert.deepEqual([friction!.order, resteer!.order], [13, 14]);
@@ -60,7 +60,7 @@ async function onBranch(library: Library, branch: string, body: (context: VerbCo
   }
 }
 
-test("17.15 · `friction route` records the route and reason with the writer; a tool route with no remedy is refused unchanged and writes nothing", async () => {
+test("2.1 · `friction route` records the route and reason with the writer; a tool route with no remedy is refused unchanged and writes nothing", async () => {
   await withLibrary(async (library) => {
     await onBranch(library, "main", async (context) => {
       const note = await recordFriction(library, { title: "Slow mail", description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers cannot join" });
@@ -76,7 +76,7 @@ test("17.15 · `friction route` records the route and reason with the writer; a 
   });
 });
 
-test("17.16 · `friction drain` lists the unrouted reports other branches filed for the calling branch, most recurrences first, and says how many more wait", async () => {
+test("2.2 · `friction drain` lists the unrouted reports other branches filed for the calling branch, most recurrences first, and says how many more wait", async () => {
   await withLibrary(async (library) => {
     const fields = { description: "Delay", statement: "Timeout", evidence: "src/mail.ts: Error", impact: "Wait" };
     const provenance = (branch: string) => ({ branch, date: "2026-09-29", source: "retro" as const });
@@ -102,7 +102,7 @@ test("17.16 · `friction drain` lists the unrouted reports other branches filed 
   });
 });
 
-test("17.18 · Session management declares record_friction, reinforce, record_resteer, friction_drain and route as tools, the drain an agent's alone, and its refusals are verb refusals, which each door answers as a refusal", async () => {
+test("2.4 · Session management declares record_friction, reinforce, record_resteer, friction_drain and route as tools, the drain an agent's alone, and its refusals are verb refusals, which each door answers as a refusal", async () => {
   const tools = FRICTION_TOOLS.flatMap((one) => (mounted(one.tool) ? [one.tool.name] : []));
   assert.deepEqual(tools.sort(), ["friction_drain", "record_friction", "record_resteer", "reinforce", "route"]);
   assert.deepEqual(consumersOf(FRICTION_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "friction_drain")!), ["agent"]);
@@ -115,7 +115,7 @@ test("17.18 · Session management declares record_friction, reinforce, record_re
   });
 });
 
-test("17.19 · Friction marked about storytree is kept in the user's library and its reply carries a pre-filled GitHub issue draft, the paths and project name stripped, without telling the agent to offer it; storytree sends nothing", async () => {
+test("2.5 · Friction marked about storytree is kept in the user's library and its reply carries a pre-filled GitHub issue draft, the paths and project name stripped, without telling the agent to offer it; storytree sends nothing", async () => {
   await withLibrary(async (library) => {
     await onBranch(library, "main", async (context) => {
       const project = { ...context, project: "acme-shop" };
@@ -157,7 +157,7 @@ test("17.19 · Friction marked about storytree is kept in the user's library and
   });
 });
 
-test("17.20 · record_resteer records the call an agent makes from its purpose: what the user redirected it to and their quoted words, its title, description, what it was doing, disposition and judge defaulted; a call missing either is refused in one line naming both", async () => {
+test("2.6 · record_resteer records the call an agent makes from its purpose: what the user redirected it to and their quoted words, its title, description, what it was doing, disposition and judge defaulted; a call missing either is refused in one line naming both", async () => {
   const resteer = FRICTION_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "record_resteer")!;
   assert.deepEqual(Object.entries(resteer.inputs).filter(([, input]) => !("optional" in input && input.optional === true)).map(([name]) => name), [], "a door asks for no field up front");
   await withLibrary(async (library) => {
@@ -194,7 +194,7 @@ test("17.20 · record_resteer records the call an agent makes from its purpose: 
   });
 });
 
-test("17.21 · Filing friction through either door first shows the closest earlier reports, open, resolved and dismissed alike, by id, title, state and recurrences, writing nothing, with how to reinforce one; it files new only when told none matches (ADR-1233)", async () => {
+test("2.7 · Filing friction through either door first shows the closest earlier reports, open, resolved and dismissed alike, by id, title, state and recurrences, writing nothing, with how to reinforce one; it files new only when told none matches (ADR-1233)", async () => {
   await withLibrary(async (library) => {
     await onBranch(library, "main", async (context) => {
       const mail = { title: "Slow mail", description: "Mail is delayed", statement: "Sending times out", evidence: "src/mail.ts: TimeoutError after 30 seconds", impact: "Readers cannot join" };
@@ -227,7 +227,7 @@ test("17.21 · Filing friction through either door first shows the closest earli
   });
 });
 
-test("17.22 · The friction drain shows each report it offers with its lookalikes: the closest reports filed in the last four weeks, open, routed and settled alike, never itself, by id, state, recurrences and filing day (ADR-1241)", async () => {
+test("2.8 · The friction drain shows each report it offers with its lookalikes: the closest reports filed in the last four weeks, open, routed and settled alike, never itself, by id, state, recurrences and filing day (ADR-1241)", async () => {
   await withLibrary(async (library) => {
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
     const mail = { description: "Mail is delayed", statement: "Sending times out", evidence: "src/mail.ts: TimeoutError after 30 seconds", impact: "Readers cannot join" };
@@ -249,7 +249,7 @@ test("17.22 · The friction drain shows each report it offers with its lookalike
   });
 });
 
-test("17.24 · A friction report names the increment it happened in: record_friction takes it as increment, kept on the report; an increment given in links is refused naming the increment field, and an increment that is not a live increment is refused, nothing written", async () => {
+test("2.9 · A friction report names the increment it happened in: record_friction takes it as increment, kept on the report; an increment given in links is refused naming the increment field, and an increment that is not a live increment is refused, nothing written", async () => {
   await withLibrary(async (library) => {
     await onBranch(library, "fix/health", async (context) => {
       const story = await library.addStory({ title: "Local health" });
@@ -269,7 +269,7 @@ test("17.24 · A friction report names the increment it happened in: record_fric
   });
 });
 
-test("17.25 · A friction report records what its filing was shown: the ids of the closest earlier reports and whether it was filed new past them, an empty list when none was shown; one filed with no lookup records that none ran", async () => {
+test("2.10 · A friction report records what its filing was shown: the ids of the closest earlier reports and whether it was filed new past them, an empty list when none was shown; one filed with no lookup records that none ran", async () => {
   await withLibrary(async (library) => {
     await onBranch(library, "main", async (context) => {
       const mail = { title: "Slow mail", description: "Mail is delayed", statement: "Sending times out", evidence: "src/mail.ts: TimeoutError after 30 seconds", impact: "Readers cannot join" };
@@ -288,7 +288,7 @@ test("17.25 · A friction report records what its filing was shown: the ids of t
   });
 });
 
-test("17.26 · A re-steer names the increment it redirected: record_resteer takes it as increment, kept on the re-steer, and says so before the call; an increment given in links is refused naming the increment field, and an increment that is not a live increment is refused, nothing written", async () => {
+test("2.11 · A re-steer names the increment it redirected: record_resteer takes it as increment, kept on the re-steer, and says so before the call; an increment given in links is refused naming the increment field, and an increment that is not a live increment is refused, nothing written", async () => {
   const resteer = FRICTION_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "record_resteer")!;
   assert.match((resteer.inputs as Record<string, { describe: string }>).increment!.describe, /increment/, "the tool names the field before the call");
   await withLibrary(async (library) => {
@@ -309,7 +309,7 @@ test("17.26 · A re-steer names the increment it redirected: record_resteer take
   });
 });
 
-test("17.27 · Friction filed in a product project is written to its factory's library, marked with the project and the product's increment it happened in, where the factory's drain sees it, and a recurrence of it is added there too; a link to the product's own memory is refused, nothing written (ADR-1331 D5)", async () => {
+test("2.12 · Friction filed in a product project is written to its factory's library, marked with the project and the product's increment it happened in, where the factory's drain sees it, and a recurrence of it is added there too; a link to the product's own memory is refused, nothing written (ADR-1331 D5)", async () => {
   await withProduct(async (product, factory) => {
     const principle = await factory.writeKnowledge("principle", { title: "Test first", description: "Test first.", statement: "Write the test first.", why: "It helps.", howToApply: "Do it." });
     const memory = await product.recordDecision({ title: "Prices in pounds", text: "The site shows pounds.", status: "accepted" });

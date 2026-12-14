@@ -4,7 +4,7 @@ import path from "node:path";
 import { connect, useStoryKinds, type Library } from "@storytree/library";
 
 import { openActivityLog, type ActivityLog } from "@storytree/session-management";
-import { frictionParts } from "@storytree/session-management/friction/closing";
+import { frictionParts } from "@storytree/friction/closing";
 import { idOf, type Agent } from "./agent.js";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";

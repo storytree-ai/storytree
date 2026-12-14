@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
-import { withLibrary } from "../friction/testing/pg.js";
+import { withLibrary } from "../testing/library.js";
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptJournal } from "./testing/question-prep.js";
 

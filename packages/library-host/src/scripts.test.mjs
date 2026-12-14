@@ -56,7 +56,7 @@ test("plugin-loader 3.3 · smoke.mjs's real branch hands Session management's fr
   t.after(() => removeTemp(home));
   const smoke = new URL('./smoke.mjs', import.meta.url).href;
   const registry = new URL('../../library/src/work/in-flight/closing-steps.ts', import.meta.url).href;
-  const parts = new URL('../../session-management/src/friction/closing.ts', import.meta.url).href;
+  const parts = new URL('../../friction/src/closing.ts', import.meta.url).href;
   const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
 import assert from 'node:assert/strict';
 try { await import(${JSON.stringify(smoke)}); }

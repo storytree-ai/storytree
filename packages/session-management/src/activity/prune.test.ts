@@ -5,7 +5,7 @@ import { connect, type Line, type NewLine } from "@storytree/library";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
-import { withLibrary } from "../friction/testing/pg.js";
+import { withLibrary } from "../testing/library.js";
 import { laneRows } from "../measures/lanes.js";
 import { openActivityLog } from "./index.js";
 import { ACTIVITY_FAMILIES } from "./verbs.js";

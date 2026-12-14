@@ -16,36 +16,46 @@ const BASE: CiTimesReading = {
   queue: { reds: 22, runs: 100 },
   now: { inCi: 2, inQueue: 1 },
 };
-const MERGE = "To merge 36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const LEGS_ITEM = '<span class="ci-times-item" data-ci-times="legs">Checks 13 min · Queue 14 min</span>';
+const CYCLES_LINE = "2.3 CI cycles, 0.7 failed";
 const USAGE = [{ engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
 
-const lines = (html: string) => html.split("</span><span class=\"ci-times-item\"").map((line) => line.split(/<[^<>]*>/).join("").replace(/^[^>]*>/, ""));
+const strip = (html: string) => html.split(/<[^<>]*>/).join("");
+const bars = (html: string) => [...html.matchAll(/<details\b([^<>]*)>([\s\S]*?)<\/details>/g)].map(([, tag, inner]) => ({
+  bar: /data-ci-bar="([^"]*)"/.exec(tag!)?.[1],
+  lines: inner!.replace(/<summary\b[\s\S]*?<\/summary>/, "").split(/<[a-z]+ class="ci-times-item"/).slice(1).map((one) => strip(one).replace(/^[^>]*>/, "").trim()),
+}));
+const ciLines = (reading: CiTimesReading) => bars(renderCiTimes(reading, NOW)).find(({ bar }) => bar === "ci")!.lines;
 
 function host(): CiTimesHost {
   class Sheet { text = ""; replaceSync(text: string) { this.text = text; } }
-  return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } } };
+  return { hidden: false, innerHTML: "", title: "", ownerDocument: { adoptedStyleSheets: [], defaultView: { CSSStyleSheet: Sheet } }, addEventListener() {} };
 }
 
-test("6.22 · the strip shows 'Checks <n> min · Queue <n> min' as its own item right after time to merge, in the strip's minutes wording", () => {
+test("6.22 · the CI bar shows 'Checks <n> min · Queue <n> min' as its own item right after time to merge, in the CI bar's minutes wording", () => {
   const html = renderCiTimes(BASE, NOW);
-  assert.ok(html.endsWith(LEGS_ITEM), html);
-  assert.deepEqual(lines(html), [MERGE, "Checks 13 min · Queue 14 min"]);
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, legs: { checks: 90, queue: 29.4, pulls: [] } }, NOW)), [MERGE, "Checks 1 h 30 · Queue 29 min"]);
+  assert.ok(html.includes(`</span></span>${LEGS_ITEM}</details>`), html);
+  assert.deepEqual(ciLines(BASE), [MERGE, "Checks 13 min · Queue 14 min"]);
+  assert.deepEqual(ciLines({ ...BASE, legs: { checks: 90, queue: 29.4, pulls: [] } }), [MERGE, "Checks 1 h 30 · Queue 29 min"]);
   assert.equal(ciTimesLines(BASE, NOW).legs, "Checks 13 min · Queue 14 min");
 });
 
-test("6.22 · the legs item sits between time to merge and the cycle, review, friction and usage items", () => {
+test("6.22 · the legs item sits in the CI bar between time to merge and the CI cycles and review items, with friction and usage in their own bars", () => {
   const full: CiTimesReading = { ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: { filed: 3, recurrences: 5 }, usage: USAGE };
-  assert.deepEqual(lines(renderCiTimes(full, NOW)), [MERGE, "Checks 13 min · Queue 14 min", "2.3 runs to merge, 0.7 failed", "2.5 reviews to merge", "Friction 3 this week", "Claude"]);
+  assert.deepEqual(bars(renderCiTimes(full, NOW)).map(({ bar, lines }) => [bar, lines]), [
+    ["ci", [MERGE, "Checks 13 min · Queue 14 min", CYCLES_LINE, "2.5 reviews to merge"]],
+    ["friction", ["Friction 3 this week"]],
+    ["usage", ["Claude"]],
+  ]);
 });
 
 test("6.22 · a leg with no passing run shows '—' and with neither leg there is no legs item and no legs line", () => {
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, legs: { checks: 12.5, pulls: [] } }, NOW)), [MERGE, "Checks 13 min · Queue —"]);
-  assert.deepEqual(lines(renderCiTimes({ ...BASE, legs: { queue: 14, pulls: [] } }, NOW)), [MERGE, "Checks — · Queue 14 min"]);
+  assert.deepEqual(ciLines({ ...BASE, legs: { checks: 12.5, pulls: [] } }), [MERGE, "Checks 13 min · Queue —"]);
+  assert.deepEqual(ciLines({ ...BASE, legs: { queue: 14, pulls: [] } }), [MERGE, "Checks — · Queue 14 min"]);
   assert.equal(ciTimesLines({ ...BASE, legs: { queue: 14, pulls: [] } }, NOW).legs, "Checks — · Queue 14 min");
   const none: CiTimesReading = { ...BASE, legs: { pulls: [] } };
-  assert.deepEqual(lines(renderCiTimes(none, NOW)), [MERGE]);
+  assert.deepEqual(ciLines(none), [MERGE]);
   assert.doesNotMatch(renderCiTimes(none, NOW), /data-ci-times="legs"/);
   assert.equal("legs" in ciTimesLines(none, NOW), false);
 });
@@ -58,7 +68,7 @@ test("6.22 · the hover says, directly after the to-merge line, that Checks and 
   const hover = shown.title.split("\n");
   assert.equal(hover.length, 4);
   assert.match(hover[1]!, /^To merge: /);
-  assert.match(hover[3]!, /^Runs to merge: /);
+  assert.match(hover[3]!, /^CI cycles: /);
   for (const part of [/Checks/, /median passing pull.request run/i, /Queue/, /median passing merge.queue run/i, /last 7 days/, /independent medians/, /do not add up to time to merge/]) assert.match(hover[2]!, part);
 
   const bare = host();

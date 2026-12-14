@@ -6,7 +6,7 @@ async function fenceCall(harness) {
     const input = readFileSync(0, "utf8");
     const { register } = await import("tsx/esm/api");
     register();
-    const module = process.env.STORYTREE_COLD_BLIND_MODULE || fileURLToPath(new URL("./cold-blind.ts", import.meta.url));
+    const module = process.env.STORYTREE_COLD_BLIND_MODULE || fileURLToPath(new URL("../hooks/cold-blind.ts", import.meta.url));
     const fence = await import(pathToFileURL(module).href);
     const answer = await fence.coldBlindHook({ harness, input, env: process.env, readRules: (increment) => fence.libraryRules(increment), cacheDir: fence.coldBlindCache(), library: fence.libraryIdentity() });
     if (answer !== undefined) process.stdout.write(answer);

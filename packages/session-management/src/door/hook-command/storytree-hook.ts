@@ -2,12 +2,12 @@ import { spawn } from "node:child_process";
 
 import { storytreeHome } from "@storytree/project-and-caller";
 
-import type { DeclaredCapabilities, ReadsCode } from "../claims/edit-gate.js";
-import { deafIfHandingOffAtOnce } from "../hooks/at-once.js";
-import { limitOf } from "../hooks/learned-limits.js";
-import { remoteLibrary } from "../hooks/remote-turn.js";
-import { OBSERVE_STEP } from "../hooks/shell-edits.js";
-import { atDeadline, BACKGROUND, HANDED, HookClock, hookDeadline, recordHookTime, runHook, statusLine, UPKEEP, UPKEEP_DEADLINE_MS } from "../hooks/index.js";
+import type { DeclaredCapabilities, ReadsCode } from "../../claims/edit-gate.js";
+import { deafIfHandingOffAtOnce } from "../../hooks/at-once.js";
+import { limitOf } from "../../hooks/learned-limits.js";
+import { remoteLibrary } from "../../hooks/remote-turn.js";
+import { OBSERVE_STEP } from "../../hooks/shell-edits.js";
+import { atDeadline, BACKGROUND, HANDED, HookClock, hookDeadline, recordHookTime, runHook, statusLine, UPKEEP, UPKEEP_DEADLINE_MS } from "../../hooks/index.js";
 
 export type { DeclaredCapabilities, ReadsCode };
 

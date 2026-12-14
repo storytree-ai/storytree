@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node packages/session-management/src/hooks/cold-blind-entry.mjs codex",
+            "command": "node packages/session-management/src/door/cold-blind-entry.mjs codex",
             "timeout": 10
           }
         ]

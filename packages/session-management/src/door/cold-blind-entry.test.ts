@@ -5,9 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const HOOKS = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HOOKS, "..", "..", "..", "..");
-const ENTRY = path.join(HOOKS, "cold-blind-entry.mjs");
+const DOOR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(DOOR, "..", "..", "..", "..");
+const ENTRY = path.join(DOOR, "cold-blind-entry.mjs");
 
 type HookEntry = { matcher?: string; hooks: { type: string; command: string }[] };
 
@@ -19,9 +19,9 @@ function commandsFor(entries: HookEntry[], matcher: string): string[] {
   return entries.filter((entry) => entry.matcher === matcher).flatMap((entry) => entry.hooks.map((hook) => hook.command));
 }
 
-test("3.70 Claude Code runs the fence's entry by $CLAUDE_PROJECT_DIR before every tool, and Codex runs it from the project's root before every tool", () => {
-  assert.ok(commandsFor(preToolUse(".claude/settings.json"), "*").includes('node "$CLAUDE_PROJECT_DIR/packages/session-management/src/hooks/cold-blind-entry.mjs" claude-code'));
-  assert.ok(commandsFor(preToolUse(".codex/hooks.json"), ".*").includes("node packages/session-management/src/hooks/cold-blind-entry.mjs codex"));
+test("21.1 Claude Code runs the fence's entry by $CLAUDE_PROJECT_DIR before every tool, and Codex runs it from the project's root before every tool", () => {
+  assert.ok(commandsFor(preToolUse(".claude/settings.json"), "*").includes('node "$CLAUDE_PROJECT_DIR/packages/session-management/src/door/cold-blind-entry.mjs" claude-code'));
+  assert.ok(commandsFor(preToolUse(".codex/hooks.json"), ".*").includes("node packages/session-management/src/door/cold-blind-entry.mjs codex"));
 });
 
 function runEntry(env: NodeJS.ProcessEnv) {
@@ -29,10 +29,10 @@ function runEntry(env: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, [ENTRY, "claude-code"], { cwd: ROOT, input, env, encoding: "utf8", timeout: 60_000 });
 }
 
-test("3.70 with no lane increment the entry prints nothing and exits 0 without loading the fence, and in a lane whose fence cannot load it refuses with exit 2 and a reason", () => {
+test("21.1 with no lane increment the entry prints nothing and exits 0 without loading the fence, and in a lane whose fence cannot load it refuses with exit 2 and a reason", () => {
   const outside = { ...process.env };
   delete outside.STORYTREE_LANE_INCREMENT;
-  const missing = path.join(HOOKS, "no-such-cold-blind.ts");
+  const missing = path.join(DOOR, "no-such-cold-blind.ts");
 
   const quiet = runEntry({ ...outside, STORYTREE_COLD_BLIND_MODULE: missing });
   assert.equal(quiet.error, undefined);

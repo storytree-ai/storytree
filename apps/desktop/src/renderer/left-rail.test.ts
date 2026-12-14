@@ -124,7 +124,9 @@ test("2.72 · the left rail's lower section takes no height while empty, sits at
     const lower = rail.querySelector<HTMLElement>(".side-rail-lower");
     const panel = rail.querySelector<HTMLElement>("[role=tabpanel]:not([hidden])")!;
     const list = panel.querySelector<HTMLElement>("[data-probe-list]");
-    const [r, p, l, i] = [rail, panel, lower, list].map((element) => element === null ? null : element.getBoundingClientRect());
+    const [r, p] = [rail, panel].map((element) => element.getBoundingClientRect());
+    const l = lower === null ? null : lower.getBoundingClientRect();
+    const i = list === null ? null : list.getBoundingClientRect();
     return {
       rail: { bottom: r!.bottom }, panel: { bottom: p!.bottom, height: p!.height },
       lower: l === null ? null : { top: l.top, bottom: l.bottom, height: l.height },

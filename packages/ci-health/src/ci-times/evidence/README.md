@@ -65,3 +65,5 @@ In the evidence bucket for #1456, linked from the pull request body (ADR-1234; d
 In the evidence bucket for #1470, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1470/map-with-ci-times.png`, `1470/map-with-ci-times-rail-collapsed.png`, `1470/ci-times-close.png`.
 
 In the evidence bucket for #1801, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1801/rail-with-ci-bars.png`, `1801/rail-with-friction-bar-collapsed.png`, `1801/ci-times-close.png`, `1801/map-with-rail-collapsed.png`.
+
+In the evidence bucket for #1802, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1802/rail-with-ci-bars.png`, `1802/ci-times-close.png`, `1802/rail-with-friction-bar-collapsed.png`, `1802/map-with-rail-collapsed.png`.

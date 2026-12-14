@@ -9,7 +9,7 @@ import { claim, claimClearingOwnerWait, closed, closeRefusal, release, releaseAs
 import { type OpenPull } from "./merges.js";
 import { staleClaims } from "./stale-claims.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
-import { sessionTools, type ToolCall } from "../tools.js";
+import { sessionTools, type ToolCall } from "../door/tools.js";
 import { withWorld, arcOf, statusOf, clockPastLastLine } from "../testing/claims-world.js";
 
 test("5.33 the session manager's worklist lists claimed increments whose holder is quiet, with no running command and no open pull request, routing a gone holder's, and one whose process stopped and that stayed quiet the quiet time since, to release, and a quiet one's to ask; nothing is ended until the manager releases", async () => {

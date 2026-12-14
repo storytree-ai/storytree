@@ -1,26 +1,26 @@
-import type { Library, WriteOptions } from "@storytree/library";
+import { reportContract, type Library, type WriteOptions } from "@storytree/library";
 import { VerbRefusal, writtenLibrary, type Consumer } from "@storytree/library/verbs";
 import { locateStorytree, type LocateOptions } from "@storytree/project-and-caller";
 import { lineOf, type Caller } from "@storytree/project-and-caller/caller";
 import { z } from "zod";
 
-import { runGit } from "./activity/git.js";
-import type { ActivityLog } from "./activity/index.js";
-import { claim, claimAll, land, release, type ClaimContext } from "./claims/claims.js";
-import { currentBranch, type MergeWatch } from "./claims/merges.js";
-import { presentQuestion, stopPresenting } from "./claims/presenting.js";
-import { capabilityNode, closeRefusalText, holderOf, refusalText, titleOf } from "./claims/refusals.js";
-import { staleClaims } from "./claims/stale-claims.js";
-import { ambiguousContractText, attachWorkspace, makeWorkspace, type WorkspaceRefusal } from "./claims/workspace.js";
-import { setupText } from "./claims/worktree-setup.js";
-import { readContext } from "./context/context.js";
-import { guidanceSentence } from "./context/guidance.js";
-import { clearOwned, readClosing, renderClosing } from "./processes/closing/index.js";
-import { appDatabaseWork, listRuns, renderInventory } from "./processes/listing/index.js";
-import { stopOwned } from "./processes/stopping/index.js";
+import type { ActivityLog } from "../activity/index.js";
+import { claim, claimAll, release, type ClaimContext } from "../claims/claims.js";
+import { currentBranch, type MergeWatch } from "../claims/merges.js";
+import { landingReply, landsByPullRequest, type Landing } from "../claims/landing.js";
+import { presentQuestion, stopPresenting } from "../claims/presenting.js";
+import { closeRefusalText, holderOf, refusalText, titleOf } from "../claims/refusals.js";
+import { staleClaims } from "../claims/stale-claims.js";
+import { ambiguousContractText, attachWorkspace, makeWorkspace, type WorkspaceRefusal } from "../claims/workspace.js";
+import { setupText } from "../claims/worktree-setup.js";
+import { readContext } from "../context/context.js";
+import { guidanceSentence } from "../context/guidance.js";
+import { clearOwned, readClosing, renderClosing } from "../processes/closing/index.js";
+import { appDatabaseWork, listRuns, renderInventory } from "../processes/listing/index.js";
+import { stopOwned } from "../processes/stopping/index.js";
 
-export { claimClearingOwnerWait } from "./claims/claims.js";
-export { closeRefusalText, holderOf, refusalText, titleOf } from "./claims/refusals.js";
+export { claimClearingOwnerWait } from "../claims/claims.js";
+export { closeRefusalText, holderOf, refusalText, titleOf } from "../claims/refusals.js";
 
 export interface ToolCall {
   readonly library: Library;
@@ -59,17 +59,11 @@ export interface ToolExtension {
   readonly registerOwnerTools?: (define: DefineForOwner) => void;
 }
 
-export interface Landing {
-  unplaced(capability: string, call: ToolCall): Promise<readonly string[]>;
-  untested(capability: string, call: ToolCall): Promise<{ readonly titles: readonly string[]; readonly seen: boolean; readonly unreadable?: { readonly languages: readonly string[]; readonly reads: readonly string[] } }>;
-  next(capability: string, call: ToolCall): Promise<readonly string[]>;
-}
-
 export interface ToolHost {
   readonly home?: string;
   readonly ledger?: string;
   readonly merges?: MergeWatch;
-  readonly landing?: Landing;
+  readonly landing?: Landing<ToolCall>;
 }
 
 export const sessionToolParts = [(host: ToolHost): ToolExtension => sessionTools(host)];
@@ -95,7 +89,6 @@ async function projectCall(call: ToolCall, project: string | undefined): Promise
 const ONE_CLAIM = "Name a capability, several capabilities or an increment to claim, exactly one of them.";
 const AGENT = { consumers: ["agent"] } as const;
 
-const listed = (names: readonly string[]): string => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const NO_OWNER = "This needs a resolved session identity and calling agent; use list_all_runs (or storytree processes --all) for read-only attribution.";
 
 export function sessionTools(host: ToolHost = {}): ToolExtension {
@@ -301,29 +294,7 @@ export const recordingGuidance: readonly string[] = [
   ].join("\n"),
 ];
 
-export type ContractResult = "red" | "green";
-
-export async function reportContract(
-  library: Library,
-  { contract, result, note }: { readonly contract: string; readonly result: ContractResult; readonly note?: string },
-  caller: { readonly writer: WriteOptions; readonly session: string; readonly harness?: string },
-): Promise<{ text: string; data: { reported: "failing" | "passing" } }> {
-  await library.reportHealth(contract, result === "red" ? "failing" : "passing", {
-    ...caller.writer,
-    by: `${caller.harness ?? "agent"} ${caller.session}`,
-    ...(note === undefined ? {} : { note }),
-  });
-  const { title, description } = ((await library.get(contract))?.fields ?? {}) as { title?: string; description?: string };
-  const named = title === undefined ? contract : `"${title}" (${contract})`;
-  const { verified } = await library.health(contract);
-  const seen = verified.at === undefined || verified.state === "not-checked" ? "storytree's own run has not verified it yet" : `storytree's own run last verified it ${verified.state} at ${verified.at}`;
-  const ask = description === undefined || description.trim() === "" ? ` ${named} has no description: say in one line what wrong fix its test catches, and save it as its description with edit_plan, or \`storytree library edit ${contract} --description …\`.` : "";
-  return result === "red"
-    ? { text: `Reported ${named} red: your report, and ${seen}. Run \`storytree health local\` in your shell so the plan shows a verified red, then make it pass and report it green.${ask}`, data: { reported: "failing" } }
-    : { text: `Reported ${named} green: your report, a claim until storytree's own run confirms it (${seen}). Run \`storytree health local\` in your shell.${ask}`, data: { reported: "passing" } };
-}
-
-function registerLandingTools(define: Define, landing: Landing | undefined): void {
+function registerLandingTools(define: Define, landing: Landing<ToolCall> | undefined): void {
   define(
     "report",
     "Report a contract's test red (written, and failing) or green (passing). Storytree keeps what you report apart from what it verifies itself.",
@@ -341,43 +312,7 @@ function registerLandingTools(define: Define, landing: Landing | undefined): voi
     "land",
     "Report a capability landed: its work is finished. Your claim on it ends.",
     z.object({ capability: capabilityId }),
-    async ({ capability }, call) => {
-      const unplaced = (await landing?.unplaced(capability, call)) ?? [];
-      if (unplaced.length > 0) {
-        return {
-          text: [`${await titleOf(call.library, capability)} is not landed: its story's package has ${unplaced.length === 1 ? "a source file" : `${unplaced.length} source files`} no numbered test reaches (ADR-0911 D4). Place each, then land again; your claim stays.`, ...unplaced.map((problem) => `- ${problem}`)].join("\n"),
-          refused: true,
-          data: { landed: false, unplaced },
-        };
-      }
-      const { titles, seen, unreadable } = (await landing?.untested(capability, call).catch(() => undefined)) ?? { titles: [], seen: true };
-      const untested = seen ? titles : [];
-      const unchecked = seen ? [] : titles;
-      const answer = await land(claimContext(call), capability);
-      if (answer.ok) {
-        const next = (await landing?.next(capability, call)) ?? [];
-        const gaps = untested.length === 0 ? [] : [
-          `No numbered test in its story's package proves ${untested.length === 1 ? "this planned contract" : `these ${untested.length} planned contracts`}: write each one's test ("N.M · …"), or retire the contract if it is no longer wanted.`,
-          ...untested.map((title) => `- ${title}`),
-        ];
-        const unseen = unchecked.length === 0 ? [] : unreadable !== undefined ? [
-          `storytree cannot read this project's code: it is in ${listed(unreadable.languages)}, and the map reads ${listed(unreadable.reads)}, so ${unchecked.length === 1 ? "this planned contract was" : `these ${unchecked.length} planned contracts were`} not checked against its tests.`,
-          ...unchecked.map((title) => `- ${title}`),
-        ] : [
-          `This checkout cannot see the tests of its story: it holds no package of that story's (no code here yet, or a story imported from a folder of its own), so ${unchecked.length === 1 ? "this planned contract was" : `these ${unchecked.length} planned contracts were`} not checked against them.`,
-          ...unchecked.map((title) => `- ${title}`),
-        ];
-        const proposed = (await capabilityNode(call.library, capability))?.proposed === true;
-        const unbuilt = proposed ? [`Its card still reads proposed ("not built yet"): once you consider it built, call mark_built with capability ${capability}.`] : [];
-        return {
-          text: [`Landed ${await titleOf(call.library, capability)}. Your claim on it has ended.`, ...gaps, ...unseen, ...unbuilt, ...next.map((line) => `Next: ${line}`)].join("\n"),
-          data: { landed: true, ...(proposed ? { proposed } : {}), ...(untested.length === 0 ? {} : { untested }), ...(unchecked.length === 0 ? {} : { unchecked }), ...(unchecked.length === 0 || unreadable === undefined ? {} : { unreadable: unreadable.languages }), ...(next.length === 0 ? {} : { next }) },
-        };
-      }
-      return answer.refused === "held"
-        ? { text: `${await titleOf(call.library, capability)} is held by ${holderOf(answer.holder)}; only its holder lands it.`, refused: true }
-        : { text: `There is no capability ${capability} in this project's plan.`, refused: true };
-    },
+    ({ capability }, call) => landingReply(landing, call, claimContext(call), call.library, capability),
   );
 
   define(
@@ -407,14 +342,6 @@ function registerLandingTools(define: Define, landing: Landing | undefined): voi
 export function claimContext({ log, library, project, caller, folder, quietMs, writer }: ToolCall): ClaimContext & { readonly folder: string } {
   const branch = currentBranch(folder);
   return { log, library, project, ...lineOf(caller), folder, quietMs, writer, ...(branch === undefined ? {} : { branch }) };
-}
-
-function landsByPullRequest(folder: string): boolean {
-  try {
-    return /github\.com[:/]/.test(runGit(["remote", "get-url", "origin"], { cwd: folder }));
-  } catch {
-    return false;
-  }
 }
 
 async function workspaceRefusalText(library: Library, id: string, answer: WorkspaceRefusal): Promise<string> {

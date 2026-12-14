@@ -6,7 +6,7 @@ import { git } from "@storytree/project-and-caller/testing/folders";
 import { readSessions } from "../sessions/index.js";
 import { claim, makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
-import { sessionTools, type ToolCall } from "../tools.js";
+import { sessionTools, type ToolCall } from "../door/tools.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 import { WORDS, withWorld, worktrees, branches, statusOf } from "../testing/workspace-world.js";
 

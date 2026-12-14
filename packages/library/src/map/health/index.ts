@@ -1,4 +1,6 @@
 export { capabilityStatus, capabilityWhy, entryOf, healthId, heldBack, NOT_VERIFIED, verdictOf, wordAndWhy } from "./health-reading.js";
+export { reportContract } from "./report-contract.js";
+export type { ContractResult } from "./report-contract.js";
 export { HealthRecord } from "./health-record.js";
 export { healthPruneMethods } from "./health-prune.js";
 export type { HealthPruneCall, HealthPruned, HealthPruneMethods } from "./health-prune.js";

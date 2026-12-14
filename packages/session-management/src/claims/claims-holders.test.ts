@@ -8,7 +8,7 @@ import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { readSessions } from "../sessions/index.js";
 import { claim, claimRefusal, land, readAttribution, release, releaseFor } from "./index.js";
 import { withWorld, arcOf, clockPastLastLine } from "../testing/claims-world.js";
-import { refusalText } from "../tools.js";
+import { refusalText } from "../door/tools.js";
 
 test('5.1 session A claims "email form", and the claim shows A and the reason', async () => {
   await withWorld(async ({ log, project, emailForm, as }) => {

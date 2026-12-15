@@ -124,7 +124,17 @@ function chooses(level: ScopeLevel, child: ScopeLevel["children"][number]): stri
   return level.path.length === 1 || child.opens === child.id ? ` data-pick-capability="${attribute(child.id)}" role="button" tabindex="0"` : ` data-scope-to="${attribute(child.opens)}" role="button" tabindex="0"`;
 }
 
-const GATE_NAME = 24, GATE_LETTER = 4, GATE_LINE = 7.5;
+const GATE_NAME = 24, GATE_LETTER = 4, GATE_LINE = 7.5, GATE_GAP = 4, BOX = SCOPE_RADIUS + 90;
+
+function coastReach(coast: Coast, top: number, bottom: number, side: 1 | -1): number {
+  let far = -Infinity;
+  for (const ring of coast) ring.forEach((a, k) => {
+    const b = ring[(k + 1) % ring.length]!, lo = Math.min(a.z, b.z), hi = Math.max(a.z, b.z);
+    if (hi < top || lo > bottom) return;
+    for (const z of [Math.max(top, lo), Math.min(bottom, hi)]) far = Math.max(far, side * (hi === lo ? (side > 0 ? Math.max(a.x, b.x) : Math.min(a.x, b.x)) : a.x + ((z - a.z) * (b.x - a.x)) / (b.z - a.z)));
+  });
+  return far;
+}
 const cut = (name: string) => (name.length <= GATE_NAME ? name : `${name.slice(0, GATE_NAME - 1).trimEnd()}…`);
 
 export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false): string {
@@ -162,7 +172,7 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
       const [left, right] = spans(each), [from, to] = spans(other);
       if (to <= left || right <= from || Math.abs(each.y - other.y) > GATE_LINE - 0.01) return false;
       each.y = other.y + GATE_LINE;
-      if (each.anchor !== "middle") each.x = each.anchor === "start" ? Math.max(each.x, other.x) : Math.min(each.x, other.x);
+      if (each.anchor !== "middle") { const side = each.anchor === "start" ? 1 : -1; each.x = side * Math.min(BOX - each.width, Math.max(side * each.x, side * other.x, outline === undefined ? -Infinity : coastReach(outline, each.y - GATE_LINE, each.y + 2, side) + GATE_GAP)); }
       return true;
     });
     settled.push(each);
@@ -175,11 +185,10 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
   const junctions = [...places].filter(([id]) => joined.has(id))
     .map(([id, p]) => `<circle class="scope-junction" data-scope-junction="${attribute(id)}" cx="${fixed(p.x)}" cy="${fixed(p.z)}" r="2.4"/>`).join("");
   const names = namesShown(level.children, places).map(({ child, at: p }) => `<text class="scope-name${child.opens === undefined ? "" : " opens"}" data-scope-name="${attribute(child.id)}" x="${fixed(p.x)}" y="${fixed(p.z + 8)}" text-anchor="middle">${text(globeName(child.title))}</text>`).join("");
-  const box = SCOPE_RADIUS + 90;
   const edge = outline?.map((ring) => `M${ring.map(at).join("L")}Z`).join("");
   const coast = edge === undefined ? `<circle class="scope-coast" r="${SCOPE_RADIUS + 1.5}"/>` : `<defs><clipPath id="scope-shape"><path d="${edge}"/></clipPath></defs><path class="scope-coast" d="${edge}"/>`;
   const land = `<g class="scope-territories">${territories}</g>${borders}<path class="scope-roads" d="${roads.join("")}"/>`;
-  return `<svg class="scope-land" viewBox="${-box} ${-(SCOPE_RADIUS + 16)} ${2 * box} ${2 * (SCOPE_RADIUS + 16)}" role="img" aria-label="${attribute(level.titles.at(-1)!)}">
+  return `<svg class="scope-land" viewBox="${-BOX} ${-(SCOPE_RADIUS + 16)} ${2 * BOX} ${2 * (SCOPE_RADIUS + 16)}" role="img" aria-label="${attribute(level.titles.at(-1)!)}">
     ${coast}${edge === undefined ? land : `<g clip-path="url(#scope-shape)">${land}</g>`}${junctions}${gates}${names}</svg>`;
 }
 

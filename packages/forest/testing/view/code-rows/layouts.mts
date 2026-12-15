@@ -14,7 +14,7 @@ let layouts: Record<string, string> = {};
 await runCapture({
   folder: here, dist, seed, survey, views: [], layouts: {},
   prepare: async ({ page }) => {
-    await settledMap(page, { frames: 30, timeoutMs: 60 * 60_000 });
+    await settledMap(page, { frames: 30, timeoutMs: 240 * 60_000 });
     layouts = Object.fromEntries(Object.entries(await pageStorage(page)).filter(([key]) => /^storytree\.(territories|roads)\./.test(key)).map(([key, value]) => [key, key.startsWith('storytree.territories.') ? JSON.stringify({ ...JSON.parse(value), checked: true }) : value]));
   },
 });

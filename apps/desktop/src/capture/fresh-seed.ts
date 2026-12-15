@@ -18,8 +18,15 @@ export interface SeedPair {
 
 const checkout = path.resolve(import.meta.dirname, "../../../..");
 
-export async function freshSeed({ storytree, project, checkout, folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-seed-")) }: {
-  storytree: Storytree; project: string; checkout: string; folder?: string | undefined;
+const scrubbed = (value: unknown, scrub: (text: string) => string): unknown => {
+  if (typeof value === "string") return scrub(value);
+  if (Array.isArray(value)) return value.map(one => scrubbed(one, scrub));
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, scrubbed(one, scrub)]));
+  return value;
+};
+
+export async function freshSeed({ storytree, project, checkout, folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-seed-")), scrub }: {
+  storytree: Storytree; project: string; checkout: string; folder?: string | undefined; scrub?: ((text: string) => string) | undefined;
 }): Promise<SeedPair & { folder: string }> {
   const library = await openNamedProject(storytree, project);
   const tree = await library.projectTree();
@@ -34,21 +41,22 @@ export async function freshSeed({ storytree, project, checkout, folder = mkdtemp
       if (shelf.length > 0) covers[id] = shelf;
     }
   }
-  const seed = sanitiseSeed({ projects: [project], tree, changes, lines: { lines: [], cursor: 0 }, covers,
+  const sanitised = sanitiseSeed({ projects: [project], tree, changes, lines: { lines: [], cursor: 0 }, covers,
     stats: { stories: tree.stories.length, taken: new Date().toISOString(), changesFolded: "each record: its created change and its last later change; cursor kept" } }) as unknown as CaptureSeed;
+  const seed = (scrub === undefined ? sanitised : scrubbed(sanitised, scrub)) as CaptureSeed;
   const survey = await readCodeSurvey(checkout, seed.tree as Parameters<typeof readCodeSurvey>[1]);
   writeFileSync(path.join(folder, "seed.json.gz"), gzipSync(JSON.stringify(seed) + "\n", { level: 9 }));
   writeFileSync(path.join(folder, "survey.json"), JSON.stringify(survey, null, 1) + "\n");
   return { folder, seed, survey: survey as SeedPair["survey"] };
 }
 
-export async function freshFromCheckout(folder?: string): Promise<SeedPair & { folder: string }> {
+export async function freshFromCheckout(folder?: string, scrub?: (text: string) => string): Promise<SeedPair & { folder: string }> {
   const where = route(checkout);
   if (where.status !== "routed") throw new Error(where.message);
   const storytree = await connect(where.library);
   try {
     await requireApproval(storytree, "storytree", where.folder);
-    return await freshSeed({ storytree, project: "storytree", checkout, folder });
+    return await freshSeed({ storytree, project: "storytree", checkout, folder, scrub });
   } finally {
     await storytree.close();
   }

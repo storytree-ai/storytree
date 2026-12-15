@@ -136,8 +136,8 @@ test("2.56 · a capture opens its seed's map with the layouts the seed kept alre
     const stories = seed.tree.stories.map(story => story.id).sort();
     const kept = (shelf: string) => Object.keys(layouts).filter(key => key.startsWith(shelf)).map(key => key.slice(shelf.length)).sort();
     assert.deepEqual(kept("storytree.roads."), stories, `the shared ${name} seed keeps roads for every island it draws`);
-    const arranged = kept("storytree.territories.");
-    assert.ok(arranged.length >= stories.length - 1 && arranged.every(story => stories.includes(story)), `and an arrangement for its islands, every one of them its own: ${arranged.join(", ")}`);
+    const arrangeable = seed.tree.stories.filter(story => story.capabilities.length > 1).map(story => story.id).sort();
+    assert.deepEqual(kept("storytree.territories."), arrangeable, `and an arrangement for each island with more than one capability, and for no other`);
   }
 });
 

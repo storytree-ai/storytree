@@ -8,8 +8,8 @@ import { connect, type Library, type NewLine } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
-import { openActivityLog, type ActivityLog } from "../activity/index.js";
-import type { PlacedFile } from "../claims/file-owners.js";
+import { openActivityLog, type ActivityLog } from "../../activity/index.js";
+import type { PlacedFile } from "../../claims/file-owners.js";
 import { laneRows, type LaneRow, type Prediction } from "./lanes.js";
 import * as summary from "./summary.js";
 import { MEASURES_FAMILIES } from "./verbs.js";

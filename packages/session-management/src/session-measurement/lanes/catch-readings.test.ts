@@ -8,7 +8,7 @@ import { connect, type Library } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
-import { openActivityLog, type ActivityLog } from "../activity/index.js";
+import { openActivityLog, type ActivityLog } from "../../activity/index.js";
 import { MEASURES_FAMILIES } from "./verbs.js";
 
 interface World {

@@ -161,3 +161,21 @@ test("8.72 a folder whose only addition is a capability.json is no part: read fr
     await removeTemp(folder);
   }
 });
+
+test("8.74 a file moved under a new capability.json reads under the new capability when the story's survey-coverage.json still holds only the old path", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-moved-"));
+  const moved = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-fold", title: "23 · Fold" }] }] } as unknown as AnnotatedTree;
+  try {
+    const root = path.join(folder, "packages", "shop");
+    await mkdir(path.join(root, "src", "fold"), { recursive: true });
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ name: "@x/shop" }));
+    await writeFile(path.join(root, "src/fold/readings.ts"), "export const readings = 1;\n");
+    await writeFile(path.join(root, "src/fold/capability.json"), JSON.stringify({ capability: "23 · Fold" }));
+    await writeFile(path.join(root, "src/readings.test.ts"), 'import { readings } from "./fold/readings.js";\ntest("3.1 a claim holds", () => readings);\n');
+    await writeFile(path.join(root, "survey-coverage.json"), JSON.stringify({ "src/readings.ts": { "3": 2 } }));
+    assert.deepEqual((await codeSurveyReader().read(folder, moved))["story-shop"]?.files.find((file) => file.path === "src/fold/readings.ts"),
+      { path: "src/fold/readings.ts", lines: 1, capability: "cap-fold", declared: 23, declaredIn: "src/fold/capability.json", reachedBy: [3] });
+  } finally {
+    await removeTemp(folder);
+  }
+});

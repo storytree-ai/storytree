@@ -385,6 +385,28 @@ test("8.15 a source file's declaration, its nearest capability.json's exception 
   assert.deepEqual(surveyStory(hookFiles("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]), hookCaps).files.map(({ path }) => path), ["src/hooks/hooks.ts"]);
 });
 
+const movedFiles = (declaration: string) => [
+  { path: "src/fold/readings.ts", text: "export const readings = 1;\n" },
+  capabilityJson("src/fold/capability.json", { capability: declaration }),
+  { path: "src/readings.test.ts", text: 'import { readings } from "./fold/readings.js";\ntest("4.1 readings fold", () => readings);\n' },
+];
+const foldCaps = [{ id: "cap-fold", title: "23 · Fold" }, { id: "cap-readings", title: "4 · Readings" }];
+const staleMap = { "src/readings.ts": { "4": 3 } };
+
+test("8.74 a declared file the non-empty coverage map has no entry for stands on its declared capability when a numbered test reaches it, with reachedBy still only the reach", () => {
+  assert.deepEqual(surveyStory(movedFiles("23 · Fold"), foldCaps, staleMap).files,
+    [{ path: "src/fold/readings.ts", lines: 1, capability: "cap-fold", declared: 23, declaredIn: "src/fold/capability.json", reachedBy: [4] }]);
+});
+
+test("8.74 a declared file with no entry in the coverage map that no numbered test reaches stays in no capability; a file the map lists keeps 8.15's inference; a declared number the story has no capability for is inferred", () => {
+  assert.deepEqual(surveyStory(movedFiles("23 · Fold").filter(({ path }) => !path.endsWith(".test.ts")), foldCaps, staleMap).files,
+    [{ path: "src/fold/readings.ts", lines: 1, declared: 23, declaredIn: "src/fold/capability.json", reachedBy: [] }], "no test reaches it: no capability");
+  assert.deepEqual(surveyStory(movedFiles("23 · Fold"), foldCaps, { "src/fold/readings.ts": { "4": 3 } }).files,
+    [{ path: "src/fold/readings.ts", lines: 1, capability: "cap-readings", declared: 23, declaredIn: "src/fold/capability.json", reachedBy: [4] }], "listed by the map: a declaration no test of it reaches is inferred");
+  assert.deepEqual(surveyStory(movedFiles("99 · Missing"), foldCaps, staleMap).files,
+    [{ path: "src/fold/readings.ts", lines: 1, capability: "cap-readings", declared: 99, declaredIn: "src/fold/capability.json", reachedBy: [4] }], "a declared number the story has no capability for is inferred");
+});
+
 test("8.1, 8.15 a test naming contracts on two capabilities credits both for every file it reaches, so separate declarations to those capabilities both hold and record both in reachedBy", () => {
   const surveyed = surveyStory([
     { path: "src/claims/claim.ts", text: "export const claim = 1;\n" },

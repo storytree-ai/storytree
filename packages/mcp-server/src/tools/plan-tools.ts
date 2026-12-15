@@ -287,6 +287,7 @@ function editPlanTool(define: Define): void {
       links: z.array(z.string().min(1)).optional().describe("An increment's links, replacing them: its stories, notes or decisions, and the contracts it makes true"),
       remedies: z.array(z.string().min(1)).optional().describe("The friction an increment remedies, replacing those it had; an empty list leaves it remedying nothing"),
       machine: z.string().min(1).optional().describe("The one machine that can take an increment, by the short name Machines knows it by, \"cloud\" for work only a cloud container can prove (no dispatcher takes it), or \"none\" to clear it, so any machine can"),
+      estimate_hours: z.union([z.number().positive(), z.literal("none")]).optional().describe("The hours an increment's claim should be held, a positive number, which the watcher's time limit uses instead of the default, or \"none\" to clear it"),
       escape: z
         .union([z.object({ caused_by: z.string().min(1).describe("The pull request (#123) or increment that caused it"), commit: z.string().min(1).optional().describe("A pull request's merge commit, required with one, since pull-request numbers restarted at #2 on 2026-10-26"), story: z.string().min(1).describe("The story it hit") }), z.literal("none")])
         .optional()
@@ -389,6 +390,7 @@ interface Changes {
   links?: string[] | undefined;
   remedies?: string[] | undefined;
   machine?: string | undefined;
+  estimate_hours?: number | "none" | undefined;
   escape?: { caused_by: string; commit?: string | undefined; story: string } | "none" | undefined;
   what?: string | undefined;
   audience?: string | undefined;
@@ -400,7 +402,7 @@ const EDITABLE = {
   contract: ["title", "description", "capability", "edge", "proved_by", "proof"],
   edge: ["description"],
   arc: ["title", "description", "stories", "intent", "end_state", "priority", "rules"],
-  increment: ["title", "objective", "body", "append_body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "machine", "escape"],
+  increment: ["title", "objective", "body", "append_body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "machine", "estimate_hours", "escape"],
   anchor: ["what", "audience"],
 } as const;
 
@@ -422,8 +424,8 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
     const drawn = await drawnBy(call, story);
     if (drawn !== undefined) return { text: `Not corrected: storytree draws ${drawn.said} capabilities and links from its code's imports, so only a capability's title and description, and the store links you judged, are corrected here; importing the folder again redraws the rest from the code as it stands.`, refused: true };
   }
-  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, escape, parent, append_body: appendBody, ...rest } = changes;
-  const own = kind === "increment" ? await incrementFields(target, { capabilities, none_needed: noneNeeded, machine, escape }, call) : { fields: {} };
+  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, estimate_hours: estimateHours, escape, parent, append_body: appendBody, ...rest } = changes;
+  const own = kind === "increment" ? await incrementFields(target, { capabilities, none_needed: noneNeeded, machine, estimate_hours: estimateHours, escape }, call) : { fields: {} };
   if ("refused" in own) return own.refused;
   const fields = {
     ...optional({ ...rest, appendBody, dependsOn, endState, provedBy, storeLinks }),

@@ -101,8 +101,8 @@ export const incrementEdit = verb({
   command: {
     family: "arc increment",
     name: "edit",
-    summary: "change only the named fields; --append-body adds to the stored body, --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --escape-of, --escape-commit and --escape-story the escape it fixes",
-    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--append-body <text|@file>] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--none-needed <reason>, or none to clear] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
+    summary: "change only the named fields; --append-body adds to the stored body, --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --estimate-hours the hours its claim should be held (or none to clear), --escape-of, --escape-commit and --escape-story the escape it fixes",
+    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--append-body <text|@file>] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--none-needed <reason>, or none to clear] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--estimate-hours <n>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
   },
   tool: { absent: "the MCP server's own edit_plan edits an increment" },
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...PLAN_INPUTS, "append-body": { kind: "text", optional: true, describe: "text added after its stored body" } },

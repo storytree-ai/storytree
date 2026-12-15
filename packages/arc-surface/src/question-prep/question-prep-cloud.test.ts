@@ -33,7 +33,7 @@ function trackedGuard(events: string[]): PrepLeaseGuard {
   };
 }
 
-test("18.9 · a question raised with cloud room takes its lease and journals its cloud route and ticket before the one fire, which carries the attempt's name and the question, then journals the cloud session and link, and starts nothing on the box", async () => {
+test("6.5 · a question raised with cloud room takes its lease and journals its cloud route and ticket before the one fire, which carries the attempt's name and the question, then journals the cloud session and link, and starts nothing on the box", async () => {
   await withBox(async (box) => {
     const observed: AttemptJournal[] = [];
     const woke = await box.wake([Q[0]], {
@@ -64,7 +64,7 @@ test("18.9 · a question raised with cloud room takes its lease and journals its
   });
 });
 
-test("18.9 · only as many questions go to the cloud as its room, the rest starting on the box; a question of another project, or one raised with no room, starts on the box and is never fired", async () => {
+test("6.5 · only as many questions go to the cloud as its room, the rest starting on the box; a question of another project, or one raised with no room, starts on the box and is never fired", async () => {
   await withBox(async (box) => {
     const woke = await box.wake([Q[0], Q[1], Q[2]], { cloud: { room: 1 } });
 
@@ -89,7 +89,7 @@ test("18.9 · only as many questions go to the cloud as its room, the rest start
   });
 });
 
-test("18.9 · a live cloud attempt of the launcher's own takes a room beside the dispatcher's: with room for one and one attempt live, the next question starts on the box", async () => {
+test("6.5 · a live cloud attempt of the launcher's own takes a room beside the dispatcher's: with room for one and one attempt live, the next question starts on the box", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]], { cloud: { room: 1 } });
     assert.equal(box.fired.length, 1);
@@ -104,7 +104,7 @@ test("18.9 · a live cloud attempt of the launcher's own takes a room beside the
   });
 });
 
-test("18.9 · a fire that throws starts the same attempt on the box, tells no failure, and the wake's line names the fire's failure", async () => {
+test("6.5 · a fire that throws starts the same attempt on the box, tells no failure, and the wake's line names the fire's failure", async () => {
   await withBox(async (box) => {
     const fireNames: string[] = [];
     const woke = await box.wake([Q[0]], {
@@ -123,7 +123,7 @@ test("18.9 · a fire that throws starts the same attempt on the box, tells no fa
   });
 });
 
-test("18.9 · a cloud attempt the library reports ok becomes a success with nothing recorded or told again, resolves an earlier failure of the question, and releases its lease after the outcome", async () => {
+test("6.5 · a cloud attempt the library reports ok becomes a success with nothing recorded or told again, resolves an earlier failure of the question, and releases its lease after the outcome", async () => {
   const events: string[] = [];
   await withBox(async (box) => {
     const failedStart = await box.wake([Q[0]], {
@@ -161,7 +161,7 @@ test("18.9 · a cloud attempt the library reports ok becomes a success with noth
   }, trackedGuard(events));
 });
 
-test("18.9 · a cloud attempt the library reports failed becomes a failure told once for its question, with nothing recorded again", async () => {
+test("6.5 · a cloud attempt the library reports failed becomes a failure told once for its question, with nothing recorded again", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]], { cloud: { room: 1 } });
     assert.equal(box.fired.length, 1, "the question is fired to the cloud");
@@ -180,7 +180,7 @@ test("18.9 · a cloud attempt the library reports failed becomes a failure told 
   });
 });
 
-test("18.9 · a cloud attempt with no report fails once the cloud deadline passes (two hours unless given), naming the cloud session, recorded failed and told, and releases its lease only after both", async () => {
+test("6.5 · a cloud attempt with no report fails once the cloud deadline passes (two hours unless given), naming the cloud session, recorded failed and told, and releases its lease only after both", async () => {
   const events: string[] = [];
   await withBox(async (box) => {
     await box.wake([Q[0]], { cloud: { room: 1 } });
@@ -219,7 +219,7 @@ test("18.9 · a cloud attempt with no report fails once the cloud deadline passe
   }, trackedGuard(events));
 });
 
-test("18.9 · a given cloud deadline replaces the two hours: unreported after it fails, and before it still runs", async () => {
+test("6.5 · a given cloud deadline replaces the two hours: unreported after it fails, and before it still runs", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]], { cloud: { room: 1, deadlineMs: 600_000 } });
     assert.equal(box.fired.length, 1, "the question is fired to the cloud");

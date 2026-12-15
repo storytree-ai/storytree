@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { wakeQuestionPrep, type PrepRun, type PrepWake } from "../question-prep.js";
+import { wakeQuestionPrep, type PrepRun, type PrepWake } from "./question-prep.js";
 
 export const PROCESS = "process_04f988e3237f";
 export const T0 = new Date("2026-12-04T09:30:00.000Z");

@@ -16,7 +16,7 @@ import { LAG_FAMILIES } from "@storytree/app/lag/verbs";
 import { SESSION_FAMILIES } from "@storytree/session-management/verbs";
 import { WORKSPACE_FAMILIES } from "@storytree/session-management/workspace-verbs";
 import { FRICTION_FAMILIES } from "@storytree/friction/verbs";
-import { SCHEDULE_FAMILIES } from "@storytree/session-management/schedules/verbs";
+import { SCHEDULE_FAMILIES } from "@storytree/arc-surface/question-prep/verbs";
 import { ACTIVITY_FAMILIES } from "@storytree/session-management/activity/verbs";
 import { MEASURES_FAMILIES } from "@storytree/session-management/measures/verbs";
 import { SETUP_FAMILIES } from "@storytree/app-setup/verbs";

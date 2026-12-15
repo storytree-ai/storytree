@@ -26,7 +26,7 @@ const RUN: PrepRun = {
   },
 };
 
-test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<hour>-1, the next in the same hour -2, and a new hour starts again at 1", async () => {
+test("6.1 · runs are numbered per hour: the first in an hour is prep-<date>-<hour>-1, the next in the same hour -2, and a new hour starts again at 1", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     await box.unitStarts(box.launched[0]!, 4242);
@@ -40,7 +40,7 @@ test("18.5 · runs are numbered per hour: the first in an hour is prep-<date>-<h
   });
 });
 
-test("18.5 · each attempt's unit is question-<name>-<8 lowercase hex> and is the unit its journal records, so two attempts with the same name in two prep folders (same hour, both n=1) get different units while names stay prep-<date>-<hour>-<n>", async () => {
+test("6.1 · each attempt's unit is question-<name>-<8 lowercase hex> and is the unit its journal records, so two attempts with the same name in two prep folders (same hour, both n=1) get different units while names stay prep-<date>-<hour>-<n>", async () => {
   await withBox(async (first) => {
     await withBox(async (second) => {
       await first.wake([Q[0]]);
@@ -66,7 +66,7 @@ test("18.5 · each attempt's unit is question-<name>-<8 lowercase hex> and is th
   });
 });
 
-test("18.5 · a journal written before per-attempt units, whose unit is exactly question-<name>, still reconciles as its exact unit: active keeps the attempt running without a relaunch, terminal with exit 0 and its report succeeds it", async () => {
+test("6.1 · a journal written before per-attempt units, whose unit is exactly question-<name>, still reconciles as its exact unit: active keeps the attempt running without a relaunch, terminal with exit 0 and its report succeeds it", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;
@@ -90,7 +90,7 @@ test("18.5 · a journal written before per-attempt units, whose unit is exactly 
   });
 });
 
-test("18.5 · a journal whose unit is not this attempt's own (another name's unit, a non-hex suffix) or whose files are not this attempt's is not adopted though its unit reads active: past its grace with no pid it is failed with no end mark and nothing runs on its word", async () => {
+test("6.1 · a journal whose unit is not this attempt's own (another name's unit, a non-hex suffix) or whose files are not this attempt's is not adopted though its unit reads active: past its grace with no pid it is failed with no end mark and nothing runs on its word", async () => {
   const cases: readonly [string, (run: PrepRun) => { unit?: string; files?: unknown }][] = [
     ["a suffix that is not eight lowercase hex", (run) => ({ unit: `question-${run.name}-zzzzzzzz` })],
     ["a suffix of nine hex characters", (run) => ({ unit: `question-${run.name}-0123abcd4` })],
@@ -116,7 +116,7 @@ test("18.5 · a journal whose unit is not this attempt's own (another name's uni
 
 const UNIT_RUN = { ...RUN, unit: "question-prep-2026-12-04-09-1-0badf00d" } as PrepRun;
 
-test("18.5 · the prep unit's command is systemd-run for its own user unit, named by the run's unit, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
+test("6.1 · the prep unit's command is systemd-run for its own user unit, named by the run's unit, with the box's PATH and HOME and the repository as its working directory, running one shell script", () => {
   const argv = prepUnitCommand(UNIT_RUN, { home: "/home/owner", path: "/usr/local/bin:/home/owner/.local/bin:/usr/bin", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" });
   assert.deepEqual(argv.slice(0, 9), [
     "systemd-run",
@@ -132,7 +132,7 @@ test("18.5 · the prep unit's command is systemd-run for its own user unit, name
   assert.equal(argv.length, 10);
 });
 
-test("18.5 · a caller PATH lacking the home's .local/bin gains it, keeping every caller entry, so a prep started by a service still finds the claude engine; a PATH already holding it gains no second copy", () => {
+test("6.1 · a caller PATH lacking the home's .local/bin gains it, keeping every caller entry, so a prep started by a service still finds the claude engine; a PATH already holding it gains no second copy", () => {
   const env = { home: "/home/owner", repoDir: "/home/owner/code/storytree03", runLane: "/home/owner/storytree-lanes/run-lane.sh" };
   const entriesOf = (path: string): string[] => {
     const setenv = prepUnitCommand(RUN, { ...env, path }).find((arg) => arg.startsWith("--setenv=PATH="));
@@ -149,7 +149,7 @@ test("18.5 · a caller PATH lacking the home's .local/bin gains it, keeping ever
   assert.deepEqual([...holding].sort(), ["/bin", "/home/owner/.local/bin", "/usr/bin"]);
 });
 
-test("18.5 · for any service-shaped caller PATH over any home, in any order and with empty entries, the unit's PATH holds the home's .local/bin exactly once and every non-empty caller entry in order (escape_ffbe4eb3b781)", async (t) => {
+test("6.1 · for any service-shaped caller PATH over any home, in any order and with empty entries, the unit's PATH holds the home's .local/bin exactly once and every non-empty caller entry in order (escape_ffbe4eb3b781)", async (t) => {
   const servicePaths = fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/).chain((user) => {
     const home = `/home/${user}`;
     const folders = ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin", `${home}/.nvm/versions/node/v24.19.0/bin`, `${home}/.local/bin`];
@@ -170,7 +170,7 @@ test("18.5 · for any service-shaped caller PATH over any home, in any order and
   }));
 });
 
-test("18.5 · the prep unit's script writes only its own attempt pid, never a box-wide prep.pid, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves the attempt pid for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
+test("6.1 · the prep unit's script writes only its own attempt pid, never a box-wide prep.pid, runs the lane with the brief, log and err files, writes an exit-bearing end mark on every normal exit and leaves the attempt pid for reconciliation, exiting with the lane's status", { skip: process.platform === "win32" ? "platform:win32: the unit's shell script runs under systemd on the Mint box, which Windows has not" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "question-prep-unit-"));
   try {
     const run: PrepRun = {

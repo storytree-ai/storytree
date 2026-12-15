@@ -3,14 +3,13 @@ import { readdir, readFile, writeFile, utimes } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
-import { withTestClient } from "@storytree/library/testing/pg";
+import { withLibrary, withTestClient } from "@storytree/library/testing/pg";
 import { waitUntil } from "@storytree/test-waits";
 
-import { withLibrary } from "../testing/library.js";
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptFiles, type AttemptJournal, type PrepLeaseGuard } from "./testing/question-prep.js";
 
-test("18.5 · a committed question creation notifies question_raised with its id; another record kind, an edit and a refused raise do not", async () => {
+test("6.1 · a committed question creation notifies question_raised with its id; another record kind, an edit and a refused raise do not", async () => {
   await withLibrary(async (library) => {
     await withTestClient(async (client) => {
       const notifications: { channel: string; payload: string }[] = [];
@@ -39,7 +38,7 @@ test("18.5 · a committed question creation notifies question_raised with its id
   });
 });
 
-test("18.5, 18.6 · a raise with nothing running atomically journals each question's own attempt and its lease ticket before its one launch, then records its launch outcome, names the process and only its question in its brief, numbers the attempts on in the one wake and leaves nothing pending", async () => {
+test("6.1, 6.2 · a raise with nothing running atomically journals each question's own attempt and its lease ticket before its one launch, then records its launch outcome, names the process and only its question in its brief, numbers the attempts on in the one wake and leaves nothing pending", async () => {
   await withBox(async (box) => {
     const observed: AttemptJournal[] = [];
     const woke = await box.wake([Q[0], Q[1]], {
@@ -80,7 +79,7 @@ test("18.5, 18.6 · a raise with nothing running atomically journals each questi
   });
 });
 
-test("18.5 · questions raised while another question's prep runs each start their own prep at once, beside it and untouched, and the running one's attempt is neither re-launched nor failed", async () => {
+test("6.1 · questions raised while another question's prep runs each start their own prep at once, beside it and untouched, and the running one's attempt is neither re-launched nor failed", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const running = box.launched[0]!;
@@ -98,7 +97,7 @@ test("18.5 · questions raised while another question's prep runs each start the
   });
 });
 
-test("18.5 · a question raised again while its own attempt runs stays pending once and starts nothing, whether the unit has written its pid or is still within its grace without one, while a different question raised with it starts its own attempt", async () => {
+test("6.1 · a question raised again while its own attempt runs stays pending once and starts nothing, whether the unit has written its pid or is still within its grace without one, while a different question raised with it starts its own attempt", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;
@@ -121,7 +120,7 @@ test("18.5 · a question raised again while its own attempt runs stays pending o
   });
 });
 
-test("18.5 · a run that ends with exit 0 and its own report succeeds without an FYI, then exactly one follow-on attempt starts for the question raised again meanwhile and a wake after it starts nothing more; pending questions start before newly raised ones, each in its own attempt", async () => {
+test("6.1 · a run that ends with exit 0 and its own report succeeds without an FYI, then exactly one follow-on attempt starts for the question raised again meanwhile and a wake after it starts nothing more; pending questions start before newly raised ones, each in its own attempt", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const first = box.launched[0]!;
@@ -158,7 +157,7 @@ test("18.5 · a run that ends with exit 0 and its own report succeeds without an
   });
 });
 
-test("18.5 · a wake that raises nothing while an attempt runs starts nothing and leaves nothing pending: it is idle", async () => {
+test("6.1 · a wake that raises nothing while an attempt runs starts nothing and leaves nothing pending: it is idle", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     await box.unitStarts(box.launched[0]!, 4242);
@@ -170,7 +169,7 @@ test("18.5 · a wake that raises nothing while an attempt runs starts nothing an
   });
 });
 
-test("18.5 · a live pid in the old box-wide prep.pid blocks nothing: a raised question starts its attempt", async () => {
+test("6.1 · a live pid in the old box-wide prep.pid blocks nothing: a raised question starts its attempt", async () => {
   await withBox(async (box) => {
     await writeFile(path.join(box.dir, "prep.pid"), "9999\n");
     box.live.add(9999);
@@ -182,7 +181,7 @@ test("18.5 · a live pid in the old box-wide prep.pid blocks nothing: a raised q
   });
 });
 
-test("18.5 · one attempt's launch failure does not stop the others starting: the failed question is told and not kept pending, the later one starts, and the wake names the first attempt it tried and only the ones that started", async () => {
+test("6.1 · one attempt's launch failure does not stop the others starting: the failed question is told and not kept pending, the later one starts, and the wake names the first attempt it tried and only the ones that started", async () => {
   await withBox(async (box) => {
     const woke = await box.wake([Q[0], Q[1]], {
       launch: (run) => {
@@ -206,7 +205,7 @@ test("18.5 · one attempt's launch failure does not stop the others starting: th
   });
 });
 
-test("18.6 · a question whose own lease another machine holds gets no attempt and stays pending while the other questions still start; with every lease held the answer is the existing running response", async () => {
+test("6.2 · a question whose own lease another machine holds gets no attempt and stays pending while the other questions still start; with every lease held the answer is the existing running response", async () => {
   const everyoneBut = (free: readonly string[]): PrepLeaseGuard => ({
     takeLease: async (run) => (free.includes(run.questions[0]!) ? { ticket: run.name, inUse: 0, release: async () => undefined } : undefined),
     releaseLease: async () => undefined,
@@ -229,7 +228,7 @@ test("18.6 · a question whose own lease another machine holds gets no attempt a
   }, everyoneBut([]));
 });
 
-test("18.6 · a lease outage while taking a later question's lease starts nothing more: the attempts already started stay started, every id not yet started stays pending, and the said line names the outage and the remaining count", async () => {
+test("6.2 · a lease outage while taking a later question's lease starts nothing more: the attempts already started stay started, every id not yet started stays pending, and the said line names the outage and the remaining count", async () => {
   const outage: PrepLeaseGuard = {
     takeLease: async (run) => {
       if (run.questions[0] !== Q[0]) throw new Error("library cannot be reached");
@@ -247,7 +246,7 @@ test("18.6 · a lease outage while taking a later question's lease starts nothin
   }, outage);
 });
 
-test("18.5 · a wake with nothing raised, pending or running is idle and starts nothing", async () => {
+test("6.1 · a wake with nothing raised, pending or running is idle and starts nothing", async () => {
   await withBox(async (box) => {
     const woke = await box.wake([]);
     assert.deepEqual({ state: woke.state, pending: woke.pending, failed: woke.failed }, { state: "idle", pending: [], failed: [] });
@@ -257,7 +256,7 @@ test("18.5 · a wake with nothing raised, pending or running is idle and starts 
 });
 
 
-test("18.5 · a run with no end mark past its grace and no live pid is told failed once as ending with no end mark, and no longer blocks its question's start; one with a live pid is not", async () => {
+test("6.1 · a run with no end mark past its grace and no live pid is told failed once as ending with no end mark, and no longer blocks its question's start; one with a live pid is not", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const lost = box.launched[0]!;
@@ -287,7 +286,7 @@ test("18.5 · a run with no end mark past its grace and no live pid is told fail
   });
 });
 
-test("18.5 · an exact-unit terminal reading reconciles a missing end mark as a durable no-report failure instead of waiting for its grace", async () => {
+test("6.1 · an exact-unit terminal reading reconciles a missing end mark as a durable no-report failure instead of waiting for its grace", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const lost = box.launched[0]!;
@@ -309,7 +308,7 @@ test("18.5 · an exact-unit terminal reading reconciles a missing end mark as a 
   });
 });
 
-test("18.5 · an active exact attempt is adopted without a duplicate launch even when its pid reading is stale", async () => {
+test("6.1 · an active exact attempt is adopted without a duplicate launch even when its pid reading is stale", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;
@@ -325,7 +324,7 @@ test("18.5 · an active exact attempt is adopted without a duplicate launch even
   });
 });
 
-test("18.5 · a crash after launch but before its launch-outcome update is reconciled from the attempt's terminal unit and evidence", async () => {
+test("6.1 · a crash after launch but before its launch-outcome update is reconciled from the attempt's terminal unit and evidence", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;
@@ -346,7 +345,7 @@ test("18.5 · a crash after launch but before its launch-outcome update is recon
 });
 
 
-test("18.5 · stale evidence and another attempt's report or session path cannot make an attempt succeed", async () => {
+test("6.1 · stale evidence and another attempt's report or session path cannot make an attempt succeed", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;
@@ -384,7 +383,7 @@ test("18.5 · stale evidence and another attempt's report or session path cannot
   });
 });
 
-test("18.5 · an unsurfaced failure reads as Concerns, a surfaced unresolved one as Standing through a retry's start-only ok, and only the retry's own successful report resolves it", async () => {
+test("6.1 · an unsurfaced failure reads as Concerns, a surfaced unresolved one as Standing through a retry's start-only ok, and only the retry's own successful report resolves it", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const failedRun = box.launched[0]!;
@@ -423,7 +422,7 @@ test("18.5 · an unsurfaced failure reads as Concerns, a surfaced unresolved one
   });
 });
 
-test("18.5 · with a reason given that a voice run holds the box, a wake with nothing running still starts one attempt for every pending id and its said line names the reason; while those attempts are active a held wake only keeps a raised-again id pending", async () => {
+test("6.1 · with a reason given that a voice run holds the box, a wake with nothing running still starts one attempt for every pending id and its said line names the reason; while those attempts are active a held wake only keeps a raised-again id pending", async () => {
   await withBox(async (box) => {
     const held = await box.wake([Q[0], Q[1]], { held: "voice run 7 holds the box" });
     assert.equal(held.state, "started");
@@ -452,7 +451,7 @@ function groupOf(brief: string, project: string): string {
   return lines.slice(start, end).join("\n");
 }
 
-test("18.5 · with the places given, each attempt's brief works in the own project's checkout and groups its one question under its project and checkout, the qualified id under its project and the bare id under the own, and tells the session to give --project for another project only when its question is there", async () => {
+test("6.1 · with the places given, each attempt's brief works in the own project's checkout and groups its one question under its project and checkout, the qualified id under its project and the bare id under the own, and tells the session to give --project for another project only when its question is there", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0], `docflow:${Q[1]}`], { places: PLACES });
     assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0]], [`docflow:${Q[1]}`]]);
@@ -473,7 +472,7 @@ test("18.5 · with the places given, each attempt's brief works in the own proje
   });
 });
 
-test("18.5 · a qualified id raised while another question's attempt runs starts its own attempt under its project at once, and raised again while that runs stays pending qualified until the follow-on's brief names it under its own project", async () => {
+test("6.1 · a qualified id raised while another question's attempt runs starts its own attempt under its project at once, and raised again while that runs stays pending qualified until the follow-on's brief names it under its own project", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]], { places: PLACES });
     await box.unitStarts(box.launched[0]!, 4242);

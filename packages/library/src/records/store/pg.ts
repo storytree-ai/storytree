@@ -45,6 +45,14 @@ export async function marksOutsideRead(on: Pool | PoolClient): Promise<boolean> 
   return rows[0]?.marks === true;
 }
 
+export async function hasQuietSeq(on: Pool | PoolClient): Promise<boolean> {
+  const { rows } = await on.query<{ has: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'record' AND column_name = 'quiet_seq') AS has`,
+  );
+  return rows[0]?.has === true;
+}
+
 function eventColumns(marks: boolean): string {
   return `seq, record_id, type, action, record, reason, actor, ${marks ? "outside_read" : "NULL::jsonb AS outside_read"}, at, recorded_by`;
 }
@@ -75,6 +83,7 @@ export class PgTransactions implements Transactions {
   readonly #pool: Pool;
   readonly #open = new AsyncLocalStorage<PoolClient>();
   #marks: Promise<boolean> | undefined;
+  #quiets: Promise<boolean> | undefined;
 
   constructor(pool: Pool) {
     this.#pool = pool;
@@ -89,10 +98,12 @@ export class PgTransactions implements Transactions {
       const current = await lockCurrent(client, input.id);
       const record = savedRecord(await numberedIn(client, input), current, now());
       check(record, input.validate);
-      if (current === undefined || input.history !== false) {
+      const quiet = current !== undefined && input.history === false;
+      if (!quiet) {
         await appendEvent(client, current === undefined ? "created" : "updated", record, record.updatedAt, input.actor, undefined, await this.#mark(input.outsideRead, record.type));
       }
       await putRecord(client, record);
+      if (quiet && (await this.#quietIt())) await markQuiet(client, [record.id]);
       return record;
     }, input.signal);
   }
@@ -115,6 +126,8 @@ export class PgTransactions implements Transactions {
         const events = chunk.filter(({ action, history }) => action === "created" || history !== false);
         if (events.length > 0) await appendEvents(client, events, events.some(({ mark }) => mark !== undefined));
         await putRecords(client, chunk.map(({ record }) => record));
+        const quiet = chunk.filter(({ action, history }) => action === "updated" && history === false);
+        if (quiet.length > 0 && (await this.#quietIt())) await markQuiet(client, quiet.map(({ record }) => record.id));
       }
       return writes.map(({ record }) => record);
     }, signal);
@@ -288,6 +301,13 @@ export class PgTransactions implements Transactions {
     }));
   }
 
+  #quietIt(): Promise<boolean> {
+    return (this.#quiets ??= hasQuietSeq(this.#reader()).catch((error: unknown) => {
+      this.#quiets = undefined;
+      throw error;
+    }));
+  }
+
   async #mark(outsideRead: OutsideRead | undefined, type: string): Promise<string[] | undefined> {
     const mark = outsideReadOf(outsideRead, type);
     return mark === undefined || !(await this.#marksIt()) ? undefined : mark;
@@ -390,6 +410,10 @@ async function putRecords(client: PoolClient, records: readonly RecordEnvelope[]
        created_at = excluded.created_at, updated_at = excluded.updated_at`,
     params,
   );
+}
+
+async function markQuiet(client: PoolClient, ids: readonly string[]): Promise<void> {
+  await client.query("UPDATE record SET quiet_seq = nextval('record_event_seq_seq') WHERE id = ANY($1::text[])", [ids]);
 }
 
 async function putRecord(client: PoolClient, record: RecordEnvelope): Promise<void> {

@@ -146,4 +146,7 @@ export const PROJECT_SCHEMA: readonly string[] = [
     run      text,
     verdicts jsonb NOT NULL
   )`,
+
+  `ALTER TABLE record ADD COLUMN IF NOT EXISTS quiet_seq bigint`,
+  `CREATE INDEX IF NOT EXISTS record_quiet_seq_idx ON record (quiet_seq) WHERE quiet_seq IS NOT NULL`,
 ];

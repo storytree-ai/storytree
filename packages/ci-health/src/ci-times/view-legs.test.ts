@@ -35,7 +35,7 @@ function host(): CiTimesHost {
 
 test("6.22 · the CI bar shows 'Checks <n> min · Queue <n> min' as its own item right after time to merge, in the CI bar's minutes wording", () => {
   const html = renderCiTimes(BASE, NOW);
-  assert.ok(html.includes(`</span></span>${LEGS_ITEM}</details>`), html);
+  assert.ok(html.includes(`</span></span>${LEGS_ITEM}</span></div></details>`), html);
   assert.deepEqual(ciLines(BASE), [MERGE, "Checks 13 min · Queue 14 min"]);
   assert.deepEqual(ciLines({ ...BASE, legs: { checks: 90, queue: 29.4, pulls: [] } }), [MERGE, "Checks 1 h 30 · Queue 29 min"]);
   assert.equal(ciTimesLines(BASE, NOW).legs, "Checks 13 min · Queue 14 min");

@@ -92,6 +92,36 @@ test("1.32 · a cached read sees every change committed before it, by this conne
   });
 });
 
+for (const way of ["save", "saveAll"] as const) {
+  test(`1.32 · a cached read sees a record re-written by ${way} with history: false, the latest fields and the same updatedAt as a direct read, by the other connection or this one`, async () => {
+    await withCacheFolder(async (file) => {
+      await withCountedProject(async (project) => {
+        await seed(project, 2);
+        const { again, close } = await reopen(project, file);
+        try {
+          const quietly = (writer: Project, title: string) => way === "save"
+            ? writer.transactions.save({ id: "note_0001", type: "note", fields: { title }, history: false })
+            : writer.transactions.saveAll([{ id: "note_0001", type: "note", fields: { title }, history: false }]);
+          assert.equal((await again.transactions.list("note")).length, 2);
+          for (const [writer, title] of [[project, "Quiet one"], [project, "Quiet two"], [again, "Quiet three"], [project, "Quiet four"]] as const) {
+            await quietly(writer, title);
+            const direct = await project.transactions.get("note_0001");
+            assert.equal(direct?.fields.title, title);
+            const got = await again.transactions.get("note_0001");
+            assert.equal(got?.fields.title, title, `get saw ${JSON.stringify(got?.fields.title)} after a quiet ${way} of ${title}`);
+            assert.equal(got?.updatedAt, direct?.updatedAt);
+            const listed = (await again.transactions.list("note")).find(({ id }) => id === "note_0001");
+            assert.equal(listed?.fields.title, title, `list saw ${JSON.stringify(listed?.fields.title)} after a quiet ${way} of ${title}`);
+            assert.equal(listed?.updatedAt, direct?.updatedAt);
+          }
+        } finally {
+          await close();
+        }
+      });
+    });
+  });
+}
+
 test("1.33 · a cached read inside inOneWrite sees that write's own changes, and an unusable cache leaves reads to the server", async () => {
   await withCacheFolder(async (file) => {
     await withCountedProject(async (project) => {

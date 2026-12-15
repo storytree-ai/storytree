@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { Pool } from "pg";
 
-import { listed, type EditInput, type HistoryEntry, type HistoryFilter, type ListFilter, type RecordEnvelope, type RetireInput, type RevertedWrite, type RevertInput, type RevertWritesInput, type SaveInput, type Transactions } from "../../records/index.js";
+import { hasQuietSeq, listed, type EditInput, type HistoryEntry, type HistoryFilter, type ListFilter, type RecordEnvelope, type RetireInput, type RevertedWrite, type RevertInput, type RevertWritesInput, type SaveInput, type Transactions } from "../../records/index.js";
 import type { VectorDomain } from "../../knowledge/index.js";
 
 interface CachedRow {
@@ -18,6 +18,13 @@ interface CachedRow {
   updated_at: string;
 }
 
+interface Change {
+  seq: number;
+  quiet: boolean;
+  id: string;
+  record: RecordEnvelope | undefined;
+}
+
 export class CachedTransactions implements Transactions {
   readonly #inner: Transactions;
   readonly #pool: Pool;
@@ -25,6 +32,7 @@ export class CachedTransactions implements Transactions {
   readonly #domain: string;
   readonly #inside = new AsyncLocalStorage<true>();
   #db: DatabaseSync | null | undefined;
+  #quiet: Promise<boolean> | undefined;
   #queued: Promise<void> | undefined;
   #running: Promise<void> | undefined;
 
@@ -130,6 +138,7 @@ export class CachedTransactions implements Transactions {
           fields TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (domain, id))`);
         db.exec("CREATE INDEX IF NOT EXISTS record_v1_type ON record_v1 (domain, type)");
         db.exec("CREATE TABLE IF NOT EXISTS cursor_v1 (domain TEXT PRIMARY KEY, seq INTEGER NOT NULL)");
+        db.exec("CREATE TABLE IF NOT EXISTS quiet_cursor_v1 (domain TEXT PRIMARY KEY, seq INTEGER NOT NULL)");
       } catch (error) {
         db.close();
         throw error;
@@ -142,47 +151,75 @@ export class CachedTransactions implements Transactions {
   }
 
   async #catchUp(db: DatabaseSync): Promise<void> {
-    const cursor = this.#cursor(db);
-    if (cursor === undefined) {
-      const { seq, records } = await this.#whole();
+    const cursors = this.#cursors(db);
+    if (cursors === undefined || cursors.quiet === undefined) {
+      const { seq, quiet, records } = await this.#whole();
       this.#keep(db, (stored) => {
-        if (stored !== undefined) return;
+        if (stored?.quiet !== undefined) return;
         db.prepare("DELETE FROM record_v1 WHERE domain = ?").run(this.#domain);
         for (const record of records) this.#put(db, record);
-        db.prepare("INSERT INTO cursor_v1 (domain, seq) VALUES (?, ?)").run(this.#domain, seq);
+        db.prepare("INSERT INTO cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = excluded.seq").run(this.#domain, seq);
+        db.prepare("INSERT INTO quiet_cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = excluded.seq").run(this.#domain, quiet);
       });
       return;
     }
-    const changes = await this.#inner.history({ since: cursor });
+    const changes = await this.#changes(cursors.seq, cursors.quiet);
     if (changes.length === 0) return;
+    const seq = Math.max(cursors.seq, ...changes.flatMap((change) => change.quiet ? [] : [change.seq]));
+    const quiet = Math.max(cursors.quiet, ...changes.flatMap((change) => change.quiet ? [change.seq] : []));
     this.#keep(db, (stored) => {
-      const from = stored ?? cursor;
+      if (stored !== undefined && Math.max(stored.seq, stored.quiet ?? 0) >= Math.max(seq, quiet)) return;
       for (const change of changes) {
-        if (change.seq <= from) continue;
-        if (change.action === "retired") db.prepare("DELETE FROM record_v1 WHERE domain = ? AND id = ?").run(this.#domain, change.recordId);
+        if (change.record === undefined) db.prepare("DELETE FROM record_v1 WHERE domain = ? AND id = ?").run(this.#domain, change.id);
         else this.#put(db, change.record);
       }
-      db.prepare("INSERT INTO cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = max(seq, excluded.seq)")
-        .run(this.#domain, Math.max(from, changes.at(-1)!.seq));
+      db.prepare("INSERT INTO cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = max(seq, excluded.seq)").run(this.#domain, seq);
+      db.prepare("INSERT INTO quiet_cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = max(seq, excluded.seq)").run(this.#domain, quiet);
     });
   }
 
-  #cursor(db: DatabaseSync): number | undefined {
+  async #changes(since: number, quietSince: number): Promise<Change[]> {
+    if (!(await this.#quieted())) {
+      const entries = await this.#inner.history({ since });
+      return entries.map((entry) => ({ seq: entry.seq, quiet: false, id: entry.recordId, record: entry.action === "retired" ? undefined : entry.record }));
+    }
+    const { rows } = await this.#pool.query<{ kind: string; seq: string; id: string; action: string; record: RecordEnvelope }>(
+      `SELECT 'e' AS kind, seq, record_id AS id, action, record FROM record_event WHERE seq > $1
+       UNION ALL
+       SELECT 'q', quiet_seq, id, 'updated', jsonb_build_object('id', id, 'type', type, 'version', version, 'fields', fields, 'createdAt', created_at, 'updatedAt', updated_at)
+         FROM record WHERE quiet_seq > $2
+       ORDER BY 1, 2`,
+      [since, quietSince],
+    );
+    return rows.map((row) => ({ seq: Number(row.seq), quiet: row.kind === "q", id: row.id, record: row.action === "retired" ? undefined : row.record }));
+  }
+
+  #quieted(): Promise<boolean> {
+    return (this.#quiet ??= hasQuietSeq(this.#pool).catch((error: unknown) => {
+      this.#quiet = undefined;
+      throw error;
+    }));
+  }
+
+  #cursors(db: DatabaseSync): { seq: number; quiet: number | undefined } | undefined {
     try {
       const row = db.prepare("SELECT seq FROM cursor_v1 WHERE domain = ?").get(this.#domain) as { seq: number } | undefined;
-      return row?.seq;
+      if (row === undefined) return undefined;
+      const quiet = db.prepare("SELECT seq FROM quiet_cursor_v1 WHERE domain = ?").get(this.#domain) as { seq: number } | undefined;
+      return { seq: row.seq, quiet: quiet?.seq };
     } catch {
       this.#lose();
       return undefined;
     }
   }
 
-  #keep(db: DatabaseSync, write: (stored: number | undefined) => void): void {
+  #keep(db: DatabaseSync, write: (stored: { seq: number; quiet: number | undefined } | undefined) => void): void {
     try {
       db.exec("BEGIN IMMEDIATE");
       try {
         const row = db.prepare("SELECT seq FROM cursor_v1 WHERE domain = ?").get(this.#domain) as { seq: number } | undefined;
-        write(row?.seq);
+        const quiet = db.prepare("SELECT seq FROM quiet_cursor_v1 WHERE domain = ?").get(this.#domain) as { seq: number } | undefined;
+        write(row === undefined ? undefined : { seq: row.seq, quiet: quiet?.seq });
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -200,17 +237,21 @@ export class CachedTransactions implements Transactions {
       .run(this.#domain, record.id, record.type, record.version, JSON.stringify(record.fields), iso(record.createdAt), iso(record.updatedAt));
   }
 
-  async #whole(): Promise<{ seq: number; records: RecordEnvelope[] }> {
+  async #whole(): Promise<{ seq: number; quiet: number; records: RecordEnvelope[] }> {
     const client = await this.#pool.connect();
     try {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
       try {
         const { rows: [newest] } = await client.query<{ seq: string }>("SELECT coalesce(max(seq), 0) AS seq FROM record_event");
+        const quiet = (await hasQuietSeq(client))
+          ? Number((await client.query<{ seq: string }>("SELECT coalesce(max(quiet_seq), 0) AS seq FROM record")).rows[0]?.seq ?? 0)
+          : 0;
         const { rows } = await client.query<{ id: string; type: string; version: number; fields: Record<string, unknown>; created_at: Date; updated_at: Date }>(
           "SELECT id, type, version, fields, created_at, updated_at FROM record",
         );
         return {
           seq: Number(newest?.seq ?? 0),
+          quiet,
           records: rows.map((row) => ({ id: row.id, type: row.type, version: row.version, fields: row.fields, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() })),
         };
       } finally {

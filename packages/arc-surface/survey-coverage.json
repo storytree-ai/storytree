@@ -47,19 +47,16 @@
   "4": 4
  },
  "src/question-prep/question-prep-cloud.ts": {
-  "6": 40,
-  "18": 21
+  "6": 61
  },
  "src/question-prep/question-prep.ts": {
-  "6": 2012,
-  "18": 1176
+  "6": 3188
  },
  "src/question-prep/testing/question-prep.ts": {
-  "6": 712,
-  "18": 336
+  "6": 1048
  },
  "src/question-prep/verbs.ts": {
-  "18": 420
+  "6": 420
  },
  "src/testing/board-log.ts": {
   "2": 17,

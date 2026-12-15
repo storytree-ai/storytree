@@ -90,7 +90,7 @@ export function judgeLanes(lanes, found, now, seen = {}, beatsSeen = undefined) 
     const claim = found.claims.find((held) => held.increment === one.id && Date.parse(held.since) >= Date.parse(lane.at));
     if (claim?.holder === "live") {
       if (beat && (beat.ended || now - Date.parse(beat.at) > SILENT_MS)) return fail({ claimed: lane.claimed ?? claim.session, why: `went silent at ${beat.at}, holding its claim` });
-      return lane.state === "live" && lane.claimed ? lane : { ...lane, state: "live", claimed: lane.claimed ?? claim.session };
+      return { ...lane, state: "live", claimed: lane.claimed ?? claim.session };
     }
     if (claim) return fail({ why: `its holder ${claim.session} reads idle` });
     const past = seen[one.id];

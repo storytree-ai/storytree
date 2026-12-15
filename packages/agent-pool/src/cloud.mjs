@@ -7,6 +7,7 @@ export const CLAIM_GRACE_MS = 30 * 60_000;
 export const FIRE_BACKOFF_MS = 30 * 60_000;
 export const NEVER_STARTED_MS = 10 * 60_000;
 export const SILENT_MS = 60_000;
+export const QUEUE_LIMIT_MS = 8 * 60 * 60_000;
 
 const BOX_ONLY = /\binfra\/|\bsystemd\b|\bssh mint\b|\bmint box\b|\bthe box\b|\bwatcher\b|\bdispatcher\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b|\blaptop\b|\bwindows\b|\bmacos\b|\bfactory\b/i;
 const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b/i;
@@ -73,34 +74,43 @@ export async function claimHistory(log, project, increment, since) {
 export function judgeLanes(lanes, found, now, seen = {}, beatsSeen = undefined) {
   const byId = new Map(found.increments.map((one) => [one.id, one]));
   return lanes.map((lane) => {
+    const beat = seen[lane.increment]?.beat;
+    const stillBeating = beat ? !beat.ended && now - Date.parse(beat.at) <= QUEUE_LIMIT_MS : false;
+    const fail = (extra) => ({ ...lane, ...extra, state: "failed", ...(stillBeating ? { beating: true } : {}) });
+    if (lane.state === "failed" && lane.beating) {
+      const { beating, ...rest } = lane;
+      return (beat ? stillBeating : now - Date.parse(lane.at) <= QUEUE_LIMIT_MS) ? lane : rest;
+    }
     if (lane.state === "landed" || lane.state === "failed") return lane;
     const one = byId.get(lane.increment);
-    if (!one) return { ...lane, state: "failed", why: "its increment is no longer in the survey" };
-    if (one.status === "closed") return one.disposition === "landed" ? { ...lane, state: "landed" } : { ...lane, state: "failed", why: `its increment closed ${one.disposition ?? "with no outcome"}` };
+    if (!one) return fail({ why: "its increment is no longer in the survey" });
+    if (one.status === "closed") return one.disposition === "landed" ? { ...lane, state: "landed" } : fail({ why: `its increment closed ${one.disposition ?? "with no outcome"}` });
     if (lane.state === "handed") return lane;
     if ((found.holds.waitsFor?.[one.id] ?? []).some((hold) => hold.holds && HANDED.test(hold.note))) return { ...lane, state: "handed" };
     const claim = found.claims.find((held) => held.increment === one.id && Date.parse(held.since) >= Date.parse(lane.at));
-    const beat = seen[one.id]?.beat;
     if (claim?.holder === "live") {
-      if (beat && (beat.ended || now - Date.parse(beat.at) > SILENT_MS)) return { ...lane, claimed: lane.claimed ?? claim.session, state: "failed", why: `went silent at ${beat.at}, holding its claim` };
-      return lane.claimed ? lane : { ...lane, claimed: claim.session };
+      if (beat && (beat.ended || now - Date.parse(beat.at) > SILENT_MS)) return fail({ claimed: lane.claimed ?? claim.session, why: `went silent at ${beat.at}, holding its claim` });
+      return { ...lane, state: "live", claimed: lane.claimed ?? claim.session };
     }
-    if (claim) return { ...lane, state: "failed", why: `its holder ${claim.session} reads idle` };
+    if (claim) return fail({ why: `its holder ${claim.session} reads idle` });
     const past = seen[one.id];
     const claimed = lane.claimed ?? past?.history?.[0]?.session;
     if (claimed) {
       const report = reportLine(past?.body);
-      return { ...lane, claimed, state: "failed", why: report ? `ended without a hand-over: ${report}` : "its claim was released with no hand-over" };
+      return fail({ claimed, why: report ? `ended without a hand-over: ${report}` : "its claim was released with no hand-over" });
     }
-    if (!beat && beatsSeen !== undefined && Date.parse(lane.at) >= Date.parse(beatsSeen) && now - Date.parse(lane.at) > NEVER_STARTED_MS) return { ...lane, state: "failed", why: `never started: no beat and no claim within ${NEVER_STARTED_MS / 60_000} minutes of its fire` };
-    if (now - Date.parse(lane.at) > CLAIM_GRACE_MS) return { ...lane, state: "failed", why: `no claim within ${CLAIM_GRACE_MS / 60_000} minutes of its fire` };
-    return lane;
+    const neverStarted = !beat && beatsSeen !== undefined && Date.parse(lane.at) >= Date.parse(beatsSeen) && now - Date.parse(lane.at) > NEVER_STARTED_MS;
+    if (lane.state !== "waiting" && !neverStarted && now - Date.parse(lane.at) <= CLAIM_GRACE_MS) return lane;
+    if (beat?.ended) return fail({ why: "ended without a claim" });
+    if (now - Date.parse(lane.at) > QUEUE_LIMIT_MS) return fail({ why: `no claim within ${QUEUE_LIMIT_MS / 3_600_000} hours of its fire` });
+    return lane.state === "waiting" ? lane : { ...lane, state: "waiting" };
   });
 }
 
 export function cloudCounts({ lanes = [], fireErrors = 0 }) {
   const count = (state) => lanes.filter((lane) => lane.state === state).length;
-  return `cloud lanes: ${lanes.length} fired, ${count("landed")} landed, ${count("failed")} failed, ${count("live")} live, ${count("handed")} with the watcher; ${fireErrors} fire error${fireErrors === 1 ? "" : "s"}`;
+  const beating = lanes.filter((lane) => lane.state === "failed" && lane.beating).length;
+  return `cloud lanes: ${lanes.length} fired, ${count("landed")} landed, ${count("failed")} failed, ${count("live")} live, ${count("waiting")} waiting, ${count("handed")} with the watcher, ${beating} failed but still beating; ${fireErrors} fire error${fireErrors === 1 ? "" : "s"}`;
 }
 
 export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")) {
@@ -119,14 +129,16 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   const save = () => write(file, `${JSON.stringify(ledger, null, 2)}\n`);
   const once = (key, line = key) => { if (!said.has(key)) { said.add(key); say(line); } };
   const recount = () => { const line = cloudCounts(ledger); if (line !== counted) { counted = line; say(line); } };
-  const liveOnes = () => ledger.lanes.filter((lane) => lane.state === "live");
+  const liveOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting");
+  const beatingOnes = () => ledger.lanes.filter((lane) => lane.state === "failed" && lane.beating);
+  const holding = () => liveOnes().length + beatingOnes().length;
   const lookBack = async (found) => {
     const seen = {};
     const stands = (lane) => found.claims.some((held) => held.increment === lane.increment && Date.parse(held.since) >= Date.parse(lane.at));
-    for (const lane of liveOnes()) {
+    for (const lane of [...liveOnes(), ...beatingOnes()]) {
       const beat = await beats(lane).catch(() => undefined);
       seen[lane.increment] = beat && Date.parse(beat.at) >= Date.parse(lane.at) ? { beat } : {};
-      if (!stands(lane)) Object.assign(seen[lane.increment], { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
+      if (lane.state !== "failed" && !stands(lane)) Object.assign(seen[lane.increment], { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
     }
     if (ledger.beatsSeen === undefined && Object.values(seen).some((one) => one.beat)) { ledger.beatsSeen = at(now()); await save(); }
     return seen;
@@ -145,13 +157,13 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   return {
     live,
     watching: async () => (await load()).lanes.filter((lane) => lane.state !== "landed" && lane.state !== "failed").map((lane) => lane.increment),
-    wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), liveOnes().length + await preps() < config.cap),
+    wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), holding() + await preps() < config.cap),
     overflow: async (found, { attempts, running = [] } = {}) => {
       if (!config.enabled) return;
       const refused = whyRefused(config);
       if (refused) { once(`cloud overflow is switched on, but ${refused}: firing nothing`); return; }
       const flying = await live(found);
-      const room = config.cap - flying.length - await preps();
+      const room = config.cap - holding() - await preps();
       if (room <= 0 || now() < until) return;
       const { token, trigger: stored } = await secrets();
       const trigger = config.trigger ?? stored;

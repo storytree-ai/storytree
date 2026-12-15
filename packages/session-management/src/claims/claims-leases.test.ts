@@ -8,6 +8,9 @@ import { type Pool } from "pg";
 import { type ActivityLog } from "../activity/index.js";
 import { pullHolder } from "../fold/readings.js";
 import { closeOut } from "../sessions/index.js";
+import { openActivityLog } from "../activity/index.js";
+import { readClaims } from "../index.js";
+import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { claim, closed, holdForPull, land, letGo, release, releaseFor, type MergeWatch } from "./index.js";
 import { endMergedClaims } from "./merges.js";
 import { arcOf, clockPastLastLine, withWorld } from "../testing/claims-world.js";
@@ -249,5 +252,90 @@ test("5.96 · while another live session holds the capability the increment clai
     const answer = await claim(as("B"), fix, "fixing speed");
     assert.ok(!answer.ok && answer.refused === "waiting", JSON.stringify(answer));
     assert.deepEqual(await storedWaitsOn(library, fix), [emailForm], "the wait stays");
+  });
+});
+
+async function releasedBy(log: ActivityLog, project: string): Promise<{ id: string | undefined; holder: string | undefined; reason: string | undefined }[]> {
+  return (await log.since(project, 0)).lines.flatMap((line) =>
+    line.kind === "released" ? [{ id: line.capability ?? line.increment, holder: line.holder, reason: line.reason }] : [])
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+}
+
+test("5.106 · a holder its own machine reads dead is freed by the next readClaims: each of its claims ends with a released line naming the holder and the restart, its leases go, another session's claim and lease stand, and a second read frees nothing more", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const mint = await openActivityLog(testServerUrl(), { machine: "mint" });
+    try {
+      const { park } = await arcOf(library);
+      const work = await park("welcome email");
+      assert.equal((await claim(as("A", { log: mint }), emailForm, "building the email form")).ok, true);
+      assert.equal((await claim(as("A", { log: mint }), passwordReset, "fixing the reset link")).ok, true);
+      assert.equal((await claim(as("B"), work, "driving the welcome email")).ok, true);
+      const restarted = { machine: "mint", at: new Date(Date.now() + 1_000) };
+
+      await readClaims(log, project, { restarted });
+
+      const released = await releasedBy(log, project);
+      assert.deepEqual(released.map(({ id, holder }) => [id, holder]), [emailForm, passwordReset].sort().map((id) => [id, "A"]), "one released line for each of A's claims, naming A");
+      for (const { reason } of released) assert.match(reason ?? "", /restart/i, "the reason names the restart");
+      assert.deepEqual(await leasesOn(log, project, emailForm), [], "A's lease on the first claim is gone");
+      assert.deepEqual(await leasesOn(log, project, passwordReset), [], "A's lease on the second claim is gone");
+      assert.deepEqual(await leasesOn(log, project, work), [{ session: "B", reason: "driving the welcome email" }], "B's lease stands");
+      assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["B"], "only B still holds a claim");
+
+      await readClaims(log, project, { restarted });
+      assert.equal((await releasedBy(log, project)).length, 2, "a second read frees nothing more");
+    } finally {
+      await mint.close();
+    }
+  });
+});
+
+test("5.106 · a claim by another session frees a holder its own machine reads dead on a different claim, but the claim being taken stays a takeover with no released line", async () => {
+  await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
+    const mint = await openActivityLog(testServerUrl(), { machine: "mint" });
+    try {
+      assert.equal((await claim(as("A", { log: mint }), emailForm, "building the email form")).ok, true);
+      assert.equal((await claim(as("A", { log: mint }), passwordReset, "fixing the reset link")).ok, true);
+      const restarted = { machine: "mint", at: new Date(Date.now() + 1_000) };
+
+      const taken = await claim({ ...as("C"), restarted }, emailForm, "A's machine restarted");
+      assert.ok(taken.ok, JSON.stringify(taken));
+      assert.equal(taken.takenOverFrom?.session, "A", "the claim being taken is a takeover");
+      const claimed = (await log.since(project, 0)).lines.findLast((line) => line.kind === "claimed");
+      assert.ok(claimed?.kind === "claimed" && claimed.takenOverFrom === "A" && claimed.takenBecause === "restart");
+
+      const released = await releasedBy(log, project);
+      assert.deepEqual(released.map(({ id, holder }) => [id, holder]), [[passwordReset, "A"]], "A's other claim was freed, the one taken was not released");
+      assert.match(released[0]?.reason ?? "", /restart/i);
+      assert.deepEqual(await leasesOn(log, project, passwordReset), [], "the freed claim's lease is gone");
+      assert.deepEqual(await leasesOn(log, project, emailForm), [{ session: "C", reason: "A's machine restarted" }], "the taken claim's lease is C's alone");
+    } finally {
+      await mint.close();
+    }
+  });
+});
+
+test("5.106 · a holder on another machine whose own machine wrote no restart since it was last seen is never freed from here, even when the reader's machine restarted, and is freed once its own machine's restart line is written", async () => {
+  await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
+    const laptop = await openActivityLog(testServerUrl(), { machine: "laptop" });
+    try {
+      assert.equal((await claim(as("A", { log: laptop }), emailForm, "building the email form")).ok, true);
+      const restarted = { machine: "mint", at: new Date(Date.now() + 1_000) };
+
+      assert.deepEqual((await readClaims(log, project, { restarted })).map(({ session, holder }) => [session, holder]), [["A", "live"]], "this machine's restart does not end it");
+      assert.equal((await claim({ ...as("B"), restarted }, passwordReset, "another claim, from the restarted machine")).ok, true);
+      assert.deepEqual(await releasedBy(log, project), [], "neither the read nor the take freed it");
+      assert.deepEqual(await leasesOn(log, project, emailForm), [{ session: "A", reason: "building the email form" }]);
+
+      await clockPastLastLine(log, project, 20, "the clock to pass A's last line");
+      await log.append(project, { session: "observer", source: "hook", machine: "laptop", kind: "machine-started", startedAt: new Date().toISOString() });
+      await readClaims(log, project, { restarted });
+
+      assert.deepEqual((await releasedBy(log, project)).map(({ id, holder }) => [id, holder]), [[emailForm, "A"]], "its own machine's restart line frees it");
+      assert.deepEqual(await leasesOn(log, project, emailForm), [], "its lease is gone");
+      assert.deepEqual(await leasesOn(log, project, passwordReset), [{ session: "B", reason: "another claim, from the restarted machine" }], "B's claim stands");
+    } finally {
+      await laptop.close();
+    }
   });
 });

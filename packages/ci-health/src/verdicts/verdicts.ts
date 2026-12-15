@@ -48,9 +48,10 @@ export function proofsAt(tree: PlanTree, files: readonly SourceFile[]): StoryPro
     const packages = packagesOf(story);
     const own = packages[0]!;
     const owned = files.filter((file) => packages.some((name) => file.path.startsWith(`packages/${name}/`)));
-    const folderHeld = files.filter((file) => ownedByFolder.get(file.path) === story.id);
-    const sources = [...owned, ...folderHeld].filter((file) => !file.path.endsWith(".py"));
-    const pytest = new Map([...owned, ...folderHeld].filter((file) => PYTEST_FILE.test(file.path)).map((file) => [file.path, pytestTests(file.text)] as const));
+    const held = new Set(owned);
+    for (const file of files) if (ownedByFolder.get(file.path) === story.id) held.add(file);
+    const sources = [...held].filter((file) => !file.path.endsWith(".py"));
+    const pytest = new Map([...held].filter((file) => PYTEST_FILE.test(file.path)).map((file) => [file.path, pytestTests(file.text)] as const));
     const titles = new Map<string, { numbers: string[]; package?: string }>();
     const helped: { number: string; title: string }[] = [];
     if (sources.length > 0) {

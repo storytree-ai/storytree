@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Library } from "@storytree/library";
+import { queueOf } from "@storytree/leases";
 
 import { readClaims } from "../index.js";
 import * as readings from "../fold/readings.js";
@@ -33,6 +34,9 @@ async function handedOver(world: Parameters<Parameters<typeof withWorld>[0]>[0])
 const capabilityLines = async ({ log, project }: { log: Parameters<Parameters<typeof withWorld>[0]>[0]["log"]; project: string }, capability: string) =>
   (await log.since(project, 0)).lines.filter((line) => (line as { capability?: string }).capability === capability).map((line) => line.kind);
 
+const leaseOf = async ({ log, project }: { log: Parameters<Parameters<typeof withWorld>[0]>[0]["log"]; project: string }, capability: string) =>
+  (await queueOf(await log.leases(), `claim:${project}/${capability}`)).map((entry) => entry.session);
+
 const holderOf = async ({ log, project }: { log: Parameters<Parameters<typeof withWorld>[0]>[0]["log"]; project: string }, capability: string) => {
   const found = (await readClaims(log, project)).find((one) => one.capability === capability);
   return found === undefined ? undefined : [found.session, found.holder];
@@ -48,6 +52,7 @@ test("5.108 · a handed-over pull request's claim on a capability hops straight 
     assert.deepEqual(hopped, { ok: true, holder: `fix-for-${fix}`, hops: 1 });
     assert.equal(readings.fixHolder(fix), `fix-for-${fix}`);
     assert.deepEqual(await holderOf(world, emailForm), [readings.fixHolder(fix), "live"]);
+    assert.deepEqual(await leaseOf(world, emailForm), [readings.fixHolder(fix)], "the lease moved with the claim");
     assert.deepEqual(await capabilityLines(world, emailForm), ["claimed", "claimed", "claimed"], "taken by the session, held for the pull request, hopped: never released in between");
 
     const refused = await claim(as("B", { branch: "feature/other" }), emailForm, "I need the email form");
@@ -84,8 +89,8 @@ test("5.108 · workspace hop <pr> --capability --fix --test --reason performs th
     const { library, emailForm, as } = world;
     await handedOver(world);
     const fix = await fixFor(library, FLAKE);
-    const hop = WORKSPACE_FAMILIES[0]!.verbs.find((verb) => (verb.command as { name?: string }).name === "hop")!;
-    assert.ok(hop !== undefined, "the workspace family has a hop verb");
+    const hop = WORKSPACE_FAMILIES[0]!.verbs.find((verb) => (verb.command as { name?: string }).name === "hop");
+    assert.ok(hop, "the workspace family has a hop verb");
     const words = { door: "command", say: (step: { command?: string; tool?: string }) => step.command ?? step.tool! } as const;
 
     await assert.rejects(hop.act({ pr: "12", capability: emailForm, fix, test: OTHER_FLAKE, reason: "PR #12 is red" } as never, as("C") as never, words), /not|mark/i);
@@ -93,6 +98,9 @@ test("5.108 · workspace hop <pr> --capability --fix --test --reason performs th
 
     await hop.act({ pr: "12", capability: emailForm, fix, test: FLAKE, reason: "PR #12 is red" } as never, as("C") as never, words);
     assert.deepEqual(await holderOf(world, emailForm), [readings.fixHolder(fix), "live"]);
+    const line = (await world.log.since(world.project, 0)).lines.filter((one) => (one as { capability?: string }).capability === emailForm).at(-1) as { kind: string; session: string; takenOverFrom?: string; hop?: boolean; under?: string; reason?: string };
+    assert.deepEqual([line.kind, line.session, line.takenOverFrom, line.hop, line.under, line.reason], ["claimed", readings.fixHolder(fix), "pull-request-12", true, fix, "PR #12 is red"], "the verb's hop line");
+    assert.deepEqual(await leaseOf(world, emailForm), [readings.fixHolder(fix)]);
   });
 });
 
@@ -122,8 +130,10 @@ test("5.110 · when the fix closes landed the claim returns to the pull request"
     const fix = await fixFor(library, FLAKE);
     assert.ok((await hops.hopToFix(as("C"), 12, emailForm, fix, FLAKE, "PR #12 is red")).ok);
 
+    assert.deepEqual(await leaseOf(world, emailForm), [readings.fixHolder(fix)]);
     await closed(as("C"), fix, "landed");
     assert.deepEqual(await holderOf(world, emailForm), ["pull-request-12", "live"], "closing the fix hands the untouched hop back");
+    assert.deepEqual(await leaseOf(world, emailForm), ["pull-request-12"], "and the lease with it");
   });
 });
 
@@ -137,8 +147,10 @@ test("5.110 · when the fix's lane that took the capability over releases it, th
     assert.ok((await claim(lane, fix, "fixing the flaky email test")).ok);
     assert.ok((await claim(lane, emailForm, "fixing the flaky email test")).ok);
     assert.deepEqual(await holderOf(world, emailForm), ["D", "live"]);
+    assert.deepEqual(await leaseOf(world, emailForm), ["D"]);
     assert.equal((await release(lane, emailForm)).ok, true);
     assert.deepEqual(await holderOf(world, emailForm), ["pull-request-12", "live"], "the lane's release hands it back to the pull request");
+    assert.deepEqual(await leaseOf(world, emailForm), ["pull-request-12"], "and the lease with it");
   });
 });
 
@@ -154,6 +166,7 @@ test("5.110 · when the fix closes after the pull request was let go, the capabi
 
     await closed(as("C"), fix, "landed");
     assert.equal(await holderOf(world, emailForm), undefined, "nothing holds it once the fix closes");
+    assert.deepEqual(await leaseOf(world, emailForm), [], "and no lease stands");
   });
 });
 
@@ -167,6 +180,7 @@ test("5.111 · a claim chain holds at most three hops: hop, return and a second 
     assert.deepEqual(await hops.hopToFix(as("C"), 12, emailForm, first, FLAKE, "PR #12 is red"), { ok: true, holder: readings.fixHolder(first), hops: 1 });
     await closed(as("C"), first, "landed");
     assert.deepEqual(await holderOf(world, emailForm), ["pull-request-12", "live"], "the first return is the chain's second hop");
+    assert.deepEqual(await leaseOf(world, emailForm), ["pull-request-12"]);
 
     assert.deepEqual(await hops.hopToFix(as("C"), 12, emailForm, second, OTHER_FLAKE, "PR #12 is red on another test"), { ok: true, holder: readings.fixHolder(second), hops: 3 });
     const addressTest = "packages/forms/src/address.test.ts";
@@ -174,9 +188,11 @@ test("5.111 · a claim chain holds at most three hops: hop, return and a second 
     assert.ok(!third.ok && third.refused === "cap", JSON.stringify(third));
     assert.ok(!third.ok && third.message.includes("three hops") && third.message.includes("ADR-1485"), !third.ok ? third.message : "");
     assert.deepEqual(await holderOf(world, emailForm), [readings.fixHolder(second), "live"], "the refusal moved nothing");
+    assert.deepEqual(await leaseOf(world, emailForm), [readings.fixHolder(second)]);
 
     await closed(as("C"), second, "landed");
     assert.equal(await holderOf(world, emailForm), undefined, "the return would be the fourth hop, so the chain ends with the second fix");
+    assert.deepEqual(await leaseOf(world, emailForm), []);
   });
 });
 

@@ -24,10 +24,16 @@ type Whole = { readonly layout: NestedLayout; readonly roads: DrawnIsland["roads
 type Shape = { readonly parts: SceneParts | undefined; readonly region: Coast; readonly crossings: readonly PartCrossing[]; readonly whole?: Whole; readonly flat?: true };
 const shapes = new WeakMap<DrawnIsland, Map<string, Shape | undefined>>();
 
-function wholeShape(island: DrawnIsland): Shape | undefined {
+function wholeShape(story: string, island: DrawnIsland): Shape | undefined {
   const region = island.map.coast ?? [];
   if (region.length === 0 || !(landArea(region) > 0)) return undefined;
-  return { parts: undefined, region, crossings: island.docks, whole: { layout: { centre: { x: 0, z: 0 }, map: island.map, seeds: undefined }, roads: island.roads } };
+  const prefix = topId(story, "");
+  const plain = (id: string) => (id.startsWith(prefix) ? id.slice(prefix.length) : id);
+  const plainLink = (link: string) => link.split("->").map(plain).join("->");
+  const map = { ...island.map, territories: island.map.territories.map((t) => (t.capability === undefined || plain(t.capability) === t.capability ? t : { ...t, capability: plain(t.capability) })) };
+  const roads = { ...island.roads, segments: island.roads.segments.map((segment) => ({ ...segment, links: segment.links.map(plainLink) })) };
+  const crossings = island.docks.map((dock) => ({ ...dock, links: dock.links.map(plainLink) }));
+  return { parts: undefined, region, crossings, whole: { layout: { centre: { x: 0, z: 0 }, map, seeds: undefined }, roads } };
 }
 
 function shapeOf(level: ScopeLevel): Shape | undefined {
@@ -35,7 +41,7 @@ function shapeOf(level: ScopeLevel): Shape | undefined {
   if (island !== undefined && level.path.length === 1) {
     const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
     shapes.set(island, held);
-    if (!held.has("")) held.set("", wholeShape(island));
+    if (!held.has("")) held.set("", wholeShape(level.path[0]!, island));
     return held.get("");
   }
   if (island === undefined) return undefined;

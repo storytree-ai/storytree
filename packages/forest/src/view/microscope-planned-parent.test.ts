@@ -79,7 +79,7 @@ test("4.55 · a planned parent opened below story level is drawn inside its top:
   assert.equal(edge.localName, "path", "the coast is a path following the island's region, not a circle");
   const island = box(regionOf(map, map.territories.findIndex((t) => t.capability === TOP)).flat()), drawnBox = box(numbers(edge.getAttribute("d")));
   assert.ok(Math.abs(drawnBox.w / drawnBox.h - island.w / island.h) < 0.05, `the coast's proportions ${drawnBox.w / drawnBox.h} follow the top: territory's ${island.w / island.h}`);
-  assert.equal(host.querySelector("circle.scope-territory"), null, "no round land is drawn");
+  assert.ok(host.querySelector("circle.scope-territory") === null, "no round land is drawn");
 });
 
 test("4.55 · a gate of a planned parent opened below story level has its road routed from the island's roads, not drawn straight from its post to a child", () => {

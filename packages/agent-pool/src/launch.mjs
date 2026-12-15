@@ -36,7 +36,7 @@ export function whyNotStart(found, id) {
 
 const SSH_PUSH = /^git@github\.com(-[\w.-]+)?:storytree-ai\/storytree(\.git)?$/;
 
-const githubRepository = (url) => /github\.com(?:-[\w.-]+)?[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url)?.[1];
+const githubRepository = (url) => /(?:^|[@/])github\.com(?:-[\w.-]+)?[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url)?.[1];
 
 export async function prepareCheckout({ repo, project = "storytree", platform = process.platform, pnpm = (args) => pnpmCommand(args, { platform }), exec = (command, args, options) => run(command, args, options) }) {
   await exec("git", ["fetch", "-q", "origin"], { cwd: repo });

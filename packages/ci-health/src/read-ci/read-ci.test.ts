@@ -156,7 +156,7 @@ test("3.2 · an SSH host-alias origin (git@github.com-website:owner/repo.git) re
   assert.equal(repositoryOf("git@github.com-website:storytree-ai/storytree-website"), "storytree-ai/storytree-website");
   assert.equal(repositoryOf("https://github.com/acme/shop.git"), "acme/shop");
   assert.equal(repositoryOf("git@github.com:acme/shop.git"), "acme/shop");
-  assert.equal(repositoryOf("git@gitlab.com:acme/shop.git"), undefined);
+  assert.equal(repositoryOf("git@git.example.com:acme/shop.git"), undefined);
 });
 
 test("3.3 a job log holding terminal escape sequences is read all the same, from a gh that refuses to print one unless allowed (gh 2.102) as from one that prints it as it is", async (t) => {

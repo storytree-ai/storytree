@@ -584,6 +584,10 @@
 .scope-gate text {
   font-size: 6.5px;
   fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 2px;
+  stroke-linejoin: round;
 }
 
 .scope-name {

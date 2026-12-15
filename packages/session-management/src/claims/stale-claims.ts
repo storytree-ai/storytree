@@ -4,7 +4,7 @@ import type { ActivityLog } from "../activity/index.js";
 import { holdersOf, isMainBranch, LogFold, type Claim, type Restart } from "../fold/readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { foldLines } from "../sessions/session-lines.js";
-import { COMMANDS_MS, isClosed, thisRestart } from "./claims.js";
+import { COMMANDS_MS, isClosed, reapDead, thisRestart } from "./claims.js";
 import { standing as standingLines } from "./standing.js";
 import { ghAllOpenPulls, type AllOpenPulls, type OpenPull } from "./merges.js";
 
@@ -37,6 +37,7 @@ export async function staleClaims(context: { readonly log: ActivityLog; readonly
   const { log, project } = context;
   const now = options.now ?? new Date();
   const quietMs = options.quietMs ?? idleAfterMs();
+  await reapDead(log, project, { now, quietMs, ...(options.restarted === undefined ? {} : { restarted: options.restarted }) });
   const claimLines = await standingLines(log.reading(project));
   const holders = holdersOf(claimLines);
   if (holders.length === 0) return { claims: [] };

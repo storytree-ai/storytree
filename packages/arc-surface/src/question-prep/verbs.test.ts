@@ -424,3 +424,54 @@ test("6.3 · `schedule prep-wake --precheck` hands the launcher an unprepped que
     });
   });
 });
+
+async function withCloudHome(box: { home: string }, fetchStub: typeof fetch, body: () => Promise<void>): Promise<void> {
+  await mkdir(path.join(box.home, ".storytree"), { recursive: true });
+  await writeFile(path.join(box.home, ".storytree", "agent-pool.json"), JSON.stringify({ cloud: { enabled: true, cap: 3, trigger: "trig_01abc" }, engines: { claude: { active: true } } }));
+  await writeFile(path.join(box.home, ".storytree", "secrets.json"), JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-x" }));
+  const saved = { config: process.env.AGENT_POOL_CONFIG, fetch: globalThis.fetch };
+  delete process.env.AGENT_POOL_CONFIG;
+  globalThis.fetch = fetchStub;
+  try {
+    await body();
+  } finally {
+    globalThis.fetch = saved.fetch;
+    if (saved.config === undefined) delete process.env.AGENT_POOL_CONFIG;
+    else process.env.AGENT_POOL_CONFIG = saved.config;
+  }
+}
+
+test("6.7 · `schedule prep-wake` that fires an attempt to a cloud lane writes one cloud-lane-started activity line, on the question-prep session, naming the attempt and its deadline two hours after the attempt's start; a fire that fails writes none", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library, log) => {
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
+    const answered = (async () => new Response(JSON.stringify({ claude_code_session_id: "session_01abc", claude_code_session_url: "https://claude.ai/code/session_01abc" }), { status: 200 })) as unknown as typeof fetch;
+    await withFakeSystemdRun("exit 0", async (box) => {
+      await withCloudHome(box, answered, async () => {
+        const woke = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);
+
+        const run = woke.data?.run as string;
+        const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { route?: string; startedAt: string };
+        assert.equal(journal.route, "cloud", woke.text);
+        const lines = (await log.lines(context.project, { kinds: ["cloud-lane-started"] })).filter((line) => line.session === "question-prep");
+        assert.equal(lines.length, 1);
+        assert.deepEqual(
+          { session: lines[0]!.session, harness: lines[0]!.harness, source: lines[0]!.source, kind: lines[0]!.kind, lane: (lines[0] as { lane?: string }).lane, deadline: (lines[0] as { deadline?: string }).deadline },
+          { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane: run, deadline: new Date(Date.parse(journal.startedAt) + 2 * 60 * 60_000).toISOString() },
+        );
+      });
+    });
+  });
+
+  await withRunner(async (context, library, log) => {
+    await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
+    const refused = (async () => new Response("unavailable", { status: 503 })) as unknown as typeof fetch;
+    await withFakeSystemdRun("exit 0", async (box) => {
+      await withCloudHome(box, refused, async () => {
+        const woke = await prepWake.act({ questions: [Q[1]], dir: box.dir }, context, WORDS);
+
+        assert.equal(woke.data?.state, "started", woke.text);
+        assert.deepEqual(await log.lines(context.project, { kinds: ["cloud-lane-started"] }), [], "the failed fire's attempt started on the box and wrote no cloud line");
+      });
+    });
+  });
+});

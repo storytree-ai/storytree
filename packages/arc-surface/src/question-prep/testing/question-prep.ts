@@ -76,9 +76,15 @@ export interface CloudOptions {
   readonly fire?: (run: PrepRun, payload: string) => Promise<{ session: string; url?: string }>;
 }
 
+export interface LaneStarted {
+  readonly lane: string;
+  readonly deadline: string;
+}
+
 export interface Box {
   readonly dir: string;
   readonly launched: PrepRun[];
+  readonly laneStarts: LaneStarted[];
   readonly told: Told[];
   readonly recorded: ScheduledOutcome[];
   readonly fired: CloudFired[];
@@ -95,6 +101,7 @@ export interface Box {
     graceMs?: number;
     cloud?: CloudOptions;
     reported?: (attempt: string) => "ok" | "failed" | undefined;
+    laneStarted?: (lane: LaneStarted) => Promise<unknown> | void;
   }): Promise<Wake>;
   pending(): Promise<string[]>;
   journal(run: PrepRun): Promise<AttemptJournal>;
@@ -143,6 +150,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
   const told: Told[] = [];
   const recorded: ScheduledOutcome[] = [];
   const fired: CloudFired[] = [];
+  const laneStarts: LaneStarted[] = [];
   const live = new Set<number>();
   const units = new Map<string, "active" | "terminal">();
   const exists = (file: string) => access(file).then(() => true, () => false);
@@ -150,12 +158,13 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
   const box: Box = {
     dir,
     launched,
+    laneStarts,
     told,
     recorded,
     fired,
     live,
     units,
-    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported } = {}) =>
+    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported, laneStarted } = {}) =>
       wakeQuestionPrep({
         dir,
         raised,
@@ -184,6 +193,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
               },
             }),
         ...(reported === undefined ? {} : { reported }),
+        laneStarted: laneStarted ?? ((lane) => void laneStarts.push(lane)),
       }),
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
     journal,

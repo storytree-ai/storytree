@@ -57,6 +57,7 @@ test("6.5 · a question raised with cloud room takes its lease and journals its 
     assert.ok(at >= 0, `the payload holds the brief text written for the run: ${payload}`);
     const opening = payload.slice(0, at);
     assert.match(opening, /question prep session/i, "the payload opens by saying it is a prep session");
+    assert.ok(opening.split("\n").includes(`Question prep ${run.name} for ${Q[0]}`), `the attempt line stands as its own line before the brief: ${opening}`);
     assert.match(opening, /not a build lane/i);
     const rule = payload.slice(at + brief.length);
     assert.ok(rule.includes(`schedule ran ${PROCESS} --outcome`), `the closing rule records the outcome of the wake's process: ${rule}`);

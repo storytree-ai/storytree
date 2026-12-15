@@ -50,7 +50,7 @@ test("6.12 · the page's CI times answer carries the live plan readings as of it
 });
 
 type Records = { id: string; fields: { status: string; outcome: { pr: string; date: string; disposition: string } } };
-const closed = (id: string, pr: string, disposition = "landed"): Records => ({ id, fields: { status: "closed", outcome: { pr, date: "2026-11-09", disposition } } });
+const closed = (id: string, pr: string, disposition = "landed", date = "2026-11-09"): Records => ({ id, fields: { status: "closed", outcome: { pr, date, disposition } } });
 
 async function reviewed(t: { after(fn: () => Promise<void>): void }, increments: readonly Records[]) {
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -107,6 +107,17 @@ test("6.20 · the strip's answer gives the mean reviews taken per pull request m
   const increments = new Set(asked.flatMap((one) => one.increments));
   for (const landed of ["inc-a", "inc-b", "inc-c", "inc-g"]) assert.ok(increments.has(landed), `${landed} landed in the week, so its rounds are asked`);
   assert.ok(!increments.has("inc-e"), "an increment closed withdrawn is not asked");
+});
+
+test("6.20 · a pull request whose number an older increment also recorded counts once, with only the reviews of the increment that landed on or after the day the pull request was ready", async (t) => {
+  const { project, frame } = await reviewed(t, [
+    closed("inc-old", "102", "landed", "2026-10-16"),
+    closed("inc-own", "102", "landed", "2026-11-08"),
+  ]);
+  const rounds = new Map([["inc-old", 5], ["inc-own", 2]]);
+  const answers = ciTimesAnswers(frame([{ reviewRounds: async (_server, _name, increments) => new Map(increments.filter((one) => rounds.has(one)).map((one) => [one, rounds.get(one)!])) }]), { now: () => NOW, record: async () => {} });
+  const reading = await answers.ciTimes(project);
+  assert.deepEqual(reading?.reviews, { mean: 2, pulls: 1, most: 2 });
 });
 
 test("6.20 · with no part offering reviewRounds, or none reviewed, the strip's answer has no reviews", async (t) => {

@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Window } from "happy-dom";
+
+import type { StorySurvey } from "@storytree/library";
+
+import { microscope } from "../drill-down/microscope.js";
+import { sceneParts, type SceneParts } from "../render/scene-parts.js";
+import { topId } from "../render/top-parts.js";
+import { publishIsland } from "../territories/drawn-islands.js";
+import { islandRoads } from "../territories/island-roads.js";
+import { linkLayout, LIBRARY_LAND, type LinkDock } from "../territories/link-layout.js";
+import type { Coast, Point } from "../territories/territories.js";
+import { scopeDrawing } from "./microscope.js";
+import { capabilityPlates } from "./nameplates.js";
+
+const STORY = "plannedparent";
+const TOP = topId(STORY, "p");
+const RADIUS = Math.sqrt(LIBRARY_LAND / Math.PI);
+const SIDES = 96;
+const coast: Coast = [Array.from({ length: SIDES }, (_, i) => {
+  const angle = (2 * Math.PI * i) / SIDES, r = RADIUS * (1 + 0.18 * Math.cos(3 * angle));
+  return { x: 1.4 * r * Math.cos(angle), z: 0.85 * r * Math.sin(angle) } as Point;
+})];
+
+const survey: StorySurvey = {
+  files: [
+    { path: "src/p/p.ts", lines: 400, capability: "p" },
+    { path: "src/p/inner/a.ts", lines: 200, capability: "p" },
+    { path: "src/p/inner/b.ts", lines: 200, capability: "p" },
+    { path: "src/p1/x.ts", lines: 500, capability: "p1" },
+    { path: "src/p2/x.ts", lines: 300, capability: "p2" },
+  ],
+  imports: [],
+  edges: [],
+  parts: { capabilities: { p: [{ folder: "src/p/inner", entry: "src/p/inner/a.ts", files: ["src/p/inner/a.ts", "src/p/inner/b.ts"], parts: [] }] }, clashes: [] },
+};
+const neighbour = { files: [], edges: [{ story: STORY, from: "x1", to: "p1", typeOnly: false, files: [{ from: "src/x1.ts", to: "src/p1/x.ts", typeOnly: false }] }] };
+const titles = new Map([["p", "The parent"], ["p1", "First child"], ["p2", "Second child"]]);
+const plan = {
+  story: STORY, title: "Planned parent",
+  capabilities: [
+    { id: "p", title: "The parent", status: "unhealthy" as const },
+    { id: "p1", title: "First child", status: "healthy" as const, parent: "p" },
+    { id: "p2", title: "Second child", status: "healthy" as const, parent: "p" },
+  ],
+  edges: [],
+  names: new Map([[STORY, "Planned parent"], ["one", "Neighbour one"], ...titles]),
+};
+const level = microscope(plan, { [STORY]: survey, one: neighbour as never }).levels["p"]!;
+
+const topPart: SceneParts = {
+  story: STORY,
+  capability: TOP,
+  shares: [{ capability: "p", title: "The parent", lines: 800 }, { capability: "p1", title: "First child", lines: 500 }, { capability: "p2", title: "Second child", lines: 300 }],
+  links: [],
+  lanes: { [`x1->${TOP}`]: ["p1"] },
+};
+const parts = [...sceneParts({ [STORY]: survey }, titles), topPart];
+const dock: LinkDock = { local: { x: 0.05 * RADIUS, z: 1.4 * RADIUS }, links: [`x1->${TOP}`] };
+
+function drawn() {
+  const map = linkLayout([{ capability: TOP, title: "The parent", lines: 1600 }, { lines: 150 }], coast, [], [dock]);
+  publishIsland(STORY, { map, roads: islandRoads(map, [], [dock], capabilityPlates(map)), docks: [dock], parts });
+  const host = new Window().document.createElement("div") as unknown as HTMLElement;
+  host.innerHTML = scopeDrawing(level);
+  return { host, map };
+}
+
+const numbers = (d: string | null | undefined): Point[] => (d ?? "").split(/[MLZ]/).filter((pair) => pair.trim() !== "").map((pair) => { const [x, z] = pair.trim().split(/[ ,]/).map(Number); return { x: x!, z: z! }; });
+const box = (points: readonly Point[]) => ({ w: Math.max(...points.map((p) => p.x)) - Math.min(...points.map((p) => p.x)), h: Math.max(...points.map((p) => p.z)) - Math.min(...points.map((p) => p.z)) });
+
+test("4.55 · a planned parent opened below story level is drawn inside its top: territory's coast, not the round land circle", () => {
+  assert.deepEqual(level.children.filter(({ id }) => id === "p1" || id === "p2").map(({ id }) => id), ["p1", "p2"], "the opened level holds the parent's capability children");
+  const { host, map } = drawn();
+  const edge = host.querySelector(".scope-coast");
+  assert.ok(edge !== null, "the drawing has a coast");
+  assert.equal(edge.localName, "path", "the coast is a path following the island's region, not a circle");
+  const island = box(map.coast![0]!), drawnBox = box(numbers(edge.getAttribute("d")));
+  assert.ok(Math.abs(drawnBox.w / drawnBox.h - island.w / island.h) < 0.05, `the coast's proportions ${drawnBox.w / drawnBox.h} follow the island's ${island.w / island.h}`);
+  assert.equal(host.querySelector("circle.scope-territory"), null, "no round land is drawn");
+});
+
+test("4.55 · a gate of a planned parent opened below story level has its road routed from the island's roads, not drawn straight from its post to a child", () => {
+  const { host } = drawn();
+  const gate = host.querySelector('[data-scope-gate="Neighbour one"]');
+  assert.ok(gate !== null, "the neighbour's gate is drawn");
+  const post = gate.getAttribute("data-scope-post")!;
+  const straight = (host.querySelector(".scope-roads")!.getAttribute("d") ?? "").split("M").filter((run) => run !== "").filter((run) => run.split("L").length === 2);
+  assert.deepEqual(straight.filter((run) => run.startsWith(`${post}L`)), [], "no two-point line runs from the gate's post");
+});
+
+test("4.55 · a planned parent opened below story level draws each of its capability children in its own land, with cells", () => {
+  const { host, map } = drawn();
+  const lands = ["p1", "p2"].map((id) => host.querySelector(`[data-scope-child="${id}"]`));
+  for (const [k, land] of lands.entries()) {
+    assert.ok(land !== null, `${["p1", "p2"][k]} has a territory`);
+    assert.ok((land.getAttribute("d") ?? "").split("M").length - 1 > 0, `${["p1", "p2"][k]}'s territory has cells`);
+  }
+  assert.notEqual(lands[0]!.getAttribute("d"), lands[1]!.getAttribute("d"), "the two children are in different land");
+  const island = box(map.coast![0]!), all = box([...host.querySelectorAll("[data-scope-child]")].flatMap((land) => numbers(land.getAttribute("d"))));
+  assert.ok(Math.abs(all.w / all.h - island.w / island.h) < 0.15, `the children's land ${all.w / all.h} fills the parent's territory shape ${island.w / island.h}, not a round land`);
+});
+
+test("4.52 · a planned parent opened below story level draws its own code once, as one territory named with the parent's title, though its files sit both loose and in a folder", () => {
+  const { host } = drawn();
+  const own = [...host.querySelectorAll("[data-scope-child]")].filter((land) => !["p1", "p2"].includes(land.getAttribute("data-scope-child")!));
+  assert.deepEqual(own.map((land) => land.querySelector("title")!.textContent), ["The parent"], "one territory holds the parent's own code, titled with the capability");
+  const names = [...host.querySelectorAll("[data-scope-name]")].map((name) => name.textContent);
+  assert.deepEqual(names.filter((name) => name !== "First child" && name !== "Second child"), ["The parent"], "the parent's own code is named once, not again by its folder");
+});

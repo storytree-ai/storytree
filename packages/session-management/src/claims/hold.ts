@@ -30,8 +30,8 @@ export async function dropHold(scope: LeaseScope, id: string, session: string): 
   await expireLease({ db: await scope.log.leases(), key: keyOf(scope.project, id), session, ending: "released" });
 }
 
-export async function moveHold(scope: LeaseScope, id: string, from: string, to: Lessee): Promise<void> {
-  const moved = await moveLease({ db: await scope.log.leases(), key: keyOf(scope.project, id), from, to: { ...holderOf(to), session: to.session }, by: "holdForPull", reason: to.reason });
+export async function moveHold(scope: LeaseScope, id: string, from: string, to: Lessee, by = "holdForPull"): Promise<void> {
+  const moved = await moveLease({ db: await scope.log.leases(), key: keyOf(scope.project, id), from, to: { ...holderOf(to), session: to.session }, by, reason: to.reason });
   if (!moved) await holdFor(scope, id, to, (entry) => entry.session === to.session);
 }
 

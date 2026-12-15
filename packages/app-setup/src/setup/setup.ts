@@ -163,7 +163,8 @@ function repositoryLack(folder: string): SetupReport["repository"] {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "no origin";
   }
   const workflows = path.join(folder, ".github", "workflows");
-  const read = /github\.com[:/]/.test(origin) && existsSync(workflows) && readdirSync(workflows).some((file) => /\.ya?ml$/.test(file));
+  const github = origin.split("github.com").slice(1).some((rest) => /^(?:[:/]|-[^:/]+:)/.test(rest));
+  const read = github && existsSync(workflows) && readdirSync(workflows).some((file) => /\.ya?ml$/.test(file));
   return read ? undefined : "no CI";
 }
 

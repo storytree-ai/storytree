@@ -49,11 +49,13 @@ const shares = [
   { lines: 150 },
 ];
 
-function drawn(links: Link[] = [], docks: LinkDock[] = []) {
+const alone = microscope(plan, { [STORY]: survey }).levels[STORY]!;
+
+function drawn(links: Link[] = [], docks: LinkDock[] = [], shown = level) {
   const map = linkLayout(shares, coast, links, docks);
   publishIsland(STORY, { map, roads: islandRoads(map, links, docks, capabilityPlates(map)), docks, parts: [] });
   const host = new Window().document.createElement("div") as unknown as HTMLElement;
-  host.innerHTML = scopeDrawing(level);
+  host.innerHTML = scopeDrawing(shown);
   return { host, map };
 }
 
@@ -91,7 +93,8 @@ const nearestOn = (ring: readonly Point[], p: Point): Point => {
 };
 
 test("4.55 · a road segment the island routes between a parent's top: id and a plain capability joins them at the parent's plain id: its junction is drawn", () => {
-  const { host } = drawn([{ from: topId(STORY, "p"), to: "q" }]);
+  assert.deepEqual(alone.gates, [], "the level has no gate, so no gate's reach can draw the parent's junction");
+  const { host } = drawn([{ from: topId(STORY, "p"), to: "q" }], [], alone);
   assert.ok(host.querySelector(".scope-roads")!.getAttribute("d")!.length > 0, "the island routes a road between the two");
   assert.ok(host.querySelector('[data-scope-junction="q"]') !== null, "the plain capability's junction is drawn");
   assert.ok(host.querySelector('[data-scope-junction="p"]') !== null, "the parent's junction is drawn where the road joins it");

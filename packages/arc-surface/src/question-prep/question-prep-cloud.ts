@@ -4,7 +4,7 @@ import path from "node:path";
 import { homeDir, liveCloudLanes, poolCloud } from "@storytree/session-management/schedules/pool-record";
 import type { Attempt, AttemptOutcome, PrepCloud, PrepFiles, PrepPlace, PrepWakeInput } from "./question-prep.js";
 
-const DEFAULT_CLOUD_DEADLINE_MS = 2 * 60 * 60_000;
+export const DEFAULT_CLOUD_DEADLINE_MS = 2 * 60 * 60_000;
 
 export function cloudQuestion(question: string, places: readonly PrepPlace[] | undefined): string | undefined {
   const colon = question.indexOf(":");

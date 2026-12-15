@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -33,14 +33,16 @@ function trackedGuard(events: string[]): PrepLeaseGuard {
   };
 }
 
-test("6.5 · a question raised with cloud room takes its lease and journals its cloud route and ticket before the one fire, which carries the attempt's name and the question, then journals the cloud session and link, and starts nothing on the box", async () => {
+test("6.5 · a question raised with cloud room takes its lease and journals its cloud route and ticket before the one fire, which carries the prep framing, the attempt's name and the question, the run's brief text and the outcome rule, then journals the cloud session and link, and starts nothing on the box", async () => {
   await withBox(async (box) => {
     const observed: AttemptJournal[] = [];
+    let brief = "";
     const woke = await box.wake([Q[0]], {
       cloud: {
         room: 1,
         fire: async (run: PrepRun, payload: string) => {
           box.fired.push({ run, payload });
+          brief = await readFile(run.files.brief, "utf8");
           observed.push(await box.journal(run));
           return { session: "session_01abc", url: "https://cloud.example/session_01abc" };
         },
@@ -49,7 +51,18 @@ test("6.5 · a question raised with cloud room takes its lease and journals its 
 
     assert.equal(box.fired.length, 1, "one fire");
     const { run, payload } = box.fired[0]!;
-    assert.equal(payload, `Question prep ${run.name} for ${Q[0]}`);
+    assert.ok(payload.includes(`Question prep ${run.name} for ${Q[0]}`), payload);
+    assert.match(brief, /You are the question prep session\. Read process process_04f988e3237f whole/);
+    const at = payload.indexOf(brief);
+    assert.ok(at >= 0, `the payload holds the brief text written for the run: ${payload}`);
+    const opening = payload.slice(0, at);
+    assert.match(opening, /question prep session/i, "the payload opens by saying it is a prep session");
+    assert.match(opening, /not a build lane/i);
+    const rule = payload.slice(at + brief.length);
+    assert.ok(rule.includes(`schedule ran ${PROCESS} --outcome`), `the closing rule records the outcome of the wake's process: ${rule}`);
+    assert.ok(rule.includes(`[attempt=${run.name}]`), "the note carries the attempt's own name");
+    assert.match(rule, /failed/);
+    assert.match(rule, /owner/i, "a lane that cannot act ends, never asking the owner");
     assert.deepEqual(run.questions, [Q[0]]);
     assert.equal(box.launched.length, 0, "nothing starts on the box");
     assert.equal(observed[0]!.route, "cloud", "the intent is journaled as a cloud route before the fire");

@@ -77,7 +77,7 @@ test("2.5 · `activity observe --record` records its reading as the contract's l
     await mint.append(project, line("b", "two"));
     await withLibrary(async (library) => {
       const story = await library.addStory({ title: "Session management" });
-      const capability = await library.addCapability({ title: "Agent activity log", story: story.id });
+      const capability = await library.addCapability({ title: "Activity log", story: story.id });
       const contract = await library.addContract({ title: "Two machines' lines read back", capability: capability.id });
       const context = { library, log: mint, project, session: "watcher", folder: process.cwd() };
       await assert.rejects(observe.act({ record: contract.id }, context, WORDS), VerbRefusal, "a contract a test proves takes no live reading");

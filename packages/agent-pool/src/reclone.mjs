@@ -26,7 +26,7 @@ export function worktreesOf(porcelain) {
 }
 
 export function slugOf(url) {
-  const found = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url);
+  const found = /github\.com(?:-[\w.-]+)?[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url);
   if (!found) throw new Error(`not a GitHub repository URL: ${url}`);
   return found[1];
 }

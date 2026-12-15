@@ -165,6 +165,29 @@ test("9.1 · a re-clone from GitHub keeps the SSH host the old checkout pushed t
   assert.deepEqual(set, ["git@github.com-storytree:storytree-ai/storytree.git"]);
 });
 
+test("9.1 · a re-clone given an SSH host-alias repository URL reads its owner and repository, clones from the URL unchanged and pushes over the alias the old checkout used", async (t) => {
+  const alias = "git@github.com-storytree:storytree-ai/storytree.git";
+  assert.equal(slugOf(alias), "storytree-ai/storytree");
+  const m = await machine(t);
+  await git(["config", "remote.origin.pushurl", "git@github.com-storytree:storytree-ai/storytree-old.git"], m.checkout);
+  const cloned = [], set = [], lines = [];
+  const x = {
+    install: async () => {}, check: async () => "",
+    git: async (args, cwd) => {
+      if (args[0] === "clone") {
+        cloned.push(args.at(-2));
+        return (await run("git", ["clone", "-q", "--", m.repos.new, args.at(-1)], { cwd })).stdout;
+      }
+      if (args[0] === "config" && args[1] === "remote.origin.pushurl") set.push(args[2]);
+      return (await run("git", args, { cwd })).stdout;
+    },
+  };
+  const box = { say: (line) => lines.push(line), now: NOW, x, runningInside: () => [], env: { LANES_DIR: join(m.root, "no-lanes") } };
+  assert.equal(await main(["--checkout", m.checkout, "--repo", alias, "--apply"], box), 0, lines.join("\n"));
+  assert.deepEqual(cloned, [alias]);
+  assert.deepEqual(set, [alias]);
+});
+
 test("9.1 · the dispatcher's loops running inside a checkout are found by their folder and command line, and nothing else is", { skip: process.platform === "win32" && "platform:posix: the box reads /proc, and Windows makes no symlink without privilege" }, async (t) => {
   const root = await folder(t), checkout = join(root, "storytree03"), proc = join(root, "proc");
   await mkdir(join(checkout, "packages"), { recursive: true });

@@ -7,6 +7,7 @@ import { createTestRole, dropTestRoles, testRoleUrl, withTestClientAs } from "@s
 
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { ACTIVITY_DATABASE, forgetProjectActivity, openActivityLog } from "./index.js";
+import { standing } from "../claims/standing.js";
 import { changeSharedTables } from "../testing/shared-tables.js";
 
 test("2.14 · The cloud sessions' account adds and reads back its project's lines, beats and transcripts through the log's own writes, and is refused another project's rows, any change or removal, and any change to the tables", async () => {
@@ -29,7 +30,7 @@ test("2.14 · The cloud sessions' account adds and reads back its project's line
     await log.append(project, { ...lane, kind: "claimed", increment: "increment-overflow", reason: "build it" });
     await log.append(project, { ...lane, kind: "session-named", title: "Overflow" });
     await log.appendMany(project, [{ line: { ...lane, source: "hook", kind: "prompt-submitted" }, at: new Date().toISOString() }]);
-    assert.equal((await log.locked(project, (locked) => locked.standing())).length, 1, "claim admission reads who holds what under the lock");
+    assert.equal((await log.locked(project, (locked) => standing(locked))).length, 1, "claim admission reads who holds what under the lock");
     await log.append(project, { ...lane, kind: "released", increment: "increment-overflow" });
     await log.append(project, { ...lane, kind: "closed-out", safe: true, why: "handed to the watcher" });
     await log.beats.beat(project, "lane");

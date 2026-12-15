@@ -4,9 +4,11 @@ import type { VerbContext } from "@storytree/library/verbs";
 import type { ActivityLog } from "../activity/index.js";
 import { CLOUD_MACHINE, incrementMachine, MachineNameError } from "../machines/machines.js";
 import { holdersOf, LogFold, LONGEST_COMMAND_MS, type LogReading } from "../fold/readings.js";
+import { foldLines } from "../sessions/session-lines.js";
 import { claimClearingOwnerWait, closed, readClaims, releaseAsked, type Claim } from "./claims.js";
 import { closeRefusalText } from "./refusals.js";
 import { presentersOf, presentQuestion, stopPresenting, type PresentAnswer } from "./presenting.js";
+import { standing as standingLines } from "./standing.js";
 import { workspaceRefusalText } from "./verbs.js";
 
 export function arcSessions(log: ActivityLog) {
@@ -47,9 +49,10 @@ export function arcSessions(log: ActivityLog) {
       return presentersOf(log, context.project, questions);
     },
     async reading({ project }: VerbContext, now: number): Promise<LogReading> {
-      const claimLines = await log.standing(project);
+      const reads = log.reading(project);
+      const claimLines = await standingLines(reads);
       const holders = holdersOf(claimLines);
-      const lines = holders.length === 0 ? [] : await log.foldLines(project, holders, new Date(now - LONGEST_COMMAND_MS - 60_000).toISOString());
+      const lines = holders.length === 0 ? [] : await foldLines(reads, holders, new Date(now - LONGEST_COMMAND_MS - 60_000).toISOString());
       return { fold: LogFold.fromBounded(lines, claimLines), lines };
     },
   };

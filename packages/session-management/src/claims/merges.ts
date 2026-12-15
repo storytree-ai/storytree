@@ -1,15 +1,14 @@
-import { statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import type { Line } from "@storytree/library";
 
-import type { Library, Line } from "@storytree/library";
-
-import type { ActivityLog } from "../activity/index.js";
+import { due, projectTempFile, type MergeContext } from "../activity/due.js";
+export { due, projectTempFile };
+export type { MergeContext };
 export { currentBranch } from "../activity/branch.js";
 import { ask } from "../sessions/ask.js";
 import { claimsFrom, partOf } from "../fold/readings.js";
 import { readClaims, type Claim } from "./claims.js";
 import { endClaim } from "./end-claim.js";
+import { standing as standingLines } from "./standing.js";
 
 export interface MergedPull {
   readonly number: number;
@@ -27,16 +26,6 @@ export interface MergeWatch {
   readonly queuedPulls?: QueuedPulls;
   readonly allOpenPulls?: AllOpenPulls;
   readonly everyMs?: number;
-}
-
-export interface MergeContext {
-  readonly log: ActivityLog;
-  readonly project: string;
-  readonly folder: string;
-  readonly session: string;
-  readonly harness?: string;
-  readonly source: "hook" | "tool";
-  readonly library?: Pick<Library, "applyPending"> | (() => Promise<Pick<Library, "applyPending">>);
 }
 
 const EVERY_MS = 60_000;
@@ -65,7 +54,7 @@ async function endMergedOn(context: MergeContext, watch: MergeWatch, asked: (bra
 
   return context.log.locked(context.project, async (log) => {
     const written: Line[] = [];
-    for (const claim of claimsFrom(await log.standing())) {
+    for (const claim of claimsFrom(await standingLines(log))) {
       if (claim.branch === undefined) continue;
       const pull = (merged.get(claim.branch) ?? []).find((pull) => Date.parse(pull.mergedAt) > Date.parse(claim.since));
       if (pull === undefined) continue;
@@ -210,25 +199,6 @@ function ciTimes(contexts: unknown, entry: { enqueuedAt?: unknown; state?: unkno
   const checksSince = started.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const queuedSince = typeof entry?.enqueuedAt === "string" ? entry.enqueuedAt : undefined;
   return { ...(checksSince === undefined ? {} : { checksSince }), ...(queuedSince === undefined ? {} : { queuedSince }), ...(queuedSince !== undefined && entry?.state === "QUEUED" ? { queueWaiting: true } : {}) };
-}
-
-export function projectTempFile(prefix: string, project: string, suffix: string): string {
-  const name = /^[A-Za-z0-9._-]+$/.test(project) ? project : encodeURIComponent(project).replaceAll("*", "%2A");
-  return path.join(tmpdir(), `${prefix}${name}${suffix}`);
-}
-
-export function due(project: string, everyMs: number): boolean {
-  if (everyMs <= 0) return true;
-  const stamp = projectTempFile("storytree-merges-", project, ".stamp");
-  try {
-    if (Date.now() - statSync(stamp).mtimeMs < everyMs) return false;
-  } catch {
-  }
-  try {
-    writeFileSync(stamp, "");
-  } catch {
-  }
-  return true;
 }
 
 export async function boardClaims(context: MergeContext, watch: MergeWatch = {}): Promise<Claim[]> {

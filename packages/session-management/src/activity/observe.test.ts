@@ -6,7 +6,7 @@ import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { withLibrary } from "../testing/library.js";
-import { ACTIVITY_FAMILIES } from "./verbs.js";
+import { ACTIVITY_FAMILIES } from "../sessions/verbs.js";
 import { ACTIVITY_DATABASE, openActivityLog, type ActivityLog, type LineFilter } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };

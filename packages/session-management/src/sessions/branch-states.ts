@@ -7,7 +7,8 @@ import type { Line, NewLine } from "@storytree/library";
 import { findProject, storytreeHome } from "@storytree/project-and-caller";
 import { learn, limitOf, type Step } from "../activity/learned-limits.js";
 import { ask, type Answer } from "./ask.js";
-import { due, ghAllMergedPulls, projectTempFile, ghAllOpenPulls, type AllMergedPulls, type AllOpenPulls, type MergeContext, type MergedPull, type OpenPull } from "../claims/merges.js";
+import { due, projectTempFile, type MergeContext } from "../activity/index.js";
+import { ghAllMergedPulls, ghAllOpenPulls, type AllMergedPulls, type AllOpenPulls, type MergedPull, type OpenPull } from "../claims/merges.js";
 
 export interface BranchWatch {
   readonly allMergedPulls?: AllMergedPulls;

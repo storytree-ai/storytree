@@ -3,7 +3,9 @@ import type { Library } from "@storytree/library";
 import type { ActivityLog } from "../activity/index.js";
 import { holdersOf, isMainBranch, LogFold, type Claim, type Restart } from "../fold/readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
+import { foldLines } from "../sessions/session-lines.js";
 import { COMMANDS_MS, isClosed, thisRestart } from "./claims.js";
+import { standing as standingLines } from "./standing.js";
 import { ghAllOpenPulls, type AllOpenPulls, type OpenPull } from "./merges.js";
 
 export interface StaleClaim {
@@ -35,10 +37,10 @@ export async function staleClaims(context: { readonly log: ActivityLog; readonly
   const { log, project } = context;
   const now = options.now ?? new Date();
   const quietMs = options.quietMs ?? idleAfterMs();
-  const claimLines = await log.standing(project);
+  const claimLines = await standingLines(log.reading(project));
   const holders = holdersOf(claimLines);
   if (holders.length === 0) return { claims: [] };
-  const [lines, beats] = await Promise.all([log.foldLines(project, holders, new Date(now.getTime() - COMMANDS_MS).toISOString()), log.beats.of(project, holders)]);
+  const [lines, beats] = await Promise.all([foldLines(log.reading(project), holders, new Date(now.getTime() - COMMANDS_MS).toISOString()), log.beats.of(project, holders)]);
   const fold = LogFold.fromBounded(lines, claimLines);
   const restarted = options.restarted ?? thisRestart();
   const onIncrements = fold.claims({ now, quietMs, beats, ...(restarted === undefined ? {} : { restarted }) })

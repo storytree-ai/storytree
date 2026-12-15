@@ -1,8 +1,9 @@
 import type { IncrementStatus, Library, Line, NewLine, WriteOptions } from "@storytree/library";
 
 import type { LockedLog } from "../activity/activity-log.js";
-import type { Ending } from "../fold/readings.js";
+import { partOf, standingFrom, type Ending } from "../fold/readings.js";
 import { dropEnded, type LeaseScope } from "./hold.js";
+import { standing as standingLines } from "./standing.js";
 
 type On = { capability: string; increment?: undefined } | { increment: string; capability?: undefined };
 
@@ -10,11 +11,21 @@ export type Ender = Pick<NewLine, "session" | "harness" | "source" | "folder" | 
 
 export type Returning = { readonly library: Library; readonly writer?: WriteOptions; readonly session: string };
 
-export async function endClaim(log: Pick<LockedLog, "append" | "standing">, ender: Ender, on: On, ending: Ending, scope: LeaseScope, returning?: Returning): Promise<{ line: Line; returned?: true }> {
+export async function endClaim(log: Pick<LockedLog, "append" | "read" | "readSessions">, ender: Ender, on: On, ending: Ending, scope: LeaseScope, returning?: Returning): Promise<{ line: Line; returned?: true }> {
   const returned = (ending.by === "holder" || ending.by === "manager") && returning !== undefined ? await returnUnclosed(returning, on.increment) : undefined;
   const line = await log.append(endingLine(ender, on, ending));
-  await dropEnded(scope, await log.standing());
+  await dropEnded(scope, await standingLines(log));
   return returned ? { line, returned } : { line };
+}
+
+export async function endClaimsOf(log: Pick<LockedLog, "append" | "read" | "readSessions">, ender: Ender, session: string, scope: LeaseScope, returning?: Returning): Promise<string[]> {
+  const released: string[] = [];
+  for (const [id, claim] of standingFrom(await standingLines(log))) {
+    if (claim.session !== session) continue;
+    await endClaim(log, ender, partOf(claim), { by: "holder" }, scope, returning);
+    released.push(id);
+  }
+  return released;
 }
 
 function endingLine(ender: Ender, on: On, ending: Ending): NewLine {

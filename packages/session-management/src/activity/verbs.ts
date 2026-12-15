@@ -1,7 +1,7 @@
 import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
-import { thisMachine } from "./activity-log.js";
+import { thisMachine, type LogReads } from "./activity-log.js";
 import { freshnessMs, readTwoMachines } from "./observe.js";
 
 const FRESHNESS = "2d";
@@ -46,7 +46,7 @@ async function proofOf(context: SessionVerbContext, id: string): Promise<{ fresh
   return { freshness: proof.freshness };
 }
 
-const prune = verb({
+const pruneVerb = (keepSessions: (before: string) => (reads: LogReads) => Promise<readonly string[]>) => verb({
   command: { family: "activity", name: "prune", summary: `delete this project's old history lines (commands, file edits, door answers, tool calls and the like) of sessions no longer in view, keeping every line that decides current state; a dry run that tallies rows and bytes by kind unless --apply; --keep-days ${KEEP_DAYS} unless given`, usage: `activity prune [--keep-days ${KEEP_DAYS}] [--apply]` },
   tool: { absent: "deleting activity history is the owner's step from the command line, never an agent's" },
   writes: true,
@@ -57,7 +57,8 @@ const prune = verb({
   async act({ "keep-days": given, apply }, context: SessionVerbContext) {
     const keep = given ?? KEEP_DAYS;
     if (!Number.isSafeInteger(keep) || keep < 1) throw new VerbRefusal(`--keep-days takes a whole number of days, 1 or more, not ${String(keep)}.`, { misuse: true });
-    const pruned = await context.log.prune(context.project, { before: new Date(Date.now() - keep * DAY_MS).toISOString(), apply });
+    const before = new Date(Date.now() - keep * DAY_MS).toISOString();
+    const pruned = await context.log.prune(context.project, { before, apply, keep: keepSessions(before) });
     const head = `Activity lines before ${pruned.before} (${keep} days back)`;
     const text = pruned.rows === 0
       ? `${head}: nothing is old enough to prune.`
@@ -66,8 +67,6 @@ const prune = verb({
   },
 });
 
-export const ACTIVITY_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [observe, prune];
-
-export const ACTIVITY_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
-  { name: "activity", summary: "whether the machines sharing this project's library share its activity log (the Mint box's live reading for contract 2.5), and pruning its old history lines", order: 24.6, verbs: ACTIVITY_VERBS },
+export const activityFamilies = (keepSessions: (before: string) => (reads: LogReads) => Promise<readonly string[]>): readonly VerbFamily<SessionVerbContext>[] => [
+  { name: "activity", summary: "whether the machines sharing this project's library share its activity log (the Mint box's live reading for contract 2.5), and pruning its old history lines", order: 24.6, verbs: [observe, pruneVerb(keepSessions)] },
 ];

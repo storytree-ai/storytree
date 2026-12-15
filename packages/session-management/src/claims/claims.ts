@@ -1,15 +1,16 @@
 import { statSync } from "node:fs";
-import { uptime } from "node:os";
 import path from "node:path";
 
 import type { QueueEntry } from "@storytree/leases";
 import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOptions } from "@storytree/library";
 
-import { thisMachine, type ActivityLog } from "../activity/index.js";
+import { thisRestart, type ActivityLog, type LogReads, type Restart } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
-import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part, type Restart } from "../fold/readings.js";
+import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part } from "../fold/readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
+import { foldLines } from "../sessions/session-lines.js";
 import { endClaim } from "./end-claim.js";
+import { standing as standingLines } from "./standing.js";
 import { dropHold, holdFor, moveHold } from "./hold.js";
 
 export { attributeFrom, claimFrom, claimsFrom } from "../fold/readings.js";
@@ -29,10 +30,7 @@ export interface ClaimContext {
   readonly restarted?: Restart;
 }
 
-export function thisRestart(): Restart | undefined {
-  const machine = thisMachine();
-  return machine === undefined ? undefined : { machine, at: new Date(Date.now() - uptime() * 1000) };
-}
+export { thisRestart };
 
 export type ClaimAnswer =
   | { ok: true; claim: Claim; takenOverFrom?: Claim; alreadyHeld?: true }
@@ -334,7 +332,7 @@ export async function closed(context: ClaimContext, increment: string, dispositi
 }
 
 export async function readClaims(log: ActivityLog, project: string, options: ClaimsOptions = {}): Promise<Claim[]> {
-  const reads: ClaimReads = { standing: () => log.standing(project), foldLines: (sessions, since) => log.foldLines(project, sessions, since), beats: (sessions) => log.beats.of(project, sessions) };
+  const reads: ClaimReads = { ...log.reading(project), beats: (sessions) => log.beats.of(project, sessions) };
   const now = (options.now ?? new Date()).getTime();
   return [...(await heldIn(reads, now, options.quietMs ?? idleAfterMs(), options.restarted ?? thisRestart())).values()];
 }
@@ -385,19 +383,17 @@ async function heldNow(log: ClaimReads & { now(): Promise<Date> }, context: Clai
   return heldIn(log, (await log.now()).getTime(), context.quietMs ?? idleAfterMs(), context.restarted ?? thisRestart());
 }
 
-interface ClaimReads {
-  standing(): Promise<Line[]>;
-  foldLines(sessions: readonly string[], commandsSince: string): Promise<Line[]>;
+interface ClaimReads extends LogReads {
   beats(sessions: readonly string[]): Promise<Map<string, Beat>>;
 }
 
 export const COMMANDS_MS = LONGEST_COMMAND_MS + 60_000;
 
 async function heldIn(reads: ClaimReads, now: number, quietMs: number, restarted: Restart | undefined): Promise<Map<string, Claim>> {
-  const claimLines = await reads.standing();
+  const claimLines = await standingLines(reads);
   const holders = holdersOf(claimLines);
   if (holders.length === 0) return new Map();
-  const [lines, beats] = await Promise.all([reads.foldLines(holders, new Date(now - COMMANDS_MS).toISOString()), reads.beats(holders)]);
+  const [lines, beats] = await Promise.all([foldLines(reads, holders, new Date(now - COMMANDS_MS).toISOString()), reads.beats(holders)]);
   const fold = LogFold.fromBounded(lines, claimLines);
   return new Map(fold.claims({ now: new Date(now), quietMs, beats, ...(restarted === undefined ? {} : { restarted }) })
     .map((claim) => [claim.increment ?? claim.capability, claim]));

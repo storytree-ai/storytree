@@ -3,7 +3,9 @@ import path from "node:path";
 import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
+import { activityFamilies } from "../activity/verbs.js";
 import { SESSION_NAME_LIMIT } from "./name.js";
+import { keptSessions } from "./session-lines.js";
 
 import { NOTICEBOARD_BOARD, NOTICEBOARD_VERBS } from "../claims/board-verbs.js";
 import { CONTEXT_READING } from "../context/verbs.js";
@@ -12,6 +14,8 @@ import { MACHINE_VERBS } from "../machines/verbs.js";
 export { MACHINE_VERBS };
 
 export type { SessionVerbContext };
+
+export const ACTIVITY_FAMILIES = activityFamilies(keptSessions);
 
 const name = verb({
   command: { family: "session", name: "name", summary: `name this session's row in the sessions list, in ${SESSION_NAME_LIMIT} characters or fewer; again when the work shifts` },

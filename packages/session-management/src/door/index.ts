@@ -1,5 +1,7 @@
 export { ACTIVITY_DATABASE, cachedLines, currentBranch, forgetProjectActivity, fullLineText, lineText, openActivityLog, thisMachine } from "../activity/index.js";
-export type { ActivityLog, LinesCache, LinesStart, LockedLog, OpenOptions } from "../activity/index.js";
+export type { ActivityLog, LinesCache, LockedLog, LogQuery, LogReads, OpenOptions } from "../activity/index.js";
+export { sessionLines, start } from "../sessions/index.js";
+export type { LinesStart } from "../sessions/index.js";
 export { closeOut, labelOf, nameRefusal, nameSession, SESSION_NAME_LIMIT, lookAsApp, projectFolder, QUIET_MS, readSessions, sessionsFrom, sessionsListing } from "../sessions/index.js";
 export type { CloseOut, CloseOutContext, Session, SessionOptions, SessionState } from "../sessions/index.js";
 export { allowCommand, allowIncrement, attachWorkspace, attributeFrom, boardClaims, claim, claimAll, claimFrom, claimsFrom, closed, land, makeWorkspace, presentersOf, presentQuestion, readAttribution, readClaim, readClaims, release, releaseAsked, releaseFor, staleClaims, stopPresenting, claimRefusal, claimsGuidance, endMergedClaims, increments } from "../claims/index.js";

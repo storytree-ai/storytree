@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
-import type { ActivityLog } from "@storytree/session-management";
+import type { ActivityLog } from "@storytree/session-management/activity";
 import { openNamedProject, ProjectFolderError, requireApproval, route } from "@storytree/project-and-caller/routing";
 import { sourceVersion } from "@storytree/app/version";
 import type { ConnectOptions, Library, Storytree, WriteOptions } from "@storytree/library";
@@ -473,7 +473,8 @@ class Opened {
   }
 
   async claims(project: string = this.#routed().project): Promise<Claim[]> {
-    const { openActivityLog, readClaims } = await import("@storytree/session-management");
+    const { readClaims } = await import("@storytree/session-management");
+    const { openActivityLog } = await import("@storytree/session-management/activity");
     const log = await openActivityLog(await this.#server());
     try {
       return await readClaims(log, project);
@@ -529,13 +530,13 @@ class Opened {
     const caller = commandSession() ?? { session: `person:${person()}` };
     const where = this.#routed();
     const library = await this.library();
-    const { currentBranch } = await import("@storytree/session-management");
+    const { currentBranch } = await import("@storytree/session-management/activity");
     const branch = currentBranch(this.#cwd);
     return { log: await this.#activityLog(), library, server: await this.#server(), project: where.project, folder: this.#cwd, ...caller, ...(branch === undefined ? {} : { branch }) };
   }
 
   async #activityLog(): Promise<ActivityLog> {
-    const { currentBranch, openActivityLog, thisMachine } = await import("@storytree/session-management");
+    const { currentBranch, openActivityLog, thisMachine } = await import("@storytree/session-management/activity");
     const machine = thisMachine();
     return (this.#log ??= this.#server().then((storytree) => openActivityLog(storytree, { branchOf: currentBranch, ...(machine === undefined ? {} : { machine }) })));
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCapture, buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { buildCapture, buildFolder, captureSeed, fakeBridge, pageErrors, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 import { SHEET_TILT } from '@storytree/forest-world/planet';
 
 const smoke = process.argv.includes('--smoke');
@@ -44,8 +44,7 @@ const copy = value => structuredClone(value);
 const openOn = async ({ browser, origin, errors }, tree) => {
   phase(`open a page on ${tree.stories.length} stories`);
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1, colorScheme: 'dark' });
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  errors.push(pageErrors(page));
   const bridge = fakeBridge({
     projectSelection: async () => ({ projects: seed.projects, current: 'storytree' }),
     chooseProject: async () => ({ projects: seed.projects, current: 'storytree' }),
@@ -183,7 +182,7 @@ const { results: summary, opening, out } = await withCapture({ folder: evidence,
     at = results[tilt.name].tiltDeg;
   }
   const bareOpened = await bareStage({ browser, origin, errors, settle, out });
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors.flat(), []);
   return { results, opening: { ...opening, bareLibrary: bareOpened.tiltDeg }, out };
 });
 

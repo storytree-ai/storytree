@@ -207,6 +207,21 @@ function briefOf(run: PrepRun, process: string, places: readonly PrepPlace[] = [
   ].join("\n");
 }
 
+function cloudPayloadOf(run: PrepRun, process: string, question: string, brief: string): string {
+  return [
+    "This is a question prep session, not a build lane: there is no increment to build, and it takes no claim, makes no worktree and opens no pull request.",
+    `Question prep ${run.name} for ${question}`,
+    "",
+    brief,
+    "",
+    "You are running in the cloud, so there is no report file on the box: in place of writing one, you end by recording this attempt's outcome in the library.",
+    `Once the would-be answer and the prep mark are written, run \`pnpm -s storytree schedule ran ${process} --outcome ok --note "<the line step 10 asks for> [attempt=${run.name}]"\`, then end.`,
+    `Otherwise run \`pnpm -s storytree schedule ran ${process} --outcome failed --note "<why> [attempt=${run.name}]"\`, then end.`,
+    "A session that cannot act on this payload records failed with why and ends, and never stops to ask the owner.",
+    "",
+  ].join("\n");
+}
+
 async function nextName(dir: string, now: Date): Promise<string> {
   const stamp = now.toISOString();
   const prefix = `prep-${stamp.slice(0, 10)}-${stamp.slice(11, 13)}-`;
@@ -453,8 +468,9 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
   }
   if (lease === undefined) return { kind: "held" };
   const attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
+  const brief = briefOf(run, input.process, input.places);
   try {
-    await writeFile(run.files.brief, briefOf(run, input.process, input.places));
+    await writeFile(run.files.brief, brief);
     await writeJson(journalOf(dir, run.name), cloud === undefined ? attempt : { ...attempt, route: "cloud" });
   } catch (error) {
     await input.releaseLease(lease.ticket);
@@ -463,7 +479,7 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
   let fellBack: string | undefined;
   if (cloud !== undefined) {
     try {
-      const fired = await input.cloud!.fire(run, `Question prep ${run.name} for ${cloud}`);
+      const fired = await input.cloud!.fire(run, cloudPayloadOf(run, input.process, cloud, brief));
       await writeJson(journalOf(dir, run.name), { ...attempt, route: "cloud", cloud: { session: fired.session, ...(fired.url === undefined ? {} : { url: fired.url }) } });
       return { kind: "started", run };
     } catch (error) {

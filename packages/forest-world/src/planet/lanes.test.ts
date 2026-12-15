@@ -444,3 +444,28 @@ test('4.48 a lane route comes onto its dock without a kink: the last 8 units at 
     }
   }
 });
+
+test('4.48 a lane comes onto its dock without a kink however the pair of islands lies on the globe: turned about their middle, the last 8 units at each end turn at most 10 degrees', () => {
+  const middle = new Vector3(0, 0, 1);
+  for (const [sep, lean] of [[0.22, 0.02], [0.25, 0.05], [0.4, 0.05]] as const) for (const turn of [0.5, 1, 2, 3, 4, 5]) {
+    const at = (angle: number, tilt: number) => { const v = leaning(angle, tilt), { x, y, z } = new Vector3(v.x, v.y, v.z).applyAxisAngle(middle, turn); return { x, y, z }; };
+    const { routes: [route] } = ownLanes({ a: at(sep / 2, lean), b: at(-sep / 2, -lean) }, [{ from: 'b1', to: 'a1' }]);
+    assert.ok(route && route.length > 16, `a lane longer than its two approaches (sep ${sep}, lean ${lean}, turned ${turn})`);
+    for (const [end, points] of [['start', route.points], ['end', [...route.points].reverse()]] as const) {
+      const bend = biggestTurn(evenly(points, 0.5).filter((_, i) => i * 0.5 <= 8));
+      assert.ok(bend < 10, `the ${end} of the lane (sep ${sep}, lean ${lean}, turned ${turn}) turns ${bend.toFixed(1)} degrees within 8 units of its dock`);
+    }
+  }
+});
+
+test('4.48 a stretch too short for a curve of its own still leaves along a heading it is given at one end only, and keeps both its ends', () => {
+  const line = Array.from({ length: 13 }, (_, i) => ({ x: i * 0.8, y: 0 }));
+  const first = (curve: readonly { x: number; y: number }[]) => Math.atan2(curve[1]!.y - curve[0]!.y, curve[1]!.x - curve[0]!.x) * 180 / Math.PI;
+  const last = (curve: readonly { x: number; y: number }[]) => Math.atan2(curve.at(-1)!.y - curve.at(-2)!.y, curve.at(-1)!.x - curve.at(-2)!.x) * 180 / Math.PI;
+  const leaves = gentleCurve(line, 24, 0.8, { start: { x: 0, y: 1 } });
+  assert.deepEqual([leaves[0], leaves.at(-1)], [line[0], line.at(-1)], 'both ends kept');
+  assert.ok(Math.abs(first(leaves) - 90) < 20, `it leaves along its start heading (${first(leaves).toFixed(0)} degrees, not 90)`);
+  const arrives = gentleCurve(line, 24, 0.8, { end: { x: 0, y: -1 } });
+  assert.deepEqual([arrives[0], arrives.at(-1)], [line[0], line.at(-1)], 'both ends kept');
+  assert.ok(Math.abs(Math.abs(last(arrives)) - 90) < 20 && last(arrives) < 0, `it arrives along its end heading (${last(arrives).toFixed(0)} degrees, not -90)`);
+});

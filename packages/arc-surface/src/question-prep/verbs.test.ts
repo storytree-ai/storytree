@@ -10,8 +10,11 @@ import { VerbRefusal } from "@storytree/library/verbs";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
-import { Q } from "./testing/question-prep.js";
-import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { questionsFor } from "./testing/question-prep.js";
+import { ASK, PROCESS, WORDS, ran, prepWake, withRunnerOf, withPoolRecord, journalsOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+
+const Q = questionsFor("01");
+const withRunner = (body: Parameters<typeof withRunnerOf>[1]): Promise<void> => withRunnerOf("01", body);
 
 function git(cwd: string, ...args: string[]): string {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
@@ -34,7 +37,7 @@ async function workingDirectoryFor(folderOf: (checkouts: { main: string; linked:
     let asked = "";
     await withRunner(async (context) => {
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-        await prepWake.act({ questions: ["question_000000000001"], dir: box.dir }, { ...context, folder: folderOf({ main, linked }) }, WORDS);
+        await prepWake.act({ questions: [Q[0]], dir: box.dir }, { ...context, folder: folderOf({ main, linked }) }, WORDS);
         asked = (await box.argv()).find((arg) => arg.startsWith("--working-directory="))!.slice("--working-directory=".length);
       });
     });
@@ -57,7 +60,7 @@ test("6.1 · `schedule prep-wake` given a held reason still starts an attempt fo
   await withRunner(async (context, library) => {
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const ids = ["question_000000000001", "question_000000000002"];
+      const ids = [Q[0], Q[1]];
       const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir: box.dir }, context, WORDS);
 
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [] });
@@ -84,7 +87,7 @@ test("6.1 · `schedule prep-wake` given a held reason still starts an attempt fo
 test("6.1 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const ids = ["question_000000000001"];
+      const ids = [Q[0]];
       const folder = await mkdtemp(path.join(box.home, "not-a-repository-"));
       const woke = await prepWake.act({ questions: ids, dir: box.dir }, { ...context, folder }, WORDS);
 
@@ -177,7 +180,7 @@ test("6.4 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `s
       assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, "pending.json"), "utf8")), [Q[1]], "the pending ids are untouched");
       assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
       const db = await leaseCore.leasesPool(context.server);
-      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key LIKE 'question-prep%'")).rows, [], "no lease ticket of any question is taken");
+      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key LIKE 'question-prep%question_01%'")).rows, [], "no lease ticket of any question is taken");
     }, false);
   });
 });
@@ -287,7 +290,7 @@ test("6.6 · a later \"Question prep failed\" FYI about a question names in its 
 test("6.1 · `schedule prep-wake` with a live pid in the old prep.pid still starts an attempt for each raised question: that file blocks nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const ids = ["question_000000000001", "question_000000000002"];
+      const ids = [Q[0], Q[1]];
       await mkdir(box.dir);
       await writeFile(path.join(box.dir, "prep.pid"), `${process.pid}\n`);
       const started = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
@@ -306,7 +309,7 @@ test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per
       await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
       const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-terminal-"));
       const run = "prep-2026-12-04-09-1";
-      const question = "question_000000000001";
+      const question = Q[0];
       const at = (extension: string) => path.join(dir, `${run}.${extension}`);
       const files = { brief: at("brief.md"), log: at("log"), err: at("err"), session: at("session"), report: at("md"), exit: at("exit"), ended: at("ended"), pid: at("pid") };
       const journalFile = at("questions.json");
@@ -368,7 +371,7 @@ test("6.3 · `schedule prep-wake docflow:<id>` with a pool record naming docflow
         const journals = await journalsOf(box.dir);
         assert.deepEqual(journals.map(({ questions }) => questions), [[`docflow:${Q[0]}`], [Q[1]]]);
         const db = await leaseCore.leasesPool(context.server);
-        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' ORDER BY key");
+        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%question_01%' ORDER BY key");
         assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:docflow:${Q[0]}`, `question-prep:${Q[1]}`]);
         const checkout = path.join(box.home, "code", "docflow");
         const docflow = await readFile(path.join(box.dir, `${journals[0]!.name}.brief.md`), "utf8");

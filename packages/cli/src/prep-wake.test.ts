@@ -26,7 +26,7 @@ async function withListener(work: (listener: Context) => Promise<void>): Promise
   } finally {
     try {
       const db = await leasesPool(server);
-      await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%'");
+      await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%question_00%'");
     } finally {
       await server.close();
     }

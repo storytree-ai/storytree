@@ -9,8 +9,11 @@ import { VerbRefusal } from "@storytree/library/verbs";
 import pg from "pg";
 
 import type { PrepRun } from "./question-prep.js";
-import { Q, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";
-import { WORDS, prepWake, withRunner, realLeaseGuard, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { questionsFor, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";
+import { WORDS, prepWake, withRunnerOf, realLeaseGuard, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+
+const Q = questionsFor("02");
+const withRunner = (body: Parameters<typeof withRunnerOf>[1]): Promise<void> => withRunnerOf("02", body);
 
 test("6.2 · a live attempt held through real shared Postgres makes another machine's wake keep that question pending with the existing running response and launch nothing for it, while another question there starts its own attempt; exact-unit success records before release, then the other machine starts the one follow-on", async () => {
   await withRunner(async (context) => {
@@ -36,7 +39,7 @@ test("6.2 · a live attempt held through real shared Postgres makes another mach
       const ticket = (await box.journal(attempt)).leaseTicket;
       assert.ok(ticket, "the successful launch journals its lease ticket");
       const key = `question-prep:${Q[0]}`;
-      const held = await db.query<{ ticket: number; key: string; reason: string }>("SELECT ticket, key, reason FROM lease_tickets WHERE key LIKE 'question-prep%'");
+      const held = await db.query<{ ticket: number; key: string; reason: string }>("SELECT ticket, key, reason FROM lease_tickets WHERE key LIKE 'question-prep%question_02%'");
       assert.deepEqual(held.rows.map((row) => ({ ticket: String(row.ticket), key: row.key, reason: row.reason })), [{ ticket, key, reason: unitOf(attempt!) }]);
       await box.unitStarts(attempt, 4242);
 
@@ -227,7 +230,7 @@ test("6.2 · the production prep-wake door takes each question's own capacity-1 
       const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit: string; leaseTicket?: string };
       assert.ok(journal.leaseTicket, "the production attempt journals its lease ticket");
       const db = await leaseCore.leasesPool(context.server);
-      const held = await db.query<{ ticket: number; key: string; reason: string; held_at: Date | null }>("SELECT ticket, key, reason, held_at FROM lease_tickets WHERE key LIKE 'question-prep%'");
+      const held = await db.query<{ ticket: number; key: string; reason: string; held_at: Date | null }>("SELECT ticket, key, reason, held_at FROM lease_tickets WHERE key LIKE 'question-prep%question_02%'");
       assert.equal(held.rows.length, 1);
       assert.equal(held.rows[0]!.key, `question-prep:${Q[0]}`);
       assert.equal(String(held.rows[0]!.ticket), journal.leaseTicket);
@@ -250,7 +253,7 @@ test("6.2 · the production prep-wake door takes each question's own capacity-1 
       const journals = (await readdir(otherDir)).filter((file) => file.endsWith(".questions.json"));
       assert.equal(journals.length, 1, "only the free question starts its attempt");
       assert.deepEqual((JSON.parse(await readFile(path.join(otherDir, journals[0]!), "utf8")) as { questions: string[] }).questions, [Q[1]]);
-      const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' ORDER BY key");
+      const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%question_02%' ORDER BY key");
       assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${Q[0]}`, `question-prep:${Q[1]}`]);
     });
   });

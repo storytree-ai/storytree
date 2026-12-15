@@ -185,7 +185,7 @@ test("6.6 · the minute's redraw leaves the drawn bars alone while nothing they 
   assert.equal(shown.assignments, 3, "and then stays");
 });
 
-test("6.6 · the hover says, after the to-merge line, that the CI cycles are the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many failed", async () => {
+test("6.6 · the hover says, after the to-merge line, that the CI cycles are the mean per pull request merged in the last 7 days of the cycles it took, one per push to the pull request and one per merge-queue entry, all its workflows together, re-runs counted, and how many failed", async () => {
   const shown = host();
   const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES }), now: () => NOW });
   await tick();
@@ -195,8 +195,9 @@ test("6.6 · the hover says, after the to-merge line, that the CI cycles are the
   assert.equal(hover[0], "acme/shop, the last 7 days against the 7 before.");
   assert.match(hover[1]!, /^To merge: /);
   assert.match(hover[2]!, /^CI cycles: /);
-  for (const part of [/mean/, /pull request/, /7 days/, /every CI run/, /checks/, /merge.queue/, /re-run/, /failed/]) assert.match(hover[2]!, part);
+  for (const part of [/mean/, /pull request/, /7 days/, /one per push to the pull request/, /one per merge.queue entry/, /all its workflows together/, /re-runs counted/, /failed/]) assert.match(hover[2]!, part);
   assert.doesNotMatch(hover[2]!, /median/);
+  assert.doesNotMatch(hover[2]!, /every CI run/);
 });
 
 test("6.6 · the hover says, after the CI cycles line, one line per present review slice: the mean of that slice's reviews taken per pull request merged in the last 7 days, the pull requests it covers, the most one took, and that the answering turns are not counted", async () => {

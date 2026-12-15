@@ -16,8 +16,8 @@ from ready for review to merged, this week); `Checks 19 min · Queue 19 min` (co
 median passing pull-request run and the median passing merge-queue run over the last 7 days (the reading's `legs.checks`
 and `legs.queue`), `—` for a leg with no passing run and no line with neither, its hover line saying they are independent
 medians that do not add up to time to merge; `2.3 CI cycles, 0.6 failed` (contract 6.19), the
-mean, per pull request merged in the last 7 days, of every CI run it took (checks and merge-queue runs, re-runs counted)
-and how many of them failed, each to one decimal and shown when zero; and `1.3 code reviews` and `1.7 test reviews`
+mean, per pull request merged in the last 7 days, of the CI cycles it took (one per push to the pull request and one per
+merge-queue entry, all its workflows together, re-runs counted) and how many of them failed, each to one decimal and shown when zero; and `1.3 code reviews` and `1.7 test reviews`
 (contract 6.20), the mean, per pull request merged in the last 7 days whose landed increment the QA ledger reviewed, of the
 reviews taken in that slice, each shown only when the slice has a reading. No value repeats "to merge". The ledger does not
 record the builder's and test writer's answering turns between reviews, so they are not counted. With no cycle or review

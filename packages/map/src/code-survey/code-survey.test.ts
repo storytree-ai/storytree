@@ -385,6 +385,20 @@ test("8.15 a source file's declaration, its nearest capability.json's exception 
   assert.deepEqual(surveyStory(hookFiles("/** A shared hook. */", [capabilityJson("src/hooks/capability.json", { capability: "4 · Hooks" })]), hookCaps).files.map(({ path }) => path), ["src/hooks/hooks.ts"]);
 });
 
+test("8.74 a declared source file the coverage map has no entry for stands on its declared capability though no test reaches it, when the story has that capability; a file the map lists keeps 8.15's rule", () => {
+  const unreached = [capabilityJson("src/hooks/capability.json", { capability: "5 · Merges" })];
+  const other = { path: "src/other.ts", text: "export const other = 1;\n" };
+  const surveyedWith = (coverage: Record<string, Record<string, number>>, extra = unreached) =>
+    surveyStory([...hookFiles("/** A shared hook. */", [...extra, other])], hookCaps, coverage).files.find((file) => file.path === "src/hooks/hooks.ts");
+  assert.deepEqual(surveyedWith({ "src/other.ts": { "3": 2 } }),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-merges", declared: 5, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "absent from a non-empty map, the declared capability holds");
+  assert.deepEqual(surveyedWith({ "src/other.ts": { "3": 2 }, "src/hooks/hooks.ts": { "3": 4 } }),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "listed by the map, an unreached declaration is inferred");
+  assert.deepEqual(surveyedWith({}),
+    { path: "src/hooks/hooks.ts", lines: 2, capability: "cap-claims", declared: 5, declaredIn: "src/hooks/capability.json", reachedBy: [3, 4] }, "with no map at all, an unreached declaration is inferred");
+  assert.equal(surveyedWith({ "src/other.ts": { "3": 2 } }, [capabilityJson("src/hooks/capability.json", { capability: "9 · Absent" })])?.capability, "cap-claims", "a declared capability the story lacks leaves inference");
+});
+
 test("8.1, 8.15 a test naming contracts on two capabilities credits both for every file it reaches, so separate declarations to those capabilities both hold and record both in reachedBy", () => {
   const surveyed = surveyStory([
     { path: "src/claims/claim.ts", text: "export const claim = 1;\n" },

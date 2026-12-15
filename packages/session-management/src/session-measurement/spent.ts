@@ -1,5 +1,17 @@
 import type { ActivityLog, StampedRecord } from "../activity/index.js";
-import { ContextFold, readingLines, transcriptOf } from "./context.js";
+import { ContextFold, readingLines, transcriptOf } from "../context/index.js";
+
+export function* spendGrowth(harness: string | undefined, part: string, chunks: Iterable<string>): Generator<{ tokens: number; fold: ContextFold }, ContextFold> {
+  const fold = new ContextFold(harness, { subagent: part !== "" });
+  let spent = 0;
+  for (const chunk of chunks) {
+    fold.feed(chunk);
+    const now = fold.spent();
+    yield { tokens: now - spent, fold };
+    spent = now;
+  }
+  return fold;
+}
 
 export async function tokensSpent(log: ActivityLog, project: string, { upTo, after }: { upTo: Date; after?: Date }): Promise<number> {
   const records = await log.transcripts.storedUpTo(project, upTo, after);
@@ -15,13 +27,15 @@ export async function tokensSpent(log: ActivityLog, project: string, { upTo, aft
   let spent = 0;
   for (const part of parts.values()) {
     const { session, part: subagent } = part[0]!;
-    const fold = new ContextFold(transcriptOf(lines, session)?.harness, { subagent: subagent !== "" });
+    let total = 0;
     let before = 0;
-    for (const record of part) {
-      fold.feed(record.record);
-      if (after !== undefined && record.at <= after) before = fold.spent();
+    let index = 0;
+    for (const { tokens } of spendGrowth(transcriptOf(lines, session)?.harness, subagent, part.map((record) => record.record))) {
+      total += tokens;
+      if (after !== undefined && part[index]!.at <= after) before = total;
+      index += 1;
     }
-    spent += fold.spent() - before;
+    spent += total - before;
   }
   return spent;
 }

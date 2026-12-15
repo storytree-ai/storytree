@@ -1,7 +1,7 @@
 import type { BackOff, LaneRow, LaneWindow, Prediction, Touched } from "./lanes.js";
 
 export const MEASURES: readonly { readonly name: string; readonly means: string }[] = [
-  { name: "tokens", means: "every own request's input, cache and output tokens, its subagents' included, of the agent sessions that claimed the increment or a capability under it, a session that drove several increments counting each request toward the one it had claimed most recently (9.18's count); claim back-offs are excluded and reported separately" },
+  { name: "tokens", means: "every own request's input, cache and output tokens, its subagents' included, of the agent sessions that claimed the increment or a capability under it, a session that drove several increments counting each request toward the one it had claimed most recently (26.1's count); claim back-offs are excluded and reported separately" },
   { name: "dollars", means: "those tokens at Anthropic's list price for the model that answered each request (cache writes at 1.25 times input for five minutes, twice for an hour)" },
   { name: "review rounds", means: "the change-reviewer's reviews the QA ledger recorded as taken for the increment" },
   { name: "landed", means: "the share of lanes whose increment closed landed, rather than failed or withdrawn" },

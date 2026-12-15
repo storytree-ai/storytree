@@ -2,7 +2,8 @@ import type { Library, Line } from "@storytree/library";
 
 import type { ActivityLog } from "../activity/index.js";
 import type { PlacedFile } from "../activity/verb-context.js";
-import { ContextFold, readingLines, transcriptOf, type ModelUsage } from "../context/index.js";
+import { readingLines, transcriptOf, type ModelUsage } from "../context/index.js";
+import { spendGrowth } from "../session-measurement/index.js";
 import { dollarsOf } from "./prices.js";
 
 export interface LaneWindow {
@@ -111,7 +112,6 @@ async function sessionSpend(log: ActivityLog, project: string, session: string, 
   };
   for (const part of parts) {
     const text = (await log.transcripts.text(project, session, part)) ?? "";
-    const fold = new ContextFold(harness, { subagent: part !== "" });
     const runs: { increment: string; lines: string[] }[] = [];
     let increment = claims[0]![0];
     for (const line of text.split("\n").filter((one) => one.includes('"usage"') || one.includes('"token_count"'))) {
@@ -120,19 +120,20 @@ async function sessionSpend(log: ActivityLog, project: string, session: string, 
       if (last?.increment === increment) last.lines.push(line);
       else runs.push({ increment, lines: [line] });
     }
-    let spent = 0;
     let billed = new Map<string, ModelUsage>();
-    for (const run of runs) {
-      fold.feed(run.lines.join("\n"));
-      const spend = spends.get(run.increment)!;
-      spend.tokens += fold.spent() - spent;
-      spent = fold.spent();
-      const bill = fold.bill();
-      if (bill === undefined) continue;
-      for (const [model, usage] of bill) spend.bill?.set(model, add(spend.bill.get(model), minus(usage, billed.get(model))));
-      billed = bill;
+    const growths = spendGrowth(harness, part, runs.map((run) => run.lines.join("\n")));
+    let step = growths.next();
+    for (let index = 0; !step.done; index += 1) {
+      const spend = spends.get(runs[index]!.increment)!;
+      spend.tokens += step.value.tokens;
+      const bill = step.value.fold.bill();
+      if (bill !== undefined) {
+        for (const [model, usage] of bill) spend.bill?.set(model, add(spend.bill.get(model), minus(usage, billed.get(model))));
+        billed = bill;
+      }
+      step = growths.next();
     }
-    if (fold.bill() === undefined) for (const spend of spends.values()) delete spend.bill;
+    if (step.value.bill() === undefined) for (const spend of spends.values()) delete spend.bill;
   }
   return spends;
 }

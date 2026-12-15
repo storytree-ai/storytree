@@ -6,7 +6,7 @@ import { finished, landArea, type Coast, type Point } from "../territories/terri
 import type { SceneParts } from "../render/scene-parts.js";
 import { topId } from "../render/top-parts.js";
 import { capabilityPlates, globeName } from "./nameplates.js";
-import { PARKED_FILL, WORD_FILL } from "./territory-land.js";
+import { clipToConvex, landTriangles, PARKED_FILL, WORD_FILL } from "./territory-land.js";
 
 export const SCOPE_RADIUS = 100;
 const SIDES = 64;
@@ -21,7 +21,7 @@ const laidOut = new Map<string, NestedLayout | undefined>();
 const keyOf = (level: ScopeLevel) => JSON.stringify([level.children.map(({ id, lines }) => [id, lines]), level.roads, level.gates.map(({ reaches }) => reaches)]);
 
 type Whole = { readonly layout: NestedLayout; readonly roads: DrawnIsland["roads"] };
-type Shape = { readonly parts: SceneParts | undefined; readonly region: Coast; readonly crossings: readonly PartCrossing[]; readonly whole?: Whole };
+type Shape = { readonly parts: SceneParts | undefined; readonly region: Coast; readonly crossings: readonly PartCrossing[]; readonly whole?: Whole; readonly flat?: true };
 const shapes = new WeakMap<DrawnIsland, Map<string, Shape | undefined>>();
 
 function wholeShape(island: DrawnIsland): Shape | undefined {
@@ -38,16 +38,30 @@ function shapeOf(level: ScopeLevel): Shape | undefined {
     if (!held.has("")) held.set("", wholeShape(island));
     return held.get("");
   }
-  const parts = island?.parts.find(({ capability }) => capability === level.id) ?? island?.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id));
-  if (island === undefined || parts === undefined) return undefined;
+  if (island === undefined) return undefined;
+  const parts = island.parts.find(({ capability }) => capability === level.id) ?? island.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id)) ?? flatParts(island, level);
+  if (parts === undefined) return undefined;
   const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
   shapes.set(island, held);
-  if (!held.has(parts.capability)) {
+  const key = island.parts.includes(parts) ? parts.capability : `${parts.capability}\n${keyOf(level)}`;
+  if (!held.has(key)) {
     const at = island.map.territories.findIndex(({ capability }) => capability === parts.capability);
     const region = at < 0 ? [] : regionOf(island.map, at);
-    held.set(parts.capability, region.length === 0 || !(landArea(region) > 0) ? undefined : { parts, region, crossings: partCrossings(island.map, island.roads, parts.capability, parts.lanes, island.docks) });
+    held.set(key, region.length === 0 || !(landArea(region) > 0) ? undefined : { parts, region, crossings: partCrossings(island.map, island.roads, parts.capability, parts.lanes, island.docks), ...(island.parts.includes(parts) ? {} : { flat: true as const }) });
   }
-  return held.get(parts.capability);
+  return held.get(key);
+}
+
+function flatParts(island: DrawnIsland, level: ScopeLevel): SceneParts | undefined {
+  const flat = level.path.length > 1 && level.children.length > 0 && level.children.every(({ opens }) => opens === undefined);
+  if (!flat || !island.map.territories.some(({ capability }) => capability === level.id)) return undefined;
+  const lanes: Record<string, string[]> = {};
+  for (const { name, reaches } of level.gates) {
+    const other = island.map.territories.find((t) => t.capability !== level.id && (t.title === name || t.capability === name))?.capability;
+    if (other === undefined || reaches.length === 0) continue;
+    for (const key of [`${level.id}->${other}`, `${other}->${level.id}`]) lanes[key] = [...new Set([...(lanes[key] ?? []), ...reaches])].sort();
+  }
+  return { story: level.path[0]!, capability: level.id, shares: level.children.map(({ id, title, lines }) => ({ capability: id, title, lines })), links: level.roads, lanes };
 }
 
 const shapedArgs = ({ parts, region, crossings }: Shape) => [region, parts!.shares, parts!.links, crossings, keptPartSeeds(parts!.story, parts!.capability)] as const;
@@ -116,10 +130,11 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
   const k = shape === undefined ? 1 : (2 * SCOPE_RADIUS) / Math.max(Math.max(...corners.map((p) => p.x)) - Math.min(...corners.map((p) => p.x)), Math.max(...corners.map((p) => p.z)) - Math.min(...corners.map((p) => p.z)));
   const origin = shape?.whole === undefined ? { x: 0, z: 0 } : { x: (Math.min(...corners.map((p) => p.x)) + Math.max(...corners.map((p) => p.x))) / 2, z: (Math.min(...corners.map((p) => p.z)) + Math.max(...corners.map((p) => p.z))) / 2 };
   const put = (p: Point): Point => layout === undefined ? p : shape === undefined ? { x: p.x + layout.centre.x, z: p.z + layout.centre.z } : { x: (p.x - origin.x) * k, z: (p.z - origin.z) * k };
+  const shoreland = shape?.flat === true && layout !== undefined ? landTriangles(shape.region.map((ring) => ring.map((p) => ({ x: p.x - layout.centre.x, z: p.z - layout.centre.z })))) : undefined;
   const places = layout === undefined ? new Map<string, Point>() : anchors(layout, put);
   const territories = layout === undefined ? `<circle class="scope-territory" r="${SCOPE_RADIUS}" fill="${own.colour}" fill-opacity="${own.opacity}"/>` : level.children.map((child) => {
     const t = layout.map.territories.findIndex(({ capability }) => capability === child.id);
-    const cells = layout.map.cells.filter(({ territory }) => territory === t).map(({ polygon }) => `M${polygon.map((p) => at(put(p))).join("L")}Z`).join("");
+    const cells = layout.map.cells.filter(({ territory }) => territory === t).flatMap(({ polygon }) => shoreland === undefined ? [polygon] : shoreland.map((triangle) => clipToConvex(triangle, polygon)).filter((piece) => piece.length >= 3)).map((polygon) => `M${polygon.map((p) => at(put(p))).join("L")}Z`).join("");
     const { colour } = fillOf(child);
     return `<path class="scope-territory${child.opens === undefined ? "" : " opens"}" data-scope-child="${attribute(child.id)}"${chooses(level, child)} d="${cells}" fill="${colour}" stroke="${colour}" stroke-width="0.6"><title>${text(child.title)}</title></path>`;
   }).join("");

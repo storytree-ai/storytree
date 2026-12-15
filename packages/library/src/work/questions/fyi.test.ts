@@ -54,7 +54,7 @@ test("12.20 · The library declares the fyi family: fyi new records an FYI, by t
   await assert.rejects(verbOf("heard").act({ ids: ["fyi_000000000000"] }, context, WORDS), VerbRefusal);
 });
 
-test("12.21 · fyi list and fyi read say a red FYI's \"Being done\" as its routing reads now: each open increment that lists its capability or links its contract, with its state (ready, waiting, running or held), or nothing routed when there is none", async (t) => {
+test("12.21 · fyi list and fyi read say a red FYI's \"Being done\" as its routing reads now: each open increment that lists its capability or links its contract, with its state (ready, waiting, running or held), or, when there is none, that the session manager triages it on its next run", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -82,10 +82,12 @@ test("12.21 · fyi list and fyi read say a red FYI's \"Being done\" as its routi
   assert.ok(verbOf("read"), "fyi read is declared");
   const read = async () => (await verbOf("read").act({ id: red.id }, context, WORDS)).text;
   const listed = async () => (await verbOf("list").act({}, context, WORDS)).text;
-  const nothing = "Being done: nothing routed, as no open increment lists its capability or links it.";
+  const nothing = "Being done: no open increment covers it, so the session manager triages it on its next run.";
 
-  assert.ok((await read()).includes(nothing));
-  assert.ok((await listed()).includes(nothing));
+  for (const text of [await read(), await listed()]) {
+    assert.ok(text.includes(nothing), text);
+    assert.ok(!text.includes("nothing routed"), text);
+  }
   const whole = await read();
   for (const part of [red.fields.title, red.fields.about, red.fields.by, "VERDICT"]) assert.ok(whole.includes(part), `${part} in ${whole}`);
 

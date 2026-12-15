@@ -24,7 +24,8 @@ for (const backend of BACKENDS) {
     const [red, ...extra] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 2", note: "0/1 tests passed; first failure: bad@ accepted" }));
     assert.deepEqual(extra, [], "one FYI for the flip");
     assert.equal(red!.about, contract.id);
-    for (const said of ["Rejects a bad email", "failing", "bad@ accepted", "nothing routed"]) assert.ok(`${red!.title} ${red!.what}`.includes(said), `the red FYI says ${said}`);
+    for (const said of ["Rejects a bad email", "failing", "bad@ accepted", "Being done: no open increment covers it, so the session manager triages it on its next run."]) assert.ok(`${red!.title} ${red!.what}`.includes(said), `the red FYI says ${said}`);
+    assert.ok(!red!.what.includes("nothing routed"), red!.what);
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 3" })), [], "a verdict that stays red tells nothing more");
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "not-checked", { by: "run 4", skip: "other", was: { state: "failing", at: new Date().toISOString() } })), [], "a not-checked reading tells nothing");
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 5" })), [], "nor does red again after it, the verdict it kept");

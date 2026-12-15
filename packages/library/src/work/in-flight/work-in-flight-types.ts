@@ -29,6 +29,7 @@ export interface NewIncrement {
   readonly remedies?: string[];
   readonly heldOn?: string[];
   readonly machine?: string;
+  readonly estimateHours?: number;
   readonly escape?: Escape;
   readonly waits?: Wait[];
   readonly waitsFor?: (WaitWrite & { readonly note: string })[];
@@ -48,6 +49,7 @@ export interface IncrementEdit {
   readonly remedies?: string[] | undefined;
   readonly heldOn?: string[] | undefined;
   readonly machine?: string | undefined;
+  readonly estimateHours?: number | undefined;
   readonly escape?: Escape | undefined;
 }
 
@@ -86,7 +88,7 @@ export interface BoardArcView {
   readonly questions: SchemaRecord<"question">[];
 }
 
-export const SURVEY_INCREMENT_FIELDS = ["arc", "title", "status", "parked", "capabilities", "machine", "waits", "waitsFor", "heldOn", "outcome"] as const;
+export const SURVEY_INCREMENT_FIELDS = ["arc", "title", "status", "parked", "capabilities", "machine", "estimateHours", "waits", "waitsFor", "heldOn", "outcome"] as const;
 
 export type SurveyIncrement = Omit<SchemaRecord<"increment">, "fields"> & { fields: Pick<FieldsOf<"increment">, (typeof SURVEY_INCREMENT_FIELDS)[number]> };
 

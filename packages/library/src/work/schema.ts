@@ -76,6 +76,7 @@ export const WORK_RECORD_SCHEMAS = {
       waitsFor,
       heldOn: ids.optional(),
       machine: nonEmpty.optional(),
+      estimateHours: z.number().positive().optional(),
       pool: z.literal("never").optional(),
       pending: z.array(pendingChange).optional(),
       escape: z

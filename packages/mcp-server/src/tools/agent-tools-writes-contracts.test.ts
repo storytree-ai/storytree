@@ -208,6 +208,47 @@ test("10.13 park_increment and edit_plan set an increment's machine to a machine
   });
 });
 
+test("10.76 park_increment's estimate_hours stores estimateHours in the write that parks the increment, edit_plan's estimate_hours sets it and \"none\" clears it, open reads it back, and zero or a negative is refused with nothing written or parked", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const base = { arc, objective: "Install", body: "Red then green" };
+      const heldOf = async (id: string) => {
+        const read = await agent.call("open", { id, field: "estimateHours" });
+        return read.isError ? undefined : read.text;
+      };
+
+      const parked = await agent.call("park_increment", { ...base, title: "Installer", estimate_hours: 1.5 });
+      assert.equal(parked.isError, false, parked.text);
+      const installer = idOf(parked);
+      assert.equal(((await library.get(installer))?.fields as { estimateHours?: number }).estimateHours, 1.5);
+      assert.equal(await heldOf(installer), "1.5");
+
+      assert.equal(idOf(await agent.call("edit_plan", { id: installer, estimate_hours: 6 })), installer);
+      assert.equal(((await library.get(installer))?.fields as { estimateHours?: number }).estimateHours, 6);
+      assert.equal(await heldOf(installer), "6");
+
+      const count = (await library.arcView(arc))?.increments.length;
+      const history = await library.history({ id: installer });
+      for (const bad of [0, -3]) {
+        const refusedPark = await agent.call("park_increment", { ...base, title: "Elsewhere", estimate_hours: bad });
+        assert.equal(refusedPark.isError, true, `${bad}: ${refusedPark.text}`);
+        const refusedEdit = await agent.call("edit_plan", { id: installer, estimate_hours: bad });
+        assert.equal(refusedEdit.isError, true, `${bad}: ${refusedEdit.text}`);
+      }
+      assert.equal((await library.arcView(arc))?.increments.length, count, "nothing parked");
+      assert.deepEqual(await library.history({ id: installer }), history, "nothing written");
+
+      assert.equal(idOf(await agent.call("edit_plan", { id: installer, estimate_hours: "none" })), installer);
+      assert.equal("estimateHours" in ((await library.get(installer))?.fields as object), false, "the field is absent, not null");
+      assert.equal(await heldOf(installer), undefined);
+
+      const plain = idOf(await agent.call("park_increment", { ...base, title: "Plain" }));
+      assert.equal("estimateHours" in ((await library.get(plain))?.fields as object), false, "an increment parked without an estimate carries none");
+    });
+  });
+});
+
 test("10.24 · park_increment takes pool \"never\" and stores it in the same write that parks the increment, any other pool value is refused with nothing parked, and an increment parked without it carries no pool", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

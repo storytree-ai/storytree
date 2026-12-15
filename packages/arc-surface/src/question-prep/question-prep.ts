@@ -492,7 +492,11 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
       await writeJson(journalOf(dir, run.name), attempt);
     }
     if (cloudFired) {
-      await input.laneStarted?.({ lane: run.name, deadline: new Date(now.getTime() + (input.cloud!.deadlineMs ?? DEFAULT_CLOUD_DEADLINE_MS)).toISOString() });
+      try {
+        await input.laneStarted?.({ lane: run.name, deadline: new Date(now.getTime() + (input.cloud!.deadlineMs ?? DEFAULT_CLOUD_DEADLINE_MS)).toISOString() });
+      } catch {
+        void 0;
+      }
       return { kind: "started", run };
     }
   }

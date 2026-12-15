@@ -232,6 +232,9 @@ test("8.31 in a project with no git repository the check asks for one, made loca
       writeFileSync(path.join(folder, ".github", "workflows", "ci.yml"), "on: push\n");
       assert.equal((await runSetupCheck(options)).lines.find((line) => line.check === "repository"), undefined, "a GitHub origin with a workflow is read from its CI, so nothing is said");
 
+      git("remote", "set-url", "origin", "git@github.com-little-forest:storytree-ai/little-forest.git");
+      assert.equal((await runSetupCheck(options)).lines.find((line) => line.check === "repository"), undefined, "an SSH host-alias origin on GitHub with a workflow is read from its CI, so nothing is said");
+
       git("remote", "set-url", "origin", "https://gitlab.com/someone/somewhere.git");
       assert.match((await runSetupCheck(options)).lines.find((line) => line.check === "repository")?.message ?? "", /storytree health local/, "a CI storytree cannot read, off GitHub, is no CI it reads");
     } finally {

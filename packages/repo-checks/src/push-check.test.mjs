@@ -180,6 +180,22 @@ test("8.45 · the push check refuses a push whose commits add a first-only repla
   assert.ok(!refusal.includes("all.ts"), refusal);
 });
 
+test("1.17 · the push check refuses a push whose commits add PR #1822's pre-fix github.com remote regex, by storytree/no-polynomial-prefix-regex (CodeQL's polynomial ReDoS), naming file, line, commit and rule; its start-anchored form passes", (t) => {
+  const { home, root, git } = machine(t);
+  git("checkout", "-q", "-b", "remotes");
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src", "pump.ts"), String.raw`export const remote = (url: string) => /github\.com(?:-[\w.-]+)?[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url);` + "\n");
+  writeFileSync(path.join(root, "src", "anchored.ts"), String.raw`export const remote = (url: string) => /^(?:git@|https:\/\/)?github\.com(?:-[\w.-]+)?[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url);` + "\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "remote regex");
+  const head = git("rev-parse", "HEAD").trim();
+  const said = [];
+  assert.equal(checkPush({ root, remote: "origin", stdin: `refs/heads/remotes ${head} refs/heads/remotes ${ZEROS}\n`, home, sources: [], error: (line) => said.push(line) }), 1, said.join("\n"));
+  const refusal = said.join("\n");
+  assert.match(refusal, new RegExp(`src/pump\\.ts:1 \\(commit ${head.slice(0, 10)}\\) storytree/no-polynomial-prefix-regex: `));
+  assert.ok(!refusal.includes("anchored.ts"), refusal);
+});
+
 test("1.8 · a push that names the remote by its URL is checked over the branch's own commits, as a push to origin is: a replace already on a remote-tracking ref passes, one the branch adds is refused by storytree/no-tag-strip", (t) => {
   const { dir, home, root, git } = machine(t);
   const url = path.join(dir, "remote.git");

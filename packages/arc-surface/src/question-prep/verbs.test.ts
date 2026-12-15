@@ -83,7 +83,7 @@ async function withPoolRecord(projects: readonly { name: string; checkout?: stri
 
 const ASK = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
 
-test("18.6 · a live attempt held through real shared Postgres makes another machine's wake keep that question pending with the existing running response and launch nothing for it, while another question there starts its own attempt; exact-unit success records before release, then the other machine starts the one follow-on", async () => {
+test("6.2 · a live attempt held through real shared Postgres makes another machine's wake keep that question pending with the existing running response and launch nothing for it, while another question there starts its own attempt; exact-unit success records before release, then the other machine starts the one follow-on", async () => {
   await withRunner(async (context) => {
     const db = await leaseCore.leasesPool(context.server);
     let holder: Box | undefined;
@@ -148,7 +148,7 @@ test("18.6 · a live attempt held through real shared Postgres makes another mac
   });
 });
 
-test("18.6 · a dead attempt keeps its real lease when record or tell fails once; a later wake finishes its attempt-provenanced outcome and FYI records, then releases before the attempt's own pid file is cleaned, without launching", async () => {
+test("6.2 · a dead attempt keeps its real lease when record or tell fails once; a later wake finishes its attempt-provenanced outcome and FYI records, then releases before the attempt's own pid file is cleaned, without launching", async () => {
   await withRunner(async (context) => {
     const db = await leaseCore.leasesPool(context.server);
     let holder: Box | undefined;
@@ -202,7 +202,7 @@ test("18.6 · a dead attempt keeps its real lease when record or tell fails once
   });
 });
 
-test("18.6 · a real lease outage starts nothing, retains the raised ids pending and names the outage with two questions remaining in the returned said line", async (t) => {
+test("6.2 · a real lease outage starts nothing, retains the raised ids pending and names the outage with two questions remaining in the returned said line", async (t) => {
   const db = new pg.Pool({ connectionString: "postgres://127.0.0.1:1/x" });
   db.on("error", () => undefined);
   t.after(() => db.end());
@@ -232,7 +232,7 @@ test("18.6 · a real lease outage starts nothing, retains the raised ids pending
   }, guard);
 });
 
-test("18.6 · a pre-launch attempt-file write failure releases the acquired real lease ticket and launches nothing", async () => {
+test("6.2 · a pre-launch attempt-file write failure releases the acquired real lease ticket and launches nothing", async () => {
   await withRunner(async (context) => {
     const db = await leaseCore.leasesPool(context.server);
     const released: string[] = [];
@@ -251,7 +251,7 @@ test("18.6 · a pre-launch attempt-file write failure releases the acquired real
   });
 });
 
-test("18.6 · a launch failure keeps its real ticket through the durable failed outcome and attempt-provenanced FYI, then releases it", async () => {
+test("6.2 · a launch failure keeps its real ticket through the durable failed outcome and attempt-provenanced FYI, then releases it", async () => {
   await withRunner(async (context) => {
     const db = await leaseCore.leasesPool(context.server);
     let holder: Box | undefined;
@@ -321,7 +321,7 @@ async function withFakeSystemdRun(script: string, body: (box: { dir: string; arg
 
 const RECORD_ARGV = 'printf \'%s\\n\' "$@" > "$HOME/argv"';
 
-test("18.6 · the production prep-wake door takes each question's own capacity-1 refusal lease, keyed question-prep:<question> without process reaping, journals its exact-unit ticket, refuses another prep directory's attempt for the same question while starting a different question there, and leaves the tickets held after launch", { skip: NOT_WINDOWS }, async () => {
+test("6.2 · the production prep-wake door takes each question's own capacity-1 refusal lease, keyed question-prep:<question> without process reaping, journals its exact-unit ticket, refuses another prep directory's attempt for the same question while starting a different question there, and leaves the tickets held after launch", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const first = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);
@@ -359,7 +359,7 @@ test("18.6 · the production prep-wake door takes each question's own capacity-1
   });
 });
 
-test("18.6 · `schedule prep-wake` without a shared library server refuses with its missing-server message and launches and journals nothing", { skip: NOT_WINDOWS }, async () => {
+test("6.2 · `schedule prep-wake` without a shared library server refuses with its missing-server message and launches and journals nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, _library, log) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       await mkdir(box.dir);
@@ -376,7 +376,7 @@ test("18.6 · `schedule prep-wake` without a shared library server refuses with 
   });
 });
 
-test("18.5 · `schedule prep-wake` given a held reason still starts an attempt for each question it names: systemd-run runs, the state is started, nothing waits in pending, and the printed line names the reason", { skip: NOT_WINDOWS }, async () => {
+test("6.1 · `schedule prep-wake` given a held reason still starts an attempt for each question it names: systemd-run runs, the state is started, nothing waits in pending, and the printed line names the reason", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
@@ -404,7 +404,7 @@ test("18.5 · `schedule prep-wake` given a held reason still starts an attempt f
   });
 });
 
-test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
+test("6.1 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const ids = ["question_000000000001"];
@@ -427,7 +427,7 @@ test("18.5 · `schedule prep-wake` with nothing running runs systemd-run for the
   });
 });
 
-test("18.7 · `schedule prep-wake --precheck` adds every question the questions-to-prep precheck selects, those to prep and those to score, to the ids it is given and starts one launcher attempt for each of them: journal, brief, lease ticket and systemd-run, leaving out a prepped question", { skip: NOT_WINDOWS }, async () => {
+test("6.3 · `schedule prep-wake --precheck` adds every question the questions-to-prep precheck selects, those to prep and those to score, to the ids it is given and starts one launcher attempt for each of them: journal, brief, lease ticket and systemd-run, leaving out a prepped question", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const ask = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
@@ -458,7 +458,7 @@ test("18.7 · `schedule prep-wake --precheck` adds every question the questions-
   });
 });
 
-test("18.7 · `schedule prep-wake --precheck` with no question selected and none pending starts nothing, says the precheck found nothing and leaves the prep folder untouched", { skip: NOT_WINDOWS }, async () => {
+test("6.3 · `schedule prep-wake --precheck` with no question selected and none pending starts nothing, says the precheck found nothing and leaves the prep folder untouched", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, _library, log) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       await mkdir(box.dir);
@@ -473,7 +473,7 @@ test("18.7 · `schedule prep-wake --precheck` with no question selected and none
   });
 });
 
-test("18.8 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `schedule prep-wake` refuses before reconciling, taking the lease, journalling or launching, and says to run the same command on the box over ssh", { skip: NOT_WINDOWS }, async () => {
+test("6.4 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `schedule prep-wake` refuses before reconciling, taking the lease, journalling or launching, and says to run the same command on the box over ssh", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, _library, log) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       await mkdir(box.dir);
@@ -536,21 +536,21 @@ async function workingDirectoryFor(folderOf: (checkouts: { main: string; linked:
   }
 }
 
-test("18.5 · `schedule prep-wake` from a caller in a linked git worktree, at its root or in a folder below it, gives the unit the repository's main checkout as its working directory, never the worktree", { skip: NOT_WINDOWS }, async () => {
+test("6.1 · `schedule prep-wake` from a caller in a linked git worktree, at its root or in a folder below it, gives the unit the repository's main checkout as its working directory, never the worktree", { skip: NOT_WINDOWS }, async () => {
   const atRoot = await workingDirectoryFor(({ linked }) => linked);
   assert.equal(atRoot.asked, atRoot.main);
   const below = await workingDirectoryFor(({ linked }) => path.join(linked, "deep", "er"));
   assert.equal(below.asked, below.main);
 });
 
-test("18.5 · `schedule prep-wake` from a caller in the main checkout, at its root or in a folder below it, gives the unit the main checkout as its working directory", { skip: NOT_WINDOWS }, async () => {
+test("6.1 · `schedule prep-wake` from a caller in the main checkout, at its root or in a folder below it, gives the unit the main checkout as its working directory", { skip: NOT_WINDOWS }, async () => {
   const atRoot = await workingDirectoryFor(({ main }) => main);
   assert.equal(atRoot.asked, atRoot.main);
   const below = await workingDirectoryFor(({ main }) => path.join(main, "pkg"));
   assert.equal(below.asked, below.main);
 });
 
-test("18.5 · `schedule prep-wake` whose systemd-run fails durably records and tells the attempt once, leaves none prepped, and keeps the failure Standing through reconciliation and a retry's start-only ok", { skip: NOT_WINDOWS }, async () => {
+test("6.1 · `schedule prep-wake` whose systemd-run fails durably records and tells the attempt once, leaves none prepped, and keeps the failure Standing through reconciliation and a retry's start-only ok", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library, log) => {
     const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
@@ -603,7 +603,7 @@ test("18.5 · `schedule prep-wake` whose systemd-run fails durably records and t
   });
 });
 
-test("18.10 · a later \"Question prep failed\" FYI about a question names in its replaces each earlier one about that question no message yet replaces, so only the newest stays on the arc, while another question's FYIs are left and a question's first failure replaces nothing", { skip: NOT_WINDOWS }, async () => {
+test("6.6 · a later \"Question prep failed\" FYI about a question names in its replaces each earlier one about that question no message yet replaces, so only the newest stays on the arc, while another question's FYIs are left and a question's first failure replaces nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
@@ -638,7 +638,7 @@ test("18.10 · a later \"Question prep failed\" FYI about a question names in it
   });
 });
 
-test("18.5 · `schedule prep-wake` with a live pid in the old prep.pid still starts an attempt for each raised question: that file blocks nothing", { skip: NOT_WINDOWS }, async () => {
+test("6.1 · `schedule prep-wake` with a live pid in the old prep.pid still starts an attempt for each raised question: that file blocks nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const ids = ["question_000000000001", "question_000000000002"];
@@ -653,7 +653,7 @@ test("18.5 · `schedule prep-wake` with a live pid in the old prep.pid still sta
   });
 });
 
-test("18.5 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", async () => {
+test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", async () => {
   await withRunner(async (context, library, log) => {
     await withFakeSystemdRun("exit 0", async () => {
       const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
@@ -721,7 +721,7 @@ function groupOf(brief: string, place: { project: string; checkout: string }, ot
   return lines.slice(start, end).join("\n");
 }
 
-test("18.7 · `schedule prep-wake docflow:<id>` with a pool record naming docflow starts one attempt per question, the id qualified in its journal and its lease key, its brief grouping it under docflow and docflow's checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
+test("6.3 · `schedule prep-wake docflow:<id>` with a pool record naming docflow starts one attempt per question, the id qualified in its journal and its lease key, its brief grouping it under docflow and docflow's checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       await withPoolRecord([{ name: context.project }, { name: "docflow", checkout: "~/code/docflow" }], async () => {
@@ -748,7 +748,7 @@ test("18.7 · `schedule prep-wake docflow:<id>` with a pool record naming docflo
   });
 });
 
-test("18.7 · `schedule prep-wake nowhere:<id>`, a project the pool record does not name, is refused as misuse naming the projects it does name, and starts nothing", { skip: NOT_WINDOWS }, async () => {
+test("6.3 · `schedule prep-wake nowhere:<id>`, a project the pool record does not name, is refused as misuse naming the projects it does name, and starts nothing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       await withPoolRecord([{ name: "docflow", checkout: "~/code/docflow" }], async () => {
@@ -763,7 +763,7 @@ test("18.7 · `schedule prep-wake nowhere:<id>`, a project the pool record does 
   });
 });
 
-test("18.7 · `schedule prep-wake --precheck` hands the launcher an unprepped question in another named project qualified, and its brief lists it under that project and its checkout", { skip: NOT_WINDOWS }, async () => {
+test("6.3 · `schedule prep-wake --precheck` hands the launcher an unprepped question in another named project qualified, and its brief lists it under that project and its checkout", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withLibrary(async (other) => {
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {

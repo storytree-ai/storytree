@@ -17,7 +17,7 @@ const BASE: CiTimesReading = {
   now: { inCi: 2, inQueue: 1 },
 };
 const FRICTION = { filed: 3, recurrences: 5 };
-const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const LEGS = "Checks 13 min · Queue 14 min";
 const LEGS_HOVER = "Checks and Queue: the median passing pull-request run and the median passing merge-queue run over the last 7 days; independent medians, so they do not add up to time to merge.";
 const CYCLES_LINE = "2.3 CI cycles, 0.7 failed";
@@ -46,26 +46,27 @@ test("6.21 · the Friction bar, named 'Friction', shows the friction reading as 
 });
 
 test("6.21 · the Friction bar sits after the CI bar, whose lines stay the CI figures, and before the Usage bar", () => {
-  const full = { ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: FRICTION, usage: USAGE };
+  const full = { ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { code: { mean: 4 / 3, pulls: 4, most: 3 }, test: { mean: 5 / 3, pulls: 3, most: 2 } }, friction: FRICTION, usage: USAGE };
   assert.deepEqual(bars(renderCiTimes(full, NOW)).map(({ bar, lines }) => [bar, lines]), [
-    ["ci", [MERGE, LEGS, CYCLES_LINE, "2.5 reviews to merge"]],
+    ["ci", [MERGE, LEGS, CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"]],
     ["friction", ["Friction 3 this week"]],
     ["usage", ["Claude"]],
   ]);
   assert.deepEqual(bars(renderCiTimes({ ...BASE, friction: FRICTION, usage: USAGE }, NOW)).map(({ bar, lines }) => [bar, lines]), [["ci", [MERGE, LEGS]], ["friction", ["Friction 3 this week"]], ["usage", ["Claude"]]]);
 });
 
-test("6.21 · the hover adds a friction line after the review line and before the usage lines, saying it counts the friction reports filed in the last 7 days and the recurrences added in them, with both figures", async () => {
+test("6.21 · the hover adds a friction line after the review lines and before the usage lines, saying it counts the friction reports filed in the last 7 days and the recurrences added in them, with both figures", async () => {
   const shown = host();
-  const block = mountCiTimes(shown, { read: async () => ({ ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: FRICTION, usage: USAGE }), now: () => NOW });
+  const block = mountCiTimes(shown, { read: async () => ({ ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { code: { mean: 4 / 3, pulls: 4, most: 3 }, test: { mean: 5 / 3, pulls: 3, most: 2 } }, friction: FRICTION, usage: USAGE }), now: () => NOW });
   await tick();
   block.stop();
   const hover = shown.title.split("\n");
-  assert.equal(hover.length, 7);
+  assert.equal(hover.length, 8);
   assert.equal(hover[2], LEGS_HOVER);
-  assert.match(hover[4]!, /^Reviews to merge: /);
-  assert.match(hover[6]!, /^Claude week: /);
-  for (const part of [/friction reports/, /filed/, /last 7 days/, /recurrences/, /\b3\b/, /\b5\b/]) assert.match(hover[5]!, part);
+  assert.match(hover[4]!, /^Code reviews: /);
+  assert.match(hover[5]!, /^Test reviews: /);
+  assert.match(hover[7]!, /^Claude week: /);
+  for (const part of [/friction reports/, /filed/, /last 7 days/, /recurrences/, /\b3\b/, /\b5\b/]) assert.match(hover[6]!, part);
 
   const zero = host();
   const empty = mountCiTimes(zero, { read: async () => ({ ...BASE, friction: { filed: 0, recurrences: 0 } }), now: () => NOW });

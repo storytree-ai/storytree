@@ -1,6 +1,7 @@
 import type { PlanUsageReading } from "@storytree/plan-usage";
 
 import { ciEstimates, type CiEstimate } from "./estimate.js";
+import type { ReviewsToMerge } from "./reviews.js";
 import type { CiTimesDb } from "./store.js";
 
 export interface CiTimesReading {
@@ -17,7 +18,7 @@ export interface CiTimesReading {
   readonly queue: { readonly reds: number; readonly runs: number };
   readonly now: { readonly inCi: number; readonly inQueue: number };
   readonly cycles?: { readonly runs: number; readonly failed: number };
-  readonly reviews?: { readonly mean: number; readonly pulls: number; readonly most: number };
+  readonly reviews?: ReviewsToMerge;
   readonly friction?: { readonly filed: number; readonly recurrences: number };
   readonly usage?: readonly PlanUsageReading[];
 }

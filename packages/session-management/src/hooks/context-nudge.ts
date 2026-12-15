@@ -1,6 +1,6 @@
 import type { Storytree } from "@storytree/library";
 
-import { readContext } from "../context/context.js";
+import { readContext } from "../session-measurement/context/context.js";
 import { freshIds } from "./given-once.js";
 
 export const START_FRESH = "start-fresh";

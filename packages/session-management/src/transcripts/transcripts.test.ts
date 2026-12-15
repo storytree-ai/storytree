@@ -10,7 +10,7 @@ import pg from "pg";
 import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { contextReading, readingLines } from "../context/index.js";
+import { contextReading, readingLines } from "../session-measurement/context/index.js";
 import { SESSION_VERBS, type SessionVerbContext } from "../sessions/verbs.js";
 import { pruneTranscripts, scrub, shipTranscript, storedContextReading, storedSessionWindow, TranscriptCache } from "./index.js";
 

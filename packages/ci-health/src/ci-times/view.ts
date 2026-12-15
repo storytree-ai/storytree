@@ -16,7 +16,11 @@ const STYLES = `
 .ci-times-bar > summary:focus-visible { outline: 2px solid #a9b3af; outline-offset: -2px; }
 .ci-times-bar[open] > summary { padding-bottom: 4px; }
 .ci-times-item { display: block; min-width: 0; padding: 0 12px 0 32px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ci-times-bar > .ci-times-item:last-child { padding-bottom: 6px; }
+.ci-times-bar > .ci-times-item:last-child, .ci-times-bar > .ci-times-row:last-child { padding-bottom: 6px; }
+.ci-times-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: start; min-width: 0; padding: 0 12px 0 32px; }
+.ci-times-label { color: #a9b3af; white-space: nowrap; }
+.ci-times-values { display: block; min-width: 0; }
+.ci-times-values > .ci-times-item { padding: 0; }
 .ci-times-spark { letter-spacing: 1px; color: #a9b3af; }
 .ci-times-spark-before { opacity: .45; }
 .ci-times-gauge { width: 34px; height: 5px; margin-left: 6px; vertical-align: middle; }
@@ -42,7 +46,7 @@ export function renderCiTimes(reading: CiTimesReading, now = new Date(), closed:
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
   const bar = (name: CiBar, figures: string) => `<details class="ci-times-bar" data-ci-bar="${name}"${closed.has(name) ? "" : " open"}><summary>${BAR_NAMES[name]}</summary>${figures}</details>`;
   return [
-    bar("ci", `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${item("legs", lines.legs)}${item("cycles", lines.cycles)}${item("reviews", lines.reviews)}`),
+    bar("ci", `<div class="ci-times-row" data-ci-times="merge-row"><span class="ci-times-label">To merge</span><span class="ci-times-values"><span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${item("legs", lines.legs)}${item("cycles", lines.cycles)}${item("code-reviews", lines.codeReviews)}${item("test-reviews", lines.testReviews)}</span></div>`),
     lines.friction === undefined ? "" : bar("friction", item("friction", lines.friction)),
     lines.gauges.length === 0 ? "" : bar("usage", lines.gauges.map(gauge).join("")),
   ].join("");

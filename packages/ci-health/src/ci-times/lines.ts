@@ -17,7 +17,8 @@ export interface CiTimesLines {
   readonly queue: string;
   readonly going: string;
   readonly cycles?: string;
-  readonly reviews?: string;
+  readonly codeReviews?: string;
+  readonly testReviews?: string;
   readonly friction?: string;
   readonly gauges: readonly UsageGauge[];
   readonly detail: string;
@@ -69,14 +70,15 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
   const spark = sparkline(toMerge.days);
   const bound = run.bound === undefined ? "" : `, ${SYSTEMS[run.bound] ?? run.bound} slowest`;
   return {
-    toMerge: `${minutesSaid(toMerge.median)} to merge`,
+    toMerge: minutesSaid(toMerge.median),
     ...(hasLegs ? { legs: `Checks ${minutesSaid(legs.checks)} · Queue ${minutesSaid(legs.queue)}` } : {}),
     was: toMerge.was === undefined ? "" : `${minutesSaid(toMerge.was)} last week`,
     spark: { before: spark.slice(0, 7), week: spark.slice(7) },
     run: `Run ${minutesSaid(run.median)}${bound}`,
     queue: `Queue reds ${queue.runs === 0 ? "—" : `${Math.round((queue.reds / queue.runs) * 100)}%`}`,
     ...(reading.cycles === undefined ? {} : { cycles: `${reading.cycles.runs.toFixed(1)} CI cycles, ${reading.cycles.failed.toFixed(1)} failed` }),
-    ...(reading.reviews === undefined ? {} : { reviews: `${reading.reviews.mean.toFixed(1)} reviews to merge` }),
+    ...(reading.reviews?.code === undefined ? {} : { codeReviews: `${reading.reviews.code.mean.toFixed(1)} code reviews` }),
+    ...(reading.reviews?.test === undefined ? {} : { testReviews: `${reading.reviews.test.mean.toFixed(1)} test reviews` }),
     ...(reading.friction === undefined ? {} : { friction: `Friction ${reading.friction.filed} this week` }),
     gauges: liveUsage(reading).filter((one) => one.window === HEADLINE[one.engine]).map((one) => ({ engine: one.engine, name: ENGINE_NAMES[one.engine], percent: one.percent })),
     going: `In CI ${reading.now.inCi}, in queue ${reading.now.inQueue}, ${ago(reading.readAt, now)}`,
@@ -85,7 +87,8 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
       `To merge: ready for review to merged, the median of ${toMerge.merged} pull requests this week; the bars, each day's median over two weeks, last week's dimmed.`,
       ...(hasLegs ? ["Checks and Queue: the median passing pull-request run and the median passing merge-queue run over the last 7 days; independent medians, so they do not add up to time to merge."] : []),
       ...(reading.cycles === undefined ? [] : ["CI cycles: the mean per pull request merged in the last 7 days of every CI run it took, checks and merge-queue runs, re-runs counted, and how many of them failed."]),
-      ...(reading.reviews === undefined ? [] : [`Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over ${reading.reviews.pulls} pull requests, the most ${reading.reviews.most}; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.`]),
+      ...(reading.reviews?.code === undefined ? [] : [`Code reviews: the mean of the code slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a code-reviewed increment, over ${reading.reviews.code.pulls} pull requests, the most ${reading.reviews.code.most}; the builder's answering turns between reviews are not counted, as the ledger does not record them.`]),
+      ...(reading.reviews?.test === undefined ? [] : [`Test reviews: the mean of the test slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a test-reviewed increment, over ${reading.reviews.test.pulls} pull requests, the most ${reading.reviews.test.most}; the test writer's answering turns between reviews are not counted, as the ledger does not record them.`]),
       ...(reading.friction === undefined ? [] : [`Friction: the friction reports filed in the last 7 days, ${reading.friction.filed}, and the recurrences added to any report in those 7 days, ${reading.friction.recurrences}.`]),
       ...liveUsage(reading).map((one) => `${ENGINE_NAMES[one.engine]} ${WINDOW_NAMES[one.window]}: ${Math.round(one.percent)}% of its limit, resets ${resetSaid(one)} · ${one.source} on ${one.machine}, ${ago(one.seenAt, now)}`),
     ].join("\n"),

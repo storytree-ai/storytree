@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 
+import { ciTimesLines } from "./lines.js";
 import { ciTimesReading, type CiTimesReading } from "./reading.js";
 import type { ActionsReader } from "./record.js";
 import { ciTimesAnswers, recordFromFolder, RECORD_AFTER_MS } from "./runtime.js";
@@ -54,7 +55,7 @@ function host() {
   return shown;
 }
 
-const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 
 test("6.6 · the rail's lower section shows the figures as a CI bar named 'CI' holding only the median time to merge and its sparkline, open at first, with only their hover, when the reading has no cycles, and nothing with nothing recorded", async (t) => {
   const shown = host();
@@ -68,7 +69,7 @@ test("6.6 · the rail's lower section shows the figures as a CI bar named 'CI' h
       "To merge: ready for review to merged, the median of 40 pull requests this week; the bars, each day's median over two weeks, last week's dimmed.",
     ].join("\n"),
   });
-  assert.match(shown.innerHTML, /<span class="ci-times-item" data-ci-times="to-merge">36 min to merge /);
+  assert.match(shown.innerHTML, /<span class="ci-times-item" data-ci-times="to-merge">36 min /);
   for (const removed of [/57 min last week/, /Run 13 min|Run:/, /Windows slowest|slowest:/, /Queue reds 22%|Queue reds:/, /In CI 2|In CI and in queue:/, /in queue 1/]) {
     assert.doesNotMatch(shown.innerHTML, removed);
     assert.doesNotMatch(shown.title, removed);
@@ -97,7 +98,7 @@ test("6.19 · with the CI cycle count the CI bar shows it after time to merge as
   assert.deepEqual(bars(renderCiTimes(READING, NOW))[0]!.lines, [MERGE], "no cycles, no line");
 });
 
-const REVIEWS = { mean: 2.5, pulls: 4, most: 5 };
+const REVIEWS = { code: { mean: 4 / 3, pulls: 4, most: 3 }, test: { mean: 5 / 3, pulls: 3, most: 2 } };
 const FRICTION = { filed: 3, recurrences: 5 };
 const USAGE = [
   { engine: "kimi" as const, window: "month" as const, percent: 7, resetsAt: "2026-12-02T12:00:00.000Z", source: "Kimi Code CLI usage route", machine: "mint", seenAt: "2026-11-10T09:00:00.000Z" },
@@ -105,16 +106,21 @@ const USAGE = [
 ];
 const FULL: CiTimesReading = { ...READING, cycles: CYCLES, reviews: REVIEWS, friction: FRICTION, usage: USAGE };
 
-test("6.6 · the figures are three bars in order, CI (time to merge, CI cycles, '<mean> reviews to merge' to one decimal), Friction and Usage (Claude then Kimi), each named on its header and holding its figures one to a line, all open at first", () => {
+test("6.6 · the figures are three bars in order, CI (time to merge, CI cycles, '<mean> code reviews' and '<mean> test reviews' to one decimal), Friction and Usage (Claude then Kimi), each named on its header and holding its figures one to a line, all open at first", () => {
   assert.deepEqual(bars(renderCiTimes(FULL, NOW)), [
-    { bar: "ci", open: true, name: "CI", lines: [MERGE, CYCLES_LINE, "2.5 reviews to merge"] },
+    { bar: "ci", open: true, name: "CI", lines: [MERGE, CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"] },
     { bar: "friction", open: true, name: "Friction", lines: ["Friction 3 this week"] },
     { bar: "usage", open: true, name: "Usage", lines: ["Claude", "Kimi"] },
   ]);
   assert.match(renderCiTimes(FULL, NOW), /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
-  assert.match(renderCiTimes(FULL, NOW), /<span class="ci-times-item" data-ci-times="reviews">2\.5 reviews to merge<\/span>/);
-  assert.deepEqual(bars(renderCiTimes({ ...READING, reviews: { mean: 3, pulls: 1, most: 3 } }, NOW))[0]!.lines, [MERGE, "3.0 reviews to merge"]);
+  assert.match(renderCiTimes(FULL, NOW), /<span class="ci-times-item" data-ci-times="code-reviews">1\.3 code reviews<\/span><span class="ci-times-item" data-ci-times="test-reviews">1\.7 test reviews<\/span>/);
+  assert.deepEqual(bars(renderCiTimes({ ...READING, reviews: { code: { mean: 3, pulls: 1, most: 3 } } }, NOW))[0]!.lines, [MERGE, "3.0 code reviews"], "no test reading, no test line");
+  assert.deepEqual(bars(renderCiTimes({ ...READING, reviews: { test: { mean: 2, pulls: 1, most: 2 } } }, NOW))[0]!.lines, [MERGE, "2.0 test reviews"], "no code reading, no code line");
   assert.deepEqual(bars(renderCiTimes({ ...READING, cycles: CYCLES }, NOW))[0]!.lines, [MERGE, CYCLES_LINE], "no reviews, no line");
+  assert.equal(ciTimesLines(FULL, NOW).codeReviews, "1.3 code reviews");
+  assert.equal(ciTimesLines(FULL, NOW).testReviews, "1.7 test reviews");
+  assert.equal("codeReviews" in ciTimesLines({ ...READING, reviews: { test: REVIEWS.test } }, NOW), false);
+  assert.equal("testReviews" in ciTimesLines({ ...READING, reviews: { code: REVIEWS.code } }, NOW), false);
 });
 
 test("6.6 · a bar drawn with the closed set is collapsed to its name and the others stay open; with none closed every bar is open", () => {
@@ -122,7 +128,7 @@ test("6.6 · a bar drawn with the closed set is collapsed to its name and the ot
   assert.deepEqual(openOf(renderCiTimes(FULL, NOW, new Set(["ci", "usage"]))), { ci: false, friction: true, usage: false });
   assert.deepEqual(openOf(renderCiTimes(FULL, NOW, new Set())), { ci: true, friction: true, usage: true });
   assert.deepEqual(openOf(renderCiTimes(FULL, NOW)), { ci: true, friction: true, usage: true });
-  assert.deepEqual(bars(renderCiTimes(FULL, NOW, new Set(["ci"]))).map(({ name, lines }) => [name, lines.length]), [["CI", 3], ["Friction", 1], ["Usage", 2]], "a collapsed bar still carries its figures");
+  assert.deepEqual(bars(renderCiTimes(FULL, NOW, new Set(["ci"]))).map(({ name, lines }) => [name, lines.length]), [["CI", 4], ["Friction", 1], ["Usage", 2]], "a collapsed bar still carries its figures");
 });
 
 test("6.6 · a bar the user collapses or expands stays so through the minute's redraw, the others untouched", async (t) => {
@@ -161,7 +167,7 @@ test("6.6 · the minute's redraw leaves the drawn bars alone while nothing they 
     await tick();
   }
   assert.equal(shown.assignments, 1, "three unchanged minutes draw nothing again");
-  assert.deepEqual(bars(shown.innerHTML).map(({ lines }) => lines), [[MERGE, CYCLES_LINE, "2.5 reviews to merge"], ["Friction 3 this week"], ["Claude", "Kimi"]]);
+  assert.deepEqual(bars(shown.innerHTML).map(({ lines }) => lines), [[MERGE, CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"], ["Friction 3 this week"], ["Claude", "Kimi"]]);
 
   reading = { ...FULL, friction: { filed: 4, recurrences: 5 } };
   t.mock.timers.tick(1000);
@@ -193,19 +199,42 @@ test("6.6 · the hover says, after the to-merge line, that the CI cycles are the
   assert.doesNotMatch(hover[2]!, /median/);
 });
 
-test("6.6 · the hover says, after the CI cycles line, that the review count is reviews taken (code and test slices) per pull request merged in the last 7 days with a reviewed increment, the pull requests covered, the most one took, and that answering turns are not counted", async () => {
-  const shown = host();
-  const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES, reviews: REVIEWS }), now: () => NOW });
-  await tick();
-  block.stop();
-  const hover = shown.title.split("\n");
-  assert.equal(hover.length, 4);
-  for (const part of [/reviews taken/, /code and test/, /pull request/, /7 days/, /\b4 pull requests/, /\b5\b/, /answering turns/, /not counted/]) assert.match(hover[3]!, part);
+test("6.6 · the hover says, after the CI cycles line, one line per present review slice: the mean of that slice's reviews taken per pull request merged in the last 7 days, the pull requests it covers, the most one took, and that the answering turns are not counted", async () => {
+  const codeLine = "Code reviews: the mean of the code slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a code-reviewed increment, over 4 pull requests, the most 3; the builder's answering turns between reviews are not counted, as the ledger does not record them.";
+  const testLine = "Test reviews: the mean of the test slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a test-reviewed increment, over 3 pull requests, the most 2; the test writer's answering turns between reviews are not counted, as the ledger does not record them.";
+  const hoverOf = async (reviews: CiTimesReading["reviews"]) => {
+    const shown = host();
+    const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES, ...(reviews === undefined ? {} : { reviews }) }), now: () => NOW });
+    await tick();
+    block.stop();
+    return shown.title.split("\n").slice(3);
+  };
+  assert.deepEqual(await hoverOf(REVIEWS), [codeLine, testLine]);
+  assert.deepEqual(await hoverOf({ code: REVIEWS.code }), [codeLine]);
+  assert.deepEqual(await hoverOf({ test: REVIEWS.test }), [testLine]);
+  assert.deepEqual(await hoverOf(undefined), []);
+});
+
+test("6.6 · the CI bar says 'To merge' once, as the label of one row, followed by its values in order: the time and sparkline, Checks and Queue, CI cycles, code reviews, test reviews, none of them repeating 'to merge'", () => {
+  const reading: CiTimesReading = { ...FULL, legs: { checks: 19, queue: 19, pulls: [] } };
+  const html = renderCiTimes(reading, NOW);
+  const ci = /<details\b[^<>]*data-ci-bar="ci"[^<>]*>([\s\S]*?)<\/details>/.exec(html)![1]!.replace(/<summary\b[\s\S]*?<\/summary>/, "");
+  assert.ok(ci.startsWith('<div class="ci-times-row" data-ci-times="merge-row"><span class="ci-times-label">To merge</span><span class="ci-times-values"><span class="ci-times-item" data-ci-times="to-merge">36 min '), ci);
+  assert.ok(ci.endsWith("</span></div>"), "the row closes after the last value");
+  assert.deepEqual([...ci.matchAll(/data-ci-times="([^"]*)"/g)].map(([, kind]) => kind), ["merge-row", "to-merge", "legs", "cycles", "code-reviews", "test-reviews"]);
+  assert.equal((strip(ci).match(/to merge/gi) ?? []).length, 1, "'to merge' appears once in the CI bar's text");
+  assert.equal((ci.match(/class="ci-times-label"/g) ?? []).length, 1);
+  assert.deepEqual(bars(html)[0]!.lines, [MERGE, "Checks 19 min · Queue 19 min", CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"]);
+  assert.equal(ciTimesLines(reading, NOW).toMerge, "36 min");
+  assert.equal(ciTimesLines({ ...READING, toMerge: { ...READING.toMerge, median: 95 } }, NOW).toMerge, "1 h 35");
+  const alone = /<details\b[^<>]*data-ci-bar="ci"[^<>]*>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/.exec(renderCiTimes(READING, NOW))![1]!;
+  assert.match(alone, /^<div class="ci-times-row" data-ci-times="merge-row"><span class="ci-times-label">To merge<\/span><span class="ci-times-values"><span class="ci-times-item" data-ci-times="to-merge">36 min [\s\S]*<\/span><\/span><\/div>$/, "with no other figure the row holds the time alone");
+  assert.deepEqual([...alone.matchAll(/data-ci-times="([^"]*)"/g)].map(([, kind]) => kind), ["merge-row", "to-merge"]);
 });
 
 test("6.6 · a long time to merge is said in hours, without last week's figure or the recording's age", () => {
   const slow: CiTimesReading = { ...READING, toMerge: { ...READING.toMerge, median: 95, was: 150 }, readAt: "2026-11-10T09:00:00.000Z" };
-  const expected = "1 h 35 to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  const expected = "1 h 35 ▅▆·▅▆▆█▃▂▁▂▂▂▂";
   for (const reading of [
     slow,
     { ...slow, readAt: "2026-11-07T12:00:00.000Z" },

@@ -1,46 +1,150 @@
 {
  "src/agents/agents.ts": {
-  "2": 16,
-  "3": 36
+  "2": 45,
+  "3": 441,
+  "4": 14,
+  "5": 99
+ },
+ "src/board/board-log.ts": {
+  "2": 6,
+  "3": 69,
+  "4": 1,
+  "5": 11
  },
  "src/board/board.ts": {
-  "3": 119
+  "2": 62,
+  "3": 2776,
+  "4": 105,
+  "5": 565
+ },
+ "src/board/ci-bars.ts": {
+  "2": 6,
+  "3": 113
+ },
+ "src/board/closed-range.ts": {
+  "3": 128,
+  "4": 4
  },
  "src/board/live-board.ts": {
-  "3": 6
+  "3": 492,
+  "4": 20
  },
  "src/board/reads.ts": {
-  "3": 1
+  "3": 24,
+  "4": 1
  },
  "src/board/smoke.ts": {
-  "3": 2
- },
- "src/briefing/briefing.ts": {
-  "3": 29,
-  "5": 28
- },
- "src/live-reading/live-reading.ts": {
-  "3": 5
- },
- "src/live-reading/page-reading.ts": {
-  "3": 17
- },
- "src/testing/records.ts": {
-  "3": 5
- },
- "src/view/preferences.ts": {
   "3": 4
  },
+ "src/briefing/briefing.ts": {
+  "2": 36,
+  "3": 1052,
+  "4": 61,
+  "5": 418
+ },
+ "src/live-reading/kept.ts": {
+  "3": 56,
+  "4": 4
+ },
+ "src/question-prep/question-prep-cloud.ts": {
+  "6": 40,
+  "18": 21
+ },
+ "src/question-prep/question-prep.ts": {
+  "6": 2012,
+  "18": 1176
+ },
+ "src/question-prep/testing/question-prep.ts": {
+  "6": 712,
+  "18": 336
+ },
+ "src/question-prep/verbs.ts": {
+  "18": 420
+ },
+ "src/testing/board-log.ts": {
+  "2": 17,
+  "3": 196,
+  "4": 6,
+  "5": 33
+ },
+ "src/testing/marks.ts": {
+  "2": 3,
+  "3": 93,
+  "4": 3,
+  "5": 33
+ },
+ "src/testing/reading.ts": {
+  "3": 163,
+  "4": 8
+ },
+ "src/testing/records.ts": {
+  "2": 1,
+  "3": 46,
+  "4": 2,
+  "5": 11
+ },
+ "src/testing/sessions.ts": {
+  "3": 116
+ },
+ "src/verbs/arc-size.ts": {
+  "3": 30
+ },
+ "src/verbs/arcs.ts": {
+  "3": 492
+ },
+ "src/verbs/claimed.ts": {
+  "3": 84
+ },
+ "src/verbs/context.ts": {
+  "3": 202
+ },
+ "src/verbs/increment-plan.ts": {
+  "3": 33
+ },
+ "src/verbs/increments.ts": {
+  "3": 59
+ },
+ "src/verbs/questions.ts": {
+  "3": 445
+ },
+ "src/verbs/recent.ts": {
+  "3": 42
+ },
+ "src/verbs/status.ts": {
+  "3": 210
+ },
+ "src/verbs/verb-fields.ts": {
+  "3": 40
+ },
+ "src/view/mount.ts": {
+  "3": 473,
+  "4": 29
+ },
+ "src/view/preferences.ts": {
+  "3": 45,
+  "4": 3
+ },
  "src/view/render.ts": {
-  "3": 80
+  "2": 60,
+  "3": 2014,
+  "4": 106,
+  "5": 535
+ },
+ "src/view/smoke.ts": {
+  "3": 14
  },
  "src/waits/waits.ts": {
-  "3": 104,
-  "4": 112
+  "2": 24,
+  "3": 1018,
+  "4": 148,
+  "5": 224
  },
  "src/work-states/board-states.ts": {
-  "1": 24,
-  "3": 29
+  "1": 143,
+  "2": 13,
+  "3": 560,
+  "4": 19,
+  "5": 116
  },
  "src/work-states/work-states.ts": {
   "1": 21

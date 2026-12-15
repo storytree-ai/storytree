@@ -43,10 +43,14 @@ test("2.74 · the committed code-rows seed holds the Code map and Session manage
   assert.ok(stories.some(story => story.capabilities.some(capability => (capability as { parent?: unknown }).parent)), "no capability carries a parent");
 });
 
-test("2.74 · the committed code-rows survey has an entry for every seed story", () => {
+test("2.74 · the committed code-rows survey holds code for the Code map and Session management stories", () => {
   const { seed, survey } = captureSeed("code-rows");
-  const surveyed = (survey ?? {}) as Record<string, unknown>;
-  assert.deepEqual(seed.tree.stories.filter(story => !(story.id in surveyed)).map(story => story.title), []);
+  const surveyed = (survey ?? {}) as Record<string, { files?: readonly unknown[] }>;
+  const unsurveyed = ["Code map", "Session management"].filter(title => {
+    const story = seed.tree.stories.find(one => one.title === title);
+    return (surveyed[story?.id ?? ""]?.files?.length ?? 0) === 0;
+  });
+  assert.deepEqual(unsurveyed, []);
 });
 
 test("2.74 · the kept code-rows layouts hold territories and roads for every seed story with surveyed code", () => {

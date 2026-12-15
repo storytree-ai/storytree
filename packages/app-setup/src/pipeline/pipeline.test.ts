@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { storytreeRef, workflowFor } from "./pipeline.js";
+import path from "node:path";
+
+import { connect } from "@storytree/library";
+import { machineOf, recordImport } from "@storytree/project-and-caller";
+import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+
+import { githubRepository, importFetches, storytreeRef, workflowFor } from "./pipeline.js";
 
 test("11.8 a contributed job that needs the history checks it out with origin/main, so a check it runs can compare the change with it", () => {
   const job = { name: "storytree check", needsHistory: true, commands: () => ["true"] };
@@ -22,4 +29,48 @@ test("11.10 the workflow wire_pipeline writes runs with read-only repository per
   const commit = "0123456789abcdef0123456789abcdef01234567";
   assert.equal(storytreeRef({ version: "0.3.42", commit }), commit);
   assert.equal(storytreeRef(undefined), "main", "run from source, it follows main");
+});
+
+test("11.1 a repository whose origin names GitHub through an SSH host alias, git@github.com-<alias>:owner/repo.git, is read as that GitHub owner and repository, as a plain github.com origin is", async () => {
+  await withTempDir(async (dir) => {
+    const aliased = path.join(dir, "aliased");
+    const plain = path.join(dir, "plain");
+    for (const folder of [aliased, plain]) git(dir, "init", "--quiet", folder);
+    git(aliased, "remote", "add", "origin", "git@github.com-little-forest:storytree-ai/little-forest.git");
+    git(plain, "remote", "add", "origin", "git@github.com:storytree-ai/little-forest.git");
+    assert.deepEqual(githubRepository(plain), { owner: "storytree-ai", name: "little-forest" });
+    assert.deepEqual(githubRepository(aliased), { owner: "storytree-ai", name: "little-forest" });
+  });
+});
+
+test("11.6 an import recorded with an SSH host-alias repository is fetched by CI from https://github.com/<owner>/<repo>.git, the address CI can reach, as a plain git@github.com: repository is", async () => {
+  const project = uniqueProjectName();
+  await withTempDir(async (dir) => {
+    const home = path.join(dir, "home");
+    const machine = machineOf(home);
+    const trunk = path.join(dir, "trunk");
+    git(dir, "init", "--quiet", trunk);
+    const storytree = await connect({ url: testServerUrl() });
+    try {
+      const commit = "a".repeat(40);
+      const imported = (name: string, repository: string) => ({ project, machine: machine.id, machineName: machine.name, folder: path.join(trunk, name), repository, commit });
+      await recordImport(storytree, imported("aliased", "git@github.com-little-forest:storytree-ai/little-forest.git"));
+      await recordImport(storytree, imported("plain", "git@github.com:storytree-ai/little-forest.git"));
+      const fetches = await importFetches({ storytree, project, folder: trunk, home });
+      const repositories = fetches.map((fetch) => ({ folder: path.basename(fetch.folder), repository: "repository" in fetch ? fetch.repository : fetch.unfetchable }));
+      assert.deepEqual(repositories, [
+        { folder: "aliased", repository: "https://github.com/storytree-ai/little-forest.git" },
+        { folder: "plain", repository: "https://github.com/storytree-ai/little-forest.git" },
+      ]);
+      const aliased = fetches[0]!;
+      assert.ok("commands" in aliased, JSON.stringify(aliased));
+      assert.equal(aliased.commands[0], 'git clone --quiet --no-checkout https://github.com/storytree-ai/little-forest.git "aliased"');
+    } finally {
+      try {
+        await storytree.close();
+      } finally {
+        await dropTestProjects([project]);
+      }
+    }
+  });
 });

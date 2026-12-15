@@ -38,7 +38,7 @@ export function ghApi(command = "gh", prefix: readonly string[] = []): GitHub {
 }
 
 export function repositoryOf(remote: string): string | undefined {
-  const match = /github\.com[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
+  const match = /github\.com(?:-[\w.-]+)?[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
   return match === null ? undefined : `${match[1]}/${match[2]}`;
 }
 

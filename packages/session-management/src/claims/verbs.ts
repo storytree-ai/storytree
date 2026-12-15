@@ -302,6 +302,30 @@ const holdForPr = verb({
   },
 });
 
+const hopToFixOfPr = verb({
+  consumers: ["watcher"],
+  command: {
+    family: "workspace",
+    name: "hop",
+    summary: "the watcher's: move a handed-over pull request's claim on a capability to the marked fix of the flaky test the pull request is red on, until the fix closes or its lane releases it (ADR-1529 D7)",
+    usage: "workspace hop <pr> --capability <id> --fix <increment> --test <test> --reason <why>",
+  },
+  tool: { absent: "the Mint box's watcher runs it when a handed-over pull request is red on a flaky test whose fix wants the capability" },
+  inputs: {
+    pr,
+    capability: { kind: "text", describe: "the capability the pull request holds and the fix needs" },
+    fix: { kind: "text", describe: "the investigation increment marked as the fix of the test" },
+    test: { kind: "text", describe: "the flaky test the pull request is red on, as the fix is marked with it" },
+    reason: { kind: "text", describe: "why the claim hops" },
+  },
+  async act({ pr: typed, capability, fix, test, reason: why }, context: SessionVerbContext) {
+    const { hopToFix } = await import("./claims.js");
+    const hopped = await hopToFix(context, prNumber(typed), capability, fix, test, why);
+    if (!hopped.ok) throw new VerbRefusal(hopped.message);
+    return { text: `${capability} hopped from PR #${typed} to ${fix} (hop ${hopped.hops} of 3): it returns to the pull request when ${fix} closes or its lane releases it.` };
+  },
+});
+
 const letGoOfPr = verb({
   baseSet: "decision_9ea5aed8fe78",
   consumers: ["watcher"],
@@ -433,7 +457,7 @@ export const WORKSPACE_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [{
   name: "workspace",
   summary: "prepare or attach a workspace, claim or release work for this agent session, list stale claims, allow an increment's changes to imported code, or approve a project's checked-in worktree setup",
   order: 23,
-  verbs: [attach, factoryWorktree, claimOnly, owners, releaseClaim, stale, allow, approveSetup, holdForPr, letGoOfPr, redPr, fixStarted, rerunCi, queueRed],
+  verbs: [attach, factoryWorktree, claimOnly, owners, releaseClaim, stale, allow, approveSetup, holdForPr, hopToFixOfPr, letGoOfPr, redPr, fixStarted, rerunCi, queueRed],
   bare: make,
 }];
 

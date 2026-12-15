@@ -59,7 +59,7 @@ export class WorkInFlight {
 
   addIncrement(increment: NewIncrement, options?: WriteOptions): Promise<SchemaRecord<"increment">> {
     return this.#serially(async () => {
-      const { outcome, ...fields } = increment;
+      const { outcome, fixesTest: _marked, ...fields } = increment as NewIncrement & { fixesTest?: string };
       if (this.#project === "storytree" && outcome === undefined && (fields.capabilities ?? []).length === 0 && fields.noneNeeded === undefined) {
         throw new RangeError("storytree's own open parking needs a park-time capability prediction: give capabilities, or none_needed (the command line's --none-needed) saying why none is needed");
       }

@@ -6,9 +6,10 @@ import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOp
 
 import { thisRestart, type ActivityLog, type LogReads, type Restart } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
-import { attributeFrom, CLAIM_KINDS, claimOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part } from "../fold/readings.js";
+import { attributeFrom, CLAIM_KINDS, claimOf, fixHolder, fixOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part } from "../fold/readings.js";
 import { idleAfterMs } from "@storytree/project-and-caller";
 import { foldLines } from "../sessions/session-lines.js";
+import { chainOn, HOP_CAP } from "./chains.js";
 import { endClaim } from "./end-claim.js";
 import { standing as standingLines } from "./standing.js";
 import { dropHold, holdFor, moveHold } from "./hold.js";
@@ -75,7 +76,7 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
     const under = underOf(standing, context.session, found.part);
     const branch = branchFor(standing, context.branch, found.part.increment ?? under.under);
     if (mine && current.holder === "live" && !(options.moveBranch && context.branch !== undefined && branch !== current.branch)) return { ok: true, claim: current, alreadyHeld: true };
-    if (!mine && current?.holder === "live" && !takesOver(current, context)) {
+    if (!mine && current?.holder === "live" && !takesOver(current, context, heldBy(context.session, standing.values()))) {
       await holdFor(context, id, current, (entry) => entry.session === current.session);
       await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: current.session, reason, ...file, ...underOf(standing, context.session, found.part) });
       return held(standing.values(), current);
@@ -115,7 +116,7 @@ function liveHold(context: ClaimContext, standing: ReadonlyMap<string, Claim>, i
   return (entry) => {
     if (entry.session === context.session) return true;
     const holder = standing.get(id);
-    return holder !== undefined && holder.session === entry.session && holder.holder === "live" && !takesOver(holder, context);
+    return holder !== undefined && holder.session === entry.session && holder.holder === "live" && !takesOver(holder, context, heldBy(context.session, standing.values()));
   };
 }
 
@@ -166,7 +167,7 @@ export async function claimRefusal(context: ClaimContext, id: string, reason?: s
     ...(context.restarted === undefined ? {} : { restarted: context.restarted }),
   });
   const current = standing.find((claim) => (claim.increment ?? claim.capability) === id);
-  const direct = current !== undefined && current.session !== context.session && current.holder === "live" && !takesOver(current, context);
+  const direct = current !== undefined && current.session !== context.session && current.holder === "live" && !takesOver(current, context, heldBy(context.session, standing));
   const listing = direct || current?.holder === "live" ? undefined : await listingOf(context, standing, found.part);
   const holder = direct ? current : listing;
   if (holder === undefined) return undefined;
@@ -180,8 +181,10 @@ export async function claimRefusal(context: ClaimContext, id: string, reason?: s
 async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part: Part): Promise<Claim | undefined> {
   if (part.capability === undefined) return undefined;
   const nested = await nestedWith(context.library, part.capability);
-  for (const claim of standing) {
-    if (claim.session === context.session || claim.holder !== "live" || takesOver(claim, context)) continue;
+  const all = [...standing];
+  const mine = heldBy(context.session, all);
+  for (const claim of all) {
+    if (claim.session === context.session || claim.holder !== "live" || takesOver(claim, context, mine)) continue;
     if (claim.increment === undefined) {
       if (claim.capability !== undefined && claim.capability !== part.capability && nested.has(claim.capability)) return claim;
       continue;
@@ -202,7 +205,13 @@ async function nestedWith(library: Library, capability: string): Promise<Set<str
   return new Set([capability, ...above(capability), ...[...parents.keys()].filter((id) => above(id).includes(capability))]);
 }
 
-function takesOver(current: Claim, context: ClaimContext): boolean {
+function heldBy(session: string, standing: Iterable<Claim>): ReadonlySet<string> {
+  return new Set([...standing].flatMap((claim) => (claim.session === session && claim.holder === "live" && claim.increment !== undefined ? [claim.increment] : [])));
+}
+
+function takesOver(current: Claim, context: ClaimContext, mine: ReadonlySet<string>): boolean {
+  const fix = fixOf(current.session);
+  if (fix !== undefined) return mine.has(fix);
   return pullOf(current.session) !== undefined && context.branch !== undefined && (context.branch === current.branch || context.branch === current.handedOn);
 }
 
@@ -244,6 +253,27 @@ export async function holdForPull(context: ClaimContext, session: string, pr: nu
       moved.push(claim.increment ?? claim.capability!);
     }
     return moved;
+  });
+}
+
+export type HopAnswer =
+  | { ok: true; holder: string; hops: number }
+  | { ok: false; refused: "cap" | "not-marked" | "not-held"; message: string };
+
+export async function hopToFix(context: ClaimContext, pr: number, capability: string, fix: string, test: string, reason: string): Promise<HopAnswer> {
+  return context.log.locked(context.project, async (log) => {
+    const chain = await chainOn(log, capability);
+    const hops = chain?.pr === pr ? chain.hops : 0;
+    if (hops >= HOP_CAP) return { ok: false, refused: "cap", message: `${capability} has hopped ${hops} times from PR #${pr}: a claim chain holds at most three hops (ADR-1485), so no fourth hop is made` };
+    const marked = ((await context.library.get(fix))?.fields as { fixesTest?: string } | undefined)?.fixesTest;
+    if (marked !== test) return { ok: false, refused: "not-marked", message: `${fix} is not marked as the fix of ${test}: only the one investigation of a flaky test is hopped to` };
+    const current = (await heldNow(log, context)).get(capability);
+    if (current?.session !== pullHolder(pr)) return { ok: false, refused: "not-held", message: `PR #${pr} does not hold ${capability}${current === undefined ? "" : `: ${current.session} does`}` };
+    const holder = fixHolder(fix);
+    await moveHold(context, capability, current.session, { session: holder, reason }, "hop");
+    await log.append({ session: holder, harness: "watcher", source: context.source ?? "tool", kind: "claimed", capability, reason, takenOverFrom: current.session,
+      under: fix, ...(current.branch === undefined ? {} : { branch: current.branch }), hop: true });
+    return { ok: true, holder, hops: hops + 1 };
   });
 }
 

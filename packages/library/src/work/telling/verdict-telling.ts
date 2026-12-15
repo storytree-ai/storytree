@@ -175,6 +175,7 @@ export class VerdictTelling {
     if (current !== undefined) {
       const { body } = current.fields as FieldsOf<"increment">;
       if (!body.includes(flake.seen)) await this.#flight.editIncrement(current.id, { body: `${body}\n${evidence}` }, write);
+      if (current.fields.arc === arcId && (current.fields as { fixesTest?: string }).fixesTest === undefined) await this.#records.edit(current.id, { fixesTest: test }, write);
       return current.id;
     }
     if ((await liveRecord(this.#records, arcId, ["arc"])) === null) {
@@ -207,6 +208,7 @@ export class VerdictTelling {
       ...(contract === null ? {} : { links: [contract.id] }),
       noneNeeded: "A flake investigation finds which capability it touches by investigating the test, so none can be predicted when it is parked.",
     }, write);
+    await this.#records.edit(parked.id, { fixesTest: test }, write);
     return parked.id;
   }
 

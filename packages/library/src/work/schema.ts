@@ -69,6 +69,7 @@ export const WORK_RECORD_SCHEMAS = {
       parked: nonEmpty.optional(),
       capabilities: ids.optional(),
       noneNeeded: nonEmpty.refine((reason) => reason.trim() !== "", "a none-needed reason is nonblank").optional(),
+      fixesTest: nonEmpty.optional(),
       links: ids.optional(),
       remedies: ids.optional(),
       waits,

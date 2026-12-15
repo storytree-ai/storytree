@@ -2,6 +2,7 @@ import type { IncrementStatus, Library, Line, NewLine, WriteOptions } from "@sto
 
 import type { LockedLog } from "../activity/activity-log.js";
 import { partOf, standingFrom, type Ending } from "../fold/readings.js";
+import { givesBack, handBack, standingNow } from "./chains.js";
 import { dropEnded, type LeaseScope } from "./hold.js";
 import { standing as standingLines } from "./standing.js";
 
@@ -11,14 +12,16 @@ export type Ender = Pick<NewLine, "session" | "harness" | "source" | "folder" | 
 
 export type Returning = { readonly library: Library; readonly writer?: WriteOptions; readonly session: string };
 
-export async function endClaim(log: Pick<LockedLog, "append" | "read" | "readSessions">, ender: Ender, on: On, ending: Ending, scope: LeaseScope, returning?: Returning): Promise<{ line: Line; returned?: true }> {
+export async function endClaim(log: Pick<LockedLog, "append" | "read" | "readSessions" | "lines">, ender: Ender, on: On, ending: Ending, scope: LeaseScope, returning?: Returning): Promise<{ line: Line; returned?: true }> {
   const returned = (ending.by === "holder" || ending.by === "manager") && returning !== undefined ? await returnUnclosed(returning, on.increment) : undefined;
+  const before = givesBack(ending) ? await standingNow(log) : undefined;
   const line = await log.append(endingLine(ender, on, ending));
+  if (before !== undefined) await handBack(log, before, scope, ender.source);
   await dropEnded(scope, await standingLines(log));
   return returned ? { line, returned } : { line };
 }
 
-export async function endClaimsOf(log: Pick<LockedLog, "append" | "read" | "readSessions">, ender: Ender, session: string, scope: LeaseScope, returning?: Returning): Promise<string[]> {
+export async function endClaimsOf(log: Pick<LockedLog, "append" | "read" | "readSessions" | "lines">, ender: Ender, session: string, scope: LeaseScope, returning?: Returning): Promise<string[]> {
   const released: string[] = [];
   for (const [id, claim] of standingFrom(await standingLines(log))) {
     if (claim.session !== session) continue;

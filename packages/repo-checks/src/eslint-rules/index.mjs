@@ -11,6 +11,7 @@ import noNonExcludingLock from "./no-non-excluding-lock.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
 import noPartialRegexpEscape from "./no-partial-regexp-escape.mjs";
+import noPolynomialPrefixRegex from "./no-polynomial-prefix-regex.mjs";
 import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
@@ -58,5 +59,6 @@ export default {
     "no-whole-list-process-mock": noWholeListProcessMock,
     "no-non-excluding-lock": noNonExcludingLock,
     "no-file-url-pathname": noFileUrlPathname,
+    "no-polynomial-prefix-regex": noPolynomialPrefixRegex,
   },
 };

@@ -6,7 +6,7 @@ const COMPONENT_LIMIT = 6;
 const STYLES = ["display", "position", "width", "height", "margin", "padding", "border", "border-radius", "color", "background-color", "font-family", "font-size", "font-weight", "line-height", "opacity", "gap"] as const;
 const KEPT = /^(id|class|type|name|role|href|src|alt|title|placeholder|for|disabled|checked|hidden|popover|tabindex|open|aria-[\w-]+|data-[\w-]+)$/;
 const SECRET_NAME = /token|secret|password|passwd|api-?key|auth|session|cookie|credential/i;
-const SECRET_VALUE = /(eyJ[\w-]+\.[\w-]+\.[\w-]+)|([A-Za-z0-9_\-+/=]{32,})|((sk|pk|ghp|gho|xox[bp])[-_][\w-]{10,})/;
+const SECRET_VALUE = /((?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+)|([A-Za-z0-9_\-+/=]{32,})|((sk|pk|ghp|gho|xox[bp])[-_][\w-]{10,})/;
 
 const IMPLICIT_ROLE: Readonly<Record<string, string>> = {
   button: "button", select: "combobox", textarea: "textbox", img: "img", nav: "navigation", main: "main", dialog: "dialog",

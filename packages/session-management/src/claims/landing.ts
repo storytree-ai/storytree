@@ -20,7 +20,7 @@ const listed = (names: readonly string[]): string => (names.length <= 1 ? (names
 
 export function landsByPullRequest(folder: string): boolean {
   try {
-    return /github\.com[:/]/.test(runGit(["remote", "get-url", "origin"], { cwd: folder }));
+    return /github\.com(-[\w.-]+)?[:/]/.test(runGit(["remote", "get-url", "origin"], { cwd: folder }));
   } catch {
     return false;
   }

@@ -58,8 +58,15 @@ test("5.62 · claiming an increment says to close it with its pull request where
     const claimIn = async (folder: string, session: string) =>
       (await tools.get("claim")!({ increment: await park(`work in ${session}`), reason: "driving it" }, { library, log, project, caller: { session }, folder, quietMs: 0, writer: {} } as unknown as ToolCall)).text;
 
+    const aliased = path.join(dir, "aliased");
+    mkdirSync(aliased);
+    git(aliased, "init", "-b", "main");
+    git(aliased, "remote", "add", "origin", "git@github.com-little-forest:storytree-ai/little-forest.git");
+
     const hosted = await claimIn(site, "A");
     assert.match(hosted, /close it with its outcome and its pull request/);
+    const viaAlias = await claimIn(aliased, "C");
+    assert.match(viaAlias, /close it with its outcome and its pull request/, "an SSH host-alias origin on GitHub is told of a pull request");
     const bare = await claimIn(local, "B");
     assert.match(bare, /close it with its outcome and a note naming the local commit/);
     assert.doesNotMatch(bare, /pull request/, "a project with no remote is never told of a pull request");

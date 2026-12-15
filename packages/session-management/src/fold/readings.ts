@@ -27,7 +27,7 @@ export function isMainBranch(branch: string): boolean {
   return MAIN_BRANCHES.has(branch);
 }
 
-const ABOUT_OTHERS: ReadonlySet<Line["kind"]> = new Set(["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked", "manager-reported"]);
+const ABOUT_OTHERS: ReadonlySet<Line["kind"]> = new Set(["merged", "branch-state", "main-state", "session-archived", "session-unarchived", "session-described", "machine-started", "hook-times", "usage-measured", "turn-failed", "ci-rerun", "queue-red", "lane-failed", "lane-reoffered", "pool-looked", "manager-reported", "cloud-lane-started"]);
 
 export function sessionsFrom(lines: readonly Line[], options: SessionOptions = {}): Session[] {
   const fold = new LogFold();

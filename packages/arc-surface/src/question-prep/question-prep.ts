@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { cloudQuestion, cloudSettlement, liveCloudPreps } from "./question-prep-cloud.js";
+import { cloudQuestion, DEFAULT_CLOUD_DEADLINE_MS, cloudSettlement, liveCloudPreps } from "./question-prep-cloud.js";
 
 export { liveCloudPreps };
 export { prepUnitCommand } from "./question-prep-unit-command.js";
@@ -91,6 +91,7 @@ export interface PrepWakeInput {
   readonly places?: readonly PrepPlace[];
   readonly cloud?: PrepCloud;
   readonly reported?: (attempt: string) => "ok" | "failed" | undefined;
+  readonly laneStarted?: (lane: { readonly lane: string; readonly deadline: string }) => Promise<unknown> | void;
 }
 
 export interface AttemptOutcome {
@@ -480,14 +481,23 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
     throw error;
   }
   let fellBack: string | undefined;
+  let cloudFired = false;
   if (cloud !== undefined) {
     try {
       const fired = await input.cloud!.fire(run, cloudPayloadOf(run, input.process, cloud, brief));
       await writeJson(journalOf(dir, run.name), { ...attempt, route: "cloud", cloud: { session: fired.session, ...(fired.url === undefined ? {} : { url: fired.url }) } });
-      return { kind: "started", run };
+      cloudFired = true;
     } catch (error) {
       fellBack = error instanceof Error ? error.message : String(error);
       await writeJson(journalOf(dir, run.name), attempt);
+    }
+    if (cloudFired) {
+      try {
+        await input.laneStarted?.({ lane: run.name, deadline: new Date(now.getTime() + (input.cloud!.deadlineMs ?? DEFAULT_CLOUD_DEADLINE_MS)).toISOString() });
+      } catch {
+        void 0;
+      }
+      return { kind: "started", run };
     }
   }
   try {

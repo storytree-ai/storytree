@@ -329,3 +329,86 @@ test("agent-pool 3.58 · the live cloud preps are the journals with a cloud rout
     assert.equal(await liveCloudPreps(box.dir), 0, "a cloud attempt with an outcome is no longer live");
   });
 });
+
+test("6.7 · a prep attempt fired to a cloud lane hands the launcher one lane line naming the attempt and its deadline, two hours after the wake's start unless the cloud route names another", async () => {
+  const startedAt = (seconds: number) => new Date(Date.parse("2026-12-04T09:30:00.000Z") + seconds * 1_000);
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { at: 90, cloud: { room: 1 } });
+
+    assert.equal(box.fired.length, 1, "the attempt was fired");
+    assert.deepEqual(box.laneStarts, [{ lane: box.fired[0]!.run.name, deadline: new Date(startedAt(90).getTime() + 2 * HOUR * 1_000).toISOString() }]);
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { at: 30, cloud: { room: 1, deadlineMs: 45 * 60_000 } });
+
+    assert.deepEqual(box.laneStarts, [{ lane: box.fired[0]!.run.name, deadline: new Date(startedAt(30).getTime() + 45 * 60_000).toISOString() }]);
+  });
+});
+
+test("6.7 · two attempts fired in one wake each hand the launcher their own lane line, in the order they were fired", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0], Q[1]], { cloud: { room: 2 } });
+
+    assert.deepEqual(box.fired.map(({ run }) => run.questions), [[Q[0]], [Q[1]]]);
+    assert.deepEqual(box.laneStarts.map(({ lane }) => lane), box.fired.map(({ run }) => run.name));
+    assert.equal(new Set(box.laneStarts.map(({ lane }) => lane)).size, 2, "two different attempts");
+  });
+});
+
+test("6.7 · a fire that throws, so the attempt starts on the box, and a box attempt with no cloud room or no cloud route hand the launcher no lane line, while the one attempt that did fire does", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1, fire: async () => { throw new Error("HTTP 503 from the cloud task"); } } });
+
+    assert.equal(box.launched.length, 1, "the box starts the attempt the fire failed");
+    assert.deepEqual(box.laneStarts, []);
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 0 } });
+
+    assert.equal(box.launched.length, 1);
+    assert.deepEqual(box.laneStarts, [], "no room for the cloud");
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]]);
+
+    assert.equal(box.launched.length, 1);
+    assert.deepEqual(box.laneStarts, [], "no cloud route");
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0], Q[1], Q[2]], { cloud: { room: 1 } });
+
+    assert.deepEqual(box.fired.map(({ run }) => run.questions), [[Q[0]]]);
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[1]], [Q[2]]]);
+    assert.deepEqual(box.laneStarts.map(({ lane }) => lane), [box.fired[0]!.run.name], "only the fired attempt, not the two on the box");
+  });
+});
+
+for (const [how, laneStarted] of [
+  ["throws", () => { throw new Error("activity log is unwritable"); }],
+  ["rejects", () => Promise.reject(new Error("activity log is unwritable"))],
+] as const) {
+  test(`6.7 · a lane line that ${how} after the fire answers leaves the wake started with the attempt in its runs, its cloud session journaled and the question dropped from pending, with nothing launched on the box and no second fire on a later wake`, async () => {
+    await withBox(async (box) => {
+      await writeFile(path.join(box.dir, "pending.json"), JSON.stringify([Q[0]]));
+
+      const woke = await box.wake([], { cloud: { room: 1 }, laneStarted });
+
+      assert.equal(box.fired.length, 1, "the one fire");
+      const run = box.fired[0]!.run;
+      assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending }, { state: "started", runs: [run.name], pending: [] });
+      assert.deepEqual(await box.pending(), [], "the question is no longer pending");
+      assert.deepEqual((await box.journal(run)).cloud, { session: "session_1", url: "https://cloud.example/session_1" });
+      assert.equal(box.launched.length, 0, "nothing starts on the box");
+
+      const later = await box.wake([Q[0]], { at: 60, cloud: { room: 1 }, reported: () => undefined });
+
+      assert.equal(box.fired.length, 1, "no second fire for the question");
+      assert.equal(box.launched.length, 0);
+      assert.equal(later.state, "running");
+    });
+  });
+}

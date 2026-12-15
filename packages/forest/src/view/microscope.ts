@@ -45,7 +45,7 @@ function shapeOf(level: ScopeLevel): Shape | undefined {
     return held.get("");
   }
   if (island === undefined) return undefined;
-  const parts = island.parts.find(({ capability }) => capability === level.id) ?? island.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id)) ?? flatParts(island, level);
+  const parts = island.parts.find(({ capability }) => capability === topId(level.path[0]!, level.id)) ?? island.parts.find(({ capability }) => capability === level.id) ?? flatParts(island, level);
   if (parts === undefined) return undefined;
   const held = shapes.get(island) ?? new Map<string, Shape | undefined>();
   shapes.set(island, held);

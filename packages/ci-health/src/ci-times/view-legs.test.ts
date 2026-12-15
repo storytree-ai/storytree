@@ -42,9 +42,9 @@ test("6.22 · the CI bar shows 'Checks <n> min · Queue <n> min' as its own item
 });
 
 test("6.22 · the legs item sits in the CI bar between time to merge and the CI cycles and review items, with friction and usage in their own bars", () => {
-  const full: CiTimesReading = { ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { mean: 2.5, pulls: 4, most: 5 }, friction: { filed: 3, recurrences: 5 }, usage: USAGE };
+  const full: CiTimesReading = { ...BASE, cycles: { runs: 2.26, failed: 0.66 }, reviews: { code: { mean: 4 / 3, pulls: 4, most: 3 }, test: { mean: 5 / 3, pulls: 3, most: 2 } }, friction: { filed: 3, recurrences: 5 }, usage: USAGE };
   assert.deepEqual(bars(renderCiTimes(full, NOW)).map(({ bar, lines }) => [bar, lines]), [
-    ["ci", [MERGE, "Checks 13 min · Queue 14 min", CYCLES_LINE, "2.5 reviews to merge"]],
+    ["ci", [MERGE, "Checks 13 min · Queue 14 min", CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"]],
     ["friction", ["Friction 3 this week"]],
     ["usage", ["Claude"]],
   ]);

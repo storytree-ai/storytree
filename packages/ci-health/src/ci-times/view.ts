@@ -42,7 +42,7 @@ export function renderCiTimes(reading: CiTimesReading, now = new Date(), closed:
   const spark = `<span class="ci-times-spark" aria-hidden="true"><span class="ci-times-spark-before">${escape(lines.spark.before)}</span>${escape(lines.spark.week)}</span>`;
   const bar = (name: CiBar, figures: string) => `<details class="ci-times-bar" data-ci-bar="${name}"${closed.has(name) ? "" : " open"}><summary>${BAR_NAMES[name]}</summary>${figures}</details>`;
   return [
-    bar("ci", `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${item("legs", lines.legs)}${item("cycles", lines.cycles)}${item("reviews", lines.reviews)}`),
+    bar("ci", `<span class="ci-times-item" data-ci-times="to-merge">${escape(lines.toMerge)} ${spark}</span>${item("legs", lines.legs)}${item("cycles", lines.cycles)}${item("code-reviews", lines.codeReviews)}${item("test-reviews", lines.testReviews)}`),
     lines.friction === undefined ? "" : bar("friction", item("friction", lines.friction)),
     lines.gauges.length === 0 ? "" : bar("usage", lines.gauges.map(gauge).join("")),
   ].join("");

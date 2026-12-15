@@ -404,7 +404,7 @@ for (const [how, laneStarted] of [
       assert.deepEqual((await box.journal(run)).cloud, { session: "session_1", url: "https://cloud.example/session_1" });
       assert.equal(box.launched.length, 0, "nothing starts on the box");
 
-      const later = await box.wake([], { at: 60, cloud: { room: 1 }, reported: () => undefined });
+      const later = await box.wake([Q[0]], { at: 60, cloud: { room: 1 }, reported: () => undefined });
 
       assert.equal(box.fired.length, 1, "no second fire for the question");
       assert.equal(box.launched.length, 0);

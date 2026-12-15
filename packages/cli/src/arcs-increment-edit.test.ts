@@ -239,6 +239,39 @@ test("4.23 `arc increment edit --machine <name>` names the one machine that can 
   });
 });
 
+test("4.33 `arc increment new --estimate-hours <n>` parks an increment carrying estimateHours n, `arc increment edit --estimate-hours <n>` sets it, `--estimate-hours none` clears it, `library read` prints it back, and zero, a negative or a non-number is refused with nothing written", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Installer", "--objective", "Install", "--body", "Build it", "--none-needed", "No capability yet", "--estimate-hours", "1.5"]);
+    assert.equal(parked.code, 0, parked.stderr);
+    const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
+    const hoursOf = async () => ((await library.get(id))?.fields as { estimateHours?: number }).estimateHours;
+    assert.equal(await hoursOf(), 1.5);
+
+    const edited = await world.run(["arc", "increment", "edit", id, "--estimate-hours", "6"]);
+    assert.equal(edited.code, 0, edited.stderr);
+    assert.equal(await hoursOf(), 6);
+    const read = await world.run(["library", "read", id]);
+    assert.equal(read.code, 0, read.stderr);
+    assert.match(read.stdout, /^estimateHours: 6$/m);
+
+    const before = (await library.changesSince(0)).cursor;
+    for (const bad of ["0", "-2", "soon"]) {
+      const refusedEdit = await world.run(["arc", "increment", "edit", id, "--estimate-hours", bad]);
+      assert.notEqual(refusedEdit.code, 0, `${bad}: ${refusedEdit.stdout}`);
+      const refusedNew = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Other", "--objective", "Other", "--body", "Build it", "--none-needed", "No capability yet", "--estimate-hours", bad]);
+      assert.notEqual(refusedNew.code, 0, `${bad}: ${refusedNew.stdout}`);
+    }
+    assert.deepEqual((await library.changesSince(before)).changes, [], "nothing was written");
+    assert.equal(await hoursOf(), 6);
+
+    const cleared = await world.run(["arc", "increment", "edit", id, "--estimate-hours", "none"]);
+    assert.equal(cleared.code, 0, cleared.stderr);
+    assert.equal("estimateHours" in ((await library.get(id))?.fields as object), false, "the field is absent, not null");
+  });
+});
+
 test("4.21 `arc increment new --waits-on --wait-reason` parks an increment born waiting on each named increment or capability's claim; one flag without the other, or a blocker that is neither, is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

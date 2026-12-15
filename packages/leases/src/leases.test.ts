@@ -1509,3 +1509,19 @@ test("1.20 · a move and an expiry of one lease at once: exactly one is answered
     assert.deepEqual(summary(await historyRows(observer, key)), [[Number(held.held.ticket), "test", "session-a", MACHINE, 9501, moved ? "moved" : "reaped"]], `round ${round}`);
   }
 });
+
+test("1.20 · moving a lease to a session that already holds a ticket on the key leaves exactly one ticket for that session and ends the from-ticket as moved", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const from = await seam.takeLease({ db, key, capacity: 2, holder: { ...holder(9601), session: "session-a" }, alive: () => true });
+  await seam.takeLease({ db, key, capacity: 2, holder: { ...holder(9602), session: "session-b" }, alive: () => true });
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => entry.session), ["session-a", "session-b"]);
+
+  await expiry.moveLease({ db, key, from: "session-a", to: target("session-b", 9603), by: "watcher", reason: "carry it" });
+
+  const standing = await moves.queueOf(db, key);
+  assert.deepEqual(standing.map((entry) => entry.session), ["session-b"], `one ticket for session-b and none for session-a: ${JSON.stringify(standing)}`);
+  assert.ok(standing[0]!.heldAt instanceof Date, "session-b holds the place");
+  const ended = (await historyRows(db, key)).find((row) => String(row.ticket) === from.ticket);
+  assert.equal(ended?.ending, "moved", "the from-ticket ended as moved");
+});

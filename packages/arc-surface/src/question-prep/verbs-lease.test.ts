@@ -238,22 +238,26 @@ test("6.2 · the production prep-wake door takes each question's own capacity-1 
 
       const exited = spawnSync(process.execPath, ["-e", ""]).pid!;
       await db.query("UPDATE lease_tickets SET pid = $1 WHERE ticket = $2", [exited, journal.leaseTicket]);
-      const otherDir = path.join(box.home, "other-prep");
-      const second = await prepWake.act({ questions: [Q[0]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
+      try {
+        const otherDir = path.join(box.home, "other-prep");
+        const second = await prepWake.act({ questions: [Q[0]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
 
-      assert.deepEqual({ state: second.data?.state, run: second.data?.run, pending: second.data?.pending, failed: second.data?.failed }, { state: "running", run: undefined, pending: [Q[0]], failed: [] });
-      assert.deepEqual(JSON.parse(await readFile(path.join(otherDir, "pending.json"), "utf8")), [Q[0]]);
-      assert.deepEqual((await readdir(otherDir)).filter((file) => file.endsWith(".questions.json")), [], "the refused directory journals and launches no attempt for the held question");
-      const remaining = await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1", [`question-prep:${Q[0]}`]);
-      assert.deepEqual(remaining.rows.map(({ pid }) => pid), [exited], "production's reap:false keeps the ticket though its process reads dead");
+        assert.deepEqual({ state: second.data?.state, run: second.data?.run, pending: second.data?.pending, failed: second.data?.failed }, { state: "running", run: undefined, pending: [Q[0]], failed: [] });
+        assert.deepEqual(JSON.parse(await readFile(path.join(otherDir, "pending.json"), "utf8")), [Q[0]]);
+        assert.deepEqual((await readdir(otherDir)).filter((file) => file.endsWith(".questions.json")), [], "the refused directory journals and launches no attempt for the held question");
+        const remaining = await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1", [`question-prep:${Q[0]}`]);
+        assert.deepEqual(remaining.rows.map(({ pid }) => pid), [exited], "production's reap:false keeps the ticket though its process reads dead");
 
-      const beside = await prepWake.act({ questions: [Q[0], Q[1]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
-      assert.deepEqual({ state: beside.data?.state, pending: beside.data?.pending }, { state: "started", pending: [Q[0]] });
-      const journals = (await readdir(otherDir)).filter((file) => file.endsWith(".questions.json"));
-      assert.equal(journals.length, 1, "only the free question starts its attempt");
-      assert.deepEqual((JSON.parse(await readFile(path.join(otherDir, journals[0]!), "utf8")) as { questions: string[] }).questions, [Q[1]]);
-      const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%question_02%' ORDER BY key");
-      assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${Q[0]}`, `question-prep:${Q[1]}`]);
+        const beside = await prepWake.act({ questions: [Q[0], Q[1]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
+        assert.deepEqual({ state: beside.data?.state, pending: beside.data?.pending }, { state: "started", pending: [Q[0]] });
+        const journals = (await readdir(otherDir)).filter((file) => file.endsWith(".questions.json"));
+        assert.equal(journals.length, 1, "only the free question starts its attempt");
+        assert.deepEqual((JSON.parse(await readFile(path.join(otherDir, journals[0]!), "utf8")) as { questions: string[] }).questions, [Q[1]]);
+        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%question_02%' ORDER BY key");
+        assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${Q[0]}`, `question-prep:${Q[1]}`]);
+      } finally {
+        await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [journal.leaseTicket]);
+      }
     });
   });
 });

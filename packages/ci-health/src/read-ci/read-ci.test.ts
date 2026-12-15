@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { connect, type Library } from "@storytree/library";
-import { ghApi, gitIn, readProjectCi, VERIFIED_BY_PROJECT_CI, type Git, type GitHub } from "../index.js";
+import { ghApi, gitIn, readProjectCi, repositoryOf, VERIFIED_BY_PROJECT_CI, type Git, type GitHub } from "../index.js";
 
 async function shopLibrary(t: { after(fn: () => Promise<void>): void }): Promise<{ library: Library; capability: string; contracts: string[] }> {
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -149,6 +149,14 @@ test("3.2 a project with no GitHub origin, or with no finished push run on its d
 
   for (const id of contracts) assert.equal((await library.health(id)).verified.state, "not-checked");
   assert.equal((await library.projectTree()).unverified, true, "nothing verifies the project's health");
+});
+
+test("3.2 · an SSH host-alias origin (git@github.com-website:owner/repo.git) reads as owner/repo, plain github.com origins read as before, and a non-GitHub origin reads undefined", () => {
+  assert.equal(repositoryOf("git@github.com-website:storytree-ai/storytree-website.git"), "storytree-ai/storytree-website");
+  assert.equal(repositoryOf("git@github.com-website:storytree-ai/storytree-website"), "storytree-ai/storytree-website");
+  assert.equal(repositoryOf("https://github.com/acme/shop.git"), "acme/shop");
+  assert.equal(repositoryOf("git@github.com:acme/shop.git"), "acme/shop");
+  assert.equal(repositoryOf("git@gitlab.com:acme/shop.git"), undefined);
 });
 
 test("3.3 a job log holding terminal escape sequences is read all the same, from a gh that refuses to print one unless allowed (gh 2.102) as from one that prints it as it is", async (t) => {

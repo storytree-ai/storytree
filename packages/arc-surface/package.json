@@ -28,7 +28,7 @@
       },
       {
         "from": "./question-prep/verbs",
-        "export": "SCHEDULE_FAMILIES"
+        "export": "PREP_FAMILIES"
       }
     ],
     "guidance": [

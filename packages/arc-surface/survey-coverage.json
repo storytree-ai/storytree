@@ -50,13 +50,16 @@
   "6": 61
  },
  "src/question-prep/question-prep.ts": {
-  "6": 3188
+  "6": 3139
  },
  "src/question-prep/testing/question-prep.ts": {
-  "6": 1048
+  "6": 824
+ },
+ "src/question-prep/testing/wake-door.ts": {
+  "6": 238
  },
  "src/question-prep/verbs.ts": {
-  "6": 420
+  "6": 329
  },
  "src/testing/board-log.ts": {
   "2": 17,

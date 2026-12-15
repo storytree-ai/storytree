@@ -1,5 +1,5 @@
 import type { Line, Precheck, SchemaRecord, Storytree } from "@storytree/library";
-import { verb, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
 import { dueAt } from "./due.js";
@@ -156,5 +156,9 @@ export const scheduleGuidance: readonly string[] = [
 ];
 
 export const SCHEDULE_VERBS: readonly Verb<VerbInputs, SessionVerbContext>[] = [due, ran];
+
+export const SCHEDULE_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
+  { name: "schedule", summary: "the scheduled processes due now, and recording that one ran (a factory's runner's)", order: 24.5, verbs: SCHEDULE_VERBS },
+];
 
 export { ran as scheduleRan };

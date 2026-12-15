@@ -94,7 +94,24 @@ export function familiesIn(home?: string): readonly Family[] {
 }
 
 function familiesOf(mounting: ReturnType<typeof declaredIn>): Family[] {
-  return inOrder([...KEPT, ...mounting.parts.map((family) => ({ order: family.order, family: learning(mounted(family), surfaces) }))]);
+  const placed = mounting.parts.map((family, at) => ({ order: family.order, family: learning(mounted(family), surfaces), part: mounting.owners[at]! }));
+  return inOrder([...KEPT, ...joined(placed)]);
+}
+
+function groupedByName<T>(list: readonly T[], nameOf: (one: T) => string): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const one of list) grouped.set(nameOf(one), [...(grouped.get(nameOf(one)) ?? []), one]);
+  return grouped;
+}
+
+function joined(placed: readonly (Placed & { readonly part: string })[]): Placed[] {
+  const byName = groupedByName(placed, ({ family }) => family.name);
+  return [...byName.values()].map(([first, ...more]) => {
+    if (more.length === 0) return first!;
+    const all = [first!, ...more];
+    const verbParts = Object.fromEntries(all.flatMap(({ family, part }) => family.verbs.map((verb) => [verb.name, part] as const)));
+    return { order: first!.order, family: { ...first!.family, verbs: all.flatMap(({ family }) => family.verbs), verbParts } };
+  });
 }
 
 const declared = declaredIn();
@@ -111,12 +128,29 @@ export function fromFactoryPlugin(family: string): boolean {
 
 const WAY_BACK = "settings";
 
-export function familiesOff(off: readonly string[]): ReadonlyMap<string, SwitchedOff> {
+function partsOff(off: readonly string[]): readonly (SwitchedOff | undefined)[] {
   const said = new Map(mount(declared, off).off.map((one) => [one.part, one]));
-  return new Map(declared.parts.flatMap((family, index) => {
+  return declared.parts.map((_, index) => {
     const part = declared.owners[index]!;
     const switched = pluginAt(declared, index) === undefined ? said.get(part) : undefined;
-    return switched === undefined || family.name === WAY_BACK ? [] : [[family.name, { ...switched, part }] as const];
+    return switched === undefined ? undefined : { ...switched, part };
+  });
+}
+
+export function familiesOff(off: readonly string[]): ReadonlyMap<string, SwitchedOff> {
+  const switched = partsOff(off);
+  const byName = groupedByName(declared.parts.map((family, index) => ({ name: family.name, off: switched[index] })), ({ name }) => name);
+  return new Map([...byName].flatMap(([name, parts]) => {
+    const first = parts[0]!.off;
+    return first === undefined || name === WAY_BACK || parts.some(({ off: one }) => one === undefined) ? [] : [[name, first] as const];
+  }));
+}
+
+export function verbsOff(off: readonly string[]): ReadonlyMap<string, ReadonlyMap<string, SwitchedOff>> {
+  const byPart = new Map(partsOff(off).flatMap((one) => one === undefined ? [] : [[one.part, one] as const]));
+  return new Map(FAMILIES.flatMap((family) => {
+    const away = Object.entries(family.verbParts ?? {}).flatMap(([verb, part]) => byPart.has(part) ? [[verb, byPart.get(part)!] as const] : []);
+    return away.length === 0 ? [] : [[family.name, new Map(away)] as const];
   }));
 }
 

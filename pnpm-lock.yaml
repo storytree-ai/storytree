@@ -163,9 +163,6 @@ importers:
 
   packages/agent-pool:
     dependencies:
-      '@storytree/arc-surface':
-        specifier: workspace:*
-        version: link:../arc-surface
       '@storytree/claude-code-mod':
         specifier: workspace:*
         version: link:../claude-code-mod
@@ -188,6 +185,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/arc-surface':
+        specifier: workspace:*
+        version: link:../arc-surface
       '@storytree/property-checks':
         specifier: workspace:*
         version: link:../property-checks

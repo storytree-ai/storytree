@@ -11,8 +11,7 @@
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
-    "zod": "^4.6.5",
-    "@storytree/arc-surface": "workspace:*"
+    "zod": "^4.6.5"
   },
   "exports": {
     "./feed": "./src/feed.mjs",
@@ -28,7 +27,8 @@
   "devDependencies": {
     "@storytree/property-checks": "workspace:*",
     "@storytree/test-waits": "workspace:*",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.15",
+    "@storytree/arc-surface": "workspace:*"
   },
   "storytree": {
     "services": [
@@ -70,5 +70,8 @@
         "order": 75
       }
     ]
+  },
+  "peerDependencies": {
+    "@storytree/arc-surface": "workspace:*"
   }
 }

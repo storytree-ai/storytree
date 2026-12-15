@@ -6,13 +6,14 @@ import path from "node:path";
 import type { Storytree } from "@storytree/library";
 import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
-import type { SessionVerbContext } from "@storytree/session-management/activity/verbs";
 import { questionsToPrep } from "@storytree/session-management/schedules/prechecks";
 import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
-import { SCHEDULE_VERBS, scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
+import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 
 import { cloudRoute } from "./question-prep-cloud.js";
 import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
+
+type PrepContext = Parameters<typeof ran.act>[1];
 
 const PREP_PROCESS_ID = "process_04f988e3237f";
 const COMMAND_WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -39,7 +40,7 @@ function prepWords(given: readonly string[], record: Awaited<ReturnType<typeof p
   return { words, places };
 }
 
-async function priorAttempts(context: SessionVerbContext) {
+async function priorAttempts(context: PrepContext) {
   const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
   const recorded = new Set(runs.flatMap((line) => {
     if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
@@ -55,7 +56,7 @@ async function priorAttempts(context: SessionVerbContext) {
   return { recorded, told };
 }
 
-async function unreplacedFailures(context: SessionVerbContext, about: string) {
+async function unreplacedFailures(context: PrepContext, about: string) {
   const [fyis, questions] = await Promise.all([context.library.list("fyi"), context.library.list("question")]);
   const replaced = new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
   return fyis.filter(({ id, fields }) => fields.title === "Question prep failed" && fields.about === about && !replaced.has(id)).map(({ id }) => id);
@@ -80,7 +81,7 @@ const prepWake = verb({
     held: { kind: "text", optional: true, describe: "why the box is held, named in the line; prep still starts" },
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
-  async act({ questions: given = [], precheck, held, dir }, context: SessionVerbContext) {
+  async act({ questions: given = [], precheck, held, dir }, context: PrepContext) {
     const home = homeDir();
     const lanes = path.join(home, "storytree-lanes");
     if (!existsSync(path.join(lanes, "run-lane.sh"))) {
@@ -165,6 +166,6 @@ export const prepGuidance: readonly string[] = [
   "`prep_questions` preps the owner's open questions on the Mint box: name their ids, or pass precheck for whatever waits.",
 ];
 
-export const SCHEDULE_FAMILIES: readonly VerbFamily<SessionVerbContext>[] = [
-  { name: "schedule", summary: "the scheduled processes due now, and recording that one ran (a factory's runner's)", order: 24.5, verbs: [...SCHEDULE_VERBS, prepWake] },
+export const PREP_FAMILIES: readonly VerbFamily<PrepContext>[] = [
+  { name: "schedule", summary: "the scheduled processes due now, and recording that one ran (a factory's runner's)", order: 24.5, verbs: [prepWake] },
 ];

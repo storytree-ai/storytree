@@ -221,9 +221,9 @@
   "21": 2
  },
  "src/claims/worktree-setup.ts": {
-  "3": 15,
-  "4": 200,
-  "5": 607
+  "3": 14,
+  "4": 188,
+  "5": 605
  },
  "src/context/command.ts": {
   "2": 5,
@@ -452,8 +452,8 @@
   "3": 174
  },
  "src/hooks/status-line.ts": {
-  "3": 355,
-  "4": 33
+  "3": 347,
+  "4": 32
  },
  "src/hooks/test-guard.ts": {
   "3": 48

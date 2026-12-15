@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ActivityLog } from "@storytree/session-management/activity";
 import { openNamedProject, ProjectFolderError, requireApproval, route } from "@storytree/project-and-caller/routing";
 import { sourceVersion } from "@storytree/app/version";
+import type { SwitchedOff } from "@storytree/plugin-loader";
 import type { ConnectOptions, Library, Storytree, WriteOptions } from "@storytree/library";
 import type { Consumer } from "@storytree/library/verbs";
 import { printable } from "@storytree/library/printable";
@@ -12,7 +13,7 @@ import { printable } from "@storytree/library/printable";
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
 import { parseArgs, type Args } from "./args.js";
 import { batch } from "./batch.js";
-import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS, UNLOADABLE } from "./families/index.js";
+import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS, UNLOADABLE, verbsOff } from "./families/index.js";
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
 
@@ -81,6 +82,7 @@ export interface Family {
   readonly retired?: Readonly<Record<string, { readonly why: string; readonly instead: string }>>;
   readonly summary: string;
   readonly verbs: readonly Verb[];
+  readonly verbParts?: Readonly<Record<string, string>>;
   readonly families?: readonly Family[];
   readonly bare?: Verb;
   readonly waitsOn?: string;
@@ -283,7 +285,13 @@ async function dispatchIn(family: Family, path: string, words: readonly string[]
   const inner = family.families?.find((candidate) => candidate.name === second);
   if (inner !== undefined) return dispatchIn(inner, `${path} ${inner.name}`, rest, heard, context);
   const verb = family.verbs.find((candidate) => candidate.name === second);
+  const away = family.verbParts === undefined ? new Map<string, SwitchedOff>() : (await verbsOffNow()).get(family.name) ?? new Map<string, SwitchedOff>();
+  const off = verb === undefined ? undefined : away.get(verb.name);
   if (verb !== undefined) heard.verb = `storytree ${path} ${verb.name}`;
+  if (off !== undefined) {
+    const { offSaid } = await import("@storytree/plugin-loader");
+    throw new Refusal(`storytree ${path} ${verb!.name} is not mounted: ${offSaid(off)}`, { next: [{ command: `storytree settings set module ${off.because} on`, why: "switch it on" }] });
+  }
   if (verb !== undefined) return asksHelp(rest) ? helpOf(verb) : act(verb, parseArgs(rest, verb.switches ?? [], context.cwd), context, heard);
   const pointer = `${path} ${second}`;
   if (second !== undefined && Object.hasOwn(POINTERS, pointer)) return pointedBy(pointer, rest, heard, context);
@@ -298,9 +306,10 @@ async function dispatchIn(family: Family, path: string, words: readonly string[]
   if (family.bare !== undefined && guessed === undefined && !(help && second !== undefined)) {
     return act(family.bare, parseArgs(words, family.bare.switches ?? [], context.cwd), context, heard);
   }
-  if (help) return verbsOf(family, path);
+  const here = away.size === 0 ? family : { ...family, verbs: family.verbs.filter((candidate) => !away.has(candidate.name)) };
+  if (help) return verbsOf(here, path);
   const named = [
-    ...family.verbs.map((verb) => ({ name: verb.name, command: verb.usage })),
+    ...here.verbs.map((verb) => ({ name: verb.name, command: verb.usage })),
     ...(family.families ?? []).map((inner) => ({ name: inner.name, command: `${path} ${inner.name}` })),
   ];
   const retired = Object.hasOwn(family.retired ?? {}, second) ? family.retired?.[second] : undefined;
@@ -432,6 +441,11 @@ function helpOf(verb: Verb): Answer {
 async function switchedOffNow(): Promise<ReturnType<typeof familiesOff>> {
   const { readPartsOff } = await import("@storytree/project-and-caller");
   return familiesOff(readPartsOff());
+}
+
+async function verbsOffNow(): Promise<ReturnType<typeof verbsOff>> {
+  const { readPartsOff } = await import("@storytree/project-and-caller");
+  return verbsOff(readPartsOff());
 }
 
 async function families(): Promise<Answer> {

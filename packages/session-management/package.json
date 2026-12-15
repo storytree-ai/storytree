@@ -95,6 +95,10 @@
         "export": "ACTIVITY_FAMILIES"
       },
       {
+        "from": "./schedules/verbs",
+        "export": "SCHEDULE_FAMILIES"
+      },
+      {
         "from": "./measures/verbs",
         "export": "MEASURES_FAMILIES"
       }

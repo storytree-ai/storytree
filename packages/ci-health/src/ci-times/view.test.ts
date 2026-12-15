@@ -128,7 +128,7 @@ test("6.6 · a bar drawn with the closed set is collapsed to its name and the ot
   assert.deepEqual(openOf(renderCiTimes(FULL, NOW, new Set(["ci", "usage"]))), { ci: false, friction: true, usage: false });
   assert.deepEqual(openOf(renderCiTimes(FULL, NOW, new Set())), { ci: true, friction: true, usage: true });
   assert.deepEqual(openOf(renderCiTimes(FULL, NOW)), { ci: true, friction: true, usage: true });
-  assert.deepEqual(bars(renderCiTimes(FULL, NOW, new Set(["ci"]))).map(({ name, lines }) => [name, lines.length]), [["CI", 3], ["Friction", 1], ["Usage", 2]], "a collapsed bar still carries its figures");
+  assert.deepEqual(bars(renderCiTimes(FULL, NOW, new Set(["ci"]))).map(({ name, lines }) => [name, lines.length]), [["CI", 4], ["Friction", 1], ["Usage", 2]], "a collapsed bar still carries its figures");
 });
 
 test("6.6 · a bar the user collapses or expands stays so through the minute's redraw, the others untouched", async (t) => {

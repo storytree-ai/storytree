@@ -248,6 +248,68 @@ test("6.5 · a given cloud deadline replaces the two hours: unreported after it 
   });
 });
 
+test("6.5 · a question whose cloud attempt was marked failed starts its next attempt on the box, never fired to the cloud, even with cloud room", async () => {
+  const events: string[] = [];
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 2 } });
+    assert.equal(box.fired.length, 1, "the first attempt is fired to the cloud");
+    const old = box.fired[0]!.run;
+
+    const woke = await box.wake([Q[0]], { at: 2 * HOUR + 1, cloud: { room: 2 }, reported: () => undefined });
+
+    assert.equal((await box.journal(old)).outcome?.state, "failed", "the old attempt settles failed at the deadline");
+    assert.equal(box.fired.length, 1, "no further fire, though the cloud has room");
+    assert.equal(box.launched.length, 1, "the next attempt starts on the box in the same wake");
+    const next = box.launched[0]!;
+    assert.deepEqual(next.questions, [Q[0]]);
+    assert.notEqual(next.name, old.name, "a new attempt, not the old one again");
+    const journal = await box.journal(next);
+    assert.equal(journal.route, undefined, "the new attempt is journaled without the cloud route");
+    assert.equal(journal.launch?.state, "succeeded");
+    assert.equal(journal.leaseTicket, "2", "it runs under its own lease");
+    assert.ok(events.indexOf("release 1") !== -1 && events.indexOf("release 1") < events.indexOf("take 2"), events.join(" | "));
+    assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending }, { state: "started", runs: [next.name], pending: [] });
+  }, trackedGuard(events));
+});
+
+test("6.5 · a question whose cloud attempt the library reports failed starts its next attempt on the box, never fired to the cloud, even with cloud room", async () => {
+  const events: string[] = [];
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 2 } });
+    assert.equal(box.fired.length, 1, "the first attempt is fired to the cloud");
+    const old = box.fired[0]!.run;
+
+    const woke = await box.wake([Q[0]], { at: 60, cloud: { room: 2 }, reported: (attempt) => (attempt === old.name ? "failed" : undefined) });
+
+    assert.equal((await box.journal(old)).outcome?.state, "failed", "the old attempt settles failed from the recorded outcome");
+    assert.equal(box.fired.length, 1, "no further fire, though the cloud has room");
+    assert.equal(box.launched.length, 1, "the next attempt starts on the box in the same wake");
+    const next = box.launched[0]!;
+    assert.deepEqual(next.questions, [Q[0]]);
+    assert.notEqual(next.name, old.name, "a new attempt, not the old one again");
+    const journal = await box.journal(next);
+    assert.equal(journal.route, undefined, "the new attempt is journaled without the cloud route");
+    assert.equal(journal.leaseTicket, "2", "it runs under its own lease");
+    assert.ok(events.indexOf("release 1") !== -1 && events.indexOf("release 1") < events.indexOf("take 2"), events.join(" | "));
+    assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending }, { state: "started", runs: [next.name], pending: [] });
+    assert.equal(box.told.length, 1, "the failure is still told once");
+  }, trackedGuard(events));
+});
+
+test("6.5 · a question whose cloud attempt a wake settles failed starts its next attempt on the box in that wake even when the wake raises nothing", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 2 } });
+    assert.equal(box.fired.length, 1);
+    const old = box.fired[0]!.run;
+
+    await box.wake([], { at: 2 * HOUR + 1, cloud: { room: 2 }, reported: () => undefined });
+
+    assert.equal((await box.journal(old)).outcome?.state, "failed");
+    assert.equal(box.fired.length, 1, "no further fire");
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0]]], "the next attempt starts on the box");
+  });
+});
+
 test("agent-pool 3.58 · the live cloud preps are the journals with a cloud route and no outcome: a box attempt, a finished cloud attempt, an unreadable journal and a missing folder count none", async () => {
   await withBox(async (box) => {
     assert.equal(await liveCloudPreps(path.join(box.dir, "absent")), 0, "a folder it cannot read counts as no prep");

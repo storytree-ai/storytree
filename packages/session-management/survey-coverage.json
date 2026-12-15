@@ -185,7 +185,7 @@
   "4": 184,
   "5": 605
  },
- "src/context/command.ts": {
+ "src/session-measurement/context/command.ts": {
   "2": 5,
   "3": 7,
   "4": 1,
@@ -194,13 +194,13 @@
   "20": 16,
   "25": 9
  },
- "src/context/composition.ts": {
+ "src/session-measurement/context/composition.ts": {
   "3": 91,
   "9": 357,
   "20": 52,
   "25": 171
  },
- "src/context/context.ts": {
+ "src/session-measurement/context/context.ts": {
   "2": 5,
   "3": 282,
   "4": 3,
@@ -211,21 +211,21 @@
   "22": 3,
   "25": 189
  },
- "src/context/guidance.ts": {
+ "src/session-measurement/context/guidance.ts": {
   "3": 7,
   "9": 27,
   "25": 9
  },
- "src/context/transcript.ts": {
+ "src/session-measurement/context/transcript.ts": {
   "3": 14,
   "9": 85,
   "20": 26,
   "25": 36
  },
- "src/context/verbs.ts": {
+ "src/session-measurement/context/verbs.ts": {
   "9": 26
  },
- "src/context/window.ts": {
+ "src/session-measurement/context/window.ts": {
   "9": 353,
   "25": 27
  },
@@ -476,20 +476,20 @@
  "src/machines/worktree-listing.ts": {
   "11": 32
  },
- "src/measures/lanes.ts": {
+ "src/session-measurement/lanes/lanes.ts": {
   "2": 153,
   "20": 1172
  },
- "src/measures/prices.ts": {
+ "src/session-measurement/lanes/prices.ts": {
   "20": 13
  },
- "src/measures/pull-files.ts": {
+ "src/session-measurement/lanes/pull-files.ts": {
   "20": 53
  },
- "src/measures/summary.ts": {
+ "src/session-measurement/lanes/summary.ts": {
   "20": 927
  },
- "src/measures/verbs.ts": {
+ "src/session-measurement/lanes/verbs.ts": {
   "20": 231
  },
  "src/page-reading/live-reading.ts": {

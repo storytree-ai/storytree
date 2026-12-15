@@ -1,9 +1,9 @@
 import type { Library, Line } from "@storytree/library";
 
-import type { ActivityLog } from "../activity/index.js";
-import type { PlacedFile } from "../activity/verb-context.js";
+import type { ActivityLog } from "../../activity/index.js";
+import type { PlacedFile } from "../../activity/verb-context.js";
 import { readingLines, transcriptOf, type ModelUsage } from "../context/index.js";
-import { spendGrowth } from "../session-measurement/index.js";
+import { spendGrowth } from "../index.js";
 import { dollarsOf } from "./prices.js";
 
 export interface LaneWindow {

@@ -1,5 +1,5 @@
 import type { ActivityLog, StampedRecord } from "../activity/index.js";
-import { ContextFold, readingLines, transcriptOf } from "../context/index.js";
+import { ContextFold, readingLines, transcriptOf } from "./context/index.js";
 
 export function* spendGrowth(harness: string | undefined, part: string, chunks: Iterable<string>): Generator<{ tokens: number; fold: ContextFold }, ContextFold> {
   const fold = new ContextFold(harness, { subagent: part !== "" });

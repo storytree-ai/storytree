@@ -8,7 +8,7 @@ import { SESSION_NAME_LIMIT } from "./name.js";
 import { keptSessions } from "./session-lines.js";
 
 import { NOTICEBOARD_BOARD, NOTICEBOARD_VERBS } from "../claims/board-verbs.js";
-import { CONTEXT_READING } from "../context/verbs.js";
+import { CONTEXT_READING } from "../session-measurement/context/verbs.js";
 import { MACHINE_VERBS } from "../machines/verbs.js";
 
 export { MACHINE_VERBS };

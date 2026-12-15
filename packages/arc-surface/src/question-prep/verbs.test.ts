@@ -444,7 +444,7 @@ async function withCloudHome(box: { home: string }, fetchStub: typeof fetch, bod
 test("6.7 · `schedule prep-wake` that fires an attempt to a cloud lane writes one cloud-lane-started activity line, on the question-prep session, naming the attempt and its deadline two hours after the attempt's start; a fire that fails writes none", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library, log) => {
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
-    const answered = (async () => new Response(JSON.stringify({ claude_code_session_id: "session_01abc", claude_code_session_url: "https://claude.ai/code/session_01abc" }), { status: 200 })) as unknown as typeof fetch;
+    const answered = (async () => new Response(JSON.stringify({ claude_code_session_id: "session_01abc", claude_code_session_url: "https://cloud.example/session_01abc" }), { status: 200 })) as unknown as typeof fetch;
     await withFakeSystemdRun("exit 0", async (box) => {
       await withCloudHome(box, answered, async () => {
         const woke = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);

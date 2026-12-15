@@ -174,7 +174,7 @@ test("1.37 · a family a switched-off part declares is not listed, and asking fo
 
 test("1.59 · a family two parts declare under one name is listed and run as one family holding both parts' verbs; with one part switched off, only its verbs go, each refused as switched off naming its part, and the family stays listed with the other part's verbs", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-merged-family-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
   const invoke = (args: string[]) => storytree(command.script, args, { cwd: dir, home });
   const verbLines = (stdout: string) => [...stdout.matchAll(/^ {2}storytree schedule (due|ran|prep-wake)\b/gm)].map((line) => line[1]);

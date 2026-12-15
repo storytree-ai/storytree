@@ -29,7 +29,7 @@ export const prepWake = verbNamed("prep-wake");
 
 export const PROCESS = { description: "A routine", statement: "S", trigger: "When due", steps: "1. Do it", surfaces: "The box", failureModes: "None" };
 
-export async function withRunnerOf(group: string, body: (context: SessionVerbContext & { server: NonNullable<SessionVerbContext["server"]> }, library: Library, log: ActivityLog) => Promise<void>): Promise<void> {
+export async function withRunner(body: (context: SessionVerbContext & { server: NonNullable<SessionVerbContext["server"]> }, library: Library, log: ActivityLog) => Promise<void>): Promise<void> {
   const server = await connect({ url: testServerUrl() });
   try {
     await withLibrary(async (library) => {
@@ -39,7 +39,7 @@ export async function withRunnerOf(group: string, body: (context: SessionVerbCon
       } finally {
         await log.close();
         const db = await leaseCore.leasesPool(server);
-        await db.query("DELETE FROM lease_tickets WHERE key LIKE $1", [`question-prep%question_${group}%`]);
+        await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%' AND pid = $1", [process.pid]);
       }
     });
   } finally {

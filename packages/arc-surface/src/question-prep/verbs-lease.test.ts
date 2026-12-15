@@ -10,10 +10,9 @@ import pg from "pg";
 
 import type { PrepRun } from "./question-prep.js";
 import { questionsFor, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";
-import { WORDS, prepWake, withRunnerOf, realLeaseGuard, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { WORDS, prepWake, withRunner, realLeaseGuard, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
 const Q = questionsFor("02");
-const withRunner = (body: Parameters<typeof withRunnerOf>[1]): Promise<void> => withRunnerOf("02", body);
 
 test("6.2 · a live attempt held through real shared Postgres makes another machine's wake keep that question pending with the existing running response and launch nothing for it, while another question there starts its own attempt; exact-unit success records before release, then the other machine starts the one follow-on", async () => {
   await withRunner(async (context) => {

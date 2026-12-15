@@ -11,10 +11,9 @@ import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
 import { questionsFor } from "./testing/question-prep.js";
-import { ASK, PROCESS, WORDS, ran, prepWake, withRunnerOf, withPoolRecord, journalsOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
 const Q = questionsFor("01");
-const withRunner = (body: Parameters<typeof withRunnerOf>[1]): Promise<void> => withRunnerOf("01", body);
 
 function git(cwd: string, ...args: string[]): string {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
@@ -180,7 +179,7 @@ test("6.4 · off the box, where ~/storytree-lanes/run-lane.sh does not exist, `s
       assert.deepEqual(JSON.parse(await readFile(path.join(box.dir, "pending.json"), "utf8")), [Q[1]], "the pending ids are untouched");
       assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), [], "no scheduled-process outcome is journalled");
       const db = await leaseCore.leasesPool(context.server);
-      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key LIKE 'question-prep%question_01%'")).rows, [], "no lease ticket of any question is taken");
+      assert.deepEqual((await db.query("SELECT ticket FROM lease_tickets WHERE key LIKE 'question-prep%' AND pid = $1", [process.pid])).rows, [], "no lease ticket of any question is taken by this run");
     }, false);
   });
 });

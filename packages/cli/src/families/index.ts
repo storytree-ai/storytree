@@ -40,6 +40,8 @@ export const POINTERS: Readonly<Record<string, string>> = {
   "story show": "tree",
   "story list": "library list story",
   "resteer list": "library list resteer",
+  "library find-text": "library exact",
+  "pool status": "session list",
 };
 
 export const NO_SUCH_JOB: Readonly<Record<string, { why: string; instead?: string }>> = {

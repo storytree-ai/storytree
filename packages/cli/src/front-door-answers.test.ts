@@ -183,6 +183,20 @@ test("1.36 a word agents guess for a job a command already does runs that comman
   });
 });
 
+test("1.7 `storytree library find-text` is pointed to `storytree library exact` and `storytree pool status` to `storytree session list`, each answering as the pointed command with its usage", async () => {
+  await inWorld(command, async (world) => {
+    const findText = await world.run(["library", "find-text", "--help"]);
+    const poolStatus = await world.run(["pool", "status", "--help"]);
+
+    assert.equal(findText.code, 0, findText.stderr);
+    assert.match(findText.stdout, /storytree library find-text is storytree library exact\n/);
+    assert.match(findText.stdout, /storytree library exact <text\|@file> \[--kind <kind>\] \[--field <name>\]/);
+    assert.equal(poolStatus.code, 0, poolStatus.stderr);
+    assert.match(poolStatus.stdout, /storytree pool status is storytree session list\n/);
+    assert.match(poolStatus.stdout, /storytree session list \[--all\] \[--json\]/);
+  });
+});
+
 test("1.50 `storytree arc close` is refused with exit code 2, saying an arc has no close of its own and closes when its last increment does, offering `storytree arc increment close <increment> --disposition …` as its next step, and is recorded as a refused line", async () => {
   await inWorld(command, async (world) => {
     const session = { CLAUDE_CODE_SESSION_ID: "arc-close-1" };

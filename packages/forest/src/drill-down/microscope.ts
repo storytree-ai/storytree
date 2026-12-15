@@ -173,7 +173,7 @@ type Walk = {
 const levelOf = (walk: Walk, node: Node): string => node.capability !== undefined || node.id === walk.capability.id ? node.id : `${walk.capability.id}:${node.id}`;
 
 function childrenAt(walk: Walk, at: Node, ancestors: readonly Node[]): Node[] {
-  return ancestors.length === 0 && walk.capabilityChildren.length > 0 ? [...walk.capabilityChildren, ...at.parts.map(partNode), ...ownNode(at)] : childrenOf(at);
+  return ancestors.length === 0 && walk.capabilityChildren.length > 0 ? [...walk.capabilityChildren, ...ownNode({ ...at, own: [...at.own, ...at.parts.flatMap(filesOf)], parts: [] })] : childrenOf(at);
 }
 
 function roadsAmong(scope: Scope, childOf: ReadonlyMap<string, string>): string[] {

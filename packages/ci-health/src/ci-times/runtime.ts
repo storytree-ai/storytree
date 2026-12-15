@@ -56,7 +56,7 @@ export function ciTimesAnswers(frame: CiTimesPageFrame, { record = (db, project,
 
 async function reviewsOf(frame: CiTimesPageFrame, server: Pick<Storytree, "ownDatabase" | "openProject">, db: CiTimesDb, project: string, now: Date) {
   const keepers = frame.projectRecords?.() ?? [];
-  if (!keepers.some((one) => one.reviewRounds !== undefined)) return undefined;
+  if (!keepers.some((one) => one.reviewSlices !== undefined)) return undefined;
   const library = await openOnce(server, project);
   return reviewsToMerge(db, server, keepers, project, await library.list("increment"), now);
 }

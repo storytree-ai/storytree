@@ -66,7 +66,7 @@ export function githubRepository(folder: string): { owner: string; name: string 
   } catch {
     return undefined;
   }
-  const match = /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(url);
+  const match = /github\.com(?:-[^:/]+:|[:/])([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(url);
   return match === null ? undefined : { owner: match[1]!, name: match[2]! };
 }
 
@@ -98,7 +98,7 @@ function checkoutTop(folder: string): string {
 }
 
 function cloneable(repository: string): string {
-  const ssh = /^git@github\.com:(.+)$/.exec(repository);
+  const ssh = /^git@github\.com(?:-[^:]+)?:(.+)$/.exec(repository);
   return ssh === null ? repository : `https://github.com/${ssh[1]}`;
 }
 

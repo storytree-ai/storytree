@@ -1,10 +1,10 @@
-import type { Library } from "../../door/api/index.js";
-import type { WriteOptions } from "../../records/index.js";
+import type { SchemaRecords, WriteOptions } from "../../records/index.js";
+import type { HealthRecord } from "./health-record.js";
 
 export type ContractResult = "red" | "green";
 
 export async function reportContract(
-  library: Library,
+  library: Pick<HealthRecord, "reportHealth" | "health"> & Pick<SchemaRecords, "get">,
   { contract, result, note }: { readonly contract: string; readonly result: ContractResult; readonly note?: string },
   caller: { readonly writer: WriteOptions; readonly session: string; readonly harness?: string },
 ): Promise<{ text: string; data: { reported: "failing" | "passing" } }> {

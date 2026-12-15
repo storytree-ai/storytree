@@ -61,3 +61,35 @@ test("2.52 · a capture naming islands the shared code-rows seed lacks builds a 
   await assert.rejects(seedHolding(["Nowhere"], { committed: () => committed, fresh }), /no story titled or named Nowhere.*Code map/,
     "an island the library lacks too fails, naming the stories it has");
 });
+
+test("2.75 · a fresh seed built with a scrub holds no text the scrub changes, in what it returns or in the seed.json.gz it writes, and still holds the stories", async t => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined || url === "") throw new Error("STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`, which starts a local Postgres.");
+  const project = `t-${randomBytes(4).toString("hex")}`;
+  const storytree = await connect({ url });
+  const checkout = mkdtempSync(path.join(tmpdir(), "storytree-fresh-seed-checkout-"));
+  const made: string[] = [];
+  t.after(async () => {
+    await storytree.close();
+    await dropTestDatabases([`storytree_${project}`]);
+    for (const folder of [checkout, ...made]) await removeTemp(folder);
+  });
+  const library = await storytree.openProject(project);
+  const story = await library.addStory({ title: "Zebrafish tracker", description: "Written by Zebrafish for the Zebrafish team." });
+  await library.editStory(story.id, { description: "Later, Zebrafish again." });
+  const scrub = (text: string) => text.replaceAll("Zebrafish", "<name>");
+
+  const plain = await freshSeed({ storytree, project, checkout });
+  made.push(plain.folder);
+  assert.ok(JSON.stringify(plain.seed).includes("Zebrafish"), "without a scrub the planted word is in the seed");
+
+  const pair = await freshSeed({ storytree, project, checkout, scrub });
+  made.push(pair.folder);
+  const written = gunzipSync(readFileSync(path.join(pair.folder, "seed.json.gz"))).toString("utf8");
+  for (const [where, text] of [["the returned seed", JSON.stringify(pair.seed)], ["the written seed", written]] as const) {
+    assert.ok(!text.includes("Zebrafish"), `${where} still holds the planted word`);
+    assert.ok(text.includes("<name> tracker"), `${where} holds the story with the scrub's replacement in its title`);
+  }
+  assert.deepEqual(pair.seed.tree.stories.map(one => [one.id, one.title, one.description]), [[story.id, "<name> tracker", "Later, <name> again."]]);
+  assert.deepEqual(JSON.parse(written), JSON.parse(JSON.stringify(pair.seed)), "the file holds exactly what is returned");
+});

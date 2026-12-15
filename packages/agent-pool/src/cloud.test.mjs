@@ -24,10 +24,10 @@ function work(ids, extra = {}) {
   };
 }
 
-function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins, history, preps } = {}) {
+function overflowOf({ config = { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, token = "sk-ant-oat01-x", answer, clock = () => T0, lines = [], ledger = {}, body, plugins, history, preps, beats } = {}) {
   const fires = [];
   const cloud = cloudOverflow({
-    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}), ...(history ? { history } : {}), ...(preps ? { preps } : {}),
+    config, secrets: async () => ({ token }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line), ...(body ? { body } : {}), ...(plugins ? { plugins } : {}), ...(history ? { history } : {}), ...(preps ? { preps } : {}), ...(beats ? { beats } : {}),
     read: async () => { if (!ledger.text) throw Object.assign(new Error("none"), { code: "ENOENT" }); return ledger.text; },
     write: async (_, text) => { ledger.text = text; },
     fire: async (request) => { fires.push(request); return answer ? answer(request) : { session: `session_${request.text}`, url: `https://sessions.example/session_${request.text}` }; },
@@ -226,7 +226,12 @@ test("3.42 · an increment fired to the cloud is not started on the box while it
   const quiet = overflowOf({ clock: () => clock });
   await quiet.cloud.overflow(work(["c"]), {});
   clock += CLAIM_GRACE_MS + 1;
-  assert.deepEqual(await quiet.cloud.live(work(["c"])), [], "no claim within the grace: failed");
+  assert.deepEqual(await quiet.cloud.live(work(["c"])), ["c"], "no claim within the grace: waiting, still counted as running");
+  assert.equal(JSON.parse(quiet.ledger.text).lanes[0].state, "waiting");
+  assert.deepEqual(await quiet.cloud.watching(), ["c"], "a waiting lane is watched");
+  const waiting = await poolRun({ found: work(["c"]), cloud: quiet.cloud, paces: [undefined, undefined, undefined], looks: 3, clock: () => clock });
+  assert.deepEqual(waiting.started, [], "the box never starts the increment while its lane waits");
+  assert.deepEqual(quiet.fires.map((fire) => fire.text), ["c"], "and it is not fired again");
 });
 
 test("3.43 · a fire error leaves the increment ready, is said once in pool status, and holds every fire until its Retry-After or the back-off passes", async () => {
@@ -276,7 +281,7 @@ test("3.44 · the trial's lanes are counted fired, landed, failed, live and with
   const ledger = { text: JSON.stringify({ lanes, fireErrors: 1 }) };
   const { cloud, lines } = overflowOf({ ledger, clock: () => T0 + 60_000 });
   assert.deepEqual(await cloud.live(found), ["e"]);
-  assert.ok(lines.includes("cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 1 with the watcher; 1 fire error"), lines.join("\n"));
+  assert.ok(lines.includes("cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 0 waiting, 1 with the watcher, 0 failed but still beating; 1 fire error"), lines.join("\n"));
   assert.ok(lines.some((line) => /cloud lane for d failed: its holder session_d reads idle/.test(line)));
   const before = lines.length;
   await cloud.live(found);
@@ -288,7 +293,7 @@ test("3.44 · the trial's lanes are counted fired, landed, failed, live and with
   const out = [];
   assert.equal(await main(["cloud"], { lanesDir, cloudConfig: { enabled: true, cap: 2, reviews: true }, out: (line) => out.push(line) }), 0);
   assert.equal(out[0], "cloud overflow on, cap 2");
-  assert.equal(out[1], "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 1 with the watcher; 1 fire error");
+  assert.equal(out[1], "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 0 waiting, 1 with the watcher, 0 failed but still beating; 1 fire error");
   assert.ok(out.some((line) => /^ {2}a {2}landed/.test(line)));
   assert.equal(JSON.parse(await readFile(join(lanesDir, "pool-cloud.json"), "utf8")).lanes.length, 5, "reading back changes nothing");
 
@@ -539,7 +544,7 @@ test("3.50 · the report read is the last paragraph that starts with Cloud lane 
   assert.equal(JSON.parse(ledger.text).lanes[0].why, "ended without a hand-over: Cloud lane report (2026-11-30). Second try: red.");
 });
 
-test("3.50 · a lane seen claimed whose claim is gone reads its report as well, one with no standing claim and no history keeps the grace, and a standing live claim is still live", async () => {
+test("3.50 · a lane seen claimed whose claim is gone reads its report as well, one with no standing claim and no history keeps the grace and then waits, and a standing live claim is still live", async () => {
   const seen = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane({ claimed: "session_cloud" })], fireErrors: 0 }) }, clock: () => T0 + 20 * 60_000, body: async () => REPORT });
   assert.deepEqual(await seen.cloud.live(work(["a"])), []);
   const [lane] = JSON.parse(seen.ledger.text).lanes;
@@ -550,8 +555,8 @@ test("3.50 · a lane seen claimed whose claim is gone reads its report as well, 
   assert.equal(JSON.parse(quiet.ledger.text).lanes[0].claimed, undefined);
   const clock = { now: T0 + CLAIM_GRACE_MS + 1 };
   const late = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => clock.now, history: async () => [], body: async () => REPORT });
-  assert.deepEqual(await late.cloud.live(work(["a"])), []);
-  assert.equal(JSON.parse(late.ledger.text).lanes[0].why, "no claim within 30 minutes of its fire");
+  assert.deepEqual(await late.cloud.live(work(["a"])), ["a"]);
+  assert.deepEqual([JSON.parse(late.ledger.text).lanes[0].state, JSON.parse(late.ledger.text).lanes[0].why], ["waiting", undefined]);
 
   const standing = work(["a"], { claims: [{ increment: "a", session: "session_cloud", holder: "live", since: new Date(T0 + 60_000).toISOString() }] });
   const held = overflowOf({ ledger: { text: JSON.stringify({ lanes: [liveLane()], fireErrors: 0 }) }, clock: () => T0 + 2 * CLAIM_GRACE_MS,
@@ -630,4 +635,33 @@ test("3.58 · the pool run with no preps injected counts the live cloud prep att
   assert.ok(finished.some((line) => line.includes(NO_ROOM)), "a finished cloud attempt and a box attempt take no cloud place");
   const live = await spillWith({ "prep-1": attempt });
   assert.equal(live.some((line) => line.includes(NO_ROOM)), false, `one live cloud prep under a cap of one takes the room, so the overflow wants nothing:\n${live.join("\n")}`);
+});
+
+test("3.40 · a lane with no claim 30 minutes after its fire frees no room: under a cap of one the overflow fires nothing and wants nothing, while the lane waits", async () => {
+  const lane = { increment: "a", session: "session_a", at: new Date(T0).toISOString(), state: "live" };
+  const one = overflowOf({ config: { enabled: true, cap: 1, trigger: "trig_01abc", reviews: true }, ledger: { text: JSON.stringify({ lanes: [lane], fireErrors: 0 }) }, clock: () => T0 + CLAIM_GRACE_MS + 1, history: async () => [] });
+  await one.cloud.overflow(work(["a", "b"]), {});
+  assert.deepEqual(one.fires, [], "the waiting lane may hold the account's session: nothing fires");
+  assert.equal(JSON.parse(one.ledger.text).lanes[0].state, "waiting");
+  assert.equal(await one.cloud.wants(), false, "and the cap is taken");
+});
+
+test("3.40 · live, waiting and failed-but-beating lanes together take the cap, and once the beating lane's beat says ended one fire is made", async () => {
+  const MIN = 60_000;
+  const iso = (ms) => new Date(ms).toISOString();
+  const lane = (increment, state, extra = {}) => ({ increment, session: `session_${increment}`, at: iso(T0), state, ...extra });
+  const lanes = [lane("a", "live"), lane("b", "waiting"), lane("c", "failed", { why: "its claim was released with no hand-over", claimed: "session_c", beating: true })];
+  const found = work(["a", "b", "c", "d", "e"], { claims: [{ increment: "a", session: "session_a", holder: "live", since: iso(T0 + MIN) }] });
+  const beat = { ended: undefined };
+  const one = overflowOf({ config: { enabled: true, cap: 3, trigger: "trig_01abc", reviews: true }, ledger: { text: JSON.stringify({ lanes, fireErrors: 0 }) }, clock: () => T0 + 40 * MIN, history: async () => [],
+    beats: async (one) => (one.increment === "c" ? { session: "session_c", at: iso(T0 + 39 * MIN), ...beat } : undefined) });
+  assert.equal(await one.cloud.wants(), false, "1 live + 1 waiting + 1 failed-beating fill a cap of 3");
+  await one.cloud.overflow(found, {});
+  assert.deepEqual(one.fires, [], "nothing fires while the beating lane's session may hold a place");
+  assert.equal(JSON.parse(one.ledger.text).lanes[2].beating, true);
+
+  beat.ended = iso(T0 + 40 * MIN - 5_000);
+  await one.cloud.overflow(found, {});
+  assert.deepEqual(one.fires.map((fire) => fire.text), ["d"], "the beat ended: room for exactly one fire");
+  assert.equal("beating" in JSON.parse(one.ledger.text).lanes[2], false, "the mark went");
 });

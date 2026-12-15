@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test";
 import { connect, useStoryKinds, type NewLine } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import { openActivityLog } from "../activity/index.js";
-import { readContext } from "../context/index.js";
+import { readContext } from "../session-measurement/context/index.js";
 import { claim, release, releaseFor } from "../claims/index.js";
 import { frictionParts } from "@storytree/friction/closing";
 import { readSettings, setSetting } from "@storytree/project-and-caller";

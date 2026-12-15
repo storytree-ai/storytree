@@ -6,7 +6,7 @@ import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { withLibrary } from "../testing/library.js";
-import { laneRows } from "../measures/lanes.js";
+import { laneRows } from "../session-measurement/lanes/lanes.js";
 import { openActivityLog } from "./index.js";
 import { standing } from "../claims/standing.js";
 import { ACTIVITY_FAMILIES } from "../sessions/verbs.js";

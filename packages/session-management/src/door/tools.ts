@@ -13,8 +13,8 @@ import { closeRefusalText, holderOf, refusalText, titleOf } from "../claims/refu
 import { staleClaims } from "../claims/stale-claims.js";
 import { ambiguousContractText, attachWorkspace, makeWorkspace, type WorkspaceRefusal } from "../claims/workspace.js";
 import { setupText } from "../claims/worktree-setup.js";
-import { readContext } from "../context/context.js";
-import { guidanceSentence } from "../context/guidance.js";
+import { readContext } from "../session-measurement/context/context.js";
+import { guidanceSentence } from "../session-measurement/context/guidance.js";
 import { clearOwned, readClosing, renderClosing } from "../processes/closing/index.js";
 import { appDatabaseWork, listRuns, renderInventory } from "../processes/listing/index.js";
 import { stopOwned } from "../processes/stopping/index.js";

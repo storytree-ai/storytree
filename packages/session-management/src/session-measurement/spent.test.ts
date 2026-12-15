@@ -33,7 +33,7 @@ async function storedAt(project: string, session: string, from: number, at: stri
 
 const records = (lines: string[], from = 0) => lines.map((record, index) => ({ part: "", start: from + index * 1_000, finish: from + index * 1_000 + 999, record }));
 
-test("9.18 a project's sessions' spend adds every own request's input, cache and output once per request, a subagent's records, and Codex's running total, up to a time or only after one", async () => {
+test("26.1 a project's sessions' spend adds every own request's input, cache and output once per request, a subagent's records, and Codex's running total, up to a time or only after one", async () => {
   const log = await openActivityLog(testServerUrl());
   try {
     const project = uniqueProjectName();

@@ -4,8 +4,8 @@ import path from "node:path";
 
 import type { ActivityLog } from "../activity/index.js";
 import type { Line } from "@storytree/library";
-import { ContextFold, contextReading, transcriptLines, type ContextReading, type StoredAt, type TranscriptReader } from "../context/context.js";
-import { sessionWindow, type SessionWindow } from "../context/window.js";
+import { ContextFold, contextReading, transcriptLines, type ContextReading, type StoredAt, type TranscriptReader } from "../session-measurement/context/context.js";
+import { sessionWindow, type SessionWindow } from "../session-measurement/context/window.js";
 
 export const RETAIN_MS = 180 * 24 * 60 * 60 * 1000;
 

@@ -92,6 +92,14 @@ export function pullOf(session: string): number | undefined {
   return pr === undefined ? undefined : Number(pr);
 }
 
+export function fixHolder(increment: string): string {
+  return `fix-for-${increment}`;
+}
+
+export function fixOf(session: string): string | undefined {
+  return /^fix-for-(.+)$/.exec(session)?.[1];
+}
+
 export const CLAIM_KINDS = ["claimed", ...ENDING_KINDS] as const;
 
 export function claimsFrom(lines: readonly Line[], options: ClaimsOptions = {}): Claim[] {
@@ -427,6 +435,8 @@ export class LogFold {
     return [...this.#holders.values()].map((holder) => {
       const pull = pullOf(holder.session);
       if (pull !== undefined) return { ...holder, holder: "live", binds: `held for PR #${pull} until it merges or closes (ADR-1037)` } as Claim;
+      const fix = fixOf(holder.session);
+      if (fix !== undefined) return { ...holder, holder: "live", binds: `held for fix ${fix} by a hop from a pull request (ADR-1529 D7)` } as Claim;
       const seen = this.#lastSeen.get(holder.session) ?? holder.since;
       const own = this.#sessions.get(holder.session);
       const running = [...(own?.running.values() ?? [])].some(({ until }) => now <= until);
@@ -524,7 +534,7 @@ export function logReading(log: readonly Line[] | LogReading): LogReading {
 
 function holding(holders: Map<string, Omit<Claim, "holder">>, line: Line): void {
   if (line.kind === "claimed") {
-    const handing = pullOf(line.session) !== undefined && line.takenOverFrom !== undefined ? holders.get(idOf(line)) : undefined;
+    const handing = pullOf(line.session) !== undefined && line.takenOverFrom !== undefined && line.hop !== true ? holders.get(idOf(line)) : undefined;
     const handedOn = handing !== undefined && handing.session === line.takenOverFrom && handing.branch !== line.branch ? handing.branch : undefined;
     holders.delete(idOf(line));
     holders.set(idOf(line), { ...claimOf(line.session, line.harness, partOf(line), line.reason, line.at, line.branch), ...(line.under === undefined ? {} : { under: line.under }), ...(handedOn === undefined ? {} : { handedOn }) });

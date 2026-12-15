@@ -172,6 +172,39 @@ test("1.37 · a family a switched-off part declares is not listed, and asking fo
   assert.match(map.stderr, /storytree map is not mounted: map is switched off on this computer\. Switch it on with: storytree settings set module map on/);
 });
 
+test("1.59 · a family two parts declare under one name is listed and run as one family holding both parts' verbs; with one part switched off, only its verbs go, each refused as switched off naming its part, and the family stays listed with the other part's verbs", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-merged-family-"));
+  t.after(() => removeTemp(dir));
+  const home = path.join(dir, "home");
+  const invoke = (args: string[]) => storytree(command.script, args, { cwd: dir, home });
+  const verbLines = (stdout: string) => [...stdout.matchAll(/^ {2}storytree schedule (due|ran|prep-wake)\b/gm)].map((line) => line[1]);
+
+  const listedOn = await invoke([]);
+  assert.equal(listedOn.code, 0, listedOn.stderr);
+  assert.equal(listedOn.stdout.match(/^ {2}schedule\b/gm)?.length, 1, "one schedule family is listed, not one per part");
+  const family = await invoke(["schedule"]);
+  assert.deepEqual(verbLines(family.stdout).sort(), ["due", "prep-wake", "ran"], family.stdout + family.stderr);
+
+  assert.equal((await invoke(["settings", "set", "module", "arc-surface", "off"])).code, 0);
+  const listedOff = await invoke([]);
+  assert.equal(listedOff.code, 0, listedOff.stderr);
+  assert.equal(listedOff.stdout.match(/^ {2}schedule\b/gm)?.length, 1, "the family stays listed with arc-surface off");
+  assert.doesNotMatch(listedOff.stdout, /^ {2}arc\b/m, "arc-surface's own families are gone");
+  const remaining = await invoke(["schedule"]);
+  assert.deepEqual(verbLines(remaining.stdout).sort(), ["due", "ran"], remaining.stdout + remaining.stderr);
+
+  const due = await invoke(["schedule", "due"]);
+  assert.doesNotMatch(due.stderr, /switched off|not mounted/, "schedule due is not refused as switched off");
+  const prep = await invoke(["schedule", "prep-wake", "--precheck"]);
+  assert.equal(prep.code, 1, prep.stdout + prep.stderr);
+  assert.match(prep.stderr, /prep-wake/);
+  assert.match(prep.stderr, /arc-surface is switched off on this computer/);
+  assert.match(prep.stderr, /storytree settings set module arc-surface on/);
+
+  assert.equal((await invoke(["settings", "set", "module", "arc-surface", "on"])).code, 0);
+  assert.deepEqual(verbLines((await invoke(["schedule"])).stdout).sort(), ["due", "prep-wake", "ran"], "switching it on brings its verb back into the same family");
+});
+
 test("1.41 · with CI health switched off, `storytree` starts and lists every family but its, asking for it says it is switched off, and `project delete` is handed no project records, no base part keeping any now code review is a factory plugin's (ADR-1170 D2, ADR-1209)", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-review-off-"));
   t.after(() => removeTemp(dir));

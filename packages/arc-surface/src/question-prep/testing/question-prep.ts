@@ -11,6 +11,8 @@ export const T0 = new Date("2026-12-04T09:30:00.000Z");
 export const SECOND = 1_000;
 export const Q = ["question_000000000001", "question_000000000002", "question_000000000003", "question_000000000004", "question_000000000005", "question_000000000006"] as const;
 
+export const questionsFor = (group: string) => [1, 2, 3, 4, 5, 6].map((at) => `question_${group}${String(at).padStart(10, "0")}`) as unknown as readonly [string, string, string, string, string, string];
+
 export interface Told {
   readonly title: string;
   readonly what: string;

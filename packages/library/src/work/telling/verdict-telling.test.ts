@@ -359,6 +359,41 @@ for (const backend of BACKENDS) {
     assert.ok((fields.noneNeeded ?? "").trim() !== "" || (fields.capabilities ?? []).length > 0, `the parked increment carries a prediction: ${JSON.stringify(fields)}`);
   });
 
+  contract("32.12", "the one investigation of a flaky test records the test it fixes: a newly parked one has fixesTest equal to the flake's test, an unmarked open increment on the test's own arc that is joined is marked with it, and an increment joined only because its title names the test is not marked", async ({ work, flight, records }) => {
+    const { story } = await smallPlan(work);
+    const file = "packages/forms/src/email.test.ts";
+    const seen = (at: string, test = file) => ({ test, story: story.id, seen: at, evidence: `${at}: timed out`, found: "The watcher retried it", by: "the watcher" });
+    const markOf = async (id: string) => (await records.get(id))!.fields as { arc: string; fixesTest?: string };
+
+    const parked = await flight.investigateFlake(seen("PR #1 at aaa1111"));
+    assert.equal((await markOf(parked!)).fixesTest, file, "a new investigation records the test it fixes");
+
+    await flight.closeIncrement(parked!, { disposition: "withdrawn", note: "not it" });
+    await later();
+    const unmarked = await flight.addIncrement({ arc: (await markOf(parked!)).arc, title: "Look again at the email form tests", objective: "Do it", body: "The steps.", noneNeeded: "Test work" });
+    assert.equal((await markOf(unmarked.id)).fixesTest, undefined, "an increment parked by hand on the arc is unmarked");
+    assert.equal(await flight.investigateFlake(seen("PR #2 at bbb2222")), unmarked.id, "the unmarked open increment on the test's own arc is joined");
+    assert.equal((await markOf(unmarked.id)).fixesTest, file, "joining it marks it with the test it fixes");
+
+    const otherFile = "packages/forms/src/phone.test.ts";
+    const otherArc = await flight.createArc({ title: "Fix the phone form", intent: "An intent", endState: "An end state" });
+    const named = await flight.addIncrement({ arc: otherArc.id, title: "Stop phone.test.ts timing out", objective: "Do it", body: "The steps.", noneNeeded: "Test work" });
+    assert.equal(await flight.investigateFlake(seen("PR #3 at ccc3333", otherFile)), named.id, "the increment whose title names the test is joined");
+    assert.equal((await markOf(named.id)).fixesTest, undefined, "an increment joined only by its title is not marked: another arc's work is not the test's investigation");
+  });
+
+  contract("32.12", "no way to set an increment's fixesTest is offered: parking one and editing one with it leave it unmarked", async ({ work, flight, records }) => {
+    await smallPlan(work);
+    const arc = await flight.createArc({ title: "Fix sign-up", intent: "An intent", endState: "An end state" });
+    const fields = { arc: arc.id, objective: "Do it", body: "The steps.", noneNeeded: "Test work" };
+    const test = "packages/forms/src/email.test.ts";
+    await flight.addIncrement({ ...fields, title: "Fix the email check", fixesTest: test } as never).catch(() => undefined);
+    const plain = await flight.addIncrement({ ...fields, title: "Fix the phone check" });
+    await flight.editIncrement(plain.id, { fixesTest: test } as never).catch(() => undefined);
+    const marked = (await records.list("increment")).filter(({ fields: stored }) => (stored as { fixesTest?: string }).fixesTest !== undefined);
+    assert.deepEqual(marked.map(({ id }) => id), [], "neither parking with fixesTest nor editing with it marks an increment");
+  });
+
   contract("32.10", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);

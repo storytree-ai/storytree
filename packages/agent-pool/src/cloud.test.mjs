@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 import * as cloudModule from "./cloud.mjs";
 import { CLAIM_GRACE_MS, cloudOverflow, cloudSecrets, FIRE_BACKOFF_MS, fireCloud, judgeLanes, whyNotCloud } from "./cloud.mjs";
 import { main, runPool } from "./launch.mjs";
+import { box, poolWork } from "./testing/launch-box.mjs";
 
 const T0 = Date.parse("2026-11-06T04:00:00Z");
 const SATURATED = { hold: "pause", windows: ["cpu"], reason: "box saturated: CPU load 19.5 on 12 cores" };
@@ -610,4 +611,23 @@ test("3.58 · the live cloud prep attempts count against the cloud cap beside th
   await poolRun({ found: work(["a", "b", "z"]), cloud: both.cloud });
   assert.deepEqual(both.fires, [], "one live lane and one live prep fill a cap of two");
   assert.equal(await both.cloud.wants(), false);
+});
+
+test("3.58 · the pool run with no preps injected counts the live cloud prep attempts in its lanes folder's question-prep journals against the cloud cap: a cloud-routed journal with no outcome takes the room, and with none live the overflow goes on to want a trigger", async (t) => {
+  const NO_ROOM = "cloud overflow is switched on but has no trigger or token";
+  const spillWith = async (journals) => {
+    const b = await box(t, { survey: async () => poolWork(["a"]), maxLanes: async () => 1, count: async () => 1, cloudConfig: { enabled: true, cap: 1, reviews: true } });
+    b.secretsFile = join(b.lanesDir, "no-secrets.json");
+    await mkdir(join(b.lanesDir, "question-prep"));
+    for (const [name, journal] of Object.entries(journals)) await writeFile(join(b.lanesDir, "question-prep", `${name}.questions.json`), JSON.stringify(journal));
+    assert.equal(await main(["pool"], b), 0);
+    return b.lines;
+  };
+  const attempt = { questions: ["question_000000000001"], startedAt: "2026-10-08T03:30:00.000Z", unit: "question-prep-1-0a1b2c3d", route: "cloud", cloud: { session: "session_prep" } };
+  const idle = await spillWith({});
+  assert.ok(idle.some((line) => line.includes(NO_ROOM)), `with no prep live the one cloud place is free, so the overflow asks for a trigger:\n${idle.join("\n")}`);
+  const finished = await spillWith({ "prep-1": { ...attempt, outcome: { state: "succeeded", at: "2026-10-08T03:40:00.000Z" } }, "prep-2": { ...attempt, route: "box" } });
+  assert.ok(finished.some((line) => line.includes(NO_ROOM)), "a finished cloud attempt and a box attempt take no cloud place");
+  const live = await spillWith({ "prep-1": attempt });
+  assert.equal(live.some((line) => line.includes(NO_ROOM)), false, `one live cloud prep under a cap of one takes the room, so the overflow wants nothing:\n${live.join("\n")}`);
 });

@@ -47,10 +47,11 @@ function parkIncrementTool(define: Define): void {
       wait_for_owner_why: z.string().min(1).optional().describe("With wait_for_owner, required: what his action protects or unblocks, in a line"),
       wait_for_owner_rank: z.number().int().min(1).optional().describe("With wait_for_owner: where it ranks among his actions, 1 first"),
       machine: z.string().min(1).optional().describe("The one machine that can take it, by the short name Machines knows it by, or \"cloud\" for work only a cloud container can prove (no dispatcher takes it); leave it out when any machine can"),
+      estimate_hours: z.number().positive().optional().describe("The hours its claim should be held, a positive number, which the watcher's time limit uses instead of the default; leave it out to keep the default"),
       pool: z.literal("never").optional().describe("\"never\": the pool never dispatches it, as a drill's scratch increment; leave it out for ordinary work"),
       outcome: z.object({ disposition, pr, note }).optional().describe("Only for work that already landed without being parked: how it closed"),
     }),
-    async ({ arc, title, objective, body, capabilities, none_needed, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, pool, outcome }, { library, storytree, writer }) => {
+    async ({ arc, title, objective, body, capabilities, none_needed, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }, { library, storytree, writer }) => {
       if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
       const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
       if ("refused" in named) return named.refused;
@@ -66,6 +67,7 @@ function parkIncrementTool(define: Define): void {
         ...(remedies === undefined ? {} : { remedies }),
         ...(held_on === undefined ? {} : { heldOn: held_on }),
         ...(named.machine === undefined ? {} : { machine: named.machine }),
+        ...(estimate_hours === undefined ? {} : { estimateHours: estimate_hours }),
         ...(pool === undefined ? {} : { pool }),
         ...(waits_on === undefined ? {} : { waits: waits_on.map(({ increment: on, reason }) => ({ on, reason })) }),
         ...(wait_for_owner === undefined ? {} : { waitsFor: [{ releaser: "owner" as const, note: wait_for_owner, ...(wait_for_owner_why === undefined ? {} : { why: wait_for_owner_why }), ...(wait_for_owner_rank === undefined ? {} : { rank: wait_for_owner_rank }) }] }),
@@ -391,10 +393,11 @@ export interface IncrementChanges {
   capabilities?: string[] | undefined;
   none_needed?: string | undefined;
   machine?: string | undefined;
+  estimate_hours?: number | "none" | undefined;
   escape?: { caused_by: string; commit?: string | undefined; story: string } | "none" | undefined;
 }
 
-export async function incrementFields(target: string, { capabilities, none_needed, machine, escape }: IncrementChanges, call: Call): Promise<{ fields: Record<string, unknown> } | { refused: Answer }> {
+export async function incrementFields(target: string, { capabilities, none_needed, machine, estimate_hours, escape }: IncrementChanges, call: Call): Promise<{ fields: Record<string, unknown> } | { refused: Answer }> {
   if (capabilities !== undefined) {
     const had = ((await call.library.get(target))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
     const shared = await sharedCapability(target, capabilities.filter((capability) => !had.includes(capability)), call);
@@ -407,6 +410,7 @@ export async function incrementFields(target: string, { capabilities, none_neede
       ...(capabilities === undefined ? {} : { capabilities }),
       ...(none_needed === undefined ? {} : { noneNeeded: none_needed === "none" ? undefined : none_needed }),
       ...(named ?? {}),
+      ...(estimate_hours === undefined ? {} : { estimateHours: estimate_hours === "none" ? undefined : estimate_hours }),
       ...(escape === undefined ? {} : { escape: escape === "none" ? undefined : { causedBy: escape.caused_by, ...(escape.commit === undefined ? {} : { commit: escape.commit }), story: escape.story } }),
     },
   };

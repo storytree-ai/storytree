@@ -3,11 +3,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
-import { withLibrary } from "../testing/library.js";
+import { withLibrary } from "@storytree/library/testing/pg";
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptJournal } from "./testing/question-prep.js";
 
-test("18.5 · a run's nonzero exit, or an end mark with no exit, tells an FYI for its question naming the run and the code, once, leaving another question's running attempt untouched, and a question raised meanwhile started its own attempt at once", async () => {
+test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for its question naming the run and the code, once, leaving another question's running attempt untouched, and a question raised meanwhile started its own attempt at once", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0], Q[1]]);
     assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0]], [Q[1]]]);
@@ -54,7 +54,7 @@ test("18.5 · a run's nonzero exit, or an end mark with no exit, tells an FYI fo
   });
 });
 
-test("18.5 · a launch that throws tells \"Question prep failed\" with the launch error for its question, reports them failed, and leaves no prep mark or prediction; the failed run blocks no later start of another question", async () => {
+test("6.1 · a launch that throws tells \"Question prep failed\" with the launch error for its question, reports them failed, and leaves no prep mark or prediction; the failed run blocks no later start of another question", async () => {
   await withLibrary(async (library) => {
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
     const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
@@ -131,7 +131,7 @@ test("18.5 · a launch that throws tells \"Question prep failed\" with the launc
   });
 });
 
-test("18.5 · a launch that rejects is told the same way, for each question's own attempt, with the rejection's message", async () => {
+test("6.1 · a launch that rejects is told the same way, for each question's own attempt, with the rejection's message", async () => {
   await withBox(async (box) => {
     const woke = await box.wake([Q[0], Q[1]], {
       launch: async (run) => {
@@ -160,7 +160,7 @@ test("18.5 · a launch that rejects is told the same way, for each question's ow
 });
 
 
-test("18.5 · exit 0 without its attempt report is durably failed with session and diagnostic evidence, recorded and told before its markers, with the outcome persisted before only its own pid is cleaned", async () => {
+test("6.1 · exit 0 without its attempt report is durably failed with session and diagnostic evidence, recorded and told before its markers, with the outcome persisted before only its own pid is cleaned", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;

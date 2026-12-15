@@ -259,13 +259,14 @@ test("4.55 · news that resizes the opened map's parts redraws the open microsco
 
 test("4.55 · drawing the panel's behaviours again replaces nothing, though the island the map now publishes would draw the open microscope differently", async () => {
   shelveRoadsOn(undefined);
-  publishIsland(STORY, { ...stand, parts: [] });
+  const undrawn = "undrawn";
+  const elsewhere = microscope({ ...plan, story: undrawn, names: new Map([[undrawn, "Story undrawn"], ...titles]) }, { [undrawn]: { ...survey, edges: survey.edges!.map((edge) => ({ ...edge, story: undrawn })) } });
   const host = new Window().document.createElement("aside") as unknown as HTMLElement;
   host.ownerDocument.body.appendChild(host as never);
-  host.innerHTML = scopeSection(scope, "a");
+  host.innerHTML = scopeSection(elsewhere, "a");
   const kept = host.querySelector(".panel-microscope")!, before = kept.outerHTML;
   assert.ok(kept.querySelector("circle.scope-coast") !== null, "drawn on a round land, as the map had no island to open");
-  publishIsland(STORY, stand);
+  publishIsland(undrawn, stand);
   panelScope().draw(host);
   assert.ok(host.querySelector(".panel-microscope") === kept, "the same element");
   assert.equal(kept.outerHTML, before);

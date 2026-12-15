@@ -185,6 +185,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/arc-surface':
+        specifier: workspace:*
+        version: link:../arc-surface
       '@storytree/property-checks':
         specifier: workspace:*
         version: link:../property-checks
@@ -325,19 +328,40 @@ importers:
 
   packages/arc-surface:
     dependencies:
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../leases
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../session-management
     devDependencies:
+      '@storytree/project-and-caller':
+        specifier: workspace:*
+        version: link:../project-and-caller
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../property-checks
+      '@storytree/surface-feedback':
+        specifier: workspace:*
+        version: link:../surface-feedback
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
       '@types/node':
         specifier: ^24.13.6
         version: 24.13.6
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       happy-dom:
         specifier: 'catalog:'
         version: 20.14.5
+      pg:
+        specifier: ^8.23.0
+        version: 8.23.0
       tsx:
         specifier: ^4.23.15
         version: 4.23.15

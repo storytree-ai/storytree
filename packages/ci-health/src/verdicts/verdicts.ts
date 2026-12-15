@@ -43,13 +43,15 @@ function pytestTests(text: string): PytestTest[] {
 export type Verdict = { state: "passing" | "failing" | "not-checked"; passed: number; failed: number; skipped: number; total: number; note: string; skip?: SkipKind; tests?: string[] };
 
 export function proofsAt(tree: PlanTree, files: readonly SourceFile[]): StoryProofs[] {
-  const importedBy = importedPytest(tree, files);
+  const ownedByFolder = folderOwned(tree, files);
   return tree.stories.map((story) => {
     const packages = packagesOf(story);
     const own = packages[0]!;
     const owned = files.filter((file) => packages.some((name) => file.path.startsWith(`packages/${name}/`)));
-    const sources = owned.filter((file) => !file.path.endsWith(".py"));
-    const pytest = new Map([...owned, ...files.filter((file) => importedBy.get(file.path) === story.id)].filter((file) => PYTEST_FILE.test(file.path)).map((file) => [file.path, pytestTests(file.text)] as const));
+    const held = new Set(owned);
+    for (const file of files) if (ownedByFolder.get(file.path) === story.id) held.add(file);
+    const sources = [...held].filter((file) => !file.path.endsWith(".py"));
+    const pytest = new Map([...held].filter((file) => PYTEST_FILE.test(file.path)).map((file) => [file.path, pytestTests(file.text)] as const));
     const titles = new Map<string, { numbers: string[]; package?: string }>();
     const helped: { number: string; title: string }[] = [];
     if (sources.length > 0) {
@@ -77,12 +79,12 @@ export function proofsAt(tree: PlanTree, files: readonly SourceFile[]): StoryPro
   });
 }
 
-function importedPytest(tree: PlanTree, files: readonly SourceFile[]): Map<string, string> {
+function folderOwned(tree: PlanTree, files: readonly SourceFile[]): Map<string, string> {
   const built = tree.stories.filter(({ mapped }) => mapped === undefined).flatMap((story) => packagesOf(story));
   const folders = tree.stories.flatMap(({ id, mapped, folders }) => [...(mapped?.folders ?? []), ...(folders ?? [])].map((folder) => ({ id, folder: folder.replace(/^\.\/?|\/$/g, "") })));
   const owners = new Map<string, string>();
   for (const { path } of files) {
-    if (!PYTEST_FILE.test(path) || built.some((name) => path.startsWith(`packages/${name}/`))) continue;
+    if (built.some((name) => path.startsWith(`packages/${name}/`))) continue;
     const holding = folders.filter(({ folder }) => folder === "" || path.startsWith(`${folder}/`));
     const deepest = Math.max(...holding.map(({ folder }) => folder.length));
     const at = holding.filter(({ folder }) => folder.length === deepest);

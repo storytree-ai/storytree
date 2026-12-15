@@ -18,7 +18,7 @@ const reading = {
   legs: { checks: 19, queue: 19, pulls: [] },
   queue: { reds: 43, runs: 152 },
   cycles: { runs: 2.3, failed: 0.6 },
-  reviews: { mean: 3.4, pulls: 31, most: 9 },
+  reviews: { code: { mean: 1.3, pulls: 28, most: 3 }, test: { mean: 1.7, pulls: 31, most: 4 } },
   friction: { filed: 7, recurrences: 12 },
   now: { inCi: 2, inQueue: 1 },
   usage: [
@@ -64,11 +64,12 @@ const inRail = (found, open) => {
       assert.ok(line.box.right <= found.rail.right + 0.5, `${line.text} within the rail's width`);
     }
   }
-  assert.deepEqual(found.bars.map(bar => bar.lines.length), [4, 1, 2]);
+  assert.deepEqual(found.bars.map(bar => bar.lines.length), [5, 1, 2]);
   assert.equal(found.bars[0].lines[0].text.startsWith('42 min to merge'), true);
   assert.equal(found.bars[0].lines[1].text, 'Checks 19 min · Queue 19 min');
   assert.equal(found.bars[0].lines[2].text, '2.3 CI cycles, 0.6 failed');
-  assert.equal(found.bars[0].lines[3].text, '3.4 reviews to merge');
+  assert.equal(found.bars[0].lines[3].text, '1.3 code reviews');
+  assert.equal(found.bars[0].lines[4].text, '1.7 test reviews');
   assert.equal(found.bars[1].lines[0].text, 'Friction 7 this week');
   assert.match(found.bars[2].lines[0].text, /^Claude\b/);
   assert.match(found.bars[2].lines[1].text, /^Kimi\b/);
@@ -76,14 +77,15 @@ const inRail = (found, open) => {
   const shown = found.bars.filter(bar => bar.open).flatMap(bar => bar.lines);
   assert.equal(found.rows, shown.length, 'one figure to a line');
   const hover = found.hover.split('\n');
-  assert.equal(hover.length, 9, 'hover: repository, time-to-merge meaning, Checks and Queue meaning, CI-cycles meaning, reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
+  assert.equal(hover.length, 10, 'hover: repository, time-to-merge meaning, Checks and Queue meaning, CI-cycles meaning, code reviews meaning, test reviews meaning, friction meaning, Claude week, Kimi month, Kimi five hours');
   assert.equal(hover[2], 'Checks and Queue: the median passing pull-request run and the median passing merge-queue run over the last 7 days; independent medians, so they do not add up to time to merge.');
   assert.match(hover[3], /^CI cycles: /);
-  assert.equal(hover[4], "Reviews to merge: the mean of the reviews taken (the QA ledger's code and test slices both) per pull request merged in the last 7 days with a reviewed increment, over 31 pull requests, the most 9; the builder's and test writer's answering turns between reviews are not counted, as the ledger does not record them.");
-  assert.equal(hover[5], 'Friction: the friction reports filed in the last 7 days, 7, and the recurrences added to any report in those 7 days, 12.');
-  assert.match(hover[6], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, \d+ min ago$/);
-  assert.match(hover[7], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
-  assert.match(hover[8], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
+  assert.equal(hover[4], "Code reviews: the mean of the code slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a code-reviewed increment, over 28 pull requests, the most 3; the builder's answering turns between reviews are not counted, as the ledger does not record them.");
+  assert.equal(hover[5], "Test reviews: the mean of the test slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a test-reviewed increment, over 31 pull requests, the most 4; the test writer's answering turns between reviews are not counted, as the ledger does not record them.");
+  assert.equal(hover[6], 'Friction: the friction reports filed in the last 7 days, 7, and the recurrences added to any report in those 7 days, 12.');
+  assert.match(hover[7], /^Claude week: 42% of its limit, resets \w{3} \d{1,2}:\d{2} · Claude Code status line on mint, \d+ min ago$/);
+  assert.match(hover[8], /^Kimi month: 7% of its limit, resets \w{3} \d{1,2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
+  assert.match(hover[9], /^Kimi five hours: 61% of its limit, resets \w{3} \d{1,2}:\d{2} · Kimi Code CLI usage route on mint, \d+ h ago$/);
 };
 const gone = page => page.evaluate(() => {
   const element = document.querySelector('.ci-times');
@@ -122,7 +124,7 @@ await runCapture({
     expect: found => {
       assert.deepEqual(found.bars.map(bar => bar.open), [true, false, true], 'the clicked bar collapsed, the others open');
       assert.ok(found.bars[1].box.height < found.bars[0].box.height / 2, 'a collapsed bar is its header alone');
-      assert.deepEqual(found.bars.map(bar => bar.lines.length), [4, 1, 2], 'its figures are still carried');
+      assert.deepEqual(found.bars.map(bar => bar.lines.length), [5, 1, 2], 'its figures are still carried');
     },
   }, {
     name: 'map-with-rail-collapsed',

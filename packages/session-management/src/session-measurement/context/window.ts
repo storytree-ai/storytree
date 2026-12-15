@@ -1,6 +1,6 @@
 import type { Line } from "@storytree/library";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
-import { labelOf } from "../activity/labels.js";
+import { labelOf } from "../../activity/labels.js";
 import { NOTHING_STORED, readTranscriptFile, transcriptOf, type TranscriptReader } from "./context.js";
 import { isRecord, jsonLines, type JsonRecord } from "./transcript.js";
 

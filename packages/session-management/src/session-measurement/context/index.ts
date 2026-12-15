@@ -1,5 +1,4 @@
 export { claudeCodeTokens, codexTokens, contextReading, NOTHING_STORED, readContext, readingLines, readTranscriptFile, reportedUsageOf, transcriptOf, type ReportedUsage } from "./context.js";
-export { tokensSpent } from "./spent.js";
 export { ContextFold } from "./context.js";
 export type { ContextReading, ModelUsage, NamedTranscript, StoredAt, TokenCount, TranscriptReader } from "./context.js";
 export { CHARS_PER_TOKEN, callGroup, claudeCodeComposition, codexComposition, readsOnly } from "./composition.js";

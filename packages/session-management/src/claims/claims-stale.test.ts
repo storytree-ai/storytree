@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, type Library } from "@storytree/library";
-import { ACTIVITY_DATABASE } from "../activity/index.js";
+import { queueOf } from "@storytree/leases";
+import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
 import { readClaim, readClaims } from "../index.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
@@ -312,5 +313,61 @@ test("5.79 · a claim standing on a closed increment is on the stale-claim workl
     assert.deepEqual(await releaseFor(as("C", { quietMs }), done, "A", "its increment closed"), { ok: true });
     assert.deepEqual((await readClaims(log, project, { quietMs })).map(({ increment, session }) => [increment, session]), [[open, "B"]]);
     assert.equal(await statusOf(library, arc, done), "closed", "a closed increment is not returned");
+  });
+});
+
+test("5.107 · holders that are quiet but not dead (idle, gone by silence, stopped, closed out) are not freed by a read of the claims or a take of another claim: their claims and leases stand and each stays on the stale-claim worklist", async () => {
+  await withWorld(async ({ log, project, library, as }) => {
+    const quietMs = 1_000;
+    const { park } = await arcOf(library);
+    const [idle, gone, stopped, closedOut, other] = [await park("idle"), await park("gone"), await park("stopped"), await park("closed out"), await park("another")];
+    assert.equal((await claim(as("A"), idle, "driving it")).ok, true);
+    assert.equal((await claim(as("C"), gone, "driving it")).ok, true);
+    assert.equal((await claim(as("E"), stopped, "driving it")).ok, true);
+    assert.equal((await claim(as("D"), closedOut, "driving it")).ok, true);
+    const store = await connect({ url: testServerUrl() });
+    try {
+      await (await store.ownDatabase(ACTIVITY_DATABASE)).query("UPDATE activity SET at = at - interval '13 hours' WHERE project = $1 AND session = 'C'", [project]);
+    } finally {
+      await store.close();
+    }
+    await log.append(project, { session: "E", harness: "claude-code", source: "hook", kind: "session-ended", reason: "other" });
+    await log.append(project, { session: "D", harness: "codex", source: "tool", kind: "closed-out", safe: true, why: "finished", running: 0 });
+    await clockPastLastLine(log, project, quietMs + 300, "the idle holder to be quiet for longer than the quiet time");
+
+    const reading = async () => (await readClaims(log, project, { quietMs })).map(({ increment, session, holder, quiet }) => [increment, session, holder, quiet?.because]).sort();
+    const expected = [[idle, "A", "idle", "idle"], [gone, "C", "idle", "gone"], [stopped, "E", "idle", "stopped"], [closedOut, "D", "idle", "closed-out"]].sort();
+    assert.deepEqual(await reading(), expected, "each reads quiet for its own reason");
+    assert.equal((await claim(as("B", { quietMs }), other, "taking another claim")).ok, true);
+    assert.deepEqual(await reading(), [...expected, [other, "B", "live", undefined]].sort(), "the read and the take left every claim standing");
+    assert.deepEqual((await log.since(project, 0)).lines.filter((line) => line.kind === "released"), [], "nothing was released");
+    for (const [id, session] of [[idle, "A"], [gone, "C"], [stopped, "E"], [closedOut, "D"]] as const) {
+      assert.deepEqual((await queueOf(await log.leases(), `claim:${project}/${id}`)).map((entry) => entry.session), [session], `${session}'s lease stands`);
+    }
+
+    const worklist = await staleClaims({ log, project, folder: "." }, { quietMs, allOpenPulls: async () => new Map() });
+    assert.deepEqual(worklist.claims.map(({ increment, holder }) => [increment, holder]).sort(), [[idle, "A"], [gone, "C"], [stopped, "E"], [closedOut, "D"]].sort());
+  });
+});
+
+test("5.107 · a holder its own machine reads dead is not on the stale-claim worklist, while a quiet holder seen after that machine's restart is", async () => {
+  await withWorld(async ({ log, project, library, as }) => {
+    const mint = await openActivityLog(testServerUrl(), { machine: "mint" });
+    try {
+      const quietMs = 1_000;
+      const { park } = await arcOf(library);
+      const [dead, alive] = [await park("dead lane"), await park("quiet lane")];
+      assert.equal((await claim(as("A", { log: mint }), dead, "driving it")).ok, true);
+      await clockPastLastLine(log, project, 20, "the clock to pass the dead holder's last line");
+      const restarted = { machine: "mint", at: new Date() };
+      await clockPastLastLine(log, project, 20, "the clock to pass the restart");
+      assert.equal((await claim(as("C", { log: mint }), alive, "driving it")).ok, true);
+      await clockPastLastLine(log, project, quietMs + 300, "the surviving holder to be quiet for longer than the quiet time");
+
+      const worklist = await staleClaims({ log, project, folder: "." }, { quietMs, restarted, allOpenPulls: async () => new Map() });
+      assert.deepEqual(worklist.claims.map(({ increment, holder }) => [increment, holder]), [[alive, "C"]], "only the holder seen since the restart is listed");
+    } finally {
+      await mint.close();
+    }
   });
 });

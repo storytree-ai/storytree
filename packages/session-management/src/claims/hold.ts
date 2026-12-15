@@ -1,4 +1,4 @@
-import { holdLease, LeaseOutage, queueOf, releaseLease, type QueueEntry } from "@storytree/leases";
+import { expireLease, holdLease, LeaseOutage, moveLease, queueOf, type QueueEntry } from "@storytree/leases";
 import { saysUnreachable } from "@storytree/library/connection-error";
 import type { Line } from "@storytree/library";
 
@@ -27,12 +27,12 @@ export async function holdFor(scope: LeaseScope, id: string, lessee: Lessee, liv
 }
 
 export async function dropHold(scope: LeaseScope, id: string, session: string): Promise<void> {
-  await releaseLease({ db: await scope.log.leases(), key: keyOf(scope.project, id), session });
+  await expireLease({ db: await scope.log.leases(), key: keyOf(scope.project, id), session, ending: "released" });
 }
 
 export async function moveHold(scope: LeaseScope, id: string, from: string, to: Lessee): Promise<void> {
-  await dropHold(scope, id, from);
-  await holdFor(scope, id, to, (entry) => entry.session === to.session);
+  const moved = await moveLease({ db: await scope.log.leases(), key: keyOf(scope.project, id), from, to: { ...holderOf(to), session: to.session }, by: "holdForPull", reason: to.reason });
+  if (!moved) await holdFor(scope, id, to, (entry) => entry.session === to.session);
 }
 
 export async function dropEnded(scope: LeaseScope, standing: readonly Line[]): Promise<void> {
@@ -43,7 +43,7 @@ export async function dropEnded(scope: LeaseScope, standing: readonly Line[]): P
     for (const entry of await queueOf(db)) {
       if (!entry.key.startsWith(prefix) || entry.session === undefined) continue;
       if (stands.get(entry.key.slice(prefix.length))?.session === entry.session) continue;
-      await releaseLease({ db, key: entry.key, session: entry.session });
+      await expireLease({ db, key: entry.key, session: entry.session, ending: "released" });
     }
   } catch (error) {
     if (!(error instanceof LeaseOutage) && !(error instanceof Error && saysUnreachable(error))) throw error;

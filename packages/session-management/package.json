@@ -28,7 +28,7 @@
     "./schedules/pool-record": "./src/schedules/pool-record.ts",
     "./activity": "./src/activity/index.ts",
     "./activity/verbs": "./src/sessions/verbs.ts",
-    "./measures/verbs": "./src/measures/verbs.ts"
+    "./measures/verbs": "./src/session-measurement/lanes/verbs.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

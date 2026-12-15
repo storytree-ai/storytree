@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { openActivityLog, type ActivityLog } from "../activity/index.js";
+import { openActivityLog, type ActivityLog } from "../../activity/index.js";
 import { setSetting } from "@storytree/project-and-caller";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, testServerDataDir, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";

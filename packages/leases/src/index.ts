@@ -49,7 +49,7 @@ const tables: readonly string[] = [
   `CREATE OR REPLACE TRIGGER lease_tickets_ended AFTER DELETE ON lease_tickets FOR EACH ROW EXECUTE FUNCTION lease_tickets_ended()`,
 ];
 
-type Ending = "released" | "refused" | "abandoned" | "reaped";
+type Ending = "released" | "refused" | "abandoned" | "reaped" | "moved";
 
 const markEnding = (client: pg.PoolClient, ending: Ending): Promise<unknown> => client.query("SELECT set_config('storytree.lease_ending', $1, true)", [ending]);
 
@@ -148,7 +148,43 @@ export async function releaseLease(
     await deleteAs(first, "released", "ticket = $1", [ticket]);
     return;
   }
-  return (await deleteAs(first.db, "released", "key = $1 AND session = $2", [first.key, first.session])) === 1;
+  return expireLease({ ...first, ending: "released" });
+}
+
+export async function expireLease({ db, key, session, ending }: { readonly db: pg.Pool; readonly key: string; readonly session: string; readonly ending: Ending }): Promise<boolean> {
+  return (await deleteAs(db, ending, "key = $1 AND session = $2", [key, session])) === 1;
+}
+
+export async function moveLease({ db, key, from, to, by, reason }: { readonly db: pg.Pool; readonly key: string; readonly from: string; readonly to: LeaseHolder & { readonly session: string }; readonly by: string; readonly reason: string }): Promise<boolean> {
+  const client = await db.connect().catch((error: unknown): never => {
+    throw isOutage(error) ? new LeaseOutage(error) : error;
+  });
+  client.on("error", ignore);
+  let failed = false;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [key]);
+    await markEnding(client, "moved");
+    const { rowCount } = await client.query("DELETE FROM lease_tickets WHERE key = $1 AND session = $2", [key, from]);
+    if (rowCount === 1) {
+      const already = await client.query("UPDATE lease_tickets SET held_at = COALESCE(held_at, now()) WHERE key = $1 AND session = $2", [key, to.session]);
+      if (already.rowCount === 0) {
+        await client.query(
+          "INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at, moved_by, moved_reason) VALUES ($1, $2, $3, $4, $5, now(), $6, $7)",
+          [key, to.session, to.reason, to.machine, to.pid, by, reason],
+        );
+      }
+    }
+    await client.query("COMMIT");
+    return rowCount === 1;
+  } catch (error) {
+    failed = true;
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw isOutage(error) ? new LeaseOutage(error) : error;
+  } finally {
+    client.off("error", ignore);
+    client.release(failed);
+  }
 }
 
 export function takeLease(options: TakeLeaseOptions & { readonly policy: "refuse" }): Promise<Lease | undefined>;

@@ -447,10 +447,11 @@ test("5.17 a holder last seen on this machine before it restarted is taken over 
         assert.ok(!refused.ok && refused.refused === "held", why);
       }
 
-      assert.equal((await readClaims(log, project, { restarted }))[0]?.holder, "idle", "the board reads A's claim as free");
+      await readClaims(log, project, { restarted });
+      assert.deepEqual(await readClaims(log, project, { restarted }), [], "the read freed A's claim");
       const resumed = await claim({ ...as("B"), restarted }, emailForm, "resuming A's work");
       assert.ok(resumed.ok);
-      assert.equal(resumed.takenOverFrom?.session, "A");
+      assert.equal(resumed.takenOverFrom, undefined, "A's claim was already free, so there is nothing to take over");
       assert.deepEqual((await readClaims(log, project)).map(({ session }) => session), ["B"]);
 
       assert.equal((await claim(as("A", { log: mint }), passwordReset, "a live A on mint")).ok, true);

@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 
-import type { ActivityLog } from "../activity/index.js";
+import type { ActivityLog } from "../../activity/index.js";
 import type { Line } from "@storytree/library";
-import { labelOf } from "../activity/labels.js";
+import { labelOf } from "../../activity/labels.js";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
 import { claudeCodeCompositionFold, codexCompositionFold, type Composition, type CompositionFold } from "./composition.js";
 import { contextGuidance, type ContextGuidance } from "./guidance.js";

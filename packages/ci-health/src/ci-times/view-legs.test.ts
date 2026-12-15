@@ -16,7 +16,7 @@ const BASE: CiTimesReading = {
   queue: { reds: 22, runs: 100 },
   now: { inCi: 2, inQueue: 1 },
 };
-const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const LEGS_ITEM = '<span class="ci-times-item" data-ci-times="legs">Checks 13 min · Queue 14 min</span>';
 const CYCLES_LINE = "2.3 CI cycles, 0.7 failed";
 const USAGE = [{ engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];

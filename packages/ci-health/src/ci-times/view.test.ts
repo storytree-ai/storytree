@@ -55,7 +55,7 @@ function host() {
   return shown;
 }
 
-const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 
 test("6.6 · the rail's lower section shows the figures as a CI bar named 'CI' holding only the median time to merge and its sparkline, open at first, with only their hover, when the reading has no cycles, and nothing with nothing recorded", async (t) => {
   const shown = host();
@@ -69,7 +69,7 @@ test("6.6 · the rail's lower section shows the figures as a CI bar named 'CI' h
       "To merge: ready for review to merged, the median of 40 pull requests this week; the bars, each day's median over two weeks, last week's dimmed.",
     ].join("\n"),
   });
-  assert.match(shown.innerHTML, /<span class="ci-times-item" data-ci-times="to-merge">36 min to merge /);
+  assert.match(shown.innerHTML, /<span class="ci-times-item" data-ci-times="to-merge">36 min /);
   for (const removed of [/57 min last week/, /Run 13 min|Run:/, /Windows slowest|slowest:/, /Queue reds 22%|Queue reds:/, /In CI 2|In CI and in queue:/, /in queue 1/]) {
     assert.doesNotMatch(shown.innerHTML, removed);
     assert.doesNotMatch(shown.title, removed);
@@ -215,9 +215,26 @@ test("6.6 · the hover says, after the CI cycles line, one line per present revi
   assert.deepEqual(await hoverOf(undefined), []);
 });
 
+test("6.6 · the CI bar says 'To merge' once, as the label of one row, followed by its values in order: the time and sparkline, Checks and Queue, CI cycles, code reviews, test reviews, none of them repeating 'to merge'", () => {
+  const reading: CiTimesReading = { ...FULL, legs: { checks: 19, queue: 19, pulls: [] } };
+  const html = renderCiTimes(reading, NOW);
+  const ci = /<details\b[^<>]*data-ci-bar="ci"[^<>]*>([\s\S]*?)<\/details>/.exec(html)![1]!.replace(/<summary\b[\s\S]*?<\/summary>/, "");
+  assert.ok(ci.startsWith('<div class="ci-times-row" data-ci-times="merge-row"><span class="ci-times-label">To merge</span><span class="ci-times-values"><span class="ci-times-item" data-ci-times="to-merge">36 min '), ci);
+  assert.ok(ci.endsWith("</span></div>"), "the row closes after the last value");
+  assert.deepEqual([...ci.matchAll(/data-ci-times="([^"]*)"/g)].map(([, kind]) => kind), ["merge-row", "to-merge", "legs", "cycles", "code-reviews", "test-reviews"]);
+  assert.equal((strip(ci).match(/to merge/gi) ?? []).length, 1, "'to merge' appears once in the CI bar's text");
+  assert.equal((ci.match(/class="ci-times-label"/g) ?? []).length, 1);
+  assert.deepEqual(bars(html)[0]!.lines, [MERGE, "Checks 19 min · Queue 19 min", CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"]);
+  assert.equal(ciTimesLines(reading, NOW).toMerge, "36 min");
+  assert.equal(ciTimesLines({ ...READING, toMerge: { ...READING.toMerge, median: 95 } }, NOW).toMerge, "1 h 35");
+  const alone = /<details\b[^<>]*data-ci-bar="ci"[^<>]*>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/.exec(renderCiTimes(READING, NOW))![1]!;
+  assert.match(alone, /^<div class="ci-times-row" data-ci-times="merge-row"><span class="ci-times-label">To merge<\/span><span class="ci-times-values"><span class="ci-times-item" data-ci-times="to-merge">36 min [\s\S]*<\/span><\/span><\/div>$/, "with no other figure the row holds the time alone");
+  assert.deepEqual([...alone.matchAll(/data-ci-times="([^"]*)"/g)].map(([, kind]) => kind), ["merge-row", "to-merge"]);
+});
+
 test("6.6 · a long time to merge is said in hours, without last week's figure or the recording's age", () => {
   const slow: CiTimesReading = { ...READING, toMerge: { ...READING.toMerge, median: 95, was: 150 }, readAt: "2026-11-10T09:00:00.000Z" };
-  const expected = "1 h 35 to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+  const expected = "1 h 35 ▅▆·▅▆▆█▃▂▁▂▂▂▂";
   for (const reading of [
     slow,
     { ...slow, readAt: "2026-11-07T12:00:00.000Z" },

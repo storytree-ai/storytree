@@ -5,6 +5,7 @@ import path from "node:path";
 import { cloudQuestion, cloudSettlement, liveCloudPreps } from "./question-prep-cloud.js";
 
 export { liveCloudPreps };
+export { prepUnitCommand } from "./question-prep-unit-command.js";
 
 const FAILED_TITLE = "Question prep failed";
 const LAUNCHER = "question prep launcher";
@@ -397,8 +398,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
         for (const question of attempt.questions) running.add(question);
         continue;
       }
-      named.attempt = settledCloud;
-      attempt = settledCloud;
+      attempt = named.attempt = settledCloud;
       if (settledCloud.outcome?.state === "failed") for (const question of settledCloud.questions) retried.add(question);
       await saveAttempt(dir, named);
     }
@@ -578,33 +578,4 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     standing: settled.standing,
     said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
   };
-}
-
-const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
-
-export function prepUnitCommand(run: PrepRun, env: { readonly home: string; readonly path: string; readonly repoDir: string; readonly runLane: string }): string[] {
-  const script = [
-    `echo $$ > ${quoted(run.files.pid)}`,
-    `bash ${quoted(env.runLane)} ${quoted(run.files.brief)} ${quoted(run.files.log)} ${quoted(run.files.err)}`,
-    "status=$?",
-    `echo $status > ${quoted(run.files.exit)}`,
-    `echo $status > ${quoted(run.files.ended)}`,
-    "exit $status",
-  ].join("; ");
-  const forUnit = script.replaceAll("$", () => "$$").replaceAll("%", () => "%%");
-  const localBin = path.posix.join(env.home, ".local", "bin");
-  const entries = env.path.split(":").filter((entry) => entry !== "");
-  const unitPath = (entries.includes(localBin) ? entries : [...entries, localBin]).join(":");
-  return [
-    "systemd-run",
-    "--user",
-    "--collect",
-    `--unit=${run.unit ?? `question-${run.name}`}`,
-    `--setenv=PATH=${unitPath}`,
-    `--setenv=HOME=${env.home}`,
-    `--working-directory=${env.repoDir}`,
-    "bash",
-    "-c",
-    forUnit,
-  ];
 }

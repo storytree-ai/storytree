@@ -126,6 +126,7 @@ interface NamedAttempt {
 
 interface Settlement {
   running: Set<string>;
+  retried: Set<string>;
   concerns: PrepSummary[];
   standing: PrepSummary[];
   said: string;
@@ -349,7 +350,7 @@ function outcomeLine(named: NamedAttempt): string {
   return `- ${outcome.reason}${attempt}${outcome.sessionId === undefined ? "" : `; session ${outcome.sessionId}`}${outcome.diagnostic === undefined ? "" : `; diagnostic ${outcome.diagnostic}`}`;
 }
 
-function visibilityOf(attempts: readonly NamedAttempt[], current: ReadonlySet<string>): Omit<Settlement, "running"> {
+function visibilityOf(attempts: readonly NamedAttempt[], current: ReadonlySet<string>): Omit<Settlement, "running" | "retried"> {
   const unresolved = attempts.filter((named) => named.attempt.outcome?.state === "failed" && named.attempt.resolvedAt === undefined);
   const concerns = unresolved.filter((named) => current.has(named.name));
   const standing = unresolved.filter((named) => !current.has(named.name));
@@ -375,6 +376,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
   const attempts: NamedAttempt[] = [];
   const current = new Set<string>();
   const running = new Set<string>();
+  const retried = new Set<string>();
   for (const name of names) {
     let attempt: Attempt;
     try {
@@ -397,6 +399,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
       }
       named.attempt = settledCloud;
       attempt = settledCloud;
+      if (settledCloud.outcome?.state === "failed") for (const question of settledCloud.questions) retried.add(question);
       await saveAttempt(dir, named);
     }
     const exact = exactAttempt(name, attempt, files);
@@ -444,7 +447,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
     await atomicWrite(path.join(dir, `${name}.handled`), "");
   }
   await resolveEarlierFailures(dir, attempts, at);
-  return { running, ...visibilityOf(attempts, current) };
+  return { running, retried, ...visibilityOf(attempts, current) };
 }
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -519,7 +522,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   const { dir } = input;
   await mkdir(dir, { recursive: true });
   let settled = await settleEarlierRuns(input);
-  const pending = unique([...(await readPending(dir)), ...input.raised]);
+  const pending = unique([...(await readPending(dir)), ...input.raised, ...settled.retried]);
   const remaining: string[] = [];
   const started: PrepRun[] = [];
   const failed: string[] = [];
@@ -533,7 +536,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
       remaining.push(question);
       continue;
     }
-    const cloud = room > 0 ? cloudQuestion(question, input.places) : undefined;
+    const cloud = room > 0 && !settled.retried.has(question) ? cloudQuestion(question, input.places) : undefined;
     const start = await startQuestion(input, question, cloud);
     if (start.kind === "outage") outage = start.reason;
     if (start.kind === "outage" || start.kind === "held") {

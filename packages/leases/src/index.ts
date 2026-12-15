@@ -167,10 +167,13 @@ export async function moveLease({ db, key, from, to, by, reason }: { readonly db
     await markEnding(client, "moved");
     const { rowCount } = await client.query("DELETE FROM lease_tickets WHERE key = $1 AND session = $2", [key, from]);
     if (rowCount === 1) {
-      await client.query(
-        "INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at, moved_by, moved_reason) VALUES ($1, $2, $3, $4, $5, now(), $6, $7)",
-        [key, to.session, to.reason, to.machine, to.pid, by, reason],
-      );
+      const already = await client.query("UPDATE lease_tickets SET held_at = COALESCE(held_at, now()) WHERE key = $1 AND session = $2", [key, to.session]);
+      if (already.rowCount === 0) {
+        await client.query(
+          "INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at, moved_by, moved_reason) VALUES ($1, $2, $3, $4, $5, now(), $6, $7)",
+          [key, to.session, to.reason, to.machine, to.pid, by, reason],
+        );
+      }
     }
     await client.query("COMMIT");
     return rowCount === 1;

@@ -124,7 +124,7 @@ function chooses(level: ScopeLevel, child: ScopeLevel["children"][number]): stri
   return level.path.length === 1 || child.opens === child.id ? ` data-pick-capability="${attribute(child.id)}" role="button" tabindex="0"` : ` data-scope-to="${attribute(child.opens)}" role="button" tabindex="0"`;
 }
 
-const GATE_NAME = 24;
+const GATE_NAME = 24, GATE_LETTER = 4, GATE_LINE = 7.5;
 const cut = (name: string) => (name.length <= GATE_NAME ? name : `${name.slice(0, GATE_NAME - 1).trimEnd()}…`);
 
 export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false): string {
@@ -149,12 +149,27 @@ export function scopeDrawing(level: ScopeLevel, later: boolean | "bare" = false)
   const inner = shape === undefined || layout === undefined ? undefined : shape.whole !== undefined ? shape.whole.roads : knownIslandRoads(innerRoadsAsk(layout, shape.parts!.links, shape.crossings));
   const roads = (inner?.segments ?? []).map(({ pts }) => `M${pts.map((p) => at(put(p))).join("L")}`);
   const posts = outline === undefined || shape === undefined || layout === undefined ? level.gates.map((_, j) => gateAt(j, level.gates.length)) : postsOn(level, shape.crossings, outline, put, layout.centre);
-  const gates = level.gates.map(({ name, reaches }, j) => {
+  const written = level.gates.map(({ name, reaches }, j) => {
     const post = posts[j]!, out = Math.hypot(post.x, post.z) || 1, label = { x: post.x * (1 + 6 / out), z: post.z * (1 + 6 / out) };
     if (outline === undefined) for (const child of reaches) { const to = places.get(child); if (to !== undefined) roads.push(`M${at(post)}L${at(to)}`); }
-    const anchor = Math.abs(label.x) < 8 ? "middle" : label.x > 0 ? "start" : "end";
+    const shown = cut(globeName(name));
+    return { name, post, shown, x: label.x, y: label.z + (label.z > 0 ? 4 : label.z < -SCOPE_RADIUS + 20 ? -1 : 2), anchor: Math.abs(label.x) < 8 ? "middle" : label.x > 0 ? "start" : "end", width: shown.length * GATE_LETTER };
+  });
+  const spans = ({ x, anchor, width }: (typeof written)[number]) => { const left = anchor === "end" ? x - width : anchor === "middle" ? x - width / 2 : x; return [left, left + width] as const; };
+  const settled: typeof written = [];
+  for (const each of [...written].sort((a, b) => a.y - b.y)) {
+    for (let moved = true; moved;) moved = settled.some((other) => {
+      const [left, right] = spans(each), [from, to] = spans(other);
+      if (to <= left || right <= from || Math.abs(each.y - other.y) > GATE_LINE - 0.01) return false;
+      each.y = other.y + GATE_LINE;
+      if (each.anchor !== "middle") each.x = each.anchor === "start" ? Math.max(each.x, other.x) : Math.min(each.x, other.x);
+      return true;
+    });
+    settled.push(each);
+  }
+  const gates = written.map(({ name, post, shown, x, y, anchor }) => {
     const angle = (Math.atan2(post.z, post.x) * 180) / Math.PI;
-    return `<g class="scope-gate" data-scope-gate="${attribute(name)}" data-scope-post="${at(post)}"><rect x="-2.6" y="-1.4" width="5.2" height="2.8" transform="translate(${at(post)}) rotate(${fixed(angle)})"/><text x="${fixed(label.x)}" y="${fixed(label.z + (label.z > 0 ? 4 : label.z < -SCOPE_RADIUS + 20 ? -1 : 2))}" text-anchor="${anchor}">${text(cut(globeName(name)))}<title>${text(name)}</title></text></g>`;
+    return `<g class="scope-gate" data-scope-gate="${attribute(name)}" data-scope-post="${at(post)}"><rect x="-2.6" y="-1.4" width="5.2" height="2.8" transform="translate(${at(post)}) rotate(${fixed(angle)})"/><text x="${fixed(x)}" y="${fixed(y)}" text-anchor="${anchor}">${text(shown)}<title>${text(name)}</title></text></g>`;
   }).join("");
   const joined = new Set([...level.gates.flatMap(({ reaches }) => reaches), ...(inner?.segments ?? []).flatMap(({ links }) => links.flatMap((link) => link.split("->")))]);
   const junctions = [...places].filter(([id]) => joined.has(id))

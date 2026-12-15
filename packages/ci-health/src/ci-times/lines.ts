@@ -70,7 +70,7 @@ export function ciTimesLines(reading: CiTimesReading, now = new Date()): CiTimes
   const spark = sparkline(toMerge.days);
   const bound = run.bound === undefined ? "" : `, ${SYSTEMS[run.bound] ?? run.bound} slowest`;
   return {
-    toMerge: `${minutesSaid(toMerge.median)} to merge`,
+    toMerge: minutesSaid(toMerge.median),
     ...(hasLegs ? { legs: `Checks ${minutesSaid(legs.checks)} · Queue ${minutesSaid(legs.queue)}` } : {}),
     was: toMerge.was === undefined ? "" : `${minutesSaid(toMerge.was)} last week`,
     spark: { before: spark.slice(0, 7), week: spark.slice(7) },

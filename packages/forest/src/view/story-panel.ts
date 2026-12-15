@@ -44,7 +44,9 @@ function fold(kind: string, handle: string, inside: string): string {
 }
 
 function gateLinks(panel: StoryPanel, [one, other]: readonly [string, string], open: readonly string[] | undefined): string {
-  const links = (panel.edges ?? []).filter(({ from, to }) => (from === one && to === other) || (from === other && to === one));
+  const ends = (end: string): readonly string[] => panel.tops?.[end] ?? [end];
+  const [inOne, inOther] = [ends(one), ends(other)];
+  const links = (panel.edges ?? []).filter(({ from, to }) => (inOne.includes(from) && inOther.includes(to)) || (inOther.includes(from) && inOne.includes(to)));
   return `
     <section class="panel-gate" aria-label="Gate">
       ${links.length === 0 ? `<p class="panel-muted">No link joins these two capabilities directly.</p>` : links

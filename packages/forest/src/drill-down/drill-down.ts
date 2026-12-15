@@ -2,6 +2,7 @@ import type { AnnotatedContract, AnnotatedStory, AnnotatedTree, CapabilityStatus
 
 
 import { grove, type PartStates } from "../capability-tree/capability-tree.js";
+import { insideOf, plannedTops, topParts } from "../render/top-parts.js";
 import { microscope, type Microscope, type ScopeSurvey } from "./microscope.js";
 
 export interface ContractLine {
@@ -69,6 +70,7 @@ export interface StoryPanel {
   mapped?: { files?: number; lines?: number };
   checks?: ExtraCheck[];
   microscope?: Microscope;
+  tops?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface ExtraCheck {
@@ -138,7 +140,10 @@ export function drillDown(tree: AnnotatedTree, story: string, states: PartStates
     edges: edges.map(({ from, to }) => ({ from, to })),
     names,
   }, survey);
-  return { story: found.id, title: found.title, description: sentences(found.description), capabilities, ...(edges.length === 0 ? {} : { edges }), ...(mapped === undefined ? {} : { mapped }), ...(checks.length === 0 ? {} : { checks }), ...(scope === undefined ? {} : { microscope: scope }) };
+  const surveyed = survey[found.id];
+  const grouped = found.mapped === undefined ? plannedTops(found.id, found.capabilities, undefined) : topParts(found.id, found.capabilities, { files: surveyed?.files ?? [], imports: surveyed?.imports ?? [] });
+  const tops = Object.fromEntries(grouped.map((top) => [top.id, insideOf(top)]));
+  return { story: found.id, title: found.title, description: sentences(found.description), capabilities, ...(edges.length === 0 ? {} : { edges }), ...(mapped === undefined ? {} : { mapped }), ...(checks.length === 0 ? {} : { checks }), ...(scope === undefined ? {} : { microscope: scope }), ...(grouped.length === 0 ? {} : { tops }) };
 }
 
 function numbered<T extends { title: string }>(contracts: readonly T[]): T[] {

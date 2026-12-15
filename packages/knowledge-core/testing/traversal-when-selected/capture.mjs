@@ -15,15 +15,15 @@ const { seed, survey } = captureSeed('code-rows');
 const NOW = Date.now();
 const CHECKOUT = '/repo';
 const SESSIONS = {
-  builder: { minutes: 2, reason: 'Build the window replay', capability: 'capability_062b84e5c6b0', story: 'The knowledge core', path: 'src/look-inside/look-inside.ts' },
-  reviewer: { minutes: 3, reason: 'Review the sessions list', capability: null, story: 'The forest', path: 'src/sessions-list/sessions-list.ts' },
-  curator: { minutes: 4, reason: 'Curate the decision log', capability: null, story: 'The library', path: 'src/api/library.ts' },
-  scout: { minutes: 5, reason: 'Survey the agent link', capability: null, story: 'The agent link', path: 'src/activity/activity-log.ts' },
-  'lane-north': { minutes: 6, reason: 'Port the command line', capability: null, story: 'The command line', path: 'src/args.ts' },
+  builder: { minutes: 2, reason: 'Build the window replay', capability: 'capability_062b84e5c6b0', story: 'story_d754d997f22a', path: 'src/look-inside/look-inside.ts' },
+  reviewer: { minutes: 3, reason: 'Review the sessions list', capability: null, story: 'story_deee4230348c', path: 'src/sessions-list/sessions-list.ts' },
+  curator: { minutes: 4, reason: 'Curate the decision log', capability: null, story: 'story_754e87e7d531', path: 'src/door/api/library.ts' },
+  scout: { minutes: 5, reason: 'Survey the agent link', capability: null, story: 'story_609c3b171b3f', path: 'src/activity/activity-log.ts' },
+  'lane-north': { minutes: 6, reason: 'Port the command line', capability: null, story: 'story_f9fb5136c28f', path: 'src/args.ts' },
 };
 const SELECTED = 'scout';
 const ids = Object.keys(SESSIONS);
-const storyId = title => seed.tree.stories.find(story => story.title === title).id;
+const storyId = id => seed.tree.stories.find(story => story.id === id).id;
 for (const one of Object.values(SESSIONS)) {
   one.file = seedFile(seed, one.story, one.path);
   const file = survey[storyId(one.story)].files.find(f => f.path === one.path);

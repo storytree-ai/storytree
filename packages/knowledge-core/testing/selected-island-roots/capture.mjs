@@ -16,7 +16,7 @@ const resting = Math.round(SHEET_TILT * 1800 / Math.PI) / 10;
 const PER_DEGREE = 600 / 180;
 const CLOSE = 3;
 const TILTS = [{ name: 'side-on', deg: 80 }, { name: 'below', deg: 180 - resting }];
-const story = seed.tree.stories.find(s => s.title === 'The knowledge core').id;
+const story = seed.tree.stories.find(s => s.id === 'story_d754d997f22a').id;
 
 const measure = page => page.evaluate(() => {
   const { scene } = window.__globe;

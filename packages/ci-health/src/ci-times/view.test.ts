@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 
+import { ciTimesLines } from "./lines.js";
 import { ciTimesReading, type CiTimesReading } from "./reading.js";
 import type { ActionsReader } from "./record.js";
 import { ciTimesAnswers, recordFromFolder, RECORD_AFTER_MS } from "./runtime.js";
@@ -97,7 +98,7 @@ test("6.19 · with the CI cycle count the CI bar shows it after time to merge as
   assert.deepEqual(bars(renderCiTimes(READING, NOW))[0]!.lines, [MERGE], "no cycles, no line");
 });
 
-const REVIEWS = { mean: 2.5, pulls: 4, most: 5 };
+const REVIEWS = { code: { mean: 4 / 3, pulls: 4, most: 3 }, test: { mean: 5 / 3, pulls: 3, most: 2 } };
 const FRICTION = { filed: 3, recurrences: 5 };
 const USAGE = [
   { engine: "kimi" as const, window: "month" as const, percent: 7, resetsAt: "2026-12-02T12:00:00.000Z", source: "Kimi Code CLI usage route", machine: "mint", seenAt: "2026-11-10T09:00:00.000Z" },
@@ -105,16 +106,21 @@ const USAGE = [
 ];
 const FULL: CiTimesReading = { ...READING, cycles: CYCLES, reviews: REVIEWS, friction: FRICTION, usage: USAGE };
 
-test("6.6 · the figures are three bars in order, CI (time to merge, CI cycles, '<mean> reviews to merge' to one decimal), Friction and Usage (Claude then Kimi), each named on its header and holding its figures one to a line, all open at first", () => {
+test("6.6 · the figures are three bars in order, CI (time to merge, CI cycles, '<mean> code reviews' and '<mean> test reviews' to one decimal), Friction and Usage (Claude then Kimi), each named on its header and holding its figures one to a line, all open at first", () => {
   assert.deepEqual(bars(renderCiTimes(FULL, NOW)), [
-    { bar: "ci", open: true, name: "CI", lines: [MERGE, CYCLES_LINE, "2.5 reviews to merge"] },
+    { bar: "ci", open: true, name: "CI", lines: [MERGE, CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"] },
     { bar: "friction", open: true, name: "Friction", lines: ["Friction 3 this week"] },
     { bar: "usage", open: true, name: "Usage", lines: ["Claude", "Kimi"] },
   ]);
   assert.match(renderCiTimes(FULL, NOW), /<span class="ci-times-item" data-ci-times="usage" data-engine="claude" role="meter" aria-label="Claude" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-valuetext="42% used">/);
-  assert.match(renderCiTimes(FULL, NOW), /<span class="ci-times-item" data-ci-times="reviews">2\.5 reviews to merge<\/span>/);
-  assert.deepEqual(bars(renderCiTimes({ ...READING, reviews: { mean: 3, pulls: 1, most: 3 } }, NOW))[0]!.lines, [MERGE, "3.0 reviews to merge"]);
+  assert.match(renderCiTimes(FULL, NOW), /<span class="ci-times-item" data-ci-times="code-reviews">1\.3 code reviews<\/span><span class="ci-times-item" data-ci-times="test-reviews">1\.7 test reviews<\/span>/);
+  assert.deepEqual(bars(renderCiTimes({ ...READING, reviews: { code: { mean: 3, pulls: 1, most: 3 } } }, NOW))[0]!.lines, [MERGE, "3.0 code reviews"], "no test reading, no test line");
+  assert.deepEqual(bars(renderCiTimes({ ...READING, reviews: { test: { mean: 2, pulls: 1, most: 2 } } }, NOW))[0]!.lines, [MERGE, "2.0 test reviews"], "no code reading, no code line");
   assert.deepEqual(bars(renderCiTimes({ ...READING, cycles: CYCLES }, NOW))[0]!.lines, [MERGE, CYCLES_LINE], "no reviews, no line");
+  assert.equal(ciTimesLines(FULL, NOW).codeReviews, "1.3 code reviews");
+  assert.equal(ciTimesLines(FULL, NOW).testReviews, "1.7 test reviews");
+  assert.equal("codeReviews" in ciTimesLines({ ...READING, reviews: { test: REVIEWS.test } }, NOW), false);
+  assert.equal("testReviews" in ciTimesLines({ ...READING, reviews: { code: REVIEWS.code } }, NOW), false);
 });
 
 test("6.6 · a bar drawn with the closed set is collapsed to its name and the others stay open; with none closed every bar is open", () => {
@@ -161,7 +167,7 @@ test("6.6 · the minute's redraw leaves the drawn bars alone while nothing they 
     await tick();
   }
   assert.equal(shown.assignments, 1, "three unchanged minutes draw nothing again");
-  assert.deepEqual(bars(shown.innerHTML).map(({ lines }) => lines), [[MERGE, CYCLES_LINE, "2.5 reviews to merge"], ["Friction 3 this week"], ["Claude", "Kimi"]]);
+  assert.deepEqual(bars(shown.innerHTML).map(({ lines }) => lines), [[MERGE, CYCLES_LINE, "1.3 code reviews", "1.7 test reviews"], ["Friction 3 this week"], ["Claude", "Kimi"]]);
 
   reading = { ...FULL, friction: { filed: 4, recurrences: 5 } };
   t.mock.timers.tick(1000);
@@ -193,14 +199,20 @@ test("6.6 · the hover says, after the to-merge line, that the CI cycles are the
   assert.doesNotMatch(hover[2]!, /median/);
 });
 
-test("6.6 · the hover says, after the CI cycles line, that the review count is reviews taken (code and test slices) per pull request merged in the last 7 days with a reviewed increment, the pull requests covered, the most one took, and that answering turns are not counted", async () => {
-  const shown = host();
-  const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES, reviews: REVIEWS }), now: () => NOW });
-  await tick();
-  block.stop();
-  const hover = shown.title.split("\n");
-  assert.equal(hover.length, 4);
-  for (const part of [/reviews taken/, /code and test/, /pull request/, /7 days/, /\b4 pull requests/, /\b5\b/, /answering turns/, /not counted/]) assert.match(hover[3]!, part);
+test("6.6 · the hover says, after the CI cycles line, one line per present review slice: the mean of that slice's reviews taken per pull request merged in the last 7 days, the pull requests it covers, the most one took, and that the answering turns are not counted", async () => {
+  const codeLine = "Code reviews: the mean of the code slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a code-reviewed increment, over 4 pull requests, the most 3; the builder's answering turns between reviews are not counted, as the ledger does not record them.";
+  const testLine = "Test reviews: the mean of the test slice's reviews taken (the QA ledger's) per pull request merged in the last 7 days with a test-reviewed increment, over 3 pull requests, the most 2; the test writer's answering turns between reviews are not counted, as the ledger does not record them.";
+  const hoverOf = async (reviews: CiTimesReading["reviews"]) => {
+    const shown = host();
+    const block = mountCiTimes(shown, { read: async () => ({ ...READING, cycles: CYCLES, ...(reviews === undefined ? {} : { reviews }) }), now: () => NOW });
+    await tick();
+    block.stop();
+    return shown.title.split("\n").slice(3);
+  };
+  assert.deepEqual(await hoverOf(REVIEWS), [codeLine, testLine]);
+  assert.deepEqual(await hoverOf({ code: REVIEWS.code }), [codeLine]);
+  assert.deepEqual(await hoverOf({ test: REVIEWS.test }), [testLine]);
+  assert.deepEqual(await hoverOf(undefined), []);
 });
 
 test("6.6 · a long time to merge is said in hours, without last week's figure or the recording's age", () => {

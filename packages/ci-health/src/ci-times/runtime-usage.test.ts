@@ -77,7 +77,7 @@ async function reviewed(t: { after(fn: () => Promise<void>): void }, increments:
   for (const [pull, merged] of [[101, "2026-11-09"], [102, "2026-11-08"], [103, "2026-11-07"], [104, "2026-11-06"], [105, "2026-11-05"], [106, "2026-10-20"], [107, "2026-11-04"]] as const) {
     await db.query("INSERT INTO ci_pulls (project, repository, pull, ready_at, merged_at) VALUES ($1, 'acme/shop', $2, $3, $4)", [project, pull, new Date(`${merged}T08:00:00Z`), new Date(`${merged}T09:00:00Z`)]);
   }
-  const frame = (parts?: { reviewRounds?(server: unknown, project: string, increments: readonly string[]): Promise<ReadonlyMap<string, number>> }[]) => ({
+  const frame = (parts?: { reviewRounds?(server: unknown, project: string, increments: readonly string[]): Promise<ReadonlyMap<string, number>>; reviewSlices?(server: unknown, project: string, increments: readonly string[]): Promise<ReadonlyMap<string, { code: number; test: number }>> }[]) => ({
     server: () => isolated,
     library: () => ({ projectFolder: async () => undefined }),
     ...(parts === undefined ? {} : { projectRecords: () => parts }),
@@ -85,7 +85,9 @@ async function reviewed(t: { after(fn: () => Promise<void>): void }, increments:
   return { project, frame };
 }
 
-test("6.20 · the strip's answer gives the mean reviews taken per pull request merged in the last 7 days whose landed increment was reviewed, how many it covers and the most one took, reading rounds through the part", async (t) => {
+const slicesOf = (table: ReadonlyMap<string, { code: number; test: number }>) => async (_server: unknown, _name: string, increments: readonly string[]) => new Map(increments.filter((one) => table.has(one)).map((one) => [one, table.get(one)!]));
+
+test("6.20 · the strip's answer gives, for the code slice and the test slice apart, the mean reviews taken per pull request merged in the last 7 days whose landed increment was reviewed in that slice, how many it covers and the most one took, reading rounds through the part's reviewSlices", async (t) => {
   const { project, frame } = await reviewed(t, [
     closed("inc-a", "101"),
     closed("inc-b", "#101"),
@@ -95,35 +97,42 @@ test("6.20 · the strip's answer gives the mean reviews taken per pull request m
     closed("inc-f", "106"),
     closed("inc-g", "107"),
   ]);
-  const rounds = new Map([["inc-a", 2], ["inc-b", 3], ["inc-c", 1], ["inc-d", 0], ["inc-e", 4], ["inc-f", 9], ["inc-g", 6]]);
+  const slices = new Map([["inc-a", { code: 2, test: 1 }], ["inc-b", { code: 1, test: 0 }], ["inc-c", { code: 1, test: 4 }], ["inc-d", { code: 0, test: 3 }], ["inc-e", { code: 4, test: 4 }], ["inc-f", { code: 9, test: 9 }], ["inc-g", { code: 2, test: 0 }]]);
   const asked: { project: string; increments: string[] }[] = [];
-  const answers = ciTimesAnswers(frame([{ reviewRounds: async (_server, name, increments) => {
+  const answers = ciTimesAnswers(frame([{ reviewSlices: async (server, name, increments) => {
     asked.push({ project: name, increments: [...increments] });
-    return new Map(increments.filter((one) => rounds.has(one)).map((one) => [one, rounds.get(one)!]));
+    return slicesOf(slices)(server, name, increments);
   } }]), { now: () => NOW, record: async () => {} });
   const reading = await answers.ciTimes(project);
-  assert.deepEqual(reading?.reviews, { mean: 4, pulls: 3, most: 6 });
+  assert.deepEqual(reading?.reviews, { code: { mean: 2, pulls: 3, most: 3 }, test: { mean: 8 / 3, pulls: 3, most: 4 } });
   assert.ok(asked.length > 0 && asked.every((one) => one.project === project), "asked of the part, for the project");
   const increments = new Set(asked.flatMap((one) => one.increments));
   for (const landed of ["inc-a", "inc-b", "inc-c", "inc-g"]) assert.ok(increments.has(landed), `${landed} landed in the week, so its rounds are asked`);
   assert.ok(!increments.has("inc-e"), "an increment closed withdrawn is not asked");
 });
 
-test("6.20 · a pull request whose number an older increment also recorded counts once, with only the reviews of the increment that landed on or after the day the pull request was ready", async (t) => {
+test("6.20 · a slice with no reviews in the week gives no figure for that slice while the other slice still shows", async (t) => {
+  const { project, frame } = await reviewed(t, [closed("inc-a", "101"), closed("inc-c", "102")]);
+  const reading = async (table: ReadonlyMap<string, { code: number; test: number }>) => (await ciTimesAnswers(frame([{ reviewSlices: slicesOf(table) }]), { now: () => NOW, record: async () => {} }).ciTimes(project))?.reviews;
+  assert.deepEqual(await reading(new Map([["inc-a", { code: 3, test: 0 }], ["inc-c", { code: 1, test: 0 }]])), { code: { mean: 2, pulls: 2, most: 3 } });
+  assert.deepEqual(await reading(new Map([["inc-a", { code: 0, test: 2 }], ["inc-c", { code: 0, test: 1 }]])), { test: { mean: 1.5, pulls: 2, most: 2 } });
+});
+
+test("6.20 · a pull request whose number an older increment also recorded counts once, with only the reviews of the increment that landed on or after the day the pull request was ready, in each slice", async (t) => {
   const { project, frame } = await reviewed(t, [
     closed("inc-old", "102", "landed", "2026-10-16"),
     closed("inc-own", "102", "landed", "2026-11-08"),
   ]);
-  const rounds = new Map([["inc-old", 5], ["inc-own", 2]]);
-  const answers = ciTimesAnswers(frame([{ reviewRounds: async (_server, _name, increments) => new Map(increments.filter((one) => rounds.has(one)).map((one) => [one, rounds.get(one)!])) }]), { now: () => NOW, record: async () => {} });
+  const slices = new Map([["inc-old", { code: 5, test: 6 }], ["inc-own", { code: 2, test: 1 }]]);
+  const answers = ciTimesAnswers(frame([{ reviewSlices: slicesOf(slices) }]), { now: () => NOW, record: async () => {} });
   const reading = await answers.ciTimes(project);
-  assert.deepEqual(reading?.reviews, { mean: 2, pulls: 1, most: 2 });
+  assert.deepEqual(reading?.reviews, { code: { mean: 2, pulls: 1, most: 2 }, test: { mean: 1, pulls: 1, most: 1 } });
 });
 
-test("6.20 · with no part offering reviewRounds, or none reviewed, the strip's answer has no reviews", async (t) => {
+test("6.20 · with no part offering reviewSlices (one offering only reviewRounds gives no reviews), or none reviewed, the strip's answer has no reviews", async (t) => {
   const { project, frame } = await reviewed(t, [closed("inc-a", "101"), closed("inc-c", "102")]);
   const none = (parts?: Parameters<typeof frame>[0]) => ciTimesAnswers(frame(parts), { now: () => NOW, record: async () => {} }).ciTimes(project);
-  for (const reading of [await none(), await none([]), await none([{}]), await none([{ reviewRounds: async () => new Map() }]), await none([{ reviewRounds: async () => new Map([["inc-a", 0], ["inc-c", 0]]) }])]) {
+  for (const reading of [await none(), await none([]), await none([{}]), await none([{ reviewRounds: async () => new Map([["inc-a", 3], ["inc-c", 2]]) }]), await none([{ reviewSlices: async () => new Map() }]), await none([{ reviewSlices: slicesOf(new Map([["inc-a", { code: 0, test: 0 }], ["inc-c", { code: 0, test: 0 }]])) }])]) {
     assert.ok(reading !== undefined);
     assert.equal("reviews" in reading, false);
   }

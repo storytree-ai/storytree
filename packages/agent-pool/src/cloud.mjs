@@ -75,17 +75,17 @@ export function judgeLanes(lanes, found, now, seen = {}, beatsSeen = undefined) 
   const byId = new Map(found.increments.map((one) => [one.id, one]));
   return lanes.map((lane) => {
     const beat = seen[lane.increment]?.beat;
-    const stillBeating = beat && !beat.ended && now - Date.parse(beat.at) <= QUEUE_LIMIT_MS;
+    const stillBeating = beat ? !beat.ended && now - Date.parse(beat.at) <= QUEUE_LIMIT_MS : false;
     const fail = (extra) => ({ ...lane, ...extra, state: "failed", ...(stillBeating ? { beating: true } : {}) });
     if (lane.state === "failed" && lane.beating) {
-      if (!beat) return lane;
       const { beating, ...rest } = lane;
-      return stillBeating ? lane : rest;
+      return (beat ? stillBeating : now - Date.parse(lane.at) <= QUEUE_LIMIT_MS) ? lane : rest;
     }
-    if (lane.state !== "live" && lane.state !== "waiting") return lane;
+    if (lane.state === "landed" || lane.state === "failed") return lane;
     const one = byId.get(lane.increment);
     if (!one) return fail({ why: "its increment is no longer in the survey" });
     if (one.status === "closed") return one.disposition === "landed" ? { ...lane, state: "landed" } : fail({ why: `its increment closed ${one.disposition ?? "with no outcome"}` });
+    if (lane.state === "handed") return lane;
     if ((found.holds.waitsFor?.[one.id] ?? []).some((hold) => hold.holds && HANDED.test(hold.note))) return { ...lane, state: "handed" };
     const claim = found.claims.find((held) => held.increment === one.id && Date.parse(held.since) >= Date.parse(lane.at));
     if (claim?.holder === "live") {

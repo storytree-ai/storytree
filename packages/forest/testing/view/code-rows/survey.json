@@ -13915,7 +13915,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -13936,7 +13937,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -13957,7 +13959,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -13978,7 +13981,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -13999,7 +14003,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14020,7 +14025,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14041,7 +14047,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14062,7 +14069,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14083,7 +14091,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14104,7 +14113,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14145,7 +14155,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14166,7 +14177,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14204,7 +14216,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14225,7 +14238,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14246,7 +14260,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14267,7 +14282,8 @@
      21,
      22,
      24,
-     25
+     25,
+     26
     ]
    },
    {
@@ -14344,7 +14360,7 @@
    },
    {
     "path": "src/claims/claims.ts",
-    "lines": 384,
+    "lines": 414,
     "capability": "capability_7077da59ee64",
     "declared": 5,
     "declaredIn": "src/claims/capability.json",
@@ -14533,7 +14549,7 @@
    },
    {
     "path": "src/claims/stale-claims.ts",
-    "lines": 85,
+    "lines": 86,
     "capability": "capability_7077da59ee64",
     "declared": 5,
     "declaredIn": "src/claims/capability.json",
@@ -14612,184 +14628,6 @@
     ]
    },
    {
-    "path": "src/context/command.ts",
-    "lines": 49,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     20,
-     21,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/composition.ts",
-    "lines": 305,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     20,
-     21,
-     22,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/context.ts",
-    "lines": 250,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     20,
-     21,
-     22,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/guidance.ts",
-    "lines": 18,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     20,
-     21,
-     22,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/index.ts",
-    "lines": 10,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     20,
-     21,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/spent.ts",
-    "lines": 26,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     20,
-     21,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/transcript.ts",
-    "lines": 21,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     20,
-     21,
-     22,
-     24,
-     25
-    ]
-   },
-   {
-    "path": "src/context/verbs.ts",
-    "lines": 12,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     25
-    ]
-   },
-   {
-    "path": "src/context/window.ts",
-    "lines": 210,
-    "capability": "capability_dbef625bdd09",
-    "declared": 9,
-    "declaredIn": "src/context/capability.json",
-    "reachedBy": [
-     2,
-     3,
-     4,
-     5,
-     9,
-     11,
-     18,
-     20,
-     21,
-     22,
-     24,
-     25
-    ]
-   },
-   {
     "path": "src/door/cold-blind-entry.mjs",
     "lines": 17,
     "capability": "capability_837b0c607520",
@@ -14813,7 +14651,7 @@
    },
    {
     "path": "src/door/index.ts",
-    "lines": 27,
+    "lines": 28,
     "capability": "capability_837b0c607520",
     "declared": 21,
     "declaredIn": "src/door/capability.json",
@@ -15562,58 +15400,6 @@
     ]
    },
    {
-    "path": "src/measures/lanes.ts",
-    "lines": 485,
-    "capability": "capability_053125c6e977",
-    "declared": 20,
-    "declaredIn": "src/measures/capability.json",
-    "reachedBy": [
-     2,
-     20
-    ]
-   },
-   {
-    "path": "src/measures/prices.ts",
-    "lines": 26,
-    "capability": "capability_053125c6e977",
-    "declared": 20,
-    "declaredIn": "src/measures/capability.json",
-    "reachedBy": [
-     2,
-     20
-    ]
-   },
-   {
-    "path": "src/measures/pull-files.ts",
-    "lines": 22,
-    "capability": "capability_053125c6e977",
-    "declared": 20,
-    "declaredIn": "src/measures/capability.json",
-    "reachedBy": [
-     20
-    ]
-   },
-   {
-    "path": "src/measures/summary.ts",
-    "lines": 210,
-    "capability": "capability_053125c6e977",
-    "declared": 20,
-    "declaredIn": "src/measures/capability.json",
-    "reachedBy": [
-     20
-    ]
-   },
-   {
-    "path": "src/measures/verbs.ts",
-    "lines": 59,
-    "capability": "capability_053125c6e977",
-    "declared": 20,
-    "declaredIn": "src/measures/capability.json",
-    "reachedBy": [
-     20
-    ]
-   },
-   {
     "path": "src/page-reading/index.ts",
     "lines": 5,
     "capability": "capability_317e937b0824",
@@ -16079,6 +15865,258 @@
     "declaredIn": "src/schedules/capability.json",
     "reachedBy": [
      18
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/command.ts",
+    "lines": 49,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     20,
+     21,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/composition.ts",
+    "lines": 305,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     20,
+     21,
+     22,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/context.ts",
+    "lines": 250,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     20,
+     21,
+     22,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/guidance.ts",
+    "lines": 18,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     20,
+     21,
+     22,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/index.ts",
+    "lines": 9,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     20,
+     21,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/transcript.ts",
+    "lines": 21,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     20,
+     21,
+     22,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/verbs.ts",
+    "lines": 12,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     25
+    ]
+   },
+   {
+    "path": "src/session-measurement/context/window.ts",
+    "lines": 210,
+    "capability": "capability_dbef625bdd09",
+    "declared": 9,
+    "declaredIn": "src/session-measurement/context/capability.json",
+    "reachedBy": [
+     2,
+     3,
+     4,
+     5,
+     9,
+     11,
+     18,
+     20,
+     21,
+     22,
+     24,
+     25,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/index.ts",
+    "lines": 1,
+    "capability": "capability_6374d28ab5dc",
+    "declared": 26,
+    "declaredIn": "src/session-measurement/capability.json",
+    "reachedBy": [
+     2,
+     4,
+     5,
+     20,
+     21,
+     24,
+     26
+    ]
+   },
+   {
+    "path": "src/session-measurement/lanes/lanes.ts",
+    "lines": 486,
+    "capability": "capability_053125c6e977",
+    "declared": 20,
+    "declaredIn": "src/session-measurement/lanes/capability.json",
+    "reachedBy": [
+     2,
+     20
+    ]
+   },
+   {
+    "path": "src/session-measurement/lanes/prices.ts",
+    "lines": 26,
+    "capability": "capability_053125c6e977",
+    "declared": 20,
+    "declaredIn": "src/session-measurement/lanes/capability.json",
+    "reachedBy": [
+     2,
+     20
+    ]
+   },
+   {
+    "path": "src/session-measurement/lanes/pull-files.ts",
+    "lines": 22,
+    "capability": "capability_053125c6e977",
+    "declared": 20,
+    "declaredIn": "src/session-measurement/lanes/capability.json",
+    "reachedBy": [
+     20
+    ]
+   },
+   {
+    "path": "src/session-measurement/lanes/summary.ts",
+    "lines": 210,
+    "capability": "capability_053125c6e977",
+    "declared": 20,
+    "declaredIn": "src/session-measurement/lanes/capability.json",
+    "reachedBy": [
+     20
+    ]
+   },
+   {
+    "path": "src/session-measurement/lanes/verbs.ts",
+    "lines": 59,
+    "capability": "capability_053125c6e977",
+    "declared": 20,
+    "declaredIn": "src/session-measurement/lanes/capability.json",
+    "reachedBy": [
+     20
+    ]
+   },
+   {
+    "path": "src/session-measurement/spent.ts",
+    "lines": 39,
+    "capability": "capability_6374d28ab5dc",
+    "declared": 26,
+    "declaredIn": "src/session-measurement/capability.json",
+    "reachedBy": [
+     2,
+     4,
+     5,
+     9,
+     20,
+     21,
+     24,
+     26
     ]
    },
    {
@@ -16984,106 +17022,6 @@
     "to": "src/claims/worktree-setup.ts"
    },
    {
-    "from": "src/context/command.ts",
-    "to": "src/context/context.ts"
-   },
-   {
-    "from": "src/context/command.ts",
-    "to": "src/context/guidance.ts"
-   },
-   {
-    "from": "src/context/command.ts",
-    "to": "src/activity/index.ts"
-   },
-   {
-    "from": "src/context/composition.ts",
-    "to": "src/context/transcript.ts"
-   },
-   {
-    "from": "src/context/context.ts",
-    "to": "src/activity/index.ts"
-   },
-   {
-    "from": "src/context/context.ts",
-    "to": "src/activity/labels.ts"
-   },
-   {
-    "from": "src/context/context.ts",
-    "to": "src/context/composition.ts"
-   },
-   {
-    "from": "src/context/context.ts",
-    "to": "src/context/guidance.ts"
-   },
-   {
-    "from": "src/context/context.ts",
-    "to": "src/context/transcript.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/context.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/spent.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/context.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/context.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/composition.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/composition.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/command.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/command.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/window.ts"
-   },
-   {
-    "from": "src/context/index.ts",
-    "to": "src/context/window.ts"
-   },
-   {
-    "from": "src/context/spent.ts",
-    "to": "src/activity/index.ts"
-   },
-   {
-    "from": "src/context/spent.ts",
-    "to": "src/context/context.ts"
-   },
-   {
-    "from": "src/context/verbs.ts",
-    "to": "src/context/command.ts"
-   },
-   {
-    "from": "src/context/window.ts",
-    "to": "src/activity/labels.ts"
-   },
-   {
-    "from": "src/context/window.ts",
-    "to": "src/context/context.ts"
-   },
-   {
-    "from": "src/context/window.ts",
-    "to": "src/context/transcript.ts"
-   },
-   {
     "from": "src/door/hook-command/storytree-hook.ts",
     "to": "src/claims/edit-gate.ts"
    },
@@ -17185,11 +17123,15 @@
    },
    {
     "from": "src/door/index.ts",
-    "to": "src/context/index.ts"
+    "to": "src/session-measurement/context/index.ts"
    },
    {
     "from": "src/door/index.ts",
-    "to": "src/context/guidance.ts"
+    "to": "src/session-measurement/index.ts"
+   },
+   {
+    "from": "src/door/index.ts",
+    "to": "src/session-measurement/context/guidance.ts"
    },
    {
     "from": "src/door/index.ts",
@@ -17201,7 +17143,7 @@
    },
    {
     "from": "src/door/index.ts",
-    "to": "src/context/index.ts"
+    "to": "src/session-measurement/context/index.ts"
    },
    {
     "from": "src/door/index.ts",
@@ -17253,11 +17195,11 @@
    },
    {
     "from": "src/door/tools.ts",
-    "to": "src/context/context.ts"
+    "to": "src/session-measurement/context/context.ts"
    },
    {
     "from": "src/door/tools.ts",
-    "to": "src/context/guidance.ts"
+    "to": "src/session-measurement/context/guidance.ts"
    },
    {
     "from": "src/door/tools.ts",
@@ -17425,7 +17367,7 @@
    },
    {
     "from": "src/hooks/context-nudge.ts",
-    "to": "src/context/context.ts"
+    "to": "src/session-measurement/context/context.ts"
    },
    {
     "from": "src/hooks/context-nudge.ts",
@@ -17944,58 +17886,6 @@
     "to": "src/sessions/worktree-leftovers.ts"
    },
    {
-    "from": "src/measures/lanes.ts",
-    "to": "src/activity/index.ts"
-   },
-   {
-    "from": "src/measures/lanes.ts",
-    "to": "src/activity/verb-context.ts"
-   },
-   {
-    "from": "src/measures/lanes.ts",
-    "to": "src/context/index.ts"
-   },
-   {
-    "from": "src/measures/lanes.ts",
-    "to": "src/measures/prices.ts"
-   },
-   {
-    "from": "src/measures/prices.ts",
-    "to": "src/context/index.ts"
-   },
-   {
-    "from": "src/measures/summary.ts",
-    "to": "src/measures/lanes.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/activity/verb-context.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/measures/lanes.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/measures/summary.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/measures/lanes.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/measures/pull-files.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/measures/summary.ts"
-   },
-   {
-    "from": "src/measures/verbs.ts",
-    "to": "src/measures/summary.ts"
-   },
-   {
     "from": "src/page-reading/index.ts",
     "to": "src/page-reading/live-reading.ts"
    },
@@ -18376,6 +18266,162 @@
     "to": "src/schedules/question-prep.ts"
    },
    {
+    "from": "src/session-measurement/context/command.ts",
+    "to": "src/session-measurement/context/context.ts"
+   },
+   {
+    "from": "src/session-measurement/context/command.ts",
+    "to": "src/session-measurement/context/guidance.ts"
+   },
+   {
+    "from": "src/session-measurement/context/command.ts",
+    "to": "src/activity/index.ts"
+   },
+   {
+    "from": "src/session-measurement/context/composition.ts",
+    "to": "src/session-measurement/context/transcript.ts"
+   },
+   {
+    "from": "src/session-measurement/context/context.ts",
+    "to": "src/activity/index.ts"
+   },
+   {
+    "from": "src/session-measurement/context/context.ts",
+    "to": "src/activity/labels.ts"
+   },
+   {
+    "from": "src/session-measurement/context/context.ts",
+    "to": "src/session-measurement/context/composition.ts"
+   },
+   {
+    "from": "src/session-measurement/context/context.ts",
+    "to": "src/session-measurement/context/guidance.ts"
+   },
+   {
+    "from": "src/session-measurement/context/context.ts",
+    "to": "src/session-measurement/context/transcript.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/context.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/context.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/context.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/composition.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/composition.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/command.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/command.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/window.ts"
+   },
+   {
+    "from": "src/session-measurement/context/index.ts",
+    "to": "src/session-measurement/context/window.ts"
+   },
+   {
+    "from": "src/session-measurement/context/verbs.ts",
+    "to": "src/session-measurement/context/command.ts"
+   },
+   {
+    "from": "src/session-measurement/context/window.ts",
+    "to": "src/activity/labels.ts"
+   },
+   {
+    "from": "src/session-measurement/context/window.ts",
+    "to": "src/session-measurement/context/context.ts"
+   },
+   {
+    "from": "src/session-measurement/context/window.ts",
+    "to": "src/session-measurement/context/transcript.ts"
+   },
+   {
+    "from": "src/session-measurement/index.ts",
+    "to": "src/session-measurement/spent.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/lanes.ts",
+    "to": "src/activity/index.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/lanes.ts",
+    "to": "src/activity/verb-context.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/lanes.ts",
+    "to": "src/session-measurement/context/index.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/lanes.ts",
+    "to": "src/session-measurement/index.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/lanes.ts",
+    "to": "src/session-measurement/lanes/prices.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/prices.ts",
+    "to": "src/session-measurement/context/index.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/summary.ts",
+    "to": "src/session-measurement/lanes/lanes.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/activity/verb-context.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/session-measurement/lanes/lanes.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/session-measurement/lanes/summary.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/session-measurement/lanes/lanes.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/session-measurement/lanes/pull-files.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/session-measurement/lanes/summary.ts"
+   },
+   {
+    "from": "src/session-measurement/lanes/verbs.ts",
+    "to": "src/session-measurement/lanes/summary.ts"
+   },
+   {
+    "from": "src/session-measurement/spent.ts",
+    "to": "src/activity/index.ts"
+   },
+   {
+    "from": "src/session-measurement/spent.ts",
+    "to": "src/session-measurement/context/index.ts"
+   },
+   {
     "from": "src/sessions/app-records.ts",
     "to": "src/activity/index.ts"
    },
@@ -18617,7 +18663,7 @@
    },
    {
     "from": "src/sessions/verbs.ts",
-    "to": "src/context/verbs.ts"
+    "to": "src/session-measurement/context/verbs.ts"
    },
    {
     "from": "src/sessions/verbs.ts",
@@ -18717,11 +18763,11 @@
    },
    {
     "from": "src/transcripts/stored.ts",
-    "to": "src/context/context.ts"
+    "to": "src/session-measurement/context/context.ts"
    },
    {
     "from": "src/transcripts/stored.ts",
-    "to": "src/context/window.ts"
+    "to": "src/session-measurement/context/window.ts"
    }
   ],
   "tests": [
@@ -18965,7 +19011,7 @@
      },
      {
       "from": "src/activity/prune.test.ts",
-      "to": "src/measures/lanes.ts"
+      "to": "src/session-measurement/lanes/lanes.ts"
      },
      {
       "from": "src/activity/prune.test.ts",
@@ -19428,6 +19474,18 @@
      {
       "number": "5.96",
       "title": "5.96 · while another live session holds the capability the increment claim is refused waiting and its stored wait stays"
+     },
+     {
+      "number": "5.106",
+      "title": "5.106 · a holder its own machine reads dead is freed by the next readClaims: each of its claims ends with a released line naming the holder and the restart, its leases go, another session's claim and lease stand, and a second read frees nothing more"
+     },
+     {
+      "number": "5.106",
+      "title": "5.106 · a claim by another session frees a holder its own machine reads dead on a different claim, but the claim being taken stays a takeover with no released line"
+     },
+     {
+      "number": "5.106",
+      "title": "5.106 · a holder on another machine whose own machine wrote no restart since it was last seen is never freed from here, even when the reader's machine restarted, and is freed once its own machine's restart line is written"
      }
     ],
     "imports": [
@@ -19442,6 +19500,14 @@
      {
       "from": "src/claims/claims-leases.test.ts",
       "to": "src/sessions/index.ts"
+     },
+     {
+      "from": "src/claims/claims-leases.test.ts",
+      "to": "src/activity/index.ts"
+     },
+     {
+      "from": "src/claims/claims-leases.test.ts",
+      "to": "src/index.ts"
      },
      {
       "from": "src/claims/claims-leases.test.ts",
@@ -19580,6 +19646,14 @@
      {
       "number": "5.79",
       "title": "5.79 · a claim standing on a closed increment is on the stale-claim worklist routed to release, marked closed, while its holder reads live with an open pull request on its branch, and the session manager's release ends it; a live claim on an open increment is not listed"
+     },
+     {
+      "number": "5.107",
+      "title": "5.107 · holders that are quiet but not dead (idle, gone by silence, stopped, closed out) are not freed by a read of the claims or a take of another claim: their claims and leases stand and each stays on the stale-claim worklist"
+     },
+     {
+      "number": "5.107",
+      "title": "5.107 · a holder its own machine reads dead is not on the stale-claim worklist, while a quiet holder seen after that machine's restart is"
      }
     ],
     "imports": [
@@ -20175,158 +20249,6 @@
    },
    {
     "kind": "test",
-    "path": "src/context/composition.test.ts",
-    "titles": [
-     {
-      "number": "9.8",
-      "title": "9.8 a Claude Code reading splits its context into Injected, Grounding, Implementation and Other, sorting each call by what it does and each record by the harness's own label"
-     },
-     {
-      "number": "9.8",
-      "title": "9.8 a Codex reading splits its context into the same four groups: base instructions, developer and harness-added messages Injected, each exec call by what its commands do, each output by its call"
-     },
-     {
-      "number": "9.8",
-      "title": "9.8 a screenshot a session reads counts at what the model pays for its pixels, not at its base64 length, in Claude Code and Codex readings alike"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/context/composition.test.ts",
-      "to": "src/context/index.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
-    "path": "src/context/context.test.ts",
-    "titles": [
-     {
-      "number": "9.1",
-      "title": "9.1 a Claude Code transcript reads the session's own latest request: input + cache-read + cache-creation, one count per requestId, and a later subagent or synthetic line does not change it"
-     },
-     {
-      "number": "9.2",
-      "title": "9.2 a transcript that is empty, unreadable, or holds only subagent or synthetic requests reads as an absence naming which, never as 0 tokens"
-     },
-     {
-      "number": "9.3",
-      "title": "9.3 a Codex rollout reads its last token count's input tokens as tokens used"
-     },
-     {
-      "number": "9.16",
-      "title": "9.16 a Pi session's reading is its last own assistant message's total tokens, as Pi counts its context: an aborted or errored message, or one with no usage, does not change it, and what it is made of is reported absent"
-     },
-     {
-      "number": "9.5",
-      "title": "9.5 a session's reading is worked out when asked, from the transcript last recorded for it, read at that moment; another session's transcript is never read, and one with no transcript recorded is an absence"
-     },
-     {
-      "number": "9.17",
-      "title": "9.17 a Claude Code subagent's reading comes from its own transcript beside its parent's, every record of it counted, and its parent's reading still leaves it out"
-     },
-     {
-      "number": "9.19",
-      "title": "9.19 · A reading takes its tokens, window and percentage from the session's latest reported usage, the transcript kept as the fallback when there is none or it carries no figure"
-     },
-     {
-      "number": "9.20",
-      "title": "9.20 · Each session's latest reported usage and latest failed turn are read together, for a lane's runner and the pool; a session with neither is left out"
-     },
-     {
-      "number": "9.6",
-      "title": "9.6 `storytree context` prints this session's tokens used, worked out at that moment, and --json the record; it exits 0 whatever the figure, and with no reading it says so and prints no number"
-     },
-     {
-      "number": "9.6",
-      "title": "9.6 · `storytree context` is a verb that needs no caller: a door hands it only its folder, and outside a project it says there is no reading, with no number, opening nothing"
-     },
-     {
-      "number": "9.15",
-      "title": "9.15 `storytree context` reads the session STORYTREE_SESSION_ID names and tells a shell naming none how to name one; a transcript of a harness storytree has no reader for is never read as Claude Code's"
-     },
-     {
-      "number": "9.7",
-      "title": "9.7 a reading states fresh default or set guidance, including under, at and past it; unusable settings keep the tokens and explain the missing guidance"
-     },
-     {
-      "number": "9.7",
-      "title": "9.7 the context command states guidance and its source, exits 0 under and past it, and includes it in JSON"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/context/context.test.ts",
-      "to": "src/activity/index.ts"
-     },
-     {
-      "from": "src/context/context.test.ts",
-      "to": "src/context/index.ts"
-     },
-     {
-      "from": "src/context/context.test.ts",
-      "to": "src/context/context.ts"
-     },
-     {
-      "from": "src/context/context.test.ts",
-      "to": "src/context/verbs.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
-    "path": "src/context/spent.test.ts",
-    "titles": [
-     {
-      "number": "9.18",
-      "title": "9.18 a project's sessions' spend adds every own request's input, cache and output once per request, a subagent's records, and Codex's running total, up to a time or only after one"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/context/spent.test.ts",
-      "to": "src/activity/index.ts"
-     },
-     {
-      "from": "src/context/spent.test.ts",
-      "to": "src/context/index.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
-    "path": "src/context/window.test.ts",
-    "titles": [
-     {
-      "number": "9.10",
-      "title": "9.10 a Claude Code window holds what came after the last compaction and its kept segment, leaves out side chains, joins each result to its call, and says whether each opened note or file is still in it"
-     },
-     {
-      "number": "9.10",
-      "title": "9.10 a Codex window drops what a compaction replaced, joins outputs by call id, and reads opens from shell commands and exec cells"
-     },
-     {
-      "number": "9.10",
-      "title": "9.10 a note named in a result still in the window but never opened is glimpsed, once, in the order first named; an opened note and one named only in a compacted result are not"
-     },
-     {
-      "number": "9.10",
-      "title": "9.10 a shell call opens the files its own cat, head, tail or sed -n names, and never a word inside quoted text, a heredoc or another command's arguments"
-     },
-     {
-      "number": "9.10",
-      "title": "9.10 a window is read only from a transcript storytree has a reader for: Pi's and Cursor's are never read as Claude Code's"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/context/window.test.ts",
-      "to": "src/context/index.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
     "path": "src/door/cold-blind-entry.test.ts",
     "titles": [
      {
@@ -20888,7 +20810,7 @@
      },
      {
       "from": "src/hooks/hooks-prompts.test.ts",
-      "to": "src/context/index.ts"
+      "to": "src/session-measurement/context/index.ts"
      },
      {
       "from": "src/hooks/hooks-prompts.test.ts",
@@ -21533,130 +21455,6 @@
      {
       "from": "src/machines/machines.test.ts",
       "to": "src/machines/machines.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
-    "path": "src/measures/catch-readings.test.ts",
-    "titles": [
-     {
-      "number": "20.6",
-      "title": "20.6 · `storytree measures` and its --json show only the lane measures, with no catch-rate section, catch property or learning-loop wording"
-     },
-     {
-      "number": "20.6",
-      "title": "20.6 · plain text keeps the lane measures and omits the catch section and learning loop"
-     },
-     {
-      "number": "20.6",
-      "title": "20.6 · --json keeps the lane report and has no catch property or learning-loop wording"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/measures/catch-readings.test.ts",
-      "to": "src/activity/index.ts"
-     },
-     {
-      "from": "src/measures/catch-readings.test.ts",
-      "to": "src/measures/verbs.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
-    "path": "src/measures/measures.test.ts",
-    "titles": [
-     {
-      "number": "20.1",
-      "title": "20.1 a closed increment's lane is joined to its sessions' spend and list-price dollars, review rounds, pass measures and the stories it touched; what is not found is unattributed, never zero"
-     },
-     {
-      "number": "20.2",
-      "title": "20.2 the measures print per story and per capability as median, middle half and range, with the lanes each was attributed for, and the command reads review rounds from the part keeping the ledger"
-     },
-     {
-      "number": "20.7",
-      "title": "20.7 a session that claimed several increments is split among them by the increment it claimed most recently at each request, and an increment with an unread session counts its readable ones as a lower bound naming it"
-     },
-     {
-      "number": "20.8",
-      "title": "20.8 · a refused session, including one refused at its first claim with nothing to release, that ends without landing or hand-over is excluded from sessions, spend and fixes but listed with its own spend; landed, handed-over and ordinary-lane cases stay distinct"
-     },
-     {
-      "number": "20.10",
-      "title": "20.10 · a keyed red is joined to the session whose fix-started line carries its fix key and increment after it, and discounted only when that session backed off; a session merely named like a fix, an ordinary session, a key on another increment and a fix-started line before the red join nothing"
-     },
-     {
-      "number": "20.11",
-      "title": "20.11 · lane rows exclude reviews from deduplicated, non-backed-off fix sessions and expose review sessions and fix sessions per distinct red and pull request"
-     },
-     {
-      "number": "20.11",
-      "title": "20.11 · the text report prints per-lane median, middle half and range for review sessions, fix sessions per red and fix sessions per pull request beside fix sessions"
-     },
-     {
-      "number": "20.9",
-      "title": "20.9 · measuresText groups back-offs by contested capability or increment with counts, distinct holders, yielding increments and sessions, and each back-off's spend or unattribution"
-     },
-     {
-      "number": "20.9",
-      "title": "20.9 · the bare measures --json exposes the same contested-part groups and each row's backOffs with separate spend and unattribution"
-     },
-     {
-      "number": "20.12",
-      "title": "20.12 · a lane row names its predicted set as it stood before the first agent claim (the claiming session's own edits and the watcher's holds not counted), its claimed set without the watcher's holds, its touched set, the three overlaps and the claims found mid-work"
-     },
-     {
-      "number": "20.12",
-      "title": "20.12 · the text report prints the window's prediction sums, the unchecked count apart, and the --json report holds the same sums under prediction"
-     },
-     {
-      "number": "20.13",
-      "title": "20.13 · a none-needed increment whose merged change touched no capability holds, one that touched a capability does not, and an unchecked or unattributed one is neither, the window counting those judged and held"
-     },
-     {
-      "number": "20.14",
-      "title": "20.14 · changed files placed only in a story, or in no story or no placement, are counted apart per lane and summed over the window, and never enter the touched set"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/measures/measures.test.ts",
-      "to": "src/activity/index.ts"
-     },
-     {
-      "from": "src/measures/measures.test.ts",
-      "to": "src/claims/file-owners.ts"
-     },
-     {
-      "from": "src/measures/measures.test.ts",
-      "to": "src/measures/lanes.ts"
-     },
-     {
-      "from": "src/measures/measures.test.ts",
-      "to": "src/measures/summary.ts"
-     },
-     {
-      "from": "src/measures/measures.test.ts",
-      "to": "src/measures/verbs.ts"
-     }
-    ]
-   },
-   {
-    "kind": "test",
-    "path": "src/measures/pull-files.test.ts",
-    "titles": [
-     {
-      "number": "20.3",
-      "title": "20.3 a pull request's changed files are read from its merge commit on the checkout's main line, and one not merged there is not found"
-     }
-    ],
-    "imports": [
-     {
-      "from": "src/measures/pull-files.test.ts",
-      "to": "src/measures/pull-files.ts"
      }
     ]
    },
@@ -22559,6 +22357,282 @@
    },
    {
     "kind": "test",
+    "path": "src/session-measurement/context/composition.test.ts",
+    "titles": [
+     {
+      "number": "9.8",
+      "title": "9.8 a Claude Code reading splits its context into Injected, Grounding, Implementation and Other, sorting each call by what it does and each record by the harness's own label"
+     },
+     {
+      "number": "9.8",
+      "title": "9.8 a Codex reading splits its context into the same four groups: base instructions, developer and harness-added messages Injected, each exec call by what its commands do, each output by its call"
+     },
+     {
+      "number": "9.8",
+      "title": "9.8 a screenshot a session reads counts at what the model pays for its pixels, not at its base64 length, in Claude Code and Codex readings alike"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/context/composition.test.ts",
+      "to": "src/session-measurement/context/index.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
+    "path": "src/session-measurement/context/context.test.ts",
+    "titles": [
+     {
+      "number": "9.1",
+      "title": "9.1 a Claude Code transcript reads the session's own latest request: input + cache-read + cache-creation, one count per requestId, and a later subagent or synthetic line does not change it"
+     },
+     {
+      "number": "9.2",
+      "title": "9.2 a transcript that is empty, unreadable, or holds only subagent or synthetic requests reads as an absence naming which, never as 0 tokens"
+     },
+     {
+      "number": "9.3",
+      "title": "9.3 a Codex rollout reads its last token count's input tokens as tokens used"
+     },
+     {
+      "number": "9.16",
+      "title": "9.16 a Pi session's reading is its last own assistant message's total tokens, as Pi counts its context: an aborted or errored message, or one with no usage, does not change it, and what it is made of is reported absent"
+     },
+     {
+      "number": "9.5",
+      "title": "9.5 a session's reading is worked out when asked, from the transcript last recorded for it, read at that moment; another session's transcript is never read, and one with no transcript recorded is an absence"
+     },
+     {
+      "number": "9.17",
+      "title": "9.17 a Claude Code subagent's reading comes from its own transcript beside its parent's, every record of it counted, and its parent's reading still leaves it out"
+     },
+     {
+      "number": "9.19",
+      "title": "9.19 · A reading takes its tokens, window and percentage from the session's latest reported usage, the transcript kept as the fallback when there is none or it carries no figure"
+     },
+     {
+      "number": "9.20",
+      "title": "9.20 · Each session's latest reported usage and latest failed turn are read together, for a lane's runner and the pool; a session with neither is left out"
+     },
+     {
+      "number": "9.6",
+      "title": "9.6 `storytree context` prints this session's tokens used, worked out at that moment, and --json the record; it exits 0 whatever the figure, and with no reading it says so and prints no number"
+     },
+     {
+      "number": "9.6",
+      "title": "9.6 · `storytree context` is a verb that needs no caller: a door hands it only its folder, and outside a project it says there is no reading, with no number, opening nothing"
+     },
+     {
+      "number": "9.15",
+      "title": "9.15 `storytree context` reads the session STORYTREE_SESSION_ID names and tells a shell naming none how to name one; a transcript of a harness storytree has no reader for is never read as Claude Code's"
+     },
+     {
+      "number": "9.7",
+      "title": "9.7 a reading states fresh default or set guidance, including under, at and past it; unusable settings keep the tokens and explain the missing guidance"
+     },
+     {
+      "number": "9.7",
+      "title": "9.7 the context command states guidance and its source, exits 0 under and past it, and includes it in JSON"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/context/context.test.ts",
+      "to": "src/activity/index.ts"
+     },
+     {
+      "from": "src/session-measurement/context/context.test.ts",
+      "to": "src/session-measurement/context/index.ts"
+     },
+     {
+      "from": "src/session-measurement/context/context.test.ts",
+      "to": "src/session-measurement/context/context.ts"
+     },
+     {
+      "from": "src/session-measurement/context/context.test.ts",
+      "to": "src/session-measurement/context/verbs.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
+    "path": "src/session-measurement/context/window.test.ts",
+    "titles": [
+     {
+      "number": "9.10",
+      "title": "9.10 a Claude Code window holds what came after the last compaction and its kept segment, leaves out side chains, joins each result to its call, and says whether each opened note or file is still in it"
+     },
+     {
+      "number": "9.10",
+      "title": "9.10 a Codex window drops what a compaction replaced, joins outputs by call id, and reads opens from shell commands and exec cells"
+     },
+     {
+      "number": "9.10",
+      "title": "9.10 a note named in a result still in the window but never opened is glimpsed, once, in the order first named; an opened note and one named only in a compacted result are not"
+     },
+     {
+      "number": "9.10",
+      "title": "9.10 a shell call opens the files its own cat, head, tail or sed -n names, and never a word inside quoted text, a heredoc or another command's arguments"
+     },
+     {
+      "number": "9.10",
+      "title": "9.10 a window is read only from a transcript storytree has a reader for: Pi's and Cursor's are never read as Claude Code's"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/context/window.test.ts",
+      "to": "src/session-measurement/context/index.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
+    "path": "src/session-measurement/lanes/catch-readings.test.ts",
+    "titles": [
+     {
+      "number": "20.6",
+      "title": "20.6 · `storytree measures` and its --json show only the lane measures, with no catch-rate section, catch property or learning-loop wording"
+     },
+     {
+      "number": "20.6",
+      "title": "20.6 · plain text keeps the lane measures and omits the catch section and learning loop"
+     },
+     {
+      "number": "20.6",
+      "title": "20.6 · --json keeps the lane report and has no catch property or learning-loop wording"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/lanes/catch-readings.test.ts",
+      "to": "src/activity/index.ts"
+     },
+     {
+      "from": "src/session-measurement/lanes/catch-readings.test.ts",
+      "to": "src/session-measurement/lanes/verbs.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
+    "path": "src/session-measurement/lanes/measures.test.ts",
+    "titles": [
+     {
+      "number": "20.1",
+      "title": "20.1 a closed increment's lane is joined to its sessions' spend and list-price dollars, review rounds, pass measures and the stories it touched; what is not found is unattributed, never zero"
+     },
+     {
+      "number": "20.2",
+      "title": "20.2 the measures print per story and per capability as median, middle half and range, with the lanes each was attributed for, and the command reads review rounds from the part keeping the ledger"
+     },
+     {
+      "number": "20.7",
+      "title": "20.7 a session that claimed several increments is split among them by the increment it claimed most recently at each request, and an increment with an unread session counts its readable ones as a lower bound naming it"
+     },
+     {
+      "number": "20.8",
+      "title": "20.8 · a refused session, including one refused at its first claim with nothing to release, that ends without landing or hand-over is excluded from sessions, spend and fixes but listed with its own spend; landed, handed-over and ordinary-lane cases stay distinct"
+     },
+     {
+      "number": "20.10",
+      "title": "20.10 · a keyed red is joined to the session whose fix-started line carries its fix key and increment after it, and discounted only when that session backed off; a session merely named like a fix, an ordinary session, a key on another increment and a fix-started line before the red join nothing"
+     },
+     {
+      "number": "20.11",
+      "title": "20.11 · lane rows exclude reviews from deduplicated, non-backed-off fix sessions and expose review sessions and fix sessions per distinct red and pull request"
+     },
+     {
+      "number": "20.11",
+      "title": "20.11 · the text report prints per-lane median, middle half and range for review sessions, fix sessions per red and fix sessions per pull request beside fix sessions"
+     },
+     {
+      "number": "20.9",
+      "title": "20.9 · measuresText groups back-offs by contested capability or increment with counts, distinct holders, yielding increments and sessions, and each back-off's spend or unattribution"
+     },
+     {
+      "number": "20.9",
+      "title": "20.9 · the bare measures --json exposes the same contested-part groups and each row's backOffs with separate spend and unattribution"
+     },
+     {
+      "number": "20.12",
+      "title": "20.12 · a lane row names its predicted set as it stood before the first agent claim (the claiming session's own edits and the watcher's holds not counted), its claimed set without the watcher's holds, its touched set, the three overlaps and the claims found mid-work"
+     },
+     {
+      "number": "20.12",
+      "title": "20.12 · the text report prints the window's prediction sums, the unchecked count apart, and the --json report holds the same sums under prediction"
+     },
+     {
+      "number": "20.13",
+      "title": "20.13 · a none-needed increment whose merged change touched no capability holds, one that touched a capability does not, and an unchecked or unattributed one is neither, the window counting those judged and held"
+     },
+     {
+      "number": "20.14",
+      "title": "20.14 · changed files placed only in a story, or in no story or no placement, are counted apart per lane and summed over the window, and never enter the touched set"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/lanes/measures.test.ts",
+      "to": "src/activity/index.ts"
+     },
+     {
+      "from": "src/session-measurement/lanes/measures.test.ts",
+      "to": "src/claims/file-owners.ts"
+     },
+     {
+      "from": "src/session-measurement/lanes/measures.test.ts",
+      "to": "src/session-measurement/lanes/lanes.ts"
+     },
+     {
+      "from": "src/session-measurement/lanes/measures.test.ts",
+      "to": "src/session-measurement/lanes/summary.ts"
+     },
+     {
+      "from": "src/session-measurement/lanes/measures.test.ts",
+      "to": "src/session-measurement/lanes/verbs.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
+    "path": "src/session-measurement/lanes/pull-files.test.ts",
+    "titles": [
+     {
+      "number": "20.3",
+      "title": "20.3 a pull request's changed files are read from its merge commit on the checkout's main line, and one not merged there is not found"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/lanes/pull-files.test.ts",
+      "to": "src/session-measurement/lanes/pull-files.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
+    "path": "src/session-measurement/spent.test.ts",
+    "titles": [
+     {
+      "number": "26.1",
+      "title": "26.1 a project's sessions' spend adds every own request's input, cache and output once per request, a subagent's records, and Codex's running total, up to a time or only after one"
+     }
+    ],
+    "imports": [
+     {
+      "from": "src/session-measurement/spent.test.ts",
+      "to": "src/activity/index.ts"
+     },
+     {
+      "from": "src/session-measurement/spent.test.ts",
+      "to": "src/session-measurement/index.ts"
+     }
+    ]
+   },
+   {
+    "kind": "test",
     "path": "src/sessions/app-records.test.ts",
     "titles": [
      {
@@ -23272,7 +23346,7 @@
      },
      {
       "from": "src/transcripts/transcripts.test.ts",
-      "to": "src/context/index.ts"
+      "to": "src/session-measurement/context/index.ts"
      },
      {
       "from": "src/transcripts/transcripts.test.ts",
@@ -23287,6 +23361,20 @@
   ],
   "parts": {
    "capabilities": {
+    "capability_053125c6e977": [
+     {
+      "folder": "src/session-measurement",
+      "entry": "src/session-measurement/index.ts",
+      "files": [
+       "src/session-measurement/lanes/lanes.ts",
+       "src/session-measurement/lanes/prices.ts",
+       "src/session-measurement/lanes/pull-files.ts",
+       "src/session-measurement/lanes/summary.ts",
+       "src/session-measurement/lanes/verbs.ts"
+      ],
+      "parts": []
+     }
+    ],
     "capability_10e1dea84e5b": [
      {
       "folder": "src/door",
@@ -23349,6 +23437,17 @@
        "src/page-reading/kept.ts",
        "src/page-reading/live-reading.ts",
        "src/page-reading/page-reading.ts"
+      ],
+      "parts": []
+     }
+    ],
+    "capability_6374d28ab5dc": [
+     {
+      "folder": "src/session-measurement",
+      "entry": "src/session-measurement/index.ts",
+      "files": [
+       "src/session-measurement/index.ts",
+       "src/session-measurement/spent.ts"
       ],
       "parts": []
      }
@@ -23496,20 +23595,26 @@
     ],
     "capability_dbef625bdd09": [
      {
-      "folder": "src/context",
-      "entry": "src/context/index.ts",
-      "files": [
-       "src/context/command.ts",
-       "src/context/composition.ts",
-       "src/context/context.ts",
-       "src/context/guidance.ts",
-       "src/context/index.ts",
-       "src/context/spent.ts",
-       "src/context/transcript.ts",
-       "src/context/verbs.ts",
-       "src/context/window.ts"
-      ],
-      "parts": []
+      "folder": "src/session-measurement",
+      "entry": "src/session-measurement/index.ts",
+      "files": [],
+      "parts": [
+       {
+        "folder": "src/session-measurement/context",
+        "entry": "src/session-measurement/context/index.ts",
+        "files": [
+         "src/session-measurement/context/command.ts",
+         "src/session-measurement/context/composition.ts",
+         "src/session-measurement/context/context.ts",
+         "src/session-measurement/context/guidance.ts",
+         "src/session-measurement/context/index.ts",
+         "src/session-measurement/context/transcript.ts",
+         "src/session-measurement/context/verbs.ts",
+         "src/session-measurement/context/window.ts"
+        ],
+        "parts": []
+       }
+      ]
      }
     ],
     "capability_f1d66d700591": [
@@ -23782,30 +23887,6 @@
      "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/claims/workspace.ts reaches into src/activity/git.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
     },
     {
-     "from": "src/context/context.ts",
-     "to": "src/activity/labels.ts",
-     "part": "src/activity",
-     "enters": [
-      "src/activity"
-     ],
-     "around": [
-      "src/activity"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/context/context.ts reaches into src/activity/labels.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
-    },
-    {
-     "from": "src/context/window.ts",
-     "to": "src/activity/labels.ts",
-     "part": "src/activity",
-     "enters": [
-      "src/activity"
-     ],
-     "around": [
-      "src/activity"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/context/window.ts reaches into src/activity/labels.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
-    },
-    {
      "from": "src/door/hook-command/storytree-hook.ts",
      "to": "src/activity/learned-limits.ts",
      "part": "src/activity",
@@ -23867,18 +23948,6 @@
     },
     {
      "from": "src/door/index.ts",
-     "to": "src/context/guidance.ts",
-     "part": "src/context",
-     "enters": [
-      "src/context"
-     ],
-     "around": [
-      "src/context"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/index.ts reaches into src/context/guidance.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
-    },
-    {
-     "from": "src/door/index.ts",
      "to": "src/hooks/failures.ts",
      "part": "src/hooks",
      "enters": [
@@ -23912,6 +23981,33 @@
       "src/hooks"
      ],
      "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/index.ts reaches into src/hooks/tools.ts round the entry of src/hooks, so have src/hooks/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/door/index.ts",
+     "to": "src/session-measurement/context/guidance.ts",
+     "part": "src/session-measurement/context",
+     "enters": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "around": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/index.ts reaches into src/session-measurement/context/guidance.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/door/index.ts",
+     "to": "src/session-measurement/context/index.ts",
+     "part": "src/session-measurement/context",
+     "enters": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "around": [
+      "src/session-measurement"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/index.ts reaches into src/session-measurement/context/index.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
     },
     {
      "from": "src/door/index.ts",
@@ -24047,30 +24143,6 @@
     },
     {
      "from": "src/door/tools.ts",
-     "to": "src/context/context.ts",
-     "part": "src/context",
-     "enters": [
-      "src/context"
-     ],
-     "around": [
-      "src/context"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/tools.ts reaches into src/context/context.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
-    },
-    {
-     "from": "src/door/tools.ts",
-     "to": "src/context/guidance.ts",
-     "part": "src/context",
-     "enters": [
-      "src/context"
-     ],
-     "around": [
-      "src/context"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/tools.ts reaches into src/context/guidance.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
-    },
-    {
-     "from": "src/door/tools.ts",
      "to": "src/processes/closing/index.ts",
      "part": "src/processes/closing",
      "enters": [
@@ -24107,6 +24179,34 @@
       "src/processes"
      ],
      "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/tools.ts reaches into src/processes/stopping/index.ts round the entry of src/processes, so have src/processes/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/door/tools.ts",
+     "to": "src/session-measurement/context/context.ts",
+     "part": "src/session-measurement/context",
+     "enters": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "around": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/tools.ts reaches into src/session-measurement/context/context.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/door/tools.ts",
+     "to": "src/session-measurement/context/guidance.ts",
+     "part": "src/session-measurement/context",
+     "enters": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "around": [
+      "src/session-measurement",
+      "src/session-measurement/context"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/door/tools.ts reaches into src/session-measurement/context/guidance.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
     },
     {
      "from": "src/door/verbs.ts",
@@ -24206,15 +24306,17 @@
     },
     {
      "from": "src/hooks/context-nudge.ts",
-     "to": "src/context/context.ts",
-     "part": "src/context",
+     "to": "src/session-measurement/context/context.ts",
+     "part": "src/session-measurement/context",
      "enters": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
      "around": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/hooks/context-nudge.ts reaches into src/context/context.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/hooks/context-nudge.ts reaches into src/session-measurement/context/context.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
     },
     {
      "from": "src/hooks/edit-gate.ts",
@@ -24481,30 +24583,6 @@
      "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/machines/worktree-listing.ts reaches into src/sessions/worktree-leftovers.ts round the entry of src/sessions, so have src/sessions/index.ts offer what it takes, and import it from there."
     },
     {
-     "from": "src/measures/lanes.ts",
-     "to": "src/activity/verb-context.ts",
-     "part": "src/activity",
-     "enters": [
-      "src/activity"
-     ],
-     "around": [
-      "src/activity"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/measures/lanes.ts reaches into src/activity/verb-context.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
-    },
-    {
-     "from": "src/measures/verbs.ts",
-     "to": "src/activity/verb-context.ts",
-     "part": "src/activity",
-     "enters": [
-      "src/activity"
-     ],
-     "around": [
-      "src/activity"
-     ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/measures/verbs.ts reaches into src/activity/verb-context.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
-    },
-    {
      "from": "src/processes/listing/index.ts",
      "to": "src/processes/stopping/stop.ts",
      "part": "src/processes/stopping",
@@ -24527,6 +24605,54 @@
       "src/activity"
      ],
      "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/schedules/verbs.ts reaches into src/activity/verb-context.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/session-measurement/context/context.ts",
+     "to": "src/activity/labels.ts",
+     "part": "src/activity",
+     "enters": [
+      "src/activity"
+     ],
+     "around": [
+      "src/activity"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/session-measurement/context/context.ts reaches into src/activity/labels.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/session-measurement/context/window.ts",
+     "to": "src/activity/labels.ts",
+     "part": "src/activity",
+     "enters": [
+      "src/activity"
+     ],
+     "around": [
+      "src/activity"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/session-measurement/context/window.ts reaches into src/activity/labels.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/session-measurement/lanes/lanes.ts",
+     "to": "src/activity/verb-context.ts",
+     "part": "src/activity",
+     "enters": [
+      "src/activity"
+     ],
+     "around": [
+      "src/activity"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/session-measurement/lanes/lanes.ts reaches into src/activity/verb-context.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
+    },
+    {
+     "from": "src/session-measurement/lanes/verbs.ts",
+     "to": "src/activity/verb-context.ts",
+     "part": "src/activity",
+     "enters": [
+      "src/activity"
+     ],
+     "around": [
+      "src/activity"
+     ],
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/session-measurement/lanes/verbs.ts reaches into src/activity/verb-context.ts round the entry of src/activity, so have src/activity/index.ts offer what it takes, and import it from there."
     },
     {
      "from": "src/sessions/app-records.ts",
@@ -24723,15 +24849,17 @@
     },
     {
      "from": "src/sessions/verbs.ts",
-     "to": "src/context/verbs.ts",
-     "part": "src/context",
+     "to": "src/session-measurement/context/verbs.ts",
+     "part": "src/session-measurement/context",
      "enters": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
      "around": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/sessions/verbs.ts reaches into src/context/verbs.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/sessions/verbs.ts reaches into src/session-measurement/context/verbs.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
     },
     {
      "from": "src/sessions/verbs.ts",
@@ -24783,27 +24911,31 @@
     },
     {
      "from": "src/transcripts/stored.ts",
-     "to": "src/context/context.ts",
-     "part": "src/context",
+     "to": "src/session-measurement/context/context.ts",
+     "part": "src/session-measurement/context",
      "enters": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
      "around": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/transcripts/stored.ts reaches into src/context/context.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/transcripts/stored.ts reaches into src/session-measurement/context/context.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
     },
     {
      "from": "src/transcripts/stored.ts",
-     "to": "src/context/window.ts",
-     "part": "src/context",
+     "to": "src/session-measurement/context/window.ts",
+     "part": "src/session-measurement/context",
      "enters": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
      "around": [
-      "src/context"
+      "src/session-measurement",
+      "src/session-measurement/context"
      ],
-     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/transcripts/stored.ts reaches into src/context/window.ts round the entry of src/context, so have src/context/index.ts offer what it takes, and import it from there."
+     "suggestion": "As per storytree guidelines, this is the way you could potentially refactor it: src/transcripts/stored.ts reaches into src/session-measurement/context/window.ts round the entry of src/session-measurement, so have src/session-measurement/index.ts offer what it takes, and import it from there."
     }
    ]
   },
@@ -24873,17 +25005,30 @@
    {
     "story": "story_609c3b171b3f",
     "from": "capability_053125c6e977",
+    "to": "capability_6374d28ab5dc",
+    "typeOnly": false,
+    "files": [
+     {
+      "from": "src/session-measurement/lanes/lanes.ts",
+      "to": "src/session-measurement/spent.ts",
+      "typeOnly": false
+     }
+    ]
+   },
+   {
+    "story": "story_609c3b171b3f",
+    "from": "capability_053125c6e977",
     "to": "capability_dbef625bdd09",
     "typeOnly": false,
     "files": [
      {
-      "from": "src/measures/lanes.ts",
-      "to": "src/context/context.ts",
+      "from": "src/session-measurement/lanes/lanes.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": false
      },
      {
-      "from": "src/measures/prices.ts",
-      "to": "src/context/context.ts",
+      "from": "src/session-measurement/lanes/prices.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": true
      }
     ]
@@ -24895,17 +25040,17 @@
     "typeOnly": true,
     "files": [
      {
-      "from": "src/measures/lanes.ts",
+      "from": "src/session-measurement/lanes/lanes.ts",
       "to": "src/activity/activity-log.ts",
       "typeOnly": true
      },
      {
-      "from": "src/measures/lanes.ts",
+      "from": "src/session-measurement/lanes/lanes.ts",
       "to": "src/activity/verb-context.ts",
       "typeOnly": true
      },
      {
-      "from": "src/measures/verbs.ts",
+      "from": "src/session-measurement/lanes/verbs.ts",
       "to": "src/activity/verb-context.ts",
       "typeOnly": true
      }
@@ -25023,7 +25168,7 @@
     "files": [
      {
       "from": "src/hooks/context-nudge.ts",
-      "to": "src/context/context.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": false
      }
     ]
@@ -25181,18 +25326,49 @@
    },
    {
     "story": "story_609c3b171b3f",
+    "from": "capability_6374d28ab5dc",
+    "to": "capability_dbef625bdd09",
+    "typeOnly": false,
+    "files": [
+     {
+      "from": "src/session-measurement/spent.ts",
+      "to": "src/session-measurement/context/context.ts",
+      "typeOnly": false
+     }
+    ]
+   },
+   {
+    "story": "story_609c3b171b3f",
+    "from": "capability_6374d28ab5dc",
+    "to": "capability_f1d66d700591",
+    "typeOnly": true,
+    "files": [
+     {
+      "from": "src/session-measurement/spent.ts",
+      "to": "src/activity/activity-log.ts",
+      "typeOnly": true
+     },
+     {
+      "from": "src/session-measurement/spent.ts",
+      "to": "src/activity/transcript-records.ts",
+      "typeOnly": true
+     }
+    ]
+   },
+   {
+    "story": "story_609c3b171b3f",
     "from": "capability_69af8b8fcb4e",
     "to": "capability_dbef625bdd09",
     "typeOnly": false,
     "files": [
      {
       "from": "src/transcripts/stored.ts",
-      "to": "src/context/context.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": false
      },
      {
       "from": "src/transcripts/stored.ts",
-      "to": "src/context/window.ts",
+      "to": "src/session-measurement/context/window.ts",
       "typeOnly": false
      }
     ]
@@ -25553,6 +25729,19 @@
    {
     "story": "story_609c3b171b3f",
     "from": "capability_837b0c607520",
+    "to": "capability_6374d28ab5dc",
+    "typeOnly": false,
+    "files": [
+     {
+      "from": "src/door/index.ts",
+      "to": "src/session-measurement/spent.ts",
+      "typeOnly": false
+     }
+    ]
+   },
+   {
+    "story": "story_609c3b171b3f",
+    "from": "capability_837b0c607520",
     "to": "capability_69af8b8fcb4e",
     "typeOnly": false,
     "files": [
@@ -25740,37 +25929,32 @@
     "files": [
      {
       "from": "src/door/index.ts",
-      "to": "src/context/command.ts",
+      "to": "src/session-measurement/context/command.ts",
       "typeOnly": false
      },
      {
       "from": "src/door/index.ts",
-      "to": "src/context/context.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": false
      },
      {
       "from": "src/door/index.ts",
-      "to": "src/context/window.ts",
+      "to": "src/session-measurement/context/window.ts",
       "typeOnly": false
      },
      {
       "from": "src/door/index.ts",
-      "to": "src/context/spent.ts",
-      "typeOnly": false
-     },
-     {
-      "from": "src/door/index.ts",
-      "to": "src/context/guidance.ts",
+      "to": "src/session-measurement/context/guidance.ts",
       "typeOnly": false
      },
      {
       "from": "src/door/tools.ts",
-      "to": "src/context/context.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": false
      },
      {
       "from": "src/door/tools.ts",
-      "to": "src/context/guidance.ts",
+      "to": "src/session-measurement/context/guidance.ts",
       "typeOnly": false
      }
     ]
@@ -26082,7 +26266,7 @@
     "files": [
      {
       "from": "src/sessions/verbs.ts",
-      "to": "src/context/verbs.ts",
+      "to": "src/session-measurement/context/verbs.ts",
       "typeOnly": false
      }
     ]
@@ -26242,32 +26426,22 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/context/command.ts",
+      "from": "src/session-measurement/context/command.ts",
       "to": "src/activity/index.ts",
       "typeOnly": false
      },
      {
-      "from": "src/context/context.ts",
+      "from": "src/session-measurement/context/context.ts",
       "to": "src/activity/activity-log.ts",
       "typeOnly": true
      },
      {
-      "from": "src/context/context.ts",
+      "from": "src/session-measurement/context/context.ts",
       "to": "src/activity/labels.ts",
       "typeOnly": false
      },
      {
-      "from": "src/context/spent.ts",
-      "to": "src/activity/activity-log.ts",
-      "typeOnly": true
-     },
-     {
-      "from": "src/context/spent.ts",
-      "to": "src/activity/transcript-records.ts",
-      "typeOnly": true
-     },
-     {
-      "from": "src/context/window.ts",
+      "from": "src/session-measurement/context/window.ts",
       "to": "src/activity/labels.ts",
       "typeOnly": false
      }
@@ -26628,12 +26802,12 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/context/command.ts",
+      "from": "src/session-measurement/context/command.ts",
       "to": "src/routing/trunks.ts",
       "typeOnly": false
      },
      {
-      "from": "src/context/command.ts",
+      "from": "src/session-measurement/context/command.ts",
       "to": "src/routing/routing.ts",
       "typeOnly": false
      }
@@ -26646,7 +26820,7 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/context/guidance.ts",
+      "from": "src/session-measurement/context/guidance.ts",
       "to": "src/settings/settings.ts",
       "typeOnly": false
      }
@@ -26659,17 +26833,17 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/context/command.ts",
+      "from": "src/session-measurement/context/command.ts",
       "to": "src/caller/harnesses.ts",
       "typeOnly": false
      },
      {
-      "from": "src/context/context.ts",
+      "from": "src/session-measurement/context/context.ts",
       "to": "src/caller/harnesses.ts",
       "typeOnly": false
      },
      {
-      "from": "src/context/window.ts",
+      "from": "src/session-measurement/context/window.ts",
       "to": "src/caller/harnesses.ts",
       "typeOnly": false
      }
@@ -26718,12 +26892,12 @@
     "typeOnly": true,
     "files": [
      {
-      "from": "src/measures/lanes.ts",
+      "from": "src/session-measurement/lanes/lanes.ts",
       "to": "src/door/api/library.ts",
       "typeOnly": true
      },
      {
-      "from": "src/measures/verbs.ts",
+      "from": "src/session-measurement/lanes/verbs.ts",
       "to": "src/door/api/library.ts",
       "typeOnly": true
      }
@@ -26736,7 +26910,7 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/measures/verbs.ts",
+      "from": "src/session-measurement/lanes/verbs.ts",
       "to": "src/verbs/verb.ts",
       "typeOnly": false
      }
@@ -26749,7 +26923,7 @@
     "typeOnly": true,
     "files": [
      {
-      "from": "src/measures/lanes.ts",
+      "from": "src/session-measurement/lanes/lanes.ts",
       "to": "src/records/rules/activity-line.ts",
       "typeOnly": true
      }
@@ -26762,7 +26936,7 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/measures/verbs.ts",
+      "from": "src/session-measurement/lanes/verbs.ts",
       "to": "src/door/commands/verbs.ts",
       "typeOnly": false
      }
@@ -27570,7 +27744,7 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/context/command.ts",
+      "from": "src/session-measurement/context/command.ts",
       "to": "src/index.ts",
       "typeOnly": false
      }
@@ -27583,7 +27757,7 @@
     "typeOnly": true,
     "files": [
      {
-      "from": "src/context/verbs.ts",
+      "from": "src/session-measurement/context/verbs.ts",
       "to": "src/verbs/verb.ts",
       "typeOnly": true
      }
@@ -27596,12 +27770,12 @@
     "typeOnly": true,
     "files": [
      {
-      "from": "src/context/context.ts",
+      "from": "src/session-measurement/context/context.ts",
       "to": "src/records/rules/activity-line.ts",
       "typeOnly": true
      },
      {
-      "from": "src/context/window.ts",
+      "from": "src/session-measurement/context/window.ts",
       "to": "src/records/rules/activity-line.ts",
       "typeOnly": true
      }
@@ -27614,7 +27788,7 @@
     "typeOnly": false,
     "files": [
      {
-      "from": "src/context/verbs.ts",
+      "from": "src/session-measurement/context/verbs.ts",
       "to": "src/door/commands/verbs.ts",
       "typeOnly": false
      }
@@ -34179,17 +34353,17 @@
     "files": [
      {
       "from": "src/surfaces/bridge.ts",
-      "to": "src/context/context.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": true
      },
      {
       "from": "src/surfaces/bridge.ts",
-      "to": "src/context/window.ts",
+      "to": "src/session-measurement/context/window.ts",
       "typeOnly": true
      },
      {
       "from": "src/surfaces/reads.ts",
-      "to": "src/context/context.ts",
+      "to": "src/session-measurement/context/context.ts",
       "typeOnly": false
      }
     ]
@@ -48180,7 +48354,7 @@
     "files": [
      {
       "from": "src/parts/verbs.ts",
-      "to": "src/measures/verbs.ts",
+      "to": "src/session-measurement/lanes/verbs.ts",
       "typeOnly": false
      }
     ]
@@ -59748,7 +59922,7 @@
    },
    {
     "path": "src/ci-times/lines.ts",
-    "lines": 87,
+    "lines": 90,
     "capability": "capability_7d4bd01adab6",
     "declared": 6,
     "declaredIn": "src/ci-times/capability.json",
@@ -59771,7 +59945,7 @@
    },
    {
     "path": "src/ci-times/reading.ts",
-    "lines": 110,
+    "lines": 111,
     "capability": "capability_7d4bd01adab6",
     "declared": 6,
     "declaredIn": "src/ci-times/capability.json",
@@ -59797,12 +59971,14 @@
    },
    {
     "path": "src/ci-times/reviews.ts",
-    "lines": 36,
+    "lines": 49,
     "capability": "capability_7d4bd01adab6",
     "declared": 6,
     "declaredIn": "src/ci-times/capability.json",
     "reachedBy": [
      3,
+     4,
+     5,
      6
     ]
    },
@@ -59845,7 +60021,7 @@
    },
    {
     "path": "src/ci-times/view.ts",
-    "lines": 90,
+    "lines": 94,
     "capability": "capability_7d4bd01adab6",
     "declared": 6,
     "declaredIn": "src/ci-times/capability.json",
@@ -60019,6 +60195,10 @@
    {
     "from": "src/ci-times/reading.ts",
     "to": "src/ci-times/estimate.ts"
+   },
+   {
+    "from": "src/ci-times/reading.ts",
+    "to": "src/ci-times/reviews.ts"
    },
    {
     "from": "src/ci-times/reading.ts",
@@ -60384,15 +60564,19 @@
      },
      {
       "number": "6.20",
-      "title": "6.20 · the strip's answer gives the mean reviews taken per pull request merged in the last 7 days whose landed increment was reviewed, how many it covers and the most one took, reading rounds through the part"
+      "title": "6.20 · the strip's answer gives, for the code slice and the test slice apart, the mean reviews taken per pull request merged in the last 7 days whose landed increment was reviewed in that slice, how many it covers and the most one took, reading rounds through the part's reviewSlices"
      },
      {
       "number": "6.20",
-      "title": "6.20 · a pull request whose number an older increment also recorded counts once, with only the reviews of the increment that landed on or after the day the pull request was ready"
+      "title": "6.20 · a slice with no reviews in the week gives no figure for that slice while the other slice still shows"
      },
      {
       "number": "6.20",
-      "title": "6.20 · with no part offering reviewRounds, or none reviewed, the strip's answer has no reviews"
+      "title": "6.20 · a pull request whose number an older increment also recorded counts once, with only the reviews of the increment that landed on or after the day the pull request was ready, in each slice"
+     },
+     {
+      "number": "6.20",
+      "title": "6.20 · with no part offering reviewSlices (one offering only reviewRounds gives no reviews), or none reviewed, the strip's answer has no reviews"
      }
     ],
     "imports": [
@@ -60420,7 +60604,7 @@
      },
      {
       "number": "6.21",
-      "title": "6.21 · the hover adds a friction line after the review line and before the usage lines, saying it counts the friction reports filed in the last 7 days and the recurrences added in them, with both figures"
+      "title": "6.21 · the hover adds a friction line after the review lines and before the usage lines, saying it counts the friction reports filed in the last 7 days and the recurrences added in them, with both figures"
      }
     ],
     "imports": [
@@ -60520,7 +60704,7 @@
      },
      {
       "number": "6.6",
-      "title": "6.6 · the figures are three bars in order, CI (time to merge, CI cycles, '<mean> reviews to merge' to one decimal), Friction and Usage (Claude then Kimi), each named on its header and holding its figures one to a line, all open at first"
+      "title": "6.6 · the figures are three bars in order, CI (time to merge, CI cycles, '<mean> code reviews' and '<mean> test reviews' to one decimal), Friction and Usage (Claude then Kimi), each named on its header and holding its figures one to a line, all open at first"
      },
      {
       "number": "6.6",
@@ -60540,7 +60724,11 @@
      },
      {
       "number": "6.6",
-      "title": "6.6 · the hover says, after the CI cycles line, that the review count is reviews taken (code and test slices) per pull request merged in the last 7 days with a reviewed increment, the pull requests covered, the most one took, and that answering turns are not counted"
+      "title": "6.6 · the hover says, after the CI cycles line, one line per present review slice: the mean of that slice's reviews taken per pull request merged in the last 7 days, the pull requests it covers, the most one took, and that the answering turns are not counted"
+     },
+     {
+      "number": "6.6",
+      "title": "6.6 · the CI bar says 'To merge' once, as the label of one row, followed by its values in order: the time and sparkline, Checks and Queue, CI cycles, code reviews, test reviews, none of them repeating 'to merge'"
      },
      {
       "number": "6.6",
@@ -60564,6 +60752,10 @@
      }
     ],
     "imports": [
+     {
+      "from": "src/ci-times/view.test.ts",
+      "to": "src/ci-times/lines.ts"
+     },
      {
       "from": "src/ci-times/view.test.ts",
       "to": "src/ci-times/reading.ts"
@@ -64361,7 +64553,7 @@
     "files": [
      {
       "from": "src/parts/verbs.ts",
-      "to": "src/measures/verbs.ts",
+      "to": "src/session-measurement/lanes/verbs.ts",
       "typeOnly": false
      }
     ]
@@ -82742,7 +82934,7 @@
     "files": [
      {
       "from": "src/eslint-rules/write-names-place.mjs",
-      "to": "src/measures/verbs.ts",
+      "to": "src/session-measurement/lanes/verbs.ts",
       "typeOnly": false
      }
     ]
@@ -85836,7 +86028,7 @@
     "files": [
      {
       "from": "src/verbs.ts",
-      "to": "src/measures/verbs.ts",
+      "to": "src/session-measurement/lanes/verbs.ts",
       "typeOnly": false
      }
     ]
@@ -87191,7 +87383,7 @@
   "files": [
    {
     "path": "src/index.ts",
-    "lines": 389,
+    "lines": 423,
     "capability": "capability_b409395e6b39",
     "declared": 1,
     "declaredIn": "src/capability.json",
@@ -87440,6 +87632,34 @@
      {
       "number": "1.17",
       "title": "1.17 · a release whose delete fails rejects with that error, leaves the ticket standing with no history row, and leaves no transaction open"
+     },
+     {
+      "number": "1.19",
+      "title": "1.19 · two actors expiring one lease at once: exactly one is answered true, the other false, and the key's history holds one ended row for that ticket with the winner's ending"
+     },
+     {
+      "number": "1.19",
+      "title": "1.19 · expiring a key for a session that holds no ticket on it answers false and deletes nothing, leaving another session's ticket and the same session's ticket on another key standing"
+     },
+     {
+      "number": "1.20",
+      "title": "1.20 · moveLease ends the from-session's ticket as moved and leaves the to-session holding the place with its own holder details, answering true"
+     },
+     {
+      "number": "1.20",
+      "title": "1.20 · a move whose from-session holds no ticket on the key answers false and changes nothing: the standing holder stays, the to-session gets no ticket and no history row is written"
+     },
+     {
+      "number": "1.20",
+      "title": "1.20 · two actors moving one lease to different sessions at once: exactly one is answered true, one holder stands after, and the from-ticket has one moved history row"
+     },
+     {
+      "number": "1.20",
+      "title": "1.20 · a move and an expiry of one lease at once: exactly one is answered true, and the lease is moved or freed once, never both and never two holders"
+     },
+     {
+      "number": "1.20",
+      "title": "1.20 · moving a lease to a session that already holds a ticket on the key leaves exactly one ticket for that session and ends the from-ticket as moved"
      }
     ],
     "imports": [

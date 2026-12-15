@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as cloudModule from "./cloud.mjs";
-import { CLAIM_GRACE_MS, cloudCounts, cloudOverflow } from "./cloud.mjs";
+import { CLAIM_GRACE_MS, cloudCounts, cloudOverflow, judgeLanes } from "./cloud.mjs";
 
 const T0 = Date.parse("2026-11-06T04:00:00Z");
 
@@ -211,4 +211,28 @@ test("3.44 · the counts read waiting lanes apart from live ones, and failed lan
   const lanes = [lane("a", "landed"), lane("b", "failed"), lane("c", "failed", { beating: true }), lane("d", "live"), lane("e", "waiting")];
   assert.equal(cloudCounts({ lanes, fireErrors: 0 }), "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 1 waiting, 0 with the watcher, 1 failed but still beating; 0 fire errors");
   assert.equal(cloudCounts({ lanes: [lane("a", "handed"), lane("b", "waiting"), lane("c", "waiting")], fireErrors: 1 }), "cloud lanes: 3 fired, 0 landed, 0 failed, 0 live, 2 waiting, 1 with the watcher, 0 failed but still beating; 1 fire error");
+});
+
+test("3.50 · a failed lane marked beating whose beat reader returns nothing keeps the mark within 8 hours of its fire and loses it after", async () => {
+  const marked = () => liveLane({ state: "failed", why: "its claim was released with no hand-over", claimed: "session_cloud", beating: true });
+  const look = async (now) => {
+    const one = overflowOf({ ledger: { text: beatLedger([marked()], iso(T0 - MIN)) }, clock: () => now, history: async () => [], beats: async () => undefined });
+    await one.cloud.live(work(["a"]));
+    return JSON.parse(one.ledger.text).lanes[0];
+  };
+  const within = await look(T0 + 8 * HOUR - 1);
+  assert.deepEqual([within.state, within.beating], ["failed", true], "within 8 hours of its fire");
+  const past = await look(T0 + 8 * HOUR + 1);
+  assert.deepEqual([past.state, past.why, "beating" in past], ["failed", "its claim was released with no hand-over", false], "8 hours from its fire with no beat read");
+});
+
+test("3.44 · a lane with the watcher turns landed when its increment closes landed, and failed by its disposition when it closes otherwise", async () => {
+  const found = (disposition) => ({ ...work(["a"]), increments: [{ ...work(["a"]).increments[0], status: "closed", disposition }] });
+  const handed = [liveLane({ state: "handed" })];
+  const [landed] = judgeLanes(handed, found("landed"), T0 + HOUR);
+  assert.equal(landed.state, "landed");
+  const [withdrawn] = judgeLanes(handed, found("withdrawn"), T0 + HOUR);
+  assert.deepEqual([withdrawn.state, withdrawn.why], ["failed", "its increment closed withdrawn"]);
+  const [open] = judgeLanes(handed, work(["a"]), T0 + HOUR);
+  assert.equal(open.state, "handed", "while its increment is open it stays with the watcher");
 });

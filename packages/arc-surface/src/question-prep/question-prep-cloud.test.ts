@@ -386,3 +386,29 @@ test("6.7 · a fire that throws, so the attempt starts on the box, and a box att
     assert.deepEqual(box.laneStarts.map(({ lane }) => lane), [box.fired[0]!.run.name], "only the fired attempt, not the two on the box");
   });
 });
+
+for (const [how, laneStarted] of [
+  ["throws", () => { throw new Error("activity log is unwritable"); }],
+  ["rejects", () => Promise.reject(new Error("activity log is unwritable"))],
+] as const) {
+  test(`6.7 · a lane line that ${how} after the fire answers leaves the wake started with the attempt in its runs, its cloud session journaled and the question dropped from pending, with nothing launched on the box and no second fire on a later wake`, async () => {
+    await withBox(async (box) => {
+      await writeFile(path.join(box.dir, "pending.json"), JSON.stringify([Q[0]]));
+
+      const woke = await box.wake([], { cloud: { room: 1 }, laneStarted });
+
+      assert.equal(box.fired.length, 1, "the one fire");
+      const run = box.fired[0]!.run;
+      assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending }, { state: "started", runs: [run.name], pending: [] });
+      assert.deepEqual(await box.pending(), [], "the question is no longer pending");
+      assert.deepEqual((await box.journal(run)).cloud, { session: "session_1", url: "https://cloud.example/session_1" });
+      assert.equal(box.launched.length, 0, "nothing starts on the box");
+
+      const later = await box.wake([], { at: 60, cloud: { room: 1 }, reported: () => undefined });
+
+      assert.equal(box.fired.length, 1, "no second fire for the question");
+      assert.equal(box.launched.length, 0);
+      assert.equal(later.state, "running");
+    });
+  });
+}

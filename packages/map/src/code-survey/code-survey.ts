@@ -342,8 +342,7 @@ export function surveyStory(tree: readonly SourceFile[], capabilities: readonly 
     const home = declarations.size === 0 ? undefined : homeOf(file.path, (folder) => declarations.get(folder));
     const declared = home === undefined ? undefined : numberOf(home.title);
     const reachedBy = tally.map(([number]) => number).sort((a, b) => a - b);
-    const unmapped = Object.keys(coverage).length > 0 && !(file.path in coverage);
-    const owner = declared !== undefined && (reachedBy.includes(declared) || (unmapped && byNumber.has(declared))) ? declared : tally[0]?.[0];
+    const owner = declared !== undefined && (reachedBy.includes(declared) || (byNumber.has(declared) && !Object.hasOwn(coverage, file.path) && Object.keys(coverage).length > 0)) ? declared : tally[0]?.[0];
     const capability = owner === undefined ? undefined : byNumber.get(owner);
     return {
       path: file.path, lines: linesOf(file.text),

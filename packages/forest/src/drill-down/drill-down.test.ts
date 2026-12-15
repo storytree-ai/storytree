@@ -275,3 +275,31 @@ test("4.56 each capability line names its parent and the capabilities directly i
     alone: { parent: "none", inside: [] },
   });
 });
+
+test("4.40 · a planned story's panel names each top part's id with every capability inside it, members and deeper ones, so a gate between top parts can be read; a story with no parent capability carries none", () => {
+  const under = (child: AnnotatedCapability, parent: string): AnnotatedCapability => ({ ...child, parent });
+  const tree: AnnotatedTree = {
+    stories: [
+      story("s", capability("watch", []), under(capability("restart", []), "watch"), under(capability("backoff", []), "restart"), under(capability("logs", []), "watch"), capability("alone", [])),
+      story("flat", capability("one", []), capability("two", [])),
+    ],
+    arcs: [],
+  };
+  const tops = drillDown(tree, "s", workStates([]), [])?.tops ?? {};
+  assert.deepEqual(Object.keys(tops), ["top:s:watch"]);
+  assert.deepEqual([...tops["top:s:watch"] ?? []].sort(), ["backoff", "logs", "restart", "watch"]);
+  assert.equal("tops" in (drillDown(tree, "flat", workStates([]), []) ?? {}), false, "no parent capability, no tops");
+});
+
+test("4.40 · a mapped story's panel names each folder's top part id with the capabilities it groups, from their covers and the survey's files", () => {
+  const covering = (id: string, covers: string): AnnotatedCapability => ({ ...capability(id, []), covers: [covers] });
+  const mapped: AnnotatedStory = {
+    ...story("old", covering("tax", "src/pricing/tax"), covering("discount", "src/pricing/discount"), covering("pay", "src/checkout/pay"), covering("cart", "src/checkout/cart"), covering("lone", "src/lone/x")),
+    mapped: { from: "/code/shop", package: "packages/cart", folders: ["packages/cart"] },
+  };
+  const survey = { old: { files: ["tax", "discount", "pay", "cart", "lone"].map((id) => ({ path: `src/${id}.ts`, lines: 100, capability: id })), imports: [] } };
+  const tops = drillDown({ stories: [mapped], arcs: [] }, "old", workStates([]), [], survey)?.tops ?? {};
+  assert.deepEqual(Object.keys(tops).sort(), ["top:old:checkout", "top:old:pricing"], "a folder holding one capability is no top part");
+  assert.deepEqual([...tops["top:old:pricing"] ?? []].sort(), ["discount", "tax"]);
+  assert.deepEqual([...tops["top:old:checkout"] ?? []].sort(), ["cart", "pay"]);
+});

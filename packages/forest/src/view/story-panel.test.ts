@@ -458,3 +458,17 @@ test("4.56 the story panel lists only its top capabilities, and a capability's c
   assert.deepEqual(names(renderStoryPanel(nested, "next")), [["deep", "The deep"]], "a child's card lists its own");
   assert.deepEqual(names(renderStoryPanel(nested, "deep")), [], "a capability with none inside lists none");
 });
+
+test("4.40 · a picked gate between two top parts gives each edge joining a capability of one to a capability of the other, either way, and none inside one top or reaching beyond the pair", () => {
+  const link = (from: string, to: string, contract: string) => ({ from, fromTitle: `The ${from}`, to, toTitle: `The ${to}`, contracts: [{ id: contract, title: `${from} to ${to}`, reported: "passing" as const, trail: "green only" }] });
+  const tops = { "top:s:p": ["p", "p1", "p2"], "top:s:q": ["q", "q1"], "top:s:r": ["r"] };
+  const edged: StoryPanel = { ...panel, tops, edges: [link("p1", "q1", "e-1"), link("q", "p2", "e-2"), link("p1", "p2", "e-3"), link("p", "r", "e-4"), link("q1", "q", "e-5")] };
+  const section = (html: string): string => /<section class="panel-gate"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+  const shown = (gate: [string, string]): string[] => [...section(renderStoryPanel(edged, undefined, { gate })).matchAll(/<li data-contract-id="([^"]+)"/g)].map(([, id]) => id!);
+  const gate = section(renderStoryPanel(edged, undefined, { gate: ["top:s:p", "top:s:q"] }));
+  assert.deepEqual([...gate.matchAll(/<h3>([\s\S]*?)<\/h3>/g)].map(([, heading]) => heading), ["The p1 depends on The q1.", "The q depends on The p2."], "each member edge as a link, in the story's order");
+  assert.deepEqual(shown(["top:s:p", "top:s:q"]), ["e-1", "e-2"], "their contracts, none of the edge inside a top or to a third");
+  assert.deepEqual(shown(["top:s:q", "top:s:p"]), ["e-1", "e-2"], "the pair either way round");
+  assert.deepEqual(shown(["top:s:p", "q1"]), ["e-1"], "a top part against a plain capability");
+  assert.match(renderStoryPanel(edged, undefined, { gate: ["top:s:q", "top:s:r"] }), /No link joins these two capabilities directly\./, "tops no member edge joins");
+});

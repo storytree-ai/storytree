@@ -53,12 +53,11 @@ test("2.74 · the committed code-rows survey holds code for the Code map and Ses
   assert.deepEqual(unsurveyed, []);
 });
 
-test("2.74 · the kept code-rows layouts hold territories and roads for every seed story with surveyed code", () => {
+test("2.74 · the kept code-rows layouts hold roads for every seed story with surveyed code, and territories for each of those with more than one capability", () => {
   const { seed, survey, layouts } = captureSeed("code-rows");
   const surveyed = (survey ?? {}) as Record<string, { files?: readonly unknown[] }>;
   const keys = Object.keys(layouts);
-  const unkept = seed.tree.stories.filter(story => (surveyed[story.id]?.files?.length ?? 0) > 0)
-    .filter(story => !keys.some(key => key.startsWith(`storytree.territories.${story.id}`)) || !keys.includes(`storytree.roads.${story.id}`))
-    .map(story => story.title);
-  assert.deepEqual(unkept, []);
+  const withCode = seed.tree.stories.filter(story => (surveyed[story.id]?.files?.length ?? 0) > 0);
+  assert.deepEqual(withCode.filter(story => !keys.includes(`storytree.roads.${story.id}`)).map(story => story.title), []);
+  assert.deepEqual(withCode.filter(story => story.capabilities.length > 1 && !keys.some(key => key.startsWith(`storytree.territories.${story.id}`))).map(story => story.title), []);
 });

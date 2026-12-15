@@ -41,6 +41,7 @@ const lower = page => page.evaluate(() => {
     rail: box(rail), lower: box(section), ci: box(element), panelsBottom: Math.max(0, ...panels.map(panel => box(panel).bottom)),
     bars: [...element.querySelectorAll('details.ci-times-bar')].map(bar => ({
       bar: bar.dataset.ciBar, name: bar.querySelector('summary').textContent, open: bar.open, box: box(bar), summary: box(bar.querySelector('summary')),
+      labels: [...bar.querySelectorAll('.ci-times-label')].map(label => label.textContent), text: bar.textContent,
       lines: [...bar.querySelectorAll('.ci-times-item')].map(line => ({ text: line.textContent, box: box(line), clipped: line.scrollWidth > line.clientWidth })),
     })),
     rows: [...new Set(items.filter(line => line.offsetParent !== null).map(line => Math.round(line.getBoundingClientRect().top)))].length, hover: element.title,
@@ -65,7 +66,10 @@ const inRail = (found, open) => {
     }
   }
   assert.deepEqual(found.bars.map(bar => bar.lines.length), [5, 1, 2]);
-  assert.equal(found.bars[0].lines[0].text.startsWith('42 min to merge'), true);
+  assert.deepEqual(found.bars.map(bar => bar.labels), [['To merge'], [], []], 'the CI bar says To merge once, as a label; the label is not a figure');
+  assert.equal((found.bars[0].text.match(/to merge/gi) ?? []).length, 1, 'no figure repeats to merge');
+  assert.equal(found.bars[0].lines[0].text.startsWith('42 min'), true);
+  assert.doesNotMatch(found.bars[0].lines[0].text, /to merge/i);
   assert.equal(found.bars[0].lines[1].text, 'Checks 19 min · Queue 19 min');
   assert.equal(found.bars[0].lines[2].text, '2.3 CI cycles, 0.6 failed');
   assert.equal(found.bars[0].lines[3].text, '1.3 code reviews');

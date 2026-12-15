@@ -74,7 +74,7 @@ async function hoverOf(usage: PlanUsageReading[] | undefined): Promise<string[]>
   return shown.title.split("\n");
 }
 
-const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const LEGS = "Checks 13 min · Queue 14 min";
 const LEGS_HOVER = "Checks and Queue: the median passing pull-request run and the median passing merge-queue run over the last 7 days; independent medians, so they do not add up to time to merge.";
 const WORDS = /resets|week|month|hour|\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|\b20\d\d\b/i;

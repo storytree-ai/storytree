@@ -16,7 +16,7 @@ const BASE: CiTimesReading = {
   queue: { reds: 22, runs: 100 },
   now: { inCi: 2, inQueue: 1 },
 };
-const MERGE = "36 min to merge ▅▆·▅▆▆█▃▂▁▂▂▂▂";
+const MERGE = "36 min ▅▆·▅▆▆█▃▂▁▂▂▂▂";
 const LEGS_ITEM = '<span class="ci-times-item" data-ci-times="legs">Checks 13 min · Queue 14 min</span>';
 const CYCLES_LINE = "2.3 CI cycles, 0.7 failed";
 const USAGE = [{ engine: "claude" as const, window: "week" as const, percent: 42, resetsAt: "2026-11-12T12:00:00.000Z", source: "Claude Code status line", machine: "laptop", session: "s1", seenAt: "2026-11-10T11:50:00.000Z" }];
@@ -35,7 +35,7 @@ function host(): CiTimesHost {
 
 test("6.22 · the CI bar shows 'Checks <n> min · Queue <n> min' as its own item right after time to merge, in the CI bar's minutes wording", () => {
   const html = renderCiTimes(BASE, NOW);
-  assert.ok(html.includes(`</span></span>${LEGS_ITEM}</details>`), html);
+  assert.ok(html.includes(`</span></span>${LEGS_ITEM}</span></div></details>`), html);
   assert.deepEqual(ciLines(BASE), [MERGE, "Checks 13 min · Queue 14 min"]);
   assert.deepEqual(ciLines({ ...BASE, legs: { checks: 90, queue: 29.4, pulls: [] } }), [MERGE, "Checks 1 h 30 · Queue 29 min"]);
   assert.equal(ciTimesLines(BASE, NOW).legs, "Checks 13 min · Queue 14 min");

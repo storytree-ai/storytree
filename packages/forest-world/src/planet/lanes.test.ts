@@ -394,3 +394,78 @@ test('4.44 zoomed out past the mock\'s one-lane width on screen, every lane size
   }
   assert.equal(laneScale(1), laneScale(1.1), 'a little zoom keeps the step');
 });
+
+const evenly = (points: readonly Vector3[], step: number) => {
+  const out = [points[0]!.clone()];
+  let carry = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!, length = a.distanceTo(b);
+    let d = step - carry;
+    for (; d <= length; d += step) out.push(a.clone().lerp(b, d / length));
+    carry = length - (d - step);
+  }
+  return out;
+};
+const leaning = (angle: number, lean: number) => ({ x: R * Math.sin(angle) * Math.cos(lean), y: R * Math.sin(lean), z: R * Math.cos(angle) * Math.cos(lean) });
+const ownLanes = (stories: Record<string, { x: number; y: number; z: number }>, links: { from: string; to: string }[]) => {
+  const lit = links.map(link => ({ ...link, dir: 'down' as const }));
+  const plan = buildPlanetPathways({ islands: Object.keys(stories).map(story => island(story, [`${story}1`])), links }, new Map(Object.entries(stories)), R);
+  return { plan, routes: laneRoutes(plan.lanes, lit) };
+};
+
+test('4.48 a lane route runs on one heading through a junction: two islands\' lanes to a far one fork off their trunk, and neither the route nor its strands, at either lane scale, turns more than 10 degrees between steps half a unit long', () => {
+  const forks = [[0.1, -0.5], [0.2, -0.3], [0.2, -0.5], [0.3, -0.5]] as const;
+  for (const [lean, west] of forks) {
+    const { plan, routes } = ownLanes({ a: leaning(0.45, 0), b: leaning(west, lean), c: leaning(west, -lean) }, [{ from: 'b1', to: 'a1' }, { from: 'c1', to: 'a1' }]);
+    assert.equal(routes.length, 2, 'both lanes are lit');
+    assert.ok(new Set(routes.flatMap(route => route.stretches)).size >= 3, `the lanes share a trunk and fork off it (lean ${lean}, west ${west})`);
+    for (const route of routes) {
+      const turn = biggestTurn(evenly(route.points, 0.5));
+      assert.ok(turn < 10, `${route.from}->${route.to} (lean ${lean}, west ${west}) turns ${turn.toFixed(1)} degrees between steps half a unit long`);
+    }
+    for (const scale of [1, 4]) rules.strandPoints(plan.lanes, routes, scale).forEach((strand, i) => {
+      const turn = biggestTurn(evenly(strand, 0.5));
+      assert.ok(turn < 10, `${routes[i]!.from}->${routes[i]!.to}'s strand at scale ${scale} (lean ${lean}, west ${west}) turns ${turn.toFixed(1)} degrees between steps half a unit long`);
+    });
+  }
+});
+
+test('4.48 a lane route comes onto its dock without a kink: the last 8 units at each end turn at most 10 degrees between steps half a unit long and never move away from the dock', () => {
+  const scenes = [[0.22, 0.02], [0.22, 0.05], [0.23, 0.05], [0.25, 0.05]] as const;
+  for (const [sep, lean] of scenes) {
+    const { routes } = ownLanes({ a: leaning(sep / 2, lean), b: leaning(-sep / 2, -lean) }, [{ from: 'b1', to: 'a1' }]);
+    const [route] = routes;
+    assert.ok(route && route.length > 16, `a lane longer than its two approaches (sep ${sep}, lean ${lean})`);
+    for (const [end, points] of [['start', route.points], ['end', [...route.points].reverse()]] as const) {
+      const near = evenly(points, 0.5).filter((_, i) => i * 0.5 <= 8), dock = points[0]!;
+      const turn = biggestTurn(near);
+      assert.ok(turn < 10, `the ${end} of the lane (sep ${sep}, lean ${lean}) turns ${turn.toFixed(1)} degrees within 8 units of its dock`);
+      near.slice(1).forEach((p, i) => assert.ok(p.distanceTo(dock) >= near[i]!.distanceTo(dock) - 1e-6, `the ${end} of the lane (sep ${sep}, lean ${lean}) moves away from its dock at ${((i + 1) * 0.5).toFixed(1)} units`));
+    }
+  }
+});
+
+test('4.48 a lane comes onto its dock without a kink however the pair of islands lies on the globe: turned about their middle, the last 8 units at each end turn at most 10 degrees', () => {
+  const middle = new Vector3(0, 0, 1);
+  for (const [sep, lean] of [[0.22, 0.02], [0.25, 0.05], [0.4, 0.05]] as const) for (const turn of [0.5, 1, 2, 3, 4, 5]) {
+    const at = (angle: number, tilt: number) => { const v = leaning(angle, tilt), { x, y, z } = new Vector3(v.x, v.y, v.z).applyAxisAngle(middle, turn); return { x, y, z }; };
+    const { routes: [route] } = ownLanes({ a: at(sep / 2, lean), b: at(-sep / 2, -lean) }, [{ from: 'b1', to: 'a1' }]);
+    assert.ok(route && route.length > 16, `a lane longer than its two approaches (sep ${sep}, lean ${lean}, turned ${turn})`);
+    for (const [end, points] of [['start', route.points], ['end', [...route.points].reverse()]] as const) {
+      const bend = biggestTurn(evenly(points, 0.5).filter((_, i) => i * 0.5 <= 8));
+      assert.ok(bend < 10, `the ${end} of the lane (sep ${sep}, lean ${lean}, turned ${turn}) turns ${bend.toFixed(1)} degrees within 8 units of its dock`);
+    }
+  }
+});
+
+test('4.48 a stretch too short for a curve of its own still leaves along a heading it is given at one end only, and keeps both its ends', () => {
+  const line = Array.from({ length: 13 }, (_, i) => ({ x: i * 0.8, y: 0 }));
+  const first = (curve: readonly { x: number; y: number }[]) => Math.atan2(curve[1]!.y - curve[0]!.y, curve[1]!.x - curve[0]!.x) * 180 / Math.PI;
+  const last = (curve: readonly { x: number; y: number }[]) => Math.atan2(curve.at(-1)!.y - curve.at(-2)!.y, curve.at(-1)!.x - curve.at(-2)!.x) * 180 / Math.PI;
+  const leaves = gentleCurve(line, 24, 0.8, { start: { x: 0, y: 1 } });
+  assert.deepEqual([leaves[0], leaves.at(-1)], [line[0], line.at(-1)], 'both ends kept');
+  assert.ok(Math.abs(first(leaves) - 90) < 20, `it leaves along its start heading (${first(leaves).toFixed(0)} degrees, not 90)`);
+  const arrives = gentleCurve(line, 24, 0.8, { end: { x: 0, y: -1 } });
+  assert.deepEqual([arrives[0], arrives.at(-1)], [line[0], line.at(-1)], 'both ends kept');
+  assert.ok(Math.abs(Math.abs(last(arrives)) - 90) < 20 && last(arrives) < 0, `it arrives along its end heading (${last(arrives).toFixed(0)} degrees, not -90)`);
+});

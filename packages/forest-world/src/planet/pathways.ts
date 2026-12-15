@@ -286,16 +286,21 @@ function laidOnGlobe(network: TrailNetwork, prefix: string, grounds: ReadonlyMap
     };
     pairDocks.set(keyOf(edge), { source: dockAt(edge.from, true), target: dockAt(edge.to, false) });
   }
-  const segments = network.segments.map(segment => {
+  const laid = network.segments.map(segment => {
     const routed = spline(segment);
     const ends = [docks.get(`${segment.id}:0`), docks.get(`${segment.id}:${segment.points.length - 1}`)];
-    const points = clearOfLand([...ends[0] ? [chart(ends[0].point)] : [], ...routed, ...ends[1] ? [chart(ends[1].point)] : []]
+    const line = [...ends[0] ? [chart(ends[0].point)] : [], ...routed, ...ends[1] ? [chart(ends[1].point)] : []]
       .flatMap((point, i, all) => {
         if (i === 0) return [point];
         const from = all[i - 1]!, steps = Math.ceil(Math.hypot(point.x - from.x, point.y - from.y) / CHART_STEP);
         return Array.from({ length: steps }, (_, j) => j + 1 === steps ? point
           : { x: from.x + (point.x - from.x) * (j + 1) / steps, y: from.y + (point.y - from.y) * (j + 1) / steps });
-      }), grounds);
+      });
+    return { segment, routed, ends, line };
+  });
+  const headings = sharedHeadings(laid.map(({ segment, ends, line }) => ({ id: segment.id, line, docked: [ends[0] !== undefined, ends[1] !== undefined] })), network.edges.map(edge => edge.segments));
+  const segments = laid.map(({ segment, routed, ends, line }) => {
+    const points = clearOfLand(line, grounds, headings.get(segment.id));
     const walk = [0];
     for (let i = 1; i < points.length; i++) walk.push(walk[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
     const length = walk.at(-1)!;
@@ -323,11 +328,79 @@ const CURVE_SPANS = [24, 18, 12, 9, 6, 4] as const;
 
 const CURVE_KEEP = 2;
 
-export function clearOfLand(points: readonly Point[], grounds: ReadonlyMap<string, Pick<Ground, 'centre' | 'r' | 'chartRings'>>): Point[] {
+const HEADING_LOOK = 6;
+
+const HEADING_REACH = 0.35;
+
+export interface Headings { start?: Point; end?: Point }
+
+function leaving(line: readonly Point[], atEnd: boolean): Point {
+  const at = atEnd ? line.length - 1 : 0, sign = atEnd ? -1 : 1, from = line[at]!;
+  let to = from;
+  for (let i = at + sign; i >= 0 && i < line.length; i += sign) {
+    to = line[i]!;
+    if (Math.hypot(to.x - from.x, to.y - from.y) >= HEADING_LOOK) break;
+  }
+  const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  return { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
+}
+
+function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]; docked: readonly [boolean, boolean] }[],
+  chains: readonly (readonly { id: string; reversed: boolean }[])[]): Map<string, Headings> {
+  const out = new Map<string, Headings>();
+  const meets = new Map<string, Map<string, Point>>();
+  const memberKey = (id: string, atEnd: boolean) => `${id}:${atEnd ? 1 : 0}`;
+  for (const { id, line, docked } of stretches) {
+    out.set(id, {});
+    if (line.length < 2) continue;
+    for (const atEnd of [false, true]) {
+      const here = atEnd ? line.at(-1)! : line[0]!, outward = leaving(line, atEnd);
+      if (docked[atEnd ? 1 : 0]) { out.get(id)![atEnd ? 'end' : 'start'] = atEnd ? { x: -outward.x, y: -outward.y } : outward; continue; }
+      const key = `${here.x.toFixed(2)},${here.y.toFixed(2)}`;
+      meets.set(key, (meets.get(key) ?? new Map()).set(memberKey(id, atEnd), outward));
+    }
+  }
+  const across = new Map<string, Set<string>>();
+  for (const chain of chains) chain.slice(1).forEach((ref, i) => {
+    const before = chain[i]!, left = memberKey(before.id, !before.reversed), entered = memberKey(ref.id, ref.reversed);
+    across.set(left, (across.get(left) ?? new Set()).add(entered));
+    across.set(entered, (across.get(entered) ?? new Set()).add(left));
+  });
+  for (const group of meets.values()) {
+    if (group.size < 2) continue;
+    const side = new Map<string, number>(), sides: string[][] = [];
+    for (const start of group.keys()) {
+      if (side.has(start)) continue;
+      const component = [start];
+      side.set(start, 1);
+      for (let k = 0; k < component.length; k++) for (const other of across.get(component[k]!) ?? []) {
+        if (group.has(other) && !side.has(other)) { side.set(other, -side.get(component[k]!)!); component.push(other); }
+      }
+      sides.push(component);
+    }
+    const sum = (flips: readonly number[]) => sides.reduce((acc, component, c) => component.reduce((inner, member) =>
+      ({ x: inner.x + flips[c]! * side.get(member)! * group.get(member)!.x, y: inner.y + flips[c]! * side.get(member)! * group.get(member)!.y }), acc), { x: 0, y: 0 });
+    let best = { x: 0, y: 0 }, chosen: number[] = sides.map(() => 1);
+    for (let mask = 0; mask < 1 << (sides.length - 1); mask++) {
+      const flips = sides.map((_, c) => c === 0 || (mask >> (c - 1)) & 1 ? 1 : -1), total = sum(flips);
+      if (Math.hypot(total.x, total.y) > Math.hypot(best.x, best.y) + 1e-12) { best = total; chosen = flips; }
+    }
+    const length = Math.hypot(best.x, best.y);
+    if (length < 1e-9) continue;
+    sides.forEach((component, c) => component.forEach(member => {
+      const sign = chosen[c]! * side.get(member)!, along = { x: sign * best.x / length, y: sign * best.y / length };
+      const [id, atEnd] = member.split(':') as [string, string];
+      out.get(id)![atEnd === '1' ? 'end' : 'start'] = atEnd === '1' ? { x: -along.x, y: -along.y } : along;
+    }));
+  }
+  return out;
+}
+
+export function clearOfLand(points: readonly Point[], grounds: ReadonlyMap<string, Pick<Ground, 'centre' | 'r' | 'chartRings'>>, headings: Headings = {}): Point[] {
   const [first, last] = [points[0]!, points.at(-1)!];
   const near = (p: Point, q: Point, d: number) => Math.hypot(p.x - q.x, p.y - q.y) < d;
   for (const span of CURVE_SPANS) {
-    const curve = gentleCurve(points, span, CHART_STEP);
+    const curve = gentleCurve(points, span, CHART_STEP, headings);
     const clear = curve.every(p => near(p, first, CURVE_KEEP + 2) || near(p, last, CURVE_KEEP + 2) || [...grounds.values()].every(g =>
       !near(p, g.centre, g.r + CURVE_KEEP) || (!insideRings(p, g.chartRings) && !near(p, nearest(p, g.chartRings), CURVE_KEEP))));
     if (clear) return curve;
@@ -344,10 +417,10 @@ function insideRings(p: Point, rings: readonly (readonly Point[])[]): boolean {
   return inside;
 }
 
-export function gentleCurve(points: readonly Point[], span: number, step: number): Point[] {
+export function gentleCurve(points: readonly Point[], span: number, step: number, headings: Headings = {}): Point[] {
   const walk = [0];
   for (let i = 1; i < points.length; i++) walk.push(walk[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
-  const length = walk.at(-1)!, n = Math.round(length / span);
+  const length = walk.at(-1)!, n = Math.max(headings.start || headings.end ? 2 : 0, Math.round(length / span));
   if (n < 2) return points.map(p => ({ x: p.x, y: p.y }));
   let i = 1;
   const control = Array.from({ length: n + 1 }, (_, k) => {
@@ -356,7 +429,10 @@ export function gentleCurve(points: readonly Point[], span: number, step: number
     const a = points[i - 1]!, b = points[i]!, t = (d - walk[i - 1]!) / (walk[i]! - walk[i - 1]! || 1);
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   });
-  const c = [control[0]!, control[0]!, ...control, control[n]!, control[n]!], per = Math.max(1, Math.ceil(length / n / step));
+  const reach = length / n * HEADING_REACH, [p0, pn] = [control[0]!, control[n]!];
+  const lead = headings.start ? [{ x: p0.x - reach * headings.start.x, y: p0.y - reach * headings.start.y }, p0, { x: p0.x + reach * headings.start.x, y: p0.y + reach * headings.start.y }] : [p0, p0, p0];
+  const tail = headings.end ? [{ x: pn.x - reach * headings.end.x, y: pn.y - reach * headings.end.y }, pn, { x: pn.x + reach * headings.end.x, y: pn.y + reach * headings.end.y }] : [pn, pn, pn];
+  const c = [...lead, ...control.slice(1, n), ...tail], per = Math.max(1, Math.ceil(length / n / step));
   const out: Point[] = [];
   for (let s = 0; s + 3 < c.length; s++) for (let j = s === 0 ? 0 : 1; j <= per; j++) {
     const t = j / per, w = [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];

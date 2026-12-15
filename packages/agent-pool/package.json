@@ -11,7 +11,8 @@
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "@storytree/arc-surface": "workspace:*"
   },
   "exports": {
     "./feed": "./src/feed.mjs",

@@ -31,6 +31,6 @@ export function stateOf({ id, fields }: Routable, holds: Holds): RoutedState {
 
 export function beingDone(open: readonly Routable[], contract: string, capability: string | undefined, holds: Holds): string {
   const routed = open.filter((increment) => routesTo(increment, contract, capability)).sort(byCreation);
-  if (routed.length === 0) return "Being done: nothing routed, as no open increment lists its capability or links it.";
+  if (routed.length === 0) return "Being done: no open increment covers it, so the session manager triages it on its next run.";
   return `Being done: routed to ${routed.map((increment) => `${increment.id} (${increment.fields.title}, ${stateOf(increment, holds)})`).join(", ")}.`;
 }

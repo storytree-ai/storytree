@@ -16,6 +16,7 @@ import { LAG_FAMILIES } from "@storytree/app/lag/verbs";
 import { SESSION_FAMILIES } from "@storytree/session-management/verbs";
 import { WORKSPACE_FAMILIES } from "@storytree/session-management/workspace-verbs";
 import { FRICTION_FAMILIES } from "@storytree/friction/verbs";
+import { PREP_FAMILIES } from "@storytree/arc-surface/question-prep/verbs";
 import { SCHEDULE_FAMILIES } from "@storytree/session-management/schedules/verbs";
 import { ACTIVITY_FAMILIES } from "@storytree/session-management/activity/verbs";
 import { MEASURES_FAMILIES } from "@storytree/session-management/measures/verbs";
@@ -40,7 +41,7 @@ import unbundled from "./parts/verbs.js";
 import { BuiltCommand, inWorld } from "./testing/cli.js";
 
 const command = new BuiltCommand();
-const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...IDENTITY_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
+const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...IDENTITY_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 before(() => command.build());
@@ -117,7 +118,7 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
     const names = [...listed.stdout.split("Families:")[1]!.split("next:")[0]!.matchAll(/^  ([\w-]+) /gm)].map((line) => line[1]);
     assert.deepEqual(names, familiesIn(world.home).map((family) => family.name), "the bundle lists the families in the order run unbundled under the same factory");
     const declaredNames = new Set(DECLARED.map((family) => family.name));
-    assert.deepEqual(names.filter((name) => declaredNames.has(name)), [...DECLARED].sort((a, b) => a.order - b.order).map((family) => family.name), "the declared families in ascending order of their places");
+    assert.deepEqual(names.filter((name) => declaredNames.has(name)), [...new Set([...DECLARED].sort((a, b) => a.order - b.order).map((family) => family.name))], "the declared families in ascending order of their places, one family two parts declare under one name listed once");
     const at = (name: string, order: number) => ({ order, family: { name } as Family });
     assert.deepEqual(inOrder([at("library", 1), at("doors", 6), at("arc", 2), at("new", 6.5), at("late", 40)]).map((family) => family.name), ["library", "arc", "doors", "new", "late"], "a family at an unused or fractional place moves no other");
 

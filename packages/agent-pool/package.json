@@ -27,7 +27,8 @@
   "devDependencies": {
     "@storytree/property-checks": "workspace:*",
     "@storytree/test-waits": "workspace:*",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.15",
+    "@storytree/arc-surface": "workspace:*"
   },
   "storytree": {
     "services": [
@@ -69,5 +70,8 @@
         "order": 75
       }
     ]
+  },
+  "peerDependencies": {
+    "@storytree/arc-surface": "workspace:*"
   }
 }

@@ -8,14 +8,14 @@ import { leasesPool } from "@storytree/leases";
 import { connect } from "@storytree/library";
 import { SESSION_ENV, WATCHED_HARNESSES, type WatchedHarness } from "@storytree/project-and-caller/caller";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
-import { SCHEDULE_FAMILIES } from "@storytree/session-management/schedules/verbs";
+import { PREP_FAMILIES } from "@storytree/arc-surface/question-prep/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
 import { parseArgs } from "./args.js";
 import type { Context } from "./door.js";
 import { family } from "./mount.js";
 
-const prepWake = family(SCHEDULE_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
+const prepWake = family(PREP_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
 
 async function withListener(work: (listener: Context) => Promise<void>): Promise<void> {
   const server = await connect({ url: testServerUrl() });
@@ -26,7 +26,7 @@ async function withListener(work: (listener: Context) => Promise<void>): Promise
   } finally {
     try {
       const db = await leasesPool(server);
-      await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%'");
+      await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%question_00%'");
     } finally {
       await server.close();
     }
@@ -69,7 +69,7 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
   }
 }
 
-test("18.5 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts one prep attempt for each id, each brief naming only its own, and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
+test("6.1 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts one prep attempt for each id, each brief naming only its own, and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
     await withListener(async (listener) => {
@@ -107,7 +107,7 @@ test("18.5 · the voice listener, which has no agent session in its environment,
   }
 });
 
-test("18.5 · the voice listener's end-mark wake, `schedule prep-wake` with no ids and no agent session in its environment, is not refused: with nothing raised, pending or running it says there is nothing to start and starts nothing", async () => {
+test("6.1 · the voice listener's end-mark wake, `schedule prep-wake` with no ids and no agent session in its environment, is not refused: with nothing raised, pending or running it says there is nothing to start and starts nothing", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
     await withListener(async (listener) => {

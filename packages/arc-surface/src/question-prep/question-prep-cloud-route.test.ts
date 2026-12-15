@@ -38,7 +38,7 @@ async function withHome(record: HomeRecord, body: (home: string) => Promise<void
 const never = (async () => { throw new Error("no fire expected"); }) as unknown as typeof fetch;
 const RUN = {} as never;
 
-test("18.9 · the pool policy sends prep to the cloud only with the cloud switch on, the Claude engine active, a trigger and a token known: each missing leaves it on the box", async () => {
+test("6.5 · the pool policy sends prep to the cloud only with the cloud switch on, the Claude engine active, a trigger and a token known: each missing leaves it on the box", async () => {
   await withHome({ pool: ON, secrets: SECRETS }, async (home) => {
     assert.notEqual(await cloudRoute(home, never), undefined, "all four present: the cloud route is offered");
   });
@@ -68,7 +68,7 @@ test("18.9 · the pool policy sends prep to the cloud only with the cloud switch
   });
 });
 
-test("18.9 · the cloud task's trigger is the pool record's cloud.trigger, else CLOUD_TRIGGER_ID from the secrets, and an empty or non-text cloud.trigger falls back to the secrets", async () => {
+test("6.5 · the cloud task's trigger is the pool record's cloud.trigger, else CLOUD_TRIGGER_ID from the secrets, and an empty or non-text cloud.trigger falls back to the secrets", async () => {
   const urls: string[] = [];
   const fetchFire = (async (url: string) => {
     urls.push(url);
@@ -92,7 +92,7 @@ test("18.9 · the cloud task's trigger is the pool record's cloud.trigger, else 
   assert.equal(await triggerFor({ enabled: true, trigger: 7 }), url("trig_from_secrets"), "a cloud.trigger that is not text: the secrets'");
 });
 
-test("18.9 · the cloud's room is the pool record's cloud.cap (two when it names none) less the live lanes in the dispatcher's cloud ledger, counting only live ones", async () => {
+test("6.5 · the cloud's room is the pool record's cloud.cap (two when it names none) less the live lanes in the dispatcher's cloud ledger, counting only live ones", async () => {
   await withHome({ pool: ON, secrets: SECRETS }, async (home) => {
     assert.equal((await cloudRoute(home, never))?.room, 3, "no ledger: the whole cap");
   });
@@ -107,7 +107,7 @@ test("18.9 · the cloud's room is the pool record's cloud.cap (two when it names
   });
 });
 
-test("18.9 · the fire is one POST to the cloud task's trigger with the token as bearer and the payload as the text, and answers the session and its link; a refused fire throws its status and an answer with no session throws", async () => {
+test("6.5 · the fire is one POST to the cloud task's trigger with the token as bearer and the payload as the text, and answers the session and its link; a refused fire throws its status and an answer with no session throws", async () => {
   const seen: { url: string; init: RequestInit }[] = [];
   let answer: { ok: boolean; status: number; body: unknown } = { ok: true, status: 200, body: { claude_code_session_id: "session_01abc", claude_code_session_url: "https://cloud.example/session_01abc" } };
   const fetchFire = (async (url: string, init: RequestInit) => {

@@ -24,7 +24,8 @@
     "./testing/shared-tables": "./src/testing/shared-tables.ts",
     "./processes/verbs": "./src/processes/verbs.ts",
     "./schedules/verbs": "./src/schedules/verbs.ts",
-    "./question-prep": "./src/schedules/question-prep-cloud.ts",
+    "./schedules/prechecks": "./src/schedules/prechecks.ts",
+    "./schedules/pool-record": "./src/schedules/pool-record.ts",
     "./activity": "./src/activity/index.ts",
     "./activity/verbs": "./src/sessions/verbs.ts",
     "./measures/verbs": "./src/session-measurement/lanes/verbs.ts"

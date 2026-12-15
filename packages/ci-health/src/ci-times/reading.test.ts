@@ -149,12 +149,12 @@ const cycleSeed = (db: CiTimesDb, project: string) => {
   let id = 0;
   return {
     pull: (pull: number, mergedAgo: number) => db.query("INSERT INTO ci_pulls (project, repository, pull, ready_at, merged_at) VALUES ($1, 'acme/shop', $2, $3, $4)", [project, pull, ago(mergedAgo + 60), ago(mergedAgo)]),
-    run: async (event: string, pull: number | null, createdAgo: number, attempts: (string | null)[]) => {
+    run: async (event: string, pull: number | null, createdAgo: number, attempts: (string | null)[], trigger: { sha?: string; workflow?: string } = {}) => {
       const run = ++id;
       await db.query(
         `INSERT INTO ci_runs (project, repository, run_id, attempt, workflow, event, pull, head_sha, created_at, started_at, ended_at, status, conclusion)
-          VALUES ($1, 'acme/shop', $2, $3, 'CI', $4, $5, $6, $7, $7, $7, 'completed', 'success')`,
-        [project, run, attempts.length, event, pull, `sha${run}`, ago(createdAgo)]);
+          VALUES ($1, 'acme/shop', $2, $3, $8, $4, $5, $6, $7, $7, $7, 'completed', 'success')`,
+        [project, run, attempts.length, event, pull, trigger.sha ?? `sha${run}`, ago(createdAgo), trigger.workflow ?? "CI"]);
       for (const [index, conclusion] of attempts.entries()) {
         await db.query(
           "INSERT INTO ci_run_attempts (project, run_id, attempt, status, conclusion, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -165,7 +165,7 @@ const cycleSeed = (db: CiTimesDb, project: string) => {
   };
 };
 
-test("6.19 · the CI times reading gives the mean per pull request merged in the last 7 days of every recorded attempt of its pull-request and merge-queue runs, and of those that failed, a pull request with no run counting as none", async (t) => {
+test("6.19 · the CI times reading gives the mean per pull request merged in the last 7 days of the cycles its triggers took (each trigger's highest attempt), and of those that failed, a pull request with no run counting as none", async (t) => {
   const { db, project } = await store(t);
   const seed = cycleSeed(db, project);
   await seed.pull(1, DAY);
@@ -186,6 +186,74 @@ test("6.19 · the CI times reading gives the mean per pull request merged in the
   await seed.run("pull_request", null, DAY + 30, ["failure"]);
 
   assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 3, failed: 1 }, "pull 1 took 4 runs and 2 failed, pull 2 took 5 and 1, pull 3 none: 9 and 3 over 3 pull requests");
+});
+
+const WORKFLOWS = ["CI", "Capability list", "CodeQL"];
+
+test("6.19 · a clean pull request whose three workflows ran at the pull request and in the merge queue reads 2 cycles and none failed, each push and each queue entry being one cycle however many workflows it set off", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.pull(1, DAY);
+  await seed.pull(2, 2 * DAY);
+  await seed.reading();
+
+  for (const workflow of WORKFLOWS) {
+    await seed.run("pull_request", 1, DAY + 60, ["success"], { sha: "p1", workflow });
+    await seed.run("merge_group", 1, DAY + 30, ["success"], { sha: "m1", workflow });
+    await seed.run("pull_request", 2, 2 * DAY + 90, ["success"], { sha: "p2a", workflow });
+    await seed.run("pull_request", 2, 2 * DAY + 60, ["success"], { sha: "p2b", workflow });
+    await seed.run("merge_group", 2, 2 * DAY + 30, ["success"], { sha: "m2", workflow });
+  }
+
+  assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 2.5, failed: 0 }, "pull 1 took 2 triggers and pull 2 took 3, 18 workflow runs between them");
+});
+
+test("6.19 · a re-run of one workflow in a trigger adds one cycle, the other workflows' first attempts being the same cycle", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.pull(1, DAY);
+  await seed.reading();
+
+  await seed.run("pull_request", 1, DAY + 60, ["success"], { sha: "p1", workflow: "CI" });
+  await seed.run("pull_request", 1, DAY + 60, ["success", "success"], { sha: "p1", workflow: "Capability list" });
+  await seed.run("pull_request", 1, DAY + 60, ["success"], { sha: "p1", workflow: "CodeQL" });
+  for (const workflow of WORKFLOWS) await seed.run("merge_group", 1, DAY + 30, ["success"], { sha: "m1", workflow });
+
+  assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 3, failed: 0 });
+});
+
+test("6.19 · a trigger with one red workflow among three counts one failed cycle, and two red in the same attempt still count one", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.pull(1, DAY);
+  await seed.pull(2, 2 * DAY);
+  await seed.reading();
+
+  await seed.run("pull_request", 1, DAY + 60, ["success"], { sha: "p1", workflow: "CI" });
+  await seed.run("pull_request", 1, DAY + 60, ["failure"], { sha: "p1", workflow: "Capability list" });
+  await seed.run("pull_request", 1, DAY + 60, ["success"], { sha: "p1", workflow: "CodeQL" });
+  for (const workflow of WORKFLOWS) await seed.run("merge_group", 1, DAY + 30, ["success"], { sha: "m1", workflow });
+  await seed.run("pull_request", 2, 2 * DAY + 60, ["timed_out"], { sha: "p2", workflow: "CI" });
+  await seed.run("pull_request", 2, 2 * DAY + 60, ["startup_failure"], { sha: "p2", workflow: "Capability list" });
+  await seed.run("pull_request", 2, 2 * DAY + 60, ["success"], { sha: "p2", workflow: "CodeQL" });
+  for (const workflow of WORKFLOWS) await seed.run("merge_group", 2, 2 * DAY + 30, ["success"], { sha: "m2", workflow });
+
+  assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 2, failed: 1 }, "each pull request took 2 cycles and 1 of them failed");
+});
+
+test("6.19 · cycle n of a trigger failed when any workflow's attempt n failed: a red first attempt of one workflow and a red second of another are two failed cycles, and a workflow with fewer attempts does not hide the later ones", async (t) => {
+  const { db, project } = await store(t);
+  const seed = cycleSeed(db, project);
+  await seed.pull(1, DAY);
+  await seed.pull(2, 2 * DAY);
+  await seed.reading();
+
+  await seed.run("pull_request", 1, DAY + 60, ["failure", "success"], { sha: "p1", workflow: "CI" });
+  await seed.run("pull_request", 1, DAY + 60, ["success", "failure"], { sha: "p1", workflow: "CodeQL" });
+  await seed.run("pull_request", 2, 2 * DAY + 60, ["success"], { sha: "p2", workflow: "CI" });
+  await seed.run("pull_request", 2, 2 * DAY + 60, ["success", "success", "failure"], { sha: "p2", workflow: "CodeQL" });
+
+  assert.deepEqual((await ciTimesReading(db, project, NOW))?.cycles, { runs: 2.5, failed: 1.5 }, "pull 1: 2 cycles, 2 failed; pull 2: 3 cycles, 1 failed");
 });
 
 test("6.19 · a run created at or after its pull request merged is not a cycle of it, and a pull request merged exactly 7 days ago counts while one merged exactly now does not", async (t) => {

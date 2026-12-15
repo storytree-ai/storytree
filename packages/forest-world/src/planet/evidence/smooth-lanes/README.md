@@ -27,3 +27,5 @@ loader at 2.2 and 4.5 CSS pixels a ground unit, at rest and with Plugin loader s
 
 Taken with `SMOOTH_LANES_LABEL=before|after node --import tsx packages/forest-world/testing/smooth-lanes/capture.mjs --retake`
 (the before pictures with `pathways.ts` as on main).
+
+In the evidence bucket for #1839, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1839/after-rest-2.2.png`, `1839/after-rest-4.5.png`, `1839/after-selected-2.2.png`, `1839/after-selected-4.5.png`, `1839/before-rest-2.2.png`, `1839/before-rest-4.5.png`, `1839/before-selected-2.2.png`, `1839/before-selected-4.5.png`.

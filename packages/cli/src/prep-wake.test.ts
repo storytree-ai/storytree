@@ -8,14 +8,14 @@ import { leasesPool } from "@storytree/leases";
 import { connect } from "@storytree/library";
 import { SESSION_ENV, WATCHED_HARNESSES, type WatchedHarness } from "@storytree/project-and-caller/caller";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
-import { SCHEDULE_FAMILIES } from "@storytree/arc-surface/question-prep/verbs";
+import { PREP_FAMILIES } from "@storytree/arc-surface/question-prep/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
 import { parseArgs } from "./args.js";
 import type { Context } from "./door.js";
 import { family } from "./mount.js";
 
-const prepWake = family(SCHEDULE_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
+const prepWake = family(PREP_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
 
 async function withListener(work: (listener: Context) => Promise<void>): Promise<void> {
   const server = await connect({ url: testServerUrl() });

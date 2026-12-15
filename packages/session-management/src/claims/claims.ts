@@ -62,11 +62,12 @@ type ClaimOptions = { readonly moveBranch?: true; readonly keepBranch?: true; re
 export async function claim(context: ClaimContext, id: string, reason: string, given: ClaimOptions = {}): Promise<ClaimAnswer> {
   const options: ClaimOptions = given.moveBranch || given.keepBranch || !inLinkedWorktree(context.folder) ? given : { ...given, moveBranch: true };
   const file = options.file === undefined ? {} : { file: options.file };
-  const standing = await readClaim(context.log, context.project, id, context);
+  const standing = (await readHeld(context.log, context.project, context)).find((claim) => (claim.increment ?? claim.capability) === id);
   const moves = options.moveBranch && context.branch !== undefined && context.branch !== standing?.branch;
   if (standing?.session === context.session && standing.holder === "live" && !moves) return { ok: true, claim: standing, alreadyHeld: true };
   const found = await claimable(context, id, options.throughOwnerWait === true);
   if (!("part" in found)) return found;
+  await reapDead(context.log, context.project, context, id);
   const answer = await context.log.locked<ClaimAnswer>(context.project, async (log) => {
     const standing = await heldNow(log, context);
     const current = standing.get(id);
@@ -331,10 +332,44 @@ export async function closed(context: ClaimContext, increment: string, dispositi
   return context.log.locked(context.library.name, async (log) => (await endClaim(log, who(context), { increment }, { by: "close", disposition }, { log: context.log, project: context.library.name })).line);
 }
 
-export async function readClaims(log: ActivityLog, project: string, options: ClaimsOptions = {}): Promise<Claim[]> {
+async function readHeld(log: ActivityLog, project: string, options: ClaimsOptions): Promise<Claim[]> {
   const reads: ClaimReads = { ...log.reading(project), beats: (sessions) => log.beats.of(project, sessions) };
   const now = (options.now ?? new Date()).getTime();
   return [...(await heldIn(reads, now, options.quietMs ?? idleAfterMs(), options.restarted ?? thisRestart())).values()];
+}
+
+const REAPER_SESSION = "claims-reaper";
+
+const diedWithItsMachine = (claim: Claim): boolean => claim.holder === "idle" && claim.quiet?.because === "restart";
+
+async function freeDead(log: ActivityLog, project: string, held: readonly Claim[], options: ClaimsOptions, except?: string): Promise<Set<string>> {
+  const dead = held.filter((claim) => diedWithItsMachine(claim) && (claim.increment ?? claim.capability) !== except);
+  if (dead.length === 0) return new Set();
+  const now = (options.now ?? new Date()).getTime();
+  const quietMs = options.quietMs ?? idleAfterMs();
+  const restarted = options.restarted ?? thisRestart();
+  return log.locked(project, async (locked) => {
+    const standing = await heldIn(locked, now, quietMs, restarted);
+    const freed = new Set<string>();
+    for (const claim of dead) {
+      const id = (claim.increment ?? claim.capability)!;
+      const current = standing.get(id);
+      if (current === undefined || current.session !== claim.session || !diedWithItsMachine(current)) continue;
+      await endClaim(locked, { session: REAPER_SESSION, harness: "manager", source: "tool" }, partOf(current), { by: "manager", holder: current.session, reason: "its machine restarted after the session was last seen, so the session is gone" }, { log, project });
+      freed.add(id);
+    }
+    return freed;
+  });
+}
+
+export async function reapDead(log: ActivityLog, project: string, options: ClaimsOptions, except?: string): Promise<void> {
+  await freeDead(log, project, await readHeld(log, project, options), options, except);
+}
+
+export async function readClaims(log: ActivityLog, project: string, options: ClaimsOptions = {}): Promise<Claim[]> {
+  const held = await readHeld(log, project, options);
+  const freed = await freeDead(log, project, held, options);
+  return held.filter((claim) => !freed.has((claim.increment ?? claim.capability)!));
 }
 
 export async function readClaim(log: ActivityLog, project: string, id: string, options: ClaimsOptions = {}): Promise<Claim | undefined> {

@@ -1386,3 +1386,142 @@ test("1.17 · a release whose delete fails rejects with that error, leaves the t
   await seam.releaseLease(real, lease.ticket);
   assert.deepEqual(summary(await historyRows(observer, key)), [[Number(lease.ticket), "test", null, MACHINE, 8701, "released"]]);
 });
+
+interface MoveTarget {
+  session: string;
+  reason: string;
+  machine: string;
+  pid: number;
+}
+
+const expiry = leases as unknown as {
+  expireLease(options: { db: pg.Pool; key: string; session: string; ending: Ending | "moved" }): Promise<boolean>;
+  moveLease(options: { db: pg.Pool; key: string; from: string; to: MoveTarget; by: string; reason: string }): Promise<boolean>;
+};
+
+function racers(t: TestContext, observer: pg.Pool, names: readonly string[]): pg.Pool[] {
+  return names.map((name) => {
+    const pool = new pg.Pool({ ...observer.options, max: 1, application_name: `lease-race-${name}` });
+    t.after(() => pool.end());
+    return pool;
+  });
+}
+
+const target = (session: string, pid: number): MoveTarget => ({ session, reason: `handed to ${session}`, machine: MACHINE, pid });
+
+test("1.19 · two actors expiring one lease at once: exactly one is answered true, the other false, and the key's history holds one ended row for that ticket with the winner's ending", async (t) => {
+  const observer = await seam.leasesPool(await server(t));
+  const [one, other] = racers(t, observer, ["expire-a", "expire-b"]) as [pg.Pool, pg.Pool];
+  for (let round = 0; round < 8; round += 1) {
+    const key = newKey();
+    const held = await seam.holdLease({ db: observer, key, holder: sessionHolder(9001, "session-a"), live: () => true });
+    assert.ok(held.ok, JSON.stringify(held));
+    const endings = round % 2 === 0 ? (["reaped", "released"] as const) : (["released", "reaped"] as const);
+    const answers = await Promise.all([
+      expiry.expireLease({ db: one, key, session: "session-a", ending: endings[0] }),
+      expiry.expireLease({ db: other, key, session: "session-a", ending: endings[1] }),
+    ]);
+    assert.deepEqual([...answers].sort(), [false, true], `round ${round}: ${JSON.stringify(answers)}`);
+    assert.deepEqual(await moves.queueOf(observer, key), [], `round ${round}: the lease is freed`);
+    const rows = await historyRows(observer, key);
+    assert.deepEqual(summary(rows), [[Number(held.held.ticket), "test", "session-a", MACHINE, 9001, endings[answers.indexOf(true)]!]], `round ${round}: one ended row, with the winner's ending`);
+  }
+});
+
+test("1.19 · expiring a key for a session that holds no ticket on it answers false and deletes nothing, leaving another session's ticket and the same session's ticket on another key standing", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const elsewhere = newKey();
+  const held = await seam.holdLease({ db, key, holder: sessionHolder(9101, "session-a"), live: () => true });
+  const same = await seam.holdLease({ db, key: elsewhere, holder: sessionHolder(9101, "session-b"), live: () => true });
+  assert.ok(held.ok && same.ok, JSON.stringify([held, same]));
+
+  assert.equal(await expiry.expireLease({ db, key, session: "session-b", ending: "reaped" }), false);
+  assert.equal(await expiry.expireLease({ db, key: newKey(), session: "session-a", ending: "reaped" }), false);
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => [entry.session, entry.ticket]), [["session-a", held.held.ticket]]);
+  assert.deepEqual((await moves.queueOf(db, elsewhere)).map((entry) => [entry.session, entry.ticket]), [["session-b", same.held.ticket]]);
+  assert.deepEqual(await historyRows(db, key), []);
+  assert.deepEqual(await historyRows(db, elsewhere), []);
+
+  assert.equal(await expiry.expireLease({ db, key, session: "session-a", ending: "abandoned" }), true);
+  assert.equal(await expiry.expireLease({ db, key, session: "session-a", ending: "abandoned" }), false, "a second expiry finds nothing to free");
+  assert.deepEqual(summary(await historyRows(db, key)), [[Number(held.held.ticket), "test", "session-a", MACHINE, 9101, "abandoned"]]);
+});
+
+test("1.20 · moveLease ends the from-session's ticket as moved and leaves the to-session holding the place with its own holder details, answering true", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const held = await seam.holdLease({ db, key, holder: sessionHolder(9201, "session-a"), live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+
+  const answer = await expiry.moveLease({ db, key, from: "session-a", to: { session: "session-b", reason: "carrying the pull request", machine: "laptop", pid: 9202 }, by: "watcher", reason: "pull request opened" });
+  assert.equal(answer, true);
+  const [now, ...rest] = await moves.queueOf(db, key);
+  assert.deepEqual(rest, [], "one holder after the move");
+  assert.ok(now !== undefined && now.heldAt instanceof Date, "the to-session holds the place");
+  assert.deepEqual({ session: now.session, reason: now.reason, machine: now.machine, pid: now.pid }, { session: "session-b", reason: "carrying the pull request", machine: "laptop", pid: 9202 });
+  assert.notEqual(now.ticket, held.held.ticket, "the to-session's ticket is its own");
+  assert.deepEqual(summary(await historyRows(db, key)), [[Number(held.held.ticket), "test", "session-a", MACHINE, 9201, "moved"]], "only the from-ticket ended, and it says moved");
+});
+
+test("1.20 · a move whose from-session holds no ticket on the key answers false and changes nothing: the standing holder stays, the to-session gets no ticket and no history row is written", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const held = await seam.holdLease({ db, key, holder: sessionHolder(9301, "session-a"), live: () => true });
+  assert.ok(held.ok, JSON.stringify(held));
+
+  assert.equal(await expiry.moveLease({ db, key, from: "session-x", to: target("session-b", 9302), by: "watcher", reason: "not the holder" }), false);
+  assert.equal(await expiry.moveLease({ db, key: newKey(), from: "session-a", to: target("session-b", 9302), by: "watcher", reason: "another key" }), false);
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => [entry.session, entry.ticket]), [["session-a", held.held.ticket]]);
+  assert.deepEqual(await historyRows(db, key), []);
+});
+
+test("1.20 · two actors moving one lease to different sessions at once: exactly one is answered true, one holder stands after, and the from-ticket has one moved history row", async (t) => {
+  const observer = await seam.leasesPool(await server(t));
+  const [one, other] = racers(t, observer, ["move-a", "move-b"]) as [pg.Pool, pg.Pool];
+  for (let round = 0; round < 8; round += 1) {
+    const key = newKey();
+    const held = await seam.holdLease({ db: observer, key, holder: sessionHolder(9401, "session-a"), live: () => true });
+    assert.ok(held.ok, JSON.stringify(held));
+    const answers = await Promise.all([
+      expiry.moveLease({ db: one, key, from: "session-a", to: target("session-b", 9402), by: "watcher", reason: "first" }),
+      expiry.moveLease({ db: other, key, from: "session-a", to: target("session-c", 9403), by: "manager", reason: "second" }),
+    ]);
+    assert.deepEqual([...answers].sort(), [false, true], `round ${round}: ${JSON.stringify(answers)}`);
+    assert.deepEqual((await moves.queueOf(observer, key)).map((entry) => entry.session), [answers[0] ? "session-b" : "session-c"], `round ${round}: one holder, the winner's`);
+    assert.deepEqual(summary(await historyRows(observer, key)), [[Number(held.held.ticket), "test", "session-a", MACHINE, 9401, "moved"]], `round ${round}: one moved row`);
+  }
+});
+
+test("1.20 · a move and an expiry of one lease at once: exactly one is answered true, and the lease is moved or freed once, never both and never two holders", async (t) => {
+  const observer = await seam.leasesPool(await server(t));
+  const [mover, expirer] = racers(t, observer, ["mix-move", "mix-expire"]) as [pg.Pool, pg.Pool];
+  for (let round = 0; round < 8; round += 1) {
+    const key = newKey();
+    const held = await seam.holdLease({ db: observer, key, holder: sessionHolder(9501, "session-a"), live: () => true });
+    assert.ok(held.ok, JSON.stringify(held));
+    const [moved, expired] = await Promise.all([
+      expiry.moveLease({ db: mover, key, from: "session-a", to: target("session-b", 9502), by: "watcher", reason: "carry it" }),
+      expiry.expireLease({ db: expirer, key, session: "session-a", ending: "reaped" }),
+    ]);
+    assert.notEqual(moved, expired, `round ${round}: exactly one acted (${moved}, ${expired})`);
+    assert.deepEqual((await moves.queueOf(observer, key)).map((entry) => entry.session), moved ? ["session-b"] : [], `round ${round}`);
+    assert.deepEqual(summary(await historyRows(observer, key)), [[Number(held.held.ticket), "test", "session-a", MACHINE, 9501, moved ? "moved" : "reaped"]], `round ${round}`);
+  }
+});
+
+test("1.20 · moving a lease to a session that already holds a ticket on the key leaves exactly one ticket for that session and ends the from-ticket as moved", async (t) => {
+  const db = await seam.leasesPool(await server(t));
+  const key = newKey();
+  const from = await seam.takeLease({ db, key, capacity: 2, holder: { ...holder(9601), session: "session-a" }, alive: () => true });
+  await seam.takeLease({ db, key, capacity: 2, holder: { ...holder(9602), session: "session-b" }, alive: () => true });
+  assert.deepEqual((await moves.queueOf(db, key)).map((entry) => entry.session), ["session-a", "session-b"]);
+
+  await expiry.moveLease({ db, key, from: "session-a", to: target("session-b", 9603), by: "watcher", reason: "carry it" });
+
+  const standing = await moves.queueOf(db, key);
+  assert.deepEqual(standing.map((entry) => entry.session), ["session-b"], `one ticket for session-b and none for session-a: ${JSON.stringify(standing)}`);
+  assert.ok(standing[0]!.heldAt instanceof Date, "session-b holds the place");
+  const ended = (await historyRows(db, key)).find((row) => String(row.ticket) === from.ticket);
+  assert.equal(ended?.ending, "moved", "the from-ticket ended as moved");
+});

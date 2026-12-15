@@ -392,7 +392,7 @@ test("4.29 a session last seen on a machine before that machine's recorded start
     const holders = (claims: readonly { increment?: string | undefined; holder: string }[]) => Object.fromEntries(claims.map(({ increment, holder }) => [increment, holder]));
     const free = { "inc-dead": "idle", "inc-laptop": "live", "inc-alive": "live" };
     assert.deepEqual(holders(claimsFrom(lines, options)), free, "the noticeboard from the whole log");
-    assert.deepEqual(holders(await readClaims(log, project, options)), free, "the noticeboard's bounded read");
+    assert.deepEqual(holders(await readClaims(log, project, options)), { "inc-laptop": "live", "inc-alive": "live" }, "the noticeboard's bounded read frees the claim its machine's restart ended");
   });
 });
 

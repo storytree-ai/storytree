@@ -145,7 +145,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
     } else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
     if (blockedOnChild(watch.rows, endedNotExited(runningFile, now), root, child.pid)) watch.quietSince = now;
     const unread = platform === "win32" && (watch.cpu === undefined || now - watch.cpu.at > exitGraceMs);
-    for (const file of endedNotExited(runningFile, now - exitGraceMs)) {
+    for (const file of endedNotExited(runningFile, now)) {
       if (unread) watch.unread.add(file);
       else watch.unread.delete(file);
     }

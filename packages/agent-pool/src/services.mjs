@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { argsOf, DISPATCHER } from "./launch.mjs";
 import { poolConfig } from "./pool-config.mjs";
+import { isoStamp } from "./queue.mjs";
 import { MARKS } from "./watch.mjs";
 
 export const LEAVE = "SIGUSR2";
@@ -107,7 +108,7 @@ export function poolService(kind, box = {}) {
         leave: async (pid) => {
           if (dispatcher) {
             process.kill(pid, process.platform === "win32" ? undefined : LEAVE);
-            await appendFile(status, `${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")} dispatcher ${pid} stopped by its service; its running lanes run on\n`);
+            await appendFile(status, `${isoStamp(Date.now())} dispatcher ${pid} stopped by its service; its running lanes run on\n`);
           } else process.kill(process.platform === "win32" ? pid : -pid, "SIGTERM");
         },
       });

@@ -61,10 +61,11 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
     const absolute = path.resolve(checkout, file.path);
     const relative = path.relative(checkout, absolute).split(path.sep).join("/");
     if (relative.startsWith("packages/") || relative.startsWith("apps/desktop/")) return [{ ...file, root: checkout, relative }];
-    if (isWithin(absolute, checkout)) return [];
+    const inside = isWithin(absolute, checkout);
     const sibling = siblingCheckoutOf(absolute, checkout);
     const inSibling = sibling === undefined ? undefined : path.relative(sibling, absolute).split(path.sep).join("/");
     if (sibling !== undefined && (inSibling!.startsWith("packages/") || inSibling!.startsWith("apps/desktop/"))) return [{ ...file, root: sibling, relative: inSibling! }];
+    if (inside) return [];
     const root = factory === undefined ? undefined : factoryCheckoutOf(absolute, factory);
     const within = root === undefined ? undefined : path.relative(root, absolute).split(path.sep).join("/");
     return root !== undefined && within!.startsWith("plugins/") ? [{ ...file, root, relative: within! }] : [];

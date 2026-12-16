@@ -100,7 +100,8 @@ test("4.55 · the panel's microscope shows the one thing it is rooted on, drills
   assert.equal(section().querySelector('[data-scope-child="b"]')?.getAttribute("fill"), PARKED_FILL.colour, "a parked capability is grey, as on the map");
 
   await draw("a");
-  assert.deepEqual(shown(), ["src/a/x", "a"]);
+  assert.deepEqual(shown(), ["src/a/x", "src/a/own.ts"], "a's own file in none of its parts sits loose on its level, one child per file, none with a's own id");
+  assert.equal(section().querySelector('[data-scope-child="src/a/own.ts"]')?.querySelector("title")?.textContent, "own.ts", "named by its file name, not by The a");
   assert.deepEqual(trail(), ["Story s", "The a"]);
   assert.deepEqual(gates(), ["Story t", B]);
   const named = [...section().querySelectorAll(".scope-gate")].find((gate) => gate.getAttribute("data-scope-gate") === B)!.querySelector("text")!;
@@ -111,27 +112,34 @@ test("4.55 · the panel's microscope shows the one thing it is rooted on, drills
   assert.ok(section() === kept, "drawing the panel's behaviours again replaces nothing");
 
   await press('[data-scope-child="src/a/x"]', "Enter");
-  assert.deepEqual(shown(), ["src/a/x/deep", "src/a/x/wide", "src/a/x"]);
+  assert.deepEqual(shown(), ["src/a/x/deep", "src/a/x/wide", "src/a/x/index.ts"]);
   assert.deepEqual(trail(), ["Story s", "The a", "x"]);
-  assert.deepEqual(gates(), ["Story t", "The a", B], "x's gates name the capability's own files beside it and the capabilities its code reaches");
+  assert.deepEqual(gates(), ["Story t", B, "own.ts"], "x's gates name the capability's own file beside it by its file name, and the capabilities its code reaches");
   assert.deepEqual(strays(), [], "no straight line joins two parts where one's file imports the other's: the only roads are the gates'");
   await click('[data-scope-child="src/a/x/deep"]');
-  assert.deepEqual(shown(), ["src/a/x/deep/inner", "src/a/x/deep"]);
+  assert.deepEqual(shown(), ["src/a/x/deep/inner", "src/a/x/deep/index.ts", "src/a/x/deep/two.ts"], "deep's own files sit loose beside its part, none with the level's id");
   assert.deepEqual(trail(), ["Story s", "The a", "x", "deep"]);
-  assert.deepEqual(gates(), [B, "wide", "x"], "deep's gates name the parts beside it inside x and the other capability");
+  assert.deepEqual(gates(), [B, "index.ts", "wide"], "deep's gates name the parts beside it inside x, x's own file by its file name, and the other capability");
   assert.ok(road(B, "src/a/x/deep/inner") && road("wide", "src/a/x/deep/inner"), "each gate's road leads to the part its files are in");
 
   await draw("a");
   assert.deepEqual(trail(), ["Story s", "The a", "x", "deep"]);
   await click('.scope-trail [data-scope-to="a:src/a/x"]');
-  assert.deepEqual(shown(), ["src/a/x/deep", "src/a/x/wide", "src/a/x"]);
+  assert.deepEqual(shown(), ["src/a/x/deep", "src/a/x/wide", "src/a/x/index.ts"]);
   await click('.scope-trail [data-scope-to="a"]');
-  assert.deepEqual(shown(), ["src/a/x", "a"]);
+  assert.deepEqual(shown(), ["src/a/x", "src/a/own.ts"]);
   assert.ok(section().querySelector(".scope-trail [data-pick-story]"), "the story's crumb opens the story alone, as the panel's head does");
 
   await click('[data-scope-child="src/a/x"]');
   await draw("b");
   assert.deepEqual(trail(), ["Story s", B]);
+});
+
+test("4.55 · a part's gate for a loose file beside it is named by that file's name, never by the capability or part the file sits in", () => {
+  const { levels } = microscope(plan, surveys);
+  assert.deepEqual(levels["a:src/a/x"]!.gates.map(({ name }) => name), ["Story t", B, "own.ts"]);
+  assert.deepEqual(levels["a:src/a/x/deep"]!.gates.map(({ name }) => name), [B, "index.ts", "wide"]);
+  assert.deepEqual(levels["a"]!.children.map(({ id, title, lines, opens }) => [id, title, lines, opens]), [["src/a/x", "x", 40 * 5, "a:src/a/x"], ["src/a/own.ts", "own.ts", 40, undefined]], "a's own file is a leaf child with its own lines that opens nothing");
 });
 
 test("4.55 · where two of the microscope's names would be written over each other, the larger part's is written and the other's left to its hover", () => {
@@ -165,7 +173,7 @@ test("4.55 · a capability whose code is one part opens on that part's parts, th
   const host = window.document.createElement("div");
   host.innerHTML = scopeSection(one, "r");
   assert.equal(host.querySelector(".panel-microscope")?.getAttribute("data-scope-root"), "r:src/r/lib", "the one part's level is shown");
-  assert.deepEqual([...host.querySelectorAll("[data-scope-child]")].map((child) => child.getAttribute("data-scope-child")), ["src/r/lib/one", "src/r/lib/two", "src/r/lib"]);
+  assert.deepEqual([...host.querySelectorAll("[data-scope-child]")].map((child) => child.getAttribute("data-scope-child")), ["src/r/lib/one", "src/r/lib/two", "src/r/lib/index.ts"], "the part's own file sits loose beside its parts, named by its file, not by the part");
   const through = host.querySelector(".scope-through");
   assert.equal(through?.textContent, "The r", "the capability is named on the way down, not offered, since it would show this level again");
   assert.deepEqual(one.levels["r"]!.gates, [{ name: "The q", reaches: [] }], "a dependency the code does not show still has its gate");

@@ -53,7 +53,7 @@ const level = microscope(plan, { [STORY]: survey, one: neighbour as never }).lev
 const topPart: SceneParts = {
   story: STORY,
   capability: TOP,
-  shares: [{ capability: "p", title: "The parent", lines: 800 }, { capability: "p1", title: "First child", lines: 500 }, { capability: "p2", title: "Second child", lines: 300 }],
+  shares: [{ capability: "src/p/p.ts", title: "p.ts", lines: 400 }, { capability: "src/p/inner/a.ts", title: "a.ts", lines: 200 }, { capability: "src/p/inner/b.ts", title: "b.ts", lines: 200 }, { capability: "p1", title: "First child", lines: 500 }, { capability: "p2", title: "Second child", lines: 300 }],
   links: [],
   lanes: { [`x1->${TOP}`]: ["p1"] },
 };
@@ -107,10 +107,11 @@ test("4.55 · a planned parent opened below story level draws each of its capabi
   assert.deepEqual([...group.querySelectorAll("[data-scope-child]")].map((land) => land.getAttribute("data-scope-child")).filter((id) => id === "p1" || id === "p2"), ["p1", "p2"], "both children's lands sit under the clip, not outside the shape");
 });
 
-test("4.52 · a planned parent opened below story level draws its own code once, as one territory named with the parent's title, though its files sit both loose and in a folder", () => {
+test("4.55 · a planned parent opened below story level draws each of its own files as its own territory named by its file name, whether loose or in a folder, none named by the parent", () => {
+  assert.deepEqual(level.children.filter(({ id }) => id !== "p1" && id !== "p2").map(({ id, title, lines }) => [id, title, lines]).sort(), [["src/p/inner/a.ts", "a.ts", 200], ["src/p/inner/b.ts", "b.ts", 200], ["src/p/p.ts", "p.ts", 400]], "one loose child per own file, none with the parent's id or title");
   const { host } = drawn();
   const own = [...host.querySelectorAll("[data-scope-child]")].filter((land) => !["p1", "p2"].includes(land.getAttribute("data-scope-child")!));
-  assert.deepEqual(own.map((land) => land.querySelector("title")!.textContent), ["The parent"], "one territory holds the parent's own code, titled with the capability");
-  const names = [...host.querySelectorAll("[data-scope-name]")].map((name) => name.textContent);
-  assert.deepEqual(names.filter((name) => name !== "First child" && name !== "Second child"), ["The parent"], "the parent's own code is named once, not again by its folder");
+  assert.deepEqual(own.map((land) => land.querySelector("title")!.textContent).sort(), ["a.ts", "b.ts", "p.ts"], "each own file is its own territory titled by its file name");
+  const names = [...host.querySelectorAll("[data-scope-name]")].map((name) => name.textContent).filter((name) => name !== "First child" && name !== "Second child");
+  assert.deepEqual(names.sort(), ["a.ts", "b.ts", "p.ts"], "each own file is named once, by its file name alone, never by the parent or its folder");
 });

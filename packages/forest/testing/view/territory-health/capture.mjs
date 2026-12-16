@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { buildFolder, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, fakeBridge, pageErrors, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,13 +77,9 @@ const AGENT_LINK = 'story_05e45963ca9f', FOREST = 'story_be32e99ed54f', LIBRARY 
 
 const watchPage = async browser => {
   const page = await browser.newPage({ viewport: smoke ? { width: 640, height: 480 } : { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: 'dark' });
-  const errors = [], warnings = [], failed = [];
+  const errors = pageErrors(page), warnings = [], failed = [];
   page.on('response', r => { if (r.status() >= 400) failed.push(r.url()); });
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => {
-    if (!['error', 'warning'].includes(message.type())) return;
-    (message.type() === 'warning' ? warnings : errors).push(message.text());
-  });
+  page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
   return { page, errors, warnings, failed };
 };
 

@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitUntil } from '../../../../test-waits/src/index.ts';
-import { buildCapture, buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { buildCapture, buildFolder, captureSeed, fakeBridge, pageErrors, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 import { readCodeSurvey } from '../../../src/code-survey/read-survey.ts';
 import { sceneParts } from '../../../src/render/scene-parts.ts';
 import { DETAIL_ZOOM } from '../../../src/view/zoom-detail.ts';
@@ -49,9 +49,7 @@ async function plan() {
 
 async function openMap({ browser, origin }, { seed, layouts, surveyed }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: 'dark' });
-  const errors = [];
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  const errors = pageErrors(page);
   const copy = value => structuredClone(value);
   const bridge = fakeBridge({
     projectSelection: async () => ({ projects: seed.projects, current: 'storytree' }),

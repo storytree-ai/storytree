@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, captureSeed, fakeBridge, pageErrors, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.join(here, '../../../src/view/evidence', 'pathway-repair');
@@ -18,9 +18,8 @@ const relevant = links.filter(link => owners[link.from] !== owners[link.to] && [
 
 const openPage = async (browser, origin, settle) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: 'dark', reducedMotion: 'no-preference' });
-  const errors = [], warnings = [];
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); if (message.type() === 'error') errors.push(message.text()); });
+  const errors = pageErrors(page), warnings = [];
+  page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
   const bridge = fakeBridge({
     projectSelection: async () => ({ projects: seed.projects, current: seed.projects[0] }),
     listProjects: async () => seed.projects, projectTree: async () => seed.tree,

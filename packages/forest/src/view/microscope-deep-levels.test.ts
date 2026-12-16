@@ -121,11 +121,27 @@ function assertDrawnInOutline(svg: Element, childIds: readonly string[]) {
   return edge;
 }
 
-function assertFollows(coastEdge: Element, land: Element | null, what: string) {
-  assert.ok(land !== null, `the level above draws ${what}`);
+const insideAll = (rings: readonly Point[][], p: Point) => rings.reduce((count, ring) => count + ring.reduce((crossed, a, k) => {
+  const b = ring[(k + 1) % ring.length]!;
+  return a.z > p.z !== b.z > p.z && p.x < a.x + ((p.z - a.z) * (b.x - a.x)) / (b.z - a.z) ? crossed + 1 : crossed;
+}, 0), 0) % 2 === 1;
+const SAMPLES = 240;
+function visibleSignature(land: readonly Point[][], shore: readonly Point[][]) {
+  const b = box(shore.flat()), dx = (b.x1 - b.x0) / SAMPLES, dz = (b.z1 - b.z0) / SAMPLES;
+  const seen: Point[] = [];
+  for (let i = 0; i < SAMPLES; i++) for (let j = 0; j < SAMPLES; j++) {
+    const p = { x: b.x0 + (i + 0.5) * dx, z: b.z0 + (j + 0.5) * dz };
+    if (insideAll(shore, p) && land.some((ring) => insideAll([ring], p))) seen.push(p);
+  }
+  const v = box(seen);
+  return { aspect: (v.x1 - v.x0 + dx) / (v.z1 - v.z0 + dz), fill: (seen.length * dx * dz) / ((v.x1 - v.x0 + dx) * (v.z1 - v.z0 + dz)) };
+}
+
+function assertFollows(coastEdge: Element, land: Element | null, shore: Element | null, what: string) {
+  assert.ok(land !== null && shore !== null, `the level above draws ${what} inside a coast`);
   assert.equal(coastEdge.localName, "path", "the coast is a traced outline, not a circle");
-  const above = signature(subpaths(land.getAttribute("d"))), here = signature(subpaths(coastEdge.getAttribute("d")));
-  assert.ok(Math.abs(above.aspect - 1) > 0.05 || Math.abs(above.fill - Math.PI / 4) > 0.05, `the territory ${JSON.stringify(above)} is not itself round, so a circle cannot pass`);
+  const above = visibleSignature(subpaths(land.getAttribute("d")), subpaths(shore.getAttribute("d"))), here = signature(subpaths(coastEdge.getAttribute("d")));
+  assert.ok(Math.abs(above.aspect - 1) > 0.05 || Math.abs(above.fill - Math.PI / 4) > 0.05, `the visible territory ${JSON.stringify(above)} is not itself round, so a circle cannot pass`);
   assert.ok(Math.abs(here.aspect / above.aspect - 1) < 0.06, `the coast's proportions ${here.aspect} follow ${what}'s ${above.aspect}`);
   assert.ok(Math.abs(here.fill - above.fill) < 0.06, `the coast's fill ${here.fill} follows ${what}'s ${above.fill}`);
 }
@@ -141,7 +157,7 @@ test("4.55 · a nested capability's coast follows the outline of its own territo
   const { scope } = fixture();
   const above = section(scope, "p", "p");
   const svg = section(scope, "p1", "p1");
-  assertFollows(svg.querySelector(".scope-coast")!, above.querySelector('[data-scope-child="p1"]'), "the nested capability's territory in its parent's drawing");
+  assertFollows(svg.querySelector(".scope-coast")!, above.querySelector('[data-scope-child="p1"]'), above.querySelector(".scope-coast"), "the nested capability's territory in its parent's drawing");
 });
 
 test("4.55 · a folder of a nested capability opened to its files is drawn on a traced coast, one territory per file under the clip, filling the coast", () => {
@@ -158,7 +174,7 @@ test("4.55 · a folder level's coast follows the outline of that folder's territ
   const { scope } = fixture();
   const above = section(scope, "p1", "p1");
   const svg = section(scope, "p1", FOLDER);
-  assertFollows(svg.querySelector(".scope-coast")!, above.querySelector('[data-scope-child="src/p1/inner"]'), "the folder's territory in the level above");
+  assertFollows(svg.querySelector(".scope-coast")!, above.querySelector('[data-scope-child="src/p1/inner"]'), above.querySelector(".scope-coast"), "the folder's territory in the level above");
 });
 
 test("4.55 · a folder level's gates sit on its coast and, once its roads are routed, no road is a straight line from a gate post to a child's junction", async () => {

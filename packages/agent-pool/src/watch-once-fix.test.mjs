@@ -356,3 +356,32 @@ test("4.37 · a review's verdict decides only while the fix sessions are spent: 
   await watchOnce(b.options);
   assert.equal(b.fixes.length, 3, "the conflict's own fix session, not the review's retry");
 });
+
+test("4.69 · a fix session's brief has it read the arc's open questions before raising one, raise nothing when one asks the same choice, name the one it replaces otherwise, and record the question it raised or found", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  const { brief } = b.fixes[0];
+  assert.match(brief, /pnpm storytree question list --arc <arc>/, "it reads the arc's open questions first");
+  assert.match(brief, /same choice/, "a question already asking the same choice is named as the case");
+  assert.match(brief, /raise nothing/i, "and nothing is raised for it");
+  assert.match(brief, /--replaces <question>/, "a question it replaces is named");
+  assert.match(brief, /node packages\/agent-pool\/src\/watch\.mjs verdict 41 owner --summary "[^"]+" --question <question>/, "the raised or found question is recorded as an owner verdict");
+});
+
+test("4.69 · an owner verdict from an ordinary fix session on a red pull request starts no further session, clears the event wait naming the question and lets the claims go", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1);
+  await recordVerdict({ dir: b.dir, pr: 41, kind: "owner", summary: "it needs a paid runner", question: "question_abc" });
+  b.live.clear();
+  b.calls.length = 0;
+  await watchOnce(b.options);
+  assert.deepEqual([b.fixes.length, b.reviews.length], [1, 0], "no further fix or review session while it is red");
+  assert.deepEqual(b.calls.find(([, , verb]) => verb === "unwait"), ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 waits on the owner's answer to question_abc"], "its event wait is cleared, saying why");
+  assert.deepEqual(b.calls.at(-1), ["workspace", "let-go", "41", "--reason", "PR #41 waits on the owner's answer to question_abc; released by the watcher"]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});

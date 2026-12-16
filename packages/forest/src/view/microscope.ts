@@ -4,7 +4,7 @@ import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, subscribeRoa
 import { innerRoadsAsk, keptPartSeeds, knownNestedLayout, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";
 import { finished, landArea, type Coast, type Point } from "../territories/territories.js";
 import type { SceneParts } from "../render/scene-parts.js";
-import { topId } from "../render/top-parts.js";
+import { topCapability, topId } from "../render/top-parts.js";
 import { capabilityPlates, globeName } from "./nameplates.js";
 import { clipToConvex, landTriangles, PARKED_FILL, WORD_FILL } from "./territory-land.js";
 
@@ -27,8 +27,7 @@ const shapes = new WeakMap<DrawnIsland, Map<string, Shape | undefined>>();
 function wholeShape(story: string, island: DrawnIsland): Shape | undefined {
   const region = island.map.coast ?? [];
   if (region.length === 0 || !(landArea(region) > 0)) return undefined;
-  const prefix = topId(story, "");
-  const plain = (id: string) => (id.startsWith(prefix) ? id.slice(prefix.length) : id);
+  const plain = (id: string) => topCapability(story, id);
   const plainLink = (link: string) => link.split("->").map(plain).join("->");
   const map = { ...island.map, territories: island.map.territories.map((t) => (t.capability === undefined || plain(t.capability) === t.capability ? t : { ...t, capability: plain(t.capability) })) };
   const roads = { ...island.roads, segments: island.roads.segments.map((segment) => ({ ...segment, links: segment.links.map(plainLink) })) };

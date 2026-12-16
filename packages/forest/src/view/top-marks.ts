@@ -1,6 +1,6 @@
 import { Group, type Quaternion, type Vector3 } from "three";
 import type { ClaimTint } from "@storytree/forest";
-import { isTopPart } from "../render/top-parts.js";
+import { isTopPart, topCapability } from "../render/top-parts.js";
 import type { IslandRoads } from "../territories/island-roads.js";
 import type { NestedLayout } from "../territories/nested-territories.js";
 import type { Point } from "../territories/territories.js";
@@ -27,6 +27,9 @@ export function rolledToTops<V>(marked: ReadonlyMap<string, V> | ReadonlySet<str
 
 export const pickedOnTops = (picked: string | undefined, tops: ReadonlyMap<string, string>): string | undefined =>
   picked === undefined ? undefined : tops.get(picked) ?? picked;
+
+export const pickedCapability = (story: string, picked: string | undefined, tops: ReadonlyMap<string, string>): string | undefined =>
+  picked === undefined || !isTopPart(picked) ? picked : tops.get(topCapability(story, picked)) === picked ? topCapability(story, picked) : undefined;
 
 export function besideOpen<V>(marked: ReadonlyMap<string, V>, open: string | undefined): ReadonlyMap<string, V>;
 export function besideOpen(marked: ReadonlySet<string> | undefined, open: string | undefined): ReadonlySet<string> | undefined;

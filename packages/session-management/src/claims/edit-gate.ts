@@ -61,7 +61,11 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
     const absolute = path.resolve(checkout, file.path);
     const relative = path.relative(checkout, absolute).split(path.sep).join("/");
     if (relative.startsWith("packages/") || relative.startsWith("apps/desktop/")) return [{ ...file, root: checkout, relative }];
-    const root = factory === undefined || isWithin(absolute, checkout) ? undefined : factoryCheckoutOf(absolute, factory);
+    if (isWithin(absolute, checkout)) return [];
+    const sibling = siblingCheckoutOf(absolute, checkout);
+    const inSibling = sibling === undefined ? undefined : path.relative(sibling, absolute).split(path.sep).join("/");
+    if (sibling !== undefined && (inSibling!.startsWith("packages/") || inSibling!.startsWith("apps/desktop/"))) return [{ ...file, root: sibling, relative: inSibling! }];
+    const root = factory === undefined ? undefined : factoryCheckoutOf(absolute, factory);
     const within = root === undefined ? undefined : path.relative(root, absolute).split(path.sep).join("/");
     return root !== undefined && within!.startsWith("plugins/") ? [{ ...file, root, relative: within! }] : [];
   });
@@ -361,12 +365,35 @@ function replaced(text: string, replacements: readonly Replacement[]): string {
   }, text);
 }
 
-function factoryCheckoutOf(file: string, factory: string): string | undefined {
+function gitRootOf(file: string): string | undefined {
   let root = path.dirname(file);
   while (!existsSync(path.join(root, ".git"))) {
     if (path.dirname(root) === root) return undefined;
     root = path.dirname(root);
   }
+  return root;
+}
+
+function commonDirOf(root: string): string {
+  const dotGit = path.join(root, ".git");
+  if (statSync(dotGit).isDirectory()) return realOf(dotGit);
+  const pointed = /^gitdir:(.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
+  if (pointed === undefined) return realOf(dotGit);
+  const gitDir = path.resolve(root, pointed);
+  const common = existsSync(path.join(gitDir, "commondir")) ? readFileSync(path.join(gitDir, "commondir"), "utf8").trim() : undefined;
+  return realOf(common === undefined ? gitDir : path.resolve(gitDir, common));
+}
+
+function siblingCheckoutOf(file: string, checkout: string): string | undefined {
+  const own = gitRootOf(path.join(checkout, "x"));
+  const root = gitRootOf(file);
+  if (own === undefined || root === undefined) return undefined;
+  return commonDirOf(root) === commonDirOf(own) ? root : undefined;
+}
+
+function factoryCheckoutOf(file: string, factory: string): string | undefined {
+  const root = gitRootOf(file);
+  if (root === undefined) return undefined;
   const home = realOf(factory);
   const dotGit = path.join(root, ".git");
   if (statSync(dotGit).isDirectory()) return realOf(root) === home ? root : undefined;

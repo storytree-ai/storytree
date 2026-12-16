@@ -430,6 +430,25 @@ test('4.48 a lane route runs on one heading through a junction: two islands\' la
   }
 });
 
+test('4.48 a lit lane between two branches of a fork never doubles back at the junction: three islands linked in a triangle, all three lit, no route nor strand at either lane scale turns more than 10 degrees between steps half a unit long', () => {
+  const triangles = [[0.45, -0.3, 0.3, 0], [0.45, -0.7, 0.05, 0]] as const;
+  for (const [east, west, lean, tilt] of triangles) {
+    const where = `(a at ${east}, b and c at ${west}, lean ${lean}, tilt ${tilt})`;
+    const { plan, routes } = ownLanes({ a: leaning(east, tilt), b: leaning(west, lean), c: leaning(west, -lean) }, [{ from: 'b1', to: 'a1' }, { from: 'c1', to: 'a1' }, { from: 'b1', to: 'c1' }]);
+    assert.equal(routes.length, 3, `all three lanes are lit ${where}`);
+    for (const route of routes) {
+      const others = routes.filter(other => other !== route).flatMap(other => other.stretches);
+      assert.ok(route.stretches.some(id => id !== undefined && others.includes(id)), `${route.from}->${route.to} runs on a stretch another lane shares, so it meets them at a junction ${where}`);
+      const turn = biggestTurn(evenly(route.points, 0.5));
+      assert.ok(turn < 10, `${route.from}->${route.to} ${where} turns ${turn.toFixed(1)} degrees between steps half a unit long`);
+    }
+    for (const scale of [1, 4]) rules.strandPoints(plan.lanes, routes, scale).forEach((strand, i) => {
+      const turn = biggestTurn(evenly(strand, 0.5));
+      assert.ok(turn < 10, `${routes[i]!.from}->${routes[i]!.to}'s strand at scale ${scale} ${where} turns ${turn.toFixed(1)} degrees between steps half a unit long`);
+    });
+  }
+});
+
 test('4.48 a lane route comes onto its dock without a kink: the last 8 units at each end turn at most 10 degrees between steps half a unit long and never move away from the dock', () => {
   const scenes = [[0.22, 0.02], [0.22, 0.05], [0.23, 0.05], [0.25, 0.05]] as const;
   for (const [sep, lean] of scenes) {

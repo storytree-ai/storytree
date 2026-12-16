@@ -191,27 +191,39 @@ test("2.36 · a launch that finds no Chromium in the pinned one's place fails na
   assert.equal(launchFailure(playwrights, plain, pinned), playwrights);
 });
 
-test("2.76 · a capture's browser launch that dies before any page loads is tried once more, and a second death fails naming the first crash", async t => {
+test("2.76 · a capture's browser launch that dies before any page loads is tried once more, and a second death fails naming the first crash, on the pinned Chromium and on a fallback one", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "capture-launch-retry-"));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const stand = (name: string, crashes: number) => {
+  t.after(() => removeTemp(folder));
+  const stand = (name: string, crashes: number, pinned = "/nowhere/chrome") => {
     const home = path.join(folder, name);
     mkdirSync(home);
     const calls = path.join(home, "calls.txt");
     writeFileSync(calls, "");
-    writeFileSync(path.join(home, "playwright.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nconst calls = ${JSON.stringify(calls)};\nexport const chromium = { executablePath: () => "/nowhere/chrome", launch: async () => { appendFileSync(calls, "x"); const call = readFileSync(calls, "utf8").length; if (call <= ${crashes}) throw new Error("browserType.launch: Target page, context or browser has been closed (crash " + call + ", signal=SIGSEGV)"); return { launched: call }; } };`);
+    writeFileSync(path.join(home, "playwright.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nconst calls = ${JSON.stringify(calls)};\nexport const chromium = { executablePath: () => ${JSON.stringify(pinned)}, launch: async options => { appendFileSync(calls, "x"); const call = readFileSync(calls, "utf8").length; if (call <= ${crashes}) throw new Error("browserType.launch: Target page, context or browser has been closed (crash " + call + ", signal=SIGSEGV)"); return { launched: call, executablePath: options.executablePath }; } };`);
     return { module: path.join(home, "playwright.mjs"), calls: () => readFileSync(calls, "utf8").length };
   };
+  const run = (module: string) => launch({ env: { CAPTURE_PLAYWRIGHT: module }, platform: process.platform });
   const once = stand("once", 1);
-  const browser = await launch({ env: { CAPTURE_PLAYWRIGHT: once.module }, platform: process.platform });
-  assert.deepEqual(browser, { launched: 2 });
+  assert.deepEqual(await run(once.module), { launched: 2, executablePath: undefined });
   assert.equal(once.calls(), 2);
   const twice = stand("twice", 2);
-  await assert.rejects(launch({ env: { CAPTURE_PLAYWRIGHT: twice.module }, platform: process.platform }), /crash 1, signal=SIGSEGV/);
+  await assert.rejects(run(twice.module), /crash 1, signal=SIGSEGV/);
   assert.equal(twice.calls(), 2);
   const never = stand("never", 0);
-  assert.deepEqual(await launch({ env: { CAPTURE_PLAYWRIGHT: never.module }, platform: process.platform }), { launched: 1 });
+  assert.deepEqual(await run(never.module), { launched: 1, executablePath: undefined });
   assert.equal(never.calls(), 1);
+
+  const browsers = path.join(folder, "browsers");
+  const fallback = path.join(browsers, "chromium-1243", "chrome-linux64", "chrome");
+  mkdirSync(path.dirname(fallback), { recursive: true });
+  writeFileSync(fallback, "");
+  const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
+  const fallbackOnce = stand("fallback-once", 1, pinned);
+  assert.deepEqual(await run(fallbackOnce.module), { launched: 2, executablePath: fallback });
+  assert.equal(fallbackOnce.calls(), 2);
+  const fallbackTwice = stand("fallback-twice", 2, pinned);
+  await assert.rejects(run(fallbackTwice.module), /crash 1, signal=SIGSEGV/);
+  assert.equal(fallbackTwice.calls(), 2);
 });
 
 test("a software-GL capture keeps GPU work in the browser process, and a hardware capture leaves it to Chromium", () => {

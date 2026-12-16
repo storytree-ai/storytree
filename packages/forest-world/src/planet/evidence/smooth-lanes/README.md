@@ -113,3 +113,5 @@ Pictures, 1440 x 960, at 2.2, taken with `SMOOTH_LANES_LABEL=plugin SMOOTH_LANES
 packages/forest-world/testing/smooth-lanes/capture.mjs` and `SMOOTH_LANES_LABEL=junction-context SMOOTH_LANES_STORY=Context
 SMOOTH_LANES_ZOOMS=2.2 …`: `plugin-rest-2.2.png`, `plugin-selected-2.2.png`, `junction-context-rest-2.2.png`,
 `junction-context-selected-2.2.png`. Main's are #1854's `after-rest-2.2.png` and `after-context-rest-2.2.png`.
+
+In the evidence bucket for #1866, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1866/plugin-rest-2.2.png`, `1866/plugin-selected-2.2.png`, `1866/junction-context-rest-2.2.png`, `1866/junction-context-selected-2.2.png`.

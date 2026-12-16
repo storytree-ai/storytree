@@ -154,19 +154,74 @@ test("5.110 · when the fix's lane that took the capability over releases it, th
   });
 });
 
-test("5.110 · when the fix closes after the pull request was let go, the capability is left unheld: the chain ends, and the let-go ended nothing the fix held", async () => {
+test("5.110 · when the pull request is let go, the fix's hop hold on the capability hopped from it ends in the same let-go: the capability comes free with no lease, the let-go lists it, and closing the fix afterwards does not hand it back", async () => {
+  await withWorld(async (world) => {
+    const { library, emailForm, as } = world;
+    const { work } = await handedOver(world);
+    const fix = await fixFor(library, FLAKE);
+    assert.ok((await hops.hopToFix(as("C"), 12, emailForm, fix, FLAKE, "PR #12 is red")).ok);
+
+    const released = await letGo(as("C"), 12, "PR #12 given up");
+    assert.deepEqual([...released].sort(), [emailForm, work].sort(), "the let-go lists the fix's hop hold with the pull request's own");
+    assert.equal(await holderOf(world, emailForm), undefined, "nothing holds the capability once the pull request is let go");
+    assert.deepEqual(await leaseOf(world, emailForm), [], "and no lease stands");
+
+    await closed(as("C"), fix, "landed");
+    assert.equal(await holderOf(world, emailForm), undefined, "closing the fix returns nothing to a pull request that was let go");
+    assert.deepEqual(await leaseOf(world, emailForm), []);
+  });
+});
+
+test("5.110 · when the pull request is let go as merged, the fix's hop hold on the capability hopped from it ends too", async () => {
   await withWorld(async (world) => {
     const { library, emailForm, as } = world;
     await handedOver(world);
     const fix = await fixFor(library, FLAKE);
     assert.ok((await hops.hopToFix(as("C"), 12, emailForm, fix, FLAKE, "PR #12 is red")).ok);
 
-    await letGo(as("C"), 12, "PR #12 given up");
-    assert.deepEqual(await holderOf(world, emailForm), [readings.fixHolder(fix), "live"], "the claim stays with the fix");
+    await letGo(as("C"), 12, "PR #12 merged", { merged: true });
+    assert.equal(await holderOf(world, emailForm), undefined);
+    assert.deepEqual(await leaseOf(world, emailForm), []);
+  });
+});
 
-    await closed(as("C"), fix, "landed");
-    assert.equal(await holderOf(world, emailForm), undefined, "nothing holds it once the fix closes");
-    assert.deepEqual(await leaseOf(world, emailForm), [], "and no lease stands");
+test("5.110 · when the pull request is let go, a fix lane that took the hopped capability over keeps it", async () => {
+  await withWorld(async (world) => {
+    const { library, emailForm, as } = world;
+    await handedOver(world);
+    const fix = await fixFor(library, FLAKE);
+    const lane = as("D", { branch: "fix/flake" });
+    assert.ok((await hops.hopToFix(as("C"), 12, emailForm, fix, FLAKE, "PR #12 is red")).ok);
+    assert.ok((await claim(lane, fix, "fixing the flaky email test")).ok);
+    assert.ok((await claim(lane, emailForm, "fixing the flaky email test")).ok);
+
+    await letGo(as("C"), 12, "PR #12 given up");
+    assert.deepEqual(await holderOf(world, emailForm), ["D", "live"], "the lane still holds the capability");
+    assert.deepEqual(await leaseOf(world, emailForm), ["D"]);
+  });
+});
+
+test("5.110 · when a pull request is let go, a fix's hop hold on a capability hopped from another pull request's chain stays", async () => {
+  await withWorld(async (world) => {
+    const { library, emailForm, passwordReset, as } = world;
+    await handedOver(world);
+    const { park } = await arcOf(library, "Password reset");
+    const other = await park("password reset", [passwordReset]);
+    assert.ok((await claim(as("B", { branch: "feature/reset" }), other, "driving password reset")).ok);
+    assert.ok((await claim(as("B", { branch: "feature/reset" }), passwordReset, "building password reset")).ok);
+    assert.deepEqual((await holdForPull(as("C"), "B", 13, "feature/reset")).sort(), [other, passwordReset].sort());
+    const first = await fixFor(library, FLAKE);
+    const second = await fixFor(library, OTHER_FLAKE);
+    assert.ok((await hops.hopToFix(as("C"), 12, emailForm, first, FLAKE, "PR #12 is red")).ok);
+    assert.ok((await hops.hopToFix(as("C"), 13, passwordReset, second, OTHER_FLAKE, "PR #13 is red")).ok);
+
+    await letGo(as("C"), 12, "PR #12 given up");
+    assert.equal(await holderOf(world, emailForm), undefined, "the let-go pull request's hop ended");
+    assert.deepEqual(await holderOf(world, passwordReset), [readings.fixHolder(second), "live"], "the other pull request's hop stays");
+    assert.deepEqual(await leaseOf(world, passwordReset), [readings.fixHolder(second)]);
+
+    await closed(as("C"), second, "landed");
+    assert.deepEqual(await holderOf(world, passwordReset), ["pull-request-13", "live"], "and still returns to its own pull request");
   });
 });
 

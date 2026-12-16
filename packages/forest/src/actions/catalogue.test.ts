@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CATALOGUE, chooseIsland, DEFAULT_BUDGET, isSettled, turnFrames, type PageState } from "./catalogue.js";
 
-test("3.42 the lag catalogue names each action by what it opens, picks its island by name or size, and knows settled from what the page shows", () => {
+test("13.1 the lag catalogue names each action by what it opens, picks its island by name or size, and knows settled from what the page shows", () => {
   assert.deepEqual(DEFAULT_BUDGET, { responseMs: 100, frameMs: 50, settledMs: 1000 });
   const islands = [{ story: "story_a", title: "The library", capabilities: 9 }, { story: "story_b", title: "The forest", capabilities: 2 },
     { story: "story_c", title: "Shop", capabilities: 14 }];
@@ -61,7 +61,7 @@ test("3.42 the lag catalogue names each action by what it opens, picks its islan
   assert.deepEqual(turnFrames([10], 50), { p50: 0, p95: 0, max: 0, over: 0 }, "one frame has no interval");
 });
 
-test("3.42 the lag catalogue opens a contract on the panel of the library's first capability, picked by its name, settles on the fold the page shows open, and keeps it through news", () => {
+test("13.1 the lag catalogue opens a contract on the panel of the library's first capability, picked by its name, settles on the fold the page shows open, and keeps it through news", () => {
   const page: PageState = { selected: "story_a", note: undefined, panelOpen: true, mode: "forest", sessionSelected: false, still: true, progress: false, startSettled: true, folds: ["open-work"] };
   assert.equal(isSettled({ fold: "contract" }, page), false, "no contract is open yet");
   assert.equal(isSettled({ fold: "contract" }, { ...page, folds: ["open-work", "contract"] }), true);

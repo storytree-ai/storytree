@@ -13,7 +13,7 @@ import { forestPageAnswers } from "./read-survey.js";
 
 const tree = { arcs: [], stories: [] } as unknown as AnnotatedTree;
 
-test("1.13 · a project whose origin has no fetchable main is answered with no code, said once in app.log naming why, not a rejected survey at every poll; once its main can be fetched, that is said once and it is surveyed", async (t) => {
+test("12.1 · a project whose origin has no fetchable main is answered with no code, said once in app.log naming why, not a rejected survey at every poll; once its main can be fetched, that is said once and it is surveyed", async (t) => {
   const folder = await mkdtemp(path.join(tmpdir(), "forest-survey-no-main-"));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", windowsHide: true });
   const said: string[] = [];

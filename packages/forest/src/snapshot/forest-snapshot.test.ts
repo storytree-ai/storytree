@@ -10,7 +10,7 @@ const drawing: ForestSnapshot = {
   scene: { islands: [], links: [] }, spots: [],
 };
 
-test("3.25 saving waits for the complete drawing, then replaces the previous snapshot with its data and capture time", async (t) => {
+test("14.1 saving waits for the complete drawing, then replaces the previous snapshot with its data and capture time", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "forest-snapshot-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = path.join(directory, "forest.json");
@@ -26,7 +26,7 @@ test("3.25 saving waits for the complete drawing, then replaces the previous sna
   assert.deepEqual(await readdir(directory), ["forest.json"]);
 });
 
-test("3.25 a failed read keeps the previous saved drawing byte-for-byte intact", async (t) => {
+test("14.1 a failed read keeps the previous saved drawing byte-for-byte intact", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "forest-snapshot-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = path.join(directory, "forest.json");
@@ -37,7 +37,7 @@ test("3.25 a failed read keeps the previous saved drawing byte-for-byte intact",
   assert.deepEqual(await readdir(directory), ["forest.json"]);
 });
 
-test("3.25 a failed replacement leaves its destination intact and removes the temporary drawing", async (t) => {
+test("14.1 a failed replacement leaves its destination intact and removes the temporary drawing", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "forest-snapshot-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const destination = path.join(directory, "occupied");

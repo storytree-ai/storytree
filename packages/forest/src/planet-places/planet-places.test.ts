@@ -22,7 +22,7 @@ function places(nodes: ReturnType<typeof storyNodes>): Map<string, { row: number
   return new Map(nodes.map(({ id, place, at }) => [id, { row: rowOf(place).row, across: at.x }]));
 }
 const laid = (tree: AnnotatedTree) => places(storyNodes(tree, []));
-test("1.4 a story's place is in a row above every story it depends on, and stories that depend on nothing share the bottom row", () => {
+test("9.2 a story's place is in a row above every story it depends on, and stories that depend on nothing share the bottom row", () => {
   const rows = laid(project({ a: [], b: [], c: [], d: ["a"], e: ["d", "b"], f: ["c"] }));
   const at = (id: string) => rows.get(id)!.row;
   assert.ok(at("d") > at("a"), "d depends on a");
@@ -32,7 +32,7 @@ test("1.4 a story's place is in a row above every story it depends on, and stori
   assert.equal(at("f"), at("d"), "d and f are each one above what they depend on: one row");
 });
 
-test("1.5 adding a dependency moves an island up a row", () => {
+test("9.3 adding a dependency moves an island up a row", () => {
   const before = laid(project({ a: [], b: [], c: ["a"] }));
   const after = laid(project({ a: [], b: ["a"], c: ["a"] }));
   assert.equal(before.get("b")!.row, before.get("a")!.row, "b depended on nothing");
@@ -40,7 +40,7 @@ test("1.5 adding a dependency moves an island up a row", () => {
   assert.equal(after.get("b")!.row, after.get("c")!.row, "in the row above, with c");
 });
 
-test("1.9 a story's row is ranked by its capabilities' edges, derived from its code's imports with the recorded dependsOn, and its code's story edges; package.json fields rank nothing; without a survey the plan's roll-up stands", async (t) => {
+test("9.4 a story's row is ranked by its capabilities' edges, derived from its code's imports with the recorded dependsOn, and its code's story edges; package.json fields rank nothing; without a survey the plan's roll-up stands", async (t) => {
   const tree = project({ a: [], b: [], c: ["a"], d: [] });
   const folder = await mkdtemp(path.join(tmpdir(), "forest-rows-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -63,7 +63,7 @@ test("1.9 a story's row is ranked by its capabilities' edges, derived from its c
   assert.equal(rolled.get("b")!.row, rolled.get("a")!.row, "and b sits in the bottom row");
 });
 
-test("1.3 the bottom row puts the most depended-on story in the middle and the rest outward", () => {
+test("9.1 the bottom row puts the most depended-on story in the middle and the rest outward", () => {
   const rows = laid(project({ a: [], b: [], c: [], d: [], e: [], p: ["a", "b", "c", "d"], q: ["a", "b", "c"], r: ["a", "b"], s: ["a"] }));
   const across = (id: string) => rows.get(id)!.across, out = (id: string) => Math.abs(across(id));
   assert.equal(out("a"), 0, "a, the most depended on, is in the middle");
@@ -71,14 +71,14 @@ test("1.3 the bottom row puts the most depended-on story in the middle and the r
   assert.ok(Math.min(out("d"), out("e")) > Math.max(out("b"), out("c")), "the least depended on are furthest out");
 });
 
-test("1.3 a higher row is ordered by where the stories it depends on sit", () => {
+test("9.1 a higher row is ordered by where the stories it depends on sit", () => {
   const rows = laid(project({ a: [], b: [], c: [], x: ["a"], z: ["c"] }));
   const lon = (id: string) => rows.get(id)!.across;
   assert.notEqual(Math.sign(lon("a") - lon("c")), 0);
   assert.equal(Math.sign(lon("x") - lon("z")), Math.sign(lon("a") - lon("c")), "x sits on a's side of z, as a does of c");
 });
 
-test("1.3 a loop in the dependencies still gives every story a row", () => {
+test("9.1 a loop in the dependencies still gives every story a row", () => {
   const rows = laid(project({ a: ["b"], b: ["a"], c: [] }));
   assert.equal(rows.size, 3);
   for (const { row } of rows.values()) assert.ok(Number.isInteger(row) && row >= 0);

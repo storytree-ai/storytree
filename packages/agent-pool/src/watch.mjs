@@ -10,7 +10,7 @@ import { pnpmCommand } from "./pnpm.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
-import { codeVersion, countEngines, holdRunner, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
+import { codeVersion, countEngines, holdRunner, isoStamp, readProcesses } from "./queue.mjs";
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { raisedSince, readWait, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, watchReleases } from "./release-watch.mjs";
 import { HOME, lookOnGitHub, onMain, releasesOnGitHub, run } from "./watch-github.mjs";
@@ -101,8 +101,7 @@ function watcherDoors(d) {
     here: async (args) => (await d.exec(...storytreeCommand(args, platform), { maxBuffer: 16 * 1024 * 1024 })).stdout,
     ownBranchOf: async () => (await run("git", ["branch", "--show-current"])).stdout.trim().replace(/^(main|master)$/, ""),
     alive: async (pid) => isFixSession(await argsOf(pid)),
-    // eslint-disable-next-line storytree/posix-commands -- room is read only by the watcher's look loop, which the Mint box's service host runs.
-    room: async () => countEngines((await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout)
+    room: async () => countEngines(await readProcesses({ run: d.exec, platform }))
       < await readCap({ lanesDir, sessions: config.sessions }),
     startWatcher: (log) => d.detached([own, "run"], log, repo),
     codeVersion: () => codeVersion({ repo, paths: WATCH_CODE, config: config.file }),
@@ -166,7 +165,7 @@ function githubDoors({ repo, exec, storytree }) {
   };
 }
 
-function sessionDoors({ config, platform, repo, dir, script, detached }) {
+function sessionDoors({ config, platform, exec, repo, dir, script, detached }) {
   return {
     startFix: async ({ pr, increment, n, brief, project }) => {
       const base = join(dir, `fix-${pr}-${n}`);
@@ -179,8 +178,7 @@ function sessionDoors({ config, platform, repo, dir, script, detached }) {
       const base = join(dir, name);
       const log = await stat(`${base}.runner.log`).catch(() => undefined);
       if (!log || log.mtimeMs < Date.parse(since)) return undefined;
-      const stdout = platform === "win32" ? processTable((await run(...WINDOWS_PROCESSES, { maxBuffer: 64 * 1024 * 1024 })).stdout)
-        : (await run("ps", ["-eo", "pid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout;
+      const stdout = await readProcesses({ run: exec, platform });
       const line = stdout.split("\n").find((one) => isFixSession(one) && one.includes(`${base}-brief.md`));
       return { ...(line ? { pid: Number(line.trim().split(/\s+/)[0]) } : {}), log: `${base}.log` };
     },
@@ -401,7 +399,7 @@ export async function main(args, box = {}) {
   if (args[0] === "status") return statusCommand(b, out);
   if (args[0] !== "run" && args[0] !== "watch") { out(USAGE); return 2; }
   const say = b.say ?? ((line) => out(line));
-  const dated = (message) => say(`${new Date(b.now()).toISOString()} ${message}`);
+  const dated = (message) => say(`${isoStamp(b.now())} ${message}`);
   return args[0] === "run" ? runCommand(b, say, dated) : watchCommand(b, say, dated);
 }
 

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 import { laneSettings } from "./engine.mjs";
 import { blind, incrementBody, pickPlan, pickPool, planState, readOnly, surveyLibrary, surveyProjects, withLibrary } from "./feed.mjs";
-import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, holdRunner, processTable, reserveSlot, runningLanes, withLockFile, WINDOWS_PROCESSES } from "./queue.mjs";
+import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, fileStamp, holdRunner, isoStamp, readProcesses, reserveSlot, runningLanes, withLockFile } from "./queue.mjs";
 import { claimHistory, cloudCounts, cloudOverflow, cloudSecrets, readPlugins, whyRefused } from "./cloud.mjs";
 import { refusals, runLane as runEngineLane, SIGNALED } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
@@ -23,7 +23,7 @@ export const LIVE_CONFIG = ["projects", "sessions"];
 
 export const RESTART = 3;
 export const PUSH_URL = "git@github.com:storytree-ai/storytree.git";
-const stamp = (now) => new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+const stamp = (now) => isoStamp(now());
 export const NOT_STARTED = "not started";
 export const DISPATCHER = /launch\.mjs pool( |$)/;
 
@@ -296,8 +296,7 @@ export async function projectRules({ name, checks = [], review }, briefsDir) {
 const windows = process.platform === "win32";
 
 async function processes() {
-  if (windows) return processTable((await run(...WINDOWS_PROCESSES, { maxBuffer: 64 * 1024 * 1024 })).stdout);
-  return (await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout;
+  return readProcesses({ run });
 }
 
 export async function argsOf(pid) {
@@ -437,7 +436,7 @@ async function pool(b) {
     codeVersion: b.codeVersion ?? (() => codeVersion({ repo: b.repo, config: b.configFile, live: LIVE_CONFIG })),
     refresh: () => b.lock(b.prepare),
     launch: async (one, { engineUp }) => {
-      const at = new Date(b.now()).toISOString().replace(/[-:]|\.\d{3}Z$/g, "");
+      const at = fileStamp(b.now());
       const other = one.project && one.project !== "storytree" && projects.find((p) => p.name === one.project);
       let body = "";
       if (!one.plan) {

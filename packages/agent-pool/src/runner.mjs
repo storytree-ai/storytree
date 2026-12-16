@@ -12,7 +12,7 @@ import { recordLaneFailure, withLibrary } from "./feed.mjs";
 import { assessAllowance, detectLimitHit, engineControls, iso, laneSettings, pickEngine, pickFresh, readLatestAllowance, readOptional } from "./engine.mjs";
 import { laneMemoryMax, poolConfig, readCap } from "./pool-config.mjs";
 import { TOKEN_ARC, appendResidue, askForToken, laneFailed, leaveResidue, releaseClaims } from "./recovery.mjs";
-import { countEngines, ENGINE_SLOTS, processTable, reserveSlot, WINDOWS_PROCESSES } from "./queue.mjs";
+import { countEngines, ENGINE_SLOTS, isoStamp, readProcesses, reserveSlot } from "./queue.mjs";
 import { pnpmCommand } from "./pnpm.mjs";
 
 async function loginEnvironment(home, env, identity) {
@@ -401,7 +401,7 @@ async function beginLane(options) {
   const original = await readFile(brief, "utf8");
   if (!original.trim()) throw new Error(`brief ${brief} is empty`);
   const settings = laneSettings({ home, env });
-  const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} ${message}`);
+  const dated = (message) => say(`${isoStamp(now())} ${message}`);
   const memoryMax = await laneMemoryMax(settings);
   const login = await loginEnvironment(home, env, settings.identity).catch(async (error) => {
     if (error.code === "lane-token") await askForToken({ lanesDir: settings.lanesDir, increment, storytree, dated });
@@ -564,15 +564,14 @@ async function showStatus({ home, env, now = Date.now, say = console.log }) {
 }
 
 async function enginesRunning() {
-  if (process.platform === "win32") return countEngines(processTable((await run(...WINDOWS_PROCESSES, { maxBuffer: 64 * 1024 * 1024 })).stdout));
-  return countEngines((await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout);
+  return countEngines(await readProcesses({ run }));
 }
 
 async function reserveCap({ home = homedir(), env = process.env, now = Date.now, say = console.log, count = enginesRunning,
   sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   const config = poolConfig({ home, env });
   const max = () => readCap({ lanesDir: config.lanesDir, sessions: config.sessions });
-  return reserveSlot({ dir: join(config.lanesDir, ENGINE_SLOTS), max, count, sleep, onWait: (running) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} waiting for a slot (${running} engines running) before starting an engine`) });
+  return reserveSlot({ dir: join(config.lanesDir, ENGINE_SLOTS), max, count, sleep, onWait: (running) => say(`${isoStamp(now())} waiting for a slot (${running} engines running) before starting an engine`) });
 }
 
 export async function checkoutProject(folder) {

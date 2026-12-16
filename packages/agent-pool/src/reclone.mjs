@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { lanesBeside } from "./pause.mjs";
 import { poolConfig } from "./pool-config.mjs";
 import { pnpmCommand } from "./pnpm.mjs";
+import { fileStamp, readProcesses } from "./queue.mjs";
 import { forget } from "./watch.mjs";
 
 const run = promisify(execFile);
@@ -152,8 +153,7 @@ export async function main(args, box = {}) {
     return 2;
   }
   if (lanes && apply) {
-    // eslint-disable-next-line storytree/posix-commands -- lanes is set only on the Mint box, where the lanes folder holds the watcher's hand-offs; the laptop has none.
-    const beside = await (box.lanesBeside ?? (async () => lanesBeside((await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout)))();
+    const beside = await (box.lanesBeside ?? (async () => lanesBeside(await readProcesses({ run }))))();
     if (!existsSync(join(lanes, "pool-stop")) || beside.length) {
       say(`refused: pause the pool first (node --import tsx packages/agent-pool/src/pause.mjs pause): ${existsSync(join(lanes, "pool-stop")) ? `${beside.length} other lane${beside.length === 1 ? " is" : "s are"} still running` : `no stop file in ${lanes}`}`);
       return 1;
@@ -164,7 +164,7 @@ export async function main(args, box = {}) {
       return 1;
     }
   }
-  const stamp = new Date((box.now ?? Date.now)()).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const stamp = fileStamp((box.now ?? Date.now)());
   let plan;
   try { plan = await planReclone({ checkout, repo, lanes, stamp, x: { ...commands(), ...box.x } }); }
   catch (error) { say(`refused: ${error.message}`); return 1; }

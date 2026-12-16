@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { localBrief } from "./queue.mjs";
+import { isoStamp, localBrief } from "./queue.mjs";
 
 export const RELEASE_LIMIT_MS = 2 * 3600_000;
 export const RELEASE_EVERY_MS = 5 * 60_000;
@@ -244,7 +244,7 @@ async function launchFix({ dir, state, release, alarm, tail, limit, name, folder
 }
 
 export async function watchReleases({ dir, readReleases, rerun, tail, alive, room, questionOpen, waitHolds, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
-  const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} releases: ${message}`);
+  const dated = (message) => say(`${isoStamp(now())} releases: ${message}`);
   const { release, reruns, alarm } = await readReleases();
   let state = await load(dir);
   if (state?.starting) await adoptStarted({ dir, state, startedAs, dated });

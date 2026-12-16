@@ -298,6 +298,8 @@ function laidOnGlobe(network: TrailNetwork, prefix: string, grounds: ReadonlyMap
       });
     return { segment, routed, ends, line };
   });
+  const cut = cornersCut(laid.map(({ segment, ends, line }) => ({ id: segment.id, line, docked: [ends[0] !== undefined, ends[1] !== undefined] })));
+  for (const stretch of laid) stretch.line = cut.get(stretch.segment.id) ?? stretch.line;
   const headings = sharedHeadings(laid.map(({ segment, ends, line }) => ({ id: segment.id, line, docked: [ends[0] !== undefined, ends[1] !== undefined] })), network.edges.map(edge => edge.segments));
   const segments = laid.map(({ segment, routed, ends, line }) => {
     const points = clearOfLand(line, grounds, headings.get(segment.id));
@@ -330,7 +332,13 @@ const CURVE_KEEP = 2;
 
 const HEADING_LOOK = 6;
 
-const HEADING_REACH = 0.35;
+const HEADING_ROOM = 48;
+
+const SHORT_STRETCH = 16;
+
+const CORNER_CUT = 0.7;
+
+const TURN_LEAD = 16;
 
 export interface Headings { start?: Point; end?: Point }
 
@@ -345,6 +353,37 @@ function leaving(line: readonly Point[], atEnd: boolean): Point {
   return { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
 }
 
+function cornersCut(stretches: readonly { id: string; line: readonly Point[]; docked: readonly [boolean, boolean] }[]): Map<string, Point[]> {
+  const walks = new Map(stretches.map(({ id, line }) => [id, line.reduce<number[]>((acc, p, i) => [...acc, i === 0 ? 0 : acc[i - 1]! + Math.hypot(p.x - line[i - 1]!.x, p.y - line[i - 1]!.y)], [])]));
+  const meets = new Map<string, { id: string; atEnd: boolean; outward: Point }[]>();
+  for (const { id, line, docked } of stretches) {
+    if (line.length < 2) continue;
+    for (const atEnd of [false, true]) {
+      if (docked[atEnd ? 1 : 0]) continue;
+      const here = atEnd ? line.at(-1)! : line[0]!, key = `${here.x.toFixed(2)},${here.y.toFixed(2)}`;
+      meets.set(key, [...meets.get(key) ?? [], { id, atEnd, outward: leaving(line, atEnd) }]);
+    }
+  }
+  const out = new Map<string, Point[]>();
+  for (const group of meets.values()) {
+    if (group.length < 2) continue;
+    const room = Math.min(...group.map(({ id }) => walks.get(id)!.at(-1)!));
+    const sum = group.reduce((acc, { outward }) => ({ x: acc.x + outward.x / group.length, y: acc.y + outward.y / group.length }), { x: 0, y: 0 });
+    const shift = { x: sum.x * CORNER_CUT * Math.min(room, HEADING_ROOM / 2), y: sum.y * CORNER_CUT * Math.min(room, HEADING_ROOM / 2) };
+    for (const { id, atEnd } of group) {
+      const walk = walks.get(id)!, length = walk.at(-1)!, reach = Math.min(TURN_LEAD, length / 2);
+      const moved = out.get(id) ?? stretches.find(s => s.id === id)!.line.map(p => ({ x: p.x, y: p.y }));
+      moved.forEach((p, i) => {
+        const taper = Math.max(0, 1 - (atEnd ? length - walk[i]! : walk[i]!) / reach);
+        p.x += shift.x * taper;
+        p.y += shift.y * taper;
+      });
+      out.set(id, moved);
+    }
+  }
+  return out;
+}
+
 function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]; docked: readonly [boolean, boolean] }[],
   chains: readonly (readonly { id: string; reversed: boolean }[])[]): Map<string, Headings> {
   const out = new Map<string, Headings>();
@@ -353,9 +392,11 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
   for (const { id, line, docked } of stretches) {
     out.set(id, {});
     if (line.length < 2) continue;
+    const room = Math.min(1, line.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - line[i]!.x, p.y - line[i]!.y), 0) / HEADING_ROOM);
     for (const atEnd of [false, true]) {
-      const here = atEnd ? line.at(-1)! : line[0]!, outward = leaving(line, atEnd);
-      if (docked[atEnd ? 1 : 0]) { out.get(id)![atEnd ? 'end' : 'start'] = atEnd ? { x: -outward.x, y: -outward.y } : outward; continue; }
+      const here = atEnd ? line.at(-1)! : line[0]!, direction = leaving(line, atEnd);
+      if (docked[atEnd ? 1 : 0]) { out.get(id)![atEnd ? 'end' : 'start'] = atEnd ? { x: -direction.x, y: -direction.y } : direction; continue; }
+      const outward = { x: direction.x / room, y: direction.y / room };
       const key = `${here.x.toFixed(2)},${here.y.toFixed(2)}`;
       meets.set(key, (meets.get(key) ?? new Map()).set(memberKey(id, atEnd), outward));
     }
@@ -420,7 +461,12 @@ function insideRings(p: Point, rings: readonly (readonly Point[])[]): boolean {
 export function gentleCurve(points: readonly Point[], span: number, step: number, headings: Headings = {}): Point[] {
   const walk = [0];
   for (let i = 1; i < points.length; i++) walk.push(walk[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
-  const length = walk.at(-1)!, n = Math.max(headings.start || headings.end ? 2 : 0, Math.round(length / span));
+  const length = walk.at(-1)!, headed = Boolean(headings.start || headings.end);
+  const n = Math.max(headed ? 2 : 0, Math.round(length / span));
+  if (headed && length < SHORT_STRETCH) {
+    const [from, to] = [points[0]!, points.at(-1)!], pieces = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / step));
+    return turned(Array.from({ length: pieces + 1 }, (_, k) => ({ x: from.x + (to.x - from.x) * k / pieces, y: from.y + (to.y - from.y) * k / pieces })), headings);
+  }
   if (n < 2) return points.map(p => ({ x: p.x, y: p.y }));
   let i = 1;
   const control = Array.from({ length: n + 1 }, (_, k) => {
@@ -429,10 +475,8 @@ export function gentleCurve(points: readonly Point[], span: number, step: number
     const a = points[i - 1]!, b = points[i]!, t = (d - walk[i - 1]!) / (walk[i]! - walk[i - 1]! || 1);
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   });
-  const reach = length / n * HEADING_REACH, [p0, pn] = [control[0]!, control[n]!];
-  const lead = headings.start ? [{ x: p0.x - reach * headings.start.x, y: p0.y - reach * headings.start.y }, p0, { x: p0.x + reach * headings.start.x, y: p0.y + reach * headings.start.y }] : [p0, p0, p0];
-  const tail = headings.end ? [{ x: pn.x - reach * headings.end.x, y: pn.y - reach * headings.end.y }, pn, { x: pn.x + reach * headings.end.x, y: pn.y + reach * headings.end.y }] : [pn, pn, pn];
-  const c = [...lead, ...control.slice(1, n), ...tail], per = Math.max(1, Math.ceil(length / n / step));
+  const [p0, pn] = [control[0]!, control[n]!];
+  const c = [p0, p0, p0, ...control.slice(1, n), pn, pn, pn], per = Math.max(1, Math.ceil(length / n / step));
   const out: Point[] = [];
   for (let s = 0; s + 3 < c.length; s++) for (let j = s === 0 ? 0 : 1; j <= per; j++) {
     const t = j / per, w = [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
@@ -440,7 +484,24 @@ export function gentleCurve(points: readonly Point[], span: number, step: number
   }
   out[0] = { x: points[0]!.x, y: points[0]!.y };
   out[out.length - 1] = { x: points.at(-1)!.x, y: points.at(-1)!.y };
-  return out;
+  return headed ? turned(out, headings) : out;
+}
+
+function turned(base: readonly Point[], headings: Headings): Point[] {
+  const walk = [0];
+  for (let i = 1; i < base.length; i++) walk.push(walk[i - 1]! + Math.hypot(base[i]!.x - base[i - 1]!.x, base[i]!.y - base[i - 1]!.y));
+  const length = walk.at(-1)!, lead = Math.min(TURN_LEAD, length / 2);
+  const angle = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x);
+  const off = (heading: Point | undefined, natural: number) => heading ? Math.atan2(Math.sin(Math.atan2(heading.y, heading.x) - natural), Math.cos(Math.atan2(heading.y, heading.x) - natural)) : 0;
+  const [first, last] = [base.findIndex(p => Math.hypot(p.x - base[0]!.x, p.y - base[0]!.y) >= 2), base.findLastIndex(p => Math.hypot(p.x - base.at(-1)!.x, p.y - base.at(-1)!.y) >= 2)];
+  const [early, late] = [off(headings.start, angle(base[0]!, base[first < 0 ? base.length - 1 : first]!)), off(headings.end, angle(base[last < 0 ? 0 : last]!, base.at(-1)!))];
+  const out = [{ x: base[0]!.x, y: base[0]!.y }];
+  for (let i = 1; i < base.length; i++) {
+    const at = (walk[i - 1]! + walk[i]!) / 2, a = angle(base[i - 1]!, base[i]!) + early * Math.max(0, 1 - at / lead) + late * Math.max(0, 1 - (length - at) / lead);
+    out.push({ x: out[i - 1]!.x + (walk[i]! - walk[i - 1]!) * Math.cos(a), y: out[i - 1]!.y + (walk[i]! - walk[i - 1]!) * Math.sin(a) });
+  }
+  const drift = { x: base.at(-1)!.x - out.at(-1)!.x, y: base.at(-1)!.y - out.at(-1)!.y };
+  return out.map((p, i) => { const u = walk[i]! / (length || 1), g = u * u * u * (u * (6 * u - 15) + 10); return { x: p.x + drift.x * g, y: p.y + drift.y * g }; });
 }
 
 function linkOnto(laid: ReturnType<typeof laidOnGlobe>, prefix: string, cross: readonly Link[]) {

@@ -381,14 +381,27 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
   for (const group of meets.values()) {
     if (group.size < 2) continue;
     const side = new Map<string, number>(), sides: string[][] = [];
+    let crossed = false;
     for (const start of group.keys()) {
       if (side.has(start)) continue;
       const component = [start];
       side.set(start, 1);
       for (let k = 0; k < component.length; k++) for (const other of across.get(component[k]!) ?? []) {
-        if (group.has(other) && !side.has(other)) { side.set(other, -side.get(component[k]!)!); component.push(other); }
+        if (!group.has(other)) continue;
+        if (!side.has(other)) { side.set(other, -side.get(component[k]!)!); component.push(other); }
+        else if (side.get(other) === side.get(component[k]!)) crossed = true;
       }
       sides.push(component);
+    }
+    if (crossed) {
+      const aimed = [...group.entries()].map(([member, o]) => ({ member, angle: Math.atan2(o.y, o.x) })).sort((a, b) => a.angle - b.angle);
+      const turns = aimed.map(({ angle }, k) => angle - 2 * Math.PI * k / aimed.length);
+      const phase = Math.atan2(turns.reduce((acc, turn) => acc + Math.sin(turn), 0), turns.reduce((acc, turn) => acc + Math.cos(turn), 0));
+      aimed.forEach(({ member }, k) => {
+        const [id, atEnd] = member.split(':') as [string, string], theta = phase + 2 * Math.PI * k / aimed.length;
+        out.get(id)![atEnd === '1' ? 'end' : 'start'] = atEnd === '1' ? { x: -Math.cos(theta), y: -Math.sin(theta) } : { x: Math.cos(theta), y: Math.sin(theta) };
+      });
+      continue;
     }
     const sum = (flips: readonly number[]) => sides.reduce((acc, component, c) => component.reduce((inner, member) =>
       ({ x: inner.x + flips[c]! * side.get(member)! * group.get(member)!.x, y: inner.y + flips[c]! * side.get(member)! * group.get(member)!.y }), acc), { x: 0, y: 0 });
@@ -397,7 +410,7 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
       const flips = sides.map((_, c) => c === 0 || (mask >> (c - 1)) & 1 ? 1 : -1), total = sum(flips);
       if (Math.hypot(total.x, total.y) > Math.hypot(best.x, best.y) + 1e-12) { best = total; chosen = flips; }
     }
-    for (const member of [...group.keys()].filter(key => short.has(key)).sort((a, b) => short.get(a)! - short.get(b)!)) {
+    for (const member of [...group.keys()].filter(key => short.has(key)).sort((a, b) => short.get(b)! - short.get(a)!)) {
       const c = sides.findIndex(component => component.includes(member)), sign = chosen[c]! * side.get(member)!, o = group.get(member)!;
       const mean = Math.atan2(best.y, best.x), off = angleBetween(Math.atan2(sign * o.y, sign * o.x), mean), cap = SHORT_TURN * short.get(member)!;
       if (Math.abs(off) > cap) { const aim = mean + off - Math.sign(off) * cap, size = Math.hypot(best.x, best.y); best = { x: size * Math.cos(aim), y: size * Math.sin(aim) }; }

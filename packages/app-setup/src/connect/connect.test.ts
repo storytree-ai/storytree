@@ -552,18 +552,18 @@ test("2.4 invalid hook settings block only that harness; missing installed tools
   assert.match(missing[0]!.next, /installer.*bundled Node/);
 });
 
-test("2.5 removing connections takes out a registration whose command sits inside the install folder and leaves one in a folder differing from it only by case on Linux and macOS", async (t) => {
+test("2.5 removing connections takes out a registration whose command sits inside the install folder, and leaves one in a folder differing from it only by case on Linux, but not on Windows", async (t) => {
   const f = fixture(t);
-  const apps = path.join(f.home, "Apps");
-  const registered = (folder: string) => writeFileSync(f.claudeFile, JSON.stringify({ mcpServers: { storytree: { type: "stdio", command: path.join(folder, "node"), args: [path.join(folder, "someone-elses.mjs")], env: {} } } }));
-  const tools = async (installDir: string) => (await removeConnections({ ...f.options, installDir })).find((result) => result.harness === "claude-code")?.tools;
+  const tools = async (platform: NodeJS.Platform, command: string, installDir: string) => {
+    writeFileSync(f.claudeFile, JSON.stringify({ mcpServers: { storytree: { type: "stdio", command, args: [], env: {} } } }));
+    const removed = (await removeConnections({ ...f.options, installDir, platform })).find((result) => result.harness === "claude-code")?.tools;
+    assert.equal(JSON.parse(readFileSync(f.claudeFile, "utf8")).mcpServers.storytree === undefined, removed === "removed");
+    return removed;
+  };
 
-  const caseBlind = process.platform === "win32";
-  registered(apps);
-  assert.equal(await tools(path.join(f.home, "APPS")), caseBlind ? "removed" : "none");
-  assert.equal(JSON.parse(readFileSync(f.claudeFile, "utf8")).mcpServers.storytree === undefined, caseBlind);
-
-  registered(apps);
-  assert.equal(await tools(apps), "removed");
-  assert.equal(JSON.parse(readFileSync(f.claudeFile, "utf8")).mcpServers.storytree, undefined);
+  assert.equal(await tools("linux", "/opt/Apps/node", "/opt/Apps"), "removed");
+  assert.equal(await tools("linux", "/opt/Apps/node", "/opt/APPS"), "none");
+  assert.equal(await tools("linux", "/opt/Apps/node", "/opt/Apps/node"), "none");
+  assert.equal(await tools("win32", "C:\\Apps\\node.exe", "c:\\apps"), "removed");
+  assert.equal(await tools("win32", "C:\\Apps\\node.exe", "D:\\Apps"), "none");
 });

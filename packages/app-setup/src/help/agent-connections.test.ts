@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { noteCodexHookRan } from "@storytree/session-management";
+import { removeTemp } from "@storytree/test-waits";
 
 import type { RunHarness } from "../connect/index.js";
 import { registerHooks } from "../setup/index.js";
@@ -104,9 +105,9 @@ test("3.20 an agent that has not answered within the search's bound reaches the 
 test("3.5 the first-run guide looks for Codex's hooks in the folder CODEX_HOME names, and in ~/.codex when it is not set", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-codex-home-"));
   const kept = { CODEX_HOME: process.env.CODEX_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  t.after(() => {
+  t.after(async () => {
     for (const [name, value] of Object.entries(kept)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
   const user = path.join(dir, "user");
   const custom = path.join(dir, "custom codex");

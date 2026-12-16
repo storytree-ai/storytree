@@ -200,9 +200,9 @@ function started(pid: number): string | undefined {
 test("2.8 a developer home copies the user's Codex sign-in from the folder CODEX_HOME names, and from ~/.codex when it is not set", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree dev home codex home "));
   const kept = { CODEX_HOME: process.env.CODEX_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  t.after(() => {
+  t.after(async () => {
     for (const [name, value] of Object.entries(kept)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-    rmSync(root, { recursive: true, force: true });
+    await removeTemp(root);
   });
   const user = path.join(root, "user");
   const custom = path.join(root, "custom codex");

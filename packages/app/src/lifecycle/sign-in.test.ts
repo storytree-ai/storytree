@@ -62,6 +62,17 @@ test("1.12 on a Mac, opening at sign-in is a LaunchAgent that starts the app wit
   assert.equal(existsSync(agent), true);
 });
 
+test("1.12 on a Mac, the LaunchAgent writes & < > \" and ' in the app's path and arguments as &amp; &lt; &gt; &quot; &#39;", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "sign-in-"));
+  const launchAgents = path.join(dir, "LaunchAgents");
+  const execPath = `/Applications/<a> & "b" 'c'.app/Contents/MacOS/storytree-0.3`;
+  const mac = signIn({ installed: true, file: path.join(dir, "sign-in.json"), loginItems: loginItemsFor("darwin", { electron: fakeLoginItems(), execPath, launchAgents, autostart: path.join(dir, "autostart") }) });
+
+  mac.apply();
+  const plist = readFileSync(path.join(launchAgents, `${SIGN_IN_LABEL}.plist`), "utf8");
+  assert.ok(plist.includes("<string>/Applications/&lt;a&gt; &amp; &quot;b&quot; &#39;c&#39;.app/Contents/MacOS/storytree-0.3</string>"), plist);
+});
+
 test("1.12 on Windows, opening at sign-in stays Electron's login item, which passes --background", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "sign-in-"));
   const electron = fakeLoginItems();

@@ -113,8 +113,13 @@ function installCommands(imported: string, at: string): string[] {
   return [`npm install --prefix ${at}`];
 }
 
+function jobId(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
 export function workflowFor({ install, test, systems, ref, fetches = [], jobs, python = "none", corepack = [] }: { install?: string | undefined; test: string; systems: readonly System[]; ref: string; fetches?: readonly string[]; jobs: readonly PipelineJob[]; python?: PythonSetup; corepack?: readonly string[] }): string {
   const runs = [...corepack, ...pythonCommands(python), ...fetches, ...(install === undefined ? [] : [install]), test].map((command) => `      - run: ${JSON.stringify(command)}`);
+  const needed = ["test", ...jobs.map((job) => jobId(job.name))];
   return [
     "# storytree's pipeline (ADR-0911): the project's tests, and the checks storytree's parts contribute, on every pull request.",
     "# storytree provides this file through its agent's wire_pipeline: change the commands, never the checks.",
@@ -142,7 +147,7 @@ export function workflowFor({ install, test, systems, ref, fetches = [], jobs, p
     ...(python === "none" ? [] : [`      - uses: ${SETUP_PYTHON}`, "        with:", '          python-version: "3.x"', `      - uses: ${SETUP_UV}`]),
     ...runs,
     ...jobs.flatMap((job) => [
-      `  ${job.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}:`,
+      `  ${jobId(job.name)}:`,
       `    name: ${job.name}`,
       "    runs-on: ubuntu-latest",
       "    steps:",
@@ -157,6 +162,13 @@ export function workflowFor({ install, test, systems, ref, fetches = [], jobs, p
       "        run: |",
       ...job.commands(ref, "$GITHUB_WORKSPACE").map((line) => `          ${line}`),
     ]),
+    "  verify:",
+    `    needs: [${needed.join(", ")}]`,
+    "    if: always()",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    ...needed.map((id) => `          test "\${{ needs.${id}.result }}" = success`),
     "",
   ].join("\n");
 }
@@ -167,7 +179,7 @@ export function protectionCommand(repository: { owner: string; name: string }, s
 }
 
 export function rulesetCommand(repository: { owner: string; name: string }, systems: readonly System[], jobs: readonly PipelineJob[]): string {
-  const contexts = [...systems.map((system) => `test (${SYSTEMS[system]})`), ...jobs.map((job) => job.name)];
+  const contexts = [...systems.map((system) => `test (${SYSTEMS[system]})`), ...jobs.map((job) => job.name), "verify"];
   const body = {
     name: "main merges through the merge queue",
     target: "branch",

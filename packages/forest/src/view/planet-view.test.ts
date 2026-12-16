@@ -205,7 +205,7 @@ test("3.15 · a click on a planned top part's territory hands onPick the top par
     guide: { current: undefined }, turn: { current: undefined },
     titles: new Map(), holdTilt: () => undefined, touch: () => undefined, spinBy: () => undefined, spinTiltBy: () => undefined,
     panBy: () => { throw new Error("a click pans nothing"); }, middleOfView: () => ({ x: 0, y: 0 }), turnTo: () => undefined,
-    onPick: (...args) => { picks.push(args); }, onGate: () => undefined, onNote: () => undefined, onStore: () => undefined, setHover: () => undefined,
+    onPick: (...args: unknown[]) => { picks.push(args); }, onGate: () => undefined, onNote: () => undefined, onStore: () => undefined, setHover: () => undefined,
   } as unknown as PointerEnv);
   const click = (x: number, y: number) => {
     const at = { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", button: 0, ctrlKey: false, isPrimary: true };

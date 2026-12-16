@@ -1,3 +1,4 @@
+import { escapeHtml } from "./escape.js";
 import type { SurfacesBridge } from "../surfaces/bridge.js";
 import type { SurfaceReading } from "../surfaces/switches.js";
 
@@ -6,29 +7,29 @@ export function renderSurfaces(readings: readonly SurfaceReading[]): string {
   return readings.filter((surface) => surface.within === undefined).map((surface) => {
     const members = within(surface.id);
     if (members.length === 0) return row(surface, readings);
-    return `<section class="surface-group" data-surface-group="${attribute(surface.id)}" aria-labelledby="surface-${attribute(surface.id)}">
+    return `<section class="surface-group" data-surface-group="${escapeHtml(surface.id)}" aria-labelledby="surface-${escapeHtml(surface.id)}">
       ${row(surface, readings)}${members.map((member) => row(member, readings)).join("")}
     </section>`;
   }).join("");
 }
 
 function row(surface: SurfaceReading, readings: readonly SurfaceReading[]): string {
-  const id = attribute(surface.id);
+  const id = escapeHtml(surface.id);
   const followed = readings.find((each) => each.id === surface.follows);
   const state = surface.switchable
     ? `<label class="surface-toggle"><input type="checkbox" role="switch" data-switch="${id}" aria-labelledby="surface-${id}" aria-describedby="surface-${id}-description"${surface.on ? " checked" : ""}><span aria-hidden="true">${surface.on ? "On" : "Off"}</span></label>`
-    : `<span class="surface-fixed">${followed === undefined ? "Always on" : `${surface.on ? "On" : "Off"} with ${text(followed.name)}`}</span>`;
+    : `<span class="surface-fixed">${followed === undefined ? "Always on" : `${surface.on ? "On" : "Off"} with ${escapeHtml(followed.name)}`}</span>`;
   const settings = surface.settings.map((setting) => {
-    const name = `surface-${id}-${attribute(setting.id)}`;
-    const options = setting.choices.map((choice) => `<option value="${attribute(choice.id)}"${choice.id === setting.value ? " selected" : ""}>${text(choice.name)}</option>`).join("");
+    const name = `surface-${id}-${escapeHtml(setting.id)}`;
+    const options = setting.choices.map((choice) => `<option value="${escapeHtml(choice.id)}"${choice.id === setting.value ? " selected" : ""}>${escapeHtml(choice.name)}</option>`).join("");
     return `<div class="surface-setting">
-        <label for="${name}">${text(setting.name)}</label>
-        <select id="${name}" data-setting="${id} ${attribute(setting.id)}" aria-describedby="${name}-meaning"${surface.on ? "" : " disabled"}>${options}</select>
-        <p id="${name}-meaning">${text(setting.meaning)}</p>
+        <label for="${name}">${escapeHtml(setting.name)}</label>
+        <select id="${name}" data-setting="${id} ${escapeHtml(setting.id)}" aria-describedby="${name}-meaning"${surface.on ? "" : " disabled"}>${options}</select>
+        <p id="${name}-meaning">${escapeHtml(setting.meaning)}</p>
       </div>`;
   }).join("");
-  return `<div class="surface" data-surface="${id}"${surface.within === undefined ? "" : ` data-within="${attribute(surface.within)}"`}>
-      <div class="surface-text"><h3 id="surface-${id}">${text(surface.name)}</h3><p id="surface-${id}-description">${text(surface.description)}</p></div>
+  return `<div class="surface" data-surface="${id}"${surface.within === undefined ? "" : ` data-within="${escapeHtml(surface.within)}"`}>
+      <div class="surface-text"><h3 id="surface-${id}">${escapeHtml(surface.name)}</h3><p id="surface-${id}-description">${escapeHtml(surface.description)}</p></div>
       <div class="surface-state">${state}</div>
       ${settings}
     <!-- /${id} --></div>`;
@@ -87,11 +88,3 @@ export function mountSurfaces(host: HTMLElement, bridge: SurfacesBridge, changed
 }
 
 function message(error: unknown): string { return error instanceof Error ? error.message : String(error); }
-
-function text(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function attribute(value: string): string {
-  return text(value).replaceAll('"', "&quot;");
-}

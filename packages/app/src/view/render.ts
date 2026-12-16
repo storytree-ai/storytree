@@ -1,6 +1,7 @@
 import { markSvg, type MarkRoles } from "@storytree/mark/drawing";
 import { ACTIONS } from "@storytree/shown-words";
 import type { FactoryPlace } from "../projects/selection.js";
+import { escapeHtml } from "./escape.js";
 import { MENU_TABS } from "../surfaces/named.js";
 
 const PAGE_MARK: MarkRoles = { edge: "var(--mark-edge)", sheet: "var(--mark-sheet)", tree: "var(--mark-tree)", leaf: "var(--mark-leaf)" };
@@ -51,10 +52,10 @@ export function renderProjectPicker(projects: readonly string[], current: string
   const factoryTab = `<button type="button" class="app-tab app-factory-tab" data-app-factory-tab aria-label="Software factory" title="${label}"${factory === undefined ? ` aria-disabled="true"` : ""}${inFactory ? ` aria-current="true"` : ""}>${FACTORY_ICON}</button>`;
   const options = projects
     .filter((name) => name !== factory)
-    .map((name) => `<option value="${escape(name)}"${name === current ? " selected" : ""}>${escape(name)}</option>`)
+    .map((name) => `<option value="${escapeHtml(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`)
     .join("");
   const projectsTab = `<div class="app-tab app-project" data-app-projects-tab${inFactory ? "" : ` aria-current="true"`}><select id="project" aria-label="Projects"><button type="button">Projects</button>${options}<option value="" data-app-new-project>${ACTIONS.addProject}</option></select></div>`;
-  const name = current === undefined || inFactory ? "" : `<span class="app-project-name" data-app-project-name>${escape(current)}</span><button type="button" class="app-copy-project" data-app-copy-project aria-label="Copy the project's name" title="Copy name">${COPY_ICON}</button>`;
+  const name = current === undefined || inFactory ? "" : `<span class="app-project-name" data-app-project-name>${escapeHtml(current)}</span><button type="button" class="app-copy-project" data-app-copy-project aria-label="Copy the project's name" title="Copy name">${COPY_ICON}</button>`;
   return `<nav class="app-switch" aria-label="Factory and projects">${factoryTab}${projectsTab}${name}</nav>`;
 }
 
@@ -66,8 +67,4 @@ export function factoryOf(place: FactoryPlace | undefined, current: string | und
   if (place?.place === "product") return place.factory;
   if (place?.place === "factory") return current;
   return undefined;
-}
-
-function escape(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }

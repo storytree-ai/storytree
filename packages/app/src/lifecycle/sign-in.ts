@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { escapeHtml } from "../view/escape.js";
 import type { SignInState } from "./bridge.js";
 
 export type { SignInState };
@@ -16,8 +17,6 @@ export const SIGN_IN_LABEL = "ai.storytree.desktop-0-3";
 export const SIGN_IN_DESKTOP_FILE = "storytree-0.3.desktop";
 
 interface LoginItems { set(item: LoginItem): void }
-
-const xml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const execArg = (arg: string): string => {
   const quoted = /[\s"'\\><~|&;$*?#()`]/.test(arg) ? `"${arg.replace(/(["`$\\])/g, "\\$1")}"` : arg;
@@ -55,7 +54,7 @@ export function loginItemsFor(platform: NodeJS.Platform, options: { electron: Lo
         rmSync(file, { force: true });
         return;
       }
-      const args = [options.execPath, ...item.args].map((arg) => `    <string>${xml(arg)}</string>`).join("\n");
+      const args = [options.execPath, ...item.args].map((arg) => `    <string>${escapeHtml(arg)}</string>`).join("\n");
       mkdirSync(options.launchAgents, { recursive: true });
       writeFileSync(file, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

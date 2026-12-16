@@ -424,3 +424,21 @@ test("3.36 the shell hook and the edit tool agree on a file in another git workt
     }
   });
 });
+
+test("5.31 an edit tool's refusal for a file in a git worktree nested inside the session's own main checkout is the one given with the session's folder in that worktree: unlisted, its path relative to the nested worktree, while a file in the main checkout outside packages/ and outside any nested worktree is never refused", async () => {
+  await seeded(async ({ main, src, as, mine, claimIncrement, ids }) => {
+    await claimIncrement();
+    const nested = path.join(main, ".claude", "worktrees", "lane");
+    git(main, "worktree", "add", "-q", "--detach", nested, "HEAD");
+    mkdirSync(path.join(main, "docs"), { recursive: true });
+    writeFileSync(path.join(main, "docs", "guide.md"), "Capability 2 · Password reset\n");
+    const gate = (checkout: string, file: string) => editRefusal(as("A"), checkout, [{ path: file }], declaredInTests);
+    const unlisted = { refused: "unlisted", capability: ids.reset, title: "2 · Password reset", file: "packages/visitor-can-sign-up/src/reset.ts", increment: mine, listed: [ids.form] };
+
+    assert.deepEqual(shown(await gate(nested, src(nested, "reset.ts"))), unlisted, "the baseline: the file from its own nested worktree");
+    assert.deepEqual(shown(await gate(main, src(nested, "reset.ts"))), unlisted, "the session's folder the main checkout, the file in a worktree nested inside it");
+    assert.equal(await gate(main, src(nested, "form.ts")), undefined, "a listed capability in the nested worktree");
+    assert.equal(await gate(main, src(nested, "notes.ts")), undefined, "a file declaring no capability in the nested worktree");
+    assert.equal(await gate(main, path.join(main, "docs", "guide.md")), undefined, "a file in the main checkout outside packages/ and any nested worktree");
+  });
+});

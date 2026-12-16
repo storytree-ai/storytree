@@ -345,6 +345,22 @@ process.on("exit", () => {
 });
 ${names.map((name) => `test(${JSON.stringify(name)}, () => {});`).join("\n")}`;
 
+const exitSlow = `import { readFileSync } from "node:fs";
+import { test } from "node:test";
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const ended = () => {
+  try {
+    return readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
+  } catch {
+    return false;
+  }
+};
+process.on("exit", () => {
+  for (let waited = 0; waited < 20_000 && !ended(); waited += 20) pause(20);
+  pause(4_000);
+});
+test("passes", () => {});`;
+
 const relative = (root, files) => files.map((file) => path.relative(root, file).replaceAll("\\", "/")).sort();
 
 function evidenceFixture(t, files) {
@@ -408,21 +424,7 @@ test("4.34 · on Windows a busy unit holds off the exit kill: the stuck file is 
 
 test("4.34 · on Windows a file whose exit was waited on past the grace because its unit was busy is reported spared with its seconds, in the result, the unit's row and the CI evidence", async (t) => {
   const { root, env, evidence, folder } = evidenceFixture(t, {
-    "nested/exit-slow.test.mjs": `import { readFileSync } from "node:fs";
-import { test } from "node:test";
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const ended = () => {
-  try {
-    return readFileSync(process.env.STORYTREE_TEST_RUNNING, "utf8").split("\\n").some((line) => line.includes('"event":"end"') && line.includes('"name":"passes"'));
-  } catch {
-    return false;
-  }
-};
-process.on("exit", () => {
-  for (let waited = 0; waited < 20_000 && !ended(); waited += 20) pause(20);
-  pause(4_000);
-});
-test("passes", () => {});`,
+    "nested/exit-slow.test.mjs": exitSlow,
     "quick.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
   });
   let runner;
@@ -512,20 +514,65 @@ test("holds the unit open", () => {
   assert.match(unitReason(result, root), /loading\.test\.mjs \(outside any test\)[\s\S]*loading\.test\.mjs: its exit was waited on 110\.0 s past its last test, spared because its unit was busy/);
 });
 
-test("4.34 · on Windows a process listing that fails or never settles restarts nothing, so the stuck file is killed at the grace, with one listing in flight at a time", async (t) => {
+test("4.34 · on Windows a process listing that fails or never settles kills nothing at the grace: the stuck file is killed at the unit's limit and named as idle without exiting, with one listing in flight at a time", async (t) => {
   const listings = {
     fails: { calls: 0, read() { this.calls++; return Promise.reject(new Error("Get-CimInstance: access denied")); } },
     "never settles": { calls: 0, read() { this.calls++; return new Promise(() => {}); } },
   };
   for (const [kind, listing] of Object.entries(listings)) {
     const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes") });
-    const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 15_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses: () => listing.read(), stdio: "ignore" });
+    const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 8_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses: () => listing.read(), stdio: "ignore" });
     assert.notEqual(result.code, 0, kind);
-    assert.equal(result.timedOut, false, `${kind}: killed by the exit watch at the 2 s grace, before the unit's 15 s deadline`);
-    assert.deepEqual(relative(root, result.exitHung), ["nested/exit-hang.test.mjs"], kind);
+    assert.equal(result.timedOut, true, `${kind}: no reading, no kill at the 2 s grace, so the unit's 8 s limit killed it`);
+    const reason = unitReason(result, root);
+    assert.match(reason, /nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/, `${kind}: ${reason}`);
+    assert.doesNotMatch(reason, /a file may be stuck loading/, kind);
   }
   assert.ok(listings.fails.calls >= 1, "the failing listing was read");
   assert.equal(listings["never settles"].calls, 1, "a listing still in flight is never read again");
+});
+
+test("4.34 · on Windows a stuck file is killed by the exit watch about a grace after the first process listing that lands quiet, never at the grace after its last test while listings were failing", async (t) => {
+  const root = fixture(t, { "nested/exit-hang.test.mjs": exitHang("passes") });
+  let runner;
+  let firstCall;
+  let firstReading;
+  const failingForMs = 5_000;
+  const windowsProcesses = async () => {
+    firstCall ??= Date.now();
+    if (Date.now() - firstCall < failingForMs) throw new Error("Get-CimInstance: access denied");
+    firstReading ??= Date.now();
+    return [{ pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" }];
+  };
+  const started = Date.now();
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 60_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  const killedAt = started + result.ms;
+  assert.ok(firstReading !== undefined, "a listing landed before the unit ended");
+  assert.notEqual(result.code, 0);
+  assert.equal(result.timedOut, false, "the exit watch, not the unit's 60 s limit, killed the unit");
+  assert.deepEqual(relative(root, result.exitHung), ["nested/exit-hang.test.mjs"]);
+  assert.ok(killedAt - firstReading >= 1_900, `killed ${killedAt - firstReading} ms after the first quiet reading, short of the 2 s grace`);
+});
+
+test("4.34 · on Windows a file waited on past the grace with no process listing that then exits by itself is reported spared with its seconds, its row saying the listing was missing, not that its unit was busy", async (t) => {
+  const { root, env, evidence, folder } = evidenceFixture(t, {
+    "nested/exit-slow.test.mjs": exitSlow,
+    "quick.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
+  });
+  const result = await runUnit({ root, files: ["nested/exit-slow.test.mjs", "quick.test.mjs"], env, evidence, unitLimitMs: 60_000, exitGraceMs: 3_000, platform: "win32", windowsProcesses: () => Promise.reject(new Error("Get-CimInstance: access denied")), stdio: "ignore" });
+  assert.equal(result.code, 0);
+  assert.equal(result.timedOut, false);
+  assert.deepEqual(result.exitHung, []);
+  assert.deepEqual(result.spared?.map(({ file }) => file), [path.join(root, "nested", "exit-slow.test.mjs")]);
+  const { seconds } = result.spared[0];
+  assert.ok(seconds >= 3.5 && seconds * 1_000 <= result.ms, `${seconds} s from its last test's end to its exit, which blocked 4 s, within the unit's ${result.ms} ms`);
+  const reason = unitReason(result, root);
+  const clause = reason.split(";").find((part) => part.includes("nested/exit-slow.test.mjs"));
+  assert.equal(clause?.includes(`${seconds.toFixed(1)} s`), true, `the row names the file with its seconds: ${reason}`);
+  assert.match(clause, /listing/, `the row says the process listing was missing: ${reason}`);
+  assert.doesNotMatch(clause, /because its unit was busy/);
+  const report = JSON.parse(readFileSync(path.join(folder(), "result.json"), "utf8"));
+  assert.deepEqual(report.spared.map((spared) => ({ file: spared.file, seconds: spared.seconds })), [{ file: "nested/exit-slow.test.mjs", seconds }]);
 });
 
 test("4.34 · on Windows the default process listing reads this process with its parent, its command line and its CPU time in milliseconds", { skip: process.platform !== "win32" && "platform:win32: needs Windows" }, async () => {
@@ -608,17 +655,42 @@ test("4.35 · on Windows a capture that overruns its bound is cut off: the stuck
   assert.equal(capture.error, undefined);
 });
 
-test("4.35 · on Windows a capture whose process listing fails still saves what it knows beside the result: the failure's message and the stuck file's last ended test, and the unit fails by the exit watch's kill", async (t) => {
+test("4.35 · on Windows a capture whose process listing fails still saves what it knows beside the result: the failure's message and the stuck file's last ended test, and the unit fails by its limit's kill", async (t) => {
   const { root, env, evidence, folder } = evidenceFixture(t, { "nested/exit-hang.test.mjs": exitHang("passes", "passes too") });
-  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env, evidence, unitLimitMs: 12_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses: () => Promise.reject(new Error("Get-CimInstance: access denied")), windowsThreads: async () => [], stdio: "ignore" });
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env, evidence, unitLimitMs: 8_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses: () => Promise.reject(new Error("Get-CimInstance: access denied")), windowsThreads: async () => [], stdio: "ignore" });
   assert.notEqual(result.code, 0);
-  assert.equal(result.timedOut, false, "killed by the exit watch at the grace, before the unit's 12 s deadline");
-  assert.deepEqual(relative(root, result.exitHung), ["nested/exit-hang.test.mjs"]);
+  assert.equal(result.timedOut, true, "no reading, no kill at the grace: killed at the unit's 8 s limit");
   assert.equal(existsSync(path.join(folder(), "result.json")), true);
   const capture = JSON.parse(readFileSync(path.join(folder(), "exit-capture.json"), "utf8"));
   assert.equal(capture.error, "Get-CimInstance: access denied");
   assert.equal(capture.cut, undefined);
   assert.deepEqual(capture.files.map(({ file, lastEnded }) => ({ file, lastEnded })), [{ file: "nested/exit-hang.test.mjs", lastEnded: "passes too" }]);
+});
+
+test("4.35 · on Windows the capture runs before the unit's limit kills a unit with a file ended but not exited: the stuck file, the runner's process tree and two thread listings, all taken before the kill", async (t) => {
+  const { root, env, evidence, folder } = evidenceFixture(t, { "nested/exit-hang.test.mjs": exitHang("passes") });
+  let runner;
+  let calls = 0;
+  const rows = () => [
+    { pid: runner.pid, ppid: process.pid, cpuMs: 300, commandLine: "node --test" },
+    { pid: runner.pid + 1, ppid: runner.pid, cpuMs: 80, commandLine: "node --import tsx nested\\exit-hang.test.mjs" },
+  ];
+  const windowsProcesses = () => (++calls === 1 ? new Promise(() => {}) : Promise.resolve(rows()));
+  const listings = [];
+  const windowsThreads = async () => {
+    listings.push({ runnerUp: runner.exitCode === null && runner.signalCode === null });
+    return [{ pid: runner.pid + 1, tid: listings.length, cpuMs: 5, waitReason: "UserRequest", state: 5 }];
+  };
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env, evidence, unitLimitMs: 8_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, windowsThreads, stdio: "ignore", onSpawn: (child) => (runner = child) });
+  assert.notEqual(result.code, 0);
+  assert.equal(result.timedOut, true, "the first listing never settled, so only the unit's 8 s limit killed it");
+  assert.equal(existsSync(path.join(folder(), "result.json")), true);
+  const capture = JSON.parse(readFileSync(path.join(folder(), "exit-capture.json"), "utf8"));
+  assert.deepEqual(capture.files, [{ file: "nested/exit-hang.test.mjs", lastEnded: "passes", alive: true }]);
+  assert.deepEqual(capture.processes, rows());
+  assert.deepEqual(listings.map(({ runnerUp }) => runnerUp), [true, true], "both thread listings were taken before the kill");
+  assert.equal(capture.cut, undefined);
+  assert.equal(capture.error, undefined);
 });
 
 test("4.35 · on Windows a capture that finishes after its bound leaves the cut capture in place, still naming the listing it was waiting on and holding no thread listing", async (t) => {

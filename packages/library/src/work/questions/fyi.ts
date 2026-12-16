@@ -2,6 +2,7 @@ import type { FieldsOf, RecordType, SchemaRecord, WriteOptions } from "../../rec
 import { foldFyis } from "./fyi-inbox.js";
 import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
+import { idList } from "../../knowledge/decisions/adr.js";
 
 interface FyiLibrary {
   recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
@@ -59,7 +60,7 @@ const create = verb({
   },
   writes: true,
   async act({ title, what, about, at, by, replaces, answers }, context: FyiContext) {
-    const links = replaces === undefined ? [] : replaces.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    const links = idList(replaces, "replaces") ?? [];
     let fyi: SchemaRecord<"fyi">;
     try {
       fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }) }, context.writer);

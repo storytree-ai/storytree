@@ -4,11 +4,13 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
 import { keepReds } from "./red-run-reporter.mjs";
+
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
 const SUITE_TEST = `import { describe, test } from "node:test";
 describe("outer", () => {
@@ -99,4 +101,40 @@ test("4.42 · the reader gives a commit's latest result of each test kept for it
   git(clone, "commit", "-q", "--allow-empty", "-m", "later");
   assert.deepEqual(readTestRun(clone, git(clone, "rev-parse", "HEAD")), []);
   assert.deepEqual(readTestRun(clone, "0".repeat(40)), []);
+});
+
+test("4.42 · pnpm test's own harness, run in a checkout with every file committed, keeps each test it ran in the clone's shared test-runs log under the commit, readable by the base dev loop's reader", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "test-runs-harness-")));
+  t.after(() => removeTemp(dir));
+  const clone = path.join(dir, "clone");
+  const worktree = path.join(dir, "worktree");
+  const git = (cwd, ...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).stdout.trim();
+  mkdirSync(clone);
+  git(clone, "init", "-q");
+  git(clone, "commit", "-q", "--allow-empty", "-m", "base");
+  git(clone, "worktree", "add", "-q", "-b", "lane", worktree);
+  writeFileSync(path.join(worktree, ".gitignore"), ".pgtest/\n");
+  writeFileSync(path.join(worktree, "package.json"), JSON.stringify({ name: "fixture", private: true }));
+  writeFileSync(path.join(worktree, "suite.test.mjs"), `import { describe, test } from "node:test";
+describe("suite", () => {
+  test("9.1 · passes", () => {});
+  test("9.2 · fails", () => { throw new Error("not built"); });
+  test("9.3 · skipped", { skip: true }, () => {});
+});
+`);
+  git(worktree, "add", "-A");
+  git(worktree, "commit", "-q", "-m", "fixture");
+  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const env = { ...process.env, STORYTREE_HOME: path.join(dir, "home"), STORYTREE_TEST_PG_URL: "postgres://unused" };
+  for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "NODE_TEST_CONTEXT"]) delete env[name];
+  const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ["suite.test.mjs"], root: ${JSON.stringify(worktree)} });`;
+  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+
+  const { readTestRun } = await import("./test-runs.mjs");
+  assert.deepEqual(byName(readTestRun(worktree, git(worktree, "rev-parse", "HEAD"))), [
+    { file: "suite.test.mjs", name: "9.1 · passes", suites: ["suite"], status: "passed" },
+    { file: "suite.test.mjs", name: "9.2 · fails", suites: ["suite"], status: "failed" },
+    { file: "suite.test.mjs", name: "9.3 · skipped", suites: ["suite"], status: "skipped" },
+  ]);
 });

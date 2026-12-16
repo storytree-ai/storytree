@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 
@@ -6,7 +7,7 @@ import { connect, type Storytree } from "@storytree/library";
 import type { DoorWords, Verb, VerbFamily, VerbInputs, VerbPlace } from "@storytree/library/verbs";
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl, testServerUrl, uniqueProjectName, withTestClient, withTestClientAs } from "@storytree/library/testing/pg";
 
-import { PLAN_USAGE_DATABASE, planUsageStore, recordClaudeStatusLine, recordKimiUsage, type PlanUsageDb } from "../index.js";
+import { PLAN_USAGE_DATABASE, PLAN_USAGE_SCHEMA, planUsageStore, recordClaudeStatusLine, recordKimiUsage, type PlanUsageDb } from "../index.js";
 
 const PACKAGE = new URL("../../", import.meta.url);
 
@@ -177,9 +178,7 @@ test("2.1 · `storytree usage` says how long ago a reading was read as just now 
   }
 });
 
-test("2.2 · as a role granted only CONNECT, USAGE on public and SELECT on storytree_setup and plan_usage, `storytree usage` says the same readings and writes nothing", async (t) => {
-  const { db, tag } = await database(t);
-  await seed(db);
+async function readOnlyRole(t: TestContext, tag: string): Promise<{ role: string; snapshot: () => Promise<unknown> }> {
   const database_ = `${PLAN_USAGE_DATABASE}-${tag}`;
   const role = `${tag}-voice`;
   await createTestRole(role, { createdb: false });
@@ -193,17 +192,25 @@ test("2.2 · as a role granted only CONNECT, USAGE on public and SELECT on story
     await client.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
     await client.query(`GRANT SELECT ON storytree_setup, plan_usage TO "${role}"`);
   }, database_);
+  const snapshot = () => withTestClient(async (client) => ({
+    readings: (await client.query("SELECT * FROM plan_usage ORDER BY engine, usage_window, machine")).rows,
+    setup: (await client.query("SELECT * FROM storytree_setup ORDER BY digest")).rows,
+    tables: (await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows,
+  }), database_);
+  return { role, snapshot };
+}
+
+test("2.2 · as a role granted only CONNECT, USAGE on public and SELECT on storytree_setup and plan_usage, `storytree usage` says the same readings and writes nothing", async (t) => {
+  const { db, tag } = await database(t);
+  await seed(db);
+  const database_ = `${PLAN_USAGE_DATABASE}-${tag}`;
+  const { role, snapshot } = await readOnlyRole(t, tag);
 
   await assert.rejects(
     withTestClientAs(role, (client) => client.query("INSERT INTO plan_usage (engine, usage_window, machine, percent, resets_at, source, seen_at) VALUES ('claude', 'week', 'x', 1, now(), 's', now())"), database_),
     /permission denied/,
   );
 
-  const snapshot = () => withTestClient(async (client) => ({
-    readings: (await client.query("SELECT * FROM plan_usage ORDER BY engine, usage_window, machine")).rows,
-    setup: (await client.query("SELECT * FROM storytree_setup ORDER BY digest")).rows,
-    tables: (await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")).rows,
-  }), database_);
   const before = await snapshot();
 
   const restricted = await connect({ url: testRoleUrl(role) });
@@ -211,4 +218,32 @@ test("2.2 · as a role granted only CONNECT, USAGE on public and SELECT on story
   assertSaid(await say(tagged(restricted, tag)));
 
   assert.deepEqual(await snapshot(), before);
+});
+
+test("2.2 · opening a database whose storytree_setup lacks a merged statement's digest as the read-only role says the readings and writes nothing, and a writer opening it afterwards applies the statement", async (t) => {
+  const { db, tag } = await database(t);
+  await seed(db);
+  const database_ = `${PLAN_USAGE_DATABASE}-${tag}`;
+  const appended = PLAN_USAGE_SCHEMA.at(-1)!;
+  const digest = createHash("md5").update(appended).digest("hex");
+  await withTestClient(async (client) => {
+    await client.query("DROP TABLE plan_usage_history");
+    assert.equal((await client.query("DELETE FROM storytree_setup WHERE digest = $1", [digest])).rowCount, 1);
+  }, database_);
+  const { role, snapshot } = await readOnlyRole(t, tag);
+  const before = await snapshot();
+
+  const restricted = await connect({ url: testRoleUrl(role) });
+  t.after(() => restricted.close());
+  assertSaid(await say(tagged(restricted, tag)));
+  assert.deepEqual(await snapshot(), before);
+
+  const writer = await connect({ url: testServerUrl() });
+  t.after(() => writer.close());
+  await planUsageStore(tagged(writer, tag));
+  await withTestClient(async (client) => {
+    const digests = (await client.query<{ digest: string }>("SELECT digest FROM storytree_setup")).rows.map((row) => row.digest);
+    assert.ok(digests.includes(digest), "the writer's open did not record the appended statement's digest");
+    assert.equal((await client.query("SELECT to_regclass('public.plan_usage_history') AS found")).rows[0]!.found, "plan_usage_history");
+  }, database_);
 });

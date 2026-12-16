@@ -61,3 +61,5 @@ Taken with `SMOOTH_LANES_FOLDER=smooth-short-stretches SMOOTH_LANES_LABEL=before
 (the before pictures with `pathways.ts` as on main).
 
 The pictures are in the evidence bucket for the pull request, linked from its body (ADR-1234; deleted after 90 days or when its arc closes), never committed.
+
+In the evidence bucket for #1846, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1846/after-rest-2.2.png`, `1846/after-rest-4.5.png`, `1846/after-selected-2.2.png`, `1846/after-selected-4.5.png`, `1846/before-rest-2.2.png`, `1846/before-rest-4.5.png`, `1846/before-selected-2.2.png`, `1846/before-selected-4.5.png`.

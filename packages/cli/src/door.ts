@@ -150,9 +150,7 @@ async function runWith(argv: readonly string[], io: Io, opened: Opened): Promise
   }
 }
 
-interface Heard {
-  verb: string;
-}
+type Heard = { verb: string };
 
 async function warnStaleFactory(word: string | undefined, io: Io): Promise<void> {
   const family = word === undefined ? undefined : FAMILIES.find((candidate) => candidate.name === word || candidate.aliases?.includes(word));

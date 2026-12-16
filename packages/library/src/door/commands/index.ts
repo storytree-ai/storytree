@@ -298,10 +298,9 @@ const read = verb({
     const linkedIds = withLinked ? [...new Set(named.flatMap(idsNamedBy))].filter((id) => !ids.includes(id)) : [];
     const linked = await Promise.all(linkedIds.map((id) => library.get(id)));
     const gone = linkedIds.filter((_, index) => linked[index] === null);
-    const linkedShown = linked.filter((record): record is Stored => record !== null);
-    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!].join("\n")), ...linkedShown.map(wholeRecord)];
+    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
     const note = gone.length > 0 ? [`Linked but not in ${where}: ${gone.join(", ")}`] : [];
-    return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named, ...linkedShown].map((record) => record.id) };
+    return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },
 });
 

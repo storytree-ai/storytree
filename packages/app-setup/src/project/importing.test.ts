@@ -442,3 +442,31 @@ test("12.6 a folder with pyproject.toml, setup.cfg or setup.py and no package.js
     assert.deepEqual([await from(one), await from(legacy), await from(script)], [[[".", "one"]], [[".", "legacy-tool", "Old style"]], [[".", "script"]]], "one package, named by its manifest, else by its folder");
   });
 });
+
+test("12.1 importing a git folder records the repository of its origin remote, and a folder whose only remote is not called origin records no repository and no commit", async () => {
+  await withProject(async ({ dir, home, storytree, library }) => {
+    const machine = machineOf(home);
+    const checkout = (name: string, remotes: Record<string, string>) => {
+      const folder = path.join(dir, name);
+      write(folder, { "package.json": { name } });
+      git(folder, "init", "-q");
+      git(folder, "add", ".");
+      git(folder, "commit", "-qm", name);
+      for (const [remote, url] of Object.entries(remotes)) git(folder, "remote", "add", remote, url);
+      return folder;
+    };
+    const recorded = async (folder: string) => (await importsOf(storytree, library.name, machine.id)).find((entry) => entry.folder === folder);
+
+    const forked = checkout("forked", { upstream: "https://github.com/someone/forked.git" });
+    await importProject({ folder: forked, library, storytree, storytreeHome: home });
+    const forkedRecord = await recorded(forked);
+    assert.equal(forkedRecord?.folder, forked);
+    assert.equal(forkedRecord?.repository, undefined);
+    assert.equal(forkedRecord?.commit, undefined);
+    assert.deepEqual(Object.values(await mapped(library)).filter((fields) => fields.mapped?.from === forked).map((fields) => fields.mapped?.from), [forked], "its story is drawn from the folder, as one with no repository is");
+
+    const both = checkout("both", { upstream: "https://github.com/someone/both.git", origin: "https://github.com/me/both.git" });
+    await importProject({ folder: both, library, storytree, storytreeHome: home });
+    assert.equal((await recorded(both))?.repository, "https://github.com/me/both.git");
+  });
+});

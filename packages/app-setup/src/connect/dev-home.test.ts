@@ -196,3 +196,33 @@ function started(pid: number): string | undefined {
   assert.equal(found.status, 0, found.stderr);
   return found.stdout.trim() || undefined;
 }
+
+test("2.8 a developer home copies the user's Codex sign-in from the folder CODEX_HOME names, and from ~/.codex when it is not set", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "storytree dev home codex home "));
+  const kept = { CODEX_HOME: process.env.CODEX_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  t.after(() => {
+    for (const [name, value] of Object.entries(kept)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+    rmSync(root, { recursive: true, force: true });
+  });
+  const user = path.join(root, "user");
+  const custom = path.join(root, "custom codex");
+  mkdirSync(path.join(user, ".codex"), { recursive: true });
+  mkdirSync(custom);
+  process.env.HOME = user;
+  process.env.USERPROFILE = user;
+  const copiedBy = async (name: string): Promise<{ readonly from: string; readonly copy: string | undefined }> => {
+    const dir = path.join(root, name);
+    await assert.rejects(makeDevHome({ dir, harnesses: ["codex"], build: stopBeforeBuild }), /stopped before build/);
+    const marker = JSON.parse(readFileSync(path.join(dir, "storytree-dev-home.json"), "utf8")) as { codexSignIn?: { from: string } };
+    const copy = path.join(dir, "home", ".codex", "auth.json");
+    return { from: marker.codexSignIn?.from ?? "none", copy: existsSync(copy) ? readFileSync(copy, "utf8") : undefined };
+  };
+
+  writeFileSync(path.join(custom, "auth.json"), originalSignIn);
+  process.env.CODEX_HOME = custom;
+  assert.deepEqual(await copiedBy("from-codex-home"), { from: path.join(custom, "auth.json"), copy: originalSignIn });
+
+  writeFileSync(path.join(user, ".codex", "auth.json"), refreshedSignIn);
+  delete process.env.CODEX_HOME;
+  assert.deepEqual(await copiedBy("from-user-home"), { from: path.join(user, ".codex", "auth.json"), copy: refreshedSignIn });
+});

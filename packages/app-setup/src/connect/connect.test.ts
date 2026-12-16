@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { noteCodexHookRan } from "@storytree/session-management";
 
 import { registerHooks, runSetupCheck, verifyHooks } from "../setup/index.js";
-import { agentsOnThisComputer, connectAgents, disconnectAgents, installedToolServerCommand, type RunHarness } from "./index.js";
+import { agentsOnThisComputer, connectAgents, disconnectAgents, installedToolServerCommand, removeConnections, type RunHarness } from "./index.js";
 import { connectedText } from "./installed.js";
 import { legacy, fixture, run } from "./testing/connect-fixture.js";
 
@@ -550,4 +550,20 @@ test("2.4 invalid hook settings block only that harness; missing installed tools
   const missing = await connectAgents({ ...f.options, harnesses: ["codex"] });
   assert.equal(missing[0]!.tools, "not connected");
   assert.match(missing[0]!.next, /installer.*bundled Node/);
+});
+
+test("2.5 removing connections takes out a registration whose command sits inside the install folder and leaves one in a folder differing from it only by case on Linux and macOS", async (t) => {
+  const f = fixture(t);
+  const apps = path.join(f.home, "Apps");
+  const registered = (folder: string) => writeFileSync(f.claudeFile, JSON.stringify({ mcpServers: { storytree: { type: "stdio", command: path.join(folder, "node"), args: [path.join(folder, "someone-elses.mjs")], env: {} } } }));
+  const tools = async (installDir: string) => (await removeConnections({ ...f.options, installDir })).find((result) => result.harness === "claude-code")?.tools;
+
+  const caseBlind = process.platform === "win32";
+  registered(apps);
+  assert.equal(await tools(path.join(f.home, "APPS")), caseBlind ? "removed" : "none");
+  assert.equal(JSON.parse(readFileSync(f.claudeFile, "utf8")).mcpServers.storytree === undefined, caseBlind);
+
+  registered(apps);
+  assert.equal(await tools(apps), "removed");
+  assert.equal(JSON.parse(readFileSync(f.claudeFile, "utf8")).mcpServers.storytree, undefined);
 });

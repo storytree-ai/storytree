@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 
 import { openActivityLog } from "../activity/index.js";
+import { patchEdits } from "../hooks/patch-files.js";
 import { declaredInTests } from "../testing/declared.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
@@ -441,4 +442,52 @@ test("5.31 an edit tool's refusal for a file in a git worktree nested inside the
     assert.equal(await gate(main, src(nested, "notes.ts")), undefined, "a file declaring no capability in the nested worktree");
     assert.equal(await gate(main, path.join(main, "docs", "guide.md")), undefined, "a file in the main checkout outside packages/ and any nested worktree");
   });
+});
+
+test("5.113 a Codex apply_patch to a capability.json is refused only for the capabilities the patch's changed lines name, old value and new, never for one a line it leaves as it was names: an added entry asks for its own capability alone, and a session listing that one passes though another session holds a capability the map already names", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (checkout) => {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
+      mkdirSync(src, { recursive: true });
+      const json = path.join(src, "capability.json");
+      writeFileSync(json, ["{", '  "exceptions": {', '    "form.ts": "1 · Email form",', '    "reset.ts": "2 · Password reset"', "  }", "}", ""].join("\n"));
+      const as = (session: string) => ({ log, library, project, session, harness: "codex", folder: checkout });
+      const patch = (...hunk: string[]) => ["*** Begin Patch", `*** Update File: ${json}`, "@@", ...hunk, "*** End Patch"].join("\n");
+      const gate = (session: string, text: string) => editRefusal(as(session), checkout, patchEdits(text), declaredInTests);
+      const adding = patch('   "exceptions": {', '+    "terms.ts": "3 · Terms",', '     "form.ts": "1 · Email form",');
+      const changing = patch('     "form.ts": "1 · Email form",', '-    "reset.ts": "2 · Password reset"', '+    "reset.ts": "3 · Terms"');
+      assert.equal((await claim(as("A"), mine, "driving the email form")).ok, true);
+
+      const added = await gate("A", adding);
+      assert.equal(added?.refused, "unlisted");
+      assert.equal(added?.refused === "unlisted" ? added.capability : undefined, terms, "the capability the added line names");
+      const said = refusalMessage(added!);
+      assert.match(said, /3 · Terms/);
+      assert.doesNotMatch(said, /2 · Password reset/, "the entry the patch leaves as it was is not asked for");
+      assert.match(said, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${terms}(?![\\w,])`));
+
+      await library.editIncrement(mine, { capabilities: [form, terms] });
+      assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
+      assert.equal(await gate("A", adding), undefined, "terms is listed; reset, held by B, is named only by an entry the patch leaves as it was");
+
+      const replaced = await gate("A", changing);
+      assert.equal(replaced?.refused, "held", "the value the patch replaced is asked for too");
+      assert.match(refusalMessage(replaced!), /2 · Password reset.*session B/);
+    });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
 });

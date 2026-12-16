@@ -69,7 +69,7 @@ export async function withIdLists<T>(fields: Fields, write: (fields: Fields) => 
   }
 }
 
-type Writer = (library: Library, fields: Fields, options: WriteOptions) => Promise<{ id: string }>;
+type Writer = (library: Library, fields: Fields, options: WriteOptions & { readonly arc?: string }) => Promise<{ id: string }>;
 
 export const writers = (): Readonly<Record<string, Writer>> => ({
   story: (library, fields, options) => library.addStory(fields as never, options),

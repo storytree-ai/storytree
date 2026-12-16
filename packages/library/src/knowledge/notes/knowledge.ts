@@ -58,6 +58,10 @@ export interface PhrasePage {
 const SHARED_EMBEDDER = defaultEmbedder();
 
 export type NewDefinition = FieldsOf<"definition">;
+export interface KnowledgeWriteOptions extends WriteOptions {
+  readonly arc?: string;
+}
+
 type EditOptions = WriteOptions & { readonly checkCurrent?: (note: Note) => void };
 
 function movedEdges(stored: object, edit: NoteEdit): NoteEdit {
@@ -189,7 +193,8 @@ export class Knowledge {
     return decision;
   }
 
-  async writeKnowledge<K extends WrittenKind>(kind: K, fields: NewKnowledge<K>, options?: WriteOptions): Promise<SchemaRecord<K>> {
+  async writeKnowledge<K extends WrittenKind>(kind: K, fields: NewKnowledge<K>, given?: KnowledgeWriteOptions): Promise<SchemaRecord<K>> {
+    const { arc, ...options } = given ?? {};
     if (!knowledgeKinds().includes(kind)) {
       throw new RangeError(`writeKnowledge writes ${knowledgeKinds().join(", ")}, not ${JSON.stringify(kind)}`);
     }
@@ -197,13 +202,13 @@ export class Knowledge {
     const stored = filed === undefined ? fields : filed(fields as Record<string, unknown>) as NewKnowledge<K>;
     await this.#checkNoteReferences(stored, kind);
     const written = await this.#records.create(kind, stored as FieldsOf<K>, options);
-    if (kind === "research") await this.#offerResearch(written as SchemaRecord<"research">, options);
+    if (kind === "research") await this.#offerResearch(written as SchemaRecord<"research">, options, arc);
     if (kind === "experiment" && (written as SchemaRecord<"experiment">).fields.frozen !== undefined) await this.#offerFrozenPlan(written as SchemaRecord<"experiment">, options);
     return written;
   }
 
-  async #offerResearch({ id, fields }: SchemaRecord<"research">, options?: WriteOptions): Promise<void> {
-    const fyi = { title: `Research report: ${fields.title}`, what: fields.description, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString() };
+  async #offerResearch({ id, fields }: SchemaRecord<"research">, options?: WriteOptions, arc?: string): Promise<void> {
+    const fyi = { title: `Research report: ${fields.title}`, what: fields.description, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), ...(arc === undefined ? {} : { arc }) };
     await this.#records.create("fyi", fyi, options);
   }
 

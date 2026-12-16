@@ -9,6 +9,11 @@ const TOP = "top:";
 
 export const topId = (story: string, folder: string): string => `${TOP}${story}:${folder}`;
 
+export const topCapability = (story: string, id: string): string => {
+  const prefix = topId(story, "");
+  return id.startsWith(prefix) ? id.slice(prefix.length) : id;
+};
+
 export const isTopPart = (id: string | undefined): boolean => id?.startsWith(TOP) === true;
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

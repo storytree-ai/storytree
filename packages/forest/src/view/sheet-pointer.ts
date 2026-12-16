@@ -143,5 +143,5 @@ function pickedAt(env: PointerEnv, element: HTMLElement, event: PointerEvent): v
   const hit = clicked.hit;
   if (hit?.kind === "note") env.onNote(hit.id);
   else if (hit?.kind === "store") env.onStore(hit.id);
-  else env.onPick(hit?.id, hit?.capability, hit?.gate);
+  else env.onPick(hit?.id, hit?.capability ?? hit?.within, hit?.gate);
 }

@@ -2,6 +2,7 @@ import type { NewLine } from "@storytree/library";
 import type { HookLines } from "./hooks.js";
 import { outsideTextLine } from "./outside-text.js";
 import { toolRequestedLine } from "./requests.js";
+import { isRecord } from "../session-measurement/context/transcript.js";
 
 const EDITS_FILE = new Set(["Write", "Edit", "MultiEdit"]);
 const STARTS_SUBAGENT = new Set(["Agent", "Task"]);
@@ -80,10 +81,6 @@ function subagentLine(common: Pick<NewLine, "session" | "harness" | "source" | "
   if (!isText(tool) || !STARTS_SUBAGENT.has(tool) || !isRecord(toolInput) || !isRecord(toolResponse) || !isText(toolResponse.agentId)) return undefined;
   const { subagent_type: type, description: task } = toolInput;
   return { ...common, kind: "subagent-started", subagent: toolResponse.agentId, ...(isText(type) ? { type } : {}), ...(isText(task) ? { task } : {}) };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function toolLine(common: Pick<NewLine, "session" | "harness" | "source" | "folder">, input: Record<string, unknown>): NewLine | undefined {

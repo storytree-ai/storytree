@@ -3,6 +3,7 @@ import path from "node:path";
 import type { NewLine } from "@storytree/library";
 import type { HookLines } from "./hooks.js";
 import { STORYTREE_TOOLS } from "./requests.js";
+import { isRecord } from "../session-measurement/context/transcript.js";
 
 const EDITS_FILE = new Set(["write", "edit"]);
 const RUNS_COMMAND = "bash";
@@ -56,10 +57,6 @@ function commandIn(input: Record<string, unknown>): { command: string; call?: st
   const { toolName: tool, input: toolInput, toolCallId: call } = input;
   if (tool !== RUNS_COMMAND || !isRecord(toolInput) || typeof toolInput.command !== "string") return undefined;
   return { command: toolInput.command, ...(isText(call) ? { call } : {}) };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function isText(value: unknown): value is string {

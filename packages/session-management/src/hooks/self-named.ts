@@ -2,6 +2,7 @@ import type { NewLine } from "@storytree/library";
 import { HARNESS_IDS } from "@storytree/project-and-caller/caller";
 import type { HookLines } from "./hooks.js";
 import { toolRequestedLine } from "./requests.js";
+import { isRecord } from "../session-measurement/context/transcript.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -54,10 +55,6 @@ function commandIn(input: Record<string, unknown>): { command: string; call?: st
   const { tool_name: tool, tool_input: toolInput, tool_use_id: call } = input;
   if (tool !== RUNS_COMMAND || !isRecord(toolInput) || typeof toolInput.command !== "string") return undefined;
   return { command: toolInput.command, ...(isText(call) ? { call } : {}) };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function isText(value: unknown): value is string {

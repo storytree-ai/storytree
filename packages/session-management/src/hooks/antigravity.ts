@@ -2,6 +2,7 @@ import path from "node:path";
 
 import type { NewLine } from "@storytree/library";
 import type { HookLines } from "./hooks.js";
+import { isRecord } from "../session-measurement/context/transcript.js";
 
 const TOOL_SERVER = "storytree";
 const EDITS_FILE = new Set(["write_to_file", "replace_file_content", "multi_replace_file_content"]);
@@ -63,10 +64,6 @@ function commandIn(input: Record<string, unknown>): string | undefined {
 function toolCallOf(input: Record<string, unknown>): { name?: string; args: Record<string, unknown> } {
   const call = isRecord(input.toolCall) ? input.toolCall : {};
   return { ...(isText(call.name) ? { name: call.name } : {}), args: isRecord(call.args) ? call.args : {} };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isText(value: unknown): value is string {

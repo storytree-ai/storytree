@@ -191,6 +191,29 @@ test("2.36 · a launch that finds no Chromium in the pinned one's place fails na
   assert.equal(launchFailure(playwrights, plain, pinned), playwrights);
 });
 
+test("2.76 · a capture's browser launch that dies before any page loads is tried once more, and a second death fails naming the first crash", async t => {
+  const folder = mkdtempSync(path.join(tmpdir(), "capture-launch-retry-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const stand = (name: string, crashes: number) => {
+    const home = path.join(folder, name);
+    mkdirSync(home);
+    const calls = path.join(home, "calls.txt");
+    writeFileSync(calls, "");
+    writeFileSync(path.join(home, "playwright.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nconst calls = ${JSON.stringify(calls)};\nexport const chromium = { executablePath: () => "/nowhere/chrome", launch: async () => { appendFileSync(calls, "x"); const call = readFileSync(calls, "utf8").length; if (call <= ${crashes}) throw new Error("browserType.launch: Target page, context or browser has been closed (crash " + call + ", signal=SIGSEGV)"); return { launched: call }; } };`);
+    return { module: path.join(home, "playwright.mjs"), calls: () => readFileSync(calls, "utf8").length };
+  };
+  const once = stand("once", 1);
+  const browser = await launch({ env: { CAPTURE_PLAYWRIGHT: once.module }, platform: process.platform });
+  assert.deepEqual(browser, { launched: 2 });
+  assert.equal(once.calls(), 2);
+  const twice = stand("twice", 2);
+  await assert.rejects(launch({ env: { CAPTURE_PLAYWRIGHT: twice.module }, platform: process.platform }), /crash 1, signal=SIGSEGV/);
+  assert.equal(twice.calls(), 2);
+  const never = stand("never", 0);
+  assert.deepEqual(await launch({ env: { CAPTURE_PLAYWRIGHT: never.module }, platform: process.platform }), { launched: 1 });
+  assert.equal(never.calls(), 1);
+});
+
 test("a software-GL capture keeps GPU work in the browser process, and a hardware capture leaves it to Chromium", () => {
   assert.ok(launchPlan({ env: {}, platform: "darwin" }).options.args?.includes("--in-process-gpu"));
   assert.ok(!launchPlan({ env: {}, platform: "darwin" }, { softwareGL: false }).options.args?.includes("--in-process-gpu"));

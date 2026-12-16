@@ -175,7 +175,7 @@ function ruleOf(ruleset: Ruleset, type: string): Record<string, unknown> {
   return rule.parameters;
 }
 
-test("app-setup 11.16 where the repository can have protection, wire_pipeline proposes a ruleset routing main through a merge queue, with merge commits and HEADGREEN grouping, that requires the test check on each system chosen, for the user to approve", async () => {
+test("app-setup 11.16 where the repository can have protection, wire_pipeline proposes a ruleset routing main through a merge queue, with merge commits and HEADGREEN grouping, that requires the test check on each system chosen and then verify (11.18), for the user to approve", async () => {
   await withProject(async ({ folder }) => {
     git(folder, "init", "-q");
     git(folder, "remote", "add", "origin", "git@github.com:someone/shop.git");
@@ -195,7 +195,7 @@ test("app-setup 11.16 where the repository can have protection, wire_pipeline pr
       assert.equal(queue.grouping_strategy, "HEADGREEN");
       const required = ruleOf(ruleset, "required_status_checks");
       assert.equal(required.strict_required_status_checks_policy, false);
-      assert.deepEqual(required.required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "test (windows-latest)" }]);
+      assert.deepEqual(required.required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "test (windows-latest)" }, { context: "verify" }]);
       assert.deepEqual(ruleset.bypass_actors, []);
       assert.match(wired.text, /only if the user approves/);
       assert.equal((wired.data.protection as { approved: boolean }).approved, false);
@@ -203,7 +203,7 @@ test("app-setup 11.16 where the repository can have protection, wire_pipeline pr
   });
 });
 
-test("app-setup 11.16 the ruleset wire_pipeline proposes also requires each pipeline job the parts the server mounts contribute, after the test check", async () => {
+test("app-setup 11.16 the ruleset wire_pipeline proposes also requires each pipeline job the parts the server mounts contribute, after the test check, and then verify (11.18)", async () => {
   await withProject(async ({ folder, project }) => {
     git(folder, "init", "-q");
     git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
@@ -216,7 +216,7 @@ test("app-setup 11.16 the ruleset wire_pipeline proposes also requires each pipe
         const wired = await agent.call("wire_pipeline", { test: "npm test" });
         assert.equal(wired.isError, false, wired.text);
         const ruleset = rulesetProposed(wired.text, "someone/shop");
-        assert.deepEqual(ruleOf(ruleset, "required_status_checks").required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "my check" }]);
+        assert.deepEqual(ruleOf(ruleset, "required_status_checks").required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "my check" }, { context: "verify" }]);
       });
     });
   });

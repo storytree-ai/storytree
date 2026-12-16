@@ -25,6 +25,45 @@ test("11.15 the workflow wire_pipeline writes runs on pull_request, on push to m
   assert.match(triggers, /^ {2}merge_group:$/m, triggers);
 });
 
+function verifyJob(workflow: string): string {
+  const start = workflow.indexOf("\n  verify:\n");
+  assert.notEqual(start, -1, `no verify job in: ${workflow}`);
+  const rest = workflow.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}\S[^\n]*:\n|\n\S/);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+}
+
+function neededBy(job: string): string[] {
+  const at = job.indexOf("    needs:");
+  assert.notEqual(at, -1, `verify needs nothing: ${job}`);
+  const after = job.slice(at + "    needs:".length);
+  const end = after.search(/\n {4}\S/);
+  return (end === -1 ? after : after.slice(0, end)).match(/[a-z][a-z0-9-]*/g) ?? [];
+}
+
+test("11.18 the workflow has a verify job that needs the test job, runs whatever it ends in, and passes only when the test job's result is success, using no action", () => {
+  const workflow = workflowFor({ test: "npm test", systems: ["linux", "windows"], ref: "main", jobs: [] });
+  const job = verifyJob(workflow);
+  assert.deepEqual(neededBy(job).sort(), ["test"], job);
+  assert.match(job, /^ {4}if: always\(\)$/m, job);
+  assert.match(job, /needs\.test\.result[^\n]*success/, job);
+  assert.doesNotMatch(job, /uses:/, job);
+  assert.equal((workflow.match(/^ {2}verify:$/gm) ?? []).length, 1, workflow);
+});
+
+test("11.18 the verify job also needs every contributed job and checks each one's result, so a failed, cancelled or skipped job fails it", () => {
+  const jobs = [
+    { name: "storytree check", needsHistory: false, commands: () => ["true"] },
+    { name: "Another Check", needsHistory: false, commands: () => ["true"] },
+  ];
+  const workflow = workflowFor({ test: "npm test", systems: ["linux"], ref: "main", jobs });
+  const job = verifyJob(workflow);
+  assert.deepEqual(neededBy(job).sort(), ["another-check", "storytree-check", "test"], job);
+  assert.match(job, /^ {4}if: always\(\)$/m, job);
+  for (const needed of ["test", "storytree-check", "another-check"]) assert.match(job, new RegExp(`needs\\.${needed}\\.result[^\\n]*success`), `${needed}: ${job}`);
+  assert.doesNotMatch(job, /uses:/, job);
+});
+
 test("11.10 the workflow wire_pipeline writes runs with read-only repository permissions, keeps no checkout credentials, uses every action at a pinned commit, and takes storytree's source at the full commit of the user's release", () => {
   const job = { name: "storytree check", needsHistory: true, commands: (ref: string) => [`echo ${ref}`] };
   const workflow = workflowFor({ test: "npm test", systems: ["linux", "windows"], ref: "main", jobs: [job] });

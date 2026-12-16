@@ -143,7 +143,7 @@ test("1.16 · the commit check judges the staged changes of a checkout reached t
   const real = path.join(parent, "real");
   const linked = path.join(parent, "linked");
   mkdirSync(real);
-  symlinkSync(real, linked, "dir");
+  symlinkSync(real, linked, process.platform === "win32" ? "junction" : "dir");
   const git = (...args) => execFileSync("git", args, { cwd: linked, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("init", "-q");
   git("config", "user.name", "t");

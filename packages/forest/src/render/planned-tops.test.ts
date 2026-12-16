@@ -64,7 +64,7 @@ test("3.126 · with no survey a planned top part's lines are the count of capabi
 
 test("3.126 · a planned top part opens into one loose share per file of its root, then one per child, a grandchild's lines counted in the child it sits in, with the roads between the children and the lanes of each rolled-up road", () => {
   assert.deepEqual(scene.parts?.find(({ capability }) => capability === "top:plan:A"), {
-    story: "plan", capability: "top:plan:A",
+    story: "plan", capability: "top:plan:A", root: "A",
     shares: [
       { capability: "a.ts", title: "a.ts", lines: 10, status: "healthy" },
       { capability: "A1", title: "A1 · t", lines: 25, status: "unhealthy" },
@@ -76,6 +76,7 @@ test("3.126 · a planned top part opens into one loose share per file of its roo
   const parked = scene.parts?.find(({ capability }) => capability === "top:plan:C");
   assert.deepEqual(parked?.shares.map(({ capability, lines, parked }) => [capability, lines, parked]), [["c.ts", 4, true], ["C1", 1, true], ["C2", 1, true]], "a parked root's file share is parked too, and a parked capability inside stays parked");
   assert.deepEqual(parked?.lanes, { "top:plan:A->top:plan:C": ["C1"] });
+  assert.equal(parked?.root, "C", "a planned top part's scene part names its root capability, which is no share");
   assert.equal(scene.parts?.some(({ capability }) => capability === "B"), false, "a top capability alone opens into nothing");
 });
 
@@ -98,8 +99,8 @@ test("3.126 · contract edges of the capabilities inside a planned top part roll
 
 test("3.126 · a pin on a capability inside a planned top part is drawn on the top part, and on the capability once it opens; one on a lone capability stays on it", () => {
   const pin = (id: string, capability: string) => ({ pin: { id, type: "pin", fields: { anchor: { capability }, icon: "cache", label: id, evidence: "seen", commit: "abc", at: "2026-11-16T00:00:00.000Z" } } }) as never;
-  const pinned = forestScene(tree, [], workStates([]), survey, [pin("pin_1", "A2"), pin("pin_2", "B"), pin("pin_3", "A1a")]);
-  assert.deepEqual(pinned.pins!.map(({ pin }) => pin.fields.anchor), [{ capability: "top:plan:A", part: "A2" }, { capability: "B" }, { capability: "top:plan:A", part: "A1" }], "a pin on a grandchild names the child share it is counted in, as the opened part draws no share for it");
+  const pinned = forestScene(tree, [], workStates([]), survey, [pin("pin_1", "A2"), pin("pin_2", "B"), pin("pin_3", "A1a"), pin("pin_4", "A")]);
+  assert.deepEqual(pinned.pins!.map(({ pin }) => pin.fields.anchor), [{ capability: "top:plan:A", part: "A2" }, { capability: "B" }, { capability: "top:plan:A", part: "A1" }, { capability: "top:plan:A" }], "a pin on a grandchild names the child share it is counted in, as the opened part draws no share for it; one on the root itself is drawn on the top part with no part, the root having no share");
 });
 
 test("3.126 · a planned top part whose root has no surveyed files opens into one share per child and none for the root; no share is named by the root's id or title", () => {

@@ -117,7 +117,7 @@ test("4.55 · the panel's microscope shows the one thing it is rooted on, drills
   assert.deepEqual(gates(), ["Story t", B, "own.ts"], "x's gates name the capability's own file beside it by its file name, and the capabilities its code reaches");
   assert.deepEqual(strays(), [], "no straight line joins two parts where one's file imports the other's: the only roads are the gates'");
   await click('[data-scope-child="src/a/x/deep"]');
-  assert.deepEqual(shown(), ["src/a/x/deep/inner", "src/a/x/deep"]);
+  assert.deepEqual(shown(), ["src/a/x/deep/inner", "src/a/x/deep/index.ts", "src/a/x/deep/two.ts"], "deep's own files sit loose beside its part, none with the level's id");
   assert.deepEqual(trail(), ["Story s", "The a", "x", "deep"]);
   assert.deepEqual(gates(), [B, "index.ts", "wide"], "deep's gates name the parts beside it inside x, x's own file by its file name, and the other capability");
   assert.ok(road(B, "src/a/x/deep/inner") && road("wide", "src/a/x/deep/inner"), "each gate's road leads to the part its files are in");

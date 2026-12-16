@@ -119,6 +119,16 @@ test("3.15 · a click on a planned top part's territory picks the parent capabil
   assert.equal(pickedCapability("app", "main", tops), "main");
 });
 
+test("3.121 · a claim, a ring and a pick on a planned top part's root roll onto the top part, as do its children's", () => {
+  const stage = (id: string, parent?: string) => ({ ...explored(id, `src/${id}`), ...(parent === undefined ? {} : { parent }) });
+  const planned: AnnotatedTree = { arcs: [], stories: [{ id: "plan", title: "plan", health, capabilities: [stage("sessions"), stage("start", "sessions"), stage("stop", "sessions")] }] };
+  const drawn = forestScene(planned, [], workStates([]), { plan: { files: ["sessions", "start", "stop"].map((capability) => ({ path: `src/${capability}.ts`, lines: 10, capability })), imports: [] } });
+  const tops = memberTops(drawn.parts ?? []);
+  assert.deepEqual(["sessions", "start", "stop"].map((capability) => tops.get(capability)), Array(3).fill("top:plan:sessions"));
+  const claimed = rolledToTops(claimTints([{ session: "s", story: "plan", colour: "#56b4e9", faded: false, capabilities: ["sessions"] }]), tops);
+  assert.deepEqual(claimed.get("top:plan:sessions"), { colour: "#56b4e9", faded: false }, "a claim on the root is carried by the top part");
+});
+
 test("3.15 · topCapability takes the story's top-part prefix off a top id and leaves every other id as it is", () => {
   assert.equal(topCapability("plan", "top:plan:sessions"), "sessions");
   assert.equal(topCapability("plan", "sessions"), "sessions");

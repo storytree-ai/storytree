@@ -6,6 +6,7 @@ import { forestDrawn, forestScene, MAPPED_ISLAND_CAP, MIN_ISLAND_AREA, storyNode
 import type { AnnotatedTree, Change } from "@storytree/library";
 import { globeFraming, globeHover, isGlobeDrag, markerSpot, markersApart, pickGlobe, pickIsland } from "./planet-navigation.js";
 import { sheetLayout, sheetMarkers } from "./sheet-navigation.js";
+import { bindPointer, type PointerEnv } from "./sheet-pointer.js";
 import { sheetPoint } from "@storytree/forest-world/planet";
 import { lightTerritories, MAPPED_FILL, PARKED_FILL, territoryLand, WORD_FILL } from "./territory-land.js";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
@@ -172,6 +173,50 @@ test("3.15 a click on a capability's territory picks its story with that capabil
   assert.deepEqual(pickGlobe(world, camera, box, { x: 300, y: 400 }, "forest"), { kind: "story", id: "story", capability: "cap-a" });
   assert.deepEqual(pickGlobe(world, camera, box, { x: 500, y: 400 }, "forest"), { kind: "story", id: "story" });
   assert.equal(world.getObjectByName("territory-borders")?.userData.borders, 1);
+});
+
+test("3.15 · a click on a planned top part's territory hands onPick the top part's id as its capability, as a click on a plain capability's territory hands onPick that capability", () => {
+  const land = {
+    radius: 2,
+    territories: [{ capability: "top:story:cap-a" }, { capability: "cap-b" }],
+    cells: [
+      { polygon: [{ x: -2, z: -2 }, { x: 0, z: -2 }, { x: 0, z: 2 }, { x: -2, z: 2 }], territory: 0 },
+      { polygon: [{ x: 0, z: -2 }, { x: 2, z: -2 }, { x: 2, z: 2 }, { x: 0, z: 2 }], territory: 1 },
+    ],
+    borders: [{ from: { x: 0, z: -2 }, to: { x: 0, z: 2 } }],
+  };
+  const scene = new Group();
+  const plate = new Group();
+  plate.name = "planet:story";
+  plate.rotation.x = Math.PI / 2;
+  plate.add(territoryLand(land, (p) => new Vector3(p.x, 0, p.z)));
+  scene.add(plate);
+  scene.updateMatrixWorld(true);
+  const camera = new OrthographicCamera(-4, 4, 4, -4, 0.1, 100);
+  camera.position.z = 40;
+  camera.updateMatrixWorld();
+  const element = Object.assign(new EventTarget(), { style: { cursor: "" }, parentElement: null, setPointerCapture: () => undefined, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 800 }) });
+  const picks: unknown[] = [];
+  const frame = (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+  (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (run: () => void) => { run(); return 0; };
+  const stop = bindPointer({
+    three: { camera, scene, gl: { domElement: element } },
+    modeNow: { current: "forest" }, arcNow: { current: false },
+    guide: { current: undefined }, turn: { current: undefined },
+    titles: new Map(), holdTilt: () => undefined, touch: () => undefined, spinBy: () => undefined, spinTiltBy: () => undefined,
+    panBy: () => { throw new Error("a click pans nothing"); }, middleOfView: () => ({ x: 0, y: 0 }), turnTo: () => undefined,
+    onPick: (...args) => { picks.push(args); }, onGate: () => undefined, onNote: () => undefined, onStore: () => undefined, setHover: () => undefined,
+  } as unknown as PointerEnv);
+  const click = (x: number, y: number) => {
+    const at = { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", button: 0, ctrlKey: false, isPrimary: true };
+    element.dispatchEvent(Object.assign(new Event("pointerdown"), at));
+    element.dispatchEvent(Object.assign(new Event("pointerup"), at));
+  };
+  click(300, 400);
+  click(500, 400);
+  stop();
+  (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = frame;
+  assert.deepEqual(picks, [["story", "top:story:cap-a", undefined], ["story", "cap-b", undefined]]);
 });
 
 test("3.32 pointing at a capability's territory shows its full name, without its number, and its description's first paragraph", () => {

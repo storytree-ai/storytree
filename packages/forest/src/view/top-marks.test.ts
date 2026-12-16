@@ -11,7 +11,8 @@ import { territories, territoryAt } from "../territories/territories.js";
 import { ClaimMarks } from "./claim-flag.js";
 import { capabilityPlates } from "./nameplates.js";
 import { openWorkMarks, ringedCapabilities } from "./open-work.js";
-import { besideOpen, memberTops, OpenedTopMarks, pickedOnTops, rolledToTops } from "./top-marks.js";
+import { topCapability } from "../render/top-parts.js";
+import { besideOpen, memberTops, OpenedTopMarks, pickedCapability, pickedOnTops, rolledToTops } from "./top-marks.js";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const explored = (id: string, covers: string) => ({ id, title: covers, dependsOn: [], proposed: false, status: "healthy" as const, contracts: [], health, covers: [covers] });
@@ -98,4 +99,29 @@ test("3.122 · once a top part opens, the claim flag, open-work ring and gold pi
   parts.claims(new Map([["form", { colour: "#56b4e9", faded: false }]]), 0, { standing: true, reduced: true });
   assert.deepEqual(parts.rings(new Set(["button"]), undefined, "button", 2), [], "no ring drawn on a capability's code parts");
   assert.equal(parts.root.getObjectByName("territory-claim:form"), undefined, "nor a flag");
+});
+
+test("3.15 · a click on a planned top part's territory picks the parent capability it is drawn for, a folder top part's none, and a plain capability itself, each undone by pickedOnTops back to the top it is drawn in", () => {
+  const stage = (id: string, parent?: string) => ({ ...explored(id, `src/${id}`), ...(parent === undefined ? {} : { parent }) });
+  const planned: AnnotatedTree = { arcs: [], stories: [{ id: "plan", title: "plan", health, capabilities: [stage("sessions"), stage("start", "sessions"), stage("stop", "sessions"), stage("lone")] }] };
+  const drawn = forestScene(planned, [], workStates([]), { plan: { files: ["sessions", "start", "stop", "lone"].map((capability) => ({ path: `src/${capability}.ts`, lines: 10, capability })), imports: [] } });
+  const plannedTops = memberTops(drawn.parts ?? []);
+  assert.equal(plannedTops.get("sessions"), "top:plan:sessions", "the parent capability is drawn in its own top part");
+  assert.equal(pickedCapability("plan", "top:plan:sessions", plannedTops), "sessions", "the planned top part picks its parent capability");
+  assert.equal(pickedOnTops(pickedCapability("plan", "top:plan:sessions", plannedTops), plannedTops), "top:plan:sessions", "and that pick is drawn gold on the same top part");
+  assert.equal(pickedCapability("plan", "lone", plannedTops), "lone", "a capability drawn alone is picked as itself");
+  assert.equal(pickedCapability("plan", "start", plannedTops), "start", "a capability inside a top part, picked in the opened view, stays itself");
+  assert.equal(pickedCapability("plan", undefined, plannedTops), undefined, "no pick stays none");
+
+  const tops = memberTops(scene.parts ?? []);
+  assert.equal(pickedCapability("app", "top:app:ui", tops), undefined, "a folder top part is no capability: the story alone is picked");
+  assert.equal(pickedCapability("app", "top:app:nowhere", tops), undefined, "a top id drawn for no member picks none");
+  assert.equal(pickedCapability("app", "main", tops), "main");
+});
+
+test("3.15 · topCapability takes the story's top-part prefix off a top id and leaves every other id as it is", () => {
+  assert.equal(topCapability("plan", "top:plan:sessions"), "sessions");
+  assert.equal(topCapability("plan", "sessions"), "sessions");
+  assert.equal(topCapability("plan", "top:other:sessions"), "top:other:sessions", "another story's top id is not this story's");
+  assert.equal(topCapability("plan", "top:plan:"), "");
 });

@@ -136,6 +136,7 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
     await giveBack();
     return { ok: false, refused: "no-workspace", why: `git could not make the worktree: ${failureOf(error)}` };
   }
+  await writeFill(context, id, listed.fill);
   const setup = setUpWorktree(repository, where.folder, options.setupLimits);
   return {
     ok: true, status: "ready", claim: claimed.claim, ...where, base, ...ambiguity,
@@ -227,6 +228,7 @@ export async function attachWorkspace(context: WorkspaceContext, id: string, rea
     await release(context, id);
     return { ok: false, refused: "no-workspace", why: `could not attach the app worktree; the claim was released: ${firstLine(error)}` };
   }
+  await writeFill(context, id, listed.fill);
   const repository = codex && !wasSetUp(folder) ? repositoryOf(context.folder) : undefined;
   const setup = typeof repository === "string" ? setUpWorktree(repository, folder) : undefined;
   return {
@@ -254,7 +256,7 @@ async function workspaceRefusal(context: WorkspaceContext, id: string, reason: s
   return claimRefusal(context, id, reason);
 }
 
-async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[] } | ListedHeld> {
+async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[]; fill?: string[] } | ListedHeld> {
   const work = await context.library.get(id);
   if (work?.type !== "increment") return { capabilities: [], ambiguous: [] };
   const fields = work.fields as { arc?: string; capabilities?: string[]; noneNeeded?: string; body?: string; rules?: string; links?: string[]; leavesOut?: string[] };
@@ -262,17 +264,22 @@ async function listedCapabilities(context: WorkspaceContext, id: string, reason:
   const arcRules = (arc?.fields as { rules?: string } | undefined)?.rules;
   if (readOnlyReason({ rules: fields.rules, body: fields.body, arcRules, leavesOut: fields.leavesOut, arc: fields.arc }) !== undefined) return { capabilities: [], ambiguous: [] };
   const listed = [...new Set(fields.capabilities ?? [])].sort();
-  const filled = listed.length === 0 && fields.noneNeeded === undefined ? await fillCapabilities(context, id, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
+  const filling = listed.length === 0 && fields.noneNeeded === undefined;
+  const filled = filling ? await fillCapabilities(context, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
   const free: string[] = [];
   for (const capability of filled.capabilities) {
     const refused = await claimRefusal(context, capability, reason, id);
     if (refused?.refused === "held") return { ...refused, listed: capability };
     if (refused === undefined) free.push(capability);
   }
-  return { capabilities: free, ambiguous: filled.ambiguous };
+  return { capabilities: free, ambiguous: filled.ambiguous, ...(filling && filled.capabilities.length > 0 ? { fill: filled.capabilities } : {}) };
 }
 
-async function fillCapabilities(context: WorkspaceContext, id: string, body: string, links: string[]): Promise<{ capabilities: string[]; ambiguous: AmbiguousContractNumber[] }> {
+async function writeFill(context: WorkspaceContext, id: string, fill: string[] | undefined): Promise<void> {
+  if (fill !== undefined) await context.library.editIncrement(id, { capabilities: fill }, { ...context.writer, actor: `session:${context.session}` });
+}
+
+async function fillCapabilities(context: WorkspaceContext, body: string, links: string[]): Promise<{ capabilities: string[]; ambiguous: AmbiguousContractNumber[] }> {
   const named = new Set(body.match(/capability_[0-9a-f]+/g) ?? []);
   for (const link of new Set([...links, ...(body.match(/contract_[0-9a-f]+/g) ?? [])])) {
     const linked = await context.library.get(link);
@@ -296,7 +303,6 @@ async function fillCapabilities(context: WorkspaceContext, id: string, body: str
   }
   const live: string[] = [];
   for (const capability of [...named].sort()) if ((await context.library.get(capability))?.type === "capability") live.push(capability);
-  if (live.length > 0) await context.library.editIncrement(id, { capabilities: live }, { ...context.writer, actor: `session:${context.session}` });
   return { capabilities: live, ambiguous };
 }
 

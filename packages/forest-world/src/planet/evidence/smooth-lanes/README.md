@@ -51,3 +51,44 @@ Pictures, taken in a cloud lane with `SMOOTH_LANES_LABEL=before|after node --imp
 (the before ones on main at 158d523): the corners where stretches met and the hook at Plugin loader's east dock are
 gone; lanes now swing wider through a few junctions (east of Context, the trunk east of Plugin loader). Not yet in the
 evidence bucket: a cloud lane cannot upload them (pnpm evidence:upload runs on the Mint box).
+
+## Trunk junctions and dock stubs on storytree's own map (contracts 4.48 and 4.49)
+
+Mick, 2026-12-16, after 4.48 and 4.49 landed: "the shipping lanes can still look rather messy, with the lines not showing
+as smooth." The two contracts held on their synthetic scenes but not on storytree's own map (fixture
+`src/planet/fixtures/storytree-map.json.gz`, the code-rows snapshot's scene and spots). With Context and Plugin loader
+selected, lit routes turned 24 to 46 degrees in one half-unit step at the junctions of the east-west trunk (near
+(-318,281), (-308,281), (-96,282), (-82,281)), their strands doubled back 130 to 178 degrees there, and the stub off
+Context's east dock into a fork turned about 58 degrees over 4 units.
+
+What was wrong: a junction of three stretches that lanes run across in every pairing was spread 120 degrees apart, so the
+trunk itself turned about 55 degrees in the junction, a corner too shallow for the 50-degree bridge to round, with a
+10-unit stretch between two such junctions left to zigzag; and the bridge that rounds a sharp corner could take only
+45 percent of either stretch, so a corner beside a 6 to 12 unit stub had no room to turn gently.
+
+What changed: in `src/planet/pathways.ts`, a junction of three stretch ends that are all run across, or where one side
+holds two ends pointing almost opposite ways, now runs its through pair straight on and meets the third square on to
+them, the third keeping its own heading, choosing the arrangement that bends the short stretches there least (a short
+stretch is never bent more than the 0.03 radians a unit it may turn); any other junction keeps the heading rules of 4.48.
+In `src/planet/lanes.ts`, a bridge may take up to 90 percent of a stretch (45 percent where the stretch's far end needs a
+bridge too), and a straight junction between stretches no longer ends a bridge's reach, so one bridge can run from a stub
+across the next stretch.
+
+Measured on the fixture, Context and Plugin loader lit (24 lanes, each counted as route and strands at scale 1 and 4,
+so 72 lines, steps half a unit long): steps turning over 10 degrees went from 366 to 0, the sharpest from 173 to 9
+degrees. The 48 ends of stretches under 16 units at a dock of those lanes: over 10 degrees in one step 1 before, 0
+after; over 30 degrees over 4 units 8 before (worst 59), 0 after (worst 26).
+
+Pictures, 1440 x 960, the real desktop page on storytree's own map, sidebar hidden, a story selected, taken with
+`SMOOTH_LANES_LABEL=after node --import tsx packages/forest-world/testing/smooth-lanes/capture.mjs --retake` (Plugin loader
+at 2.2 and 4.5) and `SMOOTH_LANES_LABEL=after-context SMOOTH_LANES_STORY=Context SMOOTH_LANES_ZOOMS=2.2,6,12 node --import
+tsx packages/forest-world/testing/smooth-lanes/capture.mjs --retake` (Context): `after-selected-2.2.png`,
+`after-selected-4.5.png`, `after-rest-2.2.png`, `after-rest-4.5.png`, `after-context-selected-2.2.png`,
+`after-context-selected-6.png`, `after-context-selected-12.png`, `after-context-rest-2.2.png`,
+`after-context-rest-6.png`, `after-context-rest-12.png`. Main's, for comparison, were taken the same way as `main-*.png`:
+the bundle north of Plugin loader had a corner and a jog near its top bend (`main-selected-4.5.png`), the fork off
+Context's east dock a sharp hook (`main-context-selected-12.png`). After, that bend is one round arc with its strands
+kept apart, the dock fork two gentle arcs leaving the dock, and the junction south of Plugin loader a straight trunk with a
+thin branch.
+
+In the evidence bucket for #1854, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1854/after-context-rest-12.png`, `1854/after-context-rest-2.2.png`, `1854/after-context-rest-6.png`, `1854/after-context-selected-12.png`, `1854/after-context-selected-2.2.png`, `1854/after-context-selected-6.png`, `1854/after-rest-2.2.png`, `1854/after-rest-4.5.png`, `1854/after-selected-2.2.png`, `1854/after-selected-4.5.png`, `1854/main-selected-2.2.png`, `1854/main-selected-4.5.png`, `1854/main-rest-2.2.png`, `1854/main-context-selected-12.png`, `1854/main-context-selected-6.png`.

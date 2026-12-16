@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { Vector3 } from 'three';
 import type { ForestScene, Island } from '../scene.js';
 import { buildPlanetPathways, laneDrawSeconds, laneProgress, laneRoutes, SEA_LANE } from '../geometry.js';
@@ -449,6 +451,43 @@ test('4.48 a lit lane between two branches of a fork never doubles back at the j
   }
 });
 
+test('4.48 a junction of three lanes squares its through pair and its third: lit as a triangle, the two arms of the through pair leave the junction 180 degrees apart and the third leaves at a right angle to both, whichever arm is the third', () => {
+  const triangles = [[-0.2, 0.5, 0], [-0.3, 0.5, 0.1], [-1, 0.5, 0], [-0.3, 0.3, 0], [-0.5, 0.5, 0], [-0.7, 0.3, 0.1], [-1, 0.5, 0.1]] as const;
+  const thirds = new Set<string>();
+  for (const [west, lean, tilt] of triangles) {
+    const where = `(a at 0.45 tilted ${tilt}, b and c at ${west} leaning ${lean})`;
+    const { plan, routes } = ownLanes({ a: leaning(0.45, tilt), b: leaning(west, lean), c: leaning(west, -lean) }, [{ from: 'b1', to: 'a1' }, { from: 'c1', to: 'a1' }, { from: 'b1', to: 'c1' }]);
+    assert.equal(routes.length, 3, `all three lanes are lit ${where}`);
+    const [ba, ca, bc] = routes.map(route => new Set(route.stretches.filter((id): id is string => id !== undefined)));
+    const arms = { trunk: [...ba!].filter(id => ca!.has(id) && !bc!.has(id)), b: [...ba!].filter(id => bc!.has(id) && !ca!.has(id)), c: [...ca!].filter(id => bc!.has(id) && !ba!.has(id)) };
+    assert.deepEqual(Object.values(arms).map(ids => ids.length), [1, 1, 1], `the three lanes meet at one junction of three stretches ${where}`);
+    const stretch = (id: string) => plan.lanes.segments.find(segment => segment.id === id)!;
+    const [trunk, b, c] = [arms.trunk[0]!, arms.b[0]!, arms.c[0]!].map(stretch) as [ReturnType<typeof stretch>, ReturnType<typeof stretch>, ReturnType<typeof stretch>];
+    const ends = (segment: typeof trunk) => [segment.points[0]!, segment.points.at(-1)!];
+    let junction: Vector3[] = [], gap = Infinity;
+    for (const at of ends(trunk)) for (const toB of ends(b)) for (const toC of ends(c)) {
+      const apart = at.distanceTo(toB) + at.distanceTo(toC);
+      if (apart < gap) { gap = apart; junction = [at, toB, toC]; }
+    }
+    assert.ok(gap < 1e-6, `the three stretches meet at one point ${where}`);
+    const leaves = (segment: typeof trunk, at: Vector3) => {
+      const points = at.distanceTo(segment.points[0]!) < at.distanceTo(segment.points.at(-1)!) ? segment.points : [...segment.points].reverse();
+      let k = 1, walked = 0;
+      while (k < points.length - 1 && walked < 3) { walked += points[k]!.distanceTo(points[k - 1]!); k++; }
+      return points[k]!.clone().sub(points[0]!).normalize();
+    };
+    const headings = [leaves(trunk, junction[0]!), leaves(b, junction[1]!), leaves(c, junction[2]!)];
+    const between = (x: number, y: number) => Math.acos(Math.min(1, Math.max(-1, headings[x]!.dot(headings[y]!)))) * 180 / Math.PI;
+    const opposed = [[1, 2, 0], [0, 2, 1], [0, 1, 2]].find(([x, y]) => between(x!, y!) > 170);
+    assert.ok(opposed, `two of the three arms leave 180 degrees apart ${where} (trunk-b ${between(0, 1).toFixed(0)}, trunk-c ${between(0, 2).toFixed(0)}, b-c ${between(1, 2).toFixed(0)})`);
+    thirds.add(['trunk', 'b', 'c'][opposed![2]!]!);
+    const [x, y, third] = opposed as number[];
+    assert.ok(Math.abs(between(x!, y!) - 180) < 5, `the through pair is straight ${where} (${between(x!, y!).toFixed(1)} degrees)`);
+    for (const arm of [x!, y!]) assert.ok(Math.abs(between(arm, third!) - 90) < 5, `the third meets the through pair at a right angle ${where} (${between(arm, third!).toFixed(1)} degrees)`);
+  }
+  assert.deepEqual([...thirds].sort(), ['b', 'c', 'trunk'], 'each of the three arms is the third in one of the triangles');
+});
+
 test('4.48 a lane route comes onto its dock without a kink: the last 8 units at each end turn at most 10 degrees between steps half a unit long and never move away from the dock', () => {
   const scenes = [[0.22, 0.02], [0.22, 0.05], [0.23, 0.05], [0.25, 0.05]] as const;
   for (const [sep, lean] of scenes) {
@@ -571,4 +610,44 @@ test('4.49 where land crowds a stretch under 16 units so no wide curve keeps two
   assert.ok(curve.every(p => coast(p) > 0), 'never on the land');
   const off = Math.max(...curve.map(p => Math.min(...line.map(q => Math.hypot(p.x - q.x, p.y - q.y)))));
   assert.ok(off > 0.5 && off < 2, `bent to its headings, never ${off.toFixed(2)} units off its routed line, well within its clearance of a coast`);
+});
+
+let storytreeMap: { plan: PlanetPathways; owner: Map<string | undefined, string>; links: readonly { from: string; to: string }[] } | undefined;
+const mapAsDrawn = () => storytreeMap ??= (() => {
+  const { scene: drawn, spots: placed, radius } = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/storytree-map.json.gz', import.meta.url))).toString('utf8')) as { scene: ForestScene; spots: [string, { x: number; y: number; z: number }][]; radius: number };
+  const owner = new Map(drawn.islands.flatMap(each => each.trees.map(tree => [tree.capability, each.title] as const)));
+  return { plan: buildPlanetPathways(drawn, new Map(placed), radius), owner, links: drawn.links ?? [] };
+})();
+const litAround = (...titles: string[]) => {
+  const { plan, owner, links } = mapAsDrawn();
+  const lit = links.filter(link => titles.includes(owner.get(link.from) ?? '') || titles.includes(owner.get(link.to) ?? '')).map(link => ({ ...link, dir: 'down' as const }));
+  return { plan, owner, routes: laneRoutes(plan.lanes, lit) };
+};
+
+test('4.48 on storytree\'s own map every lit lane of Context and of Plugin loader turns smoothly through the junctions of the east-west trunk: neither the route nor its strands at either lane scale turns more than 10 degrees between steps half a unit long', () => {
+  const { plan, owner, routes } = litAround('Context', 'Plugin loader');
+  assert.ok(routes.length >= 20, `Context and Plugin loader have their lanes lit (${routes.length})`);
+  const kinks: string[] = [];
+  const check = (what: string, points: readonly Vector3[]) => {
+    const steps = evenly(points, 0.5);
+    steps.slice(1).map((p, i) => p.clone().sub(steps[i]!).normalize()).forEach((step, i, all) => {
+      const turn = i ? Math.acos(Math.min(1, Math.max(-1, step.dot(all[i - 1]!)))) * 180 / Math.PI : 0;
+      if (turn > 10) kinks.push(`${what} turns ${turn.toFixed(0)} degrees at ${(i * 0.5 + 0.5).toFixed(1)} units, near (${steps[i + 1]!.x.toFixed(0)},${steps[i + 1]!.y.toFixed(0)})`);
+    });
+  };
+  for (const route of routes) check(`route ${owner.get(route.from)}->${owner.get(route.to)}`, route.points);
+  for (const scale of [1, 4]) rules.strandPoints(plan.lanes, routes, scale).forEach((strand, i) => check(`strand at scale ${scale} of ${owner.get(routes[i]!.from)}->${owner.get(routes[i]!.to)}`, strand));
+  assert.equal(kinks.length, 0, `${kinks.length} steps turn over 10 degrees, first: ${kinks.slice(0, 6).join('; ')}`);
+});
+
+test('4.49 on storytree\'s own map the short stretches at the docks of Context and Plugin loader bend gently: within 8 units of the dock no half-unit step turns more than 10 degrees from the one before and none more than 30 degrees from the step 4 units on', () => {
+  const { owner, routes } = litAround('Context', 'Plugin loader');
+  const named = (name: string) => name.replace(/(?:top:\w+:)?capability_\w+/g, id => owner.get(id) ?? id);
+  const ends = shortStretchEnds(routes).filter(end => end.dock);
+  assert.ok(ends.length >= 3, `a stretch under 16 units meets a dock (${ends.length})`);
+  const bends = ends.flatMap(end => [
+    ...end.half > 10 ? [`${named(end.name)} turns ${end.half.toFixed(1)} degrees in one half-unit step`] : [],
+    ...end.four > 30 ? [`${named(end.name)} turns ${end.four.toFixed(1)} degrees over 4 units`] : [],
+  ]);
+  assert.equal(bends.length, 0, `${bends.length} bends: ${bends.join('; ')}`);
 });

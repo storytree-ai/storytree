@@ -18,7 +18,7 @@ export function patchEdits(patch: string): PatchEdit[] {
     if (line.startsWith("***")) {
       endHunk();
       adding = undefined;
-      updating = undefined;
+      if (!line.startsWith("*** Move to:")) updating = undefined;
     } else if (line.startsWith("@@")) {
       endHunk();
       hunk = { old: [], added: [] };

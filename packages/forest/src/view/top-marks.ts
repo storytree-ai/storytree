@@ -1,5 +1,5 @@
 import { Group, type Quaternion, type Vector3 } from "three";
-import type { ClaimTint } from "@storytree/forest";
+import type { ClaimTint } from "../agent-claims/agent-claims.js";
 import { isTopPart, topCapability } from "../render/top-parts.js";
 import type { IslandRoads } from "../territories/island-roads.js";
 import type { NestedLayout } from "../territories/nested-territories.js";

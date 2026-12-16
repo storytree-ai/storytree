@@ -1,7 +1,10 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Quaternion, type Group } from "three";
-import { claimTints, replayWisps, selectionLanes, type FacingIsland, type ForestScene, type Island, type SessionWisp } from "@storytree/forest";
+import { claimTints, replayWisps, type SessionWisp } from "../agent-claims/agent-claims.js";
+import { selectionLanes } from "../render/selection-lanes.js";
+import type { FacingIsland } from "../never-hidden/never-hidden.js";
+import type { ForestScene, Island } from "../render/forest-scene.js";
 import type { Descriptor3D } from "@storytree/forest-world";
 import { PlanetWorldCanvas, sheetEyeZoom, UnderTheGlass, usePlanetGrowth, type IslandDock, type LanesNotice, type PlanetGrowth } from "@storytree/forest-world/planet";
 import type { CodePlaces } from "@storytree/knowledge-core";

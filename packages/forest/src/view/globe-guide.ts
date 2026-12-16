@@ -1,5 +1,5 @@
 import { Box3, Vector3, type Camera, type Mesh, type Object3D } from "three";
-import { turnToIsland, type GlobeTurn } from "@storytree/forest";
+import { turnToIsland, type GlobeTurn } from "../never-hidden/never-hidden.js";
 export type GlobeTarget = { kind: "story"; story: string } | { kind: "capability"; capability: string } | { kind: "note"; note: string } | { kind: "point"; at: readonly [number, number, number] } | { kind: "core" };
 export type GlobePose = { turn: GlobeTurn; framing: number; sideOffset: number };
 export type CameraStop = { target: GlobeTarget; framing?: number; sideOffset?: number; duration?: number };

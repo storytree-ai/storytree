@@ -4,19 +4,19 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./surfaces": "./src/surfaces/surfaces.ts",
-    "./actions": "./src/actions/catalogue.ts",
-    "./view": "./src/view/index.ts",
+    ".": "./src/door/index.ts",
+    "./surfaces": "./src/door/surfaces.ts",
+    "./actions": "./src/door/actions.ts",
+    "./view": "./src/door/view.ts",
     "./view/styles.css": "./src/view/styles.css",
     "./view/sessions-list.css": "./src/view/sessions-list.css",
-    "./view/panel-folds": "./src/view/panel-folds.ts",
-    "./code-survey": "./src/code-survey/read-survey.ts",
-    "./page": "./src/render/page.ts",
-    "./snapshot": "./src/snapshot/forest-snapshot.ts",
-    "./evidence-seed": "./src/snapshot/evidence-seed.ts",
-    "./territory-worker": "./src/territories/search-worker.ts",
-    "./lag-measures": "./src/lag-measures.ts"
+    "./view/panel-folds": "./src/door/panel-folds.ts",
+    "./code-survey": "./src/door/code-survey.ts",
+    "./page": "./src/door/page.ts",
+    "./snapshot": "./src/door/snapshot.ts",
+    "./evidence-seed": "./src/door/evidence-seed.ts",
+    "./territory-worker": "./src/door/territory-worker.ts",
+    "./lag-measures": "./src/door/lag-measures.ts"
   },
   "storytree": {
     "surfaces": [

@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { DoubleSide, Quaternion, type Group } from "three";
-import type { Island } from "@storytree/forest";
+import type { Island } from "../render/forest-scene.js";
 import type { PinIcon, PinReading } from "@storytree/map/pins";
 import { onIslandSurface, Overlay, plateTransform, type PlanetSpot } from "@storytree/forest-world/planet";
 import type { Coast } from "../territories/territories.js";

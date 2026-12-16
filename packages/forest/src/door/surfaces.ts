@@ -1,9 +1,6 @@
-export const GLOBE_OPENINGS = [
-  { id: "whole-planet", name: "Whole planet" },
-  { id: "close", name: "Close up" },
-  { id: "far", name: "With room around" },
-] as const;
-export type GlobeOpening = (typeof GLOBE_OPENINGS)[number]["id"];
+import { GLOBE_OPENINGS } from "../view/globe-openings.js";
+
+export { GLOBE_OPENINGS, type GlobeOpening } from "../view/globe-openings.js";
 
 export const forestSurfaces = [
   {

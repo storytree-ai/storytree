@@ -1,0 +1,7 @@
+{
+  "capability": "3 · Story node render",
+  "exceptions": {
+    "forest-reading.ts": "7 · Running sessions",
+    "page.ts": "7 · Running sessions"
+  }
+}

@@ -289,7 +289,14 @@ export async function letGo(context: ClaimContext, pr: number, reason: string, {
     const held = [...(await heldNow(log, context)).values()].filter((claim) => claim.session === holder)
       .sort((a, b) => Number(a.capability === undefined) - Number(b.capability === undefined));
     for (const claim of held) await endClaim(log, who(context), partOf(claim), { by: "manager", holder, reason }, context, context);
-    return held.map((claim) => claim.increment ?? claim.capability!);
+    const hopped: typeof held = [];
+    for (const claim of (await heldNow(log, context)).values()) {
+      if (claim.capability === undefined || fixOf(claim.session) === undefined) continue;
+      const chain = await chainOn(log, claim.capability);
+      if (chain?.pr === pr && chain.last.session === claim.session) hopped.push(claim);
+    }
+    for (const claim of hopped) await endClaim(log, who(context), partOf(claim), { by: "manager", holder: claim.session, reason }, context, context);
+    return [...held, ...hopped].map((claim) => claim.increment ?? claim.capability!);
   });
 }
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
 import { LifecycleError, WorkInFlight, type NewIncrement } from "../index.js";
-import { ARC, BACKENDS, BARE_WORK, contractOn, TODAY, WORK } from "./testing/work-in-flight.js";
+import { ARC, ASK, BACKENDS, BARE_WORK, contractOn, laterThan, TODAY, WORK } from "./testing/work-in-flight.js";
 
 for (const backend of BACKENDS) {
   const contract = contractOn(backend);
@@ -237,7 +237,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(((await records.get(fix.id))?.fields as { escape?: unknown }).escape, corrected?.fields.escape);
   });
 
-  contract("10.42", "an increment from the owner's answer, landed with a note and no pull request, records an FYI of what it found, so it is offered to him until heard; one with a pull request, not landed, not from his answer, or whose note raises a new question to him records none", async ({ flight, transactions }) => {
+  contract("10.42", "an increment from the owner's answer, landed with a note and no pull request, records an FYI of what it found, so it is offered to him until heard; one with a pull request, not landed, not from his answer, or whose findings were raised as new questions since it was opened, named in its note or its body, records none", async ({ flight, records, transactions }) => {
     const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
     const arc = await flight.createArc(ARC);
     const findings = "Findings: all junk, no real change.";
@@ -262,6 +262,42 @@ for (const backend of BACKENDS) {
     const asked = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: "Asked", body: "Settled on question_0dd10e796878." });
     await flight.closeIncrement(asked.id, { note: "Raised question_423692e9d7da: the rest is his call.", disposition: "landed" });
     assert.equal((await fyis()).length, 3, "a result that is a new question reaches him as that question, not again as an FYI");
+
+    const aboutIt = async (id: string) => (await fyis()).filter(({ about }) => about === id).length;
+    const later = () => laterThan({ createdAt: new Date().toISOString() });
+    const research = await records.create("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+    const voiced = { ...BARE_WORK, body: "From voice.note_c8ff1fd5c25c." };
+    const claimed = await flight.addIncrement({ arc: arc.id, ...voiced, title: "Claimed then asked", links: [research.id] });
+    await flight.advanceIncrement(claimed.id, "active");
+    await later();
+    const raised = await flight.raiseQuestion({ arc: arc.id, ...ASK, context: `Found while doing ${claimed.id}` });
+    await flight.editIncrement(claimed.id, { appendBody: `Raised ${raised.id}.` });
+    await flight.closeIncrement(claimed.id, { note: `Raised ${raised.id}: the rest is his call.`, disposition: "landed" });
+    assert.equal(await aboutIt(claimed.id), 0, "a question naming the increment, raised since it was claimed and written into its body before the close, is the findings reaching him");
+
+    const studied = await flight.addIncrement({ arc: arc.id, ...voiced, title: "Studied then asked", links: [research.id] });
+    await flight.advanceIncrement(studied.id, "active");
+    await later();
+    const cited = await flight.raiseQuestion({ arc: arc.id, ...ASK, links: [research.id] });
+    await flight.editIncrement(studied.id, { appendBody: `Raised ${cited.id}.` });
+    await flight.closeIncrement(studied.id, { note: `Raised ${cited.id}: the rest is his call.`, disposition: "landed" });
+    assert.equal(await aboutIt(studied.id), 0, "a question linking research the increment links counts the same");
+
+    const unrelated = await flight.addIncrement({ arc: arc.id, ...voiced, title: "Unrelated question" });
+    await flight.advanceIncrement(unrelated.id, "active");
+    await later();
+    const elsewhere = await flight.raiseQuestion({ arc: arc.id, ...ASK });
+    await flight.editIncrement(unrelated.id, { appendBody: `Settled on ${elsewhere.id}.` });
+    await flight.closeIncrement(unrelated.id, { note: `Mentions ${elsewhere.id} only.`, disposition: "landed" });
+    assert.equal(await aboutIt(unrelated.id), 1, "a question raised since it was claimed that neither names the increment nor links its research is not its findings");
+
+    const older = await flight.addIncrement({ arc: arc.id, ...voiced, title: "Asked before opening" });
+    const before = await flight.raiseQuestion({ arc: arc.id, ...ASK, context: `Raised for ${older.id}` });
+    await flight.editIncrement(older.id, { appendBody: `Settled on ${before.id}.` });
+    await later();
+    await flight.advanceIncrement(older.id, "active");
+    await flight.closeIncrement(older.id, { note: `Settled on ${before.id}: nothing more found.`, disposition: "landed" });
+    assert.equal(await aboutIt(older.id), 1, "a question raised before the increment was opened is not its findings, so the FYI is still written");
   });
 
   contract("10.30", "a landed increment says whether it fixed an escape: one naming none is recorded as fixing none when it lands, closed or parked closed, while one naming its escape keeps it and a close that does not land says nothing", async ({ work, flight, records }) => {

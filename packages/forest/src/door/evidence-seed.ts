@@ -1,1 +1,1 @@
-export * from "../snapshot/evidence-seed.js";
+export * from "../snapshot/evidence-seed.ts";

@@ -19,3 +19,10 @@ export async function checkMessageLinks(records: { get(id: string): Promise<Sche
   }
   if (answers !== undefined && !NOTE.test(answers)) refuse(answers, "is no note's id (a voice note or feedback note)");
 }
+
+export const named = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : typeof value === "string" ? [value] : []);
+
+export function leaveReplaced<T extends { readonly id: string; readonly fields: Readonly<Record<string, unknown>> }>(questions: readonly T[]): T[] {
+  const replaced = new Set(questions.flatMap(({ fields }) => named(fields["replaces"])));
+  return questions.filter(({ id }) => !replaced.has(id));
+}

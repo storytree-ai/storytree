@@ -245,6 +245,27 @@ test("3.50 · question list asks sessions for presenters when no open question h
   assert.ok(listed.split("\n").includes(`  - ${question.id}  [${arc.id}]  Which mailer?  (being put to the owner by Claude Code session lane-7)`), listed);
 });
 
+test("3.58 · question list leaves out an open question a later question, open or settled, replaces, from the list with or without --arc, and leaves the replaced question's record open", async (t) => {
+  const { library, run } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const replaced = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which mailer first?" });
+  const kept = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
+  const later = await run("new", { ...ASK, title: "Which mailer now?", arc: arc.id, replaces: replaced.id, hold: [] });
+  const laterId = /Raised question (question_[0-9a-f]{12})/.exec(later)?.[1] ?? "";
+
+  for (const input of [{ arc: arc.id }, { arc: undefined }]) {
+    const listed = await run("list", input);
+    assert.ok(listed.includes(laterId), `the later question stays listed: ${listed}`);
+    assert.ok(listed.includes(kept.id), `an unreplaced question stays listed: ${listed}`);
+    assert.ok(!listed.includes(replaced.id), `the replaced question leaves the list: ${listed}`);
+  }
+  assert.equal((await library.list("question")).find(({ id }) => id === replaced.id)?.fields.lifecycle, "open", "the replaced question's record is not edited");
+
+  await library.settleQuestion(laterId, { answer: "Mailgun" });
+  const settledReplacer = await run("list", { arc: arc.id });
+  assert.ok(!settledReplacer.includes(replaced.id), `a settled later question still hides the one it replaced: ${settledReplacer}`);
+});
+
 test("3.42 · question list and show and arc list and show read the factory's library or a project it builds when --project names one, from either folder, the answer under that project's name; a project outside the circle is refused (ADR-1348 D2)", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");

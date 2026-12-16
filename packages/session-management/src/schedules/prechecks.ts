@@ -1,4 +1,5 @@
 import type { Library, Precheck, RecordType } from "@storytree/library";
+import { leaveReplaced } from "@storytree/library/message-links";
 
 import type { NamedLibrary } from "./pool-record.js";
 
@@ -10,7 +11,7 @@ type ToPrep = { readonly toPrep: readonly string[]; readonly toScore: readonly s
 
 async function questionsIn(library: Library): Promise<ToPrep> {
   const [questions, predictions] = await Promise.all([library.list("question"), library.list("prediction")]);
-  const unprepped = questions.filter(({ fields }) => fields.lifecycle === "open" && (fields.prep === undefined || fields.prep.editedAt !== undefined));
+  const unprepped = leaveReplaced(questions).filter(({ fields }) => fields.lifecycle === "open" && (fields.prep === undefined || fields.prep.editedAt !== undefined));
   const views = await Promise.all([...new Set(unprepped.map(({ fields }) => fields.arc))].map((arc) => library.arcView(arc)));
   const active = new Set(views.flatMap((view) => (view?.state === "active" ? [view.arc.id] : [])));
   const toPrep = unprepped.filter(({ fields }) => active.has(fields.arc)).map(({ id }) => id);

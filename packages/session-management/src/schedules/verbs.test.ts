@@ -14,6 +14,7 @@ import { removeTemp } from "@storytree/test-waits";
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { withLibrary } from "../testing/library.js";
 import type { SessionVerbContext } from "../sessions/verbs.js";
+import { questionsToPrep } from "./prechecks.js";
 import { SCHEDULE_VERBS } from "./verbs.js";
 
 useStoryKinds(feedbackKinds);
@@ -271,3 +272,17 @@ test("18.4 · a process with the precheck questions-to-prep is due for an open u
   });
 });
 
+test("18.5 · questions-to-prep selects no open question a later question, open or settled, replaces, so the replacing question alone waits to be prepped", async () => {
+  await withLibrary(async (library) => {
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+    const replaced = (await library.raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer first?" })).id;
+    const kept = (await library.raiseQuestion({ ...ASK, arc: arc.id, title: "Which sender?" })).id;
+    const later = (await library.raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer now?", replaces: [replaced] } as Parameters<Library["raiseQuestion"]>[0])).id;
+
+    assert.deepEqual([...(await questionsToPrep(library)).toPrep].sort(), [kept, later].sort(), "the replaced question is not prepped");
+    assert.equal((await library.list("question")).find(({ id }) => id === replaced)?.fields.lifecycle, "open", "the replaced question's record is not edited");
+
+    await library.settleQuestion(later, { answer: "Mailgun" });
+    assert.deepEqual((await questionsToPrep(library)).toPrep, [kept], "a settled replacing question still hides the one it replaced");
+  });
+});

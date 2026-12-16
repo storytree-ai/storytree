@@ -10,7 +10,7 @@ import { declaredInTests } from "../testing/declared.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { claim, closed, release, releaseFor } from "./claims.js";
-import { editRefusal, refusalMessage } from "./edit-gate.js";
+import { editRefusal, refusalMessage, shellEditRefusals, type EditRefusal } from "./edit-gate.js";
 
 test("5.31 an edit tool aimed at a capability its session's claimed increment does not list, or that another live session holds by claim or on its increment's list, is refused before the edit, naming the way through or the holder; a file that declares no capability, or a session's own listed capability, is never refused (ADR-0949 D3)", async () => {
   const project = uniqueProjectName();
@@ -341,4 +341,86 @@ test("5.70 a session whose claims lapsed without its asking (the session manager
       await dropTestProjects([project]);
     }
   }
+});
+
+const seeded = async <T>(body: (where: { main: string; lane: string; elsewhere: string; plain: string; src: (folder: string, file: string) => string; as: (session: string) => { log: Awaited<ReturnType<typeof openActivityLog>>; library: Awaited<ReturnType<Awaited<ReturnType<typeof connect>>["openProject"]>>; project: string; session: string; harness: string; folder: string }; mine: string; claimIncrement: () => Promise<void>; ids: { form: string; reset: string; terms: string } }) => Promise<T>): Promise<T> => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    return await withTempDir(async (root) => {
+      const main = path.join(root, "main");
+      const lane = path.join(root, "lane");
+      const elsewhere = path.join(root, "elsewhere");
+      const plain = path.join(root, "plain");
+      const seed = (folder: string) => {
+        const dir = path.join(folder, "packages", "visitor-can-sign-up", "src");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, "form.ts"), "/**\n * Capability 1 · Email form: the form.\n */\nexport const form = 1;\n");
+        writeFileSync(path.join(dir, "reset.ts"), "/**\n * Capability 2 · Password reset: the link.\n */\nexport const reset = 1;\n");
+        writeFileSync(path.join(dir, "terms.ts"), "/**\n * Capability 3 · Terms: the page.\n */\nexport const terms = 1;\n");
+        writeFileSync(path.join(dir, "notes.ts"), "export const notes = 1;\n");
+      };
+      for (const folder of [main, elsewhere]) {
+        seed(folder);
+        git(folder, "init", "-q");
+        git(folder, "add", ".");
+        git(folder, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "seed");
+      }
+      seed(plain);
+      git(main, "worktree", "add", "-q", "--detach", lane, "HEAD");
+
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: main });
+      const claimIncrement = async () => {
+        assert.equal((await claim(as("A"), mine, "driving the email form")).ok, true);
+      };
+      return await body({ main, lane, elsewhere, plain, src: (folder, file) => path.join(folder, "packages", "visitor-can-sign-up", "src", file), as, mine, claimIncrement, ids: { form, reset, terms } });
+    });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+};
+
+const shown = (refusal: EditRefusal | undefined) => refusal === undefined ? undefined : { ...refusal };
+
+test("5.31 an edit tool's refusal is the same whichever checkout of the project's repository the session's folder is in: a file in another git worktree is refused unlisted, its path relative to its own worktree, claimed by the session directly or not, while a file in a folder that is no checkout of that repository is never refused", async () => {
+  await seeded(async ({ main, lane, elsewhere, plain, src, as, mine, claimIncrement, ids }) => {
+    await claimIncrement();
+    assert.equal((await claim(as("A"), ids.terms, "a quick fix to the terms")).ok, true, "the session also claims one unlisted capability directly");
+    const gate = (checkout: string, folder: string, file: string) => editRefusal(as("A"), checkout, [{ path: src(folder, file) }], declaredInTests);
+    const unlisted = (capability: string, title: string, file: string) => ({ refused: "unlisted", capability, title, file: `packages/visitor-can-sign-up/src/${file}`, increment: mine, listed: [ids.form] });
+
+    assert.deepEqual(shown(await gate(lane, lane, "reset.ts")), unlisted(ids.reset, "2 · Password reset", "reset.ts"), "the baseline: the same file from its own worktree");
+    assert.deepEqual(shown(await gate(main, lane, "reset.ts")), unlisted(ids.reset, "2 · Password reset", "reset.ts"), "an unclaimed unlisted capability, the file in a sibling worktree");
+    assert.deepEqual(shown(await gate(main, lane, "terms.ts")), unlisted(ids.terms, "3 · Terms", "terms.ts"), "an unlisted capability the session claimed directly, the file in a sibling worktree");
+    assert.equal(await gate(main, lane, "form.ts"), undefined, "a listed capability in a sibling worktree");
+    assert.equal(await gate(main, lane, "notes.ts"), undefined, "a file declaring no capability in a sibling worktree");
+    assert.deepEqual(shown(await gate(lane, main, "reset.ts")), unlisted(ids.reset, "2 · Password reset", "reset.ts"), "the session's folder in the sibling worktree, the file in the first");
+    assert.equal(await gate(main, elsewhere, "reset.ts"), undefined, "a git repository that is no checkout of the session's");
+    assert.equal(await gate(main, plain, "reset.ts"), undefined, "a folder that is no git repository at all");
+  });
+});
+
+test("3.36 the shell hook and the edit tool agree on a file in another git worktree of the project's repository: the refusal the shell hook gives run from the file's own worktree is the one the edit tool gives with the session's folder in a different worktree, claimed unlisted or unclaimed, and a listed capability gets none from either", async () => {
+  await seeded(async ({ main, lane, src, as, claimIncrement, ids }) => {
+    await claimIncrement();
+    assert.equal((await claim(as("A"), ids.terms, "a quick fix to the terms")).ok, true);
+    for (const file of ["reset.ts", "terms.ts", "form.ts", "notes.ts"]) {
+      const files = [{ path: src(lane, file) }];
+      const byShell = (await shellEditRefusals(as("A"), lane, files, declaredInTests)).map(shown);
+      const byEdit = await editRefusal(as("A"), main, files, declaredInTests);
+      assert.deepEqual([shown(byEdit)].filter((one) => one !== undefined), byShell, `${file}: the edit tool run from another worktree answers as the shell hook does`);
+      assert.equal(byShell.length, file === "reset.ts" || file === "terms.ts" ? 1 : 0, `${file}: refused as unlisted only when it declares an unlisted capability`);
+    }
+  });
 });

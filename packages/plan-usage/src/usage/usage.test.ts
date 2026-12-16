@@ -233,10 +233,18 @@ test("2.2 · opening a database whose storytree_setup lacks a merged statement's
   const { role, snapshot } = await readOnlyRole(t, tag);
   const before = await snapshot();
 
+  const warn = t.mock.method(console, "warn", () => undefined);
   const restricted = await connect({ url: testRoleUrl(role) });
   t.after(() => restricted.close());
   assertSaid(await say(tagged(restricted, tag)));
+  const again = await connect({ url: testRoleUrl(role) });
+  t.after(() => again.close());
+  assertSaid(await say(tagged(again, tag)));
   assert.deepEqual(await snapshot(), before);
+  const said = warn.mock.calls.map((call) => String(call.arguments[0])).filter((line) => line.includes(database_));
+  assert.equal(said.length, 1, said.join(" | "));
+  assert.match(said[0]!, new RegExp(`Database "${database_}"'s tables are behind this storytree's.*opens them as they stand`));
+  warn.mock.restore();
 
   const writer = await connect({ url: testServerUrl() });
   t.after(() => writer.close());

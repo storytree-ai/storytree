@@ -469,3 +469,79 @@ test('4.48 a stretch too short for a curve of its own still leaves along a headi
   assert.deepEqual([arrives[0], arrives.at(-1)], [line[0], line.at(-1)], 'both ends kept');
   assert.ok(Math.abs(Math.abs(last(arrives)) - 90) < 20 && last(arrives) < 0, `it arrives along its end heading (${last(arrives).toFixed(0)} degrees, not -90)`);
 });
+
+const angleBetween = (a: Vector3, b: Vector3) => Math.acos(Math.max(-1, Math.min(1, a.clone().normalize().dot(b.clone().normalize())))) * 180 / Math.PI;
+
+function crowded(route: LaneRoute) {
+  const along = route.points.reduce<number[]>((acc, p, i) => [...acc, i === 0 ? 0 : acc[i - 1]! + p.distanceTo(route.points[i - 1]!)], []);
+  const runs: { first: number; last: number }[] = [];
+  route.stretches.forEach((id, i) => {
+    if (i > 0 && route.stretches[i - 1] === id) runs.at(-1)!.last = along[i]!;
+    else runs.push({ first: i === 0 ? 0 : along[i - 1]!, last: along[i]! });
+  });
+  const samples = evenly(route.points, 0.5);
+  const steps = samples.slice(1).map((p, i) => ({ v: p.clone().sub(samples[i]!), mid: (i + 0.5) * 0.5 }));
+  const short = runs.filter(run => run.last - run.first < 16);
+  const ends = new Set(short.flatMap(run => [run.first, run.last]));
+  return {
+    runs, short,
+    windows: [...ends].map(at => {
+      const inside = steps.filter(step => Math.abs(step.mid - at) <= 8);
+      const sum = (these: typeof steps) => these.reduce((total, step) => total.add(step.v), new Vector3());
+      const before = steps.filter(step => step.mid < at && step.mid > at - 4), after = steps.filter(step => step.mid > at && step.mid < at + 4);
+      const exempt = before.length > 0 && after.length > 0 && angleBetween(sum(before), sum(after)) > 100;
+      const worst = (gap: number) => Math.max(0, ...inside.slice(gap).map((step, i) => angleBetween(inside[i]!.v, step.v)));
+      return { at, dock: at === 0 || at === along.at(-1), exempt, halfUnit: worst(1), fourUnits: worst(8) };
+    }),
+  };
+}
+
+const crowdedScene = (stories: Record<string, readonly [number, number]>, links: string) => ownLanes(
+  Object.fromEntries(Object.entries(stories).map(([story, [angle, lean]]) => [story, leaning(angle, lean)])),
+  links.split(' ').map(link => { const [from, to] = link.split('>'); return { from: from!, to: to! }; }));
+
+function bends(route: LaneRoute | undefined, where: string): string[] {
+  assert.ok(route, `${where}: the lane is lit`);
+  const bound = crowded(route).windows.filter(w => !w.exempt);
+  assert.ok(bound.length >= 2, `${where}: the short stretch's two ends are both bound, not left out as a turn back along its own side`);
+  return bound.flatMap(w => [
+    ...w.halfUnit > 10 ? [`${where}: ${w.dock ? 'at the dock' : 'at the junction'} ${w.at.toFixed(1)} units along it turns ${w.halfUnit.toFixed(1)} degrees between steps half a unit long`] : [],
+    ...w.fourUnits > 30 ? [`${where}: ${w.dock ? 'at the dock' : 'at the junction'} ${w.at.toFixed(1)} units along it turns ${w.fourUnits.toFixed(1)} degrees between a step and the step 4 units further on`] : [],
+  ]);
+}
+
+test('4.49 a stub shorter than 16 units off a trunk into a dock bends gently: within 8 units of its dock and of its junction the lane route turns at most 10 degrees between steps half a unit long and at most 30 degrees between a step and the step 4 units further on', () => {
+  const scenes = [
+    ['near a trunk\'s fork', { a: [0.23, -0.08], b: [-0.23, -0.2], c: [-0.11, 0.06], d: [0.44, 0.15] }, 'b1>a1 c1>a1 d1>a1', ['b1', 'c1']],
+    ['at a fork between four islands', { a: [0, -0.1], b: [0, 0.23], c: [-0.37, -0.11], d: [0.26, 0] }, 'b1>a1 c1>b1 d1>c1 d1>b1', ['b1']],
+  ] as const;
+  const problems: string[] = [];
+  for (const [name, stories, links, from] of scenes) {
+    const { routes } = crowdedScene(stories, links);
+    for (const lane of from) {
+      const route = routes.find(r => r.from === lane && r.to === 'a1');
+      assert.ok(route, `${name}: ${lane} is lit to a1`);
+      const { runs, short } = crowded(route);
+      assert.ok(short.some(run => run === runs[0] || run === runs.at(-1)) && runs.length >= 2, `${name}: ${lane}'s lane really leaves its dock along a stretch shorter than 16 units`);
+      problems.push(...bends(route, `${name}, ${route.from}->${route.to}`));
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('4.49 a stretch shorter than 16 units between two junctions bends gently: within 8 units of either junction the lane route turns at most 10 degrees between steps half a unit long and at most 30 degrees between a step and the step 4 units further on', () => {
+  const scenes = [
+    ['three islands in a chain to a fourth', { a: [-0.33, 0.16], b: [0.32, -0.05], c: [-0.14, -0.04], d: [0.08, 0.19] }, 'b1>a1 c1>b1 d1>c1', 'c1', 'b1'],
+    ['five links between four islands', { a: [-0.3, -0.1], b: [0.1, 0.16], c: [0.09, -0.11], d: [-0.37, 0.19] }, 'b1>a1 c1>b1 c1>a1 d1>c1 d1>b1', 'b1', 'a1'],
+  ] as const;
+  const problems: string[] = [];
+  for (const [name, stories, links, from, to] of scenes) {
+    const { routes } = crowdedScene(stories, links);
+    const route = routes.find(r => r.from === from && r.to === to);
+    assert.ok(route, `${name}: ${from} is lit to ${to}`);
+    const { runs, short } = crowded(route);
+    assert.ok(short.some(run => run !== runs[0] && run !== runs.at(-1)), `${name}: the lane really runs a stretch shorter than 16 units between two junctions`);
+    problems.push(...bends(route, `${name}, ${from}->${to}`));
+  }
+  assert.deepEqual(problems, []);
+});

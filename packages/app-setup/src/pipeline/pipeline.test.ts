@@ -17,6 +17,14 @@ test("11.8 a contributed job that needs the history checks it out with origin/ma
   assert.match(written, /- uses: actions\/checkout@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}persist-credentials: false\n {10}fetch-depth: 0\b/, written);
 });
 
+test("11.15 the workflow wire_pipeline writes runs on pull_request, on push to main and on merge_group, so a merge queue's group is tested before it merges", () => {
+  const workflow = workflowFor({ test: "npm test", systems: ["linux"], ref: "main", jobs: [] });
+  const triggers = workflow.slice(workflow.indexOf("\non:\n") + 1, workflow.indexOf("\npermissions:"));
+  assert.match(triggers, /^ {2}pull_request:$/m, triggers);
+  assert.match(triggers, /^ {2}push:\n {4}branches: \[main\]$/m, triggers);
+  assert.match(triggers, /^ {2}merge_group:$/m, triggers);
+});
+
 test("11.10 the workflow wire_pipeline writes runs with read-only repository permissions, keeps no checkout credentials, uses every action at a pinned commit, and takes storytree's source at the full commit of the user's release", () => {
   const job = { name: "storytree check", needsHistory: true, commands: (ref: string) => [`echo ${ref}`] };
   const workflow = workflowFor({ test: "npm test", systems: ["linux", "windows"], ref: "main", jobs: [job] });

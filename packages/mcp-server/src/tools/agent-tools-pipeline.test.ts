@@ -154,6 +154,112 @@ test("app-setup 11.14 where GitHub refuses protection on the repository's plan, 
   });
 });
 
+interface Ruleset {
+  name: string;
+  target: string;
+  enforcement: string;
+  conditions: { ref_name: { include: string[] } };
+  rules: { type: string; parameters: Record<string, unknown> }[];
+  bypass_actors: unknown[];
+}
+
+function rulesetProposed(text: string, repository: string): Ruleset {
+  const match = new RegExp(`gh api -X POST repos/${repository}/rulesets[^\\n]*\\n(\\{[^\\n]*\\})\\nJSON`).exec(text);
+  assert.ok(match, `no ruleset command for ${repository} in: ${text}`);
+  return JSON.parse(match[1]!) as Ruleset;
+}
+
+function ruleOf(ruleset: Ruleset, type: string): Record<string, unknown> {
+  const rule = ruleset.rules.find((candidate) => candidate.type === type);
+  assert.ok(rule, `no ${type} rule in ${JSON.stringify(ruleset)}`);
+  return rule.parameters;
+}
+
+test("app-setup 11.16 where the repository can have protection, wire_pipeline proposes a ruleset routing main through a merge queue, with merge commits and HEADGREEN grouping, that requires the test check on each system chosen, for the user to approve", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "git@github.com:someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    writeFileSync(gh, `console.log(${JSON.stringify(JSON.stringify({ message: "Branch not protected", status: "404" }))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test", systems: ["linux", "windows"] });
+      assert.equal(wired.isError, false, wired.text);
+      const ruleset = rulesetProposed(wired.text, "someone/shop");
+      assert.equal(ruleset.name, "main merges through the merge queue");
+      assert.equal(ruleset.target, "branch");
+      assert.equal(ruleset.enforcement, "active");
+      assert.deepEqual(ruleset.conditions.ref_name.include, ["refs/heads/main"]);
+      assert.deepEqual(ruleset.rules.map((rule) => rule.type).sort(), ["merge_queue", "required_status_checks"]);
+      const queue = ruleOf(ruleset, "merge_queue");
+      assert.equal(queue.merge_method, "MERGE");
+      assert.equal(queue.grouping_strategy, "HEADGREEN");
+      assert.deepEqual(ruleOf(ruleset, "required_status_checks").required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "test (windows-latest)" }]);
+      assert.deepEqual(ruleset.bypass_actors, []);
+      assert.match(wired.text, /only if the user approves/);
+      assert.equal((wired.data.protection as { approved: boolean }).approved, false);
+    });
+  });
+});
+
+test("app-setup 11.16 the ruleset wire_pipeline proposes also requires each pipeline job the parts the server mounts contribute, after the test check", async () => {
+  await withProject(async ({ folder, project }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    await withTempDir(async (home) => {
+      checksPlugin(home);
+      await approveCheckout(folder, project, home);
+      const gh = path.join(home, "gh.mjs");
+      writeFileSync(gh, `console.log(${JSON.stringify(JSON.stringify({ message: "Branch not protected", status: "404" }))});\nprocess.exit(1);\n`);
+      await withAgent(folder, claudeCode("claude-1", { setup: { storytreeHome: home }, protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+        const wired = await agent.call("wire_pipeline", { test: "npm test" });
+        assert.equal(wired.isError, false, wired.text);
+        const ruleset = rulesetProposed(wired.text, "someone/shop");
+        assert.deepEqual(ruleOf(ruleset, "required_status_checks").required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "my check" }]);
+      });
+    });
+  });
+});
+
+test("app-setup 11.17 beside the merge-queue ruleset, wire_pipeline says GitHub refuses it on a private repository on a free plan and gives the classic branch-protection command as the fallback, running neither and only reading the setting", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    const calls = path.join(folder, "gh-calls.txt");
+    const unprotected = { message: "Branch not protected", status: "404" };
+    writeFileSync(gh, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\nconsole.log(${JSON.stringify(JSON.stringify(unprotected))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test" });
+      assert.equal(wired.isError, false, wired.text);
+      const lines = wired.text.split("\n");
+      const ruleset = lines.findIndex((line) => line.startsWith("gh api -X POST repos/someone/shop/rulesets"));
+      const classic = lines.findIndex((line) => line.startsWith("gh api -X PUT repos/someone/shop/branches/main/protection"));
+      assert.notEqual(ruleset, -1, wired.text);
+      assert.ok(classic > ruleset, `the classic command follows the ruleset: ${wired.text}`);
+      assert.match(lines.slice(ruleset, classic).join("\n"), /refuses[^\n]*private repository[^\n]*free plan/i);
+      assert.match(lines[classic - 1]!, /refused|fallback|instead/i);
+      assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["api repos/someone/shop/branches/main/protection"], "it only read the setting");
+    });
+  });
+});
+
+test("app-setup 11.17 where GitHub refuses protection on the repository's plan, wire_pipeline proposes neither the ruleset nor the classic command, and says the merge queue is unavailable there", async () => {
+  await withProject(async ({ folder }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    const gh = path.join(folder, "gh.mjs");
+    const refused = { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", status: "403" };
+    writeFileSync(gh, `console.log(${JSON.stringify(JSON.stringify(refused))});\nprocess.exit(1);\n`);
+    await withAgent(folder, claudeCode("claude-1", { protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+      const wired = await agent.call("wire_pipeline", { test: "npm test" });
+      assert.equal(wired.isError, false, wired.text);
+      assert.doesNotMatch(wired.text, /-X POST[^\n]*rulesets/);
+      assert.doesNotMatch(wired.text, /-X PUT/);
+      assert.match(wired.text, /merge queue[^\n]*(unavailable|not available|cannot)/i);
+    });
+  });
+});
+
 test("app-setup 11.9 wire_pipeline writes, lists and proposes as status checks the pipeline jobs the parts the server mounts contribute, at this storytree's release, and none of a part not named (ADR-1170 D2)", async () => {
   await withProject(async ({ folder, project }) => {
     git(folder, "init", "-q");

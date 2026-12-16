@@ -220,7 +220,7 @@ test("3.37 · another project's lane has that project's checkout brought to orig
   assert.equal(await pushUrl(), "");
 
   const website = await folder(t);
-  const b = await box(t, { count: async () => 0, rules: async () => "Work from {checkout}.\n",
+  const b = await box(t, { count: async () => 0, maxLanes: async () => 1, rules: async () => "Work from {checkout}.\n",
     survey: async (project) => poolWork(project === "storytree" ? ["increment_ours"] : ["increment_site"]) });
   b.home = b.lanesDir;
   b.env = { AGENT_POOL_CONFIG: join(b.lanesDir, "agent-pool.json") };

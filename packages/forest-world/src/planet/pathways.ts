@@ -338,6 +338,8 @@ const SHORT_STRETCH = 16;
 
 const SHORT_TURN = 0.03;
 
+const OPPOSED = 5 * Math.PI / 6;
+
 const angleBetween = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 export interface Headings { start?: Point; end?: Point }
@@ -351,6 +353,20 @@ function leaving(line: readonly Point[], atEnd: boolean): Point {
   }
   const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
   return { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
+}
+
+function squaredHeadings(aimed: readonly { member: string; angle: number }[], short: ReadonlyMap<string, number>) {
+  if (aimed.length !== 3) return [];
+  const bend = (k: number, heading: number) => Math.abs(angleBetween(heading, aimed[k]!.angle)) / (SHORT_TURN * (short.get(aimed[k]!.member) ?? HEADING_TURN));
+  return ([[0, 1, 2], [0, 2, 1], [1, 2, 0]] as const).flatMap(([i, j, third]) => [-1, 1].map(turn => {
+    const through = aimed[third]!.angle + turn * Math.PI / 2, headings = [0, 0, 0];
+    const forward = Math.abs(angleBetween(aimed[i]!.angle, through)) + Math.abs(angleBetween(aimed[j]!.angle, through + Math.PI))
+      <= Math.abs(angleBetween(aimed[i]!.angle, through + Math.PI)) + Math.abs(angleBetween(aimed[j]!.angle, through));
+    headings[i] = forward ? through : through + Math.PI;
+    headings[j] = forward ? through + Math.PI : through;
+    headings[third] = aimed[third]!.angle;
+    return { headings, i, j, worst: Math.max(...headings.map((heading, k) => bend(k, heading))) };
+  }));
 }
 
 function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]; docked: readonly [boolean, boolean] }[],
@@ -393,12 +409,16 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
       }
       sides.push(component);
     }
-    if (crossed) {
-      const aimed = [...group.entries()].map(([member, o]) => ({ member, angle: Math.atan2(o.y, o.x) })).sort((a, b) => a.angle - b.angle);
+    const aimed = [...group.entries()].map(([member, o]) => ({ member, angle: Math.atan2(o.y, o.x) })).sort((a, b) => a.angle - b.angle);
+    const apart = (i: number, j: number) => Math.abs(angleBetween(aimed[i]!.angle, aimed[j]!.angle));
+    const together = (i: number, j: number) => side.get(aimed[i]!.member) === side.get(aimed[j]!.member) && sides.some(component => component.includes(aimed[i]!.member) && component.includes(aimed[j]!.member));
+    const squared = squaredHeadings(aimed, short).filter(candidate => candidate.worst <= 1 && (crossed || (together(candidate.i, candidate.j) && apart(candidate.i, candidate.j) >= OPPOSED))).sort((a, b) => a.worst - b.worst)[0];
+    if (crossed || squared) {
       const turns = aimed.map(({ angle }, k) => angle - 2 * Math.PI * k / aimed.length);
       const phase = Math.atan2(turns.reduce((acc, turn) => acc + Math.sin(turn), 0), turns.reduce((acc, turn) => acc + Math.cos(turn), 0));
+      const spread = squared ? squared.headings : aimed.map((_, k) => phase + 2 * Math.PI * k / aimed.length);
       aimed.forEach(({ member }, k) => {
-        const [id, atEnd] = member.split(':') as [string, string], theta = phase + 2 * Math.PI * k / aimed.length;
+        const [id, atEnd] = member.split(':') as [string, string], theta = spread[k]!;
         out.get(id)![atEnd === '1' ? 'end' : 'start'] = atEnd === '1' ? { x: -Math.cos(theta), y: -Math.sin(theta) } : { x: Math.cos(theta), y: Math.sin(theta) };
       });
       continue;

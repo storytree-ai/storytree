@@ -89,20 +89,33 @@ export function laneRoutes(plan: PlanetLanes, lit: readonly LitLink[]): LaneRout
 
 function alongChain(plan: Pick<PlanetLanes, 'segments'>, chain: readonly { id: string; reversed: boolean }[]): { points: Vector3[]; widths: number[]; stretches: (string | undefined)[]; length: number; width: number } {
   const segments = new Map(plan.segments.map(segment => [segment.id, segment]));
-  const parts = chain.map(ref => {
+  const legs = chain.map(ref => {
     const segment = segments.get(ref.id)!;
-    return { id: ref.id, points: ref.reversed ? [...segment.points].reverse() : [...segment.points], before: [] as Vector3[] };
+    return { id: ref.id, points: ref.reversed ? [...segment.points].reverse() : [...segment.points] };
   });
+  const parts: Part[] = [];
+  legs.forEach((leg, k) => {
+    const last = parts.at(-1), meets = last !== undefined && last.points.at(-1)!.distanceTo(leg.points[0]!) <= 1e-6;
+    const ids = leg.points.map(() => leg.id as string | undefined);
+    if (meets && turnAt(legs[k - 1]!.points, leg.points) <= BRIDGE_TURN) {
+      last.points.push(...leg.points.slice(1));
+      last.ids.push(...ids.slice(1));
+    } else parts.push({ points: [...leg.points], ids, before: [] });
+  });
+  const turns = parts.slice(1).map((part, i) => turnAt(parts[i]!.points, part.points)), whole = parts.map(part => lengthOf(part.points));
+  const roomFor = (part: number, other: number) => (turns[other] ?? 0) > BRIDGE_TURN ? BRIDGE_SHARE * whole[part]! : BRIDGE_ROOM * lengthOf(parts[part]!.points);
   for (let i = 1; i < parts.length; i++) {
-    const bridged = bridge(parts[i - 1]!.points, parts[i]!.points);
+    const [into, out] = [parts[i - 1]!, parts[i]!], bridged = bridge(into.points, out.points, [roomFor(i - 1, i - 2), roomFor(i, i)]);
     if (bridged === undefined) continue;
-    parts[i - 1]!.points = bridged.into;
-    parts[i]!.points = bridged.out;
-    parts[i]!.before = bridged.between;
+    into.points = into.points.slice(0, bridged.keep);
+    into.ids = into.ids.slice(0, bridged.keep);
+    out.points = out.points.slice(bridged.from);
+    out.ids = out.ids.slice(bridged.from);
+    out.before = bridged.between;
   }
   const points: Vector3[] = [], widths: number[] = [], stretches: (string | undefined)[] = [];
   for (const part of parts) {
-    for (const [point, id] of [...part.before.map(p => [p, undefined] as const), ...part.points.map(p => [p, part.id] as const)]) {
+    for (const [point, id] of [...part.before.map(p => [p, undefined] as const), ...part.points.map((p, k) => [p, part.ids[k]] as const)]) {
       if (points.length === 0 || points.at(-1)!.distanceTo(point) > 1e-9) {
         points.push(point);
         widths.push(LANE_STRAND.width);
@@ -114,7 +127,9 @@ function alongChain(plan: Pick<PlanetLanes, 'segments'>, chain: readonly { id: s
   return { points, widths, stretches, length, width: LANE_STRAND.width };
 }
 
-const BRIDGE_TURN = 50, BRIDGE_LOOK = 4, BRIDGE_TRIMS = [4, 6, 8, 12, 16, 24], BRIDGE_PULLS = [0.4, 0.6, 0.9], BRIDGE_STEP = 0.5, BRIDGE_HALF = 8, BRIDGE_FOUR = 25, BRIDGE_SPAN = 8;
+interface Part { points: Vector3[]; ids: (string | undefined)[]; before: Vector3[] }
+
+const BRIDGE_TURN = 50, BRIDGE_LOOK = 4, BRIDGE_TRIMS = [4, 6, 8, 12, 16, 24], BRIDGE_PULLS = [0.4, 0.6, 0.9], BRIDGE_STEP = 0.5, BRIDGE_HALF = 8, BRIDGE_FOUR = 25, BRIDGE_SPAN = 8, BRIDGE_ROOM = 0.9, BRIDGE_SHARE = 0.45;
 
 const degrees = (a: Vector3, b: Vector3) => Math.acos(Math.min(1, Math.max(-1, a.dot(b)))) * 180 / Math.PI;
 
@@ -160,15 +175,17 @@ function bezier(a: Vector3, b: Vector3, c: Vector3, d: Vector3, steps: number): 
   });
 }
 
-function bridge(into: readonly Vector3[], out: readonly Vector3[]): { into: Vector3[]; out: Vector3[]; between: Vector3[] } | undefined {
-  if (into.length < 3 || out.length < 3 || into.at(-1)!.distanceTo(out[0]!) > 1e-6) return undefined;
+function turnAt(into: readonly Vector3[], out: readonly Vector3[]): number {
+  if (into.length < 3 || out.length < 3 || into.at(-1)!.distanceTo(out[0]!) > 1e-6) return 0;
   const junction = into.at(-1)!;
-  const arriving = direction(into[reach(into, into.length - 1, -1, BRIDGE_LOOK)]!, junction), leaving = direction(junction, out[reach(out, 0, 1, BRIDGE_LOOK)]!);
-  if (degrees(arriving, leaving) <= BRIDGE_TURN) return undefined;
-  const room = [lengthOf(into) * 0.45, lengthOf(out) * 0.45];
-  let best: { into: Vector3[]; out: Vector3[]; between: Vector3[]; worst: number } | undefined;
+  return degrees(direction(into[reach(into, into.length - 1, -1, BRIDGE_LOOK)]!, junction), direction(junction, out[reach(out, 0, 1, BRIDGE_LOOK)]!));
+}
+
+function bridge(into: readonly Vector3[], out: readonly Vector3[], room: readonly [number, number]): { keep: number; from: number; between: Vector3[] } | undefined {
+  if (turnAt(into, out) <= BRIDGE_TURN) return undefined;
+  let best: { keep: number; from: number; between: Vector3[]; worst: number } | undefined;
   for (const trim of BRIDGE_TRIMS) {
-    const i = reach(into, into.length - 1, -1, Math.min(trim, room[0]!)), j = reach(out, 0, 1, Math.min(trim, room[1]!));
+    const i = reach(into, into.length - 1, -1, Math.min(trim, room[0])), j = reach(out, 0, 1, Math.min(trim, room[1]));
     if (i < 1 || j > out.length - 2) continue;
     const from = into[i]!, to = out[j]!, chord = from.distanceTo(to);
     const exit = direction(into[i - 1]!, from), entry = direction(to, out[j + 1]!);
@@ -178,7 +195,7 @@ function bridge(into: readonly Vector3[], out: readonly Vector3[]): { into: Vect
       const between = bezier(from, a, b, to, steps);
       const seen = bends([...into.slice(reach(into, i, -1, BRIDGE_SPAN * BRIDGE_STEP), i + 1), ...between, ...out.slice(j, reach(out, j, 1, BRIDGE_SPAN * BRIDGE_STEP) + 1)]);
       const worst = Math.max(seen.half / BRIDGE_HALF, seen.four / BRIDGE_FOUR);
-      if (best === undefined || worst < best.worst) best = { into: into.slice(0, i + 1), out: out.slice(j), between, worst };
+      if (best === undefined || worst < best.worst) best = { keep: i + 1, from: j, between, worst };
       if (worst < 1) return best;
     }
   }

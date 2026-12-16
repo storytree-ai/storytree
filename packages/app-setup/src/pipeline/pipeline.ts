@@ -182,7 +182,7 @@ export function rulesetCommand(repository: { owner: string; name: string }, syst
   return `gh api -X POST repos/${repository.owner}/${repository.name}/rulesets --input - <<'JSON'\n${JSON.stringify(body)}\nJSON`;
 }
 
-export type Protection ="allowed" | "refused by plan" | "unknown";
+export type Protection = "allowed" | "refused by plan" | "unknown";
 export type ProtectionReader = (folder: string, repository: { owner: string; name: string }) => Promise<Protection>;
 
 const GH_WAIT_MS = 10_000;

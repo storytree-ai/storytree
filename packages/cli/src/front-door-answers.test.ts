@@ -48,6 +48,48 @@ test("1.17 every answer is recorded on the calling session as a door-answered li
   });
 });
 
+test("1.60 a command that reads records records on its door-answered line the ids of the records it opened, a decision by its id however it was named, and a command that opens none carries no ids", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const term = await library.defineTerm({ term: "Zephyrine alpha", meaning: "Sends the sign-up email" });
+    const decision = await library.recordDecision({ title: "Zephyrine beta", text: "Mailgun", status: "accepted" });
+    const other = await library.recordDecision({ title: "Quillfeather", text: "Postmark", status: "accepted" });
+    const number = String(decision.fields.number);
+    const session = { CLAUDE_CODE_SESSION_ID: "opened-1" };
+    const commands: Array<{ args: string[]; opened: string[] | undefined }> = [
+      { args: ["library", "read", term.id, other.id], opened: [term.id, other.id] },
+      { args: ["library", "read", number], opened: [decision.id] },
+      { args: ["library", "read", term.id, "--field", "term"], opened: [term.id] },
+      { args: ["adr", "pull", decision.id], opened: [decision.id] },
+      { args: ["adr", "pull", number], opened: [decision.id] },
+      { args: ["library", "find", "Zephyrine"], opened: [term.id, decision.id].sort() },
+      { args: ["library", "find", number], opened: [decision.id] },
+      { args: ["library", "find", "Nonexistentwordzz"], opened: undefined },
+      { args: ["library", "search", "Zephyrine"], opened: undefined },
+      { args: ["library", "read", "definition_missing"], opened: undefined },
+    ];
+    for (const { args, opened } of commands) {
+      const ran = await world.run(args, session);
+      if (opened !== undefined) assert.equal(ran.code, 0, `${args.join(" ")}: ${ran.stderr}`);
+    }
+
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const lines = await log.lines(world.project, { sessions: ["opened-1"], kinds: ["door-answered"] });
+      const said = lines.map((line) => {
+        const { opened } = line as Extract<typeof line, { kind: "door-answered" }> & { opened?: string[] };
+        return opened === undefined ? undefined : [...opened].sort();
+      });
+      assert.deepEqual(
+        said,
+        commands.map(({ opened }) => (opened === undefined ? undefined : [...opened].sort())),
+      );
+    } finally {
+      await log.close();
+    }
+  });
+});
+
 test("1.58 while another connection holds the project's activity lock, a read-only command still prints its answer and exits within a short bound: its own door-answered line waits only that bound for the lock, and is left out when the lock stays held", async () => {
   await inWorld(command, async (world) => {
     await (await world.library()).defineTerm({ term: "Mailer", meaning: "Sends the sign-up email" });

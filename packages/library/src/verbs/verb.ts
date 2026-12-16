@@ -65,6 +65,7 @@ export interface VerbAnswer {
   readonly text: string;
   readonly raw?: true;
   readonly data?: Record<string, unknown>;
+  readonly opened?: readonly string[];
   readonly next?: readonly (Step & { readonly why: string })[];
 }
 

@@ -50,7 +50,7 @@ export const NEW_LINE = z.discriminatedUnion("kind", [
   z.object({ ...common, kind: z.literal("tool-called"), tool: z.string().min(1) }).strict(),
   z.object({ ...common, kind: z.literal("door-answered"), door: z.enum(["command", "tool"]), verb: z.string().min(1),
     outcome: z.enum(["answered", "unknown", "refused", "failed", "denied-by-arm"]), word: z.string().optional(), named: z.string().min(1).optional(),
-    class: z.string().min(1).optional(), next: z.array(z.string().min(1)), pointedFrom: z.string().min(1).optional() }).strict(),
+    class: z.string().min(1).optional(), next: z.array(z.string().min(1)), pointedFrom: z.string().min(1).optional(), opened: z.array(z.string().min(1)).min(1).optional() }).strict(),
   z.object({ ...common, kind: z.literal("door-pointer"), where: z.string().min(1), word: z.string().min(1), to: z.string().min(1).optional(),
     others: z.array(z.string().min(1)), evidence: z.string().min(1) }).strict(),
   z.object({ ...common, kind: z.literal("door-checked"), since: z.string().datetime({ offset: true }), until: z.string().datetime({ offset: true }),

@@ -97,7 +97,7 @@ export const find = verb({
     const asked = number === undefined ? `titles holding "${given.join(" ")}"` : `decision number ${number}`;
     if (hits.length === 0) return { text: `No ${asked}.` };
     const lines = hits.map((hit) => `  ${hit.id}  [${hit.type}]  ${cut(hit.title)}`);
-    return { text: [`${hits.length === ANSWER_ROWS ? `The first ${ANSWER_ROWS} ` : ""}${asked}:`, ...lines].join("\n"), next: [{ command: "library read <id>", why: "read one whole" }] };
+    return { text: [`${hits.length === ANSWER_ROWS ? `The first ${ANSWER_ROWS} ` : ""}${asked}:`, ...lines].join("\n"), opened: hits.map((hit) => hit.id), next: [{ command: "library read <id>", why: "read one whole" }] };
   },
 });
 

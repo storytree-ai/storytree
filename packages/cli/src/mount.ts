@@ -152,9 +152,10 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const written = !writes || declared.callerless ? undefined : await writtenLibrary(opened.library, named);
         const caller = written === undefined ? opened : { ...opened, library: written, claims: () => context.claims(written.name) };
         const answer = await declared.act(input, writes ? writing(caller, context) : caller, WORDS);
-        if (answer.raw) return { text: answer.text, raw: true };
+        const seen = answer.opened === undefined || answer.opened.length === 0 ? {} : { opened: answer.opened };
+        if (answer.raw) return { text: answer.text, raw: true, ...seen };
         const next: Next[] = (answer.next ?? []).map((step) => ({ command: WORDS.say(step), why: step.why }));
-        return { text: answer.text, ...(next.length === 0 ? {} : { next }) };
+        return { text: answer.text, ...(next.length === 0 ? {} : { next }), ...seen };
       } catch (error) {
         throw error instanceof VerbRefusal ? misused(error) : error;
       }

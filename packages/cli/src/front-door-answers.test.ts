@@ -59,7 +59,7 @@ test("1.60 a command that reads records records on its door-answered line the id
     const commands: Array<{ args: string[]; opened: string[] | undefined }> = [
       { args: ["library", "read", term.id, other.id], opened: [term.id, other.id] },
       { args: ["library", "read", number], opened: [decision.id] },
-      { args: ["library", "read", term.id, "--field", "title"], opened: [term.id] },
+      { args: ["library", "read", term.id, "--field", "term"], opened: [term.id] },
       { args: ["adr", "pull", decision.id], opened: [decision.id] },
       { args: ["adr", "pull", number], opened: [decision.id] },
       { args: ["library", "find", "Zephyrine"], opened: [term.id, decision.id].sort() },

@@ -14,7 +14,7 @@ import type { Link } from "../territories/link-layout.js";
 import { keptVersion, subscribeKept } from "../territories/kept-layout.js";
 import { IslandPins, NameplateCrowd, Nameplates, reducedMotion, SelectionRing, StorePins } from "./island-overlays.js";
 import { movingSpots, MOVE_SECONDS, gateAfterSelection, pickGlobe, type ForestMode, type PickedGate } from "./planet-navigation.js";
-import { memberTops, pickedCapability, pickedOnTops, rolledToTops } from "./top-marks.js";
+import { memberTops, pickedOnTops, pickResolved, rolledToTops } from "./top-marks.js";
 import type { GlobePose, PlacedGlobeControls } from "./globe-guide.js";
 import { sheetLayout, sheetOpening, withDocks } from "./sheet-navigation.js";
 import { shownSurfaces as surfacesFor, type GlobeSurfaces } from "./globe-surfaces.js";
@@ -71,8 +71,7 @@ export function PlanetView({ core, scene, places, wisps: live, selected, selecte
   const wisps = growth !== undefined && recordedSessions !== undefined ? replayed ?? [] : live;
   const tops = useMemo(() => memberTops(scene.parts ?? []), [scene.parts]);
   const claimed = useMemo(() => rolledToTops(claimTints(wisps), tops), [wisps, tops]);
-  const pick = useCallback((story: string | undefined, capability?: string, gate?: readonly [string, string]) =>
-    onPick(story, story === undefined ? capability : pickedCapability(story, capability, tops), gate), [onPick, tops]);
+  const pick = useMemo(() => pickResolved(onPick, tops), [onPick, tops]);
   const capabilities = useKept(useMemo(() => scene.islands.flatMap(({ land }) => land === undefined ? [] : land.territories.flatMap(({ capability }) => capability === undefined ? [] : [capability])), [scene]), JSON.stringify);
   const codePlaces = useMemo((): CodePlaces => ({ capabilities: new Set(capabilities) }), [capabilities]);
   const lighting = useCodeLighting(core, codePlaces);

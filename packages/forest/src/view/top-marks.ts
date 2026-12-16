@@ -31,6 +31,10 @@ export const pickedOnTops = (picked: string | undefined, tops: ReadonlyMap<strin
 export const pickedCapability = (story: string, picked: string | undefined, tops: ReadonlyMap<string, string>): string | undefined =>
   picked === undefined || !isTopPart(picked) ? picked : tops.get(topCapability(story, picked)) === picked ? topCapability(story, picked) : undefined;
 
+export const pickResolved = <A extends unknown[]>(onPick: (story: string | undefined, capability: string | undefined, ...rest: A) => void, tops: ReadonlyMap<string, string>) =>
+  (story: string | undefined, capability: string | undefined, ...rest: A): void =>
+    onPick(story, story === undefined ? capability : pickedCapability(story, capability, tops), ...rest);
+
 export function besideOpen<V>(marked: ReadonlyMap<string, V>, open: string | undefined): ReadonlyMap<string, V>;
 export function besideOpen(marked: ReadonlySet<string> | undefined, open: string | undefined): ReadonlySet<string> | undefined;
 export function besideOpen(marked: string | undefined, open: string | undefined): string | undefined;

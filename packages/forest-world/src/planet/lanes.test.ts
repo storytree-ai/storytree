@@ -451,6 +451,43 @@ test('4.48 a lit lane between two branches of a fork never doubles back at the j
   }
 });
 
+test('4.48 a junction of three lanes squares its through pair and its third: lit as a triangle, the two arms of the through pair leave the junction 180 degrees apart and the third leaves at a right angle to both, whichever arm is the third', () => {
+  const triangles = [[-0.2, 0.5, 0], [-0.3, 0.5, 0.1], [-1, 0.5, 0], [-0.3, 0.3, 0], [-0.5, 0.5, 0], [-0.7, 0.3, 0.1], [-1, 0.5, 0.1]] as const;
+  const thirds = new Set<string>();
+  for (const [west, lean, tilt] of triangles) {
+    const where = `(a at 0.45 tilted ${tilt}, b and c at ${west} leaning ${lean})`;
+    const { plan, routes } = ownLanes({ a: leaning(0.45, tilt), b: leaning(west, lean), c: leaning(west, -lean) }, [{ from: 'b1', to: 'a1' }, { from: 'c1', to: 'a1' }, { from: 'b1', to: 'c1' }]);
+    assert.equal(routes.length, 3, `all three lanes are lit ${where}`);
+    const [ba, ca, bc] = routes.map(route => new Set(route.stretches.filter((id): id is string => id !== undefined)));
+    const arms = { trunk: [...ba!].filter(id => ca!.has(id) && !bc!.has(id)), b: [...ba!].filter(id => bc!.has(id) && !ca!.has(id)), c: [...ca!].filter(id => bc!.has(id) && !ba!.has(id)) };
+    assert.deepEqual(Object.values(arms).map(ids => ids.length), [1, 1, 1], `the three lanes meet at one junction of three stretches ${where}`);
+    const stretch = (id: string) => plan.lanes.segments.find(segment => segment.id === id)!;
+    const [trunk, b, c] = [arms.trunk[0]!, arms.b[0]!, arms.c[0]!].map(stretch) as [ReturnType<typeof stretch>, ReturnType<typeof stretch>, ReturnType<typeof stretch>];
+    const ends = (segment: typeof trunk) => [segment.points[0]!, segment.points.at(-1)!];
+    let junction: Vector3[] = [], gap = Infinity;
+    for (const at of ends(trunk)) for (const toB of ends(b)) for (const toC of ends(c)) {
+      const apart = at.distanceTo(toB) + at.distanceTo(toC);
+      if (apart < gap) { gap = apart; junction = [at, toB, toC]; }
+    }
+    assert.ok(gap < 1e-6, `the three stretches meet at one point ${where}`);
+    const leaves = (segment: typeof trunk, at: Vector3) => {
+      const points = at.distanceTo(segment.points[0]!) < at.distanceTo(segment.points.at(-1)!) ? segment.points : [...segment.points].reverse();
+      let k = 1, walked = 0;
+      while (k < points.length - 1 && walked < 3) { walked += points[k]!.distanceTo(points[k - 1]!); k++; }
+      return points[k]!.clone().sub(points[0]!).normalize();
+    };
+    const headings = [leaves(trunk, junction[0]!), leaves(b, junction[1]!), leaves(c, junction[2]!)];
+    const between = (x: number, y: number) => Math.acos(Math.min(1, Math.max(-1, headings[x]!.dot(headings[y]!)))) * 180 / Math.PI;
+    const opposed = [[1, 2, 0], [0, 2, 1], [0, 1, 2]].find(([x, y]) => between(x!, y!) > 170);
+    assert.ok(opposed, `two of the three arms leave 180 degrees apart ${where} (trunk-b ${between(0, 1).toFixed(0)}, trunk-c ${between(0, 2).toFixed(0)}, b-c ${between(1, 2).toFixed(0)})`);
+    thirds.add(['trunk', 'b', 'c'][opposed![2]!]!);
+    const [x, y, third] = opposed as number[];
+    assert.ok(Math.abs(between(x!, y!) - 180) < 5, `the through pair is straight ${where} (${between(x!, y!).toFixed(1)} degrees)`);
+    for (const arm of [x!, y!]) assert.ok(Math.abs(between(arm, third!) - 90) < 5, `the third meets the through pair at a right angle ${where} (${between(arm, third!).toFixed(1)} degrees)`);
+  }
+  assert.deepEqual([...thirds].sort(), ['b', 'c', 'trunk'], 'each of the three arms is the third in one of the triangles');
+});
+
 test('4.48 a lane route comes onto its dock without a kink: the last 8 units at each end turn at most 10 degrees between steps half a unit long and never move away from the dock', () => {
   const scenes = [[0.22, 0.02], [0.22, 0.05], [0.23, 0.05], [0.25, 0.05]] as const;
   for (const [sep, lean] of scenes) {

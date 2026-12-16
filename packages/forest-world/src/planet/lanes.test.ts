@@ -575,15 +575,15 @@ test('4.49 where land crowds a stretch under 16 units so no wide curve keeps two
   assert.ok(off > 0.5 && off < 2, `bent to its headings, never ${off.toFixed(2)} units off its routed line, well within its clearance of a coast`);
 });
 
-let storytreeMap: { plan: PlanetPathways; owner: Map<string, string>; links: { from: string; to: string }[] } | undefined;
+let storytreeMap: { plan: PlanetPathways; owner: Map<string | undefined, string>; links: readonly { from: string; to: string }[] } | undefined;
 const mapAsDrawn = () => storytreeMap ??= (() => {
   const { scene: drawn, spots: placed, radius } = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/storytree-map.json.gz', import.meta.url))).toString('utf8')) as { scene: ForestScene; spots: [string, { x: number; y: number; z: number }][]; radius: number };
   const owner = new Map(drawn.islands.flatMap(each => each.trees.map(tree => [tree.capability, each.title] as const)));
-  return { plan: buildPlanetPathways(drawn, new Map(placed), radius), owner, links: drawn.links };
+  return { plan: buildPlanetPathways(drawn, new Map(placed), radius), owner, links: drawn.links ?? [] };
 })();
 const litAround = (...titles: string[]) => {
   const { plan, owner, links } = mapAsDrawn();
-  const lit = links.filter(link => titles.includes(owner.get(link.from)!) || titles.includes(owner.get(link.to)!)).map(link => ({ ...link, dir: 'down' as const }));
+  const lit = links.filter(link => titles.includes(owner.get(link.from) ?? '') || titles.includes(owner.get(link.to) ?? '')).map(link => ({ ...link, dir: 'down' as const }));
   return { plan, owner, routes: laneRoutes(plan.lanes, lit) };
 };
 

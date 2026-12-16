@@ -26,3 +26,16 @@ test("3.82 patchEdits turns each hunk of a patch's Update File into a replacemen
     { path: "src/old.ts", replacements: [{ old_string: "export const c = 3;", new_string: "export const c = 4;" }] },
   ]);
 });
+
+test("3.83 patchEdits gives a Delete File and a Move to each as an edit of that path alone, with no text and no replacements", () => {
+  const edits = patchEdits(patch("*** Delete File: src/gone.ts", "*** Update File: src/old.ts", "*** Move to: src/new.ts"));
+  assert.deepEqual(edits, [{ path: "src/gone.ts" }, { path: "src/old.ts" }, { path: "src/new.ts" }]);
+});
+
+test("3.84 patchEdits keeps an Update File's replacements when a Move to line comes between the file line and its hunks, the moved path being an edit of its own with none", () => {
+  const edits = patchEdits(patch("*** Update File: src/old.ts", "*** Move to: src/new.ts", "@@", "-export const a = 1;", "+export const a = 2;"));
+  assert.deepEqual(edits, [
+    { path: "src/old.ts", replacements: [{ old_string: "export const a = 1;", new_string: "export const a = 2;" }] },
+    { path: "src/new.ts" },
+  ]);
+});

@@ -6,6 +6,7 @@ export type PartShare = { readonly capability: string; readonly title: string; r
 export type SceneParts = {
   readonly story: string;
   readonly capability: string;
+  readonly root?: string;
   readonly shares: readonly PartShare[];
   readonly links: readonly { readonly from: string; readonly to: string }[];
   readonly lanes: Readonly<Record<string, readonly string[]>>;

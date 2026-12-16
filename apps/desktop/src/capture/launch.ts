@@ -37,10 +37,16 @@ export async function launch(machine: Machine = THIS_MACHINE, graphics: { softwa
   const { chromium } = await loadPlaywright(machine);
   const installed = fallbackChromium(options, chromium.executablePath());
   if (installed === undefined) {
-    try { return await chromium.launch(options); } catch (error) { throw launchFailure(error, options, chromium.executablePath()); }
+    try { return await launchTwice(() => chromium.launch(options)); } catch (error) { throw launchFailure(error, options, chromium.executablePath()); }
   }
   process.stderr.write(`capture: Playwright's pinned Chromium is not installed; launching ${installed}\n`);
-  return chromium.launch({ ...options, executablePath: installed });
+  return launchTwice(() => chromium.launch({ ...options, executablePath: installed }));
+}
+
+async function launchTwice(attempt: () => Promise<Browser>): Promise<Browser> {
+  try { return await attempt(); } catch (first) {
+    try { return await attempt(); } catch { throw first; }
+  }
 }
 
 export function fallbackChromium(options: LaunchOptions, pinned: string): string | undefined {

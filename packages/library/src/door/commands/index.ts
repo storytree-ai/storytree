@@ -260,6 +260,11 @@ function incrementPrediction(fields: { capabilities?: string[]; noneNeeded?: str
   return [...(prediction === undefined ? [] : [prediction]), "The taking session claims what it actually needs, including capabilities discovered mid-work."];
 }
 
+async function newestEntryLine(library: Library, id: string): Promise<string[]> {
+  const newest = (await library.history({ id, newest: 1 })).at(-1);
+  return newest === undefined ? [] : [`Newest history entry: ${newest.seq} (${newest.at}, by ${newest.actor ?? "a writer who gave no name"}); to edit it, name it as read: library edit ${id} … --read ${newest.seq}`];
+}
+
 const read = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   command: { family: "library", name: "read", summary: "records, whole, in one start (--linked adds the records their id lists name); or one record's field exactly as stored; --project reads its factory's library or a project it builds", usage: "library read <id|decision number> [<id>…] [--linked] [--bare] [--field <name> [--out <file>]] [--project <project>]" },
@@ -293,12 +298,13 @@ const read = verb({
       if (out === undefined) return { text, raw: true, opened: [record.id] };
       const file = path.resolve(context.folder, out);
       writeFileSync(file, text, "utf8");
-      return { text: `Wrote ${record.id}'s ${field} to ${file}.`, opened: [record.id] };
+      return { text: [`Wrote ${record.id}'s ${field} to ${file}.`, ...(await newestEntryLine(library, record.id))].join("\n"), opened: [record.id] };
     }
     const linkedIds = withLinked ? [...new Set(named.flatMap(idsNamedBy))].filter((id) => !ids.includes(id)) : [];
     const linked = await Promise.all(linkedIds.map((id) => library.get(id)));
     const gone = linkedIds.filter((_, index) => linked[index] === null);
-    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
+    const newest = await Promise.all(named.map((record) => newestEntryLine(library, record.id)));
+    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
     const note = gone.length > 0 ? [`Linked but not in ${where}: ${gone.join(", ")}`] : [];
     return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },

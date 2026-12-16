@@ -1,4 +1,5 @@
 import type { SchemaRecord, SchemaRecords, Transactions } from "../../records/index.js";
+import { named } from "../questions/message-links.js";
 
 export interface ArcMessage {
   readonly record: SchemaRecord;
@@ -22,8 +23,6 @@ export async function arcMessages(project: MessageProject, id: string): Promise<
     one.record.createdAt.localeCompare(other.record.createdAt) || one.record.id.localeCompare(other.record.id) || one.project.localeCompare(other.project),
   );
 }
-
-const named = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : typeof value === "string" ? [value] : []);
 
 async function replacedIn(...projects: (MessageProject | undefined)[]): Promise<Set<string>> {
   const replaced = new Set<string>();

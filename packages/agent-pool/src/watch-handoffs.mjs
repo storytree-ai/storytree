@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
+import { fileStamp, isoStamp } from "./queue.mjs";
 import { writeWhole } from "./release-watch.mjs";
 import { HOME } from "./watch-github.mjs";
 
@@ -44,7 +45,7 @@ export async function forget({ dir, now = Date.now }) {
   const names = (await readdir(dir).catch((error) => { if (error.code === "ENOENT") return []; throw error; }))
     .filter((name) => /^\d+\.json$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
   if (!names.length) return { prs: [] };
-  const to = join(dir, `before-${new Date(now()).toISOString().replace(/[-:]|\.\d{3}/g, "")}`);
+  const to = join(dir, `before-${fileStamp(now())}`);
   await mkdir(to, { recursive: true });
   for (const name of names) await rename(join(dir, name), join(to, name));
   return { prs: names.map((name) => parseInt(name)), to };
@@ -129,7 +130,7 @@ export async function adoptRequests({ dir, storytree, viewOf, now = Date.now, sa
       if (!old || (old.session === session && Boolean(old.keepOpen) === Boolean(keepOpen))) continue;
       await save(dir, { ...old, session, keepOpen: Boolean(keepOpen), handedAt: new Date(now()).toISOString() });
       known.set(Number(pr), { ...old, session, keepOpen: Boolean(keepOpen) });
-      say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} PR #${pr}: handed over again through the library by session ${session}${keepOpen ? `, to keep ${increment} open` : ""}`);
+      say(`${isoStamp(now())} PR #${pr}: handed over again through the library by session ${session}${keepOpen ? `, to keep ${increment} open` : ""}`);
       continue;
     }
     const view = await viewOf(Number(pr)).catch(() => undefined);
@@ -138,12 +139,12 @@ export async function adoptRequests({ dir, storytree, viewOf, now = Date.now, sa
       await storytree(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} is not watched (${error.message.replace(/^not handed over: /, "").split(";")[0]})`]).catch(() => "");
       await storytree(["workspace", "let-go", pr, "--reason", `PR #${pr} is not watched (${error.message.replace(/^not handed over: /, "").split(";")[0]}); released by the watcher`]).catch(() => "");
       known.set(Number(pr), null);
-      say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} PR #${pr}: ${error.message}; ${increment} no longer waits on it`);
+      say(`${isoStamp(now())} PR #${pr}: ${error.message}; ${increment} no longer waits on it`);
       continue;
     }
     await save(dir, { fixes: [], fixing: null, pr: Number(pr), increment, session, keepOpen: Boolean(keepOpen), closed: false, handedAt: new Date(now()).toISOString() });
     known.set(Number(pr), null);
-    say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} PR #${pr}: handed over through the library by session ${session}; watching it for ${increment}`);
+    say(`${isoStamp(now())} PR #${pr}: handed over through the library by session ${session}; watching it for ${increment}`);
   }
 }
 

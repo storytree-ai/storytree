@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import type { GlobeTurn } from "@storytree/forest";
+import type { GlobeTurn } from "../never-hidden/never-hidden.js";
 import { Overlay } from "@storytree/forest-world/planet";
 import type { ForestMode } from "./planet-navigation.js";
 import type { Hover } from "./sheet-pointer.js";

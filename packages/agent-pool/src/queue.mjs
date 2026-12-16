@@ -46,6 +46,16 @@ export function processTable(json) {
     .map((one) => `${one.ProcessId} ${one.ParentProcessId} ${String(one.CommandLine).replace(/\s+/g, " ").trim()}`).join("\n");
 }
 
+export async function readProcesses({ run, platform = process.platform }) {
+  const options = { maxBuffer: 64 * 1024 * 1024 };
+  if (platform === "win32") return processTable((await run(...WINDOWS_PROCESSES, options)).stdout);
+  return (await run("ps", ["-eo", "pid=,ppid=,args="], options)).stdout;
+}
+
+export const isoStamp = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+export const fileStamp = (ms) => isoStamp(ms).replace(/[-:]/g, "");
+
 export function countEngines(table) {
   const rows = table.split("\n").map((line) => /^\s*(\d+)\s+(\d+)\s+(\S.*|)$/.exec(line)).filter(Boolean)
     .map(([, pid, ppid, args]) => ({ pid, ppid, args }));

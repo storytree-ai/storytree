@@ -1,7 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { LanesNotice } from "@storytree/forest-world/planet";
-import type { ForestScene, SessionWisp } from "@storytree/forest";
+import type { ForestScene } from "../render/forest-scene.js";
+import type { SessionWisp } from "../agent-claims/agent-claims.js";
 import { KnowledgeKinds, KnowledgeNoteCard, type KnowledgeCore } from "@storytree/knowledge-core/view";
 import { PlanetView } from "./planet-view.js";
 import { nextScene, sameWisps } from "./planet-update.js";
@@ -19,7 +20,7 @@ import { openWorkCount } from "./open-work.js";
 import { EmptyMap } from "./empty-map.js";
 import { LibraryProgress, libraryOpening } from "./library-opening.js";
 import { searchFirst } from "../territories/kept-layout.js";
-import type { GlobeOpening } from "../surfaces/surfaces.js";
+import type { GlobeOpening } from "./globe-openings.js";
 
 export interface ForestView {
   show(scene: ForestScene, places: ReadonlyMap<string, number>): void;

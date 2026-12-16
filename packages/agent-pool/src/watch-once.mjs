@@ -1,7 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { localBrief } from "./queue.mjs";
+import { isoStamp, localBrief } from "./queue.mjs";
 import { fixBrief, reviewBrief } from "./watch-briefs.mjs";
 import { queueOutcome } from "./watch-github.mjs";
 import { HELD_DAYS, HELD_MS, libraryOf, recordPath, records, repoOf, save } from "./watch-handoffs.mjs";
@@ -17,7 +17,7 @@ const named = (failures) => (failures.tests.length ? failures.tests : failures.u
 
 function context(options) {
   const { storytree, cutover = async () => undefined, startedAs = async () => undefined, cap = 6, backoff = 15 * 60_000, folders = {}, now = Date.now, say } = options;
-  const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} ${message}`);
+  const dated = (message) => say(`${isoStamp(now())} ${message}`);
   const tell = (args, project) => storytree(args, project).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${error.message.split("\n")[0]}`); return ""; });
   const running = new Map(), boards = new Map(), cutovers = new Map();
   return { ...options, cutover, startedAs, cap, backoff, folders, now, dated, tell, running,

@@ -1,7 +1,7 @@
 import { useFrame, useThree, type RootState } from "@react-three/fiber";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Group, Quaternion, Vector3, type Object3D } from "three";
-import type { FacingIsland, GlobeTurn } from "@storytree/forest";
+import type { FacingIsland, GlobeTurn } from "../never-hidden/never-hidden.js";
 import { PLATE_CLEARANCE, SHEET_RADIUS, sheetEyeZoom, type SheetExtent } from "@storytree/forest-world/planet";
 import { createGlobeGuide, type GlobePose, type PlacedGlobeControls } from "./globe-guide.js";
 import { createGlobeAside, framedOnResize, islandCanvasX, type AsidePose } from "./globe-aside.js";

@@ -1,4 +1,4 @@
-import type { Microscope, ScopeLevel } from "@storytree/forest";
+import type { Microscope, ScopeLevel } from "../drill-down/microscope.js";
 import { publishedIsland, subscribeIslands, type DrawnIsland } from "../territories/drawn-islands.js";
 import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, subscribeRoads } from "../territories/island-roads.js";
 import { innerRoadsAsk, keptPartSeeds, knownNestedLayout, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";

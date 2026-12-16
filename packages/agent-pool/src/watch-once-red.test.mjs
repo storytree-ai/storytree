@@ -602,3 +602,57 @@ test("4.64 · an owner wait or its clearing that storytree refuses on an unreada
   await lookAfter(60_000);
   assert.equal(owner("unwait").length, 2, "once it lands it is not tried again");
 });
+
+const FIX_BRIEF = (dir) => join(dir, "watch", "fix-7-1-brief.md");
+const RUNNER_LINE = (dir) => `/usr/bin/node --import tsx /repo/packages/agent-pool/src/runner.mjs run --fix 7:increment_one:fix-7-1 ${FIX_BRIEF(dir)} log err`;
+const processList = (dir, platform) => (platform === "win32"
+  ? JSON.stringify([{ ProcessId: 4242, ParentProcessId: 1, CommandLine: RUNNER_LINE(dir) }, { ProcessId: 9, ParentProcessId: 1, CommandLine: "vim notes" }])
+  : `    9     1 vim notes\n 4242     1 ${RUNNER_LINE(dir)}\n`);
+
+for (const platform of ["linux", "win32"]) {
+  test(`4.58 · the box finds a running fix session in the process table it reads through its own exec, on ${platform}`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "lane-watch-table-"));
+    t.after(() => removeTemp(dir));
+    await mkdir(join(dir, "watch"));
+    await writeFile(join(dir, "watch", "fix-7-1.runner.log"), "");
+    const calls = [];
+    const exec = async (...call) => { calls.push(call); return { stdout: processList(dir, platform) }; };
+    const door = boxDefaults({ home: dir, env: { LANES_DIR: dir }, platform, exec });
+    const found = await door.startedAs({ name: "fix-7-1", since: new Date(Date.now() - 60_000).toISOString() });
+    assert.deepEqual(calls.map(([command]) => command), [platform === "win32" ? "powershell.exe" : "ps"], "the table is read once, through exec");
+    assert.deepEqual(found, { pid: 4242, log: join(dir, "watch", "fix-7-1.log") });
+  });
+
+  test(`4.46 · the watcher's room reads the engines running from the process table through its own exec, on ${platform}, and has none at the cap`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "lane-watch-room-"));
+    t.after(() => removeTemp(dir));
+    await writeFile(join(dir, "night-max-lanes"), "1\n");
+    const lane = platform === "win32"
+      ? JSON.stringify([{ ProcessId: 77, ParentProcessId: 1, CommandLine: "/usr/local/bin/claude -p # Pool lane: increment_one" }])
+      : "   77     1 /usr/local/bin/claude -p # Pool lane: increment_one\n";
+    const empty = platform === "win32" ? "[]" : "";
+    const calls = [];
+    let table = lane;
+    const exec = async (...call) => { calls.push(call); return { stdout: table }; };
+    const door = boxDefaults({ home: dir, env: { LANES_DIR: dir }, platform, exec });
+    assert.equal(await door.room(), false, "one engine running at a cap of one leaves no room");
+    assert.equal(calls.length, 1, "the table was read through exec");
+    assert.equal(calls[0][0], platform === "win32" ? "powershell.exe" : "ps");
+    table = empty;
+    assert.equal(await door.room(), true, "no engine running leaves room");
+  });
+}
+
+test("4.10 · the watch loop's own lines are stamped with the ISO instant without milliseconds, ending Z", async (t) => {
+  const b = await box(t);
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-stamp-"));
+  t.after(() => removeTemp(home));
+  await mkdir(join(home, ".storytree"), { recursive: true });
+  await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ lanes: "~/lanes" }));
+  await mkdir(join(home, "lanes"), { recursive: true });
+  await writeFile(join(home, "lanes", "run-lane.sh"), "");
+  let version = "tree-a";
+  assert.equal(await main(["watch"], { ...b.options, home, loopPidFile: join(b.dir, "watch-loop.pid"), pid: 7, argsOf: async () => "",
+    now: () => Date.parse("2026-12-17T12:34:56.789Z"), codeVersion: async () => version, sleep: async () => { version = "tree-b"; } }), RESTART);
+  assert.ok(b.lines.includes("2026-12-17T12:34:56Z dev loop code changed (tree-a → tree-b): restarting"), b.lines.join("\n"));
+});

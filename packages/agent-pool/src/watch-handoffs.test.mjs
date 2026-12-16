@@ -576,3 +576,33 @@ test("4.44 · a hand-over GitHub cannot be asked about names why, a missing shar
   assert.equal((await handOver({ pr: 93, increment: "increment_one", session: SESSION, onBox: true, local: async () => 1 })).code, 1,
     "on the box, hand's refusal is the hand-over's");
 });
+
+const requested = async (b, { pr = 41, increment = "increment_one", session = SESSION, keepOpen = false } = {}) => {
+  const written = [];
+  await handThroughLibrary({ pr, increment, session, branch: `claude/pr-${pr}`, keepOpen, storytree: async (args) => { written.push(args); return ""; }, now: () => at });
+  b.options.storytree = async (args) => { b.calls.push(args); return args[1] === "waits" ? `  - event  ${written[0][7]} — ${increment}  The one, on arc_a  An arc; check back 2026-10-13\n` : ""; };
+};
+
+test("4.5 · a pull request the watcher takes from the library's wait is said at the second, with no milliseconds, as handed over through the library and watched for its increment", async (t) => {
+  const b = await box(t);
+  await requested(b);
+  await adoptRequests({ ...b.options, now: () => at + 789 });
+  assert.deepEqual(b.lines, ["2026-10-10T12:00:00Z PR #41: handed over through the library by session aaaa-session; watching it for increment_one"]);
+});
+
+test("4.5 · a pull request handed over again through the library is said at the second, with no milliseconds, naming the session and, when kept open, its increment", async (t) => {
+  const b = await box(t);
+  await hand({ ...b.options, pr: 41, increment: "increment_one", session: "bbbb-session", startWatcher: async () => {} });
+  await requested(b, { keepOpen: true });
+  await adoptRequests({ ...b.options, now: () => at + 789 });
+  assert.deepEqual(b.lines, ["2026-10-10T12:00:00Z PR #41: handed over again through the library by session aaaa-session, to keep increment_one open"]);
+});
+
+test("4.5 · a library request for a pull request that is not the project's own is said at the second, with no milliseconds, with why, and its increment no longer waits on it", async (t) => {
+  const b = await box(t);
+  await requested(b, { pr: 43 });
+  b.options.viewOf = async (pr) => view(pr, { cross: true });
+  await adoptRequests({ ...b.options, now: () => at + 789 });
+  assert.equal(b.lines.length, 1);
+  assert.match(b.lines[0], /^2026-10-10T12:00:00Z PR #43: not handed over: PR #43's head is not on storytree-ai\/storytree.*; increment_one no longer waits on it$/);
+});

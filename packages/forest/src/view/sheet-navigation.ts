@@ -1,5 +1,8 @@
 import { Euler, Plane, Quaternion, Raycaster, Vector2, Vector3, type Camera, type Object3D } from "three";
-import { NAMEPLATE_ROOM, SEA_GAP, sheetPlaces, turnToIsland, type FacingIsland, type ForestScene, type GlobeTurn } from "@storytree/forest";
+import { NAMEPLATE_ROOM, sheetPlaces } from "../planet-places/sheet-places.js";
+import { SEA_GAP } from "../planet-places/island-growth.js";
+import { turnToIsland, type FacingIsland, type GlobeTurn } from "../never-hidden/never-hidden.js";
+import type { ForestScene } from "../render/forest-scene.js";
 import { islandCoast, islandCoastReach } from "@storytree/forest-world/geometry";
 import { islandLayout, type LinkDock } from "../territories/link-layout.js";
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS, SHEET_TILT, sheetPoint, sheetSpot, storeLayout, type SheetExtent, type SheetPoint, type StoreLayout } from "@storytree/forest-world/planet";

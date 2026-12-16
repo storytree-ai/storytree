@@ -10,7 +10,7 @@ import { storytreeHome } from "@storytree/project-and-caller";
 import { agentRunnerEntry } from "./interface.mjs";
 import { POLICY_MARKER } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
-import { countEngines } from "./queue.mjs";
+import { countEngines, readProcesses } from "./queue.mjs";
 import { readPull, repoOf } from "./watch.mjs";
 
 const run = promisify(execFile);
@@ -174,8 +174,7 @@ function boxDefaults({ home = homedir(), env = process.env } = {}) {
   return {
     lanesDir, credentials: join(home, ".claude", ".credentials.json"), now: Date.now, out: console.log,
     argsOf: async (pid) => (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0").join(" ").trim(),
-    // eslint-disable-next-line storytree/posix-commands -- the pool's health report reads the Mint box's pool, run there.
-    count: async () => countEngines((await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout),
+    count: async () => countEngines(await readProcesses({ run })),
     maxLanes: () => readCap({ lanesDir, sessions: config.sessions }),
     serviceOn: async () => (await import("@storytree/project-and-caller")).readServicesOn().includes("agent-pool/dispatcher"),
     pull: async (pr, slug) => JSON.parse((await run("gh", ["api", "graphql", "-f", `owner=${slug.split("/")[0]}`, "-f", `name=${slug.split("/")[1]}`, "-F", `pr=${pr}`, "-f", `query=${QUERY}`],

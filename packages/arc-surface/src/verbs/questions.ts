@@ -1,3 +1,4 @@
+import { leaveReplaced } from "@storytree/library/message-links";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import type { SchemaRecord } from "@storytree/library";
 
@@ -176,7 +177,7 @@ const list = verb({
   },
   async act({ arc, ready }, context: ArcVerbContext) {
     const { library } = context;
-    const everyOpen = (await (arc === undefined ? library.list("question") : library.questions(arc))).filter((question) => question.fields.lifecycle === "open");
+    const everyOpen = leaveReplaced(await (arc === undefined ? library.list("question") : library.questions(arc))).filter((question) => question.fields.lifecycle === "open");
     const open = ready ? everyOpen.filter(prepCurrent) : everyOpen;
     const views = arc === undefined ? await library.arcViews() : [await library.arcView(arc)];
     const parkedArcs = new Set(views.flatMap((view) => (view?.state === "parked" ? [view.arc.id] : [])));

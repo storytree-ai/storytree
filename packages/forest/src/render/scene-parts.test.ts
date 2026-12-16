@@ -48,14 +48,25 @@ test("3.112 · each capability with two or more parts to draw opens into its out
     { capability: "src/ledger", title: "ledger", lines: 40 },
     { capability: "src/report", title: "report", lines: 10 },
     { capability: "src/tax", title: "tax", lines: 180 },
-    { capability: "a", title: "1 · Alpha", lines: 20 },
-  ], "tax holds payments' lines; a's own file is a territory named by a");
+    { capability: "src/a.ts", title: "a.ts", lines: 20 },
+  ], "tax holds payments' lines; a's own file is a territory named by its file name");
   assert.deepEqual(a!.links, [{ from: "src/ledger", to: "src/tax" }, { from: "src/report", to: "src/ledger" }, { from: "src/tax", to: "src/ledger" }], "an import inside one part is no road");
+});
+
+test("3.112 · a capability's own files in no part are one share each, in path order, named by file name, none named by the capability's title", () => {
+  const files = [...survey.files, { path: "src/z.ts", lines: 3, capability: "a" }, { path: "src/misc/m.ts", lines: 4, capability: "a" }];
+  const [a] = sceneParts({ [S]: { ...survey, files } }, new Map([["a", "1 · Alpha"]]));
+  assert.deepEqual(a!.shares.slice(3), [
+    { capability: "src/a.ts", title: "a.ts", lines: 20 },
+    { capability: "src/misc/m.ts", title: "m.ts", lines: 4 },
+    { capability: "src/z.ts", title: "z.ts", lines: 3 },
+  ]);
+  assert.equal(a!.shares.some(({ capability, title }) => capability === "a" || title === "1 · Alpha"), false);
 });
 
 test("3.112 · each link the code shows names the parts its files reach inside, from this story and from others", () => {
   const [a] = sceneParts({ [S]: survey, [T]: other });
-  assert.deepEqual(a!.lanes, { "a->b": ["src/report"], "c->a": ["a", "src/tax"], "z->a": ["src/ledger"] });
+  assert.deepEqual(a!.lanes, { "a->b": ["src/report"], "c->a": ["src/a.ts", "src/tax"], "z->a": ["src/ledger"] });
 });
 
 test("3.120 · each part road an import reaching round a part's front door rides on names the part it reaches, by the road's ends as the opened capability shows them", () => {

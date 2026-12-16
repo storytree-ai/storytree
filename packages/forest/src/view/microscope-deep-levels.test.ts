@@ -72,7 +72,7 @@ function fixture() {
   const topPart: SceneParts = {
     story,
     capability: top,
-    shares: [{ capability: "p", title: "The parent", lines: 800 }, { capability: "p1", title: "First child", lines: 800 }, { capability: "p2", title: "Second child", lines: 300 }],
+    shares: [{ capability: "src/p/p.ts", title: "p.ts", lines: 400 }, { capability: "src/p/inner/a.ts", title: "a.ts", lines: 200 }, { capability: "src/p/inner/b.ts", title: "b.ts", lines: 200 }, { capability: "p1", title: "First child", lines: 800 }, { capability: "p2", title: "Second child", lines: 300 }],
     links: [],
     lanes: { [`x1->${top}`]: ["p1"] },
   };
@@ -149,7 +149,7 @@ function assertFollows(coastEdge: Element, land: Element | null, shore: Element 
 test("4.55 · a nested capability below a planned parent's top: territory is drawn on a traced coast, each child one territory under the clip, no round land", () => {
   const { scope } = fixture();
   const level = scope.levels["p1"]!;
-  assert.deepEqual(level.children.map(({ id }) => id).sort(), ["p1", "src/p1/inner"], "the nested capability's children are its folder and its own code");
+  assert.deepEqual(level.children.map(({ id }) => id).sort(), ["src/p1/inner", "src/p1/x.ts"], "the nested capability's children are its folder and its loose file, none with the capability's own id");
   assertDrawnInOutline(section(scope, "p1", "p1"), level.children.map(({ id }) => id));
 });
 

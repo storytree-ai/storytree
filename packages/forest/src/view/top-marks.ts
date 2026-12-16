@@ -7,9 +7,9 @@ import type { Point } from "../territories/territories.js";
 import { ClaimMarks } from "./claim-flag.js";
 import { IslandOpenWork, openWorkMarks } from "./open-work.js";
 
-export function memberTops(parts: readonly { readonly capability: string; readonly shares: readonly { readonly capability?: string }[] }[]): Map<string, string> {
-  return new Map(parts.flatMap(({ capability: top, shares }) => !isTopPart(top) ? []
-    : shares.flatMap(({ capability }) => capability === undefined ? [] : [[capability, top] as const])));
+export function memberTops(parts: readonly { readonly capability: string; readonly root?: string; readonly shares: readonly { readonly capability?: string }[] }[]): Map<string, string> {
+  return new Map(parts.flatMap(({ capability: top, root, shares }) => !isTopPart(top) ? []
+    : [...(root === undefined ? [] : [[root, top] as const]), ...shares.flatMap(({ capability }) => capability === undefined ? [] : [[capability, top] as const])]));
 }
 
 export function rolledToTops<V>(marked: ReadonlyMap<string, V>, tops: ReadonlyMap<string, string>): Map<string, V>;

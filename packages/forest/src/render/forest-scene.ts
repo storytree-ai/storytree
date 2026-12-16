@@ -53,7 +53,7 @@ export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, 
   const drawn = linkedStores(tree.stories).map(({ address, medium, tables }) => ({ address, medium, tables: tables.map(({ name }) => name) }));
   const parts = [...sceneParts(survey, new Map(tree.stories.flatMap(({ capabilities }) => capabilities.map(({ id, title }) => [id, title] as const)))),
     ...[...tops].flatMap(([story, own]) => own.map((top) => topScene(story, top, deepest, topOf)))];
-  const shareOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).map((member) => [member, top.within?.[member] ?? member] as const)));
+  const shareOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).filter((member) => member !== top.root).map((member) => [member, top.within?.[member] ?? member] as const)));
   const pinned = pins.map((reading) => inTopPart(reading, topOf, shareOf));
   return { islands, links: rolledLinks(deepest, topOf), ...(plumbing.length === 0 ? {} : { plumbing }), ...(edges.length === 0 ? {} : { edges }), ...(contracts.length === 0 ? {} : { contracts }), ...(drawn.length === 0 ? {} : { stores: drawn }), ...(parts.length === 0 ? {} : { parts }), ...(pinned.length === 0 ? {} : { pins: pinned }) };
 }
@@ -62,7 +62,7 @@ function inTopPart(reading: PinReading, topOf: ReadonlyMap<string, string>, shar
   const { anchor } = reading.pin.fields;
   const top = "capability" in anchor ? topOf.get(anchor.capability) : undefined;
   if (top === undefined || !("capability" in anchor)) return reading;
-  return { ...reading, pin: { ...reading.pin, fields: { ...reading.pin.fields, anchor: { capability: top, part: shareOf.get(anchor.capability) ?? anchor.capability } } } };
+  return { ...reading, pin: { ...reading.pin, fields: { ...reading.pin.fields, anchor: shareOf.has(anchor.capability) ? { capability: top, part: shareOf.get(anchor.capability)! } : { capability: top } } } };
 }
 
 function plumbingCalls(tree: AnnotatedTree, survey: Readonly<Record<string, StorySurvey>>): Plumbing[] {
@@ -140,19 +140,23 @@ function rolledEdges(edges: readonly SceneEdge[], topOf: ReadonlyMap<string, str
 }
 
 function topScene(story: string, top: TopPart, links: readonly { from: string; to: string }[], topOf: ReadonlyMap<string, string>): SceneParts {
-  const inside = new Set(top.members.map(({ id }) => id));
+  const shares = [...(top.loose ?? []), ...top.members.filter(({ id }) => id !== top.root)];
+  const inside = new Set(shares.map(({ id }) => id));
   const share = (id: string) => top.within?.[id] ?? id;
+  const sharesOf = (id: string): string[] => (id === top.root ? (top.loose ?? []).map((file) => file.id) : [share(id)]);
   const lanes = new Map<string, Set<string>>();
   for (const { from, to } of links) {
     const [a, b] = [drawnAt(from, topOf), drawnAt(to, topOf)];
     if (a === b || (a !== top.id && b !== top.id)) continue;
     const key = `${a}->${b}`;
-    lanes.set(key, (lanes.get(key) ?? new Set()).add(share(a === top.id ? from : to)));
+    const reached = sharesOf(a === top.id ? from : to);
+    if (reached.length > 0) lanes.set(key, reached.reduce((set, id) => set.add(id), lanes.get(key) ?? new Set<string>()));
   }
   return {
     story,
     capability: top.id,
-    shares: top.members.map(({ id, title, description, status, parkedOn, lines }) => ({ capability: id, title, lines, status, ...(parkedOn === undefined ? {} : { parked: true as const }), ...(description === undefined ? {} : { description }) })),
+    ...(top.root === undefined ? {} : { root: top.root }),
+    shares: shares.map(({ id, title, description, status, parkedOn, lines }) => ({ capability: id, title, lines, status, ...(parkedOn === undefined ? {} : { parked: true as const }), ...(description === undefined ? {} : { description }) })),
     links: [...new Map(links.map(({ from, to }) => ({ from: share(from), to: share(to) })).filter(({ from, to }) => from !== to && inside.has(from) && inside.has(to)).map((link) => [`${link.from}->${link.to}`, link] as const)).values()],
     lanes: Object.fromEntries([...lanes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, set]) => [key, [...set].sort()])),
   };

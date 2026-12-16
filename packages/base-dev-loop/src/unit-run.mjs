@@ -89,18 +89,24 @@ function holdOutput(child, hold) {
   return held;
 }
 
-function startDeadline(child, runningFile, unitLimitMs) {
-  const state = { timedOut: false, running: [] };
+function killAfterCapture({ child, root, report, runningFile, platform, exitHung, listProcesses, listThreads, captureLimitMs }) {
+  if (platform !== "win32" || report === undefined || exitHung.length === 0) return killTree(child);
+  captureExit({ child, root, readLines: () => readJsonLines(runningFile), exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
+}
+
+function startDeadline({ child, root, report, runningFile, platform, exitGraceMs, captureLimitMs, listProcesses, listThreads }, unitLimitMs) {
+  const state = { timedOut: false, running: [], idle: [] };
   const timer = setTimeout(() => {
     state.timedOut = true;
     state.running = stillRunning(runningFile);
-    killTree(child);
+    state.idle = endedNotExited(runningFile, Date.now() - exitGraceMs);
+    killAfterCapture({ child, root, report, runningFile, platform, exitHung: state.idle, listProcesses, listThreads, captureLimitMs });
   }, unitLimitMs);
   return { state, timer };
 }
 
 function watchExit({ child, root, report, runningFile, started, platform, exitGraceMs, captureLimitMs, listProcesses, listThreads }) {
-  const watch = { exitHung: [], quietSince: started, cpu: undefined, listing: false, listedAt: -Infinity, killing: false };
+  const watch = { exitHung: [], unread: new Set(), quietSince: started, cpu: undefined, listing: false, listedAt: -Infinity, killing: false };
   const listEvery = Math.min(3_000, exitGraceMs / 4);
   const settle = (reading, at) => {
     if (reading !== undefined && (watch.cpu === undefined || cpuShare(watch.cpu, { reading, at }, platform) >= BUSY_SHARE)) watch.quietSince = Date.now();
@@ -122,7 +128,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
   const kill = () => {
     if (platform !== "win32" || report === undefined) return killTree(child);
     watch.killing = true;
-    captureExit({ child, root, readLines: () => readJsonLines(runningFile), exitHung: watch.exitHung, listProcesses, listThreads, limitMs: captureLimitMs, to: path.join(path.dirname(report), "exit-capture.json") }).finally(() => killTree(child));
+    killAfterCapture({ child, root, report, runningFile, platform, exitHung: watch.exitHung, listProcesses, listThreads, captureLimitMs });
   };
   const timer = setInterval(() => {
     if (watch.killing) return;
@@ -138,6 +144,12 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
       settle(tree?.reading, now);
     } else if (endedNotExited(runningFile, now - listEvery).length > 0) readWindows();
     if (blockedOnChild(watch.rows, endedNotExited(runningFile, now), root, child.pid)) watch.quietSince = now;
+    const unread = platform === "win32" && (watch.cpu === undefined || now - watch.cpu.at > exitGraceMs);
+    for (const file of endedNotExited(runningFile, now)) {
+      if (unread) watch.unread.add(file);
+      else watch.unread.delete(file);
+    }
+    if (unread) return;
     if (now - watch.quietSince < exitGraceMs) return;
     watch.exitHung = endedNotExited(runningFile, now - exitGraceMs);
     if (watch.exitHung.length > 0) {
@@ -148,15 +160,15 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
   return { watch, stop: () => clearInterval(timer) };
 }
 
-function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, timedOut, running, unitLimitMs, started, cleanup }) {
+function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, unread, idle, timedOut, running, unitLimitMs, started, cleanup }) {
   const tests = endedTests(runningFile, root, testLimitMs);
   const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
   const unloaded = failedUnloaded(runningFile, root);
   const skips = skippedTests(runningFile, root);
   const killedMidTest = new Set(running.filter(({ name }) => name !== undefined).map(({ file }) => file));
-  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file));
+  const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file)).map((entry) => (unread.has(entry.file) ? { ...entry, unread: true } : entry));
   cleanup();
-  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, skippedTests: skips, unloaded, skipped };
+  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, idle, exitHung, spared, unitLimitMs, tests, skippedTests: skips, unloaded, skipped };
   return { result, spared };
 }
 
@@ -190,7 +202,7 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
     });
     onSpawn(child);
     const held = holdOutput(child, hold);
-    const deadline = startDeadline(child, runningFile, unitLimitMs);
+    const deadline = startDeadline({ child, root, report, runningFile, platform, exitGraceMs, captureLimitMs, listProcesses, listThreads }, unitLimitMs);
     const exitWatch = watchExit({ child, root, report, runningFile, started, platform, exitGraceMs, captureLimitMs, listProcesses, listThreads });
     const stop = () => {
       clearTimeout(deadline.timer);
@@ -208,7 +220,7 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
         rmSync(runningFile, { force: true });
         removeTemp();
       };
-      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, cleanup });
+      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, unread: exitWatch.watch.unread, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, cleanup });
       if (report !== undefined) {
         try {
           writeUnitResult({ report, provenance, root, result, spared });
@@ -532,13 +544,13 @@ export function unitReason(run, root) {
   }
   const timeouts = (run.tests ?? []).filter((test) => test.timedOut);
   const killedMidTest = new Set((run.running ?? []).filter(({ name }) => name !== undefined).map(({ file }) => file));
-  const spared = (run.spared ?? []).filter(({ file }) => !killedMidTest.has(file)).map(({ file, seconds }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because its unit was busy`).join("");
+  const spared = (run.spared ?? []).filter(({ file }) => !killedMidTest.has(file)).map(({ file, seconds, unread }) => `; ${path.relative(root, file).replaceAll("\\", "/")}: its exit was waited on ${seconds.toFixed(1)} s past its last test, spared because ${unread ? "no process listing had landed to say its unit was quiet" : "its unit was busy"}`).join("");
   const reason = `${unitRowReason(run, root)}${run.skipped > 0 ? `, ${run.skipped} skipped` : ""}${spared}`;
   if (timeouts.length === 0) return reason;
   return `${reason}; timed out at the per-test limit of ${run.testLimitMs / 1000} s (${run.testLimitSource}): ${timeouts.map(({ file, name }) => `${file} › ${name}`).join("; ")}`;
 }
 
-function unitRowReason({ ms, timedOut, running = [], exitHung = [], unitLimitMs, limitSource }, root) {
+function unitRowReason({ ms, timedOut, running = [], idle = [], exitHung = [], unitLimitMs, limitSource }, root) {
   const took = `${(ms / 1000).toFixed(1)} s`;
   const limit = `limit ${unitLimitMs / 1000} s${limitSource ? `, ${limitSource}` : ""}`;
   const shown = (file) => path.relative(root, file).replaceAll("\\", "/");
@@ -547,11 +559,14 @@ function unitRowReason({ ms, timedOut, running = [], exitHung = [], unitLimitMs,
     return `failed after ${took} (${limit}), killed; ${exitHung.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`).join("; ")} (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU)${killed ? `; ${killed}` : ""}`;
   }
   if (!timedOut) return limitSource ? `${took} (${limit})` : took;
-  const named = running.map(({ file, name }) => {
+  const testRunning = running.some(({ name }) => name !== undefined);
+  const named = running.filter(({ file }) => testRunning || !idle.includes(file)).map(({ file, name }) => {
     const shown = file ? path.relative(root, file).replaceAll("\\", "/") : "(unknown file)";
     return name === undefined ? `${shown} (outside any test)` : `${shown} › ${name}`;
   });
-  const what = named.length > 0 ? `still running: ${named.join("; ")}` : "no test had started or all had ended; a file may be stuck loading";
+  const idled = idle.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`);
+  const parts = [...(named.length > 0 ? [`still running: ${named.join("; ")}`] : []), ...idled];
+  const what = parts.length > 0 ? parts.join("; ") : "no test had started or all had ended; a file may be stuck loading";
   return `timed out after ${took} (${limit}), killed; ${what}`;
 }
 

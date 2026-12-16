@@ -18,9 +18,15 @@ export interface LandingReply {
 
 const listed = (names: readonly string[]): string => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
+const GITHUB_REMOTE = /^(?:git@github\.com(?:-[\w.-]+)?:|ssh:\/\/git@github\.com(?:-[\w.-]+)?\/|https:\/\/github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+
+export function remoteLandsByPullRequest(remote: string): boolean {
+  return GITHUB_REMOTE.test(remote.trim());
+}
+
 export function landsByPullRequest(folder: string): boolean {
   try {
-    return /(?:^|[@/])github\.com(-[\w.-]+)?[:/]/.test(runGit(["remote", "get-url", "origin"], { cwd: folder }));
+    return remoteLandsByPullRequest(runGit(["remote", "get-url", "origin"], { cwd: folder }));
   } catch {
     return false;
   }

@@ -37,21 +37,11 @@ export function ghApi(command = "gh", prefix: readonly string[] = []): GitHub {
   return { json: async (route) => JSON.parse(await call(route)), text: call };
 }
 
+const GITHUB_REMOTE = /^(?:git@github\.com(?:-[\w.-]+)?:|ssh:\/\/git@github\.com(?:-[\w.-]+)?\/|https:\/\/github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+
 export function repositoryOf(remote: string): string | undefined {
-  const text = remote.trim();
-  const isNameChar = (char: string | undefined) => char !== undefined && /[\w.-]/.test(char);
-  for (let at = text.indexOf("github.com"); at !== -1; ) {
-    let end = at + "github.com".length;
-    if (text[end] === "-") {
-      let alias = end + 1;
-      while (alias < text.length && isNameChar(text[alias])) alias++;
-      if (alias > end + 1) end = alias;
-    }
-    const match = /^[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(text.slice(end));
-    if (match !== null) return `${match[1]}/${match[2]}`;
-    at = text.indexOf("github.com", Math.max(at + 1, end));
-  }
-  return undefined;
+  const match = GITHUB_REMOTE.exec(remote.trim());
+  return match === null ? undefined : `${match[1]}/${match[2]}`;
 }
 
 export function platformOfJob(job: { name?: string; labels?: readonly string[] }): string | undefined {

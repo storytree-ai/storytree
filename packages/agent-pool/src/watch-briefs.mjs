@@ -69,7 +69,10 @@ ${security ? securitySteps({ pr, increment, checks: security, closed, project, u
   with \`${use.watch} hand ${handBack} --refused --holder <session>\`, where <session> is the
   session id the refusal names ("held by … session <id>"), close out and end. A refused session does not count against
   the limit, and the watcher starts the next one once that session holds no claim.
-- If it needs the owner (a decision, a sign-in, a spend), raise the question on the increment's arc${closed ? "" : " holding the increment"}, then close out and end.
+- If it needs the owner (a decision, a sign-in, a spend), first read the questions still open on the arc (\`${use.storytree} question list --arc <arc>\`):
+  raise nothing when one already asks the same choice. Otherwise raise the question on the increment's arc${closed ? "" : " holding the increment"},
+  naming any question it replaces with \`--replaces <question>\`. Then record the question raised or found with
+  \`${use.watch} verdict ${pr} owner --summary "<why>" --question <question>\`, so the watcher starts no further session on PR #${pr}, close out and end.
 `;
 }
 

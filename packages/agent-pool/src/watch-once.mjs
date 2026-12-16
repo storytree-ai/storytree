@@ -298,7 +298,7 @@ async function tally(c, record, pull) {
   }
   const counted = record.fixes.filter((fix) => !fix.refused && !fix.moved && !fix.flake && !fix.review).length;
   const spent = counted >= allowed || record.fixes.length >= c.cap;
-  const verdict = (spent && last?.review) || last?.security ? last.verdict : undefined;
+  const verdict = (spent && last?.review) || last?.security || last?.verdict?.kind === "owner" ? last.verdict : undefined;
   return { last, failures: pull.failures, allowed, counted, spent, verdict, reviewing: spent && verdict?.kind !== "fix" };
 }
 

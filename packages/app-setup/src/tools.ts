@@ -5,7 +5,7 @@ import type { Library, Storytree } from "@storytree/library";
 import { MAPPED_CODE_GUIDANCE } from "@storytree/map";
 import { z } from "zod";
 
-import { corepackCommands, ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "./pipeline/pipeline.js";
+import { corepackCommands, ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, rulesetCommand, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "./pipeline/pipeline.js";
 import { moveOntoFactory } from "./project/factory-move.js";
 import { ImportRefusedError, importLines, importProject } from "./project/importing.js";
 import { STARTER_CHECKS, STARTER_ROLES, takeStarterPack } from "./project/starter-pack.js";
@@ -170,28 +170,31 @@ function defineWirePipeline(define: Define, readProtection: ProtectionReader, jo
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, workflowFor({ install, test, systems, ref, fetches, jobs, python, corepack }));
       const wrote = [
-        `Wrote storytree's workflow to ${WORKFLOW_FILE}: on every pull request and push to main it runs \`${test}\` on ${systems.join(", ")}${checks.length === 0 ? "" : `, and ${checks.join(" and ")} from storytree's source at ${ref}`}. Commit it on a branch and open a pull request: its first run is the proof.`,
+        `Wrote storytree's workflow to ${WORKFLOW_FILE}: on every pull request, on push to main and on the merge queue's groups it runs \`${test}\` on ${systems.join(", ")}${checks.length === 0 ? "" : `, and ${checks.join(" and ")} from storytree's source at ${ref}`}. Commit it on a branch and open a pull request: its first run is the proof.`,
         ...said,
       ].join("\n");
       if ((await readProtection(folder, repository)) === "refused by plan") {
         return {
           text: [
             wrote,
-            `This repository cannot have branch protection: GitHub refuses it on this repository's plan (HTTP 403, a private repository on a free account), so propose no protection command. Offer the user the honest alternative instead: merge only after every check passes (the tests${checks.map((check) => ` and ${check}`).join("")}), which you keep to by reading \`gh pr checks\` before every merge. Protection itself is the user's call: a paid GitHub plan, or making the repository public, after which call wire_pipeline again.`,
+            `This repository cannot have branch protection: GitHub refuses it on this repository's plan (HTTP 403, a private repository on a free account), so propose no protection command, and the merge queue is unavailable there too. Offer the user the honest alternative instead: merge only after every check passes (the tests${checks.map((check) => ` and ${check}`).join("")}), which you keep to by reading \`gh pr checks\` before every merge. Protection itself is the user's call: a paid GitHub plan, or making the repository public, after which call wire_pipeline again.`,
           ].join("\n"),
           data: { written: true, file: WORKFLOW_FILE, ref, imports, protection: { approved: false, available: false } },
         };
       }
-      const command = protectionCommand(repository, systems, jobs);
+      const command = rulesetCommand(repository, systems, jobs);
+      const fallback = protectionCommand(repository, systems, jobs);
       return {
         text: [
           wrote,
-          "Then propose branch protection, so main takes only what CI verified. It is a repository setting: ask the user, and run this only if the user approves. Never run it yourself:",
+          "Then propose a ruleset that routes main through a merge queue, so main takes only what CI verified on the queue's merge group. It is a repository setting: ask the user, and run this only if the user approves. Never run it yourself:",
           command,
+          "GitHub refuses a ruleset with a merge queue on a private repository on a free plan. Where it refuses, propose classic branch protection instead, again only if the user approves and never run by you:",
+          fallback,
           "Then propose turning on auto-merge, also a repository setting: ask the user, and run this only if the user approves. Never run it yourself. Agents then merge their pull requests with `gh pr merge --auto`, which waits for the protected checks:",
           `gh repo edit ${repository.owner}/${repository.name} --enable-auto-merge`,
         ].join("\n"),
-        data: { written: true, file: WORKFLOW_FILE, ref, imports, protection: { approved: false, command } },
+        data: { written: true, file: WORKFLOW_FILE, ref, imports, protection: { approved: false, command, fallback } },
       };
     },
     WRITES,

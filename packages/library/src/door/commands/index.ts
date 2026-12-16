@@ -171,7 +171,11 @@ const create = verb({
     const known = writers();
     const write = Object.hasOwn(known, kind) ? known[kind] : undefined;
     if (write === undefined) throw new VerbRefusal(`storytree library new writes ${Object.keys(known).join(", ")}; not "${kind}"`, { misuse: true });
-    const fields = placedOnly(kind, fieldsOf(values));
+    const everything = fieldsOf(values);
+    const fields = placedOnly(kind, everything);
+    const named = fields.arc === undefined && fields.increment === undefined;
+    const incrementGiven = typeof everything.increment === "string" ? everything.increment : undefined;
+    const arcOf = !named ? undefined : typeof everything.arc === "string" ? everything.arc : incrementGiven === undefined ? undefined : ((await context.library.get(incrementGiven))?.fields as { arc?: string } | undefined)?.arc;
     if (kind === "decision" && fields.status === "accepted" && fields.authority === undefined) {
       throw new VerbRefusal("an accepted decision carries its authority, whose call it was: record it with `storytree adr new … --basis <owner-directed|owner-ratified|agent-derived|agent-flipped> [--owner-said …]`, or give --authority @file holding its JSON", { misuse: true });
     }
@@ -180,7 +184,8 @@ const create = verb({
     if (refused !== undefined) throw new VerbRefusal(refused);
     const numbers = kind === "contract" && typeof fields.capability === "string" ? await context.testedNumbers(fields.capability) : undefined;
     const pending = kind === "capability" || kind === "edge" ? { pending: await heldPending(context.library, await context.claims(), context.session) } : {};
-    const options = numbers === undefined ? { ...context.writer!, ...pending } : { ...context.writer!, testedNumbers: [...numbers.tested] };
+    const placed = arcOf === undefined ? {} : { arc: arcOf };
+    const options = numbers === undefined ? { ...context.writer!, ...pending, ...placed } : { ...context.writer!, testedNumbers: [...numbers.tested], ...placed };
     const written = await withIdLists(fields, (fields) => write(context.library, fields, options));
     const untested = numbers?.untested ?? [];
     const one = untested.length === 1;

@@ -441,6 +441,36 @@ test("17.39 · library new research given --increment and principle given --arc 
   assert.equal(((await library.get(writtenId(parked.text, "increment")))?.fields as { arc?: string } | undefined)?.arc, arc.id, "an increment keeps the arc it was given");
 });
 
+test("17.45 · library new research given --arc <arc> writes its research-report FYI on that arc, and given --increment <increment> on that increment's arc, so the report reads in that arc's messages; given only --project, its FYI names no arc", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const arc = await library.createArc({ title: "Cookie banner", intent: "Ask before tracking", endState: "Visitors choose" });
+  const other = await library.createArc({ title: "Newsletter", intent: "Send mail", endState: "Readers subscribe" });
+  const increment = await library.addIncrement({ arc: other.id, title: "Read the rules", objective: "Know the law", body: "Read, then write it up" });
+  const reportArcOf = async (title: string, given: Record<string, string>): Promise<string | undefined> => {
+    const fields = { title, description: `${title} compared`, researched: "2026-11-26", findings: "Opt-in before any cookie is set", ...given };
+    const written = await create.act({ "<kind>": "research", "<fields>": fields }, context, WORDS);
+    const id = new RegExp("Wrote research (research_[0-9a-f]{12})\\.").exec(written.text)![1]!;
+    const fyis = (await library.list("fyi")).filter((one) => (one.fields as { about?: string }).about === id);
+    assert.equal(fyis.length, 1, "one research-report FYI is about the written research");
+    return (fyis[0]!.fields as { arc?: string }).arc;
+  };
+
+  assert.equal(await reportArcOf("Given arc", { arc: arc.id }), arc.id, "--arc puts the FYI on that arc");
+  assert.equal(await reportArcOf("Given increment", { increment: increment.id }), other.id, "--increment puts the FYI on that increment's arc");
+  assert.equal(await reportArcOf("Given neither", {}), undefined, "with no arc or increment the FYI names no arc");
+});
+
 test("17.40 · library edit given --increment as the write's naming writes a frozen experiment's --outcome and an increment's --body, with no increment field stored on either", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

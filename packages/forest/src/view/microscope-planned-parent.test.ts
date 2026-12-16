@@ -112,5 +112,6 @@ test("4.55 · a planned parent opened below story level draws each of its own fi
   const { host } = drawn();
   const own = [...host.querySelectorAll("[data-scope-child]")].filter((land) => !["p1", "p2"].includes(land.getAttribute("data-scope-child")!));
   assert.deepEqual(own.map((land) => land.querySelector("title")!.textContent).sort(), ["a.ts", "b.ts", "p.ts"], "each own file is its own territory titled by its file name");
-  assert.ok([...host.querySelectorAll("[data-scope-name]")].every((name) => name.textContent !== "The parent"), "no territory is named by the parent");
+  const names = [...host.querySelectorAll("[data-scope-name]")].map((name) => name.textContent).filter((name) => name !== "First child" && name !== "Second child");
+  assert.deepEqual(names.sort(), ["a.ts", "b.ts", "p.ts"], "each own file is named once, by its file name alone, never by the parent or its folder");
 });

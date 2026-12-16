@@ -14,10 +14,17 @@ export function rulesOf(value: string | undefined): { rules?: string | undefined
   return { rules: value === "none" ? undefined : value };
 }
 
+export function wholeNumberOf(value: string): number | undefined {
+  if (!/^[1-9]\d*$/.test(value)) return undefined;
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : undefined;
+}
+
 export function actionRankOf(flag: string, value: string | undefined): { rank?: number } {
   if (value === undefined) return {};
-  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) throw new VerbRefusal(`--${flag} is a whole number of 1 or more (1 first); not "${value}"`, { misuse: true });
-  return { rank: Number(value) };
+  const rank = wholeNumberOf(value);
+  if (rank === undefined) throw new VerbRefusal(`--${flag} is a whole number of 1 or more (1 first); not "${value}"`, { misuse: true });
+  return { rank };
 }
 
 export function releasedBy(releaser: WaitFor["releaser"]): string {

@@ -10,13 +10,14 @@ import { incrementWait, incrementUnwait } from "./increment-waits.js";
 import { incrementAdd, incrementClose, incrementCorrectClosure, incrementDropPending, incrementEdit, incrementMove, incrementNew, incrementSettlePending, incrementUnstart } from "./increments.js";
 import { recent } from "./recent.js";
 import { status } from "./status.js";
-import { NO_TOOL, fieldsOf, needed, rulesOf } from "./verb-fields.js";
+import { NO_TOOL, fieldsOf, needed, rulesOf, wholeNumberOf } from "./verb-fields.js";
 
 function priorityOf(value: string | undefined): { priority?: number | undefined } {
   if (value === undefined) return {};
   if (value === "none") return { priority: undefined };
-  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) throw new VerbRefusal(`--priority is a whole number of 1 or more (1 first), or none to clear it; not "${value}"`);
-  return { priority: Number(value) };
+  const priority = wholeNumberOf(value);
+  if (priority === undefined) throw new VerbRefusal(`--priority is a whole number of 1 or more (1 first), or none to clear it; not "${value}"`);
+  return { priority };
 }
 
 const rankOf = (view: Pick<ArcView, "arc">): number => view.arc.fields.priority ?? Infinity;
@@ -246,11 +247,11 @@ const arcUnwait = verb({
 const GH_TIMEOUT_MS = 10_000;
 
 async function mergedPull(folder: string, pr: string): Promise<number> {
-  const number = pr.replace(/^#/, "");
-  if (!/^[1-9]\d*$/.test(number)) throw new VerbRefusal(`--pr is a pull request's number, such as #151; not "${pr}"`, { misuse: true });
+  const number = wholeNumberOf(pr.replace(/^#/, ""));
+  if (number === undefined) throw new VerbRefusal(`--pr is a pull request's number, such as #151; not "${pr}"`, { misuse: true });
   const { execFile } = await import("node:child_process");
   const out = await new Promise<string>((resolve, reject) => {
-    execFile("gh", ["pr", "view", number, "--json", "number,state,mergedAt,isCrossRepository"], { cwd: folder, timeout: GH_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+    execFile("gh", ["pr", "view", String(number), "--json", "number,state,mergedAt,isCrossRepository"], { cwd: folder, timeout: GH_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
       if (error === null) resolve(stdout);
       else reject(new VerbRefusal(`could not ask GitHub whether #${number} merged, so nothing was applied: ${(stderr.trim().split(/\r?\n/, 1)[0] || error.message)}`));
     });
@@ -263,7 +264,7 @@ async function mergedPull(folder: string, pr: string): Promise<number> {
   }
   if (pull.isCrossRepository !== false) throw new VerbRefusal(`#${number} is from a fork, or GitHub did not say whose it is: only this repository's own pull requests mark a landing, so nothing was applied`);
   if (pull.state !== "MERGED" || typeof pull.mergedAt !== "string") throw new VerbRefusal(`#${number} has not merged (GitHub says ${String(pull.state).toLowerCase()}), so nothing was applied: its pending changes apply when it merges`);
-  return Number(number);
+  return number;
 }
 
 const incrementApplyPending = verb({

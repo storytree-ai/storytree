@@ -90,6 +90,6 @@ test("3.60 · --merged, --pr, --pick and --days refuse 99999999999999999999 as a
   assert.deepEqual(outcomes, { merged: "refused", pr: "refused", pick: "refused", days: "refused" });
   assert.equal(JSON.stringify((await library.get(waiting.id))?.fields), before, "the wait stands");
   assert.equal(JSON.stringify((await library.get(pending.id))?.fields), held, "its pending change was not applied");
-  assert.equal(((await library.get(form.id))?.fields as { title?: string }).title, "Email form");
+  assert.equal(((await library.get(form.id))?.fields as { title?: string }).title, (form.fields as { title?: string }).title);
   assert.equal(await library.questionPrediction(asked.id), null, "no would-be answer was recorded");
 });

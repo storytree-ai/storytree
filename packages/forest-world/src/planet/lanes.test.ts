@@ -534,3 +534,22 @@ test('4.49 a stretch under 16 units between two junctions bends gently: within 8
       ['b1>a1', 'b1>d1', 'c1>d1', 'd1>a1', 'd1>c1']],
   ], false);
 });
+
+test('4.49 where land crowds a stretch under 16 units so no wide curve keeps two units off it, the stretch still leaves and arrives along the headings it is given, keeps both its ends, stays near its routed line and off the land', () => {
+  const line = Array.from({ length: 17 }, (_, i) => ({ x: i * 0.8, y: 0 }));
+  const rise = 25 * Math.PI / 180, headings = { start: { x: Math.cos(rise), y: Math.sin(rise) }, end: { x: Math.cos(rise), y: -Math.sin(rise) } };
+  const [x0, y0, x1, y1] = [5, 2.4, 8, 5];
+  const land = { centre: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, r: Math.hypot(x1 - x0, y1 - y0) / 2,
+    chartRings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: x!, y: y!, local: { x: x!, z: y! } }))] };
+  const coast = (p: { x: number; y: number }) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(y0 - p.y, 0, p.y - y1));
+  const open = clearOfLand(line, new Map(), headings);
+  assert.ok(Math.min(...open.filter(p => p.x > 4 && p.x < 9).map(coast)) < 2, 'the same stretch in open sea arches within two units of that land, so no wide curve keeps clear of it');
+  const curve = clearOfLand(line, new Map([['c', land]]), headings);
+  const degrees = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  assert.deepEqual([curve[0], curve.at(-1)], [line[0], line.at(-1)], 'both ends kept exactly');
+  assert.ok(Math.abs(degrees(curve[0]!, curve[1]!) - 25) < 10, `it leaves along its start heading (${degrees(curve[0]!, curve[1]!).toFixed(0)} degrees, not 25)`);
+  assert.ok(Math.abs(degrees(curve.at(-2)!, curve.at(-1)!) + 25) < 10, `it arrives along its end heading (${degrees(curve.at(-2)!, curve.at(-1)!).toFixed(0)} degrees, not -25)`);
+  assert.ok(curve.every(p => coast(p) > 0), 'never on the land');
+  const off = Math.max(...curve.map(p => Math.min(...line.map(q => Math.hypot(p.x - q.x, p.y - q.y)))));
+  assert.ok(off > 0.5 && off < 2, `bent to its headings, never ${off.toFixed(2)} units off its routed line, well within its clearance of a coast`);
+});

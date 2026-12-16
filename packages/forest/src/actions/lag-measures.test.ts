@@ -21,12 +21,12 @@ const MEDIANS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 
 const byMeasure = (a: LagReader, b: LagReader) => a.measure.localeCompare(b.measure);
 
-test("3.124 · the forest's manifest exports ./lag-measures and names LAG_MEASURE_READERS under storytree.measures, which holds exactly the eight kept median lag readers and the one actionless stutter reader, each at version 1 recorded by the lag box, every action named a catalogue action", async () => {
+test("8.2 · the forest's manifest exports ./lag-measures and names LAG_MEASURE_READERS under storytree.measures, which holds exactly the eight kept median lag readers and the one actionless stutter reader, each at version 1 recorded by the lag box, every action named a catalogue action", async () => {
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { exports: Record<string, string>; storytree?: { measures?: unknown } };
-  assert.equal(manifest.exports["./lag-measures"], "./src/lag-measures.ts");
+  assert.equal(manifest.exports["./lag-measures"], "./src/door/lag-measures.ts");
   assert.deepEqual(manifest.storytree?.measures, [{ from: "./lag-measures", export: "LAG_MEASURE_READERS" }]);
 
-  const { LAG_MEASURE_READERS } = (await import("../lag-measures.js")) as { LAG_MEASURE_READERS: readonly LagReader[] };
+  const { LAG_MEASURE_READERS } = (await import("../door/lag-measures.js")) as { LAG_MEASURE_READERS: readonly LagReader[] };
   const expected: LagReader[] = [
     ...Object.entries(MEDIANS).flatMap(([action, quantities]) => Object.entries(quantities).map(([quantity, measure]) => ({ measure, version: 1, recordedBy: "lag box", action, quantity }))),
     { measure: "measure_cdaf8fa436e3", version: 1, recordedBy: "lag box", quantity: "stutter" },

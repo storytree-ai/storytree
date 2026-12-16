@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { quietFor, waitUntil } from "@storytree/test-waits";
 import { answerRoads, GATE_POSTS_APART, inTunnelMouth, islandRoads, ROUTING_AT_ONCE, islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, roadsShelf, routeIslandInWorker, shelveRoadsOn, subscribeRoads, type IslandRoads, type RoadsAsk, type RoadsWorker } from "./island-roads.js";
-import { answerAsk } from "./search-worker.js";
+import { answerAsk } from "../door/territory-worker.js";
 import { RELIEF } from "./island-relief.js";
 import { linkLayout, LIBRARY_LAND } from "./link-layout.js";
 import { type Coast, type Point, type TerritoryMap } from "./territories.js";

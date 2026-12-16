@@ -140,19 +140,22 @@ function rolledEdges(edges: readonly SceneEdge[], topOf: ReadonlyMap<string, str
 }
 
 function topScene(story: string, top: TopPart, links: readonly { from: string; to: string }[], topOf: ReadonlyMap<string, string>): SceneParts {
-  const inside = new Set(top.members.map(({ id }) => id));
+  const shares = [...(top.loose ?? []), ...top.members.filter(({ id }) => id !== top.root)];
+  const inside = new Set(shares.map(({ id }) => id));
   const share = (id: string) => top.within?.[id] ?? id;
+  const sharesOf = (id: string): string[] => (id === top.root ? (top.loose ?? []).map((file) => file.id) : [share(id)]);
   const lanes = new Map<string, Set<string>>();
   for (const { from, to } of links) {
     const [a, b] = [drawnAt(from, topOf), drawnAt(to, topOf)];
     if (a === b || (a !== top.id && b !== top.id)) continue;
     const key = `${a}->${b}`;
-    lanes.set(key, (lanes.get(key) ?? new Set()).add(share(a === top.id ? from : to)));
+    const reached = sharesOf(a === top.id ? from : to);
+    if (reached.length > 0) lanes.set(key, reached.reduce((set, id) => set.add(id), lanes.get(key) ?? new Set<string>()));
   }
   return {
     story,
     capability: top.id,
-    shares: top.members.map(({ id, title, description, status, parkedOn, lines }) => ({ capability: id, title, lines, status, ...(parkedOn === undefined ? {} : { parked: true as const }), ...(description === undefined ? {} : { description }) })),
+    shares: shares.map(({ id, title, description, status, parkedOn, lines }) => ({ capability: id, title, lines, status, ...(parkedOn === undefined ? {} : { parked: true as const }), ...(description === undefined ? {} : { description }) })),
     links: [...new Map(links.map(({ from, to }) => ({ from: share(from), to: share(to) })).filter(({ from, to }) => from !== to && inside.has(from) && inside.has(to)).map((link) => [`${link.from}->${link.to}`, link] as const)).values()],
     lanes: Object.fromEntries([...lanes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, set]) => [key, [...set].sort()])),
   };

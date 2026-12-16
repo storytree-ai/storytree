@@ -3,7 +3,9 @@ import type { StorySurvey } from "@storytree/library";
 
 export type Explored = { readonly id: string; readonly title: string; readonly description?: string; readonly status: CapabilityWord; readonly parkedOn?: readonly unknown[]; readonly covers?: readonly string[] };
 
-export type TopPart = { readonly id: string; readonly folder: string; readonly members: readonly (Explored & { readonly lines: number })[]; readonly within?: Readonly<Record<string, string>> };
+type Member = Explored & { readonly lines: number };
+
+export type TopPart = { readonly id: string; readonly folder: string; readonly members: readonly Member[]; readonly within?: Readonly<Record<string, string>>; readonly root?: string; readonly loose?: readonly Member[] };
 
 const TOP = "top:";
 
@@ -58,7 +60,9 @@ export function plannedTops(story: string, capabilities: readonly (Explored & { 
       return { ...rest, status, lines: all.reduce((sum, { id }) => sum + own(id), 0), ...(parked === undefined ? {} : { parkedOn: parkedOn ?? [] }) };
     };
     const within = Object.fromEntries(children.flatMap((child) => subtree(child).slice(1).map(({ id }) => [id, child.id] as const)));
-    return [{ id: topId(story, root.id), folder: root.title, members: [{ ...root, lines: own(root.id) }, ...children.map(share)], within }];
+    const loose = files.filter((file) => file.capability === root.id).sort((a, b) => byText(a.path, b.path))
+      .map(({ path, lines }): Member => ({ id: path, title: path.slice(path.lastIndexOf("/") + 1), status: root.status, ...(root.parkedOn === undefined ? {} : { parkedOn: root.parkedOn }), lines }));
+    return [{ id: topId(story, root.id), folder: root.title, members: [{ ...root, lines: own(root.id) }, ...children.map(share)], within, root: root.id, loose }];
   });
 }
 

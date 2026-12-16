@@ -19,30 +19,30 @@ function filesOf(part: SurveyedPart): string[] {
   return [...part.files, ...part.parts.flatMap(filesOf)];
 }
 
-export function sceneParts(surveys: Readonly<Record<string, StorySurvey>>, titles: ReadonlyMap<string, string> = new Map()): SceneParts[] {
+export function sceneParts(surveys: Readonly<Record<string, StorySurvey>>, _titles: ReadonlyMap<string, string> = new Map()): SceneParts[] {
   const found: SceneParts[] = [];
   for (const [story, survey] of Object.entries(surveys).sort(([a], [b]) => byText(a, b))) {
     for (const [capability, parts] of Object.entries(survey.parts?.capabilities ?? {}).sort(([a], [b]) => byText(a, b))) {
-      const opened = capabilityParts(story, capability, parts, surveys, titles.get(capability) ?? capability);
+      const opened = capabilityParts(story, capability, parts, surveys);
       if (opened !== undefined) found.push(opened);
     }
   }
   return found;
 }
 
-export function capabilityParts(story: string, capability: string, parts: readonly SurveyedPart[], surveys: Readonly<Record<string, StorySurvey>>, title: string): SceneParts | undefined {
+export function capabilityParts(story: string, capability: string, parts: readonly SurveyedPart[], surveys: Readonly<Record<string, StorySurvey>>): SceneParts | undefined {
   const survey = surveys[story];
   if (survey === undefined) return undefined;
   const own = survey.files.filter((file) => file.capability === capability);
   const lines = new Map(own.map((file) => [file.path, file.lines]));
   const partOf = new Map<string, string>();
   for (const part of parts) for (const file of filesOf(part)) partOf.set(file, part.folder);
-  for (const file of own) if (!partOf.has(file.path)) partOf.set(file.path, capability);
+  for (const file of own) if (!partOf.has(file.path)) partOf.set(file.path, file.path);
   const sum = (files: readonly string[]) => files.reduce((total, file) => total + (lines.get(file) ?? 0), 0);
-  const rest = own.filter((file) => partOf.get(file.path) === capability);
+  const rest = own.filter((file) => partOf.get(file.path) === file.path).sort((a, b) => byText(a.path, b.path));
   const shares: PartShare[] = [
     ...[...parts].sort((a, b) => byText(a.folder, b.folder)).map((part) => ({ capability: part.folder, title: nameOf(part.folder), lines: Math.max(1, sum(filesOf(part))) })),
-    ...(rest.length === 0 ? [] : [{ capability, title, lines: Math.max(1, sum(rest.map((file) => file.path))) }]),
+    ...rest.map((file) => ({ capability: file.path, title: nameOf(file.path), lines: Math.max(1, file.lines) })),
   ];
   if (shares.length < 2) return undefined;
 

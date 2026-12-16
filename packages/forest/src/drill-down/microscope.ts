@@ -37,7 +37,7 @@ const pairs = (keys: Iterable<string>) => [...new Set(keys)].sort(byText).map((k
 type Node = { readonly id: string; readonly title: string; readonly own: readonly string[]; readonly parts: readonly SurveyedPart[]; readonly all: ReadonlySet<string>; readonly capability?: ScopePlan["capabilities"][number] };
 const partNode = (part: SurveyedPart): Node => ({ id: part.folder, title: nameOf(part.folder), own: part.files, parts: part.parts, all: new Set(filesOf(part)) });
 const fileNode = (file: string): Node => ({ id: file, title: nameOf(file), own: [file], parts: [], all: new Set([file]) });
-const ownNode = (node: Node): Node[] => (node.own.length === 0 ? [] : [{ id: node.id, title: node.title, own: node.own, parts: [], all: new Set(node.own) }]);
+const ownNode = (node: Node): Node[] => [...node.own].sort(byText).map(fileNode);
 const opensToFiles = (node: Node): boolean => node.parts.length === 0 && node.own.length >= 2;
 const childrenOf = (node: Node): Node[] => opensToFiles(node) ? [...node.own].sort(byText).map(fileNode) : [
   ...[...node.parts].sort((a, b) => byText(a.folder, b.folder)).map(partNode),
@@ -227,7 +227,7 @@ function levelAt(walk: Walk, at: Node, ancestors: readonly Node[], children: rea
       id: child.id,
       title: child.title,
       lines: sum(child.all),
-      ...(child.capability !== undefined ? { opens: child.id, word: child.capability.status } : child.id !== at.id && opens(child) ? { opens: levelOf(walk, child) } : {}),
+      ...(child.capability !== undefined ? { opens: child.id, word: child.capability.status } : opens(child) ? { opens: levelOf(walk, child) } : {}),
       ...(child.capability?.parked === true ? { parked: true as const } : {}),
     })),
     roads: pairs(roads),
@@ -242,7 +242,7 @@ function visit(walk: Walk, at: Node, ancestors: readonly Node[]): void {
   const roads = roadsAmong(walk.scope, childOf);
   const gates = gatesAt(walk, at, ancestors, childOf);
   walk.levels[levelOf(walk, at)] = levelAt(walk, at, ancestors, children, roads, gates);
-  for (const child of children) if (child.capability === undefined && child.id !== at.id && opens(child)) visit(walk, child, [...ancestors, at]);
+  for (const child of children) if (child.capability === undefined && opens(child)) visit(walk, child, [...ancestors, at]);
 }
 
 function walkCapability(scope: Scope, capability: ScopePlan["capabilities"][number], nodes: ReadonlyMap<string, Node>, fileCapability: ReadonlyMap<string, string>, levels: Record<string, ScopeLevel>): void {

@@ -6,11 +6,11 @@ type PatchEdit = { path: string; text?: string; replacements?: PatchReplacement[
 export function patchEdits(patch: string): PatchEdit[] {
   const edits: PatchEdit[] = [];
   let adding: { path: string; text: string } | undefined;
-  let updating: { path: string; replacements: PatchReplacement[] } | undefined;
+  let updating: PatchEdit | undefined;
   let hunk: { old: string[]; added: string[] } | undefined;
   const endHunk = () => {
     if (updating !== undefined && hunk !== undefined && (hunk.old.length > 0 || hunk.added.length > 0)) {
-      updating.replacements.push({ old_string: hunk.old.join("\n"), new_string: hunk.added.join("\n") });
+      (updating.replacements ??= []).push({ old_string: hunk.old.join("\n"), new_string: hunk.added.join("\n") });
     }
     hunk = undefined;
   };
@@ -36,7 +36,7 @@ export function patchEdits(patch: string): PatchEdit[] {
     if (file === undefined || edits.some((edit) => edit.path === file)) continue;
     if (line.startsWith("*** Add File:")) edits.push((adding = { path: file, text: "" }));
     else if (line.startsWith("*** Update File:")) {
-      updating = { path: file, replacements: [] };
+      updating = { path: file };
       edits.push(updating);
     } else edits.push({ path: file });
   }

@@ -54,3 +54,20 @@ test("8.15 · pnpm gate fails a branch under which a part mounted on origin/main
     "reports mounts on origin/main but is switched off here on this branch: its new edge glue → agent-pool stands it on agent-pool, which this computer switches off",
   ], "a part reaching the switched-off one through a part it already stood on is named with the edge one hop further on");
 });
+
+test("8.15 · a workspace package.json in the branch's working tree that is not valid JSON fails the check with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
+  const root = workspace(t);
+  mkdirSync(path.join(root, "packages", "broken"), { recursive: true });
+  writeFileSync(path.join(root, "packages", "broken", "package.json"), "{ \"name\": \"@storytree/broken\", ");
+  assert.throws(() => unmountedParts(root, ["agent-pool"]), (error) => error instanceof Error && !(error instanceof SyntaxError) && /packages\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
+});
+
+test("8.15 · a workspace package.json in origin/main's revision that is not valid JSON fails the check with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
+  const root = workspace(t);
+  mkdirSync(path.join(root, "apps", "broken"), { recursive: true });
+  writeFileSync(path.join(root, "apps", "broken", "package.json"), "{ not json");
+  git(root, "add", ".");
+  git(root, "commit", "-q", "-m", "broken on main");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  assert.throws(() => unmountedParts(root, ["agent-pool"]), (error) => error instanceof Error && !(error instanceof SyntaxError) && /apps\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
+});

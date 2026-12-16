@@ -18,6 +18,41 @@ import { runGate } from "@storytree/base-dev-loop";
 import { gateSteps } from "./gate-steps.mjs";
 import { HANDED, MINE, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "./testing/review-ledger.mjs";
 
+function repoWithManifests(t, files) {
+  const root = mkdtempSync(path.join(tmpdir(), "capability-list-manifest-"));
+  t.after(() => removeTemp(root));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "pipe" });
+  const write = (each) => {
+    for (const [file, text] of Object.entries(each)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+  };
+  git("init", "-q", "-b", "main");
+  write(files.base);
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  write(files.branch ?? {});
+  return root;
+}
+
+test("4.1 a package.json in the branch's working tree that is not valid JSON fails the import-rewrite read with an error naming its repo-relative path and saying it is not valid JSON, and is not skipped", (t) => {
+  const root = repoWithManifests(t, {
+    base: { "packages/till/package.json": JSON.stringify({ name: "@x/till" }), "packages/till/src/a.ts": "export const a = 1;\n" },
+    branch: { "packages/broken/package.json": "{ \"name\": \"@x/broken\", ", "packages/till/src/a.ts": "export const a = 2;\n" },
+  });
+  assert.throws(() => importRewritesOnly(root, ["packages/till/src/a.ts"]), (error) => error instanceof Error && /packages\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
+});
+
+test("4.1 a package.json in the merge base's revision that is not valid JSON fails the import-rewrite read with an error naming its repo-relative path and saying it is not valid JSON, and is not skipped", (t) => {
+  const root = repoWithManifests(t, {
+    base: { "apps/broken/package.json": "{ not json", "packages/till/package.json": JSON.stringify({ name: "@x/till" }), "packages/till/src/a.ts": "export const a = 1;\n" },
+    branch: { "apps/broken/package.json": JSON.stringify({ name: "@x/broken" }), "packages/till/src/a.ts": "export const a = 2;\n" },
+  });
+  assert.throws(() => importRewritesOnly(root, ["packages/till/src/a.ts"]), (error) => error instanceof Error && /apps\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
+});
+
 function checkout(t) {
   const root = mkdtempSync(path.join(tmpdir(), "capability-list-"));
   t.after(() => removeTemp(root));

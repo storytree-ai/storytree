@@ -193,7 +193,9 @@ test("app-setup 11.16 where the repository can have protection, wire_pipeline pr
       const queue = ruleOf(ruleset, "merge_queue");
       assert.equal(queue.merge_method, "MERGE");
       assert.equal(queue.grouping_strategy, "HEADGREEN");
-      assert.deepEqual(ruleOf(ruleset, "required_status_checks").required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "test (windows-latest)" }]);
+      const required = ruleOf(ruleset, "required_status_checks");
+      assert.equal(required.strict_required_status_checks_policy, false);
+      assert.deepEqual(required.required_status_checks, [{ context: "test (ubuntu-latest)" }, { context: "test (windows-latest)" }]);
       assert.deepEqual(ruleset.bypass_actors, []);
       assert.match(wired.text, /only if the user approves/);
       assert.equal((wired.data.protection as { approved: boolean }).approved, false);
@@ -220,6 +222,24 @@ test("app-setup 11.16 the ruleset wire_pipeline proposes also requires each pipe
   });
 });
 
+test("app-setup 11.15 the answer says the workflow runs on pull requests, on push to main and on the merge queue's groups, and names the checks the parts the server mounts contribute", async () => {
+  await withProject(async ({ folder, project }) => {
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/someone/shop.git");
+    await withTempDir(async (home) => {
+      checksPlugin(home);
+      await approveCheckout(folder, project, home);
+      const gh = path.join(home, "gh.mjs");
+      writeFileSync(gh, `console.log(${JSON.stringify(JSON.stringify({ message: "Branch not protected", status: "404" }))});\nprocess.exit(1);\n`);
+      await withAgent(folder, claudeCode("claude-1", { setup: { storytreeHome: home }, protection: protectionThrough(process.execPath, [gh]) }), async (agent) => {
+        const wired = await agent.call("wire_pipeline", { test: "npm test" });
+        assert.equal(wired.isError, false, wired.text);
+        assert.match(wired.text, /on every pull request, on push to main and on the merge queue's groups it runs `npm test` on linux, and my check from storytree's source at /);
+      });
+    });
+  });
+});
+
 test("app-setup 11.17 beside the merge-queue ruleset, wire_pipeline says GitHub refuses it on a private repository on a free plan and gives the classic branch-protection command as the fallback, running neither and only reading the setting", async () => {
   await withProject(async ({ folder }) => {
     git(folder, "init", "-q");
@@ -238,6 +258,11 @@ test("app-setup 11.17 beside the merge-queue ruleset, wire_pipeline says GitHub 
       assert.ok(classic > ruleset, `the classic command follows the ruleset: ${wired.text}`);
       assert.match(lines.slice(ruleset, classic).join("\n"), /refuses[^\n]*private repository[^\n]*free plan/i);
       assert.match(lines[classic - 1]!, /refused|fallback|instead/i);
+      const data = wired.data as { written: boolean; protection: { approved: boolean; command: string; fallback: string } };
+      assert.equal(data.written, true);
+      assert.equal(data.protection.approved, false);
+      assert.ok(data.protection.command.startsWith("gh api -X POST repos/someone/shop/rulesets"), data.protection.command);
+      assert.ok(data.protection.fallback.startsWith("gh api -X PUT repos/someone/shop/branches/main/protection"), data.protection.fallback);
       assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), ["api repos/someone/shop/branches/main/protection"], "it only read the setting");
     });
   });
@@ -256,6 +281,7 @@ test("app-setup 11.17 where GitHub refuses protection on the repository's plan, 
       assert.doesNotMatch(wired.text, /-X POST[^\n]*rulesets/);
       assert.doesNotMatch(wired.text, /-X PUT/);
       assert.match(wired.text, /merge queue[^\n]*(unavailable|not available|cannot)/i);
+      assert.equal((wired.data as { written: boolean }).written, true);
     });
   });
 });

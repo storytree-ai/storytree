@@ -618,3 +618,36 @@ test("2.13 · CI's test step asks for everything (--full) on the push to main, a
   assert.ok(!ciTestStepFlags("pull_request").includes("--full"), `pull_request: ${ciTestStepFlags("pull_request")}`);
   assert.ok(!ciTestStepFlags("merge_group").includes("--full"), `merge_group: ${ciTestStepFlags("merge_group")}`);
 });
+
+test("2.15 · a template-string path no import(), require() or new URL() takes widens no run to its package, while a new URL() on such a template still widens it", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/subpath": {
+        name: "@x/subpath",
+        manifest: { exports: { ".": "./src/lookup.mjs" } },
+        files: { "src/lookup.mjs": "export const entry = (name) => `./${name}`;\n", "src/plugins/p1.mjs": "", "src/p1.test.mjs": 'import "./plugins/p1.mjs";\n' },
+      },
+      "packages/asset": {
+        name: "@x/asset",
+        manifest: { exports: { ".": "./src/assets.mjs" } },
+        files: {
+          "src/assets.mjs": "export const find = (name) => new URL(`./${name}`, import.meta.url);\n",
+          "src/data/a1.mjs": "",
+          "src/a1.test.mjs": 'import "./data/a1.mjs";\n',
+        },
+      },
+      "packages/app": { name: "@x/app", deps: ["@x/subpath", "@x/asset"], files: { "src/app.test.mjs": 'import "@x/subpath";\nimport "@x/asset";\n' } },
+    },
+  });
+  const decide = decider(root);
+  const template = decide("packages/subpath/src/plugins/p1.mjs");
+  assert.deepEqual(shape(template), { mode: "graph", dirs: ["packages/subpath"], select: { "packages/subpath": ["packages/subpath/src/p1.test.mjs"] } });
+  assert.ok(!scopeLine(template).includes("packages/subpath/src/lookup.mjs"), scopeLine(template));
+  const url = decide("packages/asset/src/data/a1.mjs");
+  assert.deepEqual(shape(url), {
+    mode: "graph",
+    dirs: ["packages/app", "packages/asset"],
+    select: { "packages/app": ["packages/app/src/app.test.mjs"], "packages/asset": ["packages/asset/src/a1.test.mjs"] },
+  });
+  assert.ok(scopeLine(url).includes("packages/asset/src/assets.mjs"), scopeLine(url));
+});

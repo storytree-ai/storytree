@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import { recordReds } from "./red-runs.mjs";
+import { recordTestRun } from "./test-runs.mjs";
 
 export default async function* redRuns(source) {
   const notice = await keepReds(source, process.cwd());
@@ -23,18 +24,21 @@ export async function keepReds(source, dir) {
     }
     const key = (id) => `${file}\0${id}`;
     if (event.type === "test:dequeue") names.set(key(testId), { name, parentId });
-    else if (!event.data.skip && !event.data.todo) {
+    else {
+      const skipped = Boolean(event.data.skip || event.data.todo);
       const chain = [name];
       for (let parent = names.get(key(testId))?.parentId; names.has(key(parent)); parent = names.get(key(parent)).parentId) chain.unshift(names.get(key(parent)).name);
       const failed = !event.data.details.passed && event.data.details.error?.failureType !== "subtestsFailed";
-      tests.push({ file, name: chain.join(" › "), result: failed ? "fail" : "pass" });
+      tests.push({ file, name: chain.join(" › "), test: name, suites: chain.slice(0, -1), suite: event.data.details.type === "suite", result: skipped ? "skip" : failed ? "fail" : "pass" });
     }
   }
   const root = checkout(dir);
   const from = (file) => path.relative(root, real(path.resolve(dir, file))).replaceAll("\\", "/");
   const ran = new Set(tests.map(({ file }) => file));
+  const located = tests.map((test) => ({ ...test, file: from(test.file) }));
+  recordTestRun(root, located);
   return recordReds(root, {
-    tests: tests.map((test) => ({ ...test, file: from(test.file) })),
+    tests: located,
     unloaded: [...files].filter(([file, passed]) => !passed && !ran.has(file)).map(([file]) => from(file)),
   });
 }

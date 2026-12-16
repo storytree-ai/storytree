@@ -53,11 +53,14 @@ export default async function* running(source) {
       if (!isFile && testFile !== undefined) {
         const key = (id) => `${testFile}\0${id}`;
         if (event.type === "test:dequeue") names.set(key(testId), { name, parentId });
-        else if (event.data.skip) entry.skipped = true;
-        else if (!event.data.todo) {
+        else {
           const chain = [name];
           for (let parent = names.get(key(testId))?.parentId; names.has(key(parent)); parent = names.get(key(parent)).parentId) chain.unshift(names.get(key(parent)).name);
-          Object.assign(entry, { fullName: chain.join(" › "), ms: event.data.details.duration_ms, passed: event.data.details.passed, timeout: event.data.details.error?.failureType === "testTimeoutFailure" });
+          entry.suites = chain.slice(0, -1);
+          if (event.data.skip) entry.skipped = true;
+          else if (!event.data.todo) {
+            Object.assign(entry, { fullName: chain.join(" › "), suite: event.data.details.type === "suite", ms: event.data.details.duration_ms, passed: event.data.details.passed, timeout: event.data.details.error?.failureType === "testTimeoutFailure" });
+          }
         }
       }
       writeSync(fd, `${JSON.stringify(entry)}\n`);

@@ -89,5 +89,6 @@ tsx packages/forest-world/testing/smooth-lanes/capture.mjs --retake` (Context): 
 the bundle north of Plugin loader had a corner and a jog near its top bend (`main-selected-4.5.png`), the fork off
 Context's east dock a sharp hook (`main-context-selected-12.png`). After, that bend is one round arc with its strands
 kept apart, the dock fork two gentle arcs leaving the dock, and the junction south of Plugin loader a straight trunk with a
-thin branch. Not yet in the evidence bucket: held in `/home/mickh/storytree-lanes/b1673-probe/` until the pull request
-exists, then uploaded with `pnpm evidence:upload` and linked from its body.
+thin branch.
+
+In the evidence bucket for #1854, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1854/after-context-rest-12.png`, `1854/after-context-rest-2.2.png`, `1854/after-context-rest-6.png`, `1854/after-context-selected-12.png`, `1854/after-context-selected-2.2.png`, `1854/after-context-selected-6.png`, `1854/after-rest-2.2.png`, `1854/after-rest-4.5.png`, `1854/after-selected-2.2.png`, `1854/after-selected-4.5.png`, `1854/main-selected-2.2.png`, `1854/main-selected-4.5.png`, `1854/main-rest-2.2.png`, `1854/main-context-selected-12.png`, `1854/main-context-selected-6.png`.

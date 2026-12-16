@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import path from "node:path";
 import { codexHookTrust } from "@storytree/session-management";
 import { factoryFolder, makeFactoryFolder, readStandIns, setFactory } from "@storytree/project-and-caller";
@@ -6,6 +5,7 @@ import { unnamedPlugins } from "@storytree/plugin-loader/factory";
 
 import { HARNESS_IDS, watchedHarness, type Harness } from "@storytree/project-and-caller/caller";
 
+import { codexHome } from "../codex-home.js";
 import { agentsOnThisComputer, connectAgents, type ConnectionOptions } from "../connect/index.js";
 import { deliveredCommand, deliveredCommandIfAny } from "../connect/installed.js";
 import { CODEX_TRUST_STEP, runSetupCheck } from "../setup/index.js";
@@ -76,8 +76,7 @@ function agentActions(options: ActionOptions): Pick<SetupHelpBridge, "agentConne
   const installed = () => deliveredCommand(options.storytreeHome, options.agentTools ?? options.storytreeHome);
   return {
     async agentConnections() {
-      const codexHome = options.codexHome ?? (process.env.CODEX_HOME || path.join(homedir(), ".codex"));
-      const trust = codexHookTrust({ storytreeHome: options.storytreeHome, codexHome });
+      const trust = codexHookTrust({ storytreeHome: options.storytreeHome, codexHome: options.codexHome ?? codexHome() });
       const connections: AgentConnection[] = [];
       if (trust === "running") connections.push({ agent: "Codex", state: "running", message: "Codex is connected, and runs storytree's hooks." });
       if (trust === "waiting") connections.push({ agent: "Codex", state: "waiting", message: "Codex is connected, with one step left: it runs storytree's hooks only once you have trusted them, and until then storytree cannot see Codex's work.", step: CODEX_TRUST_STEP });

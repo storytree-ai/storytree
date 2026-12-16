@@ -4,6 +4,8 @@ import path from "node:path";
 import { ANTIGRAVITY_HOOKS, codexHookTrust, PI_EXTENSION } from "@storytree/session-management";
 import { HARNESS_IDS, watchedHarness } from "@storytree/project-and-caller/caller";
 
+import { codexHome } from "../codex-home.js";
+import { isStrictlyInside } from "../path-inside.js";
 import { launcherFiles, launcherRuns, removeLauncher } from "../setup/command.js";
 import { connectedHarnesses, disconnectedHarnesses, markDisconnected, registerHooks, removeHooks } from "../setup/hooks-config.js";
 import { CODEX_TRUST_STEP, installedCodexVersion, runsElevated } from "./codex.js";
@@ -43,7 +45,7 @@ function locations(options: ConnectionOptions) {
   const home = options.home ?? homedir();
   const env = options.env ?? process.env;
   const claude = env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
-  const codex = env.CODEX_HOME || path.join(home, ".codex");
+  const codex = codexHome(env, home);
   const storytree = env.STORYTREE_HOME || path.join(home, ".storytree", "0.3");
   const cursor = path.join(home, ".cursor");
   const pi = env.PI_CODING_AGENT_DIR || path.join(home, ".pi", "agent");
@@ -244,9 +246,7 @@ function commandOf(current: unknown): unknown {
 }
 
 function inside(file: unknown, folder: string): boolean {
-  if (typeof file !== "string" || !path.isAbsolute(file)) return false;
-  const relative = path.relative(path.resolve(folder).toLowerCase(), path.resolve(file).toLowerCase());
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  return typeof file === "string" && path.isAbsolute(file) && isStrictlyInside(file, folder);
 }
 
 export async function removeConnections(options: Omit<ConnectionOptions, "harnesses"> & { readonly installDir?: string; readonly also?: readonly InstalledToolServerCommand[] }): Promise<RemovalResult[]> {

@@ -11,6 +11,8 @@ import { languageList } from "@storytree/map/languages";
 import { packageOf } from "@storytree/map/package-of";
 import { findProject, importsOf, machineOf, recordImport, storytreeHome, trunksOn } from "@storytree/project-and-caller";
 
+import { isInside } from "../path-inside.js";
+
 export interface ImportOptions {
   readonly folder: string;
   readonly library: Library;
@@ -63,8 +65,8 @@ export async function importProject({ folder, library, storytree, storytreeHome:
   const machine = machineOf(home);
   const trunk = (await trunksOn(storytree, machine.id)).find((own) => own.project === library.name);
   const marked = findProject(at);
-  const inPlace = marked.project === library.name && key(marked.folder) === key(at);
-  if (!inPlace && ((trunk !== undefined && within(at, trunk.folder)) || marked.project === library.name)) {
+  const inPlace = marked.project === library.name && isInside(marked.folder, at) && isInside(at, marked.folder);
+  if (!inPlace && ((trunk !== undefined && isInside(at, trunk.folder)) || marked.project === library.name)) {
     throw new ImportRefusedError(`${at} is inside storytree project "${library.name}"; import a folder outside it, where the existing project lives.`);
   }
   if (!existsSync(path.join(at, "package.json")) && !holdsPython(at)) {
@@ -558,21 +560,10 @@ function gitOrigin(folder: string): { repository?: string; commit?: string } {
   };
   const top = ask("rev-parse", "--show-toplevel");
   if (top === undefined || canonical(top) !== folder) return {};
-  const remote = (ask("remote") ?? "").split("\n").filter(Boolean);
-  const name = remote.includes("origin") ? "origin" : remote[0];
-  const repository = name === undefined ? undefined : ask("remote", "get-url", name);
+  const repository = ask("remote", "get-url", "origin");
   if (repository === undefined || repository === "") return {};
   const commit = ask("rev-parse", "HEAD");
   return { repository, ...(commit === undefined ? {} : { commit }) };
-}
-
-function within(folder: string, root: string): boolean {
-  const relative = path.relative(key(root), key(folder));
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
-
-function key(folder: string): string {
-  return process.platform === "win32" ? folder.toLowerCase() : folder;
 }
 
 function canonical(file: string): string {

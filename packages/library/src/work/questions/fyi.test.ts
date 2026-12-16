@@ -5,6 +5,7 @@ import { test, type TestContext } from "node:test";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { later } from "../../map/health/testing/health-record.js";
 import { untyped } from "../../testing/library-api.js";
+import { idList } from "../../knowledge/decisions/adr.js";
 import { connect } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
@@ -367,4 +368,21 @@ test("12.32 · fyi place is declared a write, so a door hands it the session as 
   assert.ok(place, "fyi place is declared");
   assert.equal(place.writes, true, "a door runs it as a write, handing it the session as writer");
   assert.deepEqual([place.inputs.ids?.kind, (place.inputs.ids as { many?: boolean } | undefined)?.many], ["text", true], "the ids input takes many words");
+});
+
+test("12.33 · fyi new --replaces refuses a comma-separated list holding whitespace inside an id, with the same PowerShell-quoting refusal adr's id lists give, and writes nothing", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  let expected: unknown;
+  try {
+    idList("fyi_aaaaaaaaaaaa fyi_bbbbbbbbbbbb", "replaces");
+  } catch (error) {
+    expected = error;
+  }
+  assert.ok(expected instanceof VerbRefusal, "the sibling splitter refuses the same list");
+  const before = (await library.list("fyi")).length;
+  await assert.rejects(
+    act("new", { title: "Refused", what: "No", about: "PR #33", at: undefined, by: undefined, replaces: "fyi_aaaaaaaaaaaa fyi_bbbbbbbbbbbb", answers: undefined }),
+    (error: unknown) => error instanceof VerbRefusal && error.message === (expected as VerbRefusal).message && error.misuse === (expected as VerbRefusal).misuse,
+  );
+  assert.equal((await library.list("fyi")).length, before, "no FYI was written");
 });

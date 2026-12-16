@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCapture, buildFolder, captureSeed, fakeBridge, withCapture } from '../../../../apps/desktop/src/capture/index.ts';
+import { buildCapture, buildFolder, captureSeed, fakeBridge, pageErrors, withCapture } from '../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evidence = path.join(here, '../../evidence', 'row-detail');
@@ -30,9 +30,7 @@ seed.tree.arcs = [];
 
 await withCapture({ folder: evidence, dist }, async ({ browser, origin, out, settle }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 2, colorScheme: 'dark' });
-  const errors = [];
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => { if (message.type() === 'error') console.error('console:', message.text()); });
+  const errors = pageErrors(page);
   const bridge = fakeBridge({});
   await bridge.install(page);
   process.once('exit', () => console.log('Bridge methods left to the stand-in:', bridge.defaulted.join(', ') || 'none'));
@@ -47,7 +45,7 @@ await withCapture({ folder: evidence, dist }, async ({ browser, origin, out, set
       contextReadings: async (_, sessions) => sessions.map(session => ({ session, tokens: 310_000,
         composition: { injected: 40_000, grounding: 150_000, implementation: 90_000, other: 30_000 }, guidance: { value: 700_000 } })),
       idleAfterMs: async () => 60 * 60_000,
-      readSurfaces: async () => ({ ok: false }), holds: async () => [],
+      readSurfaces: async () => ({ ok: true, value: [] }), holds: async () => [],
     };
   }, seed);
   await page.goto(`${origin}/index.html`, { waitUntil: 'domcontentloaded' });

@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPage } from './build.mjs';
-import { buildFolder, settle, withCapture } from '../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, pageErrors, settle, withCapture } from '../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = buildFolder(here, 'reopen');
@@ -11,9 +11,7 @@ try {
   await buildPage(dist);
   await withCapture({ folder: here, dist }, async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 1 });
-    const errors = [];
-    page.on('pageerror', error => errors.push(String(error)));
-    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    const errors = pageErrors(page);
     await page.goto(origin);
     const shown = () => page.waitForFunction(() => window.proof.notices().length === 1, null, { timeout: 30_000 }).catch(() => {});
     await page.evaluate(() => window.proof.open());

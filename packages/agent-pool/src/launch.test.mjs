@@ -540,3 +540,16 @@ test("3.5 · githubRepository gives every row of the shared GitHub remotes table
     if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
   }
 });
+
+test("3.5 · a pool lane's log and error files are named for its start's compact UTC stamp, YYYYMMDDTHHMMSSZ", async (t) => {
+  const logs = [];
+  const b = await box(t, {
+    survey: async () => poolWork(["increment_one"]), rules: async () => "Pool rules.\n",
+    now: () => Date.parse("2026-12-17T12:34:56.789Z"),
+    runLane: async (options) => { logs.push([options.log, options.err]); return 0; },
+    count: async () => 0,
+    sleep: async () => { await new Promise((go) => setImmediate(go)); if (logs.length) await writeFile(join(b.lanesDir, "pool-stop"), ""); },
+  });
+  assert.equal(await main(["pool"], b), 0);
+  assert.deepEqual(logs, [[join(b.lanesDir, "pool-increment_one-20261217T123456Z.log"), join(b.lanesDir, "pool-increment_one-20261217T123456Z.err")]]);
+});

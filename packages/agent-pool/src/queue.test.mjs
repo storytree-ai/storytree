@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { countEngines, holdRunner, processTable, reserveSlot, runningLanes, waitForSlot } from "./queue.mjs";
+import { countEngines, holdRunner, processTable, reserveSlot, runningLanes, waitForSlot, WINDOWS_PROCESSES } from "./queue.mjs";
+import * as queue from "./queue.mjs";
 
 async function folder(t) {
   const path = await mkdtemp(join(tmpdir(), "lane-queue-"));
@@ -119,4 +121,49 @@ test("3.8 · the increments whose lanes run on the machine are read from each en
   ].join("\n");
   assert.deepEqual(runningLanes(table), ["increment_7fe8b4e4567b", "increment_ec24bf955632"]);
   assert.deepEqual(runningLanes(""), []);
+});
+
+const WINDOWS_LIST = JSON.stringify([
+  { ProcessId: 100, ParentProcessId: 1, CommandLine: String.raw`"C:\Users\m\.local\bin\claude.exe" -p "# Pool lane: a` + "\r\n" + `Your increment: a."` },
+  { ProcessId: 4, ParentProcessId: 0, CommandLine: null },
+]);
+
+test("3.26 · readProcesses reads the one `pid ppid args` table: on Windows through the PowerShell listing, elsewhere through ps, from the platform it is given or else this one", async () => {
+  assert.equal(typeof queue.readProcesses, "function", "queue.mjs exports readProcesses({ run, platform })");
+  const calls = [];
+  const fake = (stdout) => async (...call) => { calls.push(call); return { stdout }; };
+  const windows = await queue.readProcesses({ run: fake(WINDOWS_LIST), platform: "win32" });
+  assert.deepEqual(calls[0].slice(0, 2), WINDOWS_PROCESSES, "Windows runs the PowerShell listing");
+  assert.equal(windows, processTable(WINDOWS_LIST));
+  assert.equal(windows, `100 1 "C:\\Users\\m\\.local\\bin\\claude.exe" -p "# Pool lane: a Your increment: a."`);
+  assert.ok(calls[0][2].maxBuffer >= 16 * 1024 * 1024, "a process table of a busy box fits the buffer");
+  const table = "  100     1 /home/m/.local/bin/claude -p # Pool lane: a\n  101   100 sleep 1\n";
+  calls.length = 0;
+  assert.equal(await queue.readProcesses({ run: fake(table), platform: "linux" }), table, "elsewhere the ps table comes back as it is");
+  assert.deepEqual(calls[0].slice(0, 2), ["ps", ["-eo", "pid=,ppid=,args="]]);
+  assert.ok(calls[0][2].maxBuffer >= 16 * 1024 * 1024);
+  calls.length = 0;
+  await queue.readProcesses({ run: fake(process.platform === "win32" ? WINDOWS_LIST : table) });
+  assert.deepEqual(calls[0].slice(0, 2), process.platform === "win32" ? WINDOWS_PROCESSES : ["ps", ["-eo", "pid=,ppid=,args="]], "the platform defaults to this process's");
+});
+
+test("3.26 · only queue.mjs reads the process table: no other source file runs ps itself or the Windows listing, so every reader takes the Windows path", async () => {
+  const dir = dirname(fileURLToPath(import.meta.url));
+  const sources = (await readdir(dir)).filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs") && name !== "queue.mjs");
+  const reading = [];
+  for (const name of sources) {
+    const text = await readFile(join(dir, name), "utf8");
+    if (/run\(\s*"ps"|"ps",\s*\[|WINDOWS_PROCESSES/.test(text)) reading.push(name);
+  }
+  assert.deepEqual(reading, [], "these read the process table themselves instead of through readProcesses");
+});
+
+test("3.5 · isoStamp is the ISO instant without milliseconds, ending Z, and fileStamp the same instant as YYYYMMDDTHHMMSSZ", () => {
+  assert.equal(typeof queue.isoStamp, "function", "queue.mjs exports isoStamp(ms)");
+  assert.equal(typeof queue.fileStamp, "function", "queue.mjs exports fileStamp(ms)");
+  const ms = Date.parse("2026-12-17T12:34:56.789Z");
+  assert.equal(queue.isoStamp(ms), "2026-12-17T12:34:56Z");
+  assert.equal(queue.fileStamp(ms), "20261217T123456Z");
+  assert.equal(queue.isoStamp(Date.parse("2026-01-02T03:04:05.001Z")), "2026-01-02T03:04:05Z");
+  assert.equal(queue.fileStamp(Date.parse("2026-01-02T03:04:05.001Z")), "20260102T030405Z");
 });

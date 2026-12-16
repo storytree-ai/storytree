@@ -154,7 +154,7 @@ export async function recordVerdict({ dir, pr, kind, summary, parked, question }
   if (kind === "owner" && !question) throw new Error("an owner verdict names the question it raised (--question <id>)");
   const record = JSON.parse(await readFile(recordPath(dir, pr), "utf8").catch(() => "null"));
   const last = record?.fixes.at(-1);
-  if (!(last?.review || (last?.security && kind === "owner")) || last.verdict) throw new Error(`PR #${pr} has no review session waiting for its verdict`);
+  if (!(last?.review || (last && kind === "owner")) || last.verdict) throw new Error(`PR #${pr} has no review session waiting for its verdict`);
   last.verdict = { kind, summary: summary ?? "", ...(parked ? { parked } : {}), ...(question ? { question } : {}) };
   await save(dir, record);
 }

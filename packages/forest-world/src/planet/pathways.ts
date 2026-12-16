@@ -330,7 +330,15 @@ const CURVE_KEEP = 2;
 
 const HEADING_LOOK = 6;
 
-const HEADING_REACH = 0.35;
+const HEADING_TURN = 34;
+
+const HEADING_EASES = [1, 0.5, 0.25];
+
+const SHORT_STRETCH = 16;
+
+const SHORT_TURN = 0.03;
+
+const angleBetween = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 export interface Headings { start?: Point; end?: Point }
 
@@ -349,13 +357,17 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
   chains: readonly (readonly { id: string; reversed: boolean }[])[]): Map<string, Headings> {
   const out = new Map<string, Headings>();
   const meets = new Map<string, Map<string, Point>>();
+  const short = new Map<string, number>();
   const memberKey = (id: string, atEnd: boolean) => `${id}:${atEnd ? 1 : 0}`;
   for (const { id, line, docked } of stretches) {
     out.set(id, {});
     if (line.length < 2) continue;
+    const length = line.slice(1).reduce((sum, point, i) => sum + Math.hypot(point.x - line[i]!.x, point.y - line[i]!.y), 0);
+    const chord = { x: line.at(-1)!.x - line[0]!.x, y: line.at(-1)!.y - line[0]!.y }, chordLength = Math.hypot(chord.x, chord.y) || 1;
     for (const atEnd of [false, true]) {
-      const here = atEnd ? line.at(-1)! : line[0]!, outward = leaving(line, atEnd);
+      const here = atEnd ? line.at(-1)! : line[0]!, outward = length < SHORT_STRETCH ? { x: (atEnd ? -chord.x : chord.x) / chordLength, y: (atEnd ? -chord.y : chord.y) / chordLength } : leaving(line, atEnd);
       if (docked[atEnd ? 1 : 0]) { out.get(id)![atEnd ? 'end' : 'start'] = atEnd ? { x: -outward.x, y: -outward.y } : outward; continue; }
+      if (length < SHORT_STRETCH) short.set(memberKey(id, atEnd), length);
       const key = `${here.x.toFixed(2)},${here.y.toFixed(2)}`;
       meets.set(key, (meets.get(key) ?? new Map()).set(memberKey(id, atEnd), outward));
     }
@@ -385,6 +397,11 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
       const flips = sides.map((_, c) => c === 0 || (mask >> (c - 1)) & 1 ? 1 : -1), total = sum(flips);
       if (Math.hypot(total.x, total.y) > Math.hypot(best.x, best.y) + 1e-12) { best = total; chosen = flips; }
     }
+    for (const member of [...group.keys()].filter(key => short.has(key)).sort((a, b) => short.get(a)! - short.get(b)!)) {
+      const c = sides.findIndex(component => component.includes(member)), sign = chosen[c]! * side.get(member)!, o = group.get(member)!;
+      const mean = Math.atan2(best.y, best.x), off = angleBetween(Math.atan2(sign * o.y, sign * o.x), mean), cap = SHORT_TURN * short.get(member)!;
+      if (Math.abs(off) > cap) { const aim = mean + off - Math.sign(off) * cap, size = Math.hypot(best.x, best.y); best = { x: size * Math.cos(aim), y: size * Math.sin(aim) }; }
+    }
     const length = Math.hypot(best.x, best.y);
     if (length < 1e-9) continue;
     sides.forEach((component, c) => component.forEach(member => {
@@ -399,11 +416,16 @@ function sharedHeadings(stretches: readonly { id: string; line: readonly Point[]
 export function clearOfLand(points: readonly Point[], grounds: ReadonlyMap<string, Pick<Ground, 'centre' | 'r' | 'chartRings'>>, headings: Headings = {}): Point[] {
   const [first, last] = [points[0]!, points.at(-1)!];
   const near = (p: Point, q: Point, d: number) => Math.hypot(p.x - q.x, p.y - q.y) < d;
-  for (const span of CURVE_SPANS) {
-    const curve = gentleCurve(points, span, CHART_STEP, headings);
-    const clear = curve.every(p => near(p, first, CURVE_KEEP + 2) || near(p, last, CURVE_KEEP + 2) || [...grounds.values()].every(g =>
-      !near(p, g.centre, g.r + CURVE_KEEP) || (!insideRings(p, g.chartRings) && !near(p, nearest(p, g.chartRings), CURVE_KEEP))));
-    if (clear) return curve;
+  const clear = (curve: readonly Point[], keep: number) => curve.every(p => near(p, first, CURVE_KEEP + 2) || near(p, last, CURVE_KEEP + 2) || [...grounds.values()].every(g =>
+    !near(p, g.centre, g.r + keep) || (!insideRings(p, g.chartRings) && !near(p, nearest(p, g.chartRings), keep))));
+  for (const span of CURVE_SPANS) for (const ease of HEADING_EASES) {
+    const curve = gentleCurve(points, span, CHART_STEP, headings, ease);
+    if (clear(curve, CURVE_KEEP)) return curve;
+    if (!headings.start && !headings.end) break;
+  }
+  for (const ease of HEADING_EASES) {
+    const turned = turnedToHeadings(points, headings, ease);
+    if (clear(turned, 0)) return turned;
   }
   return [...points];
 }
@@ -417,7 +439,43 @@ function insideRings(p: Point, rings: readonly (readonly Point[])[]): boolean {
   return inside;
 }
 
-export function gentleCurve(points: readonly Point[], span: number, step: number, headings: Headings = {}): Point[] {
+function turnedToHeadings(curve: readonly Point[], headings: Headings, ease = 1): Point[] {
+  if (!headings.start && !headings.end) return [...curve];
+  const aim = (from: Point, to: Point) => Math.atan2(to.y - from.y, to.x - from.x);
+  const arc = [0];
+  for (let k = 1; k < curve.length; k++) arc.push(arc[k - 1]! + Math.hypot(curve[k]!.x - curve[k - 1]!.x, curve[k]!.y - curve[k - 1]!.y));
+  const total = arc.at(-1)!, window = ease * Math.min(HEADING_TURN, total), target = curve.at(-1)!;
+  if (window <= 0) return [...curve];
+  const first = headings.start ? angleBetween(Math.atan2(headings.start.y, headings.start.x), aim(curve[0]!, curve[1]!)) : 0;
+  const last = headings.end ? angleBetween(Math.atan2(headings.end.y, headings.end.x), aim(curve.at(-2)!, curve.at(-1)!)) : 0;
+  const peak = 0.5 + 0.25 * (Math.abs(first) - Math.abs(last)) / (Math.abs(first) + Math.abs(last) || 1);
+  const legs = curve.slice(1).map((point, k) => {
+    const mid = (arc[k]! + arc[k + 1]!) / 2;
+    return { step: arc[k + 1]! - arc[k]!, angle: aim(curve[k]!, point) + first * Math.max(0, 1 - mid / window) + last * Math.max(0, 1 - (total - mid) / window), bump: mid / total < peak ? mid / total / peak : (1 - mid / total) / (1 - peak) };
+  });
+  const lay = (bend: number, scale: number) => {
+    const laid = [curve[0]!];
+    for (const { step, angle, bump } of legs) {
+      const before = laid.at(-1)!, heading = angle + bend * bump;
+      laid.push({ x: before.x + scale * step * Math.cos(heading), y: before.y + scale * step * Math.sin(heading) });
+    }
+    return laid;
+  };
+  let bend = 0, scale = 1;
+  for (let round = 0; round < 8; round++) {
+    const at = (b: number, s: number) => lay(b, s).at(-1)!, now = at(bend, scale), by = at(bend + 0.01, scale), by2 = at(bend, scale + 0.01);
+    const [ax, ay, sx, sy] = [(by.x - now.x) / 0.01, (by.y - now.y) / 0.01, (by2.x - now.x) / 0.01, (by2.y - now.y) / 0.01];
+    const [dx, dy, det] = [target.x - now.x, target.y - now.y, ax * sy - sx * ay];
+    if (Math.abs(det) < 1e-9) break;
+    bend += (dx * sy - dy * sx) / det;
+    scale += (ax * dy - ay * dx) / det;
+  }
+  const laid = lay(bend, scale);
+  laid[laid.length - 1] = { x: target.x, y: target.y };
+  return laid;
+}
+
+export function gentleCurve(points: readonly Point[], span: number, step: number, headings: Headings = {}, ease = 1): Point[] {
   const walk = [0];
   for (let i = 1; i < points.length; i++) walk.push(walk[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
   const length = walk.at(-1)!, n = Math.max(headings.start || headings.end ? 2 : 0, Math.round(length / span));
@@ -429,15 +487,14 @@ export function gentleCurve(points: readonly Point[], span: number, step: number
     const a = points[i - 1]!, b = points[i]!, t = (d - walk[i - 1]!) / (walk[i]! - walk[i - 1]! || 1);
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   });
-  const reach = length / n * HEADING_REACH, [p0, pn] = [control[0]!, control[n]!];
-  const lead = headings.start ? [{ x: p0.x - reach * headings.start.x, y: p0.y - reach * headings.start.y }, p0, { x: p0.x + reach * headings.start.x, y: p0.y + reach * headings.start.y }] : [p0, p0, p0];
-  const tail = headings.end ? [{ x: pn.x - reach * headings.end.x, y: pn.y - reach * headings.end.y }, pn, { x: pn.x + reach * headings.end.x, y: pn.y + reach * headings.end.y }] : [pn, pn, pn];
-  const c = [...lead, ...control.slice(1, n), ...tail], per = Math.max(1, Math.ceil(length / n / step));
+  const c = [control[0]!, control[0]!, ...control, control[n]!, control[n]!], per = Math.max(1, Math.ceil(length / n / step));
   const out: Point[] = [];
   for (let s = 0; s + 3 < c.length; s++) for (let j = s === 0 ? 0 : 1; j <= per; j++) {
     const t = j / per, w = [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
     out.push({ x: w.reduce((sum, wk, k) => sum + wk * c[s + k]!.x, 0), y: w.reduce((sum, wk, k) => sum + wk * c[s + k]!.y, 0) });
   }
+  const turned = turnedToHeadings(out, headings, ease);
+  out.splice(0, out.length, ...turned);
   out[0] = { x: points[0]!.x, y: points[0]!.y };
   out[out.length - 1] = { x: points.at(-1)!.x, y: points.at(-1)!.y };
   return out;

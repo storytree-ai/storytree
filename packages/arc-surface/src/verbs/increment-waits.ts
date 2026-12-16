@@ -1,7 +1,7 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 
 import { releasedAsking, type ArcVerbContext } from "./context.js";
-import { NO_TOOL, actionRankOf, fieldsOf, needed, releasedBy, releaserOf } from "./verb-fields.js";
+import { NO_TOOL, actionRankOf, fieldsOf, needed, releasedBy, releaserOf, wholeNumberOf } from "./verb-fields.js";
 
 export const incrementWait = verb({
   baseSet: "process_2fba4f97e275 · Keeping owner actions current",
@@ -62,7 +62,8 @@ export const incrementUnwait = verb({
     const reason = given ?? (merged === undefined ? undefined : `pull request #${merged} merged`);
     if (reason === undefined && claim === undefined) needed(reason, "reason");
     if (merged !== undefined && releaser !== "event") throw new VerbRefusal("--merged goes with --for event", { misuse: true });
-    if (merged !== undefined && !/^[1-9]\d*$/.test(merged)) throw new VerbRefusal(`--merged is a pull request number; not "${merged}"`, { misuse: true });
+    const mergedNumber = merged === undefined ? undefined : wholeNumberOf(merged);
+    if (merged !== undefined && mergedNumber === undefined) throw new VerbRefusal(`--merged is a pull request number; not "${merged}"`, { misuse: true });
     if (claim !== undefined) {
       if (releaser !== "owner") throw new VerbRefusal("--claim goes with --for owner", { misuse: true });
       if (context.session.startsWith("person:")) throw new VerbRefusal("Run it from the agent's shell: a claim belongs to the agent session that will finish the work.");
@@ -71,7 +72,7 @@ export const incrementUnwait = verb({
       return { text: `${id} no longer waits for the owner, and ${context.session} holds it: ${claim}.` };
     }
     if (releaser !== undefined) {
-      const done = await context.library.removeWaitFor(id, releaser, { ...context.writer, reason: reason! }, merged === undefined ? undefined : { merged: Number(merged) });
+      const done = await context.library.removeWaitFor(id, releaser, { ...context.writer, reason: reason! }, mergedNumber === undefined ? undefined : { merged: mergedNumber });
       if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
       const cloudMachine = context.sessions.cloudMachine;
       const cloud = (done.fields as { machine?: string }).machine === cloudMachine;

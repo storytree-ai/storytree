@@ -2,7 +2,8 @@ import { leaveReplaced } from "@storytree/library/message-links";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import type { SchemaRecord } from "@storytree/library";
 
-import { labelOf, readsAcross, readsElsewhere, releasedAsking, valueOf, WRITE_PROJECT_INPUT, type ArcVerbContext } from "./context.js";
+import { labelOf, listOf, readsAcross, readsElsewhere, releasedAsking, valueOf, WRITE_PROJECT_INPUT, type ArcVerbContext } from "./context.js";
+import { wholeNumberOf } from "./verb-fields.js";
 
 const NO_TOOL = "the MCP server's own question tools do this";
 const PREP_FAILED = "Question prep failed";
@@ -37,8 +38,8 @@ const raise = verb({
   async act({ hold: holds, links, replaces, ...given }, context: ArcVerbContext) {
     const fields: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(given)) if (value !== undefined) fields[name] = valueOf(value);
-    if (links !== undefined) fields.links = links.split(",").map((id) => id.trim()).filter((id) => id !== "");
-    if (replaces !== undefined) fields.replaces = replaces.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    if (links !== undefined) fields.links = listOf(links, "links");
+    if (replaces !== undefined) fields.replaces = listOf(replaces, "replaces");
     const { library } = context;
     const arc = typeof fields.arc === "string" ? fields.arc : undefined;
     const increments = holds.length === 0 || arc === undefined ? [] : ((await library.arcView(arc))?.increments ?? []);
@@ -295,7 +296,7 @@ const predict = verb({
   writes: true,
   async act({ question: id, pick: given, confidence, why }, context: ArcVerbContext) {
     const word = given.trim();
-    const pick: number | "retire" | "defer" | undefined = /^[1-9]\d*$/.test(word) ? Number(word) : word === "retire" ? "retire" : word === "defer" ? "defer" : undefined;
+    const pick: number | "retire" | "defer" | undefined = wholeNumberOf(word) ?? (word === "retire" ? "retire" : word === "defer" ? "defer" : undefined);
     if (pick === undefined) throw new VerbRefusal(`--pick is an option's number, retire or defer, not "${given}"`);
     const answer = { pick, confidence: oneOf(confidence, CONFIDENCES, "--confidence"), why };
     const recorded = await context.library.predictQuestion(id, answer, context.writer).catch(refused);
@@ -392,8 +393,8 @@ const deviation = verb({
   tool: { absent: NO_TOOL },
   inputs: { days: { kind: "text", optional: true, describe: "how many days back the window reaches, 14 unless given" } },
   async act({ days: given }, { library }: ArcVerbContext) {
-    if (given !== undefined && !/^[1-9]\d*$/.test(given.trim())) throw new VerbRefusal(`--days is a whole number of days, not "${given}"`);
-    const days = given === undefined ? 14 : Number(given);
+    const days = given === undefined ? 14 : wholeNumberOf(given.trim());
+    if (days === undefined) throw new VerbRefusal(`--days is a whole number of days, not "${given}"`);
     const window = `the last ${days} day${days === 1 ? "" : "s"}`;
     const report = await library.questionDeviation(new Date(Date.now() - days * 86_400_000));
     if (report.bands.length === 0) {

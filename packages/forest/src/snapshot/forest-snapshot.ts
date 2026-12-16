@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
-import type { ForestScene } from "@storytree/forest-world/scene";
 
 export interface ForestSnapshot {
   version: 1;
   capturedAt: string;
   radius: number;
-  scene: ForestScene;
+  scene: { islands: readonly unknown[]; links?: readonly unknown[] };
   spots: [string, { x: number; y: number; z: number }][];
 }
 

@@ -152,10 +152,11 @@ function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHu
   const tests = endedTests(runningFile, root, testLimitMs);
   const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
   const unloaded = failedUnloaded(runningFile, root);
+  const skips = skippedTests(runningFile, root);
   const killedMidTest = new Set(running.filter(({ name }) => name !== undefined).map(({ file }) => file));
   const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file));
   cleanup();
-  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, unloaded, skipped };
+  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, exitHung, spared, unitLimitMs, tests, skippedTests: skips, unloaded, skipped };
   return { result, spared };
 }
 
@@ -344,10 +345,22 @@ function endedTests(runningFile, root, limitMs) {
   return readJsonLines(runningFile).flatMap((entry) => entry.event !== "end" || entry.fullName === undefined ? [] : [{
     file: path.relative(root, realPath(entry.file)).replaceAll("\\", "/"),
     name: entry.fullName,
+    test: entry.name,
+    suites: entry.suites,
+    suite: entry.suite,
     result: entry.passed ? "pass" : "fail",
     ms: Math.round(entry.ms),
     timedOut: entry.timeout === true && entry.ms >= 0.99 * limitMs,
   }]);
+}
+
+function skippedTests(runningFile, root) {
+  return readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true && entry.suites !== undefined).map((entry) => ({
+    file: path.relative(root, realPath(entry.file)).replaceAll("\\", "/"),
+    test: entry.name,
+    suites: entry.suites,
+    result: "skip",
+  }));
 }
 
 function failedUnloaded(runningFile, root) {

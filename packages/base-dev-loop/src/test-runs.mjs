@@ -20,6 +20,7 @@ function logFor(root, commit) {
 export function recordTestRun(root, tests) {
   const commit = git(root, "rev-parse", "HEAD")?.trim();
   const status = git(root, "status", "--porcelain");
+  tests = tests.filter(({ suite }) => !suite);
   if (!commit || status === undefined || tests.length === 0) return;
   if (status.split("\n").some((line) => line !== "" && !/^\S+\s+"?\.pgtest(\/|"?$)/.test(line))) return;
   const file = logFor(root, commit);

@@ -36,7 +36,7 @@ export async function keepReds(source, dir) {
   const from = (file) => path.relative(root, real(path.resolve(dir, file))).replaceAll("\\", "/");
   const ran = new Set(tests.map(({ file }) => file));
   const located = tests.map((test) => ({ ...test, file: from(test.file) }));
-  recordTestRun(root, located.filter(({ suite }) => !suite));
+  recordTestRun(root, located);
   return recordReds(root, {
     tests: located,
     unloaded: [...files].filter(([file, passed]) => !passed && !ran.has(file)).map(([file]) => from(file)),

@@ -8,6 +8,7 @@ import { putProductionBack } from "./against-main.mjs";
 import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
+import { recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
 import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, testScope, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
@@ -309,7 +310,9 @@ function keepWholeRun(units, passed) {
 
 function keepReds(runs) {
   try {
-    const notice = recordReds(root, { tests: runs.flatMap((run) => run.tests ?? []), unloaded: runs.flatMap((run) => run.unloaded ?? []), against: againstSha });
+    const tests = runs.flatMap((run) => run.tests ?? []);
+    recordTestRun(root, [...tests, ...runs.flatMap((run) => run.skippedTests ?? [])]);
+    const notice = recordReds(root, { tests, unloaded: runs.flatMap((run) => run.unloaded ?? []), against: againstSha });
     if (notice) console.log(`test harness: ${notice}`);
   } catch (error) {
     console.log(`test harness: could not keep this run's failing tests in .pgtest/red-runs.jsonl: ${error.message}`);

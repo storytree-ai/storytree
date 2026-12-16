@@ -469,3 +469,87 @@ test('4.48 a stretch too short for a curve of its own still leaves along a headi
   assert.deepEqual([arrives[0], arrives.at(-1)], [line[0], line.at(-1)], 'both ends kept');
   assert.ok(Math.abs(Math.abs(last(arrives)) - 90) < 20 && last(arrives) < 0, `it arrives along its end heading (${last(arrives).toFixed(0)} degrees, not -90)`);
 });
+
+const shortStretchEnds = (routes: ReturnType<typeof laneRoutes>) => routes.flatMap(route => {
+  const walk = [0];
+  route.points.slice(1).forEach((p, i) => walk.push(walk[i]! + p.distanceTo(route.points[i]!)));
+  const runs: { id: string; from: number; to: number }[] = [];
+  route.stretches.forEach((id, i) => {
+    const last = runs.at(-1);
+    if (last && last.id === id) last.to = walk[i]!;
+    else runs.push({ id: id!, from: last ? last.to : 0, to: walk[i]! });
+  });
+  const steps = evenly(route.points, 0.5).map((p, i, all) => (i ? p.clone().sub(all[i - 1]!).normalize() : null)).slice(1) as Vector3[];
+  const between = (a: Vector3, b: Vector3) => Math.acos(Math.min(1, a.dot(b))) * 180 / Math.PI;
+  return runs.filter(run => run.to - run.from < 16).flatMap(run => [run.from, run.to].map(at => {
+    const inside = steps.map((_, i) => i).filter(i => i * 0.5 >= at - 8 && i * 0.5 <= at + 8);
+    const half = inside.slice(1).map(i => between(steps[i]!, steps[i - 1]!));
+    const four = inside.filter(i => i + 8 < steps.length).map(i => between(steps[i]!, steps[i + 8]!));
+    return {
+      name: `${route.from}->${route.to} stretch ${run.id} (${(run.to - run.from).toFixed(1)} units) at ${at.toFixed(1)}`,
+      dock: run.from === 0 || run.to === walk.at(-1), length: run.to - run.from,
+      half: Math.max(0, ...half), four: Math.max(0, ...four),
+    };
+  }));
+});
+const crowded = (islands: readonly (readonly [string, number, number, number])[], links: readonly string[]) => {
+  const pairs = links.map(link => { const [from, to] = link.split('>'); return { from: from!, to: to! }; });
+  const fourTrees = (story: string): Island => ({ ...island(story, []), trees: Array.from({ length: 4 }, (_, i) => ({ capability: `${story}${i + 1}`, form: 'green' as const, status: 'healthy' as const, contracts: 1, x: i % 3, z: Math.floor(i / 3), scale: 1, turn: 0 })) });
+  const plan = buildPlanetPathways({ islands: islands.map(([story]) => fourTrees(story)), links: pairs }, new Map(islands.map(([story, x, y, z]) => [story, { x, y, z }])), R);
+  return { plan, routes: laneRoutes(plan.lanes, pairs.map(link => ({ ...link, dir: 'down' as const }))) };
+};
+const expectGentle = (scenes: readonly (readonly [readonly (readonly [string, number, number, number])[], readonly string[]])[], dock: boolean) => {
+  const bends: string[] = [];
+  let measured = 0;
+  scenes.forEach(([islands, links], scene) => {
+    const { plan, routes } = crowded(islands, links);
+    assert.ok(islands.every(([story]) => plan.plates.has(story)), `every island of scene ${scene} is laid`);
+    const ends = shortStretchEnds(routes).filter(end => end.dock === dock);
+    assert.ok(ends.length > 0, `scene ${scene} leaves a stretch under 16 units ${dock ? 'into a dock' : 'between two junctions'}`);
+    for (const end of ends) {
+      measured++;
+      assert.ok(end.half < 150, `${end.name} in scene ${scene} is a U-turn, which the contract leaves out`);
+      if (end.half > 10) bends.push(`${end.name} in scene ${scene} turns ${end.half.toFixed(1)} degrees in one half-unit step`);
+      if (end.four > 30) bends.push(`${end.name} in scene ${scene} turns ${end.four.toFixed(1)} degrees over 4 units`);
+    }
+  });
+  assert.ok(measured > 0);
+  assert.deepEqual(bends, [], 'within 8 units of a junction or dock of a stretch under 16 units, no half-unit step turns over 10 degrees and no 4 units over 30');
+};
+
+test('4.49 a stretch under 16 units from a junction into a dock bends gently: within 8 units of either end no half-unit step turns more than 10 degrees from the one before and none more than 30 degrees from the step 4 units on', () => {
+  expectGentle([
+    [[['a', 13.73, -64.17, 207.89], ['b', 127.23, 71.41, 161.98], ['c', 98.93, -51.46, 187.32], ['d', -105.22, -91.69, 167.47], ['e', -102.81, 18.38, 191.35]],
+      ['a1>b1', 'b1>e1', 'b1>a1', 'c1>e1', 'd1>a1', 'e1>a1']],
+    [[['a', 78.84, -23.43, 201.89], ['b', -32.16, 17.29, 214.92], ['c', -79.88, 101.74, 175.47], ['d', 0.14, 108.09, 189.31]],
+      ['a1>b1', 'a1>d1', 'b1>a1', 'c1>a1', 'd1>c1']],
+  ], true);
+});
+
+test('4.49 a stretch under 16 units between two junctions bends gently: within 8 units of either end no half-unit step turns more than 10 degrees from the one before and none more than 30 degrees from the step 4 units on', () => {
+  expectGentle([
+    [[['a', 69.6, -129, 161.36], ['b', -0.84, 41.66, 213.98], ['c', 123.4, -37.74, 175.7]],
+      ['a1>b1', 'b1>c1', 'c1>a1']],
+    [[['a', 26.28, -113.32, 184.37], ['b', -33.18, -60.26, 206.86], ['c', -86.84, -128.89, 152.87], ['d', 86.38, -55.03, 192.44]],
+      ['b1>a1', 'b1>d1', 'c1>d1', 'd1>a1', 'd1>c1']],
+  ], false);
+});
+
+test('4.49 where land crowds a stretch under 16 units so no wide curve keeps two units off it, the stretch still leaves and arrives along the headings it is given, keeps both its ends, stays near its routed line and off the land', () => {
+  const line = Array.from({ length: 17 }, (_, i) => ({ x: i * 0.8, y: 0 }));
+  const rise = 25 * Math.PI / 180, headings = { start: { x: Math.cos(rise), y: Math.sin(rise) }, end: { x: Math.cos(rise), y: -Math.sin(rise) } };
+  const [x0, y0, x1, y1] = [5, 2.4, 8, 5];
+  const land = { centre: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, r: Math.hypot(x1 - x0, y1 - y0) / 2,
+    chartRings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: x!, y: y!, local: { x: x!, z: y! } }))] };
+  const coast = (p: { x: number; y: number }) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(y0 - p.y, 0, p.y - y1));
+  const open = clearOfLand(line, new Map(), headings);
+  assert.ok(Math.min(...open.filter(p => p.x > 4 && p.x < 9).map(coast)) < 2, 'the same stretch in open sea arches within two units of that land, so no wide curve keeps clear of it');
+  const curve = clearOfLand(line, new Map([['c', land]]), headings);
+  const degrees = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  assert.deepEqual([curve[0], curve.at(-1)], [line[0], line.at(-1)], 'both ends kept exactly');
+  assert.ok(Math.abs(degrees(curve[0]!, curve[1]!) - 25) < 10, `it leaves along its start heading (${degrees(curve[0]!, curve[1]!).toFixed(0)} degrees, not 25)`);
+  assert.ok(Math.abs(degrees(curve.at(-2)!, curve.at(-1)!) + 25) < 10, `it arrives along its end heading (${degrees(curve.at(-2)!, curve.at(-1)!).toFixed(0)} degrees, not -25)`);
+  assert.ok(curve.every(p => coast(p) > 0), 'never on the land');
+  const off = Math.max(...curve.map(p => Math.min(...line.map(q => Math.hypot(p.x - q.x, p.y - q.y)))));
+  assert.ok(off > 0.5 && off < 2, `bent to its headings, never ${off.toFixed(2)} units off its routed line, well within its clearance of a coast`);
+});

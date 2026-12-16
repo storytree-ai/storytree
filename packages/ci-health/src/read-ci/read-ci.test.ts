@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { removeTemp } from "@storytree/test-waits";
 
 import { connect, type Library } from "@storytree/library";
@@ -583,4 +584,15 @@ test("3.26 · reading a project's CI returns every contract-numbered test of the
   assert.deepEqual(read.written && read.uncredited, [
     { test: "tests/test_api.py::test_1_2_answers", number: "1.2", reason: "no story's folder holds its file", story },
   ], "the checkout's two TAP tests are credited, so only the root's pytest test is named");
+});
+
+test("3.2 · repositoryOf gives every row of the shared GitHub remotes table its owner/name answer, or none", () => {
+  for (const row of GITHUB_REMOTES) {
+    const said = JSON.stringify(row.remote.slice(0, 80));
+    const started = performance.now();
+    const read = repositoryOf(row.remote);
+    const took = performance.now() - started;
+    assert.equal(read, row.repository === undefined ? undefined : `${row.repository.owner}/${row.repository.name}`, said);
+    if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
+  }
 });

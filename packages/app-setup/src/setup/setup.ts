@@ -149,6 +149,12 @@ function rootMarkerIn(folder: string): RootMarker | undefined {
   return { both: existsSync(path.join(folder, PROJECT_FILE)), tracked };
 }
 
+const GITHUB_REMOTE = /^(?:git@github\.com(?:-[\w.-]+)?:|ssh:\/\/git@github\.com(?:-[\w.-]+)?\/|https:\/\/github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+
+export function isGitHubOrigin(origin: string): boolean {
+  return GITHUB_REMOTE.test(origin.trim());
+}
+
 function repositoryLack(folder: string): SetupReport["repository"] {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   try {
@@ -163,7 +169,7 @@ function repositoryLack(folder: string): SetupReport["repository"] {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "no origin";
   }
   const workflows = path.join(folder, ".github", "workflows");
-  const github = origin.split("github.com").slice(1).some((rest) => /^(?:[:/]|-[^:/]+:)/.test(rest));
+  const github = isGitHubOrigin(origin);
   const read = github && existsSync(workflows) && readdirSync(workflows).some((file) => /\.ya?ml$/.test(file));
   return read ? undefined : "no CI";
 }

@@ -7,9 +7,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
+import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { removeTemp } from "@storytree/test-waits";
 
 import { loopsInside, main, slugOf } from "./reclone.mjs";
+import * as reclone from "./reclone.mjs";
 
 const run = promisify(execFile);
 const git = async (args, cwd) => (await run("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd })).stdout.trim();
@@ -165,6 +167,23 @@ test("9.1 · a re-clone from GitHub keeps the SSH host the old checkout pushed t
   assert.deepEqual(set, ["git@github.com-storytree:storytree-ai/storytree.git"]);
 });
 
+test("9.1 · a re-clone whose old checkout pushed over HTTPS still pushes over SSH to git@github.com:<owner>/<repository>.git", async (t) => {
+  const m = await machine(t);
+  await git(["config", "remote.origin.pushurl", "https://github.com/someone/old.git"], m.checkout);
+  const set = [], lines = [];
+  const x = {
+    install: async () => {}, check: async () => "",
+    git: async (args, cwd) => {
+      if (args[0] === "clone") return (await run("git", ["clone", "-q", "--", m.repos.new, args.at(-1)], { cwd })).stdout;
+      if (args[0] === "config" && args[1] === "remote.origin.pushurl") set.push(args[2]);
+      return (await run("git", args, { cwd })).stdout;
+    },
+  };
+  const box = { say: (line) => lines.push(line), now: NOW, x, runningInside: () => [], env: { LANES_DIR: join(m.root, "no-lanes") } };
+  assert.equal(await main(["--checkout", m.checkout, "--repo", "https://github.com/storytree-ai/storytree.git", "--apply"], box), 0, lines.join("\n"));
+  assert.deepEqual(set, ["git@github.com:storytree-ai/storytree.git"]);
+});
+
 test("9.1 · a re-clone given an SSH host-alias repository URL reads its owner and repository, clones from the URL unchanged and pushes over the alias the old checkout used", async (t) => {
   const alias = "git@github.com-storytree:storytree-ai/storytree.git";
   assert.equal(slugOf(alias), "storytree-ai/storytree");
@@ -202,4 +221,36 @@ test("9.1 · the dispatcher's loops running inside a checkout are found by their
   await at("80", checkout);
   await at("81", checkout, "bash -c ps -eo args | grep launch-pool.sh run; node pause.mjs resume");
   assert.deepEqual(loopsInside(checkout, proc), ["77"]);
+});
+
+test("9.1 · slugOf gives every GitHub row of the shared remotes table its owner/name and refuses every other row as not a GitHub repository URL", () => {
+  for (const row of GITHUB_REMOTES) {
+    const said = JSON.stringify(row.remote.slice(0, 80));
+    const started = performance.now();
+    let slug, thrown;
+    try {
+      slug = slugOf(row.remote);
+    } catch (error) {
+      thrown = error;
+    }
+    const took = performance.now() - started;
+    if (row.repository === undefined) {
+      assert.match(String(thrown?.message), /not a GitHub repository URL/, said);
+    } else {
+      assert.equal(thrown, undefined, `${said} threw ${thrown?.message}`);
+      assert.equal(slug, `${row.repository.owner}/${row.repository.name}`, said);
+    }
+    if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
+  }
+});
+
+test("9.1 · pushHostOf gives every row of the shared remotes table the SSH host it pushes through, and none for a row with no SSH host", () => {
+  for (const row of GITHUB_REMOTES) {
+    const said = JSON.stringify(row.remote.slice(0, 80));
+    const started = performance.now();
+    const host = reclone.pushHostOf(row.remote);
+    const took = performance.now() - started;
+    assert.equal(host, row.host, said);
+    if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
+  }
 });

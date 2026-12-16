@@ -25,10 +25,17 @@ export function worktreesOf(porcelain) {
   });
 }
 
+const GITHUB_REMOTE = /^(?:git@(github\.com(?:-[\w.-]+)?):|ssh:\/\/git@(github\.com(?:-[\w.-]+)?)\/|https:\/\/github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+
 export function slugOf(url) {
-  const found = /(?:^|[@/])github\.com(?:-[\w.-]+)?[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url);
+  const found = GITHUB_REMOTE.exec(url.trim());
   if (!found) throw new Error(`not a GitHub repository URL: ${url}`);
-  return found[1];
+  return `${found[3]}/${found[4]}`;
+}
+
+export function pushHostOf(pushUrl) {
+  const found = GITHUB_REMOTE.exec(pushUrl.trim());
+  return found?.[1] ?? found?.[2];
 }
 
 export async function planReclone({ checkout, repo, lanes, stamp, x }) {
@@ -50,7 +57,7 @@ export async function planReclone({ checkout, repo, lanes, stamp, x }) {
   if (moved.length) steps.push({ say: `repair the moved-aside checkout's links to its ${moved.length} worktree${moved.length === 1 ? "" : "s"}`, act: () => x.git(["worktree", "repair", ...moved], aside) });
   steps.push({ say: `clone ${repo} into ${checkout}`, act: () => x.git(["clone", "--quiet", "--", repo, checkout], resolve(checkout, "..")) });
   if (pushUrl) {
-    const host = /^git@(github\.com(?:-[\w.-]+)?):/.exec(pushUrl)?.[1] ?? "github.com";
+    const host = pushHostOf(pushUrl) ?? "github.com";
     const url = /github\.com/.test(repo) ? `git@${host}:${slugOf(repo)}.git` : repo;
     steps.push({ say: `push over SSH, as the old checkout did (${url})`, act: () => x.git(["config", "remote.origin.pushurl", url], checkout) });
   }

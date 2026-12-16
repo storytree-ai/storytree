@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
+import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { removeTemp } from "@storytree/test-waits";
 
 import { main, planRules, poolRules, prepareCheckout, PUSH_URL, runPool } from "./launch.mjs";
+import * as launch from "./launch.mjs";
 import { codeVersion } from "./queue.mjs";
 import { versionsAfterEachEdit } from "./testing/code-repo.mjs";
 import { box, folder, now, poolWork } from "./testing/launch-box.mjs";
@@ -526,4 +528,15 @@ test("3.54 · `pool` runs the policy step it is given before it surveys: an unre
   assert.equal(await main(["pool"], b), 0);
   assert.equal(b.events.includes("lane"), false, "no lane ran");
   assert.ok(b.lines.some((line) => /pool stopped: the library cannot be reached \(connect ECONNREFUSED 127\.0\.0\.1:5432\).*\(ADR-1455 D2\)/.test(line)), b.lines.join("\n"));
+});
+
+test("3.5 · githubRepository gives every row of the shared GitHub remotes table its owner/name answer, or none", () => {
+  for (const row of GITHUB_REMOTES) {
+    const said = JSON.stringify(row.remote.slice(0, 80));
+    const started = performance.now();
+    const read = launch.githubRepository(row.remote);
+    const took = performance.now() - started;
+    assert.equal(read, row.repository === undefined ? undefined : `${row.repository.owner}/${row.repository.name}`, said);
+    if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
+  }
 });

@@ -66,7 +66,14 @@ export function githubRepository(folder: string): { owner: string; name: string 
   } catch {
     return undefined;
   }
-  const match = /github\.com(?:-[^:/]+:|[:/])([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(url);
+  return repositoryOfRemote(url);
+}
+
+const GITHUB_REMOTE = /^(?:git@github\.com(?:-[\w.-]+)?:|ssh:\/\/git@github\.com(?:-[\w.-]+)?\/|https:\/\/github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+const SSH_GITHUB_REMOTE = /^(?:git@github\.com(?:-[\w.-]+)?:|ssh:\/\/git@github\.com(?:-[\w.-]+)?\/)(.+)$/;
+
+export function repositoryOfRemote(url: string): { owner: string; name: string } | undefined {
+  const match = GITHUB_REMOTE.exec(url.trim());
   return match === null ? undefined : { owner: match[1]!, name: match[2]! };
 }
 
@@ -97,8 +104,8 @@ function checkoutTop(folder: string): string {
   }
 }
 
-function cloneable(repository: string): string {
-  const ssh = /^git@github\.com(?:-[^:]+)?:(.+)$/.exec(repository);
+export function cloneable(repository: string): string {
+  const ssh = repositoryOfRemote(repository) === undefined ? null : SSH_GITHUB_REMOTE.exec(repository.trim());
   return ssh === null ? repository : `https://github.com/${ssh[1]}`;
 }
 

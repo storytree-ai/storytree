@@ -5,7 +5,7 @@ import { buildCapture, buildFolder, captureSeed, runCapture } from '../../../../
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../src/planet/PlanetWorldCanvas.tsx';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pictures = path.join(here, '../../src/planet/evidence', 'smooth-lanes');
+const pictures = path.join(here, '../../src/planet/evidence', process.env.SMOOTH_LANES_FOLDER ?? 'smooth-lanes');
 const label = process.env.SMOOTH_LANES_LABEL ?? 'after';
 const { seed, survey } = captureSeed('code-rows');
 const dist = buildFolder(here, label);

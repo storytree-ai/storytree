@@ -22,6 +22,7 @@ export type { AppliedPending, Pended, PendingChange, PlanChange, SettledPending,
 
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
+const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
 const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "appendBody", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "estimateHours", "escape"]);
 
@@ -83,7 +84,7 @@ export class WorkInFlight {
         ? { status: "proposal" as const, parked: new Date().toISOString() }
         : { status: "closed" as const, outcome: outcomeOf(outcome), ...escapeAnswer(fields.escape, outcome) };
       const added = await this.#records.create("increment", { ...fields, ...(waitsFor === undefined || waitsFor.length === 0 ? { waitsFor: undefined } : { waitsFor }), ...lifecycle }, options);
-      if (outcome !== undefined) await this.#offerFindings(added, outcome, options);
+      if (outcome !== undefined) await this.#offerFindings(added, outcome, options, true);
       return added;
     });
   }
@@ -140,11 +141,31 @@ export class WorkInFlight {
     });
   }
 
-  async #offerFindings({ id, fields }: SchemaRecord<"increment">, close: CloseInput, options?: WriteOptions): Promise<void> {
+  async #openedAt({ id, createdAt }: SchemaRecord<"increment">): Promise<number> {
+    let opened = Date.parse(createdAt);
+    let active = false;
+    for (const change of await this.#records.history({ id })) {
+      const now = (this.#records.current(change.record).fields as FieldsOf<"increment">).status === "active";
+      if (now && !active) opened = Date.parse(change.at);
+      active = now;
+    }
+    return opened;
+  }
+
+  async #askedSince(increment: SchemaRecord<"increment">): Promise<boolean> {
+    const { id, fields } = increment;
+    const opened = await this.#openedAt(increment);
+    const own = new Set([id, ...[fields.body, ...(fields.links ?? [])].flatMap((text) => text.match(RESEARCH) ?? [])]);
+    return (await this.#records.select("question", ["links"])).some((question) => Date.parse(question.createdAt) > opened && (question.fields.links ?? []).some((link) => own.has(link)));
+  }
+
+  async #offerFindings(increment: SchemaRecord<"increment">, close: CloseInput, options?: WriteOptions, bornClosed = false): Promise<void> {
+    const { id, fields } = increment;
     if (close.disposition !== "landed" || close.pr !== undefined || close.note === undefined) return;
     const from = [fields.body, ...(fields.links ?? [])].join("\n");
     if (!FROM_HIS_ANSWER.test(from)) return;
     if ((close.note.match(QUESTION) ?? []).some((question) => !from.includes(question))) return;
+    if (!bornClosed && (await this.#askedSince(increment))) return;
     const fyi = { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString() };
     await this.#records.create("fyi", fyi, options);
   }

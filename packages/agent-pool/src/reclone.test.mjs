@@ -167,6 +167,23 @@ test("9.1 · a re-clone from GitHub keeps the SSH host the old checkout pushed t
   assert.deepEqual(set, ["git@github.com-storytree:storytree-ai/storytree.git"]);
 });
 
+test("9.1 · a re-clone whose old checkout pushed over HTTPS still pushes over SSH to git@github.com:<owner>/<repository>.git", async (t) => {
+  const m = await machine(t);
+  await git(["config", "remote.origin.pushurl", "https://github.com/someone/old.git"], m.checkout);
+  const set = [], lines = [];
+  const x = {
+    install: async () => {}, check: async () => "",
+    git: async (args, cwd) => {
+      if (args[0] === "clone") return (await run("git", ["clone", "-q", "--", m.repos.new, args.at(-1)], { cwd })).stdout;
+      if (args[0] === "config" && args[1] === "remote.origin.pushurl") set.push(args[2]);
+      return (await run("git", args, { cwd })).stdout;
+    },
+  };
+  const box = { say: (line) => lines.push(line), now: NOW, x, runningInside: () => [], env: { LANES_DIR: join(m.root, "no-lanes") } };
+  assert.equal(await main(["--checkout", m.checkout, "--repo", "https://github.com/storytree-ai/storytree.git", "--apply"], box), 0, lines.join("\n"));
+  assert.deepEqual(set, ["git@github.com:storytree-ai/storytree.git"]);
+});
+
 test("9.1 · a re-clone given an SSH host-alias repository URL reads its owner and repository, clones from the URL unchanged and pushes over the alias the old checkout used", async (t) => {
   const alias = "git@github.com-storytree:storytree-ai/storytree.git";
   assert.equal(slugOf(alias), "storytree-ai/storytree");

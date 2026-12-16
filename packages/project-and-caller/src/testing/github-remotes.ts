@@ -30,5 +30,5 @@ export const GITHUB_REMOTES: readonly GitHubRemoteRow[] = [
   { remote: "/home/me/github.com/acme/shop", repository: undefined },
   { remote: "see github.com/acme/shop for details", repository: undefined },
   { remote: "", repository: undefined },
-  { remote: "github.com-".repeat(3000) + "!", repository: undefined, withinMs: 50 },
+  { remote: "github.com-".repeat(30000) + "!", repository: undefined, withinMs: 1000 },
 ];

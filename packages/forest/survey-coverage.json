@@ -1,7 +1,8 @@
 {
  "src/actions/catalogue.ts": {
-  "3": 29,
-  "8": 2
+  "3": 7,
+  "8": 2,
+  "13": 22
  },
  "src/agent-claims/agent-claims.ts": {
   "3": 14,
@@ -17,8 +18,8 @@
   "7": 7
  },
  "src/code-survey/read-survey.ts": {
-  "1": 6,
-  "3": 6
+  "3": 6,
+  "12": 6
  },
  "src/door/lag-measures.ts": {
   "8": 4
@@ -53,16 +54,18 @@
   "7": 29
  },
  "src/planet-places/planet-places.ts": {
-  "1": 23,
+  "1": 9,
   "3": 151,
   "4": 1,
   "5": 4,
-  "7": 3
+  "7": 3,
+  "9": 14
  },
  "src/planet-places/sheet-places.ts": {
-  "1": 25,
+  "1": 18,
   "3": 303,
-  "5": 10
+  "5": 10,
+  "9": 7
  },
  "src/render/forest-reading.ts": {
   "3": 147,
@@ -101,17 +104,18 @@
   "7": 685
  },
  "src/snapshot/evidence-seed.ts": {
-  "3": 188
+  "14": 188
  },
  "src/snapshot/forest-snapshot.ts": {
-  "3": 3
+  "14": 3
  },
  "src/story-nodes/story-nodes.ts": {
-  "1": 353,
+  "1": 152,
   "3": 2127,
   "4": 28,
   "5": 43,
-  "7": 28
+  "7": 28,
+  "9": 201
  },
  "src/territories/drawn-islands.ts": {
   "4": 114
@@ -125,7 +129,7 @@
  },
  "src/territories/island-route.ts": {
   "3": 11725,
-  "4": 3961
+  "4": 4060
  },
  "src/territories/kept-layout.ts": {
   "1": 4,

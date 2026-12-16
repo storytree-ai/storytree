@@ -524,6 +524,8 @@ test("4.34 · on Windows a process listing that fails or never settles kills not
     const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs: 8_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses: () => listing.read(), stdio: "ignore" });
     assert.notEqual(result.code, 0, kind);
     assert.equal(result.timedOut, true, `${kind}: no reading, no kill at the 2 s grace, so the unit's 8 s limit killed it`);
+    assert.deepEqual(result.exitHung, [], `${kind}: the watch killed nothing`);
+    assert.deepEqual(relative(root, result.idle), ["nested/exit-hang.test.mjs"], kind);
     const reason = unitReason(result, root);
     assert.match(reason, /nested\/exit-hang\.test\.mjs: its last reported test ended, and its process sat idle without exiting/, `${kind}: ${reason}`);
     assert.doesNotMatch(reason, /a file may be stuck loading/, kind);
@@ -660,6 +662,7 @@ test("4.35 · on Windows a capture whose process listing fails still saves what 
   const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env, evidence, unitLimitMs: 8_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses: () => Promise.reject(new Error("Get-CimInstance: access denied")), windowsThreads: async () => [], stdio: "ignore" });
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, true, "no reading, no kill at the grace: killed at the unit's 8 s limit");
+  assert.deepEqual(relative(root, result.idle), ["nested/exit-hang.test.mjs"]);
   assert.equal(existsSync(path.join(folder(), "result.json")), true);
   const capture = JSON.parse(readFileSync(path.join(folder(), "exit-capture.json"), "utf8"));
   assert.equal(capture.error, "Get-CimInstance: access denied");
@@ -684,6 +687,7 @@ test("4.35 · on Windows the capture runs before the unit's limit kills a unit w
   const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env, evidence, unitLimitMs: 8_000, exitGraceMs: 2_000, platform: "win32", windowsProcesses, windowsThreads, stdio: "ignore", onSpawn: (child) => (runner = child) });
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, true, "the first listing never settled, so only the unit's 8 s limit killed it");
+  assert.deepEqual(relative(root, result.idle), ["nested/exit-hang.test.mjs"]);
   assert.equal(existsSync(path.join(folder(), "result.json")), true);
   const capture = JSON.parse(readFileSync(path.join(folder(), "exit-capture.json"), "utf8"));
   assert.deepEqual(capture.files, [{ file: "nested/exit-hang.test.mjs", lastEnded: "passes", alive: true }]);

@@ -87,21 +87,102 @@ export function laneRoutes(plan: PlanetLanes, lit: readonly LitLink[]): LaneRout
   });
 }
 
-function alongChain(plan: Pick<PlanetLanes, 'segments'>, chain: readonly { id: string; reversed: boolean }[]): { points: Vector3[]; widths: number[]; stretches: string[]; length: number; width: number } {
+function alongChain(plan: Pick<PlanetLanes, 'segments'>, chain: readonly { id: string; reversed: boolean }[]): { points: Vector3[]; widths: number[]; stretches: (string | undefined)[]; length: number; width: number } {
   const segments = new Map(plan.segments.map(segment => [segment.id, segment]));
-  const points: Vector3[] = [], widths: number[] = [], stretches: string[] = [];
-  for (const ref of chain) {
+  const parts = chain.map(ref => {
     const segment = segments.get(ref.id)!;
-    for (const point of ref.reversed ? [...segment.points].reverse() : segment.points) {
+    return { id: ref.id, points: ref.reversed ? [...segment.points].reverse() : [...segment.points], before: [] as Vector3[] };
+  });
+  for (let i = 1; i < parts.length; i++) {
+    const bridged = bridge(parts[i - 1]!.points, parts[i]!.points);
+    if (bridged === undefined) continue;
+    parts[i - 1]!.points = bridged.into;
+    parts[i]!.points = bridged.out;
+    parts[i]!.before = bridged.between;
+  }
+  const points: Vector3[] = [], widths: number[] = [], stretches: (string | undefined)[] = [];
+  for (const part of parts) {
+    for (const [point, id] of [...part.before.map(p => [p, undefined] as const), ...part.points.map(p => [p, part.id] as const)]) {
       if (points.length === 0 || points.at(-1)!.distanceTo(point) > 1e-9) {
         points.push(point);
         widths.push(LANE_STRAND.width);
-        stretches.push(ref.id);
+        stretches.push(id);
       }
     }
   }
   const length = points.slice(1).reduce((sum, point, i) => sum + point.distanceTo(points[i]!), 0);
   return { points, widths, stretches, length, width: LANE_STRAND.width };
+}
+
+const BRIDGE_TURN = 50, BRIDGE_LOOK = 4, BRIDGE_TRIMS = [4, 6, 8, 12, 16, 24], BRIDGE_PULLS = [0.4, 0.6, 0.9], BRIDGE_STEP = 0.5, BRIDGE_HALF = 8, BRIDGE_FOUR = 25, BRIDGE_SPAN = 8;
+
+const degrees = (a: Vector3, b: Vector3) => Math.acos(Math.min(1, Math.max(-1, a.dot(b)))) * 180 / Math.PI;
+
+const direction = (from: Vector3, to: Vector3) => to.clone().sub(from).normalize();
+
+const evenly = (points: readonly Vector3[], step: number) => {
+  const out = [points[0]!.clone()];
+  let carry = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!, length = a.distanceTo(b);
+    let d = step - carry;
+    for (; d <= length; d += step) out.push(a.clone().lerp(b, d / length));
+    carry = length - (d - step);
+  }
+  return out;
+};
+
+const bends = (points: readonly Vector3[]) => {
+  const steps = evenly(points, BRIDGE_STEP).map((p, i, all) => i === 0 ? undefined : direction(all[i - 1]!, p)).slice(1) as Vector3[];
+  return {
+    half: Math.max(0, ...steps.slice(1).map((step, i) => degrees(step, steps[i]!))),
+    four: Math.max(0, ...steps.slice(BRIDGE_SPAN).map((step, i) => degrees(step, steps[i]!))),
+  };
+};
+
+function reach(points: readonly Vector3[], from: number, step: 1 | -1, distance: number): number {
+  let walked = 0, k = from;
+  while (k + step >= 0 && k + step < points.length && walked < distance) {
+    walked += points[k]!.distanceTo(points[k + step]!);
+    k += step;
+  }
+  return k;
+}
+
+const lengthOf = (points: readonly Vector3[]) => points.slice(1).reduce((sum, p, i) => sum + p.distanceTo(points[i]!), 0);
+
+function bezier(a: Vector3, b: Vector3, c: Vector3, d: Vector3, steps: number): Vector3[] {
+  const radius = [a.length(), d.length()];
+  return Array.from({ length: steps - 1 }, (_, i) => {
+    const t = (i + 1) / steps, u = 1 - t;
+    const p = a.clone().multiplyScalar(u * u * u).addScaledVector(b, 3 * u * u * t).addScaledVector(c, 3 * u * t * t).addScaledVector(d, t * t * t);
+    return p.normalize().multiplyScalar(radius[0]! + (radius[1]! - radius[0]!) * t);
+  });
+}
+
+function bridge(into: readonly Vector3[], out: readonly Vector3[]): { into: Vector3[]; out: Vector3[]; between: Vector3[] } | undefined {
+  if (into.length < 3 || out.length < 3 || into.at(-1)!.distanceTo(out[0]!) > 1e-6) return undefined;
+  const junction = into.at(-1)!;
+  const arriving = direction(into[reach(into, into.length - 1, -1, BRIDGE_LOOK)]!, junction), leaving = direction(junction, out[reach(out, 0, 1, BRIDGE_LOOK)]!);
+  if (degrees(arriving, leaving) <= BRIDGE_TURN) return undefined;
+  const room = [lengthOf(into) * 0.45, lengthOf(out) * 0.45];
+  let best: { into: Vector3[]; out: Vector3[]; between: Vector3[]; worst: number } | undefined;
+  for (const trim of BRIDGE_TRIMS) {
+    const i = reach(into, into.length - 1, -1, Math.min(trim, room[0]!)), j = reach(out, 0, 1, Math.min(trim, room[1]!));
+    if (i < 1 || j > out.length - 2) continue;
+    const from = into[i]!, to = out[j]!, chord = from.distanceTo(to);
+    const exit = direction(into[i - 1]!, from), entry = direction(to, out[j + 1]!);
+    for (const pull of BRIDGE_PULLS) {
+      const a = from.clone().addScaledVector(exit, pull * chord), b = to.clone().addScaledVector(entry, -pull * chord);
+      const steps = Math.max(4, Math.ceil(lengthOf([from, a, b, to]) / BRIDGE_STEP));
+      const between = bezier(from, a, b, to, steps);
+      const seen = bends([...into.slice(reach(into, i, -1, BRIDGE_SPAN * BRIDGE_STEP), i + 1), ...between, ...out.slice(j, reach(out, j, 1, BRIDGE_SPAN * BRIDGE_STEP) + 1)]);
+      const worst = Math.max(seen.half / BRIDGE_HALF, seen.four / BRIDGE_FOUR);
+      if (best === undefined || worst < best.worst) best = { into: into.slice(0, i + 1), out: out.slice(j), between, worst };
+      if (worst < 1) return best;
+    }
+  }
+  return best;
 }
 
 type Ref = readonly [string, boolean];
@@ -218,6 +299,10 @@ function offsetsAlong(laid: Laid, route: number, bundles: ReadonlyMap<string, Bu
       const ease = Math.min(1, w / fan(runs[0]!.id), (total - w) / fan(runs.at(-1)!.id));
       offset[k] = o * smooth(Math.max(0, Number.isNaN(ease) ? 0 : ease));
     }
+  });
+  runs.slice(1).forEach((run, i) => {
+    const before = runs[i]!, span = arc[run.first]! - arc[before.last]!;
+    for (let k = before.last + 1; k < run.first; k++) offset[k] = offset[before.last]! + (offset[run.first]! - offset[before.last]!) * smooth((arc[k]! - arc[before.last]!) / span);
   });
   return offset;
 }

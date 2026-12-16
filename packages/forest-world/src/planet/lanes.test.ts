@@ -651,3 +651,42 @@ test('4.49 on storytree\'s own map the short stretches at the docks of Context a
   ]);
   assert.equal(bends.length, 0, `${bends.length} bends: ${bends.join('; ')}`);
 });
+
+test('4.51 on storytree\'s own map at rest, at each junction of three stretches the two carrying the most linked story pairs run straight through: within 8 units either side no half-unit step turns more than 10 degrees', () => {
+  const { plan } = mapAsDrawn();
+  const stretches = restLanes(plan.lanes);
+  const junctions: { at: Vector3; arms: { stretch: (typeof stretches)[number]; out: Vector3[] }[] }[] = [];
+  for (const stretch of stretches) for (const end of [0, stretch.points.length - 1]) {
+    const at = stretch.points[end]!;
+    const out = end === 0 ? stretch.points : [...stretch.points].reverse();
+    const junction = junctions.find(j => j.at.distanceTo(at) < 1e-6);
+    if (junction) junction.arms.push({ stretch, out });
+    else junctions.push({ at, arms: [{ stretch, out }] });
+  }
+  const within = (out: readonly Vector3[], reach: number) => {
+    const kept = [out[0]!];
+    let walked = 0;
+    for (let i = 1; i < out.length && walked < reach; i++) {
+      const step = out[i]!.distanceTo(out[i - 1]!);
+      kept.push(walked + step <= reach ? out[i]! : out[i - 1]!.clone().lerp(out[i]!, (reach - walked) / step));
+      walked += step;
+    }
+    return kept;
+  };
+  const kinks: string[] = [];
+  let measured = 0;
+  for (const { at, arms } of junctions.filter(j => j.arms.length === 3)) {
+    const [first, second, third] = [...arms].sort((a, b) => b.stretch.pairs - a.stretch.pairs);
+    if (!(second!.stretch.pairs > third!.stretch.pairs)) continue;
+    measured++;
+    const chain = [...within(first!.out, 8).reverse(), ...within(second!.out, 8).slice(1)];
+    const even = evenly(chain, 0.5);
+    const steps = even.slice(1).map((p, i) => p.clone().sub(even[i]!).normalize());
+    steps.slice(1).forEach((step, i) => {
+      const turn = Math.acos(Math.min(1, Math.max(-1, step.dot(steps[i]!)))) * 180 / Math.PI;
+      if (turn > 10) kinks.push(`junction (${at.x.toFixed(1)},${at.y.toFixed(1)}) with ${arms.map(a => a.stretch.pairs).join(',')} pairs turns ${turn.toFixed(0)} degrees between its heaviest two`);
+    });
+  }
+  assert.ok(measured >= 20, `the map has junctions of three stretches whose second heaviest outweighs the third (${measured})`);
+  assert.deepEqual(kinks, [], 'the two heaviest stretches of a junction run straight through it');
+});

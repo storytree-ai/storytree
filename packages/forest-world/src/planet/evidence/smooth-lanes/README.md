@@ -92,3 +92,26 @@ kept apart, the dock fork two gentle arcs leaving the dock, and the junction sou
 thin branch.
 
 In the evidence bucket for #1854, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1854/after-context-rest-12.png`, `1854/after-context-rest-2.2.png`, `1854/after-context-rest-6.png`, `1854/after-context-selected-12.png`, `1854/after-context-selected-2.2.png`, `1854/after-context-selected-6.png`, `1854/after-rest-2.2.png`, `1854/after-rest-4.5.png`, `1854/after-selected-2.2.png`, `1854/after-selected-4.5.png`, `1854/main-selected-2.2.png`, `1854/main-selected-4.5.png`, `1854/main-rest-2.2.png`, `1854/main-context-selected-12.png`, `1854/main-context-selected-6.png`.
+
+## At rest, the trunk runs through a junction (contract 4.51)
+
+What was left after #1854: with nothing selected, the rest drawing (one thick line per stretch, drawn as routed) turned
+in an elbow at three junctions of storytree's own map: south of Plugin loader (pairs 30, 20 and 14 on its three
+stretches), west of Surface feedback (30, 27 and 5) and south of Context (16, 14 and 6). #1854's three-way rule ran the
+pair that bent the short stretches least straight through, so a thinner stretch could take the through pair and the
+busiest two met at about a right angle.
+
+What changed (`src/planet/junction-headings.ts`, moved out of `pathways.ts`): at a junction of three, the squarings whose
+third arm is strictly the lightest (fewest linked story pairs across it) are tried first, and the third arm may turn up
+to 60 degrees so the busiest pair runs straight with the third square on; the bend limits on short stretches are
+unchanged.
+
+Measured on the fixture at rest (54 three-way junctions whose second-busiest stretch outweighs the third, the busiest two
+chained within 8 units either side, steps half a unit long): the sharpest step was 90 degrees, 4 degrees after.
+
+Pictures, 1440 x 960, at 2.2, taken with `SMOOTH_LANES_LABEL=plugin SMOOTH_LANES_ZOOMS=2.2 node --import tsx
+packages/forest-world/testing/smooth-lanes/capture.mjs` and `SMOOTH_LANES_LABEL=junction-context SMOOTH_LANES_STORY=Context
+SMOOTH_LANES_ZOOMS=2.2 …`: `plugin-rest-2.2.png`, `plugin-selected-2.2.png`, `junction-context-rest-2.2.png`,
+`junction-context-selected-2.2.png`. Main's are #1854's `after-rest-2.2.png` and `after-context-rest-2.2.png`.
+
+In the evidence bucket for #1866, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `1866/plugin-rest-2.2.png`, `1866/plugin-selected-2.2.png`, `1866/junction-context-rest-2.2.png`, `1866/junction-context-selected-2.2.png`.

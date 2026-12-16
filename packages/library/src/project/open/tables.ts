@@ -110,10 +110,19 @@ export async function setUpOwnDatabase(pool: Pool, name: string, tables: readonl
   } catch (error) {
     failed = true;
     await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
+    if (!isInsufficientPrivilege(error) || !(await ownSetUp(pool))) throw error;
+    if (!ownBehindWarned.has(name)) {
+      ownBehindWarned.add(name);
+      console.warn(`Database "${name}"'s tables are behind this storytree's, and this account may not change them, so it opens them as they stand.`);
+    }
   } finally {
     client.release(failed);
   }
+}
+
+async function ownSetUp(pool: Pool): Promise<boolean> {
+  const { rows } = await pool.query<{ setUp: boolean }>("SELECT to_regclass('public.storytree_setup') IS NOT NULL AS \"setUp\"");
+  return rows[0]?.setUp === true;
 }
 
 async function unappliedStatements(client: Pool | PoolClient, tables: readonly string[]): Promise<string[]> {

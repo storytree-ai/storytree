@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { gitdirPointer } from "../activity/branch.js";
 import { readSetupApproval, setSetupApproval } from "@storytree/project-and-caller";
 
 export const LOCAL_SETUP_FILE = ".storytree/worktree.local.json";
@@ -189,8 +190,8 @@ fs.writeFileSync(mark, JSON.stringify({ ...read(), ran }));
 
 function markOf(worktree: string): string | undefined {
   try {
-    const named = /^gitdir: (.+)$/m.exec(readFileSync(path.join(worktree, ".git"), "utf8"))?.[1]?.trim();
-    return named === undefined ? undefined : path.join(path.resolve(worktree, named), MARK);
+    const gitDir = gitdirPointer(path.join(worktree, ".git"));
+    return gitDir === undefined ? undefined : path.join(gitDir, MARK);
   } catch {
     return undefined;
   }

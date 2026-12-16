@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { findProject, locateLibrary, storytreeHome } from "@storytree/project-and-caller";
 
+import { worktreeRoot } from "../activity/branch.js";
 import { runGit } from "../activity/git.js";
 import { withDeadline } from "./deadlines.js";
 import { refusalAnswer } from "./edit-gate.js";
@@ -158,13 +159,6 @@ function oldSource(file: string, history: History): string | undefined {
   return history.descends(spot.root, "HEAD") ? undefined : path.resolve(file);
 }
 
-function checkoutAbove(folder: string): string | undefined {
-  for (let at = folder; ; at = path.dirname(at)) {
-    if (existsSync(path.join(at, ".git"))) return at;
-    if (path.dirname(at) === at) return undefined;
-  }
-}
-
 function childFolders(folder: string): string[] {
   try {
     return readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => path.join(folder, entry.name));
@@ -175,7 +169,7 @@ function childFolders(folder: string): string[] {
 
 function oldHeld(folder: string, history: History): string | undefined {
   if (sourceSpot(folder) !== undefined) return oldSource(folder, history);
-  const roots = [checkoutAbove(folder), ...childFolders(folder)].filter((root): root is string => root !== undefined);
+  const roots = [worktreeRoot(folder), ...childFolders(folder)].filter((root): root is string => root !== undefined);
   for (const root of roots) {
     const source = path.join(root, LIBRARY_SOURCE);
     if (!inside(source, folder) || !existsSync(source)) continue;

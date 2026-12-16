@@ -35,6 +35,16 @@ test("3.7 the Surfaces menu lists every surface by name and description, with a 
   assert.match(row(html, "details"), /Off with Tree/, "details follow the tree");
 });
 
+test("3.7 the Surfaces menu escapes & < > \" and ' to &amp; &lt; &gt; &quot; &#39; in names, descriptions and attributes alike", () => {
+  const odd = `<a> & "b" 'c'`;
+  const escaped = "&lt;a&gt; &amp; &quot;b&quot; &#39;c&#39;";
+  const html = renderSurfaces([{ id: "odd", name: odd, description: odd, switchable: false, on: true, source: "default", settings: [{ ...zoom, choices: [{ id: odd, name: odd }], value: odd, source: "set" }] }]);
+  const found = row(html, "odd");
+  assert.ok(found.includes(`<h3 id="surface-odd">${escaped}</h3>`), `the name in ${found}`);
+  assert.ok(found.includes(`<p id="surface-odd-description">${escaped}</p>`), `the description in ${found}`);
+  assert.ok(found.includes(`<option value="${escaped}" selected>${escaped}</option>`), `a choice's value attribute and its name in ${found}`);
+});
+
 test("3.7 the Story panel is a group holding its own surfaces, and each surface's settings sit beneath it as named choices, the current one selected", () => {
   const html = renderSurfaces(readings);
   const group = /<section class="surface-group"[^>]*data-surface-group="panel"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";

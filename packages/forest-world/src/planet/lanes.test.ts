@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { Vector3 } from 'three';
 import type { ForestScene, Island } from '../scene.js';
 import { buildPlanetPathways, laneDrawSeconds, laneProgress, laneRoutes, SEA_LANE } from '../geometry.js';
@@ -571,4 +573,44 @@ test('4.49 where land crowds a stretch under 16 units so no wide curve keeps two
   assert.ok(curve.every(p => coast(p) > 0), 'never on the land');
   const off = Math.max(...curve.map(p => Math.min(...line.map(q => Math.hypot(p.x - q.x, p.y - q.y)))));
   assert.ok(off > 0.5 && off < 2, `bent to its headings, never ${off.toFixed(2)} units off its routed line, well within its clearance of a coast`);
+});
+
+let storytreeMap: { plan: PlanetPathways; owner: Map<string, string>; links: { from: string; to: string }[] } | undefined;
+const mapAsDrawn = () => storytreeMap ??= (() => {
+  const { scene: drawn, spots: placed, radius } = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/storytree-map.json.gz', import.meta.url))).toString('utf8')) as { scene: ForestScene; spots: [string, { x: number; y: number; z: number }][]; radius: number };
+  const owner = new Map(drawn.islands.flatMap(each => each.trees.map(tree => [tree.capability, each.title] as const)));
+  return { plan: buildPlanetPathways(drawn, new Map(placed), radius), owner, links: drawn.links };
+})();
+const litAround = (...titles: string[]) => {
+  const { plan, owner, links } = mapAsDrawn();
+  const lit = links.filter(link => titles.includes(owner.get(link.from)!) || titles.includes(owner.get(link.to)!)).map(link => ({ ...link, dir: 'down' as const }));
+  return { plan, owner, routes: laneRoutes(plan.lanes, lit) };
+};
+
+test('4.48 on storytree\'s own map every lit lane of Context and of Plugin loader turns smoothly through the junctions of the east-west trunk: neither the route nor its strands at either lane scale turns more than 10 degrees between steps half a unit long', () => {
+  const { plan, owner, routes } = litAround('Context', 'Plugin loader');
+  assert.ok(routes.length >= 20, `Context and Plugin loader have their lanes lit (${routes.length})`);
+  const kinks: string[] = [];
+  const check = (what: string, points: readonly Vector3[]) => {
+    const steps = evenly(points, 0.5);
+    steps.slice(1).map((p, i) => p.clone().sub(steps[i]!).normalize()).forEach((step, i, all) => {
+      const turn = i ? Math.acos(Math.min(1, Math.max(-1, step.dot(all[i - 1]!)))) * 180 / Math.PI : 0;
+      if (turn > 10) kinks.push(`${what} turns ${turn.toFixed(0)} degrees at ${(i * 0.5 + 0.5).toFixed(1)} units, near (${steps[i + 1]!.x.toFixed(0)},${steps[i + 1]!.y.toFixed(0)})`);
+    });
+  };
+  for (const route of routes) check(`route ${owner.get(route.from)}->${owner.get(route.to)}`, route.points);
+  for (const scale of [1, 4]) rules.strandPoints(plan.lanes, routes, scale).forEach((strand, i) => check(`strand at scale ${scale} of ${owner.get(routes[i]!.from)}->${owner.get(routes[i]!.to)}`, strand));
+  assert.equal(kinks.length, 0, `${kinks.length} steps turn over 10 degrees, first: ${kinks.slice(0, 6).join('; ')}`);
+});
+
+test('4.49 on storytree\'s own map the short stretches at the docks of Context and Plugin loader bend gently: within 8 units of the dock no half-unit step turns more than 10 degrees from the one before and none more than 30 degrees from the step 4 units on', () => {
+  const { owner, routes } = litAround('Context', 'Plugin loader');
+  const named = (name: string) => name.replace(/(?:top:\w+:)?capability_\w+/g, id => owner.get(id) ?? id);
+  const ends = shortStretchEnds(routes).filter(end => end.dock);
+  assert.ok(ends.length >= 3, `a stretch under 16 units meets a dock (${ends.length})`);
+  const bends = ends.flatMap(end => [
+    ...end.half > 10 ? [`${named(end.name)} turns ${end.half.toFixed(1)} degrees in one half-unit step`] : [],
+    ...end.four > 30 ? [`${named(end.name)} turns ${end.four.toFixed(1)} degrees over 4 units`] : [],
+  ]);
+  assert.equal(bends.length, 0, `${bends.length} bends: ${bends.join('; ')}`);
 });

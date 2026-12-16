@@ -12,7 +12,7 @@ import { ClaimMarks } from "./claim-flag.js";
 import { capabilityPlates } from "./nameplates.js";
 import { openWorkMarks, ringedCapabilities } from "./open-work.js";
 import { topCapability } from "../render/top-parts.js";
-import { besideOpen, memberTops, OpenedTopMarks, pickedCapability, pickedOnTops, rolledToTops } from "./top-marks.js";
+import { besideOpen, memberTops, OpenedTopMarks, pickedCapability, pickedOnTops, pickResolved, rolledToTops } from "./top-marks.js";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const explored = (id: string, covers: string) => ({ id, title: covers, dependsOn: [], proposed: false, status: "healthy" as const, contracts: [], health, covers: [covers] });
@@ -124,4 +124,26 @@ test("3.15 · topCapability takes the story's top-part prefix off a top id and l
   assert.equal(topCapability("plan", "sessions"), "sessions");
   assert.equal(topCapability("plan", "top:other:sessions"), "top:other:sessions", "another story's top id is not this story's");
   assert.equal(topCapability("plan", "top:plan:"), "");
+});
+
+test("3.15 · a pick handed to the resolved onPick reaches it with a top part's id as its parent capability, a folder top part's as none, a plain capability and the gate unchanged, and a pick of no story as it came", () => {
+  const stage = (id: string, parent?: string) => ({ ...explored(id, `src/${id}`), ...(parent === undefined ? {} : { parent }) });
+  const planned: AnnotatedTree = { arcs: [], stories: [{ id: "plan", title: "plan", health, capabilities: [stage("sessions"), stage("start", "sessions"), stage("stop", "sessions"), stage("lone")] }] };
+  const drawn = forestScene(planned, [], workStates([]), { plan: { files: ["sessions", "start", "stop", "lone"].map((capability) => ({ path: `src/${capability}.ts`, lines: 10, capability })), imports: [] } });
+  const tops = new Map([...memberTops(drawn.parts ?? []), ...memberTops(scene.parts ?? [])]);
+  const gate = ["a", "b"] as const;
+  const reached: unknown[] = [];
+  const pick = pickResolved((...args: unknown[]) => { reached.push(args); }, tops);
+  pick("plan", "top:plan:sessions", gate);
+  pick("app", "top:app:ui", undefined);
+  pick("plan", "lone", gate);
+  pick(undefined, "top:plan:sessions", undefined);
+  pick("plan", undefined, gate);
+  assert.deepEqual(reached, [
+    ["plan", "sessions", gate],
+    ["app", undefined, undefined],
+    ["plan", "lone", gate],
+    [undefined, "top:plan:sessions", undefined],
+    ["plan", undefined, gate],
+  ]);
 });

@@ -6,9 +6,11 @@ import path from "node:path";
 import { connect } from "@storytree/library";
 import { machineOf, recordImport } from "@storytree/project-and-caller";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { githubRepository, importFetches, storytreeRef, workflowFor } from "./pipeline.js";
+import * as pipeline from "./pipeline.js";
 
 test("11.8 a contributed job that needs the history checks it out with origin/main, so a check it runs can compare the change with it", () => {
   const job = { name: "storytree check", needsHistory: true, commands: () => ["true"] };
@@ -120,4 +122,30 @@ test("11.6 an import recorded with an SSH host-alias repository is fetched by CI
       }
     }
   });
+});
+
+test("11.1 · githubRepository's reading of a remote gives every row of the shared GitHub remotes table its answer", () => {
+  for (const row of GITHUB_REMOTES) {
+    const said = JSON.stringify(row.remote.slice(0, 80));
+    const started = performance.now();
+    const read = pipeline.repositoryOfRemote(row.remote);
+    const took = performance.now() - started;
+    assert.deepEqual(read, row.repository, said);
+    if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
+  }
+});
+
+test("11.6 · the address CI clones an import from is an https://github.com one naming the same owner and repository for every GitHub row of the shared table, and any other remote is left as it is", () => {
+  for (const row of GITHUB_REMOTES) {
+    const said = JSON.stringify(row.remote.slice(0, 80));
+    const started = performance.now();
+    const cloned = pipeline.cloneable(row.remote);
+    const took = performance.now() - started;
+    if (row.repository === undefined) assert.equal(cloned, row.remote, said);
+    else {
+      assert.ok(cloned.startsWith("https://github.com/"), `${said} became ${cloned}`);
+      assert.deepEqual(pipeline.repositoryOfRemote(cloned), row.repository, `${said} became ${cloned}`);
+    }
+    if (row.withinMs !== undefined) assert.ok(took < row.withinMs, `${said} took ${took}ms, over ${row.withinMs}ms`);
+  }
 });

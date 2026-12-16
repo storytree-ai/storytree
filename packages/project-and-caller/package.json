@@ -12,6 +12,7 @@
     "./settings": "./src/settings/panel.ts",
     "./view": "./src/view/index.ts",
     "./testing/pg": "./src/testing/pg.ts",
+    "./testing/github-remotes": "./src/testing/github-remotes.ts",
     "./testing/folders": "./src/testing/folders.ts",
     "./testing/egress": "./src/testing/egress.ts",
     "./identity": "./src/identity/index.ts",

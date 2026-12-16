@@ -196,6 +196,30 @@ test("5.112 · an attach refused because a capability its body names is held by 
   });
 });
 
+test("5.112 · a workspace claim on an increment whose capabilities list is already filled, or whose body names no capability, writes only the increment's change to active, and no capabilities write", async () => {
+  await withWorld(async ({ library, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
+    const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
+    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const listed = (await library.addIncrement({ arc, title: "listed", objective: "listed", body: `Touches ${first} and ${second}.` })).id;
+    await library.editIncrement(listed, { capabilities: [second] });
+    const bare = (await library.addIncrement({ arc, title: "bare", objective: "bare", body: "Nothing named here." })).id;
+    const seqOf = async (id: string) => (await library.history({ id })).at(-1)!.seq;
+    const [listedBefore, bareBefore] = [await seqOf(listed), await seqOf(bare)];
+
+    const keptListed = await makeWorkspace(as("A"), listed, "building the listed one");
+    assert.ok(keptListed.ok && keptListed.status === "ready", JSON.stringify(keptListed));
+    const keptBare = await makeWorkspace(as("A"), bare, "building the bare one");
+    assert.ok(keptBare.ok && keptBare.status === "ready", JSON.stringify(keptBare));
+
+    const statusesAfter = async (id: string, since: number) =>
+      (await library.history({ id, since })).map((change) => (change.record as { fields: { status?: string } }).fields.status);
+    assert.deepEqual(await statusesAfter(listed, listedBefore), ["active"]);
+    assert.deepEqual(await statusesAfter(bare, bareBefore), ["active"]);
+  });
+});
+
 test("5.83 · claiming an increment with an empty capabilities list fills it, ascending and once each, with the capabilities of the contracts it links, follows no link that is no contract, then claims them with it", async () => {
   await withWorld(async ({ log, library, project, as }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });

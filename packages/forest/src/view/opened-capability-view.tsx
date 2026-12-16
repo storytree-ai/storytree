@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { Group } from "three";
-import type { ClaimTint } from "@storytree/forest";
+import type { ClaimTint } from "../agent-claims/agent-claims.js";
 import { islandNormal, onIslandSurface, sheetEyeZoom, type IslandDock } from "@storytree/forest-world/planet";
 import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, roadsVersion, subscribeRoads, type IslandRoads, type RoadsAsk } from "../territories/island-roads.js";
 import { innerRoadsAsk, keepPartSeeds, keptPartSeeds, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";

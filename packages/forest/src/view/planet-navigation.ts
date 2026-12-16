@@ -1,8 +1,8 @@
 import { Box3, Euler, Quaternion, Raycaster, Vector2, Vector3, type Camera, type Object3D } from "three";
-import type { FacingIsland, GlobeTurn } from "@storytree/forest";
+import type { FacingIsland, GlobeTurn } from "../never-hidden/never-hidden.js";
 import { pickProjectedNote, type ProjectedNote } from "./globe-picking.js";
 import type { Selection } from "./panel-selection.js";
-import type { GlobeOpening } from "../surfaces/surfaces.js";
+import type { GlobeOpening } from "./globe-openings.js";
 import { isDrawn } from "./globe-guide.js";
 import { globeName } from "./nameplates.js";
 import { gateOf, type GatePick } from "./island-roads.js";

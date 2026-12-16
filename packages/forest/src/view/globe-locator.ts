@@ -1,4 +1,4 @@
-import type { ForestScene } from "@storytree/forest";
+import type { ForestScene } from "../render/forest-scene.js";
 import type { GlobeTarget, PlacedGlobeControls } from "./globe-guide.js";
 import { nameplateAt, type DrawnName } from "./nameplates.js";
 

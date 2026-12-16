@@ -1,4 +1,5 @@
-import type { ClaimTint, ForestScene, Island, SessionWisp } from "@storytree/forest";
+import type { ClaimTint, SessionWisp } from "../agent-claims/agent-claims.js";
+import type { ForestScene, Island } from "../render/forest-scene.js";
 
 export interface OnShow {
   scene: ForestScene;

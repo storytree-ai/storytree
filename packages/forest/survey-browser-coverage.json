@@ -6,6 +6,9 @@
   "src/capability-tree/capability-tree.ts": {
    "3": 7
   },
+  "src/door/view.ts": {
+   "3": 1
+  },
   "src/never-hidden/never-hidden.ts": {
    "3": 6
   },
@@ -38,9 +41,6 @@
   },
   "src/view/globe-surfaces.ts": {
    "3": 4
-  },
-  "src/view/index.ts": {
-   "3": 1
   },
   "src/view/island-overlays.tsx": {
    "3": 30
@@ -79,6 +79,9 @@
   },
   "src/capability-tree/capability-tree.ts": {
    "3": 7
+  },
+  "src/door/view.ts": {
+   "3": 1
   },
   "src/never-hidden/never-hidden.ts": {
    "3": 7
@@ -121,9 +124,6 @@
   },
   "src/view/globe-switches.ts": {
    "3": 2
-  },
-  "src/view/index.ts": {
-   "3": 1
   },
   "src/view/island-overlays.tsx": {
    "3": 30
@@ -351,6 +351,9 @@
   "src/capability-tree/capability-tree.ts": {
    "4": 7
   },
+  "src/door/view.ts": {
+   "4": 1
+  },
   "src/drill-down/drill-down.ts": {
    "4": 18
   },
@@ -369,9 +372,6 @@
   "src/territories/territories.ts": {
    "4": 78
   },
-  "src/view/index.ts": {
-   "4": 1
-  },
   "src/view/story-panel.ts": {
    "4": 12
   }
@@ -382,6 +382,9 @@
   },
   "src/capability-tree/capability-tree.ts": {
    "7": 7
+  },
+  "src/door/view.ts": {
+   "7": 1
   },
   "src/never-hidden/never-hidden.ts": {
    "7": 7
@@ -420,9 +423,6 @@
    "7": 6
   },
   "src/view/globe-switches.ts": {
-   "7": 1
-  },
-  "src/view/index.ts": {
    "7": 1
   },
   "src/view/island-overlays.tsx": {

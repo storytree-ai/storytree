@@ -7,7 +7,7 @@ import { awaitingLayout, keepArrangement, keptArrangement, pageTerritorySearcher
 import { borderLength, networkScore, searchTerritories, TUNNEL } from "./territory-search.js";
 import * as searching from "./territory-search.js";
 import { islandRoads, roadMeasures } from "./island-roads.js";
-import { answerSearch } from "./search-worker.js";
+import { answerSearch } from "../door/territory-worker.js";
 import { capabilityPlates } from "../view/nameplates.js";
 import { insideOf, landArea, territoryAt, type Coast, type TerritoryMap } from "./territories.js";
 

@@ -1,6 +1,6 @@
-import { answerRoads, type RoadsAnswer, type RoadsAsk } from "./island-roads.js";
-import type { SearchAnswer, SearchAsk } from "./kept-layout.js";
-import { checkKept, searchTerritories } from "./territory-search.js";
+import { answerRoads, type RoadsAnswer, type RoadsAsk } from "../territories/island-roads.js";
+import type { SearchAnswer, SearchAsk } from "../territories/kept-layout.js";
+import { checkKept, searchTerritories } from "../territories/territory-search.js";
 
 export function answerSearch(ask: SearchAsk): SearchAnswer {
   try {

@@ -13,13 +13,18 @@ export function currentBranch(folder: string, git: Git = runGit): string | undef
   return branch === undefined || branch === ".invalid" ? askGit(folder, git) : branch;
 }
 
+export function gitdirPointer(dotGit: string): string | undefined {
+  const pointer = /^gitdir:[^\S\r\n]*(\S.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
+  return pointer === undefined ? undefined : path.resolve(path.dirname(dotGit), pointer);
+}
+
 function headOf(dotGit: string): string | undefined {
   try {
     let gitDir = dotGit;
     if (statSync(dotGit).isFile()) {
-      const pointer = /^gitdir:\s*(\S.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
-      if (pointer === undefined) return undefined;
-      gitDir = path.resolve(path.dirname(dotGit), pointer);
+      const pointed = gitdirPointer(dotGit);
+      if (pointed === undefined) return undefined;
+      gitDir = pointed;
     }
     return readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
   } catch {

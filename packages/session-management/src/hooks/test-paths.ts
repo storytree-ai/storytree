@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { gitdirPointer, worktreeRoot } from "../activity/branch.js";
+
 const TEST_PATH = /(^|\/)(tests?|__tests__)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)conftest\.py$|\.(test|spec)\.[^/]+$/;
 
 const TEST_CODE = /(^|\/)(tests?|__tests__|testing|fixtures|test-changes)\/|(^|[/-])suite(-[^/.]*)?\.[^/]+$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|(^|\/)conftest\.py$|\.(test|spec)\.[^/]+$/;
@@ -34,26 +36,18 @@ function holds(root: string, at: string): boolean {
 
 function checkoutsOf(folder: string): string[] {
   const start = path.resolve(folder);
-  const root = rootOf(start);
+  const root = worktreeRoot(start);
   if (root === undefined) return [real(start)];
   const common = commonDir(path.join(root, ".git"));
   const others = common === undefined ? [] : [...(path.basename(common) === ".git" ? [path.dirname(common)] : []), ...linked(common)];
   return [root, ...others].map(real);
 }
 
-function rootOf(start: string): string | undefined {
-  for (let at = start; ; at = path.dirname(at)) {
-    if (existsSync(path.join(at, ".git"))) return at;
-    if (path.dirname(at) === at) return undefined;
-  }
-}
-
 function commonDir(dotGit: string): string | undefined {
   try {
     if (!statSync(dotGit).isFile()) return dotGit;
-    const pointer = /^gitdir:\s*(\S.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
-    if (pointer === undefined) return undefined;
-    const gitDir = path.resolve(path.dirname(dotGit), pointer);
+    const gitDir = gitdirPointer(dotGit);
+    if (gitDir === undefined) return undefined;
     const common = path.join(gitDir, "commondir");
     return existsSync(common) ? path.resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir;
   } catch {

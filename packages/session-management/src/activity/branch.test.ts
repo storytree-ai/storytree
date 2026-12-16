@@ -27,3 +27,22 @@ test("3.16 the branch a line records is the one its folder's worktree is on: a l
     assert.equal(currentBranch(main), "main");
   });
 });
+
+test("3.16 a linked worktree's branch is read from the HEAD its .git file points to, without asking git", async () => {
+  await withTempDir((dir) => {
+    const gitDir = path.join(dir, "gitdirs", "linked");
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(path.join(gitDir, "HEAD"), "ref: refs/heads/claude/fix-login\n");
+    const linked = path.join(dir, "linked");
+    mkdirSync(linked);
+    writeFileSync(path.join(linked, ".git"), `gitdir: ${gitDir}\n`);
+    const asked: string[][] = [];
+    const git = (args: readonly string[]): string => {
+      asked.push([...args]);
+      return "some-other-branch\n";
+    };
+
+    assert.equal(currentBranch(linked, git), "claude/fix-login");
+    assert.deepEqual(asked, []);
+  });
+});

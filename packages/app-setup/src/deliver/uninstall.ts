@@ -153,6 +153,7 @@ async function removeInstallation(options: UninstallOptions): Promise<UninstallR
     installed: installedToolServerCommand(tools.node, tools.mcp),
     ...(recorded === undefined ? {} : { also: [recorded] }),
     installDir: options.installDir,
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.userHome === undefined ? {} : { home: options.userHome }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.run === undefined ? {} : { run: options.run }),

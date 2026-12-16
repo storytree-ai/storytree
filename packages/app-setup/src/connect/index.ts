@@ -245,11 +245,11 @@ function commandOf(current: unknown): unknown {
   return entry.transport !== null && typeof entry.transport === "object" ? entry.transport.command : entry.command;
 }
 
-function inside(file: unknown, folder: string): boolean {
-  return typeof file === "string" && path.isAbsolute(file) && isStrictlyInside(file, folder);
+function inside(file: unknown, folder: string, platform: NodeJS.Platform): boolean {
+  return typeof file === "string" && (platform === "win32" ? path.win32 : path.posix).isAbsolute(file) && isStrictlyInside(file, folder, platform);
 }
 
-export async function removeConnections(options: Omit<ConnectionOptions, "harnesses"> & { readonly installDir?: string; readonly also?: readonly InstalledToolServerCommand[] }): Promise<RemovalResult[]> {
+export async function removeConnections(options: Omit<ConnectionOptions, "harnesses"> & { readonly installDir?: string; readonly platform?: NodeJS.Platform; readonly also?: readonly InstalledToolServerCommand[] }): Promise<RemovalResult[]> {
   const where = locations({ ...options, harnesses: [] });
   const installed = [options.installed, ...(options.also ?? [])];
   const results: RemovalResult[] = [];
@@ -261,7 +261,7 @@ export async function removeConnections(options: Omit<ConnectionOptions, "harnes
       if (harness === "codex" && !/mcp_servers\.["']?storytree\b/.test(read(where.files.codex) ?? "")) { results.push({ harness, tools: "none" }); continue; }
       settings = await openSettings(harness, { ...options, harnesses: [] });
       const ours = settings.current !== undefined && (installed.some((each) => settings!.compatible(each) || settings!.outdated(each)) ||
-        (options.installDir !== undefined && inside(commandOf(settings.current), options.installDir)));
+        (options.installDir !== undefined && inside(commandOf(settings.current), options.installDir, options.platform ?? process.platform)));
       if (ours) await settings.remove();
       results.push({ harness, tools: ours ? "removed" : "none" });
     } catch {

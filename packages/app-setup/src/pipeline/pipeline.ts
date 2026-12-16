@@ -123,6 +123,7 @@ export function workflowFor({ install, test, systems, ref, fetches = [], jobs, p
     "  pull_request:",
     "  push:",
     "    branches: [main]",
+    "  merge_group:",
     "permissions:",
     "  contents: read",
     "jobs:",
@@ -165,7 +166,23 @@ export function protectionCommand(repository: { owner: string; name: string }, s
   return `gh api -X PUT repos/${repository.owner}/${repository.name}/branches/main/protection --input - <<'JSON'\n${JSON.stringify(body)}\nJSON`;
 }
 
-export type Protection = "allowed" | "refused by plan" | "unknown";
+export function rulesetCommand(repository: { owner: string; name: string }, systems: readonly System[], jobs: readonly PipelineJob[]): string {
+  const contexts = [...systems.map((system) => `test (${SYSTEMS[system]})`), ...jobs.map((job) => job.name)];
+  const body = {
+    name: "main merges through the merge queue",
+    target: "branch",
+    enforcement: "active",
+    conditions: { ref_name: { include: ["refs/heads/main"], exclude: [] } },
+    rules: [
+      { type: "merge_queue", parameters: { merge_method: "MERGE", max_entries_to_build: 5, min_entries_to_merge: 1, max_entries_to_merge: 5, min_entries_to_merge_wait_minutes: 0, grouping_strategy: "HEADGREEN", check_response_timeout_minutes: 45 } },
+      { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, do_not_enforce_on_create: false, required_status_checks: contexts.map((context) => ({ context })) } },
+    ],
+    bypass_actors: [],
+  };
+  return `gh api -X POST repos/${repository.owner}/${repository.name}/rulesets --input - <<'JSON'\n${JSON.stringify(body)}\nJSON`;
+}
+
+export type Protection ="allowed" | "refused by plan" | "unknown";
 export type ProtectionReader = (folder: string, repository: { owner: string; name: string }) => Promise<Protection>;
 
 const GH_WAIT_MS = 10_000;

@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
+import { parseManifest } from "./workspace-manifest.mjs";
 
 export function incrementOfBranch(branch) {
   const named = /(?:^|[/_-])increment[-_]([0-9a-f]{12})(?![0-9a-f])/i.exec(branch ?? "");
@@ -107,11 +108,8 @@ function workspacePackages(root, rev) {
     : git("ls-tree", "-r", "--name-only", "-z", rev, "--", "packages", "apps");
   const names = new Set();
   for (const file of listed.split("\0").filter((each) => /^(packages|apps)\/[^/]+\/package\.json$/.test(each))) {
-    try {
-      const { name } = JSON.parse(rev === undefined ? readFileSync(path.join(root, file), "utf8") : git("show", `${rev}:${file}`));
-      if (typeof name === "string") names.add(name);
-    } catch {
-    }
+    const { name } = parseManifest(file, rev === undefined ? readFileSync(path.join(root, file), "utf8") : git("show", `${rev}:${file}`));
+    if (typeof name === "string") names.add(name);
   }
   return names;
 }

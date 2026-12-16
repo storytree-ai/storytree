@@ -158,3 +158,11 @@ test("8.55 · a # specifier is followed through the importing module's own packa
     message({ module: `${POOL}/src/release.ts`, line: 1, chain: [`${POOL}/src/policy-verbs.mjs`, `${POOL}/src/release.ts`] }),
   ]);
 });
+
+test("8.55 · a workspace package.json that is not valid JSON fails the rule with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
+  const root = workspace(t, {
+    [`${POOL}/src/policy-verbs.mjs`]: `export const FAMILIES = [];\n`,
+    "packages/broken/package.json": "{ \"name\": \"@storytree/broken\", ",
+  });
+  assert.throws(() => partAwaitProblems(root), (error) => error instanceof Error && !(error instanceof SyntaxError) && /packages\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
+});

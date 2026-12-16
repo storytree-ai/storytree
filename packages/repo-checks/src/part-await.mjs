@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { parseSync } from "oxc-parser";
 
+import { parseManifest } from "./workspace-manifest.mjs";
+
 const ESCAPE = "escape_52f3a00865d7";
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 const WORKSPACE_IMPORT = /^(@storytree\/[^/]+)(\/.*)?$/;
@@ -18,7 +20,7 @@ function workspacePackages(root) {
     for (const name of readdirSync(base).sort()) {
       const manifest = path.join(base, name, "package.json");
       if (!existsSync(manifest)) continue;
-      const json = JSON.parse(readFileSync(manifest, "utf8"));
+      const json = parseManifest(`${group}/${name}/package.json`, readFileSync(manifest, "utf8"));
       if (typeof json.name === "string") packages.set(json.name, { json, dir: `${group}/${name}` });
     }
   }

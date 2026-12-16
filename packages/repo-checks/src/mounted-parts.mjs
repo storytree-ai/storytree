@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { partsGraphOf, switchedOff } from "@storytree/plugin-loader";
 import { readPartsOff } from "@storytree/project-and-caller";
 
+import { parseManifest } from "./workspace-manifest.mjs";
+
 const FOLDERS = ["packages", "apps"];
 const gitOut = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
@@ -16,7 +18,7 @@ function workspacePackages(root, ref) {
     : gitOut(root, "ls-tree", "-r", "--name-only", ref, "--", ...FOLDERS).split("\n").filter((file) => /^(packages|apps)\/[^/]+\/package\.json$/.test(file));
   const packages = new Map();
   for (const file of files) {
-    const pkg = JSON.parse(ref === undefined ? readFileSync(path.join(root, file), "utf8") : gitOut(root, "show", `${ref}:${file}`));
+    const pkg = parseManifest(file, ref === undefined ? readFileSync(path.join(root, file), "utf8") : gitOut(root, "show", `${ref}:${file}`));
     if (typeof pkg.name === "string") packages.set(pkg.name, pkg);
   }
   return packages;

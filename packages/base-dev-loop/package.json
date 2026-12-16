@@ -22,6 +22,7 @@
     "./red-run-reporter": "./src/red-run-reporter.mjs",
     "./red-runs": "./src/red-runs.mjs",
     "./test": "./src/test.mjs",
+    "./test-runs": "./src/test-runs.mjs",
     "./test-scope": "./src/test-scope.mjs",
     "./unit-run": "./src/unit-run.mjs"
   },

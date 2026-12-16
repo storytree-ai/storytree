@@ -290,17 +290,18 @@ const read = verb({
       const value = Object.hasOwn(record.fields, field) ? (record.fields as Fields)[field] : record.type === "increment" && field === "waitsFor" ? [] : undefined;
       if (value === undefined) throw new VerbRefusal(`${record.id} has no field "${field}"; its fields are ${Object.keys(record.fields).join(", ")}`);
       const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-      if (out === undefined) return { text, raw: true };
+      if (out === undefined) return { text, raw: true, opened: [record.id] };
       const file = path.resolve(context.folder, out);
       writeFileSync(file, text, "utf8");
-      return { text: `Wrote ${record.id}'s ${field} to ${file}.` };
+      return { text: `Wrote ${record.id}'s ${field} to ${file}.`, opened: [record.id] };
     }
     const linkedIds = withLinked ? [...new Set(named.flatMap(idsNamedBy))].filter((id) => !ids.includes(id)) : [];
     const linked = await Promise.all(linkedIds.map((id) => library.get(id)));
     const gone = linkedIds.filter((_, index) => linked[index] === null);
-    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
+    const linkedShown = linked.filter((record): record is Stored => record !== null);
+    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!].join("\n")), ...linkedShown.map(wholeRecord)];
     const note = gone.length > 0 ? [`Linked but not in ${where}: ${gone.join(", ")}`] : [];
-    return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n") };
+    return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named, ...linkedShown].map((record) => record.id) };
   },
 });
 

@@ -7,6 +7,7 @@ export interface Answer {
   readonly text: string;
   readonly next?: readonly Next[];
   readonly raw?: boolean;
+  readonly opened?: readonly string[];
 }
 
 export class Refusal extends Error {

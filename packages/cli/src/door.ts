@@ -133,7 +133,7 @@ async function runWith(argv: readonly string[], io: Io, opened: Opened): Promise
       return { ...ran, text: `"${unheard.where} ${unheard.word}" is pointed to ${to} (ADR-1045 D4): the sessions it was refused in before went on to run that.\n${ran.text}` };
     });
     io.out(render(writer === undefined ? answer : { ...answer, text: `${answer.text}\nWriter: ${writer.actor}` }));
-    outcome = { outcome: "answered", next: stepVerbs(answer.next), ...pointed };
+    outcome = { outcome: "answered", next: stepVerbs(answer.next), ...(answer.opened === undefined || answer.opened.length === 0 ? {} : { opened: [...answer.opened] }), ...pointed };
     return 0;
   } catch (thrown) {
     const error = thrown instanceof Unheard && pointed === undefined ? await repointed(thrown, opened, io.cwd) : thrown;
@@ -173,6 +173,7 @@ interface DoorOutcome {
   readonly pointedFrom?: string;
   readonly named?: string;
   readonly class?: string;
+  readonly opened?: string[];
   readonly next: string[];
 }
 

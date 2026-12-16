@@ -187,11 +187,11 @@ const pull = verb({
   async act({ decision, out }, context: DecisionContext) {
     const view = await viewOf(context.library, decision);
     const file = fileOf(view, (await context.library.linkingIn(view.record.id)).map((record) => record.id));
-    if (out === undefined) return { text: file };
+    if (out === undefined) return { text: file, opened: [view.record.id] };
     const { writeFileSync } = await import("node:fs");
     const path = await import("node:path");
     writeFileSync(path.resolve(context.folder, out), file);
-    return { text: `Pulled ${decision} to ${out}. Once you have edited it: storytree adr push ${decision} --file ${out}` };
+    return { text: `Pulled ${decision} to ${out}. Once you have edited it: storytree adr push ${decision} --file ${out}`, opened: [view.record.id] };
   },
 });
 

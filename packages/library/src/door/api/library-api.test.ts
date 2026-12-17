@@ -158,6 +158,8 @@ const LIBRARY_API = [
   "changesSince",
   "recordFyi",
   "unheardFyis",
+  "fyisWith",
+  "offeredFyis",
   "unplacedFyis",
   "fyisTouching",
   "markFyisHeard",

@@ -1,5 +1,6 @@
 import { leaveReplaced } from "@storytree/library/message-links";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
+import { fyiLine } from "@storytree/library/fyi";
 import type { SchemaRecord } from "@storytree/library";
 
 import { labelOf, listOf, readsAcross, readsElsewhere, releasedAsking, valueOf, WRITE_PROJECT_INPUT, type ArcVerbContext } from "./context.js";
@@ -123,6 +124,8 @@ const show = verb({
       if (typeof fields[name] === "string") lines.push("", `${name[0]?.toUpperCase()}${name.slice(1)}:`, fields[name]);
     }
     if (held.length > 0) lines.push("", `Holding: ${held.join(", ")}`);
+    const fyis = await library.fyisWith(id);
+    if (fyis.length > 0) lines.push("", `FYIs with it, not yet heard (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi, false)));
     const evidence = await evidenceLine(library, record as SchemaRecord<"question">);
     if (evidence !== undefined) lines.push("", evidence);
     return { text: lines.join("\n"), next: [{ command: `arc show ${String(fields.arc)}`, why: "see its arc" }] };
@@ -208,7 +211,7 @@ const list = verb({
         ? []
         : [
             `${unprepped.length} more ${unprepped.length === 1 ? "waits" : "wait"} for their assistant prep.`,
-            ...(failures.length === 0 ? [] : [`Prep failed, unheard: ${failures.join(", ")} (storytree fyi list names them).`]),
+            ...(failures.length === 0 ? [] : [`Prep failed, unheard: ${failures.join(", ")} (storytree question show <question> names them).`]),
           ];
     if (waiting.length === 0) return { text: [`No question ${where} waits on the owner.`, ...pending, ...aside].join("\n") };
     return { text: [`${waiting.length} open ${where}:`, ...waiting.map(line), ...pending, ...aside].join("\n") };

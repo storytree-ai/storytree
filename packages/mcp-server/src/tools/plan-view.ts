@@ -151,14 +151,23 @@ function messageText({ record }: ArcMessage): string {
 function messageLines(messages: readonly ArcMessage[]): string[] {
   return messages.flatMap((message) => {
     const kind = typeof (message.record.fields as Record<string, unknown>)["kind"] === "string" ? `/${(message.record.fields as Record<string, unknown>)["kind"]}` : "";
-    return [`  - ${message.record.id}  ${message.record.type}${kind}  ${message.project}`, `      ${messageText(message)}`];
+    return [`  - ${message.record.id}  ${message.record.type}${kind}  ${message.project}`, `      ${messageText(message)}`, ...(message.with ?? []).map((carried) => `      With: ${carried.record.id}  ${messageText(carried)}`)];
   });
 }
 
-function messageData(messages: readonly ArcMessage[]) {
+interface MessageDatum {
+  readonly id: string;
+  readonly type: string;
+  readonly kind?: string;
+  readonly project: string;
+  readonly text: string;
+  readonly with?: readonly MessageDatum[];
+}
+
+function messageData(messages: readonly ArcMessage[]): MessageDatum[] {
   return messages.map((message) => {
     const kind = (message.record.fields as Record<string, unknown>)["kind"];
-    return { id: message.record.id, type: message.record.type, ...(typeof kind === "string" ? { kind } : {}), project: message.project, text: messageText(message) };
+    return { id: message.record.id, type: message.record.type, ...(typeof kind === "string" ? { kind } : {}), project: message.project, text: messageText(message), ...(message.with === undefined ? {} : { with: messageData(message.with) }) };
   });
 }
 

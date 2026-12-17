@@ -567,3 +567,39 @@ test("9.53 · show_plan given an arc's id lists a question on the arc among its 
     });
   });
 });
+
+test("9.55 · show_plan given an arc's id nests an FYI read with an open question beneath that question's message, in text and in the message's data as with, never as its own message", async () => {
+  await withProject(async ({ folder, library, project }) => {
+    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+    const plain = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+    const fyi = (title: string, what: string, at: string) => library.recordFyi({ title, what, about: open.id, by: "watcher", at });
+    const first = await fyi("Prep failed", "the engine died", "2026-12-01T09:00:00.000Z");
+    const second = await fyi("Prep failed again", "the box was off", "2026-12-01T10:00:00.000Z");
+
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const answer = await agent.call("show_plan", { id: arc.id });
+      assert.equal(answer.isError, false, answer.text);
+      const lines = answer.text.slice(answer.text.indexOf("Messages (")).split("\n");
+      const at = lines.findIndex((line) => line.startsWith(`  - ${open.id}`));
+      assert.equal(lines[at + 1], "      Which note? (open): Which note comes first?", answer.text);
+      assert.match(lines[at + 2]!, new RegExp(`^ {6,}With: ${first.id}  Prep failed: the engine died$`), answer.text);
+      assert.match(lines[at + 3]!, new RegExp(`^ {6,}With: ${second.id}  Prep failed again: the box was off$`), answer.text);
+      assert.ok(lines[at + 4]!.startsWith(`  - ${plain.id}`), answer.text);
+      assert.ok(!lines.some((line) => line.startsWith("  - fyi_")), `an FYI read with the question is not its own message:\n${answer.text}`);
+      assert.deepEqual(answer.data.messages, [
+        {
+          id: open.id,
+          type: "question",
+          project,
+          text: "Which note? (open): Which note comes first?",
+          with: [
+            { id: first.id, type: "fyi", project, text: "Prep failed: the engine died" },
+            { id: second.id, type: "fyi", project, text: "Prep failed again: the box was off" },
+          ],
+        },
+        { id: plain.id, type: "question", project, text: "Which target? (open): Which target is right?" },
+      ]);
+    });
+  });
+});

@@ -22,7 +22,7 @@ const marked = (map: ReturnType<typeof territories>, tints: ReturnType<typeof cl
   return marks;
 };
 
-test("5.6 a capability a session has claimed carries one flag in that session's colour, furled and greyed once it is quiet; no band or fill is drawn for a claim", () => {
+test("3.127 a capability a session has claimed carries one flag in that session's colour, furled and greyed once it is quiet; no band or fill is drawn for a claim", () => {
   const tints = claimTints([wisp("A", "shop", "hsl(200, 80%, 68%)", ["cap-a"]), { ...wisp("C", "shop", "hsl(300, 80%, 68%)", ["cap-c"]), faded: true }]);
   assert.deepEqual([...tints], [["cap-a", { colour: "hsl(200, 80%, 68%)", faded: false }], ["cap-c", { colour: "hsl(300, 80%, 68%)", faded: true }]]);
   const map = territories([share("cap-a", 40), share("cap-b", 30), share("cap-c", 30)], 20);
@@ -50,7 +50,7 @@ test("5.6 a capability a session has claimed carries one flag in that session's 
   assert.ok(((land.getObjectByName("territory:cap-a") as Mesh).material as MeshBasicMaterial).color.equals(new Color("#F2D16B")), "the fill still says its word");
 });
 
-test("5.6 a flag keeps its size on screen and stands upright, and is a pennant however far out", () => {
+test("3.127 a flag keeps its size on screen and stands upright, and is a pennant however far out", () => {
   assert.deepEqual([90, 200, 480].map(px => Math.round(flagScale(px).k * 100) / 100), [0.6, 0.9, 1.3], "the three drawn sizes");
   const map = territories([share("cap-a")], 20);
   const marks = marked(map, new Map([["cap-a", { colour: "#56b4e9", faded: false }]]));
@@ -72,7 +72,7 @@ test("5.6 a flag keeps its size on screen and stands upright, and is a pennant h
   marks.root.traverse(o => assert.ok(!o.name.startsWith("flag-dot"), `${o.name} is no dot`));
 });
 
-test("5.6 a claim on an island with no code stands in its share, marked as a lot; with code there is no lot, and a capability with no lines draws nothing", () => {
+test("3.127 a claim on an island with no code stands in its share, marked as a lot; with code there is no lot, and a capability with no lines draws nothing", () => {
   const tints = new Map([["cap-a", { colour: "#56b4e9", faded: false }], ["cap-b", { colour: "#cc79a7", faded: false }]]);
   const bare = territories([share("cap-a"), share("cap-b"), share("cap-c")], 20);
   const lots = marked(bare, tints, true);
@@ -92,7 +92,7 @@ test("5.6 a claim on an island with no code stands in its share, marked as a lot
   assert.equal(zero.root.getObjectByName("territory-claim:cap-b"), undefined, "a capability with no ground on a built island draws nothing");
 });
 
-test("5.6 a claim drops in with one ring at its foot, stands still while held, furls when quiet, and lifts away when it goes; with reduced motion each jumps to its end", () => {
+test("3.127 a claim drops in with one ring at its foot, stands still while held, furls when quiet, and lifts away when it goes; with reduced motion each jumps to its end", () => {
   const at = (s: number) => claimMoment({ arrived: 0, quiet: { from: 0, to: 0, at: 0 }, now: s, reduced: false });
   assert.ok(at(0).lift > 0 && at(0).opacity === 0);
   assert.equal(at(0.24).opacity, 1);
@@ -128,7 +128,7 @@ test("5.6 a claim drops in with one ring at its foot, stands still while held, f
   marks.dispose();
 });
 
-test("5.6 a claimed flag stands, drawn, through its island's land being cut again, before the next frame", () => {
+test("3.127 a claimed flag stands, drawn, through its island's land being cut again, before the next frame", () => {
   const tints = claimTints([wisp("A", "shop", "hsl(200, 80%, 68%)", ["cap-a"]), { ...wisp("C", "shop", "hsl(300, 80%, 68%)", ["cap-c"]), faded: true }]);
   const marks = marked(territories([share("cap-a", 40), share("cap-c", 30)], 20), tints);
   const flagOf = (capability: string) => marks.root.getObjectByName(`territory-claim:${capability}`)?.getObjectByName("claim-flag");

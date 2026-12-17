@@ -95,7 +95,7 @@ const local = verb({
 });
 
 const tell = verb({
-  command: { family: "health", name: "tell", summary: "tell the owner by FYI each verified verdict turn of the last hours that its writer's role could not tell (CI's writes only health), release the work a red was waiting for, and park or add to one investigation of each flaky test a red names" },
+  command: { family: "health", name: "tell", summary: "tell the owner by FYI each verified verdict turn of the last hours that its writer's role could not tell (CI's writes only health), release the work a red was waiting for, and queue or add to one investigation of each flaky test a red names" },
   tool: { absent: "a step for the Mint box's schedule, under the library owner's account (factory-health.sh)" },
   inputs: { hours: { kind: "count", optional: true, describe: "how many hours back to look for verdicts told to no one; 12 when not given" } },
   async act({ hours = 12 }, { library }) {
@@ -109,7 +109,7 @@ const tell = verb({
 
 const investigate = verb({
   baseSet: "process_fa3bd3b16561 · Failed CI harvest",
-  command: { family: "health", name: "investigate", summary: "park, or add a flake to, the one investigation of a flaky test found outside own health (a pull request's or the merge queue's run), never friction (ADR-1352)" },
+  command: { family: "health", name: "investigate", summary: "queue, or add a flake to, the one investigation of a flaky test found outside own health (a pull request's or the merge queue's run), never friction (ADR-1352)" },
   tool: { absent: "a step for the Mint box's watcher, which retried the test's red as random" },
   inputs: {
     test: { kind: "text", describe: "the flaky test's title, as its run named it" },
@@ -117,7 +117,7 @@ const investigate = verb({
     seen: { kind: "text", describe: "what names this flake (a pull request at a head): evidence already holding it is not added again" },
     evidence: { kind: "text", describe: "the evidence line added for it" },
     found: { kind: "text", describe: "how it was found, as a clause" },
-    by: { kind: "text", optional: true, describe: "who parks it, as the investigation's body says; storytree health investigate when not given" },
+    by: { kind: "text", optional: true, describe: "who queues it, as the investigation's body says; storytree health investigate when not given" },
   },
   writes: true,
   async act({ test, unit, seen, evidence, found, by = "storytree health investigate" }, { library, writer }) {

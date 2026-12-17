@@ -150,13 +150,13 @@ export async function adoptRequests({ dir, storytree, viewOf, now = Date.now, sa
 
 export const VERDICTS = ["flake", "elsewhere", "fix", "owner"];
 
-export async function recordVerdict({ dir, pr, kind, summary, parked, question }) {
+export async function recordVerdict({ dir, pr, kind, summary, queued, parked, question }) {
   if (!VERDICTS.includes(kind)) throw new Error(`a verdict is one of ${VERDICTS.join(", ")}`);
   if (kind === "owner" && !question) throw new Error("an owner verdict names the question it raised (--question <id>)");
   const record = JSON.parse(await readFile(recordPath(dir, pr), "utf8").catch(() => "null"));
   const last = record?.fixes.at(-1);
   if (!(last?.review || (last && kind === "owner")) || last.verdict) throw new Error(`PR #${pr} has no review session waiting for its verdict`);
-  last.verdict = { kind, summary: summary ?? "", ...(parked ? { parked } : {}), ...(question ? { question } : {}) };
+  last.verdict = { kind, summary: summary ?? "", ...(queued ?? parked ? { queued: queued ?? parked } : {}), ...(question ? { question } : {}) };
   await save(dir, record);
 }
 

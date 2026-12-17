@@ -298,8 +298,8 @@ async function handCommand(args, b, { out, keepOpen, refused, named }) {
 
 async function verdictCommand(args, b, out) {
   const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-  if (!VERDICTS.includes(args[2])) { out(`usage: watch.mjs verdict <pr> ${VERDICTS.join("|")} --summary <text> [--parked <increment>] [--question <id>]`); return 2; }
-  try { await recordVerdict({ dir: b.dir, pr: Number(args[1]), kind: args[2], summary: flag("--summary"), parked: flag("--parked"), question: flag("--question") }); }
+  if (!VERDICTS.includes(args[2])) { out(`usage: watch.mjs verdict <pr> ${VERDICTS.join("|")} --summary <text> [--queued <increment>] [--question <id>]`); return 2; }
+  try { await recordVerdict({ dir: b.dir, pr: Number(args[1]), kind: args[2], summary: flag("--summary"), queued: flag("--queued") ?? flag("--parked"), question: flag("--question") }); }
   catch (error) { out(error.message); return 1; }
   out(`PR #${args[1]}: verdict "${args[2]}" recorded; the watcher acts on it at its next look.`);
   return 0;

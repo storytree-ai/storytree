@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -72,7 +72,7 @@ test("4.3 · past its fix limit the watcher starts a review session, never a thi
   assert.deepEqual(await readdir(b.dir), [], "the hand-off is forgotten once the owner has it");
 });
 
-test("4.37 · a review session's one verdict decides the red: retried, retried after parking the flaky test's investigation, fixed again, or put to the owner by its question", async (t) => {
+test("4.37 · a review session's one verdict decides the red: retried, retried after queuing the flaky test's investigation, fixed again, or put to the owner by its question", async (t) => {
   const retried = async (kind) => {
     const b = await box(t);
     const reruns = [];
@@ -134,24 +134,73 @@ test("4.37 · a review session's one verdict decides the red: retried, retried a
   for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
   assert.equal(await at(["verdict", "41", "maybe", "--summary", "unsure"]), 2, "one of the four verdicts only");
   assert.equal(await at(["verdict", "41", "owner", "--summary", "needs him"]), 1, "an owner verdict names its question");
-  assert.equal(await at(["verdict", "41", "elsewhere", "--summary", "3.19 is slow on Windows", "--parked", "increment_slow"]), 0);
-  assert.deepEqual((await saved(b)).fixes.at(-1).verdict, { kind: "elsewhere", summary: "3.19 is slow on Windows", parked: "increment_slow" });
+  assert.equal(await at(["verdict", "41", "elsewhere", "--summary", "3.19 is slow on Windows", "--queued", "increment_slow"]), 0);
+  assert.deepEqual((await saved(b)).fixes.at(-1).verdict, { kind: "elsewhere", summary: "3.19 is slow on Windows", queued: "increment_slow" });
 });
 
-test("4.37 · the watcher's log says what a retried red's review judged: random for a flake, a test elsewhere (with its parked investigation) for another, and how it was retried", async (t) => {
-  const logged = async (kind, parked) => {
+test("4.37 · the watcher's log says what a retried red's review judged: random for a flake, a test elsewhere (with its queued investigation) for another, and how it was retried", async (t) => {
+  const logged = async (kind, queued) => {
     const b = await box(t);
     b.options.rerun = async () => {};
     await handOff(b);
     b.looks[41] = flaky({ outside: false });
     for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
-    await recordVerdict({ dir: b.dir, pr: 41, kind, summary: "random timing on a loaded runner", ...(parked ? { parked } : {}) });
+    await recordVerdict({ dir: b.dir, pr: 41, kind, summary: "random timing on a loaded runner", ...(queued ? { queued } : {}) });
     await watchOnce(b.options);
     return b.lines.at(-1);
   };
   assert.match(await logged("flake"), / PR #41 red, which its review judged random: its failed runs rerun$/);
   assert.match(await logged("elsewhere"), / PR #41 red, which its review judged a test elsewhere: its failed runs rerun$/);
-  assert.match(await logged("elsewhere", "increment_slow"), / PR #41 red, which its review judged a test elsewhere \(parked as increment_slow\): its failed runs rerun$/);
+  assert.match(await logged("elsewhere", "increment_slow"), / PR #41 red, which its review judged a test elsewhere \(queued as increment_slow\): its failed runs rerun$/);
+});
+
+const reviewedFlake = async (t) => {
+  const b = await box(t);
+  b.options.rerun = async () => {};
+  await handOff(b);
+  b.looks[41] = flaky({ outside: false });
+  for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
+  return b;
+};
+const elsewhereVerdict = async (b, flagName) => {
+  const outs = [];
+  const code = await main(["verdict", "41", "elsewhere", "--summary", "3.19 is slow on Windows", flagName, "increment_slow"], { ...b.options, out: (line) => outs.push(line) });
+  assert.equal(code, 0, outs.join("\n"));
+  return (await saved(b)).fixes.at(-1).verdict;
+};
+const queuedLog = / PR #41 red, which its review judged a test elsewhere \(queued as increment_slow\): its failed runs rerun$/;
+
+test("4.70 · `watch.mjs verdict <pr> elsewhere --queued <increment>` saves the verdict as { kind, summary, queued }, and the watcher's log says the test elsewhere was queued as that increment", async (t) => {
+  const b = await reviewedFlake(t);
+  assert.deepEqual(await elsewhereVerdict(b, "--queued"), { kind: "elsewhere", summary: "3.19 is slow on Windows", queued: "increment_slow" });
+  await watchOnce(b.options);
+  assert.match(b.lines.at(-1), queuedLog);
+});
+
+test("4.70 · `watch.mjs verdict <pr> elsewhere --parked <increment>`, the flag's old name, saves the same verdict as --queued does, and the log says queued", async (t) => {
+  const b = await reviewedFlake(t);
+  assert.deepEqual(await elsewhereVerdict(b, "--parked"), { kind: "elsewhere", summary: "3.19 is slow on Windows", queued: "increment_slow" });
+  await watchOnce(b.options);
+  assert.match(b.lines.at(-1), queuedLog);
+});
+
+test("4.70 · the verdict command's usage names [--queued <increment>] and no longer [--parked <increment>]", async (t) => {
+  const b = await reviewedFlake(t);
+  const outs = [];
+  assert.equal(await main(["verdict", "41", "maybe", "--summary", "unsure"], { ...b.options, out: (line) => outs.push(line) }), 2);
+  const usage = outs.join("\n");
+  assert.ok(usage.includes("[--queued <increment>]"), usage);
+  assert.ok(!usage.includes("--parked"), usage);
+});
+
+test("4.70 · a hand-off saved before the rename, its verdict holding parked, makes the watcher's log say the test elsewhere was queued as that increment", async (t) => {
+  const b = await reviewedFlake(t);
+  await recordVerdict({ dir: b.dir, pr: 41, kind: "elsewhere", summary: "3.19 is slow on Windows" });
+  const record = await saved(b);
+  record.fixes.at(-1).verdict = { kind: "elsewhere", summary: "3.19 is slow on Windows", parked: "increment_slow" };
+  await writeFile(join(b.dir, "41.json"), `${JSON.stringify(record, null, 2)}\n`);
+  await watchOnce(b.options);
+  assert.match(b.lines.at(-1), queuedLog);
 });
 
 test("4.12 · a pull request that conflicts with main past the fix limit gets one more fix session, and no owner wait", async (t) => {

@@ -158,7 +158,7 @@ test("3.45 · `arc new` and `arc edit`, `arc increment new` and `arc increment e
   assert.deepEqual(bare.filter((line) => line.startsWith("Rules")), [], bare.join("\n"));
 
   const parked = await verbOf(increment, "new").act({ arc, title: "Mailer", objective: "Send mail", body: "The steps.", rules: "Mail goes through the outbox only." }, context, WORDS);
-  const work = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  const work = /^Queued increment (\S+) on /.exec(parked.text)![1]!;
   assert.equal((await rulesOf(work)).rules, "Mail goes through the outbox only.");
 
   await verbOf(increment, "edit").act({ increment: work, rules: "Mail goes through the outbox, retried twice." }, context, WORDS);
@@ -198,7 +198,7 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   }
 
   const parked = await verbOf(increment, "new").act({ arc: plan.id, title: "Mailer", objective: "Send mail", body: "The steps.", "leaves-out": `${minimumToRed},${slowGrowth}` }, context, WORDS);
-  const work = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  const work = /^Queued increment (\S+) on /.exec(parked.text)![1]!;
   assert.deepEqual((await fieldsOf(work)).leavesOut, [minimumToRed, slowGrowth]);
 
   await verbOf(increment, "edit").act({ increment: work, "leaves-out": plainLanguage }, context, WORDS);
@@ -211,7 +211,7 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   assert.equal("leavesOut" in cleared, false, JSON.stringify(cleared));
 });
 
-test("3.49 · `arc increment new --pool never` parks the increment with pool never stored in the same write, and any other --pool value is refused as misuse with nothing parked, and `arc increment edit --pool` and `arc increment add --pool` are refused as misuse with nothing written", async (t) => {
+test("3.49 · `arc increment new --pool never` queues the increment with pool never stored in the same write, and any other --pool value is refused as misuse with nothing queued, and `arc increment edit --pool` and `arc increment add --pool` are refused as misuse with nothing written", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
@@ -234,12 +234,12 @@ test("3.49 · `arc increment new --pool never` parks the increment with pool nev
   assert.deepEqual(await parkedIds(), [], "nothing parked");
 
   const parked = await verbOf(increment, "new").act({ arc: plan.id, title: "Scratch", objective: "Plant", body: "The steps.", pool: "never" }, context, WORDS);
-  const scratch = /^Parked increment (\S+) on /.exec(parked.text)![1]!;
+  const scratch = /^Queued increment (\S+) on /.exec(parked.text)![1]!;
   assert.equal(((await library.get(scratch))?.fields as { pool?: string }).pool, "never");
   const ordinary = await verbOf(increment, "new").act({ arc: plan.id, title: "Ordinary", objective: "Do", body: "The steps." }, context, WORDS);
-  assert.equal("pool" in ((await library.get(/^Parked increment (\S+) on /.exec(ordinary.text)![1]!))?.fields as object), false, "an increment parked without --pool carries none");
+  assert.equal("pool" in ((await library.get(/^Queued increment (\S+) on /.exec(ordinary.text)![1]!))?.fields as object), false, "an increment parked without --pool carries none");
 
-  const ordinaryId = /^Parked increment (\S+) on /.exec(ordinary.text)![1]!;
+  const ordinaryId = /^Queued increment (\S+) on /.exec(ordinary.text)![1]!;
   const poolOf = async (id: string) => ((await library.get(id))?.fields as { pool?: string }).pool;
   const misuse = (error: unknown) => error instanceof VerbRefusal && error.misuse && /never changed after/.test(error.message);
   await assert.rejects(verbOf(increment, "edit").act({ increment: ordinaryId, pool: "never", title: "Renamed" }, context, WORDS), misuse);

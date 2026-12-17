@@ -64,7 +64,7 @@ test("13.3 the anonymous installation id survives reopening", () => {
   } finally { f.close(); }
 });
 
-test("14.1 offline events survive reopening and are removed only after accepted delivery", async () => {
+test("13.6 offline events survive reopening and are removed only after accepted delivery", async () => {
   const f = fixture();
   try {
     const a = f.open(); a.choose(true); a.record("first_launch");
@@ -78,7 +78,7 @@ test("14.1 offline events survive reopening and are removed only after accepted 
   } finally { f.close(); }
 });
 
-test("14.3 another connection switching off drops queued events and stops the next send, even after re-enabling", async () => {
+test("13.8 another connection switching off drops queued events and stops the next send, even after re-enabling", async () => {
   const f = fixture();
   try {
     const a = f.open(); const b = f.open(); a.choose(true);
@@ -90,7 +90,7 @@ test("14.3 another connection switching off drops queued events and stops the ne
   } finally { f.close(); }
 });
 
-test("15.1 absent service and privacy configuration cannot enable sharing or send queued events", async () => {
+test("13.10 absent service and privacy configuration cannot enable sharing or send queued events", async () => {
   const f = fixture();
   try {
     const disabled = f.open(false);
@@ -104,7 +104,7 @@ test("15.1 absent service and privacy configuration cannot enable sharing or sen
   } finally { f.close(); }
 });
 
-test("14.1 the offline queue retains at most 500 events and expires events after seven days", async (t) => {
+test("13.6 the offline queue retains at most 500 events and expires events after seven days", async (t) => {
   const f = fixture();
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -117,7 +117,7 @@ test("14.1 the offline queue retains at most 500 events and expires events after
   } finally { f.close(); }
 });
 
-test("16.1 preparing a deletion request switches sharing off and clears local events, without claiming remote erasure", () => {
+test("13.14 preparing a deletion request switches sharing off and clears local events, without claiming remote erasure", () => {
   const f = fixture();
   try {
     const a = f.open(); a.choose(true); a.record("error");
@@ -129,7 +129,7 @@ test("16.1 preparing a deletion request switches sharing off and clears local ev
   } finally { f.close(); }
 });
 
-test("15.1 a deletion contact that is no email address leaves sharing unavailable, and a long hostile one is turned away at once", () => {
+test("13.10 a deletion contact that is no email address leaves sharing unavailable, and a long hostile one is turned away at once", () => {
   const home = mkdtempSync(path.join(os.tmpdir(), "storytree-journey-"));
   try {
     const open = (deletionContact: string) => openJourney({ home, appVersion: "0.3.42", configuration: { ...configuration, deletionContact } });

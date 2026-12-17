@@ -17,7 +17,7 @@ function requestBody(init?: RequestInit): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
-test("14.2 Node transport sends one US request without IP, person enrichment, or flags", async () => {
+test("13.7 Node transport sends one US request without IP, person enrichment, or flags", async () => {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const transport = createPostHogTransport({
     projectKey: "phc_test_only",
@@ -51,7 +51,7 @@ test("14.2 Node transport sends one US request without IP, person enrichment, or
   });
 });
 
-test("14.2, 14.3 missing configuration or revoked permission cannot issue a request", async () => {
+test("13.7, 13.8 missing configuration or revoked permission cannot issue a request", async () => {
   let requests = 0;
   const fetch: typeof globalThis.fetch = async () => {
     requests += 1;
@@ -68,7 +68,7 @@ test("14.2, 14.3 missing configuration or revoked permission cannot issue a requ
   assert.equal(requests, 0);
 });
 
-test("14.1, 14.3 failed sends reject safely without background retry and close refuses later sends", async () => {
+test("13.6, 13.8 failed sends reject safely without background retry and close refuses later sends", async () => {
   let requests = 0;
   const transport = createPostHogTransport({
     projectKey: "phc_secret_test_marker",
@@ -84,7 +84,7 @@ test("14.1, 14.3 failed sends reject safely without background retry and close r
   assert.equal(requests, 1);
 });
 
-test("14.2 corrupt queue rows cannot widen the journey payload", async () => {
+test("13.7 corrupt queue rows cannot widen the journey payload", async () => {
   let requests = 0;
   const transport = createPostHogTransport({
     projectKey: "phc_test_only", permitted: () => true,
@@ -101,7 +101,7 @@ test("14.2 corrupt queue rows cannot widen the journey payload", async () => {
   assert.equal(requests, 0);
 });
 
-test("14.2 a slow but successful US acknowledgement counts as delivery, as a cold connection from far away takes over a second", async () => {
+test("13.7 a slow but successful US acknowledgement counts as delivery, as a cold connection from far away takes over a second", async () => {
   const deadlines = new Set<{ ms: number; fire: () => void }>();
   let asked!: () => void;
   let answer!: (response: Response) => void;

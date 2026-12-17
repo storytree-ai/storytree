@@ -521,3 +521,14 @@ test("5.19 · a move to a path that is already a story file is refused, naming t
     },
   );
 });
+
+test("5.19 · a moved file's merges, named by its old path in the co-change units, count for the node owning it at its new path", () => {
+  const together = { files: [at("a.ts"), at("b.ts")] };
+  const card = scorecardOf({
+    tree: MOVE_TREE,
+    units: [...Array.from({ length: 5 }, () => together), ...Array.from({ length: 5 }, () => ({ files: [at("c.ts")] }))],
+    imports: [],
+    refactor: { moves: [{ from: at("b.ts"), to: at("door/b.ts") }] },
+  });
+  assert.deepEqual(card.readings.pairs.map(({ a, b, support, lift }) => [[a, b].sort(), support, lift]), [[["A", "B"], 5, 2]], "Alpha and Beta changed together in five of ten merges: lift 5·10/(5·5)");
+});

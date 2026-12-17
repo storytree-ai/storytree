@@ -83,6 +83,7 @@ function messageLines(messages: readonly ArcMessage[], project: string): string[
     return [
       `  - ${message.record.id}  ${message.record.type}${kind}${message.project === project ? "" : `  ${message.project}`}`,
       `      ${messageText(message)}`,
+      ...(message.with ?? []).map((carried) => `      With: ${carried.record.id}  ${messageText(carried)}`),
     ];
   });
 }

@@ -1,9 +1,11 @@
 import type { SchemaRecord, SchemaRecords, Transactions } from "../../records/index.js";
+import { tiedQuestions } from "../questions/fyi-inbox.js";
 import { named } from "../questions/message-links.js";
 
 export interface ArcMessage {
   readonly record: SchemaRecord;
   readonly project: string;
+  readonly with?: readonly ArcMessage[];
 }
 
 interface MessageProject {
@@ -19,9 +21,25 @@ export async function arcMessages(project: MessageProject, id: string): Promise<
     project.factory === undefined ? [] : placedIn(project.factory, id, false, project.name),
     replacedIn(project, project.factory),
   ]);
-  return [...local, ...external].filter(({ record }) => !replaced.has(record.id)).sort((one, other) =>
+  const messages = [...local, ...external].filter(({ record }) => !replaced.has(record.id)).sort((one, other) =>
     one.record.createdAt.localeCompare(other.record.createdAt) || one.record.id.localeCompare(other.record.id) || one.project.localeCompare(other.project),
   );
+  return carryReadWith(project, messages);
+}
+
+async function carryReadWith(project: MessageProject, messages: ArcMessage[]): Promise<ArcMessage[]> {
+  const open = messages.filter(({ record, project: from }) => record.type === "question" && from === project.name && (record as SchemaRecord<"question">).fields.lifecycle === "open");
+  const unheard = messages.filter(({ record, project: from }) => record.type === "fyi" && from === project.name && (record as SchemaRecord<"fyi">).fields.heardAt === undefined);
+  if (open.length === 0 || unheard.length === 0) return messages;
+  const increments = await project.records.list("increment");
+  const questions = open.map(({ record }) => record as SchemaRecord<"question">);
+  const carried = new Map<string, ArcMessage[]>();
+  for (const message of unheard) {
+    const [question] = tiedQuestions((message.record as SchemaRecord<"fyi">).fields.about, questions, increments);
+    if (question !== undefined) carried.set(question.id, [...(carried.get(question.id) ?? []), message]);
+  }
+  const riding = new Set([...carried.values()].flat());
+  return messages.filter((message) => !riding.has(message)).map((message) => (carried.has(message.record.id) ? { ...message, with: carried.get(message.record.id)! } : message));
 }
 
 async function replacedIn(...projects: (MessageProject | undefined)[]): Promise<Set<string>> {

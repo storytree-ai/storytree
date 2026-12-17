@@ -22,6 +22,7 @@ export type { AppliedPending, Pended, PendingChange, PlanChange, SettledPending,
 
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
+const VOICE_NOTE = /\bvoice\.note_[0-9a-f]{12}\b/;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
 const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "appendBody", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "estimateHours", "escape"]);
@@ -166,7 +167,8 @@ export class WorkInFlight {
     if (!FROM_HIS_ANSWER.test(from)) return;
     if ((close.note.match(QUESTION) ?? []).some((question) => !from.includes(question))) return;
     if (!bornClosed && (await this.#askedSince(increment))) return;
-    const fyi = { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString() };
+    const answers = from.match(VOICE_NOTE)?.[0];
+    const fyi = { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), ...(answers === undefined ? {} : { answers }) };
     await this.#records.create("fyi", fyi, options);
   }
 

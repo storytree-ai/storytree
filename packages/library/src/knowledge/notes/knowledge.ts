@@ -3,7 +3,7 @@ import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
 import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
-import { MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
+import { keptVectors, keyOf, MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";
 import { relatedEach, relatedTo, type Related, type RelatedOptions, type SimilarityDoc } from "./similarity.js";
 import { holdsName, normalisedWords } from "../search/whole-words.js";
@@ -342,6 +342,12 @@ export class Knowledge {
     const lifted = liftByTitle(await rankByMeaning(notes.map((note) => ({ item: note, text: renderNote(note) })), query, embedder, this.#ranking.vectors), query);
     const ranked = openFirst(lifted, ({ item }) => isClosed(item));
     return { by: "meaning", hits: ranked.slice(0, limit).map(({ item, score }) => ({ note: item, score })) };
+  }
+
+  async embedTexts(texts: readonly string[]): Promise<Float32Array[]> {
+    const embedder = await this.#ranking.embedder();
+    const kept = await keptVectors(embedder, this.#ranking.vectors, new Map(texts.map((text) => [keyOf(text), text] as const)), false);
+    return texts.map((text) => kept.get(keyOf(text))!);
   }
 
   async definitions(): Promise<SchemaRecord<"definition">[]> {

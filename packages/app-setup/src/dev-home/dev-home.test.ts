@@ -107,7 +107,7 @@ for (const legacy of [false, true]) {
 }
 
 for (const crashed of [false, true]) {
-  test(`2.2 removing a dev home stops its real database and owner (${crashed ? "crashed" : "running"} owner)`, { timeout: 240_000 }, async (t) => {
+  test(`20.2 removing a dev home stops its real database and owner (${crashed ? "crashed" : "running"} owner)`, { timeout: 240_000 }, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree remove dev home "));
     const dir = path.join(root, "dev home");
     const made = await makeDevHome({

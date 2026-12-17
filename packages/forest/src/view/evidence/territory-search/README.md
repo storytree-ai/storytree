@@ -4,7 +4,7 @@ Four islands at rest, selected, drawn by the real map code on this branch once i
 page's territory worker and kept its arrangement, beside rollout 1's mock of the same island
 (`docs/design/capability-tree-3d/q-all-islands/stills/islands/after/<story>-rest.png`).
 
-What this step does (contract 3.80): the selected island's arrangement (3.76's start) is improved by the mock's
+What this step does (contract 11.1): the selected island's arrangement (3.76's start) is improved by the mock's
 simulated annealing, 300 steps seeded at 43, each arrangement scored on the shared road network routed over it (10 an
 inside link through a third territory, 3 each border it crosses, 0.05 a unit of road, less 4 an inside link between
 neighbours, 500 an interface off the coast). It runs only in the worker the page names; what it finds is kept in the

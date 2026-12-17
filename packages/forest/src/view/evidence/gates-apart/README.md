@@ -28,7 +28,7 @@ On main, posts stand under 1 unit apart on The library (0.19), Session managemen
 are the same four, and four gates fewer are drawn because a few links now share one. At 10 the router drew 10 tunnels, so 9
 it is.
 
-Not reproduced: the layout in Mick's screenshot. His app keeps each island's arrangement as it was first searched (3.94),
+Not reproduced: the layout in Mick's screenshot. His app keeps each island's arrangement as it was first searched (11.3),
 and this capture searches afresh, so its Code map island is laid out differently, and there its gates already stood apart.
 Every island's arrangement is unchanged by this branch: only its roads re-route, so his Code map island keeps its shape and
 its gates spread out.

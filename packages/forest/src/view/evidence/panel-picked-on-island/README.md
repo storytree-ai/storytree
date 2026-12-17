@@ -18,9 +18,10 @@ What this shows (contracts 4.6, 4.7, 4.8, 4.40 and 4.41, ADR-1297): a capability
 story named small above it, the why line when it needs the user, its whole description, then its contracts, each with its
 own state on show in plain words ("tests pass", "tests fail" or "tests not run", with where, or, where nothing judged it, "the
 agent's claim: passing", labelled as its claim: contract 4.5, ADR-1294 D1); there is no "How it works"
-fold, no word and no Health fold (its territory carries its health), and nothing of the story's description or list. The
-story alone shows its whole description, "1 capability needs you", and its fourteen capabilities by name, with none picked
-and none ringed on the island. A name opens its capability, ringed in gold. The panel has no tree, no card and no "Open in
+fold, no word and no Health fold (its territory carries its health), and nothing of the story's description; between its
+description and its contracts it lists its own child capabilities by name, and none of the story's other capabilities. The
+story alone shows its whole description, "1 capability needs you", and its top-level capabilities (eight of The library's
+twenty-three) by name, with none picked and none ringed on the island. A name opens its capability, ringed in gold. The panel has no tree, no card and no "Open in
 a larger window" icon: the capture counts every `svg`, `.panel-tree`, `[data-open-tree]` and `[role="button"]` in the panel,
 and finds none. A picked gate (contract 4.40, ADR-1284 D4) shows the story's title, then each link's sentence and its state
 in one line, "Contracts · 2" and, in red, "1 failing", its contracts closed behind that handle until a click opens them.
@@ -43,8 +44,8 @@ Pictures, 1440 x 960:
   showed "the agent reports: passing" beside a bare trail.
 
 Taken with `node --import tsx packages/forest/testing/view/panel-picked-on-island/capture.mjs --retake`, which asserts that the
-panel holds no tree; that a capability picked on the island heads the panel with its story above it, no How it works, Health
-or Contracts fold and a state on every contract; that the story's name opens the story alone with every capability named and
+panel holds no tree; that a capability picked on the island (its ring named `picked-ring:top:<story>:<capability>` when it is a planned parent) heads the panel with its story above it, its own children's names and no other capability's, no How it works, Health
+or Contracts fold and a state on every contract; that the story's name opens the story alone with every top-level capability named and
 none picked or ringed; that a name opens its capability, ringed; that one click opens a contract; that each of a picked gate's
 links says its state in one line with how many are failing and its contracts closed; and writes what it found into
 `measurements.json`.

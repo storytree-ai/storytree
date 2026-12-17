@@ -26,7 +26,7 @@ libraryStory.edges = pairs.map(({ from, to }, index) => ({
     { id: `staged-edge-${index}-ids`, title: 'Names each record it hands over by its id', health: seen('passing') },
   ],
 }));
-const panel = page => page.evaluate(() => {
+const panel = page => page.evaluate(story => {
   const aside = document.querySelector('aside.story-panel');
   return {
     open: aside !== null && !aside.hidden,
@@ -40,9 +40,9 @@ const panel = page => page.evaluate(() => {
     tree: [...aside?.querySelectorAll('svg:not(.panel-mark > svg), .panel-tree, [data-open-tree], [role="button"]') ?? []].filter(e => e.closest('.panel-microscope') === null).length,
     handles: [...aside?.querySelectorAll('.panel-handle') ?? []].filter(h => h.closest('.panel-fold-body[hidden]') === null).map(h => h.textContent),
     opened: [...aside?.querySelectorAll('.panel-handle[aria-expanded="true"]') ?? []].map(h => h.textContent),
-    picked: (() => { const found = []; window.__globe.scene.traverse(o => { if (o.visible && o.name.startsWith('picked-ring:')) found.push(o.name.slice('picked-ring:'.length)); }); return found; })(),
+    picked: (() => { const found = []; window.__globe.scene.traverse(o => { if (o.visible && o.name.startsWith('picked-ring:')) found.push(o.name.slice('picked-ring:'.length).replace(`top:${story}:`, '')); }); return found; })(),
   };
-});
+}, library);
 const eye = { radius: SHEET_RADIUS + PLATE_CLEARANCE, fov: SHEET_FOV };
 const closeUp = async (page, settle, times) => {
   if (!await page.evaluate(story => window.storytreeGlobe.face({ kind: 'story', story }), library)) throw new Error('no camera stop for The library');
@@ -102,7 +102,9 @@ await runCapture({
       assert.equal(found.tree, 0, 'no tree, card or pop-out in the panel');
       assert.equal(found.detail, found.picked[0], 'the panel shows the capability picked on the island');
       assert.equal(found.story, 'The library', 'its story named small above its title');
-      assert.deepEqual(found.names, [], 'nothing of the story\'s list');
+      const pickedCapability = libraryStory.capabilities.find(({ id }) => id === found.detail);
+      assert.ok(pickedCapability !== undefined, 'the picked capability is one of The library\'s');
+      assert.deepEqual(found.names, libraryStory.capabilities.filter(({ parent }) => parent === pickedCapability.id).map(({ title }) => title), 'only the picked capability\'s own children by name, nothing of the story\'s list');
       assert.ok(!found.handles.some(h => /How it works|Health|Contracts ·/.test(h)), 'no How it works, Health or Contracts fold');
       assert.ok(found.contractStates > 0, 'each contract shows its marks');
       assert.deepEqual(found.opened, [], 'every fold closed on the first pick');
@@ -121,7 +123,7 @@ await runCapture({
       assert.equal(found.title, 'The library');
       assert.equal(found.detail, undefined, 'no capability picked for the user');
       assert.deepEqual(found.picked, [], 'and none ringed on the island');
-      assert.equal(found.names.length, libraryStory.capabilities.length, 'every capability by name');
+      assert.deepEqual(found.names, libraryStory.capabilities.filter(({ parent }) => parent === undefined).map(({ title }) => title), 'every top-level capability by name');
       assert.ok(!found.handles.some(h => /How it works/.test(h)), 'its whole description, no fold');
     },
   }, {

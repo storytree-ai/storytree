@@ -80,7 +80,7 @@ Run from the repository's root; those that read the library or storytree's TypeS
 - `watch.mjs release-fix --pr <n> | --wait <increment> | --question <id>`: a release fix session records what it left.
 - `watch.mjs forget`: at a cut-over to a new repository, sets every hand-off aside, since its pull request numbers start
   again (4.40).
-- `watch.mjs verdict <pr> flake|elsewhere|fix|owner --summary <text> [--parked <increment>] [--question <id>]`: a review
+- `watch.mjs verdict <pr> flake|elsewhere|fix|owner --summary <text> [--queued <increment>] [--question <id>]` (`--parked` is its old name): a review
   session's one verdict (4.37).
 
 ## Why the watcher reads releases and the exemptions list itself

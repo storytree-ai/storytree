@@ -31,11 +31,11 @@ function securitySteps({ pr, increment, checks, closed, project, use }) {
   naming only PR #${pr} and the check secret-check, so the owner rotates the key; record it with
   \`${use.watch} verdict ${pr} owner --summary "a secret-check hit may be a real credential" --question <question>\`, close out and end.` : ""}
 - Once you have fixed it, before handing back, leave the owner a retro: file a friction report (\`${use.storytree} friction new --increment ${increment}\`)
-  on the mistake behind it; park the local check for the pattern (one that fails before a push, a rule in ESLint's local plugin)
+  on the mistake behind it; queue the local check for the pattern (one that fails before a push, a rule in ESLint's local plugin)
   as an increment on the linter arc arc_7605fd815da9 (\`${use.storytree} arc increment new --arc arc_7605fd815da9 ...\`), adding
   \`--waits-on increment_131b79872a3f --wait-reason "the local plugin lands there"\` if that increment has not landed; and leave
   him an FYI (\`${use.storytree} fyi new --increment ${increment} --about "PR #${pr}" --title ... --what ...\`): what the alert was,
-  what leaked (or that nothing did), the mistake behind it, and the increment you parked. Raise no question for it.
+  what leaked (or that nothing did), the mistake behind it, and the increment you queued. Raise no question for it.
   The library is private, so these may name the alert.`;
 }
 
@@ -88,10 +88,10 @@ You are an independent reviewer, not a fixer: you did not write this pull reques
 branch. Work from {checkout}. Read the failing runs (\`gh run view <run> --log-failed\`, \`gh pr checks ${pr}\`),
 the fix sessions' logs and the pull request's diff (\`gh pr diff ${pr}\`), and decide exactly ONE verdict:
 - flake: the failure is random, and another try may pass. \`${verdict} flake --summary "<why>"\`
-- elsewhere: a slow or flaky test the pull request does not own fails it. Park that test's one investigation, or add this
+- elsewhere: a slow or flaky test the pull request does not own fails it. Queue that test's one investigation, or add this
   flake to the open one (ADR-1352), never loosening the test inside this pull request:
   \`${use.storytree} health investigate --test "<title>" --unit <packages/x> --seen "PR #${pr} at <head>" --evidence "<what failed, with the run>" --found "<how this review found it>" --increment ${increment}\`,
-  then \`${verdict} elsewhere --summary "<why>" --parked <the investigation it names>\`
+  then \`${verdict} elsewhere --summary "<why>" --queued <the investigation it names>\`
 - fix: a bug in the pull request that a session can fix. \`${verdict} fix --summary "<what is broken and where>"\`; your
   summary is the next fix session's brief.
 - owner: only the owner can unblock it (a decision, access, a spend). Raise the question on ${increment}'s arc${closed ? "" : `, holding it

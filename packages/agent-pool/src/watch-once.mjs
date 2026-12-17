@@ -376,7 +376,7 @@ async function ownerVerdict(c, record, pull, { verdict }) {
 async function flakeVerdict(c, record, pull, { verdict }) {
   const { pr } = record;
   if (!(verdict?.kind === "flake" || verdict?.kind === "elsewhere")) return false;
-  if (await retry(c, record, pull)) c.dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.parked ? ` (parked as ${verdict.parked})` : ""}`}: ${record.fixes.at(-1).by}`);
+  if (await retry(c, record, pull)) c.dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.queued ?? verdict.parked ? ` (queued as ${verdict.queued ?? verdict.parked})` : ""}`}: ${record.fixes.at(-1).by}`);
   return true;
 }
 

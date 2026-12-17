@@ -97,7 +97,7 @@ export async function route(library: Library, id: string, to: Route, reason: str
     const owed = (reports as SchemaRecord<"friction">[])
       .filter((report) => !(dischargedBy ?? report.fields.dischargedBy?.trim()) && !remedied.has(report.id))
       .map((report) => report.id);
-    if (owed.length > 0) throw new RouteRefusal(`routing to ${to} needs a live increment whose remedies names ${owed.join(", ")}; park the fix on its owning arc, or supply dischargedBy when the remedy has already landed`);
+    if (owed.length > 0) throw new RouteRefusal(`routing to ${to} needs a live increment whose remedies names ${owed.join(", ")}; queue the fix on its owning arc, or supply dischargedBy when the remedy has already landed`);
   }
   const judgement = { route: to, routeReason: reason, lease: undefined, ...(dischargedBy === undefined ? {} : { dischargedBy }) };
   for (const report of reports.slice(1) as SchemaRecord<"friction">[]) {

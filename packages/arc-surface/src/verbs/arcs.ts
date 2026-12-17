@@ -116,9 +116,9 @@ const show = verb({
       for (const line of holdsOn(holds, increment.id)) lines.push(`      ${line}`);
       const capabilities = increment.fields.capabilities ?? [];
       if (increment.fields.noneNeeded !== undefined) {
-        lines.push("      Park-time capability prediction: none needed", `      None-needed reason: ${increment.fields.noneNeeded}`);
+        lines.push("      Queue-time capability prediction: none needed", `      None-needed reason: ${increment.fields.noneNeeded}`);
       } else {
-        lines.push(`      Park-time capability prediction: ${capabilities.length > 0 ? capabilities.join(", ") : "not checked"}`);
+        lines.push(`      Queue-time capability prediction: ${capabilities.length > 0 ? capabilities.join(", ") : "not checked"}`);
       }
       const pending = increment.fields.pending?.length ?? 0;
       if (pending > 0) lines.push(`      ${pendingSaid(increment.id, pending)}`);
@@ -277,7 +277,7 @@ const incrementApplyPending = verb({
   },
   tool: {
     name: "apply_pending",
-    description: "Apply an open increment's leftover pending plan changes under the mark of a pull request that has merged: the ones its merge made true but nothing applied (a hook's apply cut short, or the watcher letting its claims go first). Refused, applying nothing, for a pull request that has not merged or is a fork's. It says which changes it applied, and which were stale or refused, parking those as one increment to redo by hand. A closed increment's leftovers are settle-pending's, from a terminal.",
+    description: "Apply an open increment's leftover pending plan changes under the mark of a pull request that has merged: the ones its merge made true but nothing applied (a hook's apply cut short, or the watcher letting its claims go first). Refused, applying nothing, for a pull request that has not merged or is a fork's. It says which changes it applied, and which were stale or refused, queuing those as one increment to redo by hand. A closed increment's leftovers are settle-pending's, from a terminal.",
   },
   inputs: {
     increment: { kind: "text", word: 0, describe: "the open increment's id" },
@@ -299,7 +299,7 @@ const incrementApplyPending = verb({
       : `  ${change.record}: refused by its editor: ${change.refusal}`);
     const head = `Applied ${done.applied.length} of increment ${id}'s pending plan changes at the merge of PR #${number}${done.applied.length === 0 ? "" : `: ${done.applied.join(", ")}`}.`;
     return {
-      text: left.length === 0 ? head : [head, `Not applied (${left.length}), parked as ${done.residue!.increment} to redo by hand:`, ...lines].join("\n"),
+      text: left.length === 0 ? head : [head, `Not applied (${left.length}), queued as ${done.residue!.increment} to redo by hand:`, ...lines].join("\n"),
       next: done.residue === undefined ? [] : [{ command: `library read ${done.residue.increment}`, tool: "open", why: "redo or let go of each change it could not apply" }],
     };
   },

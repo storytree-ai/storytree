@@ -41,7 +41,7 @@ export function pickPool(survey, { attempts = new Map(), running = [], max = 1, 
   for (const one of candidates) {
     const why = (() => {
       if (running.includes(one.id)) return "running now";
-      if (one.pool === "never") return "parked pool never: the pool never offers it";
+      if (one.pool === "never") return "queued pool never: the pool never offers it";
       const failures = failuresOf.get(one.id) ?? [];
       if (failures.length >= LANE_FAILURES) return `its lanes failed ${failures.length} times (${failures.map((failure) => failure.at).join(", ")}): the pool offers it no more until a session that fixed the cause offers it again (feed.mjs reoffer ${one.id}${one.project && one.project !== "storytree" ? ` --project ${one.project}` : ""} --reason …)`;
       const attempt = attempts.get(one.id);

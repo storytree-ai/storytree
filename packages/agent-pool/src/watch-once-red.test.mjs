@@ -316,7 +316,7 @@ test("4.38 · a fix session on a branch behind main is told how many commits it 
   assert.doesNotMatch(b.fixes[2].brief, /commits behind main/);
 });
 
-test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, a check parked on the linter arc and an FYI, with no question", async (t) => {
+test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, a check queued on the linter arc and an FYI, with no question", async (t) => {
   const b = await box(t);
   await handOff(b);
   b.calls.length = 0;
@@ -329,7 +329,7 @@ test("4.41 · a code-scanning red starts a fix session that reads its alerts sig
   assert.match(brief, /no alert text/);
   assert.match(brief, /friction new/);
   assert.match(brief, /fyi new/, "the retro is an FYI to the owner");
-  assert.match(brief, /\bpark\w*\b[^]{0,200}arc_7605fd815da9/, "the local check for the pattern is parked on the linter arc");
+  assert.match(brief, /\bqueue\w*\b[^]{0,200}arc_7605fd815da9/, "the local check for the pattern is queued on the linter arc");
   assert.doesNotMatch(brief, /open question|holding nothing/, "the retro raises no question");
   assert.doesNotMatch(brief, /--log-failed|check:secrets/);
   assert.doesNotMatch([brief, ...b.lines].join("\n"), /https?:\/\/ci/);

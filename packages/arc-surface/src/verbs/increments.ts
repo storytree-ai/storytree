@@ -7,7 +7,7 @@ import { NO_TOOL, actionRankOf, fieldsOf } from "./verb-fields.js";
 
 export const incrementNew = verb({
   baseSet: "process_49535f785dc6 · Routing feedback notes",
-  command: { family: "arc increment", name: "new", summary: "park an increment on an arc, as a proposal", usage: `arc increment new ${INCREMENT_USAGE} [--waits-on a,b --wait-reason <why>] [--wait-for owner --wait-note <text|@file> --wait-why <text|@file> [--wait-rank <n>]]` },
+  command: { family: "arc increment", name: "new", summary: "queue an increment on an arc, as a proposal", usage: `arc increment new ${INCREMENT_USAGE} [--waits-on a,b --wait-reason <why>] [--wait-for owner --wait-note <text|@file> --wait-why <text|@file> [--wait-rank <n>]]` },
   tool: { absent: NO_TOOL },
   inputs: {
     ...PLAN_INPUTS,
@@ -34,7 +34,7 @@ export const incrementNew = verb({
     const increment = await context.library.addIncrement({ ...incrementOf(given), ...waits, ...waitsFor, ...(await machineGiven(given.machine, context)) } as never, context.writer).catch((error: unknown) => {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     });
-    return { text: `Parked increment ${increment.id} on ${increment.fields.arc}.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see the arc whole" }] };
+    return { text: `Queued increment ${increment.id} on ${increment.fields.arc}.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see the arc whole" }] };
   },
 });
 
@@ -42,7 +42,7 @@ export const incrementAdd = verb({
   command: {
     family: "arc increment",
     name: "add",
-    summary: "record a landing that was never parked: an increment born closed",
+    summary: "record a landing that was never queued: an increment born closed",
     usage: `arc increment add ${INCREMENT_USAGE} --disposition <landed|failed|withdrawn> [--pr <ref>] [--note <why>]`,
   },
   tool: { absent: NO_TOOL },
@@ -79,7 +79,7 @@ export const incrementClose = verb({
 });
 
 export const incrementUnstart = verb({
-  command: { family: "arc increment", name: "unstart", summary: "return an active increment nobody holds to proposal, keeping its parked date" },
+  command: { family: "arc increment", name: "unstart", summary: "return an active increment nobody holds to proposal, keeping the date it was queued" },
   tool: { absent: NO_TOOL },
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" } },
   writes: true,
@@ -190,7 +190,7 @@ export const incrementSettlePending = verb({
     const lines = settled.map(({ increment, applied, residue, dropped }) =>
       dropped > 0
         ? `  ${increment}: dropped ${dropped}, since it did not land`
-        : `  ${increment}: applied ${applied.length}${applied.length === 0 ? "" : ` (${applied.join(", ")})`}${residue === undefined ? "" : `; ${residue.changes.length} not applied, parked as ${residue.increment}`}`);
+        : `  ${increment}: applied ${applied.length}${applied.length === 0 ? "" : ` (${applied.join(", ")})`}${residue === undefined ? "" : `; ${residue.changes.length} not applied, queued as ${residue.increment}`}`);
     return { text: [`Settled ${settled.length} closed ${settled.length === 1 ? "increment's" : "increments'"} pending plan changes:`, ...lines].join("\n") };
   },
 });

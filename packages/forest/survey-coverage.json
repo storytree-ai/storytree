@@ -12,10 +12,11 @@
  "src/capability-tree/capability-tree.ts": {
   "1": 20,
   "2": 28,
-  "3": 584,
+  "3": 441,
   "4": 215,
   "5": 49,
-  "7": 7
+  "7": 7,
+  "10": 143
  },
  "src/code-survey/read-survey.ts": {
   "3": 6,
@@ -42,61 +43,71 @@
  },
  "src/never-hidden/never-hidden.ts": {
   "1": 3,
-  "3": 76,
+  "3": 75,
   "5": 1,
-  "7": 7
+  "7": 7,
+  "10": 1
  },
  "src/planet-places/island-growth.ts": {
   "1": 5,
-  "3": 231,
+  "3": 190,
   "4": 1,
   "5": 4,
-  "7": 29
+  "7": 29,
+  "10": 41
  },
  "src/planet-places/planet-places.ts": {
   "1": 9,
-  "3": 151,
+  "3": 129,
   "4": 1,
   "5": 4,
   "7": 3,
-  "9": 14
+  "9": 14,
+  "10": 22
  },
  "src/planet-places/sheet-places.ts": {
   "1": 18,
-  "3": 303,
+  "3": 299,
   "5": 10,
-  "9": 7
+  "9": 7,
+  "10": 4
  },
  "src/render/forest-reading.ts": {
-  "3": 147,
+  "3": 115,
   "5": 1,
-  "7": 275
+  "7": 19,
+  "10": 288
  },
  "src/render/forest-scene.ts": {
-  "1": 98,
-  "3": 3849,
+  "1": 92,
+  "3": 2566,
   "4": 18,
-  "5": 70,
-  "7": 18
+  "5": 66,
+  "7": 18,
+  "10": 1108
  },
  "src/render/kept-tree.ts": {
-  "3": 28
+  "3": 9,
+  "10": 19
  },
  "src/render/scene-parts.ts": {
   "1": 5,
-  "3": 261,
+  "3": 236,
   "4": 356,
-  "5": 4
+  "5": 4,
+  "10": 25
  },
  "src/render/selection-lanes.ts": {
-  "3": 49,
-  "7": 1
+  "3": 40,
+  "7": 1,
+  "10": 9
  },
  "src/render/top-parts.ts": {
   "1": 18,
-  "3": 1099,
+  "3": 705,
   "4": 793,
-  "5": 15
+  "5": 15,
+  "10": 394
  },
  "src/sessions-list/sessions-list.ts": {
   "3": 5,
@@ -111,25 +122,29 @@
  },
  "src/story-nodes/story-nodes.ts": {
   "1": 152,
-  "3": 2127,
+  "3": 1678,
   "4": 28,
   "5": 43,
   "7": 28,
-  "9": 201
+  "9": 201,
+  "10": 449
  },
  "src/territories/drawn-islands.ts": {
   "4": 114
  },
  "src/territories/island-relief.ts": {
-  "3": 938
+  "3": 912,
+  "10": 26
  },
  "src/territories/island-roads.ts": {
-  "3": 1252,
-  "4": 378
+  "3": 1250,
+  "4": 378,
+  "10": 2
  },
  "src/territories/island-route.ts": {
-  "3": 11725,
-  "4": 4060
+  "3": 11609,
+  "4": 3961,
+  "10": 116
  },
  "src/territories/kept-layout.ts": {
   "1": 4,
@@ -138,27 +153,31 @@
  },
  "src/territories/link-layout.ts": {
   "1": 94,
-  "3": 12181,
+  "3": 12088,
   "4": 3829,
-  "5": 4
+  "5": 4,
+  "10": 93
  },
  "src/territories/nested-territories.ts": {
-  "3": 1267,
-  "4": 1564
+  "3": 1216,
+  "4": 1564,
+  "10": 51
  },
  "src/territories/road-network.ts": {
   "1": 3,
-  "3": 5789,
+  "3": 5729,
   "4": 2124,
   "5": 6,
-  "8": 1
+  "8": 1,
+  "10": 60
  },
  "src/territories/territories.ts": {
   "1": 183,
-  "3": 11780,
+  "3": 11649,
   "4": 3005,
   "5": 386,
-  "7": 90
+  "7": 90,
+  "10": 131
  },
  "src/territories/territory-search.ts": {
   "3": 1251
@@ -173,10 +192,11 @@
  },
  "src/view/claim-flag.ts": {
   "1": 35,
-  "3": 866,
+  "3": 831,
   "5": 245,
   "7": 37,
-  "8": 1
+  "8": 1,
+  "10": 35
  },
  "src/view/drawn-land.ts": {
   "3": 2
@@ -199,17 +219,19 @@
  },
  "src/view/globe-guide.ts": {
   "1": 24,
-  "3": 1004,
+  "3": 1002,
   "5": 1,
-  "7": 3
+  "7": 3,
+  "10": 2
  },
  "src/view/globe-locator.ts": {
   "3": 180
  },
  "src/view/globe-picking.ts": {
   "1": 1,
-  "3": 75,
-  "5": 1
+  "3": 73,
+  "5": 1,
+  "10": 2
  },
  "src/view/globe-surfaces.ts": {
   "3": 272,
@@ -236,8 +258,9 @@
  },
  "src/view/island-roads.ts": {
   "1": 1,
-  "3": 1778,
-  "5": 1
+  "3": 1734,
+  "5": 1,
+  "10": 44
  },
  "src/view/layout-progress.tsx": {
   "3": 96
@@ -256,24 +279,27 @@
  },
  "src/view/nameplates.ts": {
   "1": 10,
-  "3": 1458,
+  "3": 1448,
   "4": 360,
   "5": 7,
-  "7": 10
+  "7": 10,
+  "10": 10
  },
  "src/view/open-work.ts": {
   "1": 3,
-  "3": 741,
+  "3": 739,
   "4": 76,
   "5": 6,
-  "8": 1
+  "8": 1,
+  "10": 2
  },
  "src/view/opened-capability-view.tsx": {
   "3": 39
  },
  "src/view/opened-capability.ts": {
-  "3": 1064,
-  "8": 1
+  "3": 976,
+  "8": 1,
+  "10": 88
  },
  "src/view/painted-scenes.ts": {
   "3": 8
@@ -293,13 +319,15 @@
  },
  "src/view/planet-navigation.ts": {
   "1": 28,
-  "3": 1071,
+  "3": 1043,
   "5": 23,
-  "7": 11
+  "7": 11,
+  "10": 28
  },
  "src/view/planet-update.ts": {
-  "3": 120,
-  "7": 5
+  "3": 115,
+  "7": 5,
+  "10": 5
  },
  "src/view/planet-view.tsx": {
   "3": 185,
@@ -320,24 +348,27 @@
  },
  "src/view/sheet-drag.ts": {
   "1": 2,
-  "3": 39,
-  "5": 1
+  "3": 38,
+  "5": 1,
+  "10": 1
  },
  "src/view/sheet-navigation-view.tsx": {
   "3": 60
  },
  "src/view/sheet-navigation.ts": {
   "1": 74,
-  "3": 1383,
-  "5": 24
+  "3": 1369,
+  "5": 24,
+  "10": 14
  },
  "src/view/sheet-overlay.tsx": {
   "3": 6
  },
  "src/view/sheet-pointer.ts": {
   "1": 7,
-  "3": 133,
-  "5": 7
+  "3": 126,
+  "5": 7,
+  "10": 7
  },
  "src/view/store-panel.ts": {
   "3": 18
@@ -348,10 +379,11 @@
  },
  "src/view/territory-land.ts": {
   "1": 60,
-  "3": 2516,
+  "3": 2415,
   "4": 150,
   "5": 205,
-  "7": 45
+  "7": 45,
+  "10": 101
  },
  "src/view/top-marks.ts": {
   "3": 144,

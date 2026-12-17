@@ -4,7 +4,7 @@ The real desktop page on storytree's own map (the code-rows snapshot and its sur
 library's island clicked so every lane of its capability links is lit, drawn on and settled. The story panel and the
 left rail are hidden for the picture, and the selection is kept.
 
-What this step draws (contracts 4.4, 4.8, 4.33, 3.6, 3.67): no road between islands. At rest the sea carries no line
+What this step draws (contracts 4.4, 4.8, 4.33, 3.6, 10.6): no road between islands. At rest the sea carries no line
 (the capture counts 0 lanes, 0 meshes in the lanes' group and 0 road meshes). A selection lights only its lanes, each
 on its own route, merged into trunks and widened smoothly up to a cap (ADR-1261 D3, D4, landed in #510). A plumbing call
 (build step, cleanup, forwarder) is one more link between its two islands, drawn and lit exactly like a dependency lane,

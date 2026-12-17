@@ -51,7 +51,7 @@ export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, 
   const deepest = capabilityLinks(tree, survey);
   const contracts = tree.stories.flatMap(({ capabilities }) => capabilities.flatMap(({ id, contracts }): SceneContracts[] => contracts.length === 0 ? [] : [{ capability: id, contracts: contracts.map(({ id }) => id) }]));
   const drawn = linkedStores(tree.stories).map(({ address, medium, tables }) => ({ address, medium, tables: tables.map(({ name }) => name) }));
-  const parts = [...sceneParts(survey, new Map(tree.stories.flatMap(({ capabilities }) => capabilities.map(({ id, title }) => [id, title] as const)))),
+  const parts = [...sceneParts(survey),
     ...[...tops].flatMap(([story, own]) => own.map((top) => topScene(story, top, deepest, topOf)))];
   const shareOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).filter((member) => member !== top.root).map((member) => [member, top.within?.[member] ?? member] as const)));
   const pinned = pins.map((reading) => inTopPart(reading, topOf, shareOf));

@@ -104,7 +104,7 @@ test("10.11 landing news refreshes the survey from the existing tree, coalesces 
   }, onError: (error) => { throw error; } });
   t.after(() => reading.stop());
   await settle();
-  assert.deepEqual({ trees, surveys }, { trees: 1, surveys: 2 }, "the start's survey, and the one more it asks for at once (7.32)");
+  assert.deepEqual({ trees, surveys }, { trees: 1, surveys: 2 }, "the start's survey, and the one more it asks for at once (10.15)");
 
   for (const landing of [{ changes: [], lines: [merged] }, { changes: [], lines: [closed] }, { changes: [increment], lines: [] }]) {
     current = { "story-shop": { files: [{ path: "src/claim.ts", lines: surveys + 1 }], imports: [] } };
@@ -114,7 +114,7 @@ test("10.11 landing news refreshes the survey from the existing tree, coalesces 
     await timers.tick();
     assert.equal(surveys, before + 1);
     assert.deepEqual(drawn.at(-1), current, "newly landed code is drawn");
-    assert.equal(trees, 1, "landing news preserves 7.24");
+    assert.equal(trees, 1, "landing news preserves 10.10");
   }
 
   const before = surveys;
@@ -272,7 +272,7 @@ test("the code is surveyed again at most every 10 seconds however often the tree
   const drawn: unknown[] = [];
   const reading = forestReading({ project: "shop", reads, timers, onTree: (_read, _news, read) => drawn.push(read), onError: () => {} });
   await settle();
-  assert.equal(surveys, 2, "the start's survey, and the one more it asks for at once (7.32)");
+  assert.equal(surveys, 2, "the start's survey, and the one more it asks for at once (10.15)");
 
   for (let second = 2; second < 10; second += 2) {
     timers.at = second * 1_000;

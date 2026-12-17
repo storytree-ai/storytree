@@ -262,7 +262,7 @@ test("6.6 · a later \"Question prep failed\" FYI about a question names in its 
       const b = (await library.raiseQuestion({ ...ask, title: "Region" })).id;
       const seen = new Set<string>();
       const failedFyis = async (about: string) => (await library.list("fyi")).filter(({ fields }) => fields.title === "Question prep failed" && fields.about === about).sort((x, y) => x.id.localeCompare(y.id));
-      const live = async () => new Set((await library.arcMessages(arc.id)).map(({ record }) => record.id));
+      const live = async () => new Set((await library.arcMessages(arc.id)).flatMap((message) => [message.record.id, ...(message.with ?? []).map(({ record }) => record.id)]));
       const wake = async (question: string) => {
         const woke = await prepWake.act({ questions: [question], dir: box.dir }, context, WORDS);
         assert.equal(woke.data?.state, "failed", woke.text);

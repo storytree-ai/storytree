@@ -14,7 +14,7 @@ const pin = verb({
     expedited: { kind: "text", optional: true, describe: "why this urgent fix is pinned without the 24-hour soak; the notes say so first" },
   },
   async act(input, context) {
-    const [{ pinRelease }, { pinCoverage }] = await Promise.all([import("./stable-github.js"), import("./stable-pin.js")]);
+    const [{ pinRelease }, { pinCoverage }] = await Promise.all([import("../updates/stable-github.js"), import("../updates/stable-pin.js")]);
     const pin = await pinRelease(input.version, { cwd: context.folder, library: context.library, preview: input.preview, back: input.back,
       ...(input.expedited ? { expedited: input.expedited } : {}) });
     const done = input.back ? "Stable is moved back to" : "Stable is pinned to";
@@ -28,7 +28,7 @@ const candidate = verb({
   tool: { absent: "it is read before the owner's own pin, from his shell or the fortnightly routine" },
   inputs: {},
   async act(_input, context) {
-    const { findStableCandidate } = await import("./stable-github.js");
+    const { findStableCandidate } = await import("../updates/stable-github.js");
     const found = await findStableCandidate({ cwd: context.folder, library: context.library });
     const passed = found.passedOver.map(b => `  ${b.version}: ${b.reasons.join("; ")}`);
     const head = found.candidate

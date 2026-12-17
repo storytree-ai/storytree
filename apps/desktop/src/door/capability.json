@@ -1,0 +1,8 @@
+{
+  "capability": "11 · The front door",
+  "exceptions": {
+    "main.ts": "1 · Lifecycle",
+    "page.ts": "2 · Storytree projects",
+    "preload.ts": "8 · Page bridge"
+  }
+}

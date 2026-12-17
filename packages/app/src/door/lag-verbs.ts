@@ -7,7 +7,7 @@ const read = verb({
   inputs: {},
   callerless: true,
   async act(_input, _place: VerbPlace) {
-    const { lagReportText } = await import("./index.js");
+    const { lagReportText } = await import("../lag/index.js");
     return { text: lagReportText() };
   },
 });

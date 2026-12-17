@@ -5,7 +5,7 @@ import { verb, VerbRefusal, type VerbFamily, type VerbPlace } from "@storytree/l
 import { CORE, switchedOff, type Composition, type PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
 
-import type { SurfaceDeclaration, SurfaceReading } from "./switches.js";
+import type { SurfaceDeclaration, SurfaceReading } from "../surfaces/switches.js";
 
 export interface SettingsPlace extends VerbPlace {
   surfaces(): Promise<readonly SurfaceDeclaration[]>;
@@ -22,7 +22,7 @@ const show = verb({
   callerless: true,
   async act(_input, { surfaces, parts }: SettingsPlace) {
     const { factoryFolder, partsSaid, readPartsOff, readServicesOn, readSettings, readStandIns, readSystemSwitches, servicesSaid, systemSaid } = await import("@storytree/project-and-caller");
-    const { readSurfaces } = await import("./switches.js");
+    const { readSurfaces } = await import("../surfaces/switches.js");
     const read = readSettings();
     const graph = await parts();
     const standIns = readStandIns();
@@ -77,7 +77,7 @@ const set = verb({
     if (words[0] === "system" && words.length === 3) return { text: systemSaid(switchSystem(words[1]!, words[2]!)) };
     if (words[0] === "service" && words.length === 3) return { text: servicesSaid(switchService(words[1]!, words[2]!)) };
     if (words[0] === "surface" && words.length >= 3) {
-      const { setSurface } = await import("./switches.js");
+      const { setSurface } = await import("../surfaces/switches.js");
       const surface = setSurface(await surfaces(), words.slice(1)).find((each) => each.id === words[1])!;
       return { text: surfaceSaid(surface, "") };
     }

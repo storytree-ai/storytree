@@ -8,7 +8,7 @@ const quit = verb({
   inputs: {},
   callerless: true,
   async act() {
-    const { quitApp } = await import("./quit.js");
+    const { quitApp } = await import("../lifecycle/quit.js");
     const result = await quitApp();
     switch (result.state) {
       case "quit":

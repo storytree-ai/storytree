@@ -15,7 +15,7 @@ import { mountCiTimes } from "@storytree/ci-health/view";
 import { outageSaidOnce } from "@storytree/library/connection-error";
 
 import type { StorytreeBridge } from "../bridge.js";
-import { mountPluginViews } from "./plugin-views.js";
+import { mountPluginViews } from "../renderer/plugin-views.js";
 import { createKnowledgeCore } from "@storytree/knowledge-core/view";
 
 import { panelFolds } from "@storytree/forest/view/panel-folds";

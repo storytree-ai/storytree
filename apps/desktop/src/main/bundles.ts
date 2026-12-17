@@ -28,7 +28,7 @@ export const MAIN_EXTERNAL = [
 
 export function mainBuild(dist: string, desktop = path.resolve(import.meta.dirname, "../.."), commit: string | null = buildCommit(desktop) ?? null) {
   return {
-    entryPoints: [path.join(desktop, "src", "main", "main.ts")],
+    entryPoints: [path.join(desktop, "src", "door", "main.ts")],
     outfile: path.join(dist, "main.cjs"),
     absWorkingDir: desktop, bundle: true, platform: "node" as const, format: "cjs" as const, target: "node22",
     banner: { js: `"use strict";\n${PATH_ONLY}` },
@@ -45,7 +45,7 @@ export function mainBuild(dist: string, desktop = path.resolve(import.meta.dirna
 
 export function preloadBuild(dist: string, desktop = path.resolve(import.meta.dirname, "../..")) {
   return {
-    entryPoints: [path.join(desktop, "src", "preload", "preload.ts")],
+    entryPoints: [path.join(desktop, "src", "door", "preload.ts")],
     outfile: path.join(dist, "preload.cjs"),
     absWorkingDir: desktop, bundle: true, platform: "node" as const, format: "cjs" as const, target: "node22",
     external: ["electron"],

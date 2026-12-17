@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node --import tsx packages/app-setup/src/bins/storytree-hook.ts codex --test-guard by-agent",
+            "command": "node --import tsx packages/app-setup/src/door/storytree-hook.ts codex --test-guard by-agent",
             "timeout": 10
           }
         ]

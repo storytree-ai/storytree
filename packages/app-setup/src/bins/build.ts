@@ -2,7 +2,7 @@ import path from "node:path";
 import { writeFileSync, writeSync } from "node:fs";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import { embedTreeSitterWasm } from "@storytree/map/tree-sitter-bundle";
@@ -19,8 +19,8 @@ export const PATH_ONLY = 'if (process.platform === "win32") process.env.NoDefaul
 export const ENTRY_BANNER = `${PATH_ONLY} import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);`;
 
 const ENTRY_POINTS: Readonly<Record<string, string>> = {
-  "storytree-hook": path.join(here, "storytree-hook.ts"),
-  "storytree-setup": path.join(here, "storytree-setup.ts"),
+  "storytree-hook": path.join(here, "../door/storytree-hook.ts"),
+  "storytree-setup": path.join(here, "../door/storytree-setup.ts"),
   "storytree-mcp": path.resolve(here, "../../../mcp-server/src/bins/storytree-mcp.ts"),
   storytree: path.resolve(here, "../../../cli/src/bins/storytree.ts"),
 };
@@ -86,9 +86,4 @@ export async function stageNativeProbes(outdir: string, platform = process.platf
   await rm(staged, { recursive: true, force: true });
   await cp(path.dirname(koffi), staged, { recursive: true, dereference: true });
   await cp(path.dirname(native), path.join(staged, 'build', 'koffi'), { recursive: true, dereference: true });
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const built = await buildBins(path.resolve(here, "..", "..", "dist"));
-  for (const file of Object.values(built)) console.log(`built ${path.relative(process.cwd(), file)}`);
 }

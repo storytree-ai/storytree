@@ -1,0 +1,49 @@
+name: Captures nightly
+
+# Every capture and build script under packages/*/testing runs once a night on main's head, in six shards (story
+# Storytree's own repository checks, contracts 12.2 and 12.3, friction_52f0af143d09): `pnpm captures:run` runs each run
+# listed in packages/repo-checks/src/capture-runs.json headless in Chrome, pictures going to its scratch folder, and a
+# run that fails is named with its first error, so a capture a change broke shows as a red scheduled run on main
+# instead of staying broken until someone retakes it. `pnpm check:capture-runs` keeps that list whole in every pull
+# request.
+#
+# It can be run by hand (Actions > Captures nightly > Run workflow) on main.
+
+on:
+  schedule:
+    # 04:23 UTC, off the hour GitHub's scheduled runs crowd and after the other nightlies (03:17, 03:47).
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: captures-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  captures:
+    name: captures, shard ${{ matrix.shard }} of 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      CAPTURE_CHANNEL: chrome
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      # pnpm 10.34.7, from package.json's packageManager field.
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm captures:run --shard=${{ matrix.shard }}/6

@@ -3,6 +3,8 @@
   "exceptions": {
     "allocation.mjs": "6 · Code allocation guardrail",
     "capability-list.mjs": "4 · Capability-list check",
+    "capture-runs.json": "12 · Capture runs",
+    "capture-runs.mjs": "12 · Capture runs",
     "check-own-health.mjs": "7 · Own health",
     "coverage-map.mjs": "6 · Code allocation guardrail",
     "evidence-check.mjs": "1 · Leak, secret and push scans",

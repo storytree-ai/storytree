@@ -214,6 +214,9 @@ jobs:
       # No evidence media (a screenshot, clip or trace under an evidence folder or docs/design) is committed: it goes to
       # the evidence bucket under its pull request (evidence-check.mjs, ADR-1234 D1).
       - run: pnpm check:evidence
+      # Every capture.mjs and build.mjs under packages/*/testing is a step of a run in capture-runs.json, which the
+      # nightly captures workflow runs (capture-runs.mjs, contract 12.1).
+      - run: pnpm check:capture-runs
       # packages/repo-checks/src/test.mjs starts a throwaway Postgres from this machine's @embedded-postgres package
       # (linux-x64, darwin-arm64 or windows-x64). Its first line is the `scope:` decision
       # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes) and its last the

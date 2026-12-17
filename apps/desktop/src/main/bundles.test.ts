@@ -33,7 +33,7 @@ const isNodes = (name: string) => name.startsWith("node:") || builtinModules.inc
 const SANDBOX_LOADABLE = ["electron", "electron/common", "electron/renderer", "events", "node:events", "timers", "node:timers", "url", "node:url"];
 
 test("4.37 · the main process bundles whole into main.cjs: it loads nothing from outside it but Node's own modules, Electron and the optional modules it never loads or loads lazily, so a packaged app needs no node_modules", { timeout: 120_000 }, async () => {
-  const { outside } = await bundled({ ...mainBuild(dist), entryPoints: [fileURLToPath(new URL("./main.ts", import.meta.url))] });
+  const { outside } = await bundled({ ...mainBuild(dist), entryPoints: [fileURLToPath(new URL("../door/main.ts", import.meta.url))] });
   const optional = [
     "electron", "pg-native", "pg-cloudflare", "cloudflare:sockets", "@huggingface/transformers",
     "bufferutil", "utf-8-validate", "kerberos",
@@ -43,7 +43,7 @@ test("4.37 · the main process bundles whole into main.cjs: it loads nothing fro
 });
 
 test("8.10 · the preload script, bundled as the app bundles it, gives the page the bridge as `storytree` and nothing else, with the main process's answers on sign-in for feedback and stand-ins", { timeout: 60_000 }, async () => {
-  const { text, outside } = await bundled({ ...preloadBuild(dist), entryPoints: [fileURLToPath(new URL("../preload/preload.ts", import.meta.url))] });
+  const { text, outside } = await bundled({ ...preloadBuild(dist), entryPoints: [fileURLToPath(new URL("../door/preload.ts", import.meta.url))] });
   assert.deepEqual([...outside].filter((name) => !SANDBOX_LOADABLE.includes(name)), [], "the page's preload runs sandboxed, where any other module is not found and the bridge is never set");
   assert.ok(outside.has("electron"));
   const opened = (answers: Record<string, unknown>) => {
@@ -157,7 +157,7 @@ test("library 3.5 · the packaged main process registers the running version for
     entryPoints: [],
     stdin: {
       contents: `
-        import "./main.ts";
+        import "../door/main.ts";
         export { NewerSchemaError } from "@storytree/library";
       `,
       resolveDir: import.meta.dirname,

@@ -10,7 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
 const ENTRIES: Readonly<Record<string, readonly string[]>> = {
-  "apps/desktop": ["src/main/main.ts"],
+  "apps/desktop": ["src/door/main.ts"],
   "packages/app-setup": ["src/bins/storytree-hook.ts", "src/bins/storytree-setup.ts"],
   "packages/cli": ["src/bins/storytree.ts"],
   "packages/mcp-server": ["src/bins/storytree-mcp.ts"],

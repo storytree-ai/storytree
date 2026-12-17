@@ -19,7 +19,7 @@ after(async () => { finish(); await closed; });
 function onRenderer(): Promise<Served> {
   return served ??= (async () => {
     const dist = mkdtempSync(path.join(tmpdir(), "storytree-left-rail-"));
-    await buildCapture({ dist, entryPoints: [new URL("./renderer.ts", import.meta.url)] });
+    await buildCapture({ dist, entryPoints: [new URL("../door/page.ts", import.meta.url)] });
     const { seed } = captureSeed("forest");
     const bridge = fakeBridge({
       projectSelection: async () => ({ projects: seed.projects, current: seed.projects[0] }),

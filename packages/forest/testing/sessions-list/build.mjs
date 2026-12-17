@@ -14,7 +14,7 @@ mkdirSync(out, { recursive: true });
 
 await build({
   absWorkingDir: path.join(root, 'apps/desktop'),
-  entryPoints: [path.join(root, 'apps/desktop/src/renderer/renderer.ts')],
+  entryPoints: [path.join(root, 'apps/desktop/src/door/page.ts')],
   outfile: path.join(out, 'renderer.js'), bundle: true, logLevel: 'warning',
   sourcemap: true, platform: 'browser', format: 'iife', target: 'es2023', loader: { '.glb': 'binary' },
   banner: { js: "globalThis.__storytreeCaptureGlobe = get => Object.defineProperty(globalThis, '__globe', { get, configurable: true }); globalThis.__storytreeCaptureNavigation = nav => { globalThis.__nav = nav; };" },

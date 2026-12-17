@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { type DoorWords, mounted } from "@storytree/library/verbs";
 
-import { RELEASE_FAMILIES } from "./verbs.js";
+import { RELEASE_FAMILIES } from "./updates-verbs.js";
 
 test("4.16 the declared `release pin` is the command line's alone: pinning stable is the owner's own act, and no agent is offered a tool for it", () => {
   const [release] = RELEASE_FAMILIES;

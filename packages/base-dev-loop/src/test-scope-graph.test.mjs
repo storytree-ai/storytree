@@ -274,11 +274,11 @@ test("2.11 · a change to a file the renderer bundles also runs every page-runni
         name: "@x/desktop",
         deps: ["@x/forest"],
         files: {
-          "src/renderer/renderer.ts": 'import "@x/forest";\n',
+          "src/door/page.ts": 'import "@x/forest";\n',
           "src/capture/index.ts": 'export { runCapture, withCapture } from "./runner.js";\nexport { launch } from "./launch.js";\nexport { buildCapture } from "./build.js";\n',
           "src/capture/runner.ts": 'import { launch } from "./launch.js";\nexport async function runCapture() {}\nexport async function withCapture() {}\n',
           "src/capture/launch.ts": "export async function launch() {}\n",
-          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/renderer/renderer.ts");\nexport async function buildCapture() {}\n',
+          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/door/page.ts");\nexport async function buildCapture() {}\n',
         },
       },
       "packages/core": {
@@ -377,7 +377,7 @@ test("2.11 · the real workspace: a session-management test-file-only change sel
 
   const pages = ws.filter((p) => p.runsPage).map((p) => p.dir);
   assert.ok(pages.length > 0);
-  const renderer = decide("apps/desktop/src/renderer/renderer.ts");
+  const renderer = decide("apps/desktop/src/door/page.ts");
   assert.equal(renderer.mode, "graph", renderer.reason);
   for (const dir of pages) {
     assert.ok(renderer.dirs.includes(dir), dir);

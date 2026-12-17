@@ -39,7 +39,7 @@ setTimeout(() => process.exit(0), 500);
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
   const dist = mkdtempSync(path.join(tmpdir(), "storytree-main-"));
   t.after(() => removeTemp(dist));
-  await build({ ...mainBuild(dist), entryPoints: [fileURLToPath(new URL("./main.ts", import.meta.url))], logLevel: "silent" });
+  await build({ ...mainBuild(dist), entryPoints: [fileURLToPath(new URL("../door/main.ts", import.meta.url))], logLevel: "silent" });
   const runner = path.join(dist, "run.cjs");
   writeFileSync(runner, STAND_IN);
   const home = path.join(dist, "home");

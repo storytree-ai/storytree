@@ -35,6 +35,8 @@
     "check:leaks": "node --import tsx packages/repo-checks/src/leak-scan.mjs",
     "check:secrets": "node --import tsx packages/repo-checks/src/leak-scan.mjs --secrets",
     "check:evidence": "node --import tsx packages/repo-checks/src/evidence-check.mjs",
+    "check:capture-runs": "node --import tsx packages/repo-checks/src/capture-runs.mjs",
+    "captures:run": "node --import tsx packages/repo-checks/src/capture-runs.mjs --run",
     "scrub:evidence": "node --import tsx packages/repo-checks/src/seed-records.mjs --scrub"
   },
   "devDependencies": {

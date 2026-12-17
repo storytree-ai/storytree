@@ -10,6 +10,7 @@ export const gateSteps = [
   { name: "check:leaks", command: () => node("packages/repo-checks/src/leak-scan.mjs") },
   { name: "check:secrets", command: () => node("packages/repo-checks/src/leak-scan.mjs", "--secrets") },
   { name: "check:evidence", command: () => node("packages/repo-checks/src/evidence-check.mjs") },
+  { name: "check:capture-runs", command: () => node("packages/repo-checks/src/capture-runs.mjs") },
   { name: "check:capability-list", when: listed, command: () => node("packages/repo-checks/src/capability-list.mjs") },
   { name: "check:mounted-parts", when: (options) => mountedPartsFor(options), command: () => node("packages/repo-checks/src/mounted-parts.mjs") },
   { name: "fyi:comment-hatches", command: () => node("packages/repo-checks/src/comment-hatches.mjs") },

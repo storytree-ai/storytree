@@ -417,6 +417,13 @@ test("12.37 · fyi new --arc puts the FYI on that arc when its about places it n
   assert.ok(!unplaced.includes(path.id) && !unplaced.includes(unlinked.id), unplaced);
 });
 
+test("12.37 · fyi new declares --arc as an optional input, so a call naming no arc is not refused as missing one", () => {
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!;
+  const create = family.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  assert.equal(create.inputs.arc?.kind, "text");
+  assert.equal((create.inputs.arc as { optional?: boolean }).optional, true);
+});
+
 test("12.37 · fyi new --arc refuses, writing nothing, an --arc naming no arc or an about placing the FYI on another arc, naming that arc, also before a research FYI is replaced", async (t) => {
   const { library, act } = await fyiVerbs(t);
   const arcA = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });

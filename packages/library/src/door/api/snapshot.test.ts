@@ -383,6 +383,72 @@ test("1.54 snapshotPages yields the project's health runs in a page of their own
   });
 });
 
+const described = [
+  { hash: "a".repeat(64), description: "Boils the water to 100 degrees and clicks off.", model: "claude-haiku-4-5" },
+  { hash: "b".repeat(64), description: "Reads the element's temperature once a second.", model: "claude-sonnet-5-5" },
+  { hash: "c".repeat(64), description: "Returns the lid latch state.", model: "claude-haiku-4-5" },
+];
+
+type WithDescriptions = { functionDescriptions?: { hash: string; description: string; model: string }[] };
+
+test("1.55 a snapshot carries the project's function descriptions, and a restore into an empty project puts them back, so functionDescriptions returns the same description and model for each code hash", async () => {
+  const [name, copy] = [uniqueProjectName(), uniqueProjectName()];
+  await withServer([name, copy], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+    await library.recordFunctionDescriptions(described);
+    const hashes = described.map(({ hash }) => hash);
+
+    const snapshot = await storytree.snapshot(name);
+    const carried = (snapshot as WithDescriptions).functionDescriptions;
+    assert.deepEqual([...(carried ?? [])].sort((x, y) => x.hash.localeCompare(y.hash)), described, "the snapshot carries each hash with its description and model");
+    assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot, "still plain data, as a file holds it");
+    await storytree.restore(copy, JSON.parse(JSON.stringify(snapshot)) as ProjectSnapshot);
+
+    const restored = await storytree.openProject(copy);
+    assert.deepEqual(await restored.functionDescriptions(hashes), await library.functionDescriptions(hashes), "the restored library returns the same description and model for each hash");
+    assert.deepEqual([...(await restored.functionDescriptions(hashes)).values()].sort((x, y) => x.hash.localeCompare(y.hash)), described);
+    assert.deepEqual((await storytree.snapshot(copy) as WithDescriptions).functionDescriptions, carried, "a snapshot of the restored project carries them again");
+    await library.close();
+    await restored.close();
+  });
+});
+
+test("1.55 a project holding no function descriptions carries none in its snapshot", async () => {
+  const name = uniqueProjectName();
+  await withServer([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+
+    assert.equal((await storytree.snapshot(name) as WithDescriptions).functionDescriptions, undefined);
+    await library.close();
+  });
+});
+
+test("1.55 snapshotPages yields the function descriptions in a page of their own after the health runs and before any media page, and the pages together equal the snapshot", async () => {
+  const name = uniqueProjectName();
+  await withServer([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    await fill(library);
+    await library.recordFunctionDescriptions(described);
+    const note = await library.defineTerm({ term: "Approved look", meaning: "The kettle, as approved." });
+    await library.attachMedia(note.id, { name: "kettle.png", type: "image/png", bytes: Uint8Array.from([0x89, 0x50, 1, 2, 3]) }, { actor: "tester" });
+
+    const pages = await pagesOf(storytree, name, 2);
+    const whole = await storytree.snapshot(name);
+
+    const kinds = pages.map(kindOf);
+    const rank = { head: 0, records: 1, history: 2, healthRuns: 3, functionDescriptions: 4, media: 5 } as const;
+    assert.deepEqual(kinds, [...kinds].sort((a, b) => rank[a as keyof typeof rank] - rank[b as keyof typeof rank]), `head, records, history, healthRuns, functionDescriptions, media in that order, got ${kinds.join(" ")}`);
+    const descriptionPages = pages.filter((page) => "functionDescriptions" in page) as unknown as Required<WithDescriptions>[];
+    assert.deepEqual(descriptionPages.map(({ functionDescriptions }) => functionDescriptions.length), [2, 1], "three descriptions at pageSize 2 fill two pages");
+    const head = (pages[0] as { head: Record<string, unknown> }).head;
+    const joined = (key: string) => pages.flatMap((page) => key in page ? (page as unknown as Record<string, unknown[]>)[key]! : []);
+    assert.deepEqual({ ...head, records: joined("records"), history: joined("history"), media: joined("media"), functionDescriptions: joined("functionDescriptions") }, { ...whole, takenAt: head.takenAt }, "the pages together are the snapshot, function descriptions included");
+    await library.close();
+  });
+});
+
 async function slowLink(delayMs: number): Promise<{ url: string; close(): Promise<void> }> {
   const target = new URL(testServerUrl());
   const sockets = new Set<Socket>();

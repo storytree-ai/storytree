@@ -193,6 +193,54 @@ test("10.4 · a daily snapshot carries the project's health runs and restores th
   }
 });
 
+test("10.5 · a daily snapshot carries the project's function descriptions, a line per description after its health runs and before its media, and restores them exactly; a snapshot holding none is written as before", { timeout: 300_000 }, async () => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`");
+  const [site, copy, bare] = [`t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`, `t-${randomBytes(4).toString("hex")}`];
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-descriptions-"));
+  const storytree = await connect({ url });
+  try {
+    const library = await storytree.openProject(site);
+    const note = await library.defineTerm({ term: "Approved look", meaning: "The forest at dusk." });
+    await library.attachMedia(note.id, { name: "dusk.png", type: "image/png", bytes: randomBytes(200) });
+    const story = await library.addStory({ title: "The kettle", description: "It boils water." });
+    const capability = await library.addCapability({ story: story.id, title: "1 · Heating" });
+    const boil = await library.addContract({ capability: capability.id, title: "1.1 · It reaches the boil" });
+    await library.recordHealthRun({ commit: "a".repeat(40), by: "a local test run", verdicts: [{ contract: boil.id, state: "passing" }] });
+    const described = [
+      { hash: "hash-boil", description: "Heats the water until it boils.", model: "describer-1" },
+      { hash: "hash-click", description: "Switches the kettle off.", model: "describer-2" },
+    ];
+    await library.recordFunctionDescriptions(described);
+    const hashes = described.map(({ hash }) => hash);
+    await library.close();
+    await (await storytree.openProject(bare)).close();
+
+    const [file] = await backUp({ storytree, projects: [site], dir, now: new Date("2026-12-17T00:00:00.000Z") });
+    const lines = readFileSync(file!, "utf8").split("\n");
+    const at = (needle: string): number[] => lines.flatMap((line, index) => (line.includes(needle) ? [index] : []));
+    assert.equal(at(`"model":"describer-`).length, 2, "a line per description");
+    assert.ok(at(`"state":"passing"`)[0]! < at(`"hash":"hash-boil"`)[0]!, "the descriptions come after the health runs");
+    assert.ok(at(`"hash":"hash-click"`).at(-1)! < at(`"name":"dusk.png"`)[0]!, "and before the media");
+    const snapshot = await readBackup(file!);
+    assert.deepEqual(snapshot.functionDescriptions, described, "the file reads back with both descriptions");
+    assert.deepEqual(snapshot, await storytree.snapshot(site).then((now) => ({ ...now, takenAt: snapshot.takenAt })), "it reads back as the snapshot it was written from, descriptions included");
+    assert.deepEqual(JSON.parse(readFileSync(file!, "utf8")), snapshot, "and is still one JSON value");
+
+    await storytree.restore(copy, snapshot);
+    const restored = await storytree.openProject(copy);
+    assert.deepEqual([...(await restored.functionDescriptions(hashes)).values()].sort((x, y) => x.hash.localeCompare(y.hash)), described, "the restored project returns the same description and model for each hash");
+    await restored.close();
+
+    const [bareFile] = await backUp({ storytree, projects: [bare], dir, now: new Date("2026-12-17T00:00:00.000Z") });
+    assert.equal((await readBackup(bareFile!)).functionDescriptions, undefined, "a project holding none is written as before");
+  } finally {
+    await storytree.close();
+    await removeTemp(dir);
+    await dropTestDatabases([site, copy, bare].map((name) => `storytree_${name}`));
+  }
+});
+
 test("10.1 a start reuses a project's successful snapshot under a day old, and takes the next at its day mark", { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-10-06T12:00:00.000Z") });
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-due-"));
@@ -239,7 +287,7 @@ test("10.3 · backUp writes each page into the partial file before asking for th
   const now = new Date(head.takenAt);
   const partial = path.join(dir, "paged", `${stampOf(now)}.partial`);
   const seen: string[] = [];
-  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "healthRuns" in page ? page.healthRuns : "media" in page ? page.media : [page.head];
+  const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "healthRuns" in page ? page.healthRuns : "functionDescriptions" in page ? page.functionDescriptions : "media" in page ? page.media : [page.head];
   async function* pages(): AsyncGenerator<SnapshotPage> {
     for (const [at, page] of script.entries()) {
       if (at > 0) {

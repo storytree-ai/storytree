@@ -41,6 +41,12 @@ export interface SnapshotEmbedding {
   vector: string;
 }
 
+export interface SnapshotFunctionDescription {
+  hash: string;
+  description: string;
+  model: string;
+}
+
 export interface SnapshotHealthRun {
   commit: string;
   at: string;
@@ -60,6 +66,7 @@ export interface ProjectSnapshot {
   media?: SnapshotMedia[];
   healthRuns?: SnapshotHealthRun[];
   embeddings?: SnapshotEmbedding[];
+  functionDescriptions?: SnapshotFunctionDescription[];
 }
 
 export class RestoreRefusedError extends Error {
@@ -107,6 +114,12 @@ interface MediaRow {
   bytes: string;
 }
 
+interface FunctionDescriptionRow {
+  code_hash: string;
+  description: string;
+  model: string;
+}
+
 interface HealthRunRow {
   commit: string;
   at: string;
@@ -116,13 +129,14 @@ interface HealthRunRow {
   verdicts: unknown;
 }
 
-export type SnapshotHead = Omit<ProjectSnapshot, "records" | "history" | "media" | "healthRuns" | "embeddings">;
+export type SnapshotHead = Omit<ProjectSnapshot, "records" | "history" | "media" | "healthRuns" | "embeddings" | "functionDescriptions">;
 
 export type SnapshotPage =
   | { head: SnapshotHead }
   | { records: SnapshotRecord[] }
   | { history: SnapshotEvent[] }
   | { healthRuns: SnapshotHealthRun[] }
+  | { functionDescriptions: SnapshotFunctionDescription[] }
   | { media: SnapshotMedia[] };
 
 const PAGE_SIZE = 500;
@@ -155,6 +169,10 @@ const mediaOf = (row: MediaRow): SnapshotMedia => ({
   bytes: row.bytes.replaceAll("\n", ""),
 });
 
+const functionDescriptionOf = (row: FunctionDescriptionRow): SnapshotFunctionDescription => ({
+  hash: row.code_hash, description: row.description, model: row.model,
+});
+
 const healthRunOf = (row: HealthRunRow): SnapshotHealthRun => ({
   commit: row.commit,
   at: row.at,
@@ -182,6 +200,7 @@ export async function* readSnapshotPages(pool: Pool, project: string, options: {
     try {
       const outsideRead = (await marksOutsideRead(client)) ? "outside_read" : "NULL::jsonb AS outside_read";
       const hasMedia = (await client.query<{ held: boolean }>("SELECT to_regclass('media') IS NOT NULL AS held")).rows[0]?.held === true;
+      const hasDescriptions = (await client.query<{ held: boolean }>("SELECT to_regclass('function_description') IS NOT NULL AS held")).rows[0]?.held === true;
       for await (const rows of cursorRows<RecordRow>(client, "snapshot_records",
         `SELECT id, type, version, fields,
                 to_json(created_at) #>> '{}' AS created_at, to_json(updated_at) #>> '{}' AS updated_at
@@ -196,6 +215,12 @@ export async function* readSnapshotPages(pool: Pool, project: string, options: {
       for await (const rows of cursorRows<HealthRunRow>(client, "snapshot_health_runs",
         `SELECT commit, to_json(at) #>> '{}' AS at, by, source, run, verdicts FROM health_run ORDER BY seq`, pageSize)) {
         yield { healthRuns: rows.map(healthRunOf) };
+      }
+      if (hasDescriptions) {
+        for await (const rows of cursorRows<FunctionDescriptionRow>(client, "snapshot_function_descriptions",
+          `SELECT code_hash, description, model FROM function_description ORDER BY code_hash COLLATE "C"`, pageSize)) {
+          yield { functionDescriptions: rows.map(functionDescriptionOf) };
+        }
       }
       if (hasMedia) {
         for await (const rows of cursorRows<MediaRow>(client, "snapshot_media",
@@ -218,17 +243,20 @@ export async function readSnapshot(pool: Pool, project: string): Promise<Project
   const history: SnapshotEvent[] = [];
   const media: SnapshotMedia[] = [];
   const healthRuns: SnapshotHealthRun[] = [];
+  const functionDescriptions: SnapshotFunctionDescription[] = [];
   for await (const page of readSnapshotPages(pool, project)) {
     if ("head" in page) head = page.head;
     else if ("records" in page) records.push(...page.records);
     else if ("history" in page) history.push(...page.history);
     else if ("healthRuns" in page) healthRuns.push(...page.healthRuns);
+    else if ("functionDescriptions" in page) functionDescriptions.push(...page.functionDescriptions);
     else media.push(...page.media);
   }
   return {
     ...head!, records, history,
     ...(media.length === 0 ? {} : { media }),
     ...(healthRuns.length === 0 ? {} : { healthRuns }),
+    ...(functionDescriptions.length === 0 ? {} : { functionDescriptions }),
   };
 }
 
@@ -294,6 +322,15 @@ export async function writeSnapshot(pool: Pool, project: string, snapshot: Proje
            FROM jsonb_to_recordset($1::jsonb) AS v(model text, key text, vector text)
          ON CONFLICT (model, key) DO NOTHING`,
         [JSON.stringify(batch.map(({ model, key, vector }) => ({ model, key, vector })))],
+      );
+    }
+    for (const batch of batches(snapshot.functionDescriptions ?? [])) {
+      await client.query(
+        `INSERT INTO function_description (code_hash, description, model)
+         SELECT hash, description, model
+           FROM jsonb_to_recordset($1::jsonb) AS d(hash text, description text, model text)
+         ON CONFLICT (code_hash) DO NOTHING`,
+        [JSON.stringify(batch.map(({ hash, description, model }) => ({ hash, description, model })))],
       );
     }
     if (snapshot.history.length > 0) {

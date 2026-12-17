@@ -59,7 +59,7 @@ export async function planReclone({ checkout, repo, lanes, stamp, x }) {
   steps.push({ say: `clone ${repo} into ${checkout}`, act: () => x.git(["clone", "--quiet", "--", repo, checkout], resolve(checkout, "..")) });
   if (pushUrl) {
     const host = pushHostOf(pushUrl) ?? "github.com";
-    const url = /github\.com/.test(repo) ? `git@${host}:${slugOf(repo)}.git` : repo;
+    const url = GITHUB_REMOTE.test(repo.trim()) ? `git@${host}:${slugOf(repo)}.git` : repo;
     steps.push({ say: `push over SSH, as the old checkout did (${url})`, act: () => x.git(["config", "remote.origin.pushurl", url], checkout) });
   }
   steps.push({ say: "install", act: () => x.install(checkout) });

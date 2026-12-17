@@ -1,3 +1,4 @@
+import anchoredGithubRemote from "./anchored-github-remote.mjs";
 import anchoredProcessMatch from "./anchored-process-match.mjs";
 import diffFollowsRenames from "./diff-follows-renames.mjs";
 import ghNumberNamesRepo from "./gh-number-names-repo.mjs";
@@ -47,6 +48,7 @@ export default {
     "write-names-place": writeNamesPlace,
     "remote-cache-domain": remoteCacheDomain,
     "anchored-process-match": anchoredProcessMatch,
+    "anchored-github-remote": anchoredGithubRemote,
     "poll-says-outage-once": pollSaysOutageOnce,
     "no-silent-derived-folder": noSilentDerivedFolder,
     "host-platform-under-given": hostPlatformUnderGiven,

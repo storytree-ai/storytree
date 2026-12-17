@@ -454,6 +454,6 @@ async function evidenceLine(library: ArcVerbContext["library"], question: Schema
   return `Evidence: ${named.join(", ")}`;
 }
 
-export const QUESTION_VERBS = [raise, readsElsewhere(show), present, readsElsewhere(settle, WRITE_PROJECT_INPUT), retire, move, readsAcross(list), check, renew, predict, prediction, score, prep, deviation, linkNamed];
+export const QUESTION_VERBS = [raise, readsElsewhere(show), present, readsElsewhere(settle, WRITE_PROJECT_INPUT), retire, move, readsAcross(list), check, renew, predict, readsElsewhere(prediction), score, prep, readsElsewhere(deviation), linkNamed];
 
 export const QUESTION_GUESSES: Readonly<Record<string, string>> = { read: "question show <id>", get: "question show <id>", open: "question show <id>" };

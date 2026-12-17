@@ -9,6 +9,8 @@ import { removeTemp, scaled } from "@storytree/test-waits";
 
 import { captureSequence } from "./index.js";
 
+setTimeout(() => process.exit(), 600_000).unref();
+
 async function launchChrome(): Promise<Browser> {
   for (let attempt = 1; ; attempt++) {
     try {

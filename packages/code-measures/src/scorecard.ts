@@ -58,10 +58,11 @@ export function scorecardOf({ tree, units, imports, exports, refactor, outside, 
   const shaped = refactor === undefined ? { imports, exports } : refactored(imports, exports, refactor);
   const moved = movedBy(refactor?.moves ?? []);
   const structure = treeStructureOf(tree, shaped.imports, shaped.exports, outside?.map((one) => ({ ...one, to: moved(one.to) })), lines === undefined ? undefined : new Map([...lines].map(([file, count]) => [moved(file), count])));
-  const pairs = pairsOf(units, tree.ownerOf);
+  const placed = units.map((unit) => ({ ...unit, files: unit.files.map(moved) }));
+  const pairs = pairsOf(placed, tree.ownerOf);
   return {
     nodes: tree.nodes,
-    readings: { ...structure, pairs, grouping: groupingOf(units, tree), unplaced: tree.unplaced },
+    readings: { ...structure, pairs, grouping: groupingOf(placed, tree), unplaced: tree.unplaced },
     guidance: leadsOf(tree, pairs),
   };
 }

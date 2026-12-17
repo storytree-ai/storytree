@@ -50,8 +50,8 @@ function join(edges: Map<string, Edge>, from: string, to: string, used: Iterable
 export function refactored(imports: readonly Import[], exports: ReadonlyMap<string, readonly string[]> | undefined, { moves = [], splits = [], retargets = [] }: Refactor): { imports: Import[]; exports: Map<string, readonly string[]> } {
   const moved = movedBy(moves);
   const names = new Map<string, readonly string[]>([...(exports ?? [])].map(([file, held]) => [moved(file), held]));
-  imports = imports.map((one) => ({ ...one, from: moved(one.from), to: moved(one.to) }));
-  for (const { from, to, exported } of imports) {
+  const placed = imports.map((one) => ({ ...one, from: moved(one.from), to: moved(one.to) }));
+  for (const { from, to, exported } of placed) {
     if (exported === undefined) continue;
     if (!names.has(from)) names.set(from, exported.from);
     if (!names.has(to)) names.set(to, exported.to);
@@ -60,7 +60,7 @@ export function refactored(imports: readonly Import[], exports: ReadonlyMap<stri
     names.set(file, [...new Set([...(names.get(file) ?? []), ...more])]);
   };
   let edges = new Map<string, Edge>();
-  for (const { from, to, used = [], types = [] } of imports) join(edges, from, to, used, types);
+  for (const { from, to, used = [], types = [] } of placed) join(edges, from, to, used, types);
   for (const { file, into } of splits) {
     const parts = Object.entries(into);
     const given = new Set(parts.flatMap(([, held]) => held));

@@ -43,6 +43,7 @@ async function seedStateful(library: Library) {
   await library.parkArc(parkedArc.id);
   const liveFyi = await library.recordFyi({ title: `${TOPIC} decided`, what: "It is decided", about: "PR #3", by: "watcher", at: "2026-12-03T09:00:00.000Z" });
   const research = await library.writeKnowledge("research", { title: `${TOPIC} survey`, description: "Which colours were tried", researched: "2026-11-05", findings: "Grey won." });
+  const researchFyi = (await library.unheardFyis()).find(({ fields }) => fields.about === research.id)!;
   const replacedFyi = await library.recordFyi({ title: `${TOPIC} changed`, what: "It changed", about: "PR #1", by: "watcher", at: "2026-12-01T09:00:00.000Z" });
   const replacingFyi = await library.recordFyi({ title: "Palette shifted again", what: "It shifted", about: "PR #2", by: "watcher", at: "2026-12-02T09:00:00.000Z", replaces: [replacedFyi.id] } as never);
   const askedFyi = await library.recordFyi({ title: `${TOPIC} asked`, what: "It was asked", about: "PR #4", by: "watcher", at: "2026-12-04T09:00:00.000Z" });
@@ -55,7 +56,7 @@ async function seedStateful(library: Library) {
   const withdrawnStep = await library.addIncrement({ arc: openArc.id, title: `${TOPIC} withdrawn step`, ...work });
   const withdrawn = await library.closeIncrement(withdrawnStep.id, { note: "Not needed after all", disposition: "withdrawn" });
   return {
-    openArc, openIncrement, parkedArc, liveFyi, research, replacedFyi, askedFyi, closedArc, landedStep, withdrawnStep, day, made,
+    openArc, openIncrement, parkedArc, liveFyi, research, researchFyi, replacedFyi, askedFyi, closedArc, landedStep, withdrawnStep, day, made,
     replacedOn: await made(replacingFyi.id), askedOn: await made(asking.id),
     retiredOn: retired!.fields.outcome!.date, landedOn: landed!.fields.outcome!.date, withdrawnOn: withdrawn!.fields.outcome!.date,
   };
@@ -83,15 +84,15 @@ test("27.6 · library find gives current state: other records, then decisions su
 
   const ids = async (history: boolean): Promise<string[]> =>
     (await run("find", { words: ["mapped", "colour"], history })).split("\n").map((line) => /^\s+(\w+_[0-9a-f]{12})\s/.exec(line)?.[1]).filter((id) => id !== undefined);
-  const live = new Set([current.id, state.liveFyi.id, state.openArc.id, state.openIncrement.id, state.parkedArc.id]);
+  const live = new Set([current.id, state.liveFyi.id, state.researchFyi.id, state.openArc.id, state.openIncrement.id, state.parkedArc.id]);
   const byDefault = await ids(false);
-  assert.deepEqual(new Set(byDefault.slice(0, 5)), live, "an open arc, a parked arc, an open increment and an FYI nobody replaces stay in the default");
-  assert.deepEqual(byDefault.slice(5), [narrowed.id, ochre.id], "current state only: no record of a history kind, superseded decision, closed arc or increment, replaced FYI or research record");
+  assert.deepEqual(new Set(byDefault.slice(0, 6)), live, "an open arc, a parked arc, an open increment and FYIs nobody replaces, the research report's own included, stay in the default");
+  assert.deepEqual(byDefault.slice(6), [narrowed.id, ochre.id], "current state only: no record of a history kind, superseded decision, closed arc or increment, replaced FYI or research record");
   const order = await ids(true);
-  assert.deepEqual(new Set(order.slice(0, 5)), live, "current first");
-  assert.deepEqual(order.slice(5, 7), [narrowed.id, ochre.id], "then the decisions superseded in part, most recently changed first, though one was edited last");
+  assert.deepEqual(new Set(order.slice(0, 6)), live, "current first");
+  assert.deepEqual(order.slice(6, 8), [narrowed.id, ochre.id], "then the decisions superseded in part, most recently changed first, though one was edited last");
   assert.deepEqual(
-    order.slice(7),
+    order.slice(8),
     [state.withdrawnStep.id, state.landedStep.id, state.closedArc.id, state.askedFyi.id, state.replacedFyi.id, state.research.id, later.id, earlier.id, replaced.id],
     "history last, most recently changed first",
   );
@@ -196,6 +197,7 @@ test("27.3 · library find lists live records whose title holds every word, at m
   hit(state.replacedFyi, "Mapped colour changed", `replaced ${state.replacedOn}`);
   hit(state.askedFyi, "Mapped colour asked", `replaced ${state.askedOn}`);
   hit(state.liveFyi, "Mapped colour decided", await state.day(state.liveFyi.id));
+  hit(state.researchFyi, "Research report: Mapped colour survey", await state.day(state.researchFyi.id));
   hit(state.research, "Mapped colour survey", await state.made(state.research.id));
   hit(gone, "Mapped colour is grey", `superseded ${await state.day(gone.id)}`);
   hit(partly, "Mapped colour is brown", `narrowed ${await state.day(partly.id)}`);

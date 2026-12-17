@@ -66,15 +66,15 @@ await runCapture({
 const story = title => seed.tree.stories.find(one => one.title === title).id;
 const plumbed = { ...survey, [library]: { ...survey[library], edges: [...survey[library].edges ?? [],
   { story: story('The command line'), typeOnly: false, files: [{ from: 'src/build-step.ts', typeOnly: false, plumbing: 'build step' }] },
-  { story: story('The app'), typeOnly: false, files: [{ from: 'src/cleanup.ts', typeOnly: false, plumbing: 'cleanup' }] }] } };
+  { story: story('Desktop app'), typeOnly: false, files: [{ from: 'src/cleanup.ts', typeOnly: false, plumbing: 'cleanup' }] }] } };
 const plumbing = (page, ends) => page.evaluate(ends => {
   const group = window.__globe.scene.getObjectByName('pathways:selection-lanes');
-  const lit = (group?.userData.lanes ?? []).map(lane => `${lane.from}->${lane.to}`);
+  const lit = (group?.userData.lanes ?? []).flatMap(lane => lane.links);
   const colours = new Set(), others = [];
   group?.traverse(object => { if (!object.isMesh) return; if (!object.name.startsWith('lane:')) others.push(object.name); colours.add(object.material.uniforms.uColour.value.getHexString()); });
   return { lanes: ends.filter(end => lit.includes(end)), others, colours: colours.size };
 }, ends);
-const plumbingEnds = [`${library}->${story('The command line')}`, `${library}->${story('The app')}`];
+const plumbingEnds = [`${library}->${story('The command line')}`, `${library}->${story('Desktop app')}`];
 await runCapture({
   folder: pictures, dist, seed, survey: plumbed, prepare,
   views: [{

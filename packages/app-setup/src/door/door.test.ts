@@ -59,11 +59,18 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   for (const name of Object.keys(doorView)) assert.equal(typeof (doorView as Module)[name], "function", `door/view's ${name} is a function`);
 
   handsOutExactly(doorVerbs, ["SETUP_FAMILIES"], "door/verbs");
-  assert.ok(Array.isArray(doorVerbs.SETUP_FAMILIES) && doorVerbs.SETUP_FAMILIES.length > 0, "door/verbs hands out the setup verb families");
+  assert.deepEqual(doorVerbs.SETUP_FAMILIES.map((family) => family.name), ["doctor", "setup", "project", "import"], "door/verbs hands out the doctor, setup, project and import families, in that order");
 
   handsOutExactly(doorTools, ["setupToolParts", "setupTools"], "door/tools");
-  assert.ok(Array.isArray(doorTools.setupToolParts) && doorTools.setupToolParts.length === 1, "door/tools hands out its one tool part");
-  assert.equal(typeof doorTools.setupTools, "function");
+  const registered = (extension: { registerTools?: (define: (name: string) => void) => void }): string[] => {
+    const names: string[] = [];
+    extension.registerTools?.((name) => { names.push(name); });
+    return names;
+  };
+  const toolNames = ["take_starter_pack", "move_onto_factory", "import_project", "wire_pipeline"];
+  assert.deepEqual(registered(doorTools.setupTools() as never), toolNames, "door/tools' setupTools registers the four setup tools");
+  assert.equal(doorTools.setupToolParts.length, 1, "door/tools hands out its one tool part");
+  assert.deepEqual(registered(doorTools.setupToolParts[0]!({}) as never), toolNames, "door/tools' tool part registers the same four tools");
 
   const entry = doorIndex as Module;
   for (const name of ["setupHelpActions", "openFeedbackDraft", "feedbackText", "readShippedLicense", "refreshTools", "finishDelivery", "connectAgents", "agentsOnThisComputer", "setUpProject", "addProject", "projectsOnThisComputer"]) {

@@ -161,6 +161,7 @@ function stoppedCalls(folder: string): [string, Record<string, unknown>][] {
     ["correct_note", { id: "memory_000000000000", text: "Mailgun needs a verified sending domain" }],
     ["retire_from_plan", { id: "contract_000000000000", reason: "no longer promised" }],
     ["park_increment", { arc: "arc_000000000000", title: "Email form", objective: "Build it", body: "Red then green" }],
+    ["queue_increment", { arc: "arc_000000000000", title: "Email form", objective: "Build it", body: "Red then green" }],
     ["close_increment", { increment: "increment_000000000000", disposition: "landed", pr: "#1" }],
     ["move_increment", { increment: "increment_000000000000", to: "arc_000000000000", reason: "belongs there" }],
     ["move_question", { question: "question_000000000000", to: "arc_000000000000", reason: "belongs there" }],

@@ -66,7 +66,7 @@ test("7.13 with code review a factory plugin's, the card storytree hands still t
   try {
     const card = session.client.getInstructions() ?? "";
     const taught = new Set([...card.matchAll(/`([^`]+)`/g)].map(([, name]) => name!));
-    for (const tool of ["report", "land", "mark_built", "read_context", "close_increment", "park_increment", "close_out"]) assert.ok(taught.has(tool), `the card does not teach ${tool}`);
+    for (const tool of ["report", "land", "mark_built", "read_context", "close_increment", "queue_increment", "close_out"]) assert.ok(taught.has(tool), `the card does not teach ${tool}`);
     assert.doesNotMatch(card, /STOP|Red, then green/, "a stop of the build loop is still on the card");
   } finally {
     await session.close();
@@ -195,7 +195,7 @@ test("7.16 the card handed at session start says to park and claim a change's in
   try {
     const served = session.client.getInstructions() ?? "";
     for (const said of [
-      "Park the change's increment with `park_increment` and `claim` it before you build, never afterwards to record work already done",
+      "Queue the change's increment with `queue_increment` and `claim` it before you build, never afterwards to record work already done",
       "A small fix, one that adds or changes no contract",
       `one increment with a one-line objective on this project's standing small-fixes arc "${SMALL_FIXES_ARC}"`,
       "no new story, capability or contract",

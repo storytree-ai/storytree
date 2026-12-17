@@ -101,7 +101,7 @@ export const PRINCIPLES: readonly Principle[] = [
     description: "A defect is fixed under the capability whose contract it breaks, not filed as a new unit.",
     statement: "When a defect breaks a capability's contract, reopen work on that capability and fix it under its existing contract, rather than making a new story, capability or arc to hold the bug.",
     why: "Filing the bug as a new unit splits ownership of one behaviour between the unit that owns it and the unit that records its defect, and breaks the chain from contract to evidence on the original capability.",
-    howToApply: "Find the capability whose contract the defect breaks. Park an increment against that capability, claim it, add or tighten the test that protects the broken behaviour, and fix it there. You give up a new unit's clean slate for one accountable owner per behaviour.",
+    howToApply: "Find the capability whose contract the defect breaks. Queue an increment against that capability, claim it, add or tighten the test that protects the broken behaviour, and fix it there. You give up a new unit's clean slate for one accountable owner per behaviour.",
   },
   {
     title: "One way to do things",

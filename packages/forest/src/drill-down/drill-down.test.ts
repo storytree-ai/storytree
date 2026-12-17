@@ -35,7 +35,7 @@ function reports(contractId: string, ...states: HealthState[]): Change[] {
   });
 }
 
-test("4.1 a story whose third capability builds on the first two opens in build order, with the agent's health", () => {
+test("16.1 a story whose third capability builds on the first two opens in build order, with the agent's health", () => {
   const tree: AnnotatedTree = {
     stories: [story("s", capability("third", ["first", "second"]), capability("first", [], [contract("k1", "passing")]), capability("second", []))],
     arcs: [],
@@ -50,12 +50,12 @@ test("4.1 a story whose third capability builds on the first two opens in build 
   assert.equal(panel?.capabilities[0]?.contracts[0]?.reported, "passing");
 });
 
-test("4.3 a capability with no description says so instead of leaving a blank", () => {
+test("16.2 a capability with no description says so instead of leaving a blank", () => {
   const tree: AnnotatedTree = { stories: [story("s", capability("bare", [], [], null))], arcs: [] };
   assert.equal(drillDown(tree, "s", workStates([]), [])?.capabilities[0]?.description, NO_DESCRIPTION);
 });
 
-test("4.4 a contract reported red, then green, says so; one reported only green says that", () => {
+test("16.3 a contract reported red, then green, says so; one reported only green says that", () => {
   const tree: AnnotatedTree = { stories: [story("s", capability("c", [], [contract("fixed", "passing"), contract("clean", "passing")]))], arcs: [] };
   const history = [...reports("fixed", "failing", "passing"), ...reports("clean", "passing")];
   const contracts = drillDown(tree, "s", workStates([]), history)?.capabilities[0]?.contracts ?? [];
@@ -98,7 +98,7 @@ test("4.45 a contract marked for agentic user acceptance testing carries its rob
   ]);
 });
 
-test("4.1 each capability carries the library's word for it", () => {
+test("16.1 each capability carries the library's word for it", () => {
   const tree: AnnotatedTree = { stories: [story("a", capability("login", [], [], "Logs in.", "unhealthy"), capability("logout", [], [], "Logs out.", "healthy"))], arcs: [] };
   assert.deepEqual(drillDown(tree, "a", workStates([]), [])?.capabilities.map(({ id, status }) => [id, status]), [["login", "unhealthy"], ["logout", "healthy"]]);
 });

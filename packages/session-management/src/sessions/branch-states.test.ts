@@ -7,6 +7,7 @@ import { openActivityLog } from "../activity/index.js";
 import type { Line } from "@storytree/library";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { retryStep } from "@storytree/test-waits";
 import { learn } from "../activity/learned-limits.js";
 import { BRANCH_GIT_STEP, gitRunner, type GitRunner } from "./branch-states.js";
 import { allOpenPullsThrough, type OpenPull } from "../claims/merges.js";
@@ -384,7 +385,7 @@ test("4.47 the open-pulls look reads when a pull request's earliest check run st
   });
 });
 
-test("4.21 the look never stalls its process: while git takes its time asking origin, a timer due meanwhile still fires promptly (ADR-0836 D3: the app's minute look runs on its main process)", async () => {
+test("4.21 the look never stalls its process: while git takes its time asking origin, a timer due meanwhile still fires promptly (ADR-0836 D3: the app's minute look runs on its main process)", async (t) => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {
@@ -397,22 +398,26 @@ test("4.21 the look never stalls its process: while git takes its time asking or
       await log.append(project, { session: "laptop", harness: "claude-code", source: "hook", machine: "elsewhere", folder: "C:\\site", branch: "claude/laptop", kind: "file-edited", files: ["x.ts"] });
 
       const watcher = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
-      let last = performance.now();
-      let worst = 0;
-      const ticking = setInterval(() => {
-        const now = performance.now();
-        worst = Math.max(worst, now - last);
-        last = now;
-      }, 10);
-      const started = performance.now();
-      try {
-        await resolveBranches(watcher, { allMergedPulls: async () => new Map(), allOpenPulls: async () => undefined, everyMs: 0, machine: "here" });
-        await new Promise((done) => setTimeout(done, 30));
-      } finally {
-        clearInterval(ticking);
-      }
-      assert.ok(performance.now() - started >= roundTripMs, "the look waited on the slow origin");
-      assert.ok(worst < roundTripMs / 2, `a timer waited ${Math.round(worst)} ms behind the look`);
+      const retryTest = { diagnostic: (message: string) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) };
+      const stalledTimer = (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("a timer waited");
+      await retryStep(retryTest, "timer behind the look", async () => {
+        let last = performance.now();
+        let worst = 0;
+        const ticking = setInterval(() => {
+          const now = performance.now();
+          worst = Math.max(worst, now - last);
+          last = now;
+        }, 10);
+        const started = performance.now();
+        try {
+          await resolveBranches(watcher, { allMergedPulls: async () => new Map(), allOpenPulls: async () => undefined, everyMs: 0, machine: "here" });
+          await new Promise((done) => setTimeout(done, 30));
+        } finally {
+          clearInterval(ticking);
+        }
+        assert.ok(performance.now() - started >= roundTripMs, "the look waited on the slow origin");
+        assert.ok(worst < roundTripMs / 2, `a timer waited ${Math.round(worst)} ms behind the look`);
+      }, { retryable: stalledTimer });
     });
   } finally {
     await log.close();

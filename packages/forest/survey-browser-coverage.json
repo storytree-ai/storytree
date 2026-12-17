@@ -9,9 +9,6 @@
   "src/door/view.ts": {
    "3": 1
   },
-  "src/never-hidden/never-hidden.ts": {
-   "3": 6
-  },
   "src/planet-places/island-growth.ts": {
    "3": 29
   },
@@ -51,6 +48,9 @@
   "src/view/nameplates.ts": {
    "3": 30
   },
+  "src/view/never-hidden.ts": {
+   "3": 6
+  },
   "src/view/panel-selection.ts": {
    "3": 6
   },
@@ -82,9 +82,6 @@
   },
   "src/door/view.ts": {
    "3": 1
-  },
-  "src/never-hidden/never-hidden.ts": {
-   "3": 7
   },
   "src/planet-places/island-growth.ts": {
    "3": 29
@@ -137,6 +134,9 @@
   "src/view/nameplates.ts": {
    "3": 20
   },
+  "src/view/never-hidden.ts": {
+   "3": 7
+  },
   "src/view/panel-selection.ts": {
    "3": 7
   },
@@ -171,9 +171,6 @@
   },
   "src/drill-down/microscope.ts": {
    "3": 55
-  },
-  "src/never-hidden/never-hidden.ts": {
-   "3": 1
   },
   "src/planet-places/island-growth.ts": {
    "3": 2
@@ -286,6 +283,9 @@
   "src/view/nameplates.ts": {
    "3": 49
   },
+  "src/view/never-hidden.ts": {
+   "3": 1
+  },
   "src/view/open-work.ts": {
    "3": 12
   },
@@ -386,9 +386,6 @@
   "src/door/view.ts": {
    "7": 1
   },
-  "src/never-hidden/never-hidden.ts": {
-   "7": 7
-  },
   "src/planet-places/island-growth.ts": {
    "7": 29
   },
@@ -436,6 +433,9 @@
   },
   "src/view/nameplates.ts": {
    "7": 10
+  },
+  "src/view/never-hidden.ts": {
+   "7": 7
   },
   "src/view/panel-selection.ts": {
    "7": 2

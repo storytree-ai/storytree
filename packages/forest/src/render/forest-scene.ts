@@ -1,11 +1,11 @@
 import { PLACE_WIDTH, type CapabilityWord, type ForestScene as WorldScene, type Island, type PlacedTree, type Plumbing, type PlumbingKind, type TreeForm } from "@storytree/forest-world/scene";
 import type { AnnotatedTree, Change, StorySurvey } from "@storytree/library";
-import type { PinReading } from "@storytree/map/pins";
 import { linkedStores } from "@storytree/map/stores";
 
 import { grove, type PartStates } from "../capability-tree/capability-tree.js";
 import { islandArea, mappedArea, MIN_ISLAND_AREA, unsurveyedArea } from "../planet-places/island-growth.js";
 import { storyNodes } from "../story-nodes/story-nodes.js";
+import type { ForestPin } from "./page.js";
 import { sceneParts, type SceneParts } from "./scene-parts.js";
 import { insideOf, plannedTops, rolledWord, topParts, type TopPart } from "./top-parts.js";
 
@@ -14,7 +14,7 @@ export type { Island, PlacedTree };
 
 export type SceneEdge = { readonly from: string; readonly to: string; readonly contracts: readonly string[] };
 export type SceneContracts = { readonly capability: string; readonly contracts: readonly string[] };
-export type ForestScene = WorldScene & { readonly edges?: readonly SceneEdge[]; readonly contracts?: readonly SceneContracts[]; readonly parts?: readonly SceneParts[]; readonly pins?: readonly PinReading[] };
+export type ForestScene = WorldScene & { readonly edges?: readonly SceneEdge[]; readonly contracts?: readonly SceneContracts[]; readonly parts?: readonly SceneParts[]; readonly pins?: readonly ForestPin[] };
 
 const FLAT_SPREAD = Math.sqrt(MIN_ISLAND_AREA / 318);
 export interface ForestDrawn {
@@ -25,7 +25,7 @@ export interface ForestDrawn {
   trees: { capability: string | undefined; form: TreeForm }[];
 }
 
-export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, "type" | "action" | "recordId">[], states: PartStates, survey: Readonly<Record<string, StorySurvey>> = {}, pins: readonly PinReading[] = []): ForestScene {
+export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, "type" | "action" | "recordId">[], states: PartStates, survey: Readonly<Record<string, StorySurvey>> = {}, pins: readonly ForestPin[] = []): ForestScene {
   const nodes = new Map(storyNodes(tree, history, survey).map((node) => [node.id, node]));
   const tops = new Map(tree.stories.flatMap((story) => [[story.id, (story.mapped === undefined ? plannedTops : topParts)(story.id, story.capabilities, survey[story.id])] as const]));
   const islands = tree.stories.map((story): Island => {
@@ -58,7 +58,7 @@ export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, 
   return { islands, links: rolledLinks(deepest, topOf), ...(plumbing.length === 0 ? {} : { plumbing }), ...(edges.length === 0 ? {} : { edges }), ...(contracts.length === 0 ? {} : { contracts }), ...(drawn.length === 0 ? {} : { stores: drawn }), ...(parts.length === 0 ? {} : { parts }), ...(pinned.length === 0 ? {} : { pins: pinned }) };
 }
 
-function inTopPart(reading: PinReading, topOf: ReadonlyMap<string, string>, shareOf: ReadonlyMap<string, string>): PinReading {
+function inTopPart(reading: ForestPin, topOf: ReadonlyMap<string, string>, shareOf: ReadonlyMap<string, string>): ForestPin {
   const { anchor } = reading.pin.fields;
   const top = "capability" in anchor ? topOf.get(anchor.capability) : undefined;
   if (top === undefined || !("capability" in anchor)) return reading;

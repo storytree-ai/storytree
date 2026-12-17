@@ -4,17 +4,13 @@
   "8": 105,
   "18": 56
  },
+ "src/bins/file-readings.ts": {
+  "18": 32
+ },
  "src/bins/parts-list.ts": {
   "2": 150,
   "8": 225,
   "18": 195
- },
- "src/bins/storytree-hook.ts": {
-  "8": 15,
-  "18": 70
- },
- "src/bins/storytree-setup.ts": {
-  "2": 10
  },
  "src/codex-home.ts": {
   "1": 38,
@@ -80,9 +76,17 @@
   "3": 104,
   "8": 5
  },
+ "src/door/storytree-hook.ts": {
+  "8": 15,
+  "19": 6
+ },
+ "src/door/storytree-setup.ts": {
+  "2": 10,
+  "19": 1
+ },
  "src/door/tools.ts": {
   "12": 57,
-  "19": 19
+  "19": 26
  },
  "src/help/license.ts": {
   "4": 1
@@ -170,9 +174,9 @@
   "3": 180,
   "6": 541,
   "8": 279,
-  "12": 132,
+  "12": 135,
   "18": 8,
-  "19": 11
+  "19": 12
  },
  "src/project/small-fixes.ts": {
   "3": 11,
@@ -187,9 +191,9 @@
   "3": 162,
   "6": 1041,
   "8": 150,
-  "12": 78,
+  "12": 105,
   "18": 48,
-  "19": 18
+  "19": 27
  },
  "src/project/verbs.ts": {
   "3": 8,

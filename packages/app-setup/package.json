@@ -17,7 +17,7 @@
     "./project": "./src/door/project.ts",
     "./setup": "./src/door/setup.ts",
     "./pipeline": "./src/door/pipeline.ts",
-    "./bins": "./src/bins/build.ts",
+    "./bins": "./src/door/bins.ts",
     "./verbs": "./src/door/verbs.ts",
     "./journey-events": "./src/door/journey-events.ts",
     "./journey-events/view": "./src/door/journey-view.ts",
@@ -33,8 +33,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "dev-home": "node --import tsx src/connect/dev-home.ts",
-    "build": "tsx src/bins/build.ts"
+    "dev-home": "node --import tsx src/door/dev-home.ts",
+    "build": "tsx src/door/build-bins.ts"
   },
   "dependencies": {
     "posthog-node": "5.55.0",

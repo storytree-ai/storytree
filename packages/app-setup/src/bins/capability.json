@@ -1,6 +1,3 @@
 {
-  "capability": "18 · Built commands",
-  "exceptions": {
-    "storytree-setup.ts": "2 · Connect an agent"
-  }
+  "capability": "18 · Built commands"
 }

@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 import { JOURNEY_EVENTS } from "./posthog.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,18 +73,4 @@ export async function journeyQueryKey(env: Record<string, string | undefined> = 
     const { stdout } = await promisify(execFile)("gcloud", ["secrets", "versions", "access", "latest", "--secret=posthog_query_apikey", ...(project ? [`--project=${project}`] : [])], { timeout: 20_000 });
     return stdout.trim();
   } catch { throw new Error("No query-read key: set POSTHOG_QUERY_APIKEY or the secret posthog_query_apikey."); }
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const args = process.argv.slice(2);
-  const take = (flag: string) => { const at = args.indexOf(flag); return at < 0 ? undefined : args.splice(at, 2)[1]; };
-  const projectId = take("--project") ?? process.env.POSTHOG_PROJECT_ID ?? "";
-  const days = take("--days");
-  try {
-    const result = await readJourneyAggregates({ projectId, queryKey: await journeyQueryKey(), installIds: args, ...(days ? { days: Number(days) } : {}) });
-    console.log(JSON.stringify(result, null, 2));
-  } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
-  }
 }

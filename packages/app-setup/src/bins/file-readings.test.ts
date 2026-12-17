@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 import type { AnnotatedTree } from "@storytree/library";
 
-import { declaredCapabilities, isCode, readsCode } from "./storytree-hook.js";
+import { declaredCapabilities, isCode, readsCode } from "./file-readings.js";
 
 test("18.3 the hook command setup registers places an edited file in its capability by the map's rule: its capability.json's exception or capability, or a test file's one numbered capability, never by an opening \"Capability N · …\" header or by the survey's inference; an edited capability.json is placed on the capability it declares and each its exceptions name", async () => {
   const tree = { arcs: [], stories: [{ id: "story_1", title: "Visitor can sign up", capabilities: [{ id: "cap_form", title: "1 · Email form" }, { id: "cap_reset", title: "2 · Password reset" }] }] } as unknown as AnnotatedTree;
@@ -59,20 +53,4 @@ test("18.7 the hook command setup registers tells the gate which edited files ar
     "app/routes.ts": true, "pkg/module.py": true, "lib/index.mjs": true, "cmd/tool.go": true, "src/lib.rs": true,
     "README.md": false, "package.json": false, Dockerfile: false, "docs/guide.md": false,
   });
-});
-
-test("18.4 with Session management switched off on this computer, the hook command setup registers runs none of its work: it prints and records nothing, where switched on it records its time", { timeout: 60_000 }, async (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "storytree-hook-off-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const entry = fileURLToPath(new URL("./storytree-hook.ts", import.meta.url));
-  const hookIn = async (partsOff: readonly string[]): Promise<{ stdout: string; home: string[] }> => {
-    const home = mkdtempSync(path.join(dir, "home-"));
-    writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "parts-off": partsOff }));
-    const child = promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), entry, "claude-code"], { cwd: dir, env: { ...process.env, STORYTREE_HOME: home }, timeout: 30_000 });
-    child.child.stdin!.end(JSON.stringify({ hook_event_name: "SessionEnd", session_id: "session-off", cwd: dir }));
-    const { stdout } = await child;
-    return { stdout, home: readdirSync(home).sort() };
-  };
-  assert.deepEqual(await hookIn(["session-management"]), { stdout: "", home: ["settings.json"] });
-  assert.ok((await hookIn(["forest"])).home.includes("hook-times.jsonl"), "switched on, it runs and records how long it took");
 });

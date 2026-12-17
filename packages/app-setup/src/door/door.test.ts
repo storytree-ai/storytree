@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import * as bins from "../bins/build.js";
 import * as bridge from "../view/bridge.js";
 import * as connect from "../connect/index.js";
 import * as deliver from "../deliver/index.js";
@@ -16,14 +17,18 @@ import * as journeyView from "../journey-events/view.js";
 import * as pipeline from "../pipeline/pipeline.js";
 import * as project from "../project/index.js";
 import * as setup from "../setup/index.js";
+import * as doorBins from "./bins.js";
 import * as doorBridge from "./bridge.js";
+import * as doorBuildBins from "./build-bins.js";
 import * as doorConnect from "./connect.js";
 import * as doorDeliver from "./deliver.js";
+import * as doorDevHome from "./dev-home.js";
 import * as helpActions from "./help-actions.js";
 import * as doorIndex from "./index.js";
 import * as doorJourneyBridge from "./journey-bridge.js";
 import * as doorJourneyDeletion from "./journey-deletion.js";
 import * as doorJourneyEvents from "./journey-events.js";
+import * as doorJourneyAggregates from "./journey-aggregates.js";
 import * as doorJourneyFeedback from "./journey-feedback.js";
 import * as doorJourneyNamed from "./journey-named.js";
 import * as doorJourneyRelease from "./journey-release.js";
@@ -98,4 +103,9 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   handsOutWhatItsTargetDoes(doorJourneyVerbs as Module, journeyVerbs as Module, ["JOURNEY_FAMILIES"], "door/journey-verbs");
   handsOutWhatItsTargetDoes(doorJourneyFeedback as Module, journeyFeedback as Module, ["openFeedbackDraft", "feedbackText", "draftSaid"], "door/journey-feedback");
   handsOutWhatItsTargetDoes(doorJourneyNamed as Module, journeyNamed as Module, ["journeyNamedSurfaces"], "door/journey-named");
+
+  handsOutWhatItsTargetDoes(doorBins as Module, bins as Module, ["buildBins", "buildLauncher", "LAUNCHER_PROGRAM", "ENTRY_BANNER", "PATH_ONLY", "stageNativeProbes", "partsFromList"], "door/bins");
+  handsOutExactly(doorBuildBins, [], "door/build-bins, a program that runs nothing when imported");
+  handsOutExactly(doorDevHome, [], "door/dev-home, a program that runs nothing when imported");
+  handsOutExactly(doorJourneyAggregates, [], "door/journey-aggregates, a program that runs nothing when imported");
 });

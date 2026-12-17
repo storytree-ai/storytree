@@ -78,7 +78,7 @@ function fixture() {
   };
   const dock: LinkDock = { local: { x: 0.05 * RADIUS, z: 1.4 * RADIUS }, links: [`x1->${top}`] };
   const map = linkLayout([{ capability: top, title: "The parent", lines: 1900 }, { lines: 150 }], coast, [], [dock]);
-  publishIsland(story, { map, roads: islandRoads(map, [], [dock], capabilityPlates(map)), docks: [dock], parts: [...sceneParts(surveys, titles), topPart] });
+  publishIsland(story, { map, roads: islandRoads(map, [], [dock], capabilityPlates(map)), docks: [dock], parts: [...sceneParts(surveys), topPart] });
   return { story, scope };
 }
 

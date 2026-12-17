@@ -14,7 +14,7 @@ const scene: ForestScene = {
   links: [{ from: 'a2', to: 'a1' }, { from: 'b1', to: 'a1' }, { from: 'c1', to: 'b1' }, { from: 'c1', to: 'a2' }],
 };
 
-test('3.26 selecting a story lights its links to other stories, up where it builds on them and down where they build on it', () => {
+test('10.2 selecting a story lights its links to other stories, up where it builds on them and down where they build on it', () => {
   assert.deepEqual(selectionLanes(scene, 'b'), [
     { from: 'b1', to: 'a1', dir: 'up' },
     { from: 'c1', to: 'b1', dir: 'down' },
@@ -27,7 +27,7 @@ test('3.26 selecting a story lights its links to other stories, up where it buil
   assert.deepEqual(selectionLanes(scene, 'nowhere'), []);
 });
 
-test('3.26 a link the code derives lights like a recorded one, and a story edge with no capability end lights no lane', () => {
+test('10.2 a link the code derives lights like a recorded one, and a story edge with no capability end lights no lane', () => {
   const NO_HEALTH = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
   const capability = (id: string, dependsOn: string[] = []): AnnotatedCapability => ({ id, title: id, dependsOn, proposed: true, status: 'proposed' as const, contracts: [], health: NO_HEALTH });
   const story = (id: string, ...capabilities: AnnotatedCapability[]): AnnotatedStory => ({ id, title: id, capabilities, health: NO_HEALTH });
@@ -44,7 +44,7 @@ test('3.26 a link the code derives lights like a recorded one, and a story edge 
   assert.deepEqual(selectionLanes(scene, 'world'), [{ from: 's1', to: 'w1', dir: 'down' }]);
 });
 
-test('3.26 selecting a story lights its links to a capability drawn inside a group, from either island', () => {
+test('10.2 selecting a story lights its links to a capability drawn inside a group, from either island', () => {
   const NO_HEALTH = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
   const capability = (id: string, more: { parent?: string; dependsOn?: string[] } = {}): AnnotatedCapability => ({ id, title: id, dependsOn: more.dependsOn ?? [], proposed: true, status: 'proposed' as const, contracts: [], health: NO_HEALTH, ...(more.parent === undefined ? {} : { parent: more.parent }) });
   const story = (id: string, ...capabilities: AnnotatedCapability[]): AnnotatedStory => ({ id, title: id, capabilities, health: NO_HEALTH });

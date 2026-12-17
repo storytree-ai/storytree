@@ -31,7 +31,7 @@ function log(...written: NewLine[]): Line[] {
 const claimed = (capability: string): NewLine => ({ kind: "claimed", session: "s1", source: "tool", capability, reason: "building it" });
 const landed = (capability: string): NewLine => ({ kind: "landed", session: "s1", source: "tool", capability });
 
-test("3.1 every story is drawn as a story node with its capability tree, and what the page drew names them all", () => {
+test("10.1 every story is drawn as a story node with its capability tree, and what the page drew names them all", () => {
   const { tree, history } = project();
   const scene = forestScene(tree, history, workStates([]));
   assert.deepEqual(scene.islands.map(({ story, trees }) => [story, trees.map(({ capability }) => capability)]), [
@@ -77,7 +77,7 @@ test("3.99 the scene carries each capability's own contracts' ids, and none for 
   assert.equal("contracts" in forestScene(tree, history, workStates([])), false, "a plan whose capabilities hold no contract carries none");
 });
 
-test("3.67 each plumbing call the survey marks between two stories is one island-to-island entry per kind, with its files, and is a link like any other", () => {
+test("10.6 each plumbing call the survey marks between two stories is one island-to-island entry per kind, with its files, and is a link like any other", () => {
   const { tree, history } = project();
   const file = (from: string, extra: object = {}) => ({ from, typeOnly: false, ...extra });
   const survey = {

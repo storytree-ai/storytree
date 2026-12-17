@@ -57,7 +57,7 @@ const topPart: SceneParts = {
   links: [],
   lanes: { [`x1->${TOP}`]: ["p1"] },
 };
-const parts = [...sceneParts({ [STORY]: survey }, titles), topPart];
+const parts = [...sceneParts({ [STORY]: survey }), topPart];
 const dock: LinkDock = { local: { x: 0.05 * RADIUS, z: 1.4 * RADIUS }, links: [`x1->${TOP}`] };
 
 function drawn() {

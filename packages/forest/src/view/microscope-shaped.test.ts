@@ -65,7 +65,7 @@ const islandLinks: Link[] = [{ from: "d", to: "a" }, { from: "a", to: "c" }, { f
 
 const map = linkLayout(shares, round(RADIUS), islandLinks, []);
 const islandRouted = islandRoads(map, islandLinks, [], capabilityPlates(map));
-const [opened] = sceneParts(surveys, titles);
+const [opened] = sceneParts(surveys);
 const level = microscope(plan, surveys).levels["a"]!;
 
 const crossings = partCrossings(map, islandRouted, "a", opened!.lanes, []);

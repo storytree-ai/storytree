@@ -21,7 +21,7 @@ test("2.72 · the left rail's lower section sits after its tab panels, takes no 
   const browser = await retryStep(
     { diagnostic: message => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) },
     "launch Chrome",
-    () => chromium.launch({ channel: "chrome", headless: true, timeout: 30_000 }),
+    () => chromium.launch({ channel: "chrome", headless: true, timeout: 60_000 }),
     { retryable: error => error instanceof errors.TimeoutError },
   );
   t.after(async () => {

@@ -77,6 +77,20 @@ test("18.1 storytree's own command in a folder outside the home is never touched
   });
 });
 
+test("18.1 with a writable folder outside the home ahead of the home's own on the path, a new command goes into the home's folder and nothing is written outside", async () => {
+  await withTempDir(async (dir) => {
+    const home = path.join(dir, "home");
+    const bin = path.join(home, ".local", "bin");
+    const elsewhere = path.join(dir, "elsewhere", "bin");
+    for (const folder of [bin, elsewhere]) mkdirSync(folder, { recursive: true });
+    const command = { path: [elsewhere, bin].join(path.delimiter), home };
+
+    assert.equal(putCommandOnPath(command, process.execPath, path.join(path.dirname(hookScript), "storytree.mjs")), "installed");
+    assert.deepEqual(readdirSync(bin), [launcherFile()], "put in the home's folder");
+    assert.deepEqual(readdirSync(elsewhere), [], "nothing written outside the home");
+  });
+});
+
 test("18.1 an older storytree launcher in the home that runs another build is repointed, and the check names it and what it ran before", async () => {
   await withTempDir(async (dir) => {
     const bin = path.join(dir, ".local", "bin");

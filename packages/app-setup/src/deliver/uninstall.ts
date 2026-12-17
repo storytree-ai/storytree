@@ -1,10 +1,11 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { installedToolServerCommand, removeConnections, type InstalledToolServerCommand, type RunHarness } from "../connect/index.js";
 import { factoryFolder, locateApp, storytreeHome } from "@storytree/project-and-caller";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
+import { runPowerShell } from "../powershell.js";
 import { toolPaths } from "./payload.js";
 
 export type LibraryChoice = "keep" | "remove";
@@ -152,6 +153,7 @@ async function removeInstallation(options: UninstallOptions): Promise<UninstallR
     installed: installedToolServerCommand(tools.node, tools.mcp),
     ...(recorded === undefined ? {} : { also: [recorded] }),
     installDir: options.installDir,
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.userHome === undefined ? {} : { home: options.userHome }),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.run === undefined ? {} : { run: options.run }),
@@ -237,9 +239,8 @@ export async function openUninstaller(choice?: string, helperDir = path.dirname(
     : `storytree is uninstalling in the background (${choice === "keep" ? "keeping" : "removing"} your library). It removes the app, its command and its agent connections, and leaves your project folders alone. It is finished when ${installDir} is gone, usually within a few minutes; ${uninstallReportFile()} then says what it removed and anything it could not. Restart your agents afterwards.`;
 }
 
-const script = (body: string) => Buffer.from(`$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true)\n${body}`, "utf16le").toString("base64");
 const powershell = (body: string, env: NodeJS.ProcessEnv = process.env) =>
-  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", script(body)], { encoding: "utf8", env, windowsHide: true, timeout: 30_000 });
+  runPowerShell(`$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true)\n${body}`, { timeoutMs: 30_000, env });
 const windowsUserPath: UserPath = {
   readUserPath() {
     if (process.platform !== "win32") return undefined;

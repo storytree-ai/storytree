@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { noteCodexHookRan } from "@storytree/session-management";
+import { removeTemp } from "@storytree/test-waits";
 
 import type { RunHarness } from "../connect/index.js";
 import { registerHooks } from "../setup/index.js";
@@ -99,4 +100,30 @@ test("3.20 an agent that has not answered within the search's bound reaches the 
   assert.ok(Array.isArray(offered));
   assert.deepEqual(offered.map(({ harness, connected }) => ({ harness, connected })), [{ harness: "claude-code", connected: false }]);
   assert.match(offered[0]!.note ?? "", /did not answer claude --version/);
+});
+
+test("3.5 the first-run guide looks for Codex's hooks in the folder CODEX_HOME names, and in ~/.codex when it is not set", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-codex-home-"));
+  const kept = { CODEX_HOME: process.env.CODEX_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  t.after(async () => {
+    for (const [name, value] of Object.entries(kept)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+    await removeTemp(dir);
+  });
+  const user = path.join(dir, "user");
+  const custom = path.join(dir, "custom codex");
+  for (const folder of [path.join(user, ".codex"), custom]) mkdirSync(folder, { recursive: true });
+  process.env.HOME = user;
+  process.env.USERPROFILE = user;
+  const unused = async () => { throw new Error("not used here"); };
+  const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); } });
+  const hook = { node: process.execPath, script: path.join(dir, "storytree-hook.mjs") };
+  const states = async () => (await help.agentConnections()).map((connection) => `${connection.agent}: ${connection.state}`);
+
+  registerHooks({ codex: custom }, hook);
+  process.env.CODEX_HOME = custom;
+  assert.deepEqual(await states(), ["Codex: waiting"]);
+  delete process.env.CODEX_HOME;
+  assert.deepEqual(await states(), []);
+  registerHooks({ codex: path.join(user, ".codex") }, hook);
+  assert.deepEqual(await states(), ["Codex: waiting"]);
 });

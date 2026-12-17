@@ -7,6 +7,7 @@ import type { Storytree } from "@storytree/library";
 import { folderLanguages } from "@storytree/map/folder-languages";
 import { unreadableOf } from "@storytree/map/languages";
 
+import { runPowerShell } from "../powershell.js";
 import { openStorytree } from "../setup/open-storytree.js";
 import { setUpProject, suggestProjectName, unusedName } from "./making.js";
 
@@ -237,12 +238,8 @@ foreach ($entry in $entries) {
     }
   }
 }`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.toUpperCase() === "PSMODULEPATH") delete env[key];
   try {
-    execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-    { input: JSON.stringify(entries), env, windowsHide: true, timeout: 120_000, stdio: ["pipe", "pipe", "pipe"] });
+    runPowerShell(script, { timeoutMs: 120_000, input: JSON.stringify(entries) });
   } catch (error) {
     if ((error as { status?: number }).status === 73) {
       throw Object.assign(new Error("The deletion snapshot already exists."), { code: "EEXIST" });

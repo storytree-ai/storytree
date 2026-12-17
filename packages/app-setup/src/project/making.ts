@@ -7,6 +7,7 @@ import { ACTIONS } from "@storytree/shown-words";
 import { forgetProjectActivity } from "@storytree/session-management";
 import { approveTrunk, findProject, forgetTrunk, inMainCheckout, keepOnThisComputer, machineOf, PROJECT_FILE, ProjectFolderError, recordProjectChoice, registerTrunk, rememberApproval, ROOT_MARKER_FILE, storytreeHome, trunkedProjects, trunksOn, type Trunk } from "@storytree/project-and-caller";
 
+import { isInside } from "../path-inside.js";
 import { smallFixesArc } from "./small-fixes.js";
 import { seedStarterPack } from "./starter-pack.js";
 import { IGNORE_FILE, STORYTREE_FOLDER } from "./storytree-folder.js";
@@ -237,11 +238,11 @@ interface Asked {
 
 function refusal(asked: Asked): ProjectFolderError | undefined {
   for (const trunk of asked.trunks) {
-    if (within(asked.folder, trunk.folder) || within(asked.inMain, trunk.folder)) {
+    if (isInside(asked.folder, trunk.folder) || isInside(asked.inMain, trunk.folder)) {
       if (trunk.project === asked.project && samePath(asked.folder, trunk.folder)) continue;
       return new ProjectFolderError(`${asked.folder} is part of storytree project "${trunk.project}" (its folder on this machine is ${trunk.folder}), so it cannot be set up again or added to another project.`);
     }
-    if (within(trunk.folder, asked.folder)) {
+    if (isInside(trunk.folder, asked.folder)) {
       return new ProjectFolderError(`${asked.folder} holds storytree project "${trunk.project}"'s folder ${trunk.folder}; projects never share a folder, so choose a folder that holds no project.`);
     }
   }
@@ -260,17 +261,8 @@ function refusal(asked: Asked): ProjectFolderError | undefined {
   return undefined;
 }
 
-function within(folder: string, root: string): boolean {
-  const relative = path.relative(key(root), key(folder));
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
-
 function samePath(a: string, b: string): boolean {
-  return key(a) === key(b);
-}
-
-function key(folder: string): string {
-  return process.platform === "win32" ? folder.toLowerCase() : folder;
+  return isInside(a, b) && isInside(b, a);
 }
 
 function canonical(file: string): string {

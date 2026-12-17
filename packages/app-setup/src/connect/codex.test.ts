@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 
 import { fakeTool } from "../testing/homes.js";
-import { installedCodexVersion, runsElevated } from "./codex.js";
+import { desktopCodex, installedCodexVersion, runsElevated } from "./codex.js";
 
 test("2.21 the Codex version connecting reads is the one Codex on the PATH says (on Windows its npm .cmd, which only a shell runs), else the desktop app's CLI's, and none where no Codex answers", async () => {
   await withTempDir(async (dir) => {
@@ -52,5 +52,27 @@ test("2.6 a whoami that does not answer within the wait reads as could not tell,
     assert.equal(await runsElevated({ path: bin, waitMs: 20_000 }), true);
     fakeTool(bin, "whoami", { "/groups /fo csv": { out: '"Mandatory Label\\High Mandatory Level","Label","S-1-16-12288",""', code: 0 } }, 1);
     assert.equal(await runsElevated({ path: bin }), true, "the default wait lets a whoami that answers after a second finish");
+  });
+});
+
+test("2.13 the Codex command a user's config.toml names is read from the folder CODEX_HOME names, and from ~/.codex when it is not set", async (t) => {
+  const kept = { CODEX_HOME: process.env.CODEX_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  t.after(() => {
+    for (const [name, value] of Object.entries(kept)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  });
+  await withTempDir(async (dir) => {
+    const user = path.join(dir, "user");
+    const custom = path.join(dir, "custom codex");
+    for (const folder of [path.join(user, ".codex"), custom]) mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(custom, "config.toml"), 'CODEX_CLI_PATH = "/custom/codex"\n');
+    writeFileSync(path.join(user, ".codex", "config.toml"), 'CODEX_CLI_PATH = "/user/codex"\n');
+    process.env.HOME = user;
+    process.env.USERPROFILE = user;
+    const options = { localAppData: undefined, applications: [] };
+
+    process.env.CODEX_HOME = custom;
+    assert.deepEqual(desktopCodex(options), ["/custom/codex"]);
+    delete process.env.CODEX_HOME;
+    assert.deepEqual(desktopCodex(options), ["/user/codex"]);
   });
 });

@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { isStrictlyInside } from "../path-inside.js";
+
 export interface CommandPath {
   readonly path: string;
   readonly home: string;
@@ -101,7 +103,7 @@ export function removeLauncher(file: string): void {
 export function putCommandOnPath(where: CommandPath, node: string, target: string, look = false): CommandInstall {
   const launcher = launcherFor(node, target);
   const found = onPath(where).flatMap((folder) => launcherFiles().map((name) => path.join(folder, name))).filter((file) => existsSync(file));
-  const ours = found.filter((file) => isOurs(file) && inside(path.dirname(file), where.home));
+  const ours = found.filter((file) => isOurs(file) && isStrictlyInside(path.dirname(file), where.home));
   if (found.some((file) => !isOurs(file))) return "another storytree kept";
   if (ours.length > 0) {
     const [file] = ours;
@@ -113,7 +115,7 @@ export function putCommandOnPath(where: CommandPath, node: string, target: strin
     if (file !== wanted) removeLauncher(file!);
     return `installed (replaced ${file!}, which ran ${before})`;
   }
-  const folder = onPath(where).find((candidate) => inside(candidate, where.home) && writable(candidate));
+  const folder = onPath(where).find((candidate) => isStrictlyInside(candidate, where.home) && writable(candidate));
   if (folder === undefined) return "no folder of the user's on the path";
   if (look) return "would install";
   writeLauncher(path.join(folder, launcherFile()), launcher);
@@ -123,7 +125,7 @@ export function putCommandOnPath(where: CommandPath, node: string, target: strin
 export function removeCommand(where: CommandPath): "removed" | "none" {
   const ours = onPath(where)
     .flatMap((folder) => launcherFiles().map((name) => path.join(folder, name)))
-    .filter((file) => existsSync(file) && isOurs(file) && inside(path.dirname(file), where.home));
+    .filter((file) => existsSync(file) && isOurs(file) && isStrictlyInside(path.dirname(file), where.home));
   for (const file of ours) removeLauncher(file);
   return ours.length > 0 ? "removed" : "none";
 }
@@ -168,11 +170,6 @@ function onPath(where: CommandPath): string[] {
         return false;
       }
     });
-}
-
-function inside(folder: string, home: string): boolean {
-  const relative = path.relative(path.resolve(home), path.resolve(folder));
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 function writable(folder: string): boolean {

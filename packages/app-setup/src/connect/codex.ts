@@ -5,6 +5,8 @@ import path from "node:path";
 
 import { ask, pathEnv } from "@storytree/session-management";
 
+import { codexHome as defaultCodexHome } from "../codex-home.js";
+
 export const CODEX_TRUST_STEP =
   'In Codex, type /hooks and trust storytree\'s hooks (Codex also asks by itself when it starts, as "Hooks need review"), then start a new Codex session.';
 
@@ -12,12 +14,12 @@ export interface CodexOptions {
   readonly path?: string;
   readonly waitMs?: number;
   readonly codexHome?: string;
-  readonly localAppData?: string;
+  readonly localAppData?: string | undefined;
   readonly applications?: readonly string[];
 }
 
 export function desktopCodex(options: Pick<CodexOptions, "codexHome" | "localAppData" | "applications"> = {}): string[] {
-  const codexHome = options.codexHome ?? (process.env.CODEX_HOME || path.join(homedir(), ".codex"));
+  const codexHome = options.codexHome ?? defaultCodexHome();
   const localAppData = options.localAppData ?? process.env.LOCALAPPDATA;
   const applications = options.applications ?? macApplications();
   const found: string[] = [];

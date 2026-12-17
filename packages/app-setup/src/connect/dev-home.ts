@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { codexHome } from "../codex-home.js";
+import { runPowerShell } from "../powershell.js";
 import { buildBins } from "../bins/build.js";
 import { pgCtl } from "@storytree/local-postgres";
 import { probeProcess, type ProcessIdentity } from "@storytree/session-management/processes";
@@ -44,7 +44,7 @@ export async function makeDevHome(options: DevHomeOptions): Promise<DevHome> {
   const storytree = path.join(home, ".storytree", "0.3");
   if (process.platform === "win32") windowsPermissions([{ file: dir, kind: "create" }]);
   for (const folder of [codex, claude, storytree]) mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const userAuth = path.join(options.signedIn?.codex ?? path.join(homedir(), ".codex"), "auth.json");
+  const userAuth = path.join(options.signedIn?.codex ?? codexHome(), "auth.json");
   const copied = options.harnesses.includes("codex") && existsSync(userAuth) ? readFileSync(userAuth, "utf8") : undefined;
   if (copied !== undefined) writeFileSync(path.join(codex, "auth.json"), copied, { mode: 0o600 });
   writeFileSync(path.join(dir, MARK), `${JSON.stringify({ made: new Date().toISOString(), ...(copied === undefined ? {} : { codexSignIn: { from: userAuth, copiedSha256: signInDigest(copied) } }) })}\n`, { mode: 0o600 });
@@ -165,11 +165,7 @@ foreach ($line in $lines) {
   elseif ($directory) { [IO.Directory]::SetAccessControl($file, $acl) }
   else { [IO.File]::SetAccessControl($file, $acl) }
 }`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.toUpperCase() === "PSMODULEPATH") delete env[key];
-  execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-    { input: entries.map(entry => `${entry.kind}\t${entry.file}`).join("\n"), env, windowsHide: true, timeout: 180_000, stdio: ["pipe", "pipe", "pipe"] });
+  runPowerShell(script, { timeoutMs: 180_000, input: entries.map(entry => `${entry.kind}\t${entry.file}`).join("\n") });
 }
 
 async function waitForExit(pid: number, dir: string): Promise<void> {

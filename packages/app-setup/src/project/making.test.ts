@@ -117,6 +117,24 @@ test("6.2 a folder that is a project's trunk, inside one, a git worktree of one,
   });
 });
 
+test("6.2 a folder inside the project's own trunk is refused for that same project too, while the trunk's own folder is set up again", async () => {
+  const site = uniqueProjectName();
+  await withTempDir(async (dir) => {
+    const { laptop } = machines(dir);
+    const trunk = path.join(dir, "code", "site");
+    const inside = path.join(trunk, "docs");
+    mkdirSync(inside, { recursive: true });
+    await withStorytree([site], async (storytree) => {
+      await setUpProject({ folder: trunk, project: site, storytree, storytreeHome: laptop });
+      rmSync(path.join(trunk, PROJECT_FILE));
+      await assert.rejects(setUpProject({ folder: inside, project: site, storytree, storytreeHome: laptop }), folderRefusal(site, "is part of storytree project"));
+      assert.equal(existsSync(path.join(inside, PROJECT_FILE)), false, "no marker in the folder inside");
+      await setUpProject({ folder: trunk, project: site, storytree, storytreeHome: laptop });
+      assert.deepEqual(named(findProject(trunk)), { project: site, folder: trunk });
+    });
+  });
+});
+
 test("6.3 a second folder for a project already living on this machine is refused, joining or not; its trunk keeps routing", async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {

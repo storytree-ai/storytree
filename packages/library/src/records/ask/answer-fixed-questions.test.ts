@@ -7,7 +7,7 @@ import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/i
 import { connect as connectProject } from "../../project/index.js";
 import { withStorytree } from "../../testing/library-api.js";
 import { testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
-import { fileSlip, slip } from "../../testing/slip-kind.js";
+import { fileSlip, slip, slipFields } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -149,7 +149,8 @@ test("27.2 · library changes lists the latest changes newest first by sequence 
 });
 
 test("27.3 · library find lists live records whose title holds every word, at most 20, long titles cut, each hit followed by its state and date", async (t) => {
-  t.after(useStoryKinds([slip]));
+  const chore = { ...slip, kind: "chore", note: { ...slip.note!, name: "Chore" } };
+  t.after(useStoryKinds([slip, chore]));
   const { library, run } = await world(t);
   const arc = await library.createArc({ title: "Voice reaches storytree", intent: "Talk to it", endState: "It answers" });
   const long = `Voice ${"very ".repeat(40)}long title`;
@@ -183,6 +184,7 @@ test("27.3 · library find lists live records whose title holds every word, at m
   await library.recordDecision({ status: "accepted", title: "Explored islands take their health", text: "D1. Explored is not brown.", supersedesClauses: [{ decision: partly.id, clauses: ["D2"] }], justifications: { [partly.id]: "It replaces the earlier rule's D2." } });
   const kept = await library.recordDecision({ status: "accepted", title: "Mapped colour is ochre", text: "D1. Ochre." });
   const slipped = await fileSlip(library, "Mapped colour redirect");
+  const chored = await library.createStoryRecord("chore" as never, slipFields("Mapped colour tidy", { state: "open" }) as never) as { id: string; type: string };
   const term = await library.defineTerm({ term: "Mapped colour word", meaning: "A word." });
   const marked = (await run("find", { words: ["mapped", "colour"], history: true })).split("\n");
   const hit = (record: { readonly id: string; readonly type: string }, title: string, mark: string): void => {
@@ -203,7 +205,12 @@ test("27.3 · library find lists live records whose title holds every word, at m
   hit(partly, "Mapped colour is brown", `narrowed ${await state.day(partly.id)}`);
   hit(kept, "Mapped colour is ochre", `accepted ${await state.day(kept.id)}`);
   hit(slipped, "Mapped colour redirect", `open ${await state.day(slipped.id)}`);
+  hit(chored, "Mapped colour tidy", `open ${await state.day(chored.id)}`);
   hit(term, "Mapped colour word", await state.day(term.id));
+  for (const [record, mark] of [[gone, "superseded"], [partly, "narrowed"]] as const) {
+    const named = await run("find", { words: [String(record.fields.number)] });
+    assert.ok(named.split("\n").includes(`  ${record.id}  [decision]  ${record.fields.title}  (${mark} ${await state.day(record.id)})`), `a ${mark} decision is found by its number, marked: ${named}`);
+  }
 });
 
 test("27.4 · library read takes a decision's number, 1103 or ADR-1103, in place of its id", async (t) => {

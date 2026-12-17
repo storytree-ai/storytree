@@ -41,12 +41,12 @@ function dependencyNames(manifest) {
   return Object.keys({ ...manifest.dependencies, ...manifest.devDependencies, ...manifest.peerDependencies });
 }
 
-const RENDERER = "apps/desktop/src/renderer/renderer.ts";
+const RENDERER = "apps/desktop/src/door/page.ts";
 const DESKTOP_ONLY = {
   [RENDERER]: { own: "apps/desktop", builtAt: ["apps/desktop/dist/renderer"] },
   "apps/desktop/src/renderer/road-worker.ts": { own: "apps/desktop" },
   "apps/desktop/src/renderer/page-build.ts": { own: "apps/desktop" },
-  "apps/desktop/src/capture/build.ts": { targets: ["apps/desktop/src/renderer/renderer.ts"] },
+  "apps/desktop/src/capture/build.ts": { targets: ["apps/desktop/src/door/page.ts"] },
   "apps/desktop/src/capture/launch.ts": { readable: true },
 };
 

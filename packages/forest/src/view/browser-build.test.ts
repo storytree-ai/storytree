@@ -10,7 +10,7 @@ after(stop);
 
 test("the forest page including claim markers can be built for the browser", async () => {
   await build({
-    entryPoints: [fileURLToPath(new URL("../../../../apps/desktop/src/renderer/renderer.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../../../../apps/desktop/src/door/page.ts", import.meta.url))],
     bundle: true, platform: "browser", format: "iife", target: "es2023",
     loader: { ".glb": "binary" }, write: false, logLevel: "silent",
   });

@@ -16,7 +16,6 @@
     "main/stand-ins.ts": "8 · Page bridge",
     "main/start-check.ts": "4 · Updates",
     "page-operations.ts": "8 · Page bridge",
-    "parts/page-channels.ts": "8 · Page bridge",
-    "preload/preload.ts": "8 · Page bridge"
+    "parts/page-channels.ts": "8 · Page bridge"
   }
 }

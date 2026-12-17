@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import type { DoorWords } from "@storytree/library/verbs";
 
-import { APP_FAMILIES } from "./verbs.js";
+import { APP_FAMILIES } from "./lifecycle-verbs.js";
 
 const words: DoorWords = { door: "command", say: (step) => step.command ?? step.tool! };
 

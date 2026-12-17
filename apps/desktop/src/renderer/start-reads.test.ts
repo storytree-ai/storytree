@@ -46,7 +46,7 @@ let dist: string;
 
 before(async () => {
   dist = mkdtempSync(path.join(tmpdir(), "storytree-start-reads-"));
-  await buildCapture({ dist, entryPoints: [new URL("./renderer.ts", import.meta.url)] });
+  await buildCapture({ dist, entryPoints: [new URL("../door/page.ts", import.meta.url)] });
   writeFileSync(path.join(dist, PLUGIN_VIEW_FILE), "export function mount() { window.storytreePluginViewMounted = true; return () => {}; }\n");
   process.env.CAPTURE_CHANNEL ??= "chrome";
 }, { timeout: 600_000 });

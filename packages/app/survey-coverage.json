@@ -1,9 +1,23 @@
 {
  "../../apps/desktop/src/capture/fake-bridge.ts": {
-  "2": 6
+  "2": 12,
+  "4": 3
  },
  "../../apps/desktop/src/capture/seeds.ts": {
-  "2": 28
+  "2": 70,
+  "4": 1
+ },
+ "src/door/lag-verbs.ts": {
+  "7": 2
+ },
+ "src/door/lifecycle-verbs.ts": {
+  "1": 2
+ },
+ "src/door/surfaces-verbs.ts": {
+  "3": 104
+ },
+ "src/door/updates-verbs.ts": {
+  "4": 9
  },
  "src/lag/index.ts": {
   "7": 2
@@ -13,7 +27,7 @@
   "7": 9
  },
  "src/lag/recorder.ts": {
-  "5": 150
+  "5": 221
  },
  "src/lag/report.ts": {
   "7": 62
@@ -21,70 +35,71 @@
  "src/lag/runtime.ts": {
   "6": 4
  },
- "src/lag/verbs.ts": {
-  "7": 2
- },
  "src/lag/view.ts": {
-  "5": 28
+  "5": 45
  },
  "src/lifecycle/background.ts": {
-  "1": 60,
-  "4": 100
+  "1": 96,
+  "4": 132
  },
  "src/lifecycle/backups.ts": {
-  "4": 323,
-  "10": 160
+  "4": 378,
+  "10": 316
  },
  "src/lifecycle/launch.ts": {
   "1": 9
  },
  "src/lifecycle/open-where-set.ts": {
-  "1": 5
+  "1": 9
  },
  "src/lifecycle/quit.ts": {
   "1": 14
  },
  "src/lifecycle/sign-in.ts": {
-  "1": 78
+  "1": 84
+ },
+ "src/lifecycle/startup-wait.ts": {
+  "1": 36
  },
  "src/lifecycle/stopping.ts": {
   "1": 16
  },
- "src/lifecycle/verbs.ts": {
-  "1": 2
- },
  "src/page/locate.ts": {
-  "2": 140
+  "2": 160
  },
  "src/page/page.ts": {
-  "2": 546
+  "2": 1016
  },
  "src/page/rail.ts": {
-  "2": 404
+  "2": 735
  },
  "src/page/status.ts": {
-  "2": 126
+  "2": 168
  },
  "src/page/story-panel.ts": {
-  "2": 84
+  "2": 172
+ },
+ "src/page/testing/page-fixture.ts": {
+  "2": 1288
  },
  "src/projects/follow.ts": {
-  "1": 30,
-  "2": 98
+  "1": 40,
+  "2": 136
  },
  "src/projects/selection.ts": {
   "2": 60
  },
  "src/surfaces/bridge.ts": {
-  "2": 56
+  "2": 88
  },
  "src/surfaces/named.ts": {
-  "2": 22,
+  "2": 32,
   "3": 1,
-  "4": 12
+  "4": 18,
+  "11": 1
  },
  "src/surfaces/reads.ts": {
-  "3": 570
+  "3": 748
  },
  "src/surfaces/smoke.ts": {
   "3": 4
@@ -92,14 +107,11 @@
  "src/surfaces/switches.ts": {
   "3": 63
  },
- "src/surfaces/verbs.ts": {
-  "3": 104
- },
  "src/updates/agent-activity.ts": {
   "4": 1
  },
  "src/updates/follow-releases.ts": {
-  "4": 24
+  "4": 72
  },
  "src/updates/hold-run.mjs": {
   "4": 2
@@ -108,73 +120,92 @@
   "4": 9
  },
  "src/updates/install-choice.ts": {
-  "4": 62
+  "2": 12,
+  "4": 80
  },
  "src/updates/install-moment.ts": {
   "4": 35
+ },
+ "src/updates/install-underway.ts": {
+  "4": 61
  },
  "src/updates/installation.ts": {
   "4": 35
  },
  "src/updates/release-carry.ts": {
-  "4": 52
+  "4": 80
  },
  "src/updates/release-channel.ts": {
   "4": 24
  },
  "src/updates/release-source.ts": {
-  "4": 22
+  "4": 38
  },
  "src/updates/releases.ts": {
-  "3": 15,
-  "4": 627
+  "3": 17,
+  "4": 714,
+  "11": 1
  },
  "src/updates/restart-allowed.ts": {
   "4": 4
  },
  "src/updates/restart-limit.ts": {
-  "1": 6,
-  "3": 15,
-  "4": 26
+  "1": 8,
+  "3": 17,
+  "4": 28,
+  "11": 1
  },
  "src/updates/seed-writing.ts": {
   "4": 1
  },
  "src/updates/stable-candidate.ts": {
-  "4": 55
+  "4": 208
  },
  "src/updates/stable-github.ts": {
-  "4": 273
+  "4": 767
  },
  "src/updates/stable-pin.ts": {
-  "4": 727
+  "4": 854
  },
  "src/updates/update-holds.ts": {
-  "4": 38
+  "4": 42
  },
  "src/updates/update-state.ts": {
   "4": 2
  },
  "src/updates/version.ts": {
-  "4": 12
+  "4": 17
+ },
+ "src/view/escape.ts": {
+  "1": 7,
+  "2": 10,
+  "3": 4,
+  "4": 1
  },
  "src/view/index.ts": {
-  "2": 50
+  "2": 152,
+  "4": 38
  },
  "src/view/render.ts": {
-  "2": 70,
+  "2": 72,
   "3": 3,
-  "4": 24
+  "4": 40
  },
  "src/view/surfaces.ts": {
-  "2": 4,
-  "3": 54
+  "2": 8,
+  "3": 64,
+  "4": 2
  },
  "src/view/switch.ts": {
-  "2": 4
+  "2": 6,
+  "4": 1
+ },
+ "src/view/testing/menu-stage.ts": {
+  "2": 48,
+  "4": 12
  },
  "src/view/updates.ts": {
-  "2": 26,
-  "4": 396
+  "2": 84,
+  "4": 769
  }
 }

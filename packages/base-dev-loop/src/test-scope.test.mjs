@@ -193,12 +193,12 @@ test("2.1 a path into desktop's renderer, or its build output, depends on deskto
         name: "@x/desktop",
         deps: ["@x/site"],
         files: {
-          "src/renderer/renderer.ts": 'import "@x/site";\nimport "./views.js";\n',
+          "src/door/page.ts": 'import "@x/site";\nimport "../renderer/views.js";\n',
           "src/renderer/views.ts": "await import(url);\n",
-          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/renderer/renderer.ts");\n',
+          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/door/page.ts");\n',
         },
       },
-      "packages/forest": { name: "@x/forest", files: { "src/in/f.test.ts": 'const entry = "../../../../apps/desktop/src/renderer/renderer.ts";\n' } },
+      "packages/forest": { name: "@x/forest", files: { "src/in/f.test.ts": 'const entry = "../../../../apps/desktop/src/door/page.ts";\n' } },
       "packages/arc": { name: "@x/arc", files: { "src/in/a.test.ts": 'const dist = "../../../../apps/desktop/dist/renderer";\n' } },
       "packages/kit": { name: "@x/kit", files: { "src/in/k.test.ts": 'import "../../../../apps/desktop/src/capture/build.ts";\n' } },
       "packages/views": { name: "@x/views", files: { "src/in/v.test.ts": 'import "../../../../apps/desktop/src/renderer/views.ts";\n' } },
@@ -225,12 +225,12 @@ test("2.1 a package whose test runs a capture that launches the page runs, as a 
         name: "@x/desktop",
         deps: ["@x/forest"],
         files: {
-          "src/renderer/renderer.ts": 'import "@x/forest";\n',
+          "src/door/page.ts": 'import "@x/forest";\n',
           "src/main/main.ts": "",
           "src/capture/index.ts": 'export { runCapture, withCapture } from "./runner.js";\nexport { launch } from "./launch.js";\nexport { buildCapture } from "./build.js";\n',
           "src/capture/runner.ts": 'import { launch } from "./launch.js";\nexport async function runCapture() {}\nexport async function withCapture() {}\n',
           "src/capture/launch.ts": "export async function launch() {}\n",
-          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/renderer/renderer.ts");\nexport async function buildCapture() {}\n',
+          "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/door/page.ts");\nexport async function buildCapture() {}\n',
         },
       },
       "packages/core": {
@@ -283,7 +283,7 @@ test("2.1 a package the renderer bundles reaching another by a relative path doe
         name: "@x/desktop",
         deps: ["@x/forest"],
         files: {
-          "src/renderer/renderer.ts": 'import "@x/forest";\n',
+          "src/door/page.ts": 'import "@x/forest";\n',
           "src/capture/index.ts": 'export { runCapture } from "./runner.js";\n',
           "src/capture/runner.ts": "export async function runCapture() {}\n",
         },
@@ -361,7 +361,7 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
   const ws = readWorkspace(repoRoot);
   const scope = (file) => classify([file], ws).dirs;
   const runners = ["packages/knowledge-core", "packages/forest-world"];
-  for (const file of ["packages/forest/src/view/forest-view.ts", "apps/desktop/src/renderer/renderer.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
+  for (const file of ["packages/forest/src/view/forest-view.ts", "apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
   assert.ok(scope("packages/ci-health/src/index.ts").includes("packages/app-setup"), "the MCP server's CI harvest composition makes app-setup a dependent");

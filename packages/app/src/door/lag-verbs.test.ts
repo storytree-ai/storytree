@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { DoorWords } from "@storytree/library/verbs";
 
-import { LAG_FAMILIES } from "./verbs.js";
+import { LAG_FAMILIES } from "./lag-verbs.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 

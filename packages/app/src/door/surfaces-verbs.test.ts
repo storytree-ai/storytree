@@ -6,8 +6,8 @@ import { test, type TestContext } from "node:test";
 
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
-import type { SurfaceDeclaration } from "./switches.js";
-import { SETTINGS_FAMILIES, type SettingsPlace } from "./verbs.js";
+import type { SurfaceDeclaration } from "../surfaces/switches.js";
+import { SETTINGS_FAMILIES, type SettingsPlace } from "./surfaces-verbs.js";
 
 const words: DoorWords = { door: "command", say: (step) => step.command ?? step.tool! };
 const declared: readonly SurfaceDeclaration[] = [

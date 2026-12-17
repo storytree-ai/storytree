@@ -118,6 +118,21 @@ test("11.4 · a pair found more than one way is listed once naming every finder,
   assert.deepEqual(pairs.map(({ similarity }) => similarity === undefined), [false, false, true]);
 });
 
+test("11.4 · pairs come highest similarity first whatever the order the functions are given in, and a pair with no similarity is last", () => {
+  const render = [fn("shop", "x.ts", "render"), fn("shop", "y.ts", "render")];
+  const low = [fn("shop", "l1.ts", "l1"), fn("shop", "l2.ts", "l2")];
+  const mid = [fn("shop", "m1.ts", "m1"), fn("shop", "m2.ts", "m2")];
+  const high = [fn("shop", "h1.ts", "h1"), fn("shop", "h2.ts", "h2")];
+  const known = vectors({ "l1.ts:l1": unit(0), "l2.ts:l2": unit(25), "m1.ts:m1": unit(100), "m2.ts:m2": unit(110), "h1.ts:h1": unit(200), "h2.ts:h2": unit(203) });
+
+  const ascending = twinList([...render, ...low, ...mid, ...high], known).map(label);
+  const descending = twinList([...high, ...mid, ...low, ...render], known).map(label);
+
+  const expected = ["h1.ts:h1 ~ h2.ts:h2", "m1.ts:m1 ~ m2.ts:m2", "l1.ts:l1 ~ l2.ts:l2", "x.ts:render ~ y.ts:render"];
+  assert.deepEqual(ascending, expected);
+  assert.deepEqual(descending, expected);
+});
+
 test("11.4 · functions in different nodes are never paired, whatever their descriptions, shapes and names", () => {
   const shape = Array.from({ length: 60 }, (_, index) => `t${index}`);
   const a = fn("shop", "a.ts", "parse", { shape });

@@ -48,6 +48,10 @@ test("8.57 · storytree/anchored-github-remote refuses, in a non-test source fil
       passes(String.raw`export const said = (line) => /^foo$/.test(line);`),
       passes(String.raw`export const url = "https://github.com/storytree-ai/storytree";`),
       passes(String.raw`export const dynamic = (pattern) => new RegExp(pattern).test("x");`),
+      passes(String.raw`export const lookahead = (line) => /(?!github\.com)\w+/.test(line);`),
+      passes(String.raw`export const parenClass = (line) => /(?![)]github\.com)x/.test(line);`),
+      passes(String.raw`export const longClass = (line) => /(?=[ab)]github\.com)x/.test(line);`),
+      passes(String.raw`export const escapedBracket = (line) => /(?=[\]]github\.com)x/.test(line);`),
       passes(PRE_1856, "packages/ci-health/src/read-ci/remote.test.mjs"),
       passes(PRE_1856, "scripts/x.mjs"),
       passes(PRE_1856, "docs/packages/x.mjs"),
@@ -59,6 +63,11 @@ test("8.57 · storytree/anchored-github-remote refuses, in a non-test source fil
       refused(String.raw`export const ssh = (remote) => /git@github\.com:([^/]+)\/(.+)$/.exec(remote);`),
       refused(["export const pick = (remote) => {", String.raw`  const match = /github\.com[:/]([^/]+)\/([^/]+)$/.exec(remote);`, "  return match;", "};"].join("\n"), 2),
       refused(PRE_1856, 1, "apps/desktop/src/remote.mjs"),
+      refused(String.raw`export const classOpens = (line) => /[(?!]github\.com/.test(line);`),
+      refused(String.raw`export const classParens = (line) => /[)(]github\.com/.test(line);`),
+      refused(String.raw`export const openParenClass = (line) => /(?=[(])github\.com/.test(line);`),
+      refused(String.raw`export const longOpenClass = (line) => /(?=[ab(])github\.com/.test(line);`),
+      refused(String.raw`export const escapedBracketClass = (line) => /(?=[\]])github\.com/.test(line);`),
     ],
   });
 

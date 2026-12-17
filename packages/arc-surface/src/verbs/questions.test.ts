@@ -353,6 +353,45 @@ test("3.43 · question list and arc waits with --project all read every library 
   assert.equal(((await factory.get(toolQuestion.id))?.fields as { lifecycle?: string } | undefined)?.lifecycle, "open");
 });
 
+test("3.63 · question prediction and question deviation read the factory's library or a project it builds when --project names one, the answer under that project's name; a project outside the circle is refused", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const [factoryName, productName, outsideName] = [0, 1, 2].map(() => `t-${randomBytes(4).toString("hex")}`) as [string, string, string];
+  t.after(async () => {
+    try {
+      for (const name of [productName, factoryName, outsideName]) await storytree.dropProject(name).catch(() => undefined);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  const product = await storytree.openProject(productName);
+  await product.recordFactory(factoryName);
+  await storytree.openProject(outsideName);
+  const siteArc = await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
+  const predicted = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
+  await product.predictQuestion(predicted.id, { pick: 2, confidence: "high", why: "SES is the cheaper by far" });
+  const settled = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
+  await product.predictQuestion(settled.id, { pick: 1, confidence: "high", why: "Simplest" });
+  await product.settleQuestion(settled.id, { answer: "Mailgun" });
+  await product.scoreQuestion(settled.id, { prediction: "match", recommendation: "match", by: "lane" });
+  const fromFactory: ArcVerbContext = { library: factory, sessions: stubSessions(), project: factoryName, session: "person:test", folder: "/work" };
+  const run = async (name: string, input: Record<string, unknown>): Promise<string> => {
+    const verb = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
+    return (await verb.act(input as never, fromFactory, WORDS)).text;
+  };
+
+  assert.match(await run("prediction", { question: predicted.id, project: productName }), new RegExp(`^project ${productName}:\\n${predicted.id}'s would-be answer, recorded \\S+: option 2, high confidence: SES is the cheaper by far$`));
+  const report = await run("deviation", { days: undefined, project: productName });
+  assert.match(report, new RegExp(`^project ${productName}:\\nQuestions settled in the last 14 days: 1, 0 of them unscored\\.\\n {2}high \\(1\\): would-be answer 1 match, `));
+  assert.equal(await run("deviation", { days: undefined }), "No question settled in the last 14 days has been scored.", "named nowhere, it reads the folder's own");
+  for (const name of ["prediction", "deviation"]) {
+    await assert.rejects(run(name, { question: predicted.id, days: undefined, project: outsideName }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(outsideName), `${name} refuses a project outside the circle`);
+  }
+});
+
 test("3.56 · question new takes --replaces a,b and --answers <note> and the raised question carries them; a bad id is refused and nothing is raised", async (t) => {
   const { library, run } = await opened(t);
   const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });

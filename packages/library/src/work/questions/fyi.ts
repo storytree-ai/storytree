@@ -5,8 +5,8 @@ import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verb
 import { idList } from "../../knowledge/decisions/adr.js";
 
 interface FyiLibrary {
-  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
-  unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
+  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
+  offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
@@ -35,7 +35,7 @@ async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi
   }));
 }
 
-function fyiLine({ id, fields }: SchemaRecord<"fyi">, placement: boolean, folds: readonly SchemaRecord<"fyi">[] = []): string {
+export function fyiLine({ id, fields }: SchemaRecord<"fyi">, placement: boolean, folds: readonly SchemaRecord<"fyi">[] = []): string {
   const placed = (!placement ? "" : fields.arc === undefined ? ", unplaced" : `, on ${fields.arc}`) + (folds.length === 0 ? "" : `, folds ${folds.map((fold) => fold.id).join(", ")}`) + (fields.answers === undefined ? "" : `, answers ${fields.answers}`);
   return `  ${fields.at.slice(0, 16).replace("T", " ")}  ${id}  ${fields.title}\n      ${fields.what.split(/\r?\n/, 1)[0]} (about ${fields.about}, by ${fields.by}${placed})`;
 }
@@ -46,24 +46,25 @@ const create = verb({
     family: "fyi",
     name: "new",
     summary: "record something the owner should know: what happened, when, and what it is about",
-    usage: "fyi new --title <t> --what <text|@file> --about <id|path|PR> [--at <ISO time>] [--by <writer>] [--replaces a,b] [--answers <note>]",
+    usage: "fyi new --title <t> --what <text|@file> --about <id|path|PR> [--at <ISO time>] [--by <writer>] [--replaces a,b] [--answers <note>] [--arc <arc>]",
   },
   tool: NO_TOOL,
   inputs: {
     title: { kind: "text", describe: "a short title in plain words" },
     what: { kind: "text", describe: "what happened" },
-    about: { kind: "text", describe: "what it is about: a record's id, a file path or a pull request" },
+    about: { kind: "text", describe: "what it is about: a record's id, a file path or a pull request; when it is about a question, name the question's id" },
     at: { kind: "text", optional: true, describe: "when it happened, an ISO 8601 time; now when left out" },
     by: { kind: "text", optional: true, describe: "who noticed it; the caller when left out" },
     replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated" },
     answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers" },
+    arc: { kind: "text", optional: true, describe: "the arc to place it on, also where the write lands; refused when its about places it on another arc" },
   },
   writes: true,
-  async act({ title, what, about, at, by, replaces, answers }, context: FyiContext) {
+  async act({ title, what, about, at, by, replaces, answers, arc }, context: FyiContext) {
     const links = idList(replaces, "replaces") ?? [];
     let fyi: SchemaRecord<"fyi">;
     try {
-      fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }) }, context.writer);
+      fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }), ...(arc === undefined ? {} : { arc }) }, context.writer);
     } catch (error) {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     }
@@ -83,7 +84,7 @@ const list = verb({
       if (touching.length === 0) return { text: `No FYIs about what ${increment} touches.` };
       return { text: [`FYIs about what ${increment} touches, newest first (${touching.length}):`, ...touching.map((fyi) => fyiLine(fyi, true))].join("\n") };
     }
-    const folded = foldFyis(await context.library.unheardFyis());
+    const folded = foldFyis(await context.library.offeredFyis());
     const unheard = await liveRouting(context.library, folded.map(({ fyi }) => fyi));
     if (unheard.length === 0) return { text: "No FYIs waiting to be heard." };
     return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi, at) => fyiLine(fyi, false, folded[at]!.folds))].join("\n") };

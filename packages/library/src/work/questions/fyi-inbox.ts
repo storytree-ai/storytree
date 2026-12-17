@@ -1,7 +1,7 @@
 import { checkMessageLinks } from "./message-links.js";
 import { couldBeId, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
-export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined };
+export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined };
 
 export interface FyiStore {
   get(id: string): Promise<SchemaRecord | null>;
@@ -13,6 +13,8 @@ export interface FyiStore {
 export interface FyiInbox {
   recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
+  fyisWith(question: string): Promise<SchemaRecord<"fyi">[]>;
+  offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
@@ -46,17 +48,44 @@ export interface FoldedFyi {
   readonly folds: readonly SchemaRecord<"fyi">[];
 }
 
-export function foldFyis(unheard: readonly SchemaRecord<"fyi">[]): FoldedFyi[] {
-  const ordered = [...unheard].sort((one, other) => one.fields.at.localeCompare(other.fields.at) || one.id.localeCompare(other.id));
-  const newest = new Map<string, SchemaRecord<"fyi">>(ordered.map((fyi) => [fyi.fields.about, fyi]));
-  return ordered
-    .filter((fyi) => newest.get(fyi.fields.about) === fyi)
-    .map((fyi) => ({ fyi, folds: ordered.filter((other) => other.fields.about === fyi.fields.about && other !== fyi) }));
+function groupFyis(fyis: readonly SchemaRecord<"fyi">[]): Map<string, SchemaRecord<"fyi">[]> {
+  const parent = fyis.map((_, at) => at);
+  const find = (at: number): number => (parent[at] === at ? at : (parent[at] = find(parent[at]!)));
+  const seen = new Map<string, number>();
+  fyis.forEach(({ fields }, at) => {
+    for (const key of [`about ${fields.about}`, ...(fields.answers === undefined ? [] : [`answers ${fields.answers}`])]) {
+      const first = seen.get(key);
+      if (first === undefined) seen.set(key, at);
+      else parent[find(at)] = find(first);
+    }
+  });
+  const groups = new Map<number, SchemaRecord<"fyi">[]>();
+  fyis.forEach((fyi, at) => groups.set(find(at), [...(groups.get(find(at)) ?? []), fyi]));
+  return new Map(fyis.map((fyi, at) => [fyi.id, groups.get(find(at))!]));
 }
 
-async function replacedIds(records: FyiStore): Promise<Set<string>> {
+const olderThan = (fyi: SchemaRecord<"fyi">, other: SchemaRecord<"fyi">): boolean => fyi.fields.at < other.fields.at || (fyi.fields.at === other.fields.at && fyi.id < other.id);
+
+export function foldFyis(unheard: readonly SchemaRecord<"fyi">[]): FoldedFyi[] {
+  const ordered = [...unheard].sort((one, other) => one.fields.at.localeCompare(other.fields.at) || one.id.localeCompare(other.id));
+  const groups = groupFyis(ordered);
+  return ordered
+    .filter((fyi) => groups.get(fyi.id)!.at(-1) === fyi)
+    .map((fyi) => ({ fyi, folds: groups.get(fyi.id)!.filter((other) => other !== fyi) }));
+}
+
+async function liveMessages(records: FyiStore) {
   const [fyis, questions] = await Promise.all([records.list("fyi"), records.list("question")]);
-  return new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
+  const replaced = new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
+  return {
+    unheard: fyis.filter(({ id, fields }) => fields.heardAt === undefined && !replaced.has(id)).sort((one, other) => one.fields.at.localeCompare(other.fields.at)),
+    questions: questions.filter(({ id }) => !replaced.has(id)),
+  };
+}
+
+export function tiedQuestions(about: string, questions: readonly SchemaRecord<"question">[], increments: readonly SchemaRecord<"increment">[]): SchemaRecord<"question">[] {
+  const holding = increments.find(({ id }) => id === about)?.fields.heldOn ?? [];
+  return questions.filter(({ id, fields }) => id === about || (fields.links ?? []).includes(about) || holding.includes(id));
 }
 
 function withoutOwnId<T extends { readonly replaces?: readonly string[] | undefined }>(fields: T, id: string): T {
@@ -65,10 +94,14 @@ function withoutOwnId<T extends { readonly replaces?: readonly string[] | undefi
 
 export function fyiMethods(records: FyiStore): FyiInbox {
   return {
-    async recordFyi({ at, ...fyi }, options = {}) {
+    async recordFyi({ at, arc: given, ...fyi }, options = {}) {
       await checkMessageLinks(records, fyi);
       const about = couldBeId(fyi.about) ? await records.get(fyi.about) : null;
-      const arc = await arcOf(records, about);
+      const named = given === undefined ? undefined : couldBeId(given) ? await records.get(given) : null;
+      if (given !== undefined && named?.type !== "arc") throw new RangeError(`no arc ${given}; nothing was recorded`);
+      const aboutArc = await arcOf(records, about);
+      if (given !== undefined && aboutArc !== undefined && aboutArc !== given) throw new RangeError(`${fyi.about} is on ${aboutArc}, not ${given}; nothing was recorded`);
+      const arc = aboutArc ?? given;
       const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }) };
       if (about?.type === "research" || about?.type === "experiment") {
         const unheard = (await records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);
@@ -78,9 +111,24 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       return records.create("fyi", fields, options);
     },
     async unheardFyis() {
-      const replaced = await replacedIds(records);
-      const unheard = (await records.list("fyi")).filter(({ id, fields }) => fields.heardAt === undefined && !replaced.has(id));
-      return unheard.sort((one, other) => one.fields.at.localeCompare(other.fields.at));
+      return (await liveMessages(records)).unheard;
+    },
+    async fyisWith(question) {
+      const found = couldBeId(question) ? await records.get(question) : null;
+      if (found?.type !== "question" || (found.fields as FieldsOf<"question">).lifecycle !== "open") return [];
+      const { unheard, questions } = await liveMessages(records);
+      if (!questions.some(({ id }) => id === found.id)) return [];
+      const increments = await records.list("increment");
+      return unheard.filter(({ fields }) => tiedQuestions(fields.about, questions, increments).some(({ id }) => id === found.id));
+    },
+    async offeredFyis() {
+      const { unheard, questions } = await liveMessages(records);
+      const increments = await records.list("increment");
+      return unheard.filter(({ fields }) => {
+        const tied = tiedQuestions(fields.about, questions, increments);
+        if (tied.some(({ fields: one }) => one.lifecycle === "open")) return false;
+        return !tied.some(({ fields: one }) => one.settledAt !== undefined && Date.parse(one.settledAt) >= Date.parse(fields.at));
+      });
     },
     async unplacedFyis() {
       return (await records.list("fyi")).filter(({ fields }) => fields.arc === undefined).sort(newestFirst);
@@ -98,12 +146,13 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
       if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was marked heard`);
       const heardAt = new Date().toISOString();
-      const replaced = await replacedIds(records);
-      const live = (await records.list("fyi")).filter(({ id, fields }) => fields.heardAt === undefined && !replaced.has(id));
+      const { unheard: live } = await liveMessages(records);
+      const asked = found as SchemaRecord<"fyi">[];
+      const groups = groupFyis([...live, ...asked.filter(({ id }) => !live.some((one) => one.id === id))]);
       const marked: string[] = [];
-      for (const record of found as SchemaRecord<"fyi">[]) {
+      for (const record of asked) {
         if (record.fields.heardAt !== undefined || marked.includes(record.id)) continue;
-        const folded = live.filter(({ id, fields }) => fields.about === record.fields.about && (fields.at < record.fields.at || (fields.at === record.fields.at && id < record.id)));
+        const folded = live.filter((one) => groups.get(record.id)!.includes(one) && olderThan(one, record));
         for (const { id } of [{ id: record.id }, ...folded]) {
           if (marked.includes(id)) continue;
           await records.edit(id, { heardAt }, options);

@@ -1,6 +1,6 @@
 import { VerbRefusal } from "@storytree/library/verbs";
 
-import type { Refactor } from "./tree-refactor.js";
+import { movedBy, type Refactor } from "./tree-refactor.js";
 
 export interface TreeNode {
   readonly id: string;
@@ -42,7 +42,18 @@ export function planTreeOf(capabilities: readonly TreeNode[], files: readonly { 
   return { nodes: capabilities.map(nodeOf), ownerOf, unplaced };
 }
 
-export function proposedTreeOf(proposal: { readonly nodes: readonly ProposedNode[] } & Refactor, plan: Tree): Tree {
+export function proposedTreeOf(proposal: { readonly nodes: readonly ProposedNode[] } & Refactor, planned: Tree): Tree {
+  const moves = proposal.moves ?? [];
+  const known = new Set([...Object.keys(planned.ownerOf), ...planned.unplaced]);
+  const targets = new Set<string>();
+  for (const { from, to } of moves) {
+    if (!known.has(from)) throw new VerbRefusal(`The proposed tree moves ${from}, which is no file of the story: move a story file.`);
+    if (known.has(to)) throw new VerbRefusal(`The proposed tree moves ${from} onto ${to}, which is already a file of the story: move it to a path no story file has.`);
+    if (targets.has(to)) throw new VerbRefusal(`The proposed tree moves ${from} onto ${to}, which an earlier move already names: move each file to its own path.`);
+    targets.add(to);
+  }
+  const moved = movedBy(moves);
+  const plan: Tree = { nodes: planned.nodes, ownerOf: Object.fromEntries(Object.entries(planned.ownerOf).map(([path, capability]) => [moved(path), capability])), unplaced: planned.unplaced.map(moved) };
   const splits = proposal.splits ?? [];
   const gone = new Set(splits.filter(({ file, into }) => !Object.hasOwn(into, file)).map(({ file }) => file));
   const byNumber = new Map<number, string[]>();

@@ -396,3 +396,150 @@ test("5.17 · a proposed split's new part, a file with no lines given, reads no 
     summary: { nodes: 3, withEntry: 1, exported: 2, entryLines: 0, behindLines: 20 },
   });
 });
+
+test("5.19 · a proposed tree's moved file is owned at its new path by the node listing that path or naming its capability's number, the old path is in no node and not unplaced, and a moved file no node takes is unplaced at its new path", () => {
+  const plan = planTreeOf(CAPABILITIES, FILES);
+  const proposed = proposedTreeOf({
+    nodes: [
+      { id: "reading", title: "Reading", capabilities: [1] },
+      { id: "writing", title: "Writing", files: [at("door/write.ts")] },
+      { id: "drafting", title: "Drafting", capabilities: [3] },
+    ],
+    moves: [
+      { from: at("read.ts"), to: at("door/read.ts") },
+      { from: at("write.ts"), to: at("door/write.ts") },
+      { from: at("orphan.ts"), to: at("door/orphan.ts") },
+    ],
+  }, plan);
+  assert.deepEqual(shape(proposed), {
+    nodes: [
+      ["drafting", "Drafting", null],
+      ["reading", "Reading", null],
+      ["writing", "Writing", null],
+    ],
+    ownerOf: {
+      [at("door/read.ts")]: "reading",
+      [at("door/write.ts")]: "writing",
+      [at("drafts/draft.ts")]: "drafting",
+      [at("drafts/index.ts")]: "drafting",
+    },
+    unplaced: [at("door/orphan.ts")],
+  });
+});
+
+const MOVE_TREE: Tree = {
+  nodes: [
+    { id: "A", title: "Alpha" },
+    { id: "B", title: "Beta", entry: at("door/b.ts") },
+    { id: "C", title: "Gamma" },
+  ],
+  ownerOf: { [at("a.ts")]: "A", [at("door/b.ts")]: "B", [at("c.ts")]: "C" },
+  unplaced: [],
+};
+
+const MOVE_IMPORTS: Import[] = [
+  { from: at("a.ts"), to: at("b.ts"), used: ["Bee", "beta"], types: ["Bee"] },
+  { from: at("b.ts"), to: at("c.ts"), used: ["gamma"], types: [] },
+];
+
+const MOVE_EXPORTS = new Map<string, readonly string[]>([
+  [at("a.ts"), []], [at("b.ts"), ["Bee", "beta"]], [at("c.ts"), ["gamma", "other"]],
+]);
+
+test("5.19 · a moved file's imports, exported names and code lines are read from its old path and placed at its new one, so imports into and out of it name the new path's node", () => {
+  const card = scorecardOf({
+    tree: MOVE_TREE,
+    units: [],
+    imports: MOVE_IMPORTS,
+    exports: MOVE_EXPORTS,
+    lines: new Map([[at("a.ts"), 3], [at("b.ts"), 40], [at("c.ts"), 5]]),
+    refactor: { moves: [{ from: at("b.ts"), to: at("door/b.ts") }] },
+  });
+  assert.deepEqual(boundariesOf(card), [
+    ["A→B", ["Bee"]],
+    ["B→C", []],
+  ]);
+  assert.deepEqual(card.readings.reuse, [
+    { consumer: "A", dependency: "B", used: 2, exported: 2, share: 1 },
+    { consumer: "B", dependency: "C", used: 1, exported: 2, share: 1 / 2 },
+  ]);
+  assert.deepEqual((card.readings as Scorecard["readings"] & { deepModules: { nodes: unknown } }).deepModules.nodes, [
+    { id: "A", entry: null, exported: 0, entryLines: 0, behindLines: 3 },
+    { id: "B", entry: at("door/b.ts"), exported: 2, entryLines: 40, behindLines: 0 },
+    { id: "C", entry: null, exported: 0, entryLines: 0, behindLines: 5 },
+  ], "b.ts's two names and forty lines are read at door/b.ts");
+});
+
+test("5.19 · a split or a retarget may name a moved file by its new path", () => {
+  const tree: Tree = {
+    nodes: [
+      { id: "A", title: "Alpha" },
+      { id: "B", title: "Beta" },
+      { id: "C", title: "Gamma" },
+      { id: "D", title: "Delta" },
+    ],
+    ownerOf: { [at("a.ts")]: "A", [at("door/b.ts")]: "B", [at("door/beta.ts")]: "D", [at("c.ts")]: "C" },
+    unplaced: [],
+  };
+  const card = scorecardOf({
+    tree,
+    units: [],
+    imports: MOVE_IMPORTS,
+    exports: MOVE_EXPORTS,
+    refactor: {
+      moves: [{ from: at("b.ts"), to: at("door/b.ts") }],
+      splits: [{ file: at("door/b.ts"), into: { [at("door/b.ts")]: ["Bee"], [at("door/beta.ts")]: ["beta"] } }],
+      retargets: [{ file: at("a.ts"), from: at("door/beta.ts"), to: at("c.ts") }],
+    },
+  });
+  assert.deepEqual(boundariesOf(card).sort((x, y) => String(x[0]).localeCompare(String(y[0]))), [
+    ["A→B", ["Bee"]],
+    ["A→C", []],
+    ["B→C", []],
+    ["D→C", []],
+  ]);
+});
+
+test("5.19 · a move from a path that is no story file is refused, naming the path", () => {
+  assert.throws(
+    () => proposedTreeOf({ nodes: [{ id: "reading", title: "Reading", capabilities: [1] }], moves: [{ from: at("missing.ts"), to: at("door/missing.ts") }] }, planTreeOf(CAPABILITIES, FILES)),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, `a refusal, not ${String(error)}`);
+      assert.match(error.message, /packages\/p\/src\/missing\.ts/);
+      return true;
+    },
+  );
+});
+
+test("5.19 · a move to a path that is already a story file is refused, naming the path", () => {
+  assert.throws(
+    () => proposedTreeOf({ nodes: [{ id: "reading", title: "Reading", capabilities: [1] }], moves: [{ from: at("read.ts"), to: at("write.ts") }] }, planTreeOf(CAPABILITIES, FILES)),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, `a refusal, not ${String(error)}`);
+      assert.match(error.message, /packages\/p\/src\/write\.ts/);
+      return true;
+    },
+  );
+});
+
+test("5.19 · two moves of two story files to one new path are refused, naming that path", () => {
+  assert.throws(
+    () => proposedTreeOf({ nodes: [{ id: "reading", title: "Reading", capabilities: [1] }], moves: [{ from: at("read.ts"), to: at("door/x.ts") }, { from: at("write.ts"), to: at("door/x.ts") }] }, planTreeOf(CAPABILITIES, FILES)),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, `a refusal, not ${String(error)}`);
+      assert.match(error.message, /packages\/p\/src\/door\/x\.ts/);
+      return true;
+    },
+  );
+});
+
+test("5.19 · a moved file's merges, named by its old path in the co-change units, count for the node owning it at its new path", () => {
+  const together = { files: [at("a.ts"), at("b.ts")] };
+  const card = scorecardOf({
+    tree: MOVE_TREE,
+    units: [...Array.from({ length: 5 }, () => together), ...Array.from({ length: 5 }, () => ({ files: [at("c.ts")] }))],
+    imports: [],
+    refactor: { moves: [{ from: at("b.ts"), to: at("door/b.ts") }] },
+  });
+  assert.deepEqual(card.readings.pairs.map(({ a, b, support, lift }) => [[a, b].sort(), support, lift]), [[["A", "B"], 5, 2]], "Alpha and Beta changed together in five of ten merges: lift 5·10/(5·5)");
+});

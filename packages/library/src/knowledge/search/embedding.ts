@@ -113,16 +113,8 @@ export async function rankByMeaning<T>(
   vectors: VectorStore,
 ): Promise<Scored<T>[]> {
   const chunked = items.map(({ item, text }) => ({ item, keys: chunksOf(text).map((chunk) => ({ key: keyOf(chunk), chunk })) }));
-  const keys = [...new Set(chunked.flatMap(({ keys }) => keys.map(({ key }) => key)))];
-  const kept = await vectors.get(embedder.model, keys);
-  const missing = new Map<string, string>();
-  for (const { keys } of chunked) for (const { key, chunk } of keys) if (!kept.has(key)) missing.set(key, chunk);
-  if (missing.size > 0) {
-    const made = await embedInBatches(embedder, [...missing.values()]);
-    const fresh = new Map([...missing.keys()].map((key, index) => [key, made[index]!] as const));
-    await vectors.put(embedder.model, fresh);
-    for (const [key, vector] of fresh) kept.set(key, vector);
-  }
+  const wanted = new Map(chunked.flatMap(({ keys }) => keys.map(({ key, chunk }) => [key, chunk] as const)));
+  const kept = await keptVectors(embedder, vectors, wanted);
   const [question] = await embedder.embed([`${embedder.queryPrefix ?? ""}${query}`]);
   const scored = chunked.map(({ item, keys }, order) => ({
     item,
@@ -130,6 +122,18 @@ export async function rankByMeaning<T>(
     score: Math.max(...keys.map(({ key }) => dot(kept.get(key)!, question!))),
   }));
   return scored.sort((a, b) => b.score - a.score || a.order - b.order).map(({ item, score }) => ({ item, score }));
+}
+
+export async function keptVectors(embedder: Embedder, vectors: VectorStore, wanted: ReadonlyMap<string, string>): Promise<Map<string, Float32Array>> {
+  const kept = await vectors.get(embedder.model, [...wanted.keys()]);
+  const missing = new Map([...wanted].filter(([key]) => !kept.has(key)));
+  if (missing.size > 0) {
+    const made = await embedInBatches(embedder, [...missing.values()]);
+    const fresh = new Map([...missing.keys()].map((key, index) => [key, made[index]!] as const));
+    await vectors.put(embedder.model, fresh);
+    for (const [key, vector] of fresh) kept.set(key, vector);
+  }
+  return kept;
 }
 
 async function embedInBatches(embedder: Embedder, texts: readonly string[], batch = 16): Promise<Float32Array[]> {
@@ -143,7 +147,7 @@ async function embedInBatches(embedder: Embedder, texts: readonly string[], batc
   return out;
 }
 
-function keyOf(chunk: string): string {
+export function keyOf(chunk: string): string {
   return createHash("sha256").update(chunk).digest("hex");
 }
 

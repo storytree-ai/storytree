@@ -237,7 +237,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(((await records.get(fix.id))?.fields as { escape?: unknown }).escape, corrected?.fields.escape);
   });
 
-  contract("10.42", "an increment from the owner's answer, landed with a note and no pull request, records an FYI of what it found, so it is offered to him until heard; one with a pull request, not landed, not from his answer, or whose findings were raised as new questions since it was opened, named in its note or its body, records none", async ({ flight, records, transactions }) => {
+  contract("10.42", "an increment from the owner's answer, landed with a note and no pull request, records an FYI of what it found, answering the first voice note its body or links name, so it is offered to him until heard; one with a pull request, not landed, not from his answer, or whose findings were raised as new questions since it was opened, named in its note or its body, records none", async ({ flight, records, transactions }) => {
     const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
     const arc = await flight.createArc(ARC);
     const findings = "Findings: all junk, no real change.";
@@ -245,12 +245,18 @@ for (const backend of BACKENDS) {
     await flight.closeIncrement(check.id, { note: findings, disposition: "landed" }, { actor: "session:lane" });
     const [fyi, ...more] = await fyis();
     assert.deepEqual(more, []);
-    assert.deepEqual({ ...fyi, at: undefined }, { title: "What your answer found: Check main", what: findings, about: check.id, by: "session:lane", at: undefined }, "it carries the findings, about the increment, unheard");
+    assert.deepEqual({ ...fyi, at: undefined }, { title: "What your answer found: Check main", what: findings, about: check.id, by: "session:lane", at: undefined, answers: "voice.note_c8ff1fd5c25c" }, "it carries the findings, about the increment, answering the voice note, unheard");
 
     const settled = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: "Settled check", body: "Settled on question_0dd10e796878 (option A)." });
     await flight.closeIncrement(settled.id, { note: "Nothing found", disposition: "landed" });
     const born = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: "Born closed", body: "From voice.note_aee6429a7a68.", outcome: { note: "Done by hand", disposition: "landed" } });
     assert.deepEqual((await fyis()).map(({ about }) => about).sort(), [check.id, settled.id, born.id].sort(), "a question he settled, or work recorded already closed, counts too");
+    const answersOf = async (id: string) => (await fyis()).find(({ about }) => about === id)?.answers;
+    assert.equal(await answersOf(settled.id), undefined, "a body naming only a question answers no note");
+    assert.equal(await answersOf(born.id), "voice.note_aee6429a7a68", "work recorded already closed answers the note too");
+    const several = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: "Several", body: "Settled on question_0dd10e796878, from voice.note_111111111111 and voice.note_222222222222." });
+    await flight.closeIncrement(several.id, { note: "Nothing found", disposition: "landed" });
+    assert.equal(await answersOf(several.id), "voice.note_111111111111", "the first voice note the body names");
 
     const built = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: "Built", body: "From voice.note_c8ff1fd5c25c." });
     await flight.closeIncrement(built.id, { pr: "#9", note: "Built it", disposition: "landed" });
@@ -258,10 +264,10 @@ for (const backend of BACKENDS) {
     await flight.closeIncrement(dropped.id, { note: "Overtaken", disposition: "withdrawn" });
     const plain = await flight.addIncrement({ arc: arc.id, ...WORK });
     await flight.closeIncrement(plain.id, { note: "Checked", disposition: "landed" });
-    assert.equal((await fyis()).length, 3, "a pull request shows it, a close that did not land found nothing, and other work is not his answer");
+    assert.equal((await fyis()).length, 4, "a pull request shows it, a close that did not land found nothing, and other work is not his answer");
     const asked = await flight.addIncrement({ arc: arc.id, ...BARE_WORK, title: "Asked", body: "Settled on question_0dd10e796878." });
     await flight.closeIncrement(asked.id, { note: "Raised question_423692e9d7da: the rest is his call.", disposition: "landed" });
-    assert.equal((await fyis()).length, 3, "a result that is a new question reaches him as that question, not again as an FYI");
+    assert.equal((await fyis()).length, 4, "a result that is a new question reaches him as that question, not again as an FYI");
 
     const aboutIt = async (id: string) => (await fyis()).filter(({ about }) => about === id).length;
     const later = () => laterThan({ createdAt: new Date().toISOString() });

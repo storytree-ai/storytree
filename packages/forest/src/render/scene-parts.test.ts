@@ -41,7 +41,7 @@ const survey: StorySurvey = {
 const other: StorySurvey = { files: [{ path: "z.ts", lines: 9, capability: "z" }], imports: [], edges: [{ story: S, from: "z", to: "a", typeOnly: false, files: [{ from: "z.ts", to: "src/ledger/index.ts", typeOnly: false }] }] };
 
 test("3.112 · each capability with two or more parts to draw opens into its outermost parts and its own files, sized by every line inside, with a road between parts whose files import each other", () => {
-  const found = sceneParts({ [S]: survey, [T]: other }, new Map([["a", "1 · Alpha"]]));
+  const found = sceneParts({ [S]: survey, [T]: other });
   assert.deepEqual(found.map(({ story, capability }) => [story, capability]), [[S, "a"]], "b, with one part and no files of its own, has nothing to open");
   const [a] = found;
   assert.deepEqual(a!.shares, [
@@ -55,7 +55,7 @@ test("3.112 · each capability with two or more parts to draw opens into its out
 
 test("3.112 · a capability's own files in no part are one share each, in path order, named by file name, none named by the capability's title", () => {
   const files = [...survey.files, { path: "src/z.ts", lines: 3, capability: "a" }, { path: "src/misc/m.ts", lines: 4, capability: "a" }];
-  const [a] = sceneParts({ [S]: { ...survey, files } }, new Map([["a", "1 · Alpha"]]));
+  const [a] = sceneParts({ [S]: { ...survey, files } });
   assert.deepEqual(a!.shares.slice(3), [
     { capability: "src/a.ts", title: "a.ts", lines: 20 },
     { capability: "src/misc/m.ts", title: "m.ts", lines: 4 },

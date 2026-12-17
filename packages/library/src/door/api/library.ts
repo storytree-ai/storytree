@@ -3,6 +3,7 @@ import { connect as connectServer, InheritedRecords, mediaMethods, pluginRecordM
 import type { Pool } from "pg";
 import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, linkingInAll, naming, type Naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
+import { functionDescriptionMethods, type FunctionDescriptionMethods } from "../../knowledge/search/function-descriptions.js";
 import { fyiMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../../work/index.js";
 import { arcMessages as readArcMessages, type ArcMessage } from "../../work/in-flight/arc-messages.js";
 
@@ -31,7 +32,7 @@ const FROM_FLIGHT = [
 ] as const satisfies readonly (keyof Project["flight"])[];
 const FROM_HEALTH = ["reportHealth", "recordVerified", "recordVerifiedAll", "recordObserved", "recordUnclaimed", "markVerifiedPending", "health", "healthHistory"] as const satisfies readonly (keyof Project["health"])[];
 const FROM_KNOWLEDGE = [
-  "recordDecision", "setDecisionNumberFloor",
+  "recordDecision", "setDecisionNumberFloor", "embedTexts",
   "writeKnowledge", "defineTerm", "editNote", "search", "searchEach", "rank", "rankAll", "findPhrase",
   "relatedNotes", "related", "relatedEach", "definitions", "frontCovers", "decision", "decisions", "composeStatement", "moveNarrowsToClauses", "supersessionPairs", "decisionLinkBacklog", "decisionLinkChanges", "archivedLinks", "pruneLink", "restoreLink", "refile",
 ] as const satisfies readonly (keyof Project["knowledge"])[];
@@ -49,7 +50,8 @@ export interface Library
     PluginRecordMethods,
     MediaMethods,
     HealthRunMethods,
-    HealthPruneMethods {
+    HealthPruneMethods,
+    FunctionDescriptionMethods {
   readonly name: string;
   readonly identity: string;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
@@ -70,6 +72,8 @@ export interface Library
   changesSince(cursor: number, filter?: ChangesFilter): Promise<Changes>;
   recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
+  fyisWith(question: string): Promise<SchemaRecord<"fyi">[]>;
+  offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
@@ -146,6 +150,7 @@ function libraryOf(project: Project): Library {
     ...mediaMethods(project),
     ...healthRunMethods(project.pool),
     ...healthPruneMethods(project.pool),
+    ...functionDescriptionMethods(project.pool),
     close: () => project.close(),
   };
   return library;

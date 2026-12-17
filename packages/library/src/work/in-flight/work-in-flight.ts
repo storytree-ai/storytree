@@ -166,8 +166,8 @@ export class WorkInFlight {
     if (!FROM_HIS_ANSWER.test(from)) return;
     if ((close.note.match(QUESTION) ?? []).some((question) => !from.includes(question))) return;
     if (!bornClosed && (await this.#askedSince(increment))) return;
-    const fyi = { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString() };
-    await this.#records.create("fyi", fyi, options);
+    const answers = from.match(/\bvoice\.note_[0-9a-f]{12}\b/)?.[0];
+    await this.#records.create("fyi", { title: `What your answer found: ${fields.title}`, what: close.note, about: id, by: options?.actor ?? "storytree", at: new Date().toISOString(), ...(answers === undefined ? {} : { answers }) }, options);
   }
 
   correctIncrementClosure(id: string, close: CloseInput, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {

@@ -167,7 +167,7 @@ test("12.28 · recordFyi and raiseQuestion take replaces (earlier messages: FYIs
   });
 });
 
-test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (older, about the same record) and no other; an FYI another replaces is left unedited", async () => {
+test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (older, about the same record or answering the same note) and no other; an FYI another replaces is left unedited", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -264,5 +264,107 @@ test("12.32 · placeFyis puts each FYI it names on the arc, so arcMessages lists
     await lib.closeIncrement(item.id, { pr: "#1", disposition: "landed" });
     assert.deepEqual(await lib.placeFyis([three.id], other.id), [three.id], "a closed arc takes it");
     assert.equal(await arcOf(three.id), other.id);
+  });
+});
+
+test("12.30 · Marking an FYI heard also marks heard the older unheard FYIs answering the same note, about other records, and no FYI answering another note, none, or answering the same note but newer", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const note = "voice.note_aaaaaaaaaaaa";
+    const fyi = (about: string, at: string, answers?: string) => lib.recordFyi(untyped({ title: `About ${about}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, ...(answers === undefined ? {} : { answers }) }));
+    const [oldest, newest, newer, other, plain] = [await fyi("PR #1", "08:00", note), await fyi("PR #2", "09:00", note), await fyi("PR #3", "11:00", note), await fyi("PR #4", "09:30", "voice.note_bbbbbbbbbbbb"), await fyi("PR #5", "10:00")];
+    const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
+
+    assert.deepEqual((await lib.markFyisHeard([newest.id])).sort(), [newest.id, oldest.id].sort(), "the named one and the older unheard FYI answering the same note");
+    for (const left of [newer.id, other.id, plain.id]) assert.equal(await heardAt(left), undefined, `${left} stays unheard`);
+  });
+});
+
+test("12.34 · An unheard FYI ties to a live question whose id is its about, whose links name its about, or that holds the increment it is about; while a tied question is open, fyisWith(question) lists it and offeredFyis leaves it out", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const cited = await lib.addIncrement({ arc: arc.id, title: "Cited work", objective: "Test it", body: "Red then green" });
+    const question = await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, links: [cited.id] }));
+    const elsewhere = await lib.raiseQuestion({ arc: arc.id, ...ASKED });
+    const holder = await lib.addIncrement({ arc: arc.id, title: "Held work", objective: "Test it", body: "Red then green", heldOn: [question.id] });
+    const fyi = (about: string, at: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, ...extra }));
+    const heard = await fyi(question.id, "04:00");
+    await lib.markFyisHeard([heard.id]);
+    const [onElsewhere, untied, replaced, byLink, byId, byHeld] = [
+      await fyi(elsewhere.id, "05:00"),
+      await fyi("PR #1", "06:00"),
+      await fyi(question.id, "07:00"),
+      await fyi(cited.id, "09:00"),
+      await fyi(question.id, "10:00"),
+      await fyi(holder.id, "11:00"),
+    ];
+    const replacer = await fyi("PR #2", "13:00", { replaces: [replaced.id] });
+    const ids = (fyis: readonly { id: string }[]) => fyis.map(({ id }) => id);
+
+    assert.deepEqual(ids(await lib.fyisWith(question.id)), [byLink.id, byId.id, byHeld.id], "tied by link, by id and by the increment it holds, oldest first; not a heard, replaced, untied or other question's FYI");
+    assert.deepEqual(ids(await lib.fyisWith(elsewhere.id)), [onElsewhere.id]);
+    assert.deepEqual(ids(await lib.offeredFyis()), [untied.id, replacer.id], "an FYI read with an open question, a heard one and a replaced one are left out");
+    assert.deepEqual(ids(await lib.unheardFyis()), [onElsewhere.id, untied.id, byLink.id, byId.id, byHeld.id, replacer.id], "unheardFyis stays the raw list");
+    for (const notOpen of [arc.id, "PR #1", "question_000000000000", cited.id]) assert.deepEqual(await lib.fyisWith(notOpen), [], `${notOpen} is no open question`);
+    await lib.settleQuestion(question.id, { answer: "A" });
+    assert.deepEqual(await lib.fyisWith(question.id), [], "a settled question has none read with it");
+  });
+});
+
+test("12.36 · An unheard FYI tied to no open question (12.34) counts as heard, unmarked, once a tied question settled at or after it was written: offeredFyis leaves it out; tied only to questions settled before it was written, or retired or replaced, it is offered on its own", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const ask = (extra: Record<string, unknown> = {}) => lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, ...extra }));
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "watcher", at });
+    const settle = async (id: string) => (await lib.settleQuestion(id, { answer: "A" }))!.fields.settledAt!;
+    const ids = (fyis: readonly { id: string }[]) => fyis.map(({ id }) => id);
+    const offered = async () => ids(await lib.offeredFyis());
+
+    const answered = await ask();
+    const heardBySettle = await fyi(answered.id, "2019-01-01T00:00:00.000Z");
+    assert.deepEqual(await offered(), [], "read with the question while it is open");
+    await settle(answered.id);
+    assert.deepEqual(await offered(), [], "settled at or after it was written: counts as heard");
+    assert.equal(((await lib.get(heardBySettle.id))!.fields as { heardAt?: string }).heardAt, undefined, "heard is derived, never written");
+    assert.deepEqual(ids(await lib.unheardFyis()), [heardBySettle.id], "unheardFyis stays the raw list");
+
+    const exact = await ask();
+    await fyi(exact.id, await settle(exact.id));
+    assert.deepEqual(await offered(), [], "an FYI written at the very moment a tied question settled counts as heard");
+
+    const news = await ask();
+    const newsSettled = await settle(news.id);
+    const withNews = await fyi(news.id, new Date(Date.parse(newsSettled) + 1).toISOString());
+    assert.deepEqual(await offered(), [withNews.id], "news after his answer is offered on its own");
+
+    const retiring = await ask();
+    const ofRetired = await fyi(retiring.id, "2021-01-01T00:00:00.000Z");
+    assert.deepEqual(await offered(), [withNews.id], "read with the question until it is retired");
+    await lib.retireQuestion(retiring.id, "no longer asked");
+    const replacedQuestion = await ask();
+    const ofReplaced = await fyi(replacedQuestion.id, "2022-01-01T00:00:00.000Z");
+    await ask({ replaces: [replacedQuestion.id] });
+    const settledThenReplaced = await ask();
+    const ofSettledThenReplaced = await fyi(settledThenReplaced.id, "2020-01-01T00:00:00.000Z");
+    await settle(settledThenReplaced.id);
+    await ask({ replaces: [settledThenReplaced.id] });
+    assert.deepEqual(await offered(), [ofSettledThenReplaced.id, ofRetired.id, ofReplaced.id, withNews.id], "tied only to a retired or replaced question, it is offered, oldest first");
+
+    const earlier = await ask();
+    await settle(earlier.id);
+    await later();
+    const both = await fyi(earlier.id, new Date().toISOString());
+    const open = await ask({ links: [earlier.id] });
+    assert.deepEqual(ids(await lib.fyisWith(open.id)), [both.id], "tied to a settled-before question and an open one: read with the open one");
+    assert.ok(!(await offered()).includes(both.id));
+    await later();
+    await settle(open.id);
+    assert.ok(!(await offered()).includes(both.id), "once the open one settles, it counts as heard");
+    assert.deepEqual(await lib.fyisWith(open.id), []);
   });
 });

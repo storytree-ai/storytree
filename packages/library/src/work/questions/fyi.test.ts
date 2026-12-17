@@ -218,7 +218,7 @@ test("12.27 · fyi list --increment lists the FYIs about the capabilities that i
   assert.equal(await arcOf(early), undefined, "the unplaced FYI is not placed by the lookup");
 });
 
-test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question replaces, never editing it, and folds unheard FYIs about the same record into the newest, listed once at its time with the ids it folds and the note it answers; fyi read names what an FYI replaces and answers and what replaced it", async (t) => {
+test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question replaces, never editing it, and folds unheard FYIs about the same record or answering the same note into the newest, listed once at its time with the ids it folds and the note it answers; fyi read names what an FYI replaces and answers and what replaced it", async (t) => {
   const { library, act } = await fyiVerbs(t);
   const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
   const noteC = "voice.note_cccccccccccc";
@@ -269,6 +269,24 @@ test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question r
   await assert.rejects(act("new", { title: "Refused", what: "No", about: "PR #13", at: undefined, by: undefined, replaces: "fyi_000000000000", answers: undefined }), (error: unknown) => error instanceof VerbRefusal && error.message.includes("fyi_000000000000"));
   await assert.rejects(act("new", { title: "Refused", what: "No", about: "PR #13", at: undefined, by: undefined, replaces: undefined, answers: asked.id }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(asked.id));
   assert.equal((await library.list("fyi")).length, before, "a refused fyi new writes nothing");
+});
+
+test("12.29 · fyi list folds unheard FYIs about different records that answer the same note into the newest of them, listed once at its time with the ids it folds, and leaves one answering another note or none as it was", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const note = "voice.note_aaaaaaaaaaaa";
+  const make = (about: string, at: string, answers?: string) =>
+    library.recordFyi(untyped({ title: `About ${about}`, what: `${about} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...(answers === undefined ? {} : { answers }) }));
+  const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending: string) =>
+    `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by session:s${ending})`;
+  const oldest = await make("PR #1", "08:00", note);
+  const unrelated = await make("PR #3", "08:30");
+  const other = await make("PR #4", "08:45", "voice.note_bbbbbbbbbbbb");
+  const newest = await make("PR #2", "09:00", note);
+
+  assert.equal(
+    await act("list", {}),
+    ["FYIs waiting to be heard, oldest first (3):", line(unrelated, ""), line(other, ", answers voice.note_bbbbbbbbbbbb"), line(newest, `, folds ${oldest.id}, answers ${note}`)].join("\n"),
+  );
 });
 
 async function researchFyiReplacingItself(t: TestContext) {
@@ -370,6 +388,62 @@ test("12.32 · fyi place is declared a write, so a door hands it the session as 
   assert.deepEqual([place.inputs.ids?.kind, (place.inputs.ids as { many?: boolean } | undefined)?.many], ["text", true], "the ids input takes many words");
 });
 
+const RESEARCH = { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" };
+
+test("12.37 · fyi new --arc puts the FYI on that arc when its about places it nowhere or there, so the arc's messages show it and fyi unplaced does not", async (t) => {
+  const { library, act, arcOf } = await fyiVerbs(t);
+  const arcA = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+  const arcB = await library.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+  const research = await library.writeKnowledge("research", RESEARCH);
+  const onA = await library.addIncrement({ arc: arcA.id, title: "Work in alpha", objective: "Test it", body: "Red then green" });
+  const make = async (about: string, arc: string, at: string) => {
+    const said = await act("new", { title: `About ${about}`, what: "It happened", about, at, by: undefined, replaces: undefined, answers: undefined, arc });
+    const id = /fyi_[0-9a-f]{12}/.exec(said)?.[0];
+    assert.ok(id, said);
+    return { id, said };
+  };
+
+  const path = await make("packages/library", arcB.id, "2026-12-01T09:00:00.000Z");
+  assert.equal(await arcOf(path.id), arcB.id, "a path places nowhere, so --arc places it");
+  assert.ok(path.said.includes(arcB.id) && !/unplaced/i.test(path.said), path.said);
+  const unlinked = await make(research.id, arcB.id, "2026-12-01T09:01:00.000Z");
+  assert.equal(await arcOf(unlinked.id), arcB.id, "a research record no increment links places nowhere, so --arc places it, also when it replaces the automatic FYI");
+  const same = await make(onA.id, arcA.id, "2026-12-01T09:02:00.000Z");
+  assert.equal(await arcOf(same.id), arcA.id, "an about placing it on the same arc is fine");
+
+  const messagesB = (await library.arcMessages(arcB.id)).map(({ record }) => record.id);
+  assert.ok(messagesB.includes(path.id) && messagesB.includes(unlinked.id) && !messagesB.includes(same.id), messagesB.join(", "));
+  const unplaced = await act("unplaced", {});
+  assert.ok(!unplaced.includes(path.id) && !unplaced.includes(unlinked.id), unplaced);
+});
+
+test("12.37 · fyi new declares --arc as an optional input, so a call naming no arc is not refused as missing one", () => {
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!;
+  const create = family.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  assert.equal(create.inputs.arc?.kind, "text");
+  assert.equal((create.inputs.arc as { optional?: boolean }).optional, true);
+});
+
+test("12.37 · fyi new --arc refuses, writing nothing, an --arc naming no arc or an about placing the FYI on another arc, naming that arc, also before a research FYI is replaced", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const arcA = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+  const arcB = await library.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+  const onA = await library.addIncrement({ arc: arcA.id, title: "Work in alpha", objective: "Test it", body: "Red then green" });
+  const research = await library.writeKnowledge("research", RESEARCH);
+  const automatic = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.equal(automatic.length, 1, "the research record's automatic FYI is waiting");
+  await library.addIncrement({ arc: arcA.id, title: "Reads the research", objective: "Test it", body: "Red then green", links: [research.id] });
+  const ask = (about: string, arc: string) => act("new", { title: `About ${about}`, what: "It happened", about, at: "2026-12-01T09:00:00.000Z", by: undefined, replaces: undefined, answers: undefined, arc });
+
+  const history = await library.history();
+  await assert.rejects(ask(onA.id, arcB.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(arcA.id));
+  await assert.rejects(ask("packages/library", "arc_000000000000"), VerbRefusal);
+  await assert.rejects(ask("packages/library", onA.id), VerbRefusal);
+  await assert.rejects(ask(research.id, arcB.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(arcA.id));
+  assert.deepEqual(await library.history(), history, "a refusal writes nothing");
+  assert.deepEqual((await library.list("fyi")).find(({ id }) => id === automatic[0]!.id), automatic[0], "the research's unheard FYI is left unedited");
+});
+
 test("12.33 · fyi new --replaces refuses a comma-separated list holding whitespace inside an id, with the same PowerShell-quoting refusal adr's id lists give, and writes nothing", async (t) => {
   const { library, act } = await fyiVerbs(t);
   let expected: unknown;
@@ -385,4 +459,32 @@ test("12.33 · fyi new --replaces refuses a comma-separated list holding whitesp
     (error: unknown) => error instanceof VerbRefusal && error.message === (expected as VerbRefusal).message && error.misuse === (expected as VerbRefusal).misuse,
   );
   assert.equal((await library.list("fyi")).length, before, "no FYI was written");
+});
+
+test("12.35 · fyi list offers only the FYIs offeredFyis gives, so one read with an open question or heard with its settling is not listed on its own", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
+  const ask = () => library.raiseQuestion({ arc: arc.id, ...ASKED_QUESTION });
+  const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "session:s", at });
+  const open = await ask();
+  const settledAfter = await ask();
+  const settledBefore = await ask();
+  await library.settleQuestion(settledBefore.id, { answer: "Mailgun" });
+  await make("Read with the open question", open.id, "2020-01-01T00:00:00.000Z");
+  await make("Heard with its settling", settledAfter.id, "2020-01-02T00:00:00.000Z");
+  assert.equal(await act("list", {}), "No FYIs waiting to be heard.");
+
+  await library.settleQuestion(settledAfter.id, { answer: "SES" });
+  const news = await make("News after his answer", settledBefore.id, "2099-01-01T00:00:00.000Z");
+  const plain = await make("A routine was paused", "process_000000000001", "2099-01-02T00:00:00.000Z");
+  const listed = await act("list", {});
+  assert.ok(listed.startsWith("FYIs waiting to be heard, oldest first (2):"), listed);
+  assert.ok(listed.indexOf(news.id) > 0 && listed.indexOf(news.id) < listed.indexOf(plain.id), listed);
+  assert.doesNotMatch(listed, /Read with the open question|Heard with its settling/);
+});
+
+test("12.35 · fyi new's --about says to name the question when the FYI is about one", () => {
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!;
+  const create = family.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  assert.match((create.inputs.about as { describe: string }).describe, /question/);
 });

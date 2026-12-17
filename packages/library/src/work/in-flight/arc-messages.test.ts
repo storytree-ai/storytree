@@ -277,3 +277,38 @@ test("10.79 · arcMessages still lists, on its arc, an FYI about a research reco
   assert.equal(written.id, automatic[0]!.id, "the automatic FYI was replaced in place");
   assert.deepEqual((await library.arcMessages(arc.id)).map(({ record }) => record.id), [written.id]);
 });
+
+test("10.81 · arcMessages carries an FYI read with an open question on the same arc (12.34) on that question's message, in its with list oldest first, never as a message of its own; once the question settles the FYI is its own message again", async (t: TestContext) => {
+  const undo = useStoryKinds([{ kind: "feedback", version: 1, schema: z.object({ text: z.string(), arc: z.string().optional(), routedTo: z.string().optional() }).strict() }]);
+  t.after(undo);
+  const product = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  t.after(async () => {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${product}`]);
+    }
+  });
+  const library = await storytree.openProject(product);
+  const arc = await library.createArc({ title: "Messages", intent: "Read routed notes", endState: "Every live note is listed" });
+  const otherArc = await library.createArc({ title: "Other", intent: "Elsewhere", endState: "Elsewhere done" });
+  const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+  const fyi = (title: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about: open.id, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+  const heard = await fyi("Heard already", "08:00");
+  await library.markFyisHeard([heard.id]);
+  const early = await fyi("Written first", "09:00");
+  const late = await fyi("Written second", "10:00");
+  const onOtherArc = { id: "fyi_000000000901", type: "fyi", at: "2026-12-01T11:00:00.000Z", fields: { title: "On another arc", what: "It happened", about: open.id, by: "watcher", at: "2026-12-01T11:00:00.000Z", arc: otherArc.id } };
+  await store(product, [onOtherArc]);
+  const message = async (id: string) => ({ record: (await library.get(id))!, project: product });
+
+  assert.deepEqual(await library.arcMessages(arc.id), [
+    { ...(await message(open.id)), with: [await message(early.id), await message(late.id)] },
+    await message(heard.id),
+  ], "the unheard FYIs ride on the open question's message, oldest first; a heard one stays its own message");
+  assert.deepEqual((await library.arcMessages(otherArc.id)).map(({ record }) => record.id), [onOtherArc.id], "an FYI on another arc is its own message there, and is not carried by the question");
+
+  await library.settleQuestion(open.id, { answer: "The second." });
+  assert.deepEqual(await library.arcMessages(arc.id), [await message(open.id), await message(heard.id), await message(early.id), await message(late.id)], "once the question settles, each FYI is its own message again");
+});

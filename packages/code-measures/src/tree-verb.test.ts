@@ -426,3 +426,82 @@ const emitRoundTrip = (extra: Readonly<Record<string, string>>, leftOut: readonl
 test("5.18 · storytree code-measures tree <story> --emit prints the plan's tree as a proposed tree file that grades back to the plan's own nodes and file owners, leaving no file unplaced when the plan places every one, and writes nothing", emitRoundTrip({}, []));
 
 test("5.18 · the emitted tree file, graded back through --tree, leaves unplaced only the files the plan leaves unplaced", emitRoundTrip({ "u.ts": "export const u = 0;\n" }, ["u.ts"]));
+
+test("5.19 · storytree code-measures tree <story> --tree <file> grades a moved file at its new folder path, not in the checkout, reading its imports, names and lines from the old path", async (t) => {
+  const tree = treeVerb();
+  const folder = checkout(t, SPLIT_FILES);
+  const proposal = path.join(folder, "proposal.json");
+  const at = (file: string) => `${PACKAGE}/src/${file}`;
+  writeFileSync(proposal, JSON.stringify({
+    nodes: [
+      { id: "U", title: "Users", files: [at("use.ts"), at("a.ts"), at("c.ts"), at("e.ts")] },
+      { id: "T", title: "Types", entry: at("door/types.ts"), files: [at("door/types.ts")] },
+    ],
+    moves: [{ from: at("types.ts"), to: at("door/types.ts") }],
+  }));
+  await withLibrary(async (library) => {
+    await library.addStory({ title: "Tree fixture" });
+    const context: VerbContext = { folder, project: library.name, session: "s", library };
+    const card = JSON.parse((await tree.act({ story: "Tree fixture", tree: proposal, json: true }, context, WORDS)).text) as Scorecard & { readings: { deepModules?: DeepModules } };
+    assert.deepEqual(card.readings.boundaries.map(({ from, to, types }) => [`${from}→${to}`, types]), [["U→T", ["Page", "Queue"]]]);
+    assert.deepEqual(card.readings.unplaced, [], "the old path left the tree and the new path is taken");
+    assert.deepEqual(card.readings.deepModules, {
+      nodes: [
+        { id: "U", entry: null, exported: 0, entryLines: 0, behindLines: 5 },
+        { id: "T", entry: at("door/types.ts"), exported: 2, entryLines: 2, behindLines: 0 },
+      ],
+      summary: { nodes: 2, withEntry: 1, exported: 2, entryLines: 2, behindLines: 5 },
+    }, "types.ts's two exported names and two code lines are read at door/types.ts");
+  });
+});
+
+test("5.19 · a proposed tree file whose moves are not [{\"from\", \"to\"}, …] is refused as misuse, naming the list", async (t) => {
+  const tree = treeVerb();
+  const folder = checkout(t);
+  const at = (file: string) => `${PACKAGE}/src/${file}`;
+  const nodes = [{ id: "U", title: "Users", files: [at("a.ts"), at("c.ts"), at("e.ts")] }];
+  const malformed = [
+    { moves: [{ from: at("a.ts") }] },
+    { moves: [{ from: at("a.ts"), to: 3 }] },
+    { moves: [at("a.ts")] },
+    { moves: { from: at("a.ts"), to: at("door/a.ts") } },
+  ];
+  await withLibrary(async (library) => {
+    await library.addStory({ title: "Tree fixture" });
+    const context: VerbContext = { folder, project: library.name, session: "s", library };
+    for (const [which, extra] of malformed.entries()) {
+      const proposal = path.join(folder, `proposal-${which}.json`);
+      writeFileSync(proposal, JSON.stringify({ nodes, ...extra }));
+      await assert.rejects(tree.act({ story: "Tree fixture", tree: proposal, json: true }, context, WORDS), (error: unknown) => {
+        assert.ok(error instanceof VerbRefusal, `a refusal for ${JSON.stringify(extra)}, not ${String(error)}`);
+        assert.equal(error.misuse, true, `misuse for ${JSON.stringify(extra)}`);
+        assert.match(error.message, /moves/, `the malformed list is named for ${JSON.stringify(extra)}`);
+        return true;
+      });
+    }
+  });
+});
+
+test("5.19 · a --tree file moving a file that is no story file, or onto one that is, is refused, naming the path", async (t) => {
+  const tree = treeVerb();
+  const folder = checkout(t);
+  const at = (file: string) => `${PACKAGE}/src/${file}`;
+  const nodes = [{ id: "U", title: "Users", files: [at("a.ts"), at("c.ts"), at("e.ts")] }];
+  const refused = [
+    { moves: [{ from: at("nope.ts"), to: at("door/nope.ts") }], named: at("nope.ts") },
+    { moves: [{ from: at("a.ts"), to: at("c.ts") }], named: at("c.ts") },
+  ];
+  await withLibrary(async (library) => {
+    await library.addStory({ title: "Tree fixture" });
+    const context: VerbContext = { folder, project: library.name, session: "s", library };
+    for (const [which, { moves, named }] of refused.entries()) {
+      const proposal = path.join(folder, `refused-${which}.json`);
+      writeFileSync(proposal, JSON.stringify({ nodes, moves }));
+      await assert.rejects(tree.act({ story: "Tree fixture", tree: proposal, json: true }, context, WORDS), (error: unknown) => {
+        assert.ok(error instanceof VerbRefusal, `a refusal for ${JSON.stringify(moves)}, not ${String(error)}`);
+        assert.ok(error.message.includes(named), `${named} is named: ${error.message}`);
+        return true;
+      });
+    }
+  });
+});

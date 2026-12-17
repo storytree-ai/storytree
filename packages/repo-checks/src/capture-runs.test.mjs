@@ -54,6 +54,58 @@ test("12.1 · captureScripts lists, sorted and repo-relative, every capture.mjs 
   ]);
 });
 
+test("12.1 · captureScripts also lists every proof.mjs at any depth under packages/<pkg>/testing/, sorted with the capture and build scripts, and no proof.mjs elsewhere or in node_modules", async (t) => {
+  const { captureScripts } = await loadModule();
+  const { root } = checkout(t, {
+    "packages/b/testing/view/deep/proof.mjs": OK,
+    "packages/a/testing/proof.mjs": OK,
+    "packages/a/testing/x/capture.mjs": OK,
+    "packages/a/testing/x/build.mjs": OK,
+    "packages/a/testing/x/proof-helper.mjs": OK,
+    "packages/a/testing/x/proof.test.mjs": OK,
+    "packages/a/src/proof.mjs": OK,
+    "packages/a/testing/node_modules/dep/proof.mjs": OK,
+  });
+  assert.deepEqual(captureScripts(root), [
+    "packages/a/testing/proof.mjs",
+    "packages/a/testing/x/build.mjs",
+    "packages/a/testing/x/capture.mjs",
+    "packages/b/testing/view/deep/proof.mjs",
+  ]);
+});
+
+test("12.1 · the check fails naming a proof.mjs under packages/*/testing that no run lists, and passes once a run lists it", async (t) => {
+  const { checkCaptureRuns } = await loadModule();
+  const { root } = checkout(t, {
+    "packages/a/testing/view/proof.mjs": OK,
+    "packages/a/testing/capture.mjs": OK,
+  });
+  const refusedLog = sink();
+  const refusedError = sink();
+  const refused = checkCaptureRuns({
+    root,
+    runs: [{ steps: [["packages/a/testing/capture.mjs"]] }],
+    log: refusedLog.write,
+    error: refusedError.write,
+  });
+  assert.equal(refused, 1);
+  assert.ok(refusedError.text().includes("packages/a/testing/view/proof.mjs"), `names the unlisted proof: ${refusedError.text()}`);
+  assert.ok(!refusedError.text().includes("packages/a/testing/capture.mjs"), `does not name the listed script: ${refusedError.text()}`);
+  assert.equal(refusedLog.out.length, 0, "logs no pass");
+
+  const passedLog = sink();
+  const passedError = sink();
+  const passed = checkCaptureRuns({
+    root,
+    runs: [{ steps: [["packages/a/testing/capture.mjs"]] }, { steps: [["packages/a/testing/view/proof.mjs", "--scratch"]] }],
+    log: passedLog.write,
+    error: passedError.write,
+  });
+  assert.equal(passed, 0, passedError.text());
+  assert.equal(passedError.out.length, 0, passedError.text());
+  assert.equal(passedLog.out.length, 1, "logs the pass");
+});
+
 test("12.1 · readRuns returns the runs array of packages/repo-checks/src/capture-runs.json, steps and timeoutMinutes as written", async (t) => {
   const { readRuns } = await loadModule();
   const runs = [

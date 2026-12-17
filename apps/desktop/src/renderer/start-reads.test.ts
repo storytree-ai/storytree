@@ -3,10 +3,11 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import type { TestContext } from "node:test";
 
 import type { Page } from "playwright-core";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, retryStep } from "@storytree/test-waits";
 
 import { buildCapture, captureSeed, fakeBridge, withCapture } from "../capture/index.js";
 import type { FakeBridge } from "../capture/index.js";
@@ -68,10 +69,19 @@ function forestBridge(lines?: Lines): { bridge: FakeBridge; project: string } {
   return { bridge, project: seed.projects[0]! };
 }
 
-async function startAsksOnlyItsNames(page: Page, origin: string, firstDraw: readonly string[], names: readonly string[]): Promise<void> {
+async function open(t: TestContext, page: Page, origin: string): Promise<void> {
+  await retryStep(
+    { diagnostic: (message) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) },
+    "open the page",
+    () => page.goto(`${origin}/index.html`, { waitUntil: "domcontentloaded", timeout: 180_000 }),
+    { retryable: (error) => error instanceof Error && error.message.includes("net::ERR_NO_BUFFER_SPACE") },
+  );
+}
+
+async function startAsksOnlyItsNames(t: TestContext, page: Page, origin: string, firstDraw: readonly string[], names: readonly string[]): Promise<void> {
   await page.addInitScript(answeringOnly(firstDraw));
   const asked = async () => [...new Set(await page.evaluate(() => (window as unknown as { storytreeStartAsks: string[] }).storytreeStartAsks.slice()))];
-  await page.goto(`${origin}/index.html`, { waitUntil: "domcontentloaded", timeout: 180_000 });
+  await open(t, page, origin);
   const settled = await page.waitForFunction(() => document.body.dataset.start === "settled", undefined, { timeout: 120_000 }).then(() => true, () => false);
   const before = await asked();
   assert.ok(settled, `the start settles with only its first draw's reads answered; it stayed unsettled holding ${before.filter((method) => !firstDraw.includes(method)).join(", ")} unanswered`);
@@ -80,17 +90,17 @@ async function startAsksOnlyItsNames(page: Page, origin: string, firstDraw: read
   assert.deepEqual(outside, [], `the start asked the library for reads it does not name before it settled: ${outside.join(", ")}`);
 }
 
-test("2.67 · opening the app asks the library, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async () => {
+test("2.67 · opening the app asks the library, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async (t) => {
   const { bridge } = forestBridge();
   await withCapture({ folder: dist, dist }, async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
     await bridge.install(page);
-    await startAsksOnlyItsNames(page, origin!, FIRST_DRAW_READS, START_NAMES);
+    await startAsksOnlyItsNames(t, page, origin!, FIRST_DRAW_READS, START_NAMES);
     await page.close();
   });
 });
 
-test("2.67 · opening the app again after a start kept its tree, drawing, page reading and session rows asks, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async () => {
+test("2.67 · opening the app again after a start kept its tree, drawing, page reading and session rows asks, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async (t) => {
   const { seed } = captureSeed("forest");
   const project = seed.projects[0]!;
   const lines: Lines = { lines: [{ project, seq: 1, at: new Date().toISOString(), session: "warm-session", harness: "claude-code", source: "hook", kind: "session-started" }], cursor: 1 };
@@ -99,7 +109,7 @@ test("2.67 · opening the app again after a start kept its tree, drawing, page r
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
     const first = await context.newPage();
     await bridge.install(first);
-    await first.goto(`${origin}/index.html`, { waitUntil: "domcontentloaded", timeout: 180_000 });
+    await open(t, first, origin!);
     await first.waitForFunction((project) => {
       const page = window as unknown as { storytreeKeptPieces?: number; storytreeCounting?: boolean };
       if (document.body.dataset.start !== "settled") return false;
@@ -124,13 +134,13 @@ test("2.67 · opening the app again after a start kept its tree, drawing, page r
     await first.close();
     const again = await context.newPage();
     await bridge.install(again);
-    await startAsksOnlyItsNames(again, origin!, WARM_FIRST_DRAW_READS, WARM_START_NAMES);
+    await startAsksOnlyItsNames(t, again, origin!, WARM_FIRST_DRAW_READS, WARM_START_NAMES);
     await again.close();
     await context.close();
   });
 });
 
-test("2.67 · opening the app with a plugin view asks the library, before its start settles, only the reads the start names, and no read twice before the forest's first read", { timeout: 600_000 }, async () => {
+test("2.67 · opening the app with a plugin view asks the library, before its start settles, only the reads the start names, and no read twice before the forest's first read", { timeout: 600_000 }, async (t) => {
   const { bridge } = forestBridge();
   await withCapture({ folder: dist, dist }, async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
@@ -139,7 +149,7 @@ test("2.67 · opening the app with a plugin view asks the library, before its st
     await bridge.install(page);
     await page.addInitScript(withPluginView);
     await page.addInitScript(answeringOnly(FIRST_DRAW_READS));
-    await page.goto(`${origin}/index.html`, { waitUntil: "domcontentloaded", timeout: 180_000 });
+    await open(t, page, origin!);
     const settled = await page.waitForFunction(() => document.body.dataset.start === "settled", undefined, { timeout: 120_000 }).then(() => true, () => false);
     const asked = await page.evaluate(() => (window as unknown as { storytreeStartAsks: string[] }).storytreeStartAsks.slice());
     assert.ok(settled, `the start settles with only its first draw's reads answered; it stayed unsettled holding ${[...new Set(asked)].filter((method) => !FIRST_DRAW_READS.includes(method)).join(", ")} unanswered`);

@@ -5,6 +5,7 @@ import { waitUntil } from '../../../../test-waits/src/index.ts';
 import { buildCapture, buildFolder, captureSeed, fakeBridge, pageErrors, withCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 import { readCodeSurvey } from '../../../src/code-survey/read-survey.ts';
 import { sceneParts } from '../../../src/render/scene-parts.ts';
+import { plannedTops } from '../../../src/render/top-parts.ts';
 import { DETAIL_ZOOM } from '../../../src/view/zoom-detail.ts';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS, SHEET_TILT } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 import { recordBrowserCoverage } from '../../../../repo-checks/src/coverage-map.mjs';
@@ -15,7 +16,7 @@ const checkout = path.resolve(pkgDir, '../..');
 const dist = buildFolder(here, 'proof');
 const PROOF = 'forest 3.3 a click on a story name opens its panel; 3.11 a failing island past the window edge has a marker whose click pans it in, and Library hides them; 3.32 pointing at a territory names it with its description; 3.52 a drag or a sideways scroll pans the sheet keeping the place grabbed; 3.53 Home returns to the opening; 3.55 Library eases to the tabletop tilt and Stories moves nothing; 3.57 WASD and the arrows pan the way they point; 3.58 Q and E spin a quarter turn; 3.59 a right-drag or Ctrl+drag spins and tilts; 3.60 the compass returns to the opening; 3.61 R and F tilt a step; 3.64 a tilt keeps the heading and the middle; 3.106 the Whole map button returns to the opening; 3.112 an opened capability draws its parts with roads and gates';
 const failing = { reported: { state: 'passing', at: '2026-11-08T00:00:00.000Z' }, verified: { state: 'failing', at: '2026-11-08T00:00:00.000Z' } };
-const FAILING_STORIES = ['The app', 'The website', 'Keys', 'The agent link'];
+const scratch = process.argv.includes('--scratch');
 const started = performance.now();
 const phase = message => console.error(`[sheet navigation +${Math.round(performance.now() - started)}ms] ${message}`);
 const failures = [];
@@ -33,18 +34,23 @@ const sameOrder = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 async function plan() {
   const { seed, survey, layouts } = captureSeed('code-rows');
   const library = seed.tree.stories.find(story => story.title === 'The library');
-  for (const title of FAILING_STORIES) {
-    for (const capability of seed.tree.stories.find(story => story.title === title).capabilities) {
+  const failingStories = seed.tree.stories.filter(story => story.id !== library.id).filter((_, position) => position % 3 === 0);
+  for (const story of failingStories) {
+    for (const capability of story.capabilities) {
       capability.status = 'unhealthy';
       for (const contract of capability.contracts) contract.health = failing;
     }
   }
-  const failingIds = seed.tree.stories.filter(story => FAILING_STORIES.includes(story.title)).map(story => story.id);
+  const failingIds = failingStories.map(story => story.id);
   const surveyed = { ...survey, [library.id]: (await readCodeSurvey(checkout, { ...seed.tree, stories: [library] }))[library.id] };
   const titles = new Map(library.capabilities.map(capability => [capability.id, capability.title]));
-  const opening = sceneParts(surveyed).filter(parts => parts.story === library.id).sort((a, b) => b.shares.length - a.shares.length)[0];
-  if (opening === undefined) throw new Error('The library survey opens no capability into parts; the proof needs one');
-  return { seed, layouts, library, failingIds, surveyed, titles, opening };
+  const known = new Set(library.capabilities.map(capability => capability.id));
+  const nests = new Set(library.capabilities.flatMap(capability => capability.parent !== undefined && known.has(capability.parent) ? [capability.parent, capability.id] : []));
+  const tops = plannedTops(library.id, library.capabilities, surveyed[library.id]);
+  for (const top of tops) titles.set(top.id, top.folder);
+  const openings = [...sceneParts(surveyed).filter(parts => parts.story === library.id && !nests.has(parts.capability)), ...tops.map(top => ({ story: library.id, capability: top.id, shares: [...top.members.filter(member => member.id !== top.root), ...top.loose ?? []] }))].sort((a, b) => b.shares.length - a.shares.length || (a.capability < b.capability ? -1 : 1));
+  if (openings.length === 0) throw new Error('The library survey opens no capability into parts; the proof needs one');
+  return { seed, layouts, library, failingIds, surveyed, titles, openings };
 }
 
 async function openMap({ browser, origin }, { seed, layouts, surveyed }) {
@@ -322,11 +328,14 @@ async function marksFailingIslands({ page, steady, until, zoomTo, press, click }
   await press('Home');
 }
 
-async function opensParts({ page, settle, steady, zoomTo, drag, click }, { titles, opening }) {
+async function opensParts({ page, settle, steady, zoomTo, drag, click }, { titles, openings }) {
   phase('open a capability into its parts');
   await click('aside.story-panel .panel-close');
   await page.waitForFunction(() => document.querySelector('aside.story-panel')?.hidden !== false, undefined, { timeout: 60000 });
   await steady();
+  const drawn = await page.evaluate(names => names.filter(name => window.__globe.scene.getObjectByName(`territory:${name}`) !== undefined), openings.map(parts => parts.capability));
+  const opening = openings.find(parts => drawn.includes(parts.capability));
+  if (opening === undefined) throw new Error('No library capability that opens into parts is drawn as a territory of its own');
   if (!await page.evaluate(capability => window.storytreeGlobe.face({ kind: 'capability', capability }), opening.capability)) throw new Error(`no camera stop for ${opening.capability}`);
   await steady();
   await zoomTo(DETAIL_ZOOM.parts * 1.6);
@@ -379,10 +388,10 @@ try {
   await buildCapture({ dist });
   const measured = await withCapture({ folder: here, dist }, context => drive(context, world));
   if (failures.length > 0) throw new Error(`the sheet navigation proof failed:\n${failures.join('\n')}`);
-  const covered = recordBrowserCoverage({ pkgDir, proof: PROOF, passed: true, scripts: [measured] });
+  const covered = scratch ? {} : recordBrowserCoverage({ pkgDir, proof: PROOF, passed: true, scripts: [measured] });
   console.log(JSON.stringify({ proof: PROOF, passed: true, files: Object.keys(covered) }, null, 1));
 } catch (error) {
-  try { recordBrowserCoverage({ pkgDir, proof: PROOF, passed: false, scripts: [] }); } catch {}
+  if (!scratch) try { recordBrowserCoverage({ pkgDir, proof: PROOF, passed: false, scripts: [] }); } catch {}
   throw error;
 } finally {
   rmSync(dist, { recursive: true, force: true });

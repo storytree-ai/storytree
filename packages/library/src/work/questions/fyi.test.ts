@@ -388,6 +388,62 @@ test("12.32 · fyi place is declared a write, so a door hands it the session as 
   assert.deepEqual([place.inputs.ids?.kind, (place.inputs.ids as { many?: boolean } | undefined)?.many], ["text", true], "the ids input takes many words");
 });
 
+const RESEARCH = { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" };
+
+test("12.37 · fyi new --arc puts the FYI on that arc when its about places it nowhere or there, so the arc's messages show it and fyi unplaced does not", async (t) => {
+  const { library, act, arcOf } = await fyiVerbs(t);
+  const arcA = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+  const arcB = await library.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+  const research = await library.writeKnowledge("research", RESEARCH);
+  const onA = await library.addIncrement({ arc: arcA.id, title: "Work in alpha", objective: "Test it", body: "Red then green" });
+  const make = async (about: string, arc: string, at: string) => {
+    const said = await act("new", { title: `About ${about}`, what: "It happened", about, at, by: undefined, replaces: undefined, answers: undefined, arc });
+    const id = /fyi_[0-9a-f]{12}/.exec(said)?.[0];
+    assert.ok(id, said);
+    return { id, said };
+  };
+
+  const path = await make("packages/library", arcB.id, "2026-12-01T09:00:00.000Z");
+  assert.equal(await arcOf(path.id), arcB.id, "a path places nowhere, so --arc places it");
+  assert.ok(path.said.includes(arcB.id) && !/unplaced/i.test(path.said), path.said);
+  const unlinked = await make(research.id, arcB.id, "2026-12-01T09:01:00.000Z");
+  assert.equal(await arcOf(unlinked.id), arcB.id, "a research record no increment links places nowhere, so --arc places it, also when it replaces the automatic FYI");
+  const same = await make(onA.id, arcA.id, "2026-12-01T09:02:00.000Z");
+  assert.equal(await arcOf(same.id), arcA.id, "an about placing it on the same arc is fine");
+
+  const messagesB = (await library.arcMessages(arcB.id)).map(({ record }) => record.id);
+  assert.ok(messagesB.includes(path.id) && messagesB.includes(unlinked.id) && !messagesB.includes(same.id), messagesB.join(", "));
+  const unplaced = await act("unplaced", {});
+  assert.ok(!unplaced.includes(path.id) && !unplaced.includes(unlinked.id), unplaced);
+});
+
+test("12.37 · fyi new declares --arc as an optional input, so a call naming no arc is not refused as missing one", () => {
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!;
+  const create = family.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  assert.equal(create.inputs.arc?.kind, "text");
+  assert.equal((create.inputs.arc as { optional?: boolean }).optional, true);
+});
+
+test("12.37 · fyi new --arc refuses, writing nothing, an --arc naming no arc or an about placing the FYI on another arc, naming that arc, also before a research FYI is replaced", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const arcA = await library.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+  const arcB = await library.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+  const onA = await library.addIncrement({ arc: arcA.id, title: "Work in alpha", objective: "Test it", body: "Red then green" });
+  const research = await library.writeKnowledge("research", RESEARCH);
+  const automatic = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.equal(automatic.length, 1, "the research record's automatic FYI is waiting");
+  await library.addIncrement({ arc: arcA.id, title: "Reads the research", objective: "Test it", body: "Red then green", links: [research.id] });
+  const ask = (about: string, arc: string) => act("new", { title: `About ${about}`, what: "It happened", about, at: "2026-12-01T09:00:00.000Z", by: undefined, replaces: undefined, answers: undefined, arc });
+
+  const history = await library.history();
+  await assert.rejects(ask(onA.id, arcB.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(arcA.id));
+  await assert.rejects(ask("packages/library", "arc_000000000000"), VerbRefusal);
+  await assert.rejects(ask("packages/library", onA.id), VerbRefusal);
+  await assert.rejects(ask(research.id, arcB.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(arcA.id));
+  assert.deepEqual(await library.history(), history, "a refusal writes nothing");
+  assert.deepEqual((await library.list("fyi")).find(({ id }) => id === automatic[0]!.id), automatic[0], "the research's unheard FYI is left unedited");
+});
+
 test("12.33 · fyi new --replaces refuses a comma-separated list holding whitespace inside an id, with the same PowerShell-quoting refusal adr's id lists give, and writes nothing", async (t) => {
   const { library, act } = await fyiVerbs(t);
   let expected: unknown;

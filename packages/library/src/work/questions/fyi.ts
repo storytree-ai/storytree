@@ -5,7 +5,7 @@ import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verb
 import { idList } from "../../knowledge/decisions/adr.js";
 
 interface FyiLibrary {
-  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
+  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
@@ -46,7 +46,7 @@ const create = verb({
     family: "fyi",
     name: "new",
     summary: "record something the owner should know: what happened, when, and what it is about",
-    usage: "fyi new --title <t> --what <text|@file> --about <id|path|PR> [--at <ISO time>] [--by <writer>] [--replaces a,b] [--answers <note>]",
+    usage: "fyi new --title <t> --what <text|@file> --about <id|path|PR> [--at <ISO time>] [--by <writer>] [--replaces a,b] [--answers <note>] [--arc <arc>]",
   },
   tool: NO_TOOL,
   inputs: {
@@ -57,13 +57,14 @@ const create = verb({
     by: { kind: "text", optional: true, describe: "who noticed it; the caller when left out" },
     replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated" },
     answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers" },
+    arc: { kind: "text", optional: true, describe: "the arc to place it on, also where the write lands; refused when its about places it on another arc" },
   },
   writes: true,
-  async act({ title, what, about, at, by, replaces, answers }, context: FyiContext) {
+  async act({ title, what, about, at, by, replaces, answers, arc }, context: FyiContext) {
     const links = idList(replaces, "replaces") ?? [];
     let fyi: SchemaRecord<"fyi">;
     try {
-      fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }) }, context.writer);
+      fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }), ...(arc === undefined ? {} : { arc }) }, context.writer);
     } catch (error) {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     }

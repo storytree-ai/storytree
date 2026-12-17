@@ -29,6 +29,7 @@
     {"steps": [["packages/forest/testing/view/sea-dashes/capture.mjs"]]},
     {"steps": [["packages/forest/testing/view/sea-lanes/capture.mjs"]]},
     {"steps": [["packages/forest/testing/view/shared-stores/capture.mjs"]]},
+    {"steps": [["packages/forest/testing/view/sheet-navigation/proof.mjs", "--scratch"]]},
     {"steps": [["packages/forest/testing/view/territory-health/build.mjs", "smoke"], ["packages/forest/testing/view/territory-health/capture.mjs", "--smoke"]]},
     {"steps": [["packages/forest/testing/view/tunnel-depth/capture.mjs"]]},
     {"steps": [["packages/forest/testing/view/tunnel-last-resort/capture.mjs"]]},

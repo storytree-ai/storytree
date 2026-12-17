@@ -14,7 +14,13 @@ export interface Retarget {
   readonly names?: readonly string[];
 }
 
+export interface Move {
+  readonly from: string;
+  readonly to: string;
+}
+
 export interface Refactor {
+  readonly moves?: readonly Move[];
   readonly splits?: readonly Split[];
   readonly retargets?: readonly Retarget[];
 }
@@ -26,6 +32,11 @@ interface Edge {
   readonly used: Set<string>;
 }
 
+export const movedBy = (moves: readonly Move[]): ((file: string) => string) => {
+  const to = new Map(moves.map((move) => [move.from, move.to]));
+  return (file) => to.get(file) ?? file;
+};
+
 const keyOf = (from: string, to: string): string => `${from}\u0000${to}`;
 
 function join(edges: Map<string, Edge>, from: string, to: string, used: Iterable<string>, types: Iterable<string>): void {
@@ -36,8 +47,10 @@ function join(edges: Map<string, Edge>, from: string, to: string, used: Iterable
   for (const name of types) edge.types.add(name);
 }
 
-export function refactored(imports: readonly Import[], exports: ReadonlyMap<string, readonly string[]> | undefined, { splits = [], retargets = [] }: Refactor): { imports: Import[]; exports: Map<string, readonly string[]> } {
-  const names = new Map<string, readonly string[]>(exports ?? []);
+export function refactored(imports: readonly Import[], exports: ReadonlyMap<string, readonly string[]> | undefined, { moves = [], splits = [], retargets = [] }: Refactor): { imports: Import[]; exports: Map<string, readonly string[]> } {
+  const moved = movedBy(moves);
+  const names = new Map<string, readonly string[]>([...(exports ?? [])].map(([file, held]) => [moved(file), held]));
+  imports = imports.map((one) => ({ ...one, from: moved(one.from), to: moved(one.to) }));
   for (const { from, to, exported } of imports) {
     if (exported === undefined) continue;
     if (!names.has(from)) names.set(from, exported.from);

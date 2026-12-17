@@ -522,6 +522,17 @@ test("5.19 · a move to a path that is already a story file is refused, naming t
   );
 });
 
+test("5.19 · two moves of two story files to one new path are refused, naming that path", () => {
+  assert.throws(
+    () => proposedTreeOf({ nodes: [{ id: "reading", title: "Reading", capabilities: [1] }], moves: [{ from: at("read.ts"), to: at("door/x.ts") }, { from: at("write.ts"), to: at("door/x.ts") }] }, planTreeOf(CAPABILITIES, FILES)),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, `a refusal, not ${String(error)}`);
+      assert.match(error.message, /packages\/p\/src\/door\/x\.ts/);
+      return true;
+    },
+  );
+});
+
 test("5.19 · a moved file's merges, named by its old path in the co-change units, count for the node owning it at its new path", () => {
   const together = { files: [at("a.ts"), at("b.ts")] };
   const card = scorecardOf({

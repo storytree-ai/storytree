@@ -7,7 +7,7 @@ import { groupingOf, pairsOf, readCoChange, RUNS, topOf, type Grouping, type Pai
 import { commitOf } from "./read.js";
 import { kindOf, linesOf } from "./source.js";
 import { planTreeOf, proposedTreeOf, type ProposedNode, type Tree, type TreeNode } from "./tree.js";
-import { refactored, type Refactor, type Retarget, type Split } from "./tree-refactor.js";
+import { movedBy, refactored, type Move, type Refactor, type Retarget, type Split } from "./tree-refactor.js";
 import { exportsOf, importsOf, treeStructureOf, type Import, type OutsideImport, type TreeStructure } from "./tree-structure.js";
 
 export const MERGE_LIFT = 2;
@@ -56,11 +56,13 @@ function leadsOf(tree: Tree, pairs: readonly Pair[]): Lead[] {
 
 export function scorecardOf({ tree, units, imports, exports, refactor, outside, lines }: { tree: Tree; units: readonly { files: readonly string[] }[]; imports: readonly Import[]; exports?: ReadonlyMap<string, readonly string[]>; refactor?: Refactor; outside?: readonly OutsideImport[]; lines?: ReadonlyMap<string, number> }): Scorecard {
   const shaped = refactor === undefined ? { imports, exports } : refactored(imports, exports, refactor);
-  const structure = treeStructureOf(tree, shaped.imports, shaped.exports, outside, lines);
-  const pairs = pairsOf(units, tree.ownerOf);
+  const moved = movedBy(refactor?.moves ?? []);
+  const structure = treeStructureOf(tree, shaped.imports, shaped.exports, outside?.map((one) => ({ ...one, to: moved(one.to) })), lines === undefined ? undefined : new Map([...lines].map(([file, count]) => [moved(file), count])));
+  const placed = units.map((unit) => ({ ...unit, files: unit.files.map(moved) }));
+  const pairs = pairsOf(placed, tree.ownerOf);
   return {
     nodes: tree.nodes,
-    readings: { ...structure, pairs, grouping: groupingOf(units, tree), unplaced: tree.unplaced },
+    readings: { ...structure, pairs, grouping: groupingOf(placed, tree), unplaced: tree.unplaced },
     guidance: leadsOf(tree, pairs),
   };
 }
@@ -122,6 +124,11 @@ const isRetarget = (one: unknown): boolean => {
   return typeof file === "string" && typeof from === "string" && (to === undefined || typeof to === "string") && (names === undefined || strings(names));
 };
 
+const isMove = (one: unknown): boolean => {
+  const { from, to } = (one ?? {}) as { from?: unknown; to?: unknown };
+  return typeof from === "string" && typeof to === "string";
+};
+
 async function proposalAt(folder: string, file: string): Promise<{ nodes: ProposedNode[] } & Refactor> {
   let read: unknown;
   try {
@@ -132,10 +139,11 @@ async function proposalAt(folder: string, file: string): Promise<{ nodes: Propos
   const nodes = (read as { nodes?: unknown } | null)?.nodes;
   const named = (node: unknown): boolean => typeof (node as { id?: unknown } | null)?.id === "string" && typeof (node as { title?: unknown }).title === "string";
   if (!Array.isArray(nodes) || !nodes.every(named)) throw new VerbRefusal(`The proposed tree ${file} is not {"nodes": [{"id", "title", "parent"?, "entry"?, "files"?, "capabilities"?}, …]}.`, { misuse: true });
-  const { splits, retargets } = read as { splits?: unknown; retargets?: unknown };
+  const { splits, retargets, moves } = read as { splits?: unknown; retargets?: unknown; moves?: unknown };
+  if (moves !== undefined && !(Array.isArray(moves) && moves.every(isMove))) throw new VerbRefusal(`The proposed tree ${file}'s moves are not [{"from", "to"}, …].`, { misuse: true });
   if (splits !== undefined && !(Array.isArray(splits) && splits.every(isSplit))) throw new VerbRefusal(`The proposed tree ${file}'s splits are not [{"file", "into": {"<part>": [names]}}, …].`, { misuse: true });
   if (retargets !== undefined && !(Array.isArray(retargets) && retargets.every(isRetarget))) throw new VerbRefusal(`The proposed tree ${file}'s retargets are not [{"file", "from", "to"?, "names"?: [names]}, …].`, { misuse: true });
-  return { nodes: nodes as ProposedNode[], ...(splits === undefined ? {} : { splits: splits as Split[] }), ...(retargets === undefined ? {} : { retargets: retargets as Retarget[] }) };
+  return { nodes: nodes as ProposedNode[], ...(moves === undefined ? {} : { moves: moves as Move[] }), ...(splits === undefined ? {} : { splits: splits as Split[] }), ...(retargets === undefined ? {} : { retargets: retargets as Retarget[] }) };
 }
 
 type Plan = Awaited<ReturnType<typeof import("@storytree/map/read").branchPlan>>;

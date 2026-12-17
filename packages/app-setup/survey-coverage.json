@@ -14,9 +14,10 @@
  },
  "src/codex-home.ts": {
   "1": 38,
-  "2": 52,
+  "2": 48,
   "3": 5,
-  "8": 8
+  "8": 8,
+  "20": 4
  },
  "src/connect/codex-agents.ts": {
   "1": 86,
@@ -28,23 +29,19 @@
   "3": 8,
   "8": 72
  },
- "src/connect/dev-database.ts": {
-  "2": 6
- },
- "src/connect/dev-home.ts": {
-  "2": 74
- },
  "src/connect/harness.ts": {
   "1": 794,
-  "2": 945,
+  "2": 941,
   "3": 50,
   "8": 46,
-  "18": 16
+  "18": 16,
+  "20": 4
  },
  "src/connect/index.ts": {
   "1": 620,
-  "2": 792,
-  "3": 80
+  "2": 780,
+  "3": 80,
+  "20": 12
  },
  "src/connect/installed.ts": {
   "2": 99,
@@ -58,7 +55,8 @@
  },
  "src/deliver/command.ts": {
   "1": 44,
-  "2": 8
+  "2": 4,
+  "20": 4
  },
  "src/deliver/delivery.ts": {
   "1": 506
@@ -71,6 +69,14 @@
  },
  "src/deliver/uninstall.ts": {
   "1": 320
+ },
+ "src/dev-home/dev-database.ts": {
+  "2": 1,
+  "20": 5
+ },
+ "src/dev-home/dev-home.ts": {
+  "2": 19,
+  "20": 55
  },
  "src/door/help-actions.ts": {
   "3": 104,
@@ -142,8 +148,8 @@
  },
  "src/powershell.ts": {
   "1": 5,
-  "2": 3,
-  "3": 6
+  "3": 6,
+  "20": 3
  },
  "src/project/factory-move.ts": {
   "6": 4
@@ -177,13 +183,14 @@
  },
  "src/project/starter-pack.ts": {
   "1": 132,
-  "2": 348,
+  "2": 288,
   "3": 162,
   "6": 1041,
   "8": 150,
   "12": 105,
   "18": 48,
-  "19": 27
+  "19": 27,
+  "20": 60
  },
  "src/project/verbs.ts": {
   "3": 8,
@@ -202,14 +209,15 @@
  },
  "src/setup/command.ts": {
   "1": 220,
-  "2": 428,
+  "2": 404,
   "8": 300,
-  "18": 208
+  "18": 208,
+  "20": 24
  },
  "src/setup/diagnostics.ts": {
   "2": 1120,
-  "3": 19,
-  "8": 693,
+  "3": 18,
+  "8": 692,
   "18": 216
  },
  "src/setup/hooks-config.ts": {
@@ -241,9 +249,9 @@
   "8": 46
  },
  "src/setup/setup.ts": {
-  "2": 640,
-  "3": 14,
-  "8": 465,
+  "2": 610,
+  "3": 7,
+  "8": 458,
   "18": 120
  },
  "src/setup/testing/note-of.ts": {

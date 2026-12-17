@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { makeDevHome, removeDevHome } from "../connect/dev-home.js";
+import { makeDevHome, removeDevHome } from "../dev-home/dev-home.js";
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, ...flags] = process.argv.slice(2);

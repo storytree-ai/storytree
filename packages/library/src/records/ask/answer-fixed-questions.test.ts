@@ -314,3 +314,40 @@ test("27.9 · linkingIn includes dormant local voice links and feedback routedTo
     assert.deepEqual(await lib.get(increment.id), targetBefore, "the back-link read writes nothing onto its target");
   });
 });
+
+test("27.10 · library find --project looks up titles, and a decision's number, in that project's library: the folder's factory or a project it builds, naming the folder's own project the folder's library, a project outside the circle refused", async () => {
+  const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([factoryName, productName, outsideName], async (storytree) => {
+    const factory = await storytree.openProject(factoryName);
+    await factory.markFactory();
+    const product = await storytree.openProject(productName);
+    await product.recordFactory(factoryName);
+    await storytree.openProject(outsideName);
+    const factoryRule = await factory.recordDecision({ status: "accepted", title: "Ferry rule", text: "D1. The factory's." });
+    const productRule = await product.recordDecision({ status: "accepted", title: "Ferry rule", text: "D1. The product's." });
+    const factoryOnly = await factory.defineTerm({ term: "Ferry factory word", meaning: "A word." });
+    const productOnly = await product.defineTerm({ term: "Ferry product word", meaning: "A word." });
+    const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+    const find = family.verbs.find((one) => mounted(one.command) && one.command.name === "find")!;
+    const contextOf = (library: Library): LibraryVerbContext => ({ library, project: library.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) });
+    const from = async (library: Library, words: string[], project: string | undefined): Promise<string> => (await find.act({ words, history: false, project } as never, contextOf(library), WORDS)).text;
+    const fromFactory = contextOf(factory).library;
+    const fromProduct = contextOf(product).library;
+
+    const built = await from(fromFactory, ["ferry"], productName);
+    assert.ok(built.includes(productRule.id) && built.includes(productOnly.id), `the built project's hits: ${built}`);
+    assert.ok(!built.includes(factoryRule.id) && !built.includes(factoryOnly.id), `none of the folder's own: ${built}`);
+    const reached = await from(fromProduct, ["ferry"], factoryName);
+    assert.ok(reached.includes(factoryRule.id) && reached.includes(factoryOnly.id), `the factory's hits: ${reached}`);
+    assert.ok(!reached.includes(productRule.id) && !reached.includes(productOnly.id), `none of the folder's own: ${reached}`);
+
+    const number = String(productRule.fields.number);
+    const numbered = await from(fromFactory, [number], productName);
+    assert.ok(numbered.includes(productRule.id) && !numbered.includes(factoryRule.id), `a decision's number is looked up in that project: ${numbered}`);
+
+    const own = await from(fromProduct, ["ferry"], productName);
+    assert.ok(own.includes(productRule.id) && own.includes(productOnly.id) && !own.includes(factoryRule.id), `naming the folder's own project is the folder's library: ${own}`);
+
+    await assert.rejects(from(fromProduct, ["ferry"], outsideName), (error: unknown) => error instanceof VerbRefusal && error.message.includes(outsideName), "a project outside the circle is refused");
+  });
+});

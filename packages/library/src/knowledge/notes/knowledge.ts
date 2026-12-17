@@ -346,7 +346,7 @@ export class Knowledge {
 
   async embedTexts(texts: readonly string[]): Promise<Float32Array[]> {
     const embedder = await this.#ranking.embedder();
-    const kept = await keptVectors(embedder, this.#ranking.vectors, new Map(texts.map((text) => [keyOf(text), text] as const)), false);
+    const kept = await keptVectors(embedder, this.#ranking.vectors, new Map(texts.map((text) => [keyOf(text), text] as const)));
     return texts.map((text) => kept.get(keyOf(text))!);
   }
 

@@ -1,10 +1,8 @@
 {
-  "capability": "3 · Story node render",
+  "capability": "3 · Draw the map",
   "exceptions": {
-    "claim-flag.ts": "5 · Agent capability claims",
     "microscope.ts": "4 · Drill-down",
     "panel-folds.ts": "4 · Drill-down",
-    "session-emphasis.tsx": "7 · Running sessions",
     "sessions-list.tsx": "7 · Running sessions",
     "sessions-list.css": "7 · Running sessions",
     "story-panel.ts": "4 · Drill-down"

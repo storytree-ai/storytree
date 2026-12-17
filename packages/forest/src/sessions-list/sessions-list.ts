@@ -1,6 +1,7 @@
 import { inCi, logReading, machineLabel, modelLabel, QUIET_MS, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
 import type { AnnotatedTree, ArcView, Line } from "@storytree/library";
-import { sessionColour } from "../agent-claims/agent-claims.js";
+import { sessionColour } from "@storytree/session-management/claim-mark";
+import type { ClaimRow } from "../agent-claims/agent-claims.js";
 
 export type RosterEntry = { session: string; label: string; colour: string; members: readonly string[] };
 
@@ -24,7 +25,7 @@ export interface WorktreeRow {
   label?: string;
 }
 
-export interface SessionRow {
+export interface SessionRow extends ClaimRow {
   id: string;
   label: string;
   agent: string;

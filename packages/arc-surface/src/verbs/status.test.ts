@@ -76,7 +76,7 @@ test("3.13 · `arc status` gives one line per active arc, moving ones first, eac
     `  Ready           ${ready.id}  Billing — nobody holds ${invoices.id} Invoices`,
     `  Waiting on you  ${waiting.id}  Mobile — ${listing.id} Store listing: question "Which store first?"; ${testflight.id} TestFlight: Sign the Apple agreement`,
     `  Blocked         ${blocked.id}  Search — ${index.id} Index: waits on ${invoices.id} Invoices (needs billing); ${domain.id} Domain: waits for DNS propagates until 2099-01-01`,
-    `  Idle            ${idle.id}  Ideas — nothing parked`,
+    `  Idle            ${idle.id}  Ideas — nothing queued`,
   ]);
 
   const later = await status.act({ since: "2099-01-01T00:00:00Z" }, context, WORDS);

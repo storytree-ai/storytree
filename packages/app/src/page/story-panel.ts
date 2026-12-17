@@ -1,9 +1,7 @@
-import type { StoryPanel } from "@storytree/forest";
-
-export interface StoryPanelParts {
+export interface StoryPanelParts<Panel = unknown> {
   body: HTMLElement;
-  drill(story: string): StoryPanel | undefined;
-  render(drilled: StoryPanel, selected: string | undefined, gate: readonly [string, string] | undefined): string;
+  drill(story: string): Panel | undefined;
+  render(drilled: Panel, selected: string | undefined, gate: readonly [string, string] | undefined): string;
   store(address: string): string | undefined;
   folds(panel: HTMLElement): void;
   libraryCard(panel: HTMLElement, onClose: () => void): () => void;
@@ -43,7 +41,7 @@ function restore(panel: HTMLElement, kept: ReturnType<typeof snapshot>): void {
   panel.scrollTop = kept.scroll;
 }
 
-export function storyPanel(panel: HTMLElement, parts: StoryPanelParts): StoryPanelView {
+export function storyPanel<Panel>(panel: HTMLElement, parts: StoryPanelParts<Panel>): StoryPanelView {
   let chosen: string | undefined;
   let gate: readonly [string, string] | undefined;
   let card: (() => void) | undefined;

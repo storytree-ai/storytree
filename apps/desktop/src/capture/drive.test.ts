@@ -59,7 +59,7 @@ async function drive<T>(t: TestContext, timeoutMs: number, body: (reported: () =
   return { result, pids, appGone };
 }
 
-test("2.68 · a drive that returns leaves neither the app nor its Postgres running, and its result comes back", async t => {
+test("14.24 · a drive that returns leaves neither the app nor its Postgres running, and its result comes back", async t => {
   const { result, pids, appGone } = await drive(t, 120_000, async reported => {
     await reported();
     return "the drive's result";
@@ -70,7 +70,7 @@ test("2.68 · a drive that returns leaves neither the app nor its Postgres runni
   await waitUntil(() => !alive(postmaster), 5_000, "the embedded Postgres to be gone");
 });
 
-test("2.68 · a drive that throws leaves neither the app nor its Postgres running, and its own error rejects", async t => {
+test("14.24 · a drive that throws leaves neither the app nor its Postgres running, and its own error rejects", async t => {
   const { result, pids, appGone } = await drive(t, 120_000, async reported => {
     await reported();
     throw new Error("the drive failed on purpose");
@@ -81,7 +81,7 @@ test("2.68 · a drive that throws leaves neither the app nor its Postgres runnin
   await waitUntil(() => !alive(postmaster), 5_000, "the embedded Postgres to be gone");
 });
 
-test("2.68 · a drive that runs past its limit is rejected naming the limit, and leaves neither the app nor its Postgres running", { timeout: 240_000 }, async t => {
+test("14.24 · a drive that runs past its limit is rejected naming the limit, and leaves neither the app nor its Postgres running", { timeout: 240_000 }, async t => {
   const { result, pids, appGone } = await drive(t, 30_000, async reported => {
     await reported();
     await new Promise<never>(() => {});
@@ -111,7 +111,7 @@ async function driveScript(t: TestContext, script: string, graceMs?: number): Pr
 
 const READY = `require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/ready", "1"); setInterval(() => {}, 1000);`;
 
-test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the drive settles as soon as it has exited", { timeout: 60_000, skip: process.platform === "win32" && "platform:posix: Node on Windows cannot catch SIGTERM, so a Windows app is only ever force-stopped" }, async t => {
+test("14.24 · an app that tidies up on SIGTERM is given the chance to, and the drive settles as soon as it has exited", { timeout: 60_000, skip: process.platform === "win32" && "platform:posix: Node on Windows cannot catch SIGTERM, so a Windows app is only ever force-stopped" }, async t => {
   const { home, pid } = await driveScript(t, `
     process.on("SIGTERM", () => setTimeout(() => { require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/tidied", "1"); process.exit(0); }, 300));
     ${READY}`, 600_000);
@@ -119,12 +119,12 @@ test("2.68 · an app that tidies up on SIGTERM is given the chance to, and the d
   assert.equal(alive(pid), false, "the app is gone");
 });
 
-test("2.68 · an app that ignores SIGTERM is still gone when the drive settles", async t => {
+test("14.24 · an app that ignores SIGTERM is still gone when the drive settles", async t => {
   const { pid } = await driveScript(t, `process.on("SIGTERM", () => {}); ${READY}`);
   assert.equal(alive(pid), false, "the app is gone");
 });
 
-test("2.68 · an app still tidying up when its graceMs runs out is ended before it finishes, and is gone", async t => {
+test("14.24 · an app still tidying up when its graceMs runs out is ended before it finishes, and is gone", async t => {
   const { home, pid } = await driveScript(t, `
     process.on("SIGTERM", () => setTimeout(() => { require("node:fs").writeFileSync(process.env.STORYTREE_HOME + "/tidied", "1"); process.exit(0); }, 2_500));
     ${READY}`, 200);

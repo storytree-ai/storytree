@@ -13,7 +13,7 @@ import { removeTemp } from "@storytree/test-waits";
 import { freshSeed, seedHolding } from "./fresh-seed.js";
 import type { CaptureSeed } from "./runner.js";
 
-test("2.52 · a capture naming islands the shared code-rows seed lacks builds a fresh seed and survey from the library into a scratch folder, never over the committed seed", async t => {
+test("14.15 · a capture naming islands the shared code-rows seed lacks builds a fresh seed and survey from the library into a scratch folder, never over the committed seed", async t => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined || url === "") throw new Error("STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`, which starts a local Postgres.");
   const project = `t-${randomBytes(4).toString("hex")}`;
@@ -62,7 +62,7 @@ test("2.52 · a capture naming islands the shared code-rows seed lacks builds a 
     "an island the library lacks too fails, naming the stories it has");
 });
 
-test("2.75 · a fresh seed built with a scrub holds no text the scrub changes, in what it returns or in the seed.json.gz it writes, and still holds the stories", async t => {
+test("14.30 · a fresh seed built with a scrub holds no text the scrub changes, in what it returns or in the seed.json.gz it writes, and still holds the stories", async t => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined || url === "") throw new Error("STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`, which starts a local Postgres.");
   const project = `t-${randomBytes(4).toString("hex")}`;

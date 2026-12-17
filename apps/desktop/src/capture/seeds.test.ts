@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { captureSeed, seedFile } from "./index.js";
 
-test("2.10 · a capture names a seed story's file by the package the seed's own title gives, so a later rename of the live package cannot desync it", () => {
+test("14.2 · a capture names a seed story's file by the package the seed's own title gives, so a later rename of the live package cannot desync it", () => {
   const frozen = { tree: { stories: [{ id: "story_link", title: "The agent link" }] } };
   const renamed = { tree: { stories: [{ id: "story_link", title: "The agent bridge" }] } };
   for (const [seed, pkg] of [[frozen, "agent-link"], [renamed, "agent-bridge"]] as const) {
@@ -17,7 +17,7 @@ test("2.10 · a capture names a seed story's file by the package the seed's own 
   assert.ok(captureSeed("forest").seed.tree.stories.some(story => story.title === "The forest"));
 });
 
-test("2.73 · captureSeed with islands the seed holds (by title in any case, or id) returns the seed, and with any it lacks throws naming each missing one and the freshSeed / seedHolding route", () => {
+test("14.28 · captureSeed with islands the seed holds (by title in any case, or id) returns the seed, and with any it lacks throws naming each missing one and the freshSeed / seedHolding route", () => {
   const { seed } = captureSeed("code-rows");
   const id = seed.tree.stories[0]!.id;
   assert.equal(captureSeed("code-rows", { islands: ["Code map", "session MANAGEMENT", id] }).seed.tree.stories.length, seed.tree.stories.length);
@@ -35,7 +35,7 @@ test("2.73 · captureSeed with islands the seed holds (by title in any case, or 
   );
 });
 
-test("2.74 · the committed code-rows seed holds the Code map and Session management stories and a capability carrying a parent", () => {
+test("14.29 · the committed code-rows seed holds the Code map and Session management stories and a capability carrying a parent", () => {
   const stories = captureSeed("code-rows").seed.tree.stories;
   const titles = stories.map(story => story.title);
   assert.ok(titles.includes("Code map"), `seed stories: ${titles.join(", ")}`);
@@ -43,7 +43,7 @@ test("2.74 · the committed code-rows seed holds the Code map and Session manage
   assert.ok(stories.some(story => story.capabilities.some(capability => (capability as { parent?: unknown }).parent)), "no capability carries a parent");
 });
 
-test("2.74 · the committed code-rows survey holds code for the Code map and Session management stories", () => {
+test("14.29 · the committed code-rows survey holds code for the Code map and Session management stories", () => {
   const { seed, survey } = captureSeed("code-rows");
   const surveyed = (survey ?? {}) as Record<string, { files?: readonly unknown[] }>;
   const unsurveyed = ["Code map", "Session management"].filter(title => {
@@ -53,7 +53,7 @@ test("2.74 · the committed code-rows survey holds code for the Code map and Ses
   assert.deepEqual(unsurveyed, []);
 });
 
-test("2.74 · the kept code-rows layouts hold roads for every seed story with surveyed code, and territories for each of those with more than one capability", () => {
+test("14.29 · the kept code-rows layouts hold roads for every seed story with surveyed code, and territories for each of those with more than one capability", () => {
   const { seed, survey, layouts } = captureSeed("code-rows");
   const surveyed = (survey ?? {}) as Record<string, { files?: readonly unknown[] }>;
   const keys = Object.keys(layouts);

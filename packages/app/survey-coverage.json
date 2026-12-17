@@ -1,11 +1,12 @@
 {
  "../../apps/desktop/src/capture/fake-bridge.ts": {
-  "2": 12,
-  "4": 3
+  "2": 3,
+  "12": 12
  },
  "../../apps/desktop/src/capture/seeds.ts": {
-  "2": 70,
-  "4": 1
+  "2": 1,
+  "12": 4,
+  "13": 66
  },
  "src/door/lag-verbs.ts": {
   "7": 2
@@ -39,12 +40,18 @@
   "5": 45
  },
  "src/lifecycle/background.ts": {
-  "1": 96,
-  "4": 132
+  "1": 102,
+  "4": 126
  },
  "src/lifecycle/backups.ts": {
   "4": 378,
-  "10": 316
+  "10": 340
+ },
+ "src/lifecycle/escape.ts": {
+  "1": 7,
+  "2": 3,
+  "3": 3,
+  "12": 9
  },
  "src/lifecycle/launch.ts": {
   "1": 9
@@ -54,6 +61,12 @@
  },
  "src/lifecycle/quit.ts": {
   "1": 14
+ },
+ "src/lifecycle/restart-limit.ts": {
+  "1": 15,
+  "3": 17,
+  "4": 21,
+  "11": 1
  },
  "src/lifecycle/sign-in.ts": {
   "1": 84
@@ -65,38 +78,42 @@
   "1": 16
  },
  "src/page/locate.ts": {
-  "2": 160
+  "13": 160
  },
  "src/page/page.ts": {
-  "2": 1016
+  "13": 1016
  },
  "src/page/rail.ts": {
-  "2": 735
+  "13": 735
  },
  "src/page/status.ts": {
-  "2": 168
+  "13": 168
  },
  "src/page/story-panel.ts": {
-  "2": 172
+  "2": 32,
+  "13": 140
  },
  "src/page/testing/page-fixture.ts": {
-  "2": 1288
+  "13": 1288
  },
  "src/projects/follow.ts": {
   "1": 40,
-  "2": 136
+  "2": 14,
+  "13": 122
  },
  "src/projects/selection.ts": {
   "2": 60
  },
  "src/surfaces/bridge.ts": {
-  "2": 88
+  "13": 88
  },
  "src/surfaces/named.ts": {
-  "2": 32,
+  "2": 3,
   "3": 1,
-  "4": 18,
-  "11": 1
+  "4": 11,
+  "11": 1,
+  "12": 14,
+  "13": 22
  },
  "src/surfaces/reads.ts": {
   "3": 748
@@ -120,8 +137,9 @@
   "4": 9
  },
  "src/updates/install-choice.ts": {
-  "2": 12,
-  "4": 80
+  "2": 3,
+  "4": 59,
+  "12": 30
  },
  "src/updates/install-moment.ts": {
   "4": 35
@@ -149,12 +167,6 @@
  "src/updates/restart-allowed.ts": {
   "4": 4
  },
- "src/updates/restart-limit.ts": {
-  "1": 8,
-  "3": 17,
-  "4": 28,
-  "11": 1
- },
  "src/updates/seed-writing.ts": {
   "4": 1
  },
@@ -176,36 +188,33 @@
  "src/updates/version.ts": {
   "4": 17
  },
- "src/view/escape.ts": {
-  "1": 7,
-  "2": 10,
-  "3": 4,
-  "4": 1
- },
  "src/view/index.ts": {
-  "2": 152,
-  "4": 38
+  "2": 38,
+  "12": 152
  },
  "src/view/render.ts": {
-  "2": 72,
+  "2": 18,
   "3": 3,
-  "4": 40
+  "4": 22,
+  "12": 60,
+  "13": 12
  },
  "src/view/surfaces.ts": {
-  "2": 8,
-  "3": 64,
-  "4": 2
+  "2": 2,
+  "3": 48,
+  "12": 24
  },
  "src/view/switch.ts": {
-  "2": 6,
-  "4": 1
+  "2": 1,
+  "12": 6
  },
  "src/view/testing/menu-stage.ts": {
-  "2": 48,
-  "4": 12
+  "2": 12,
+  "12": 48
  },
  "src/view/updates.ts": {
-  "2": 84,
-  "4": 769
+  "2": 21,
+  "4": 484,
+  "12": 348
  }
 }

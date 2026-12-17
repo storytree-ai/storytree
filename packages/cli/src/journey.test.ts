@@ -10,7 +10,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("app-setup 15.3: help does nothing; status, off and deletion work offline while unconfigured opt-in is refused", async (t) => {
+test("app-setup 13.12: help does nothing; status, off and deletion work offline while unconfigured opt-in is refused", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-journey-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, "home");

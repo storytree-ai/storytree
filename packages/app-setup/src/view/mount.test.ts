@@ -372,7 +372,7 @@ test("3.15 the guide's troubleshooting is for the platform it runs on, read from
   for (const each of [/SmartScreen/, /FUSE/, /Privacy & Security/]) assert.match(unknown, each, "a platform it cannot tell gets every platform's steps");
 });
 
-test("5.5 · feedback sign-in is optional and only explicitly added identity enters the editable draft", async () => {
+test("3.22 · feedback sign-in is optional and only explicitly added identity enters the editable draft", async () => {
   let statuses = 0;
   let signIns = 0;
   const drafts: unknown[] = [];
@@ -419,7 +419,7 @@ test("5.5 · feedback sign-in is optional and only explicitly added identity ent
   } finally { mounted.stop(); }
 });
 
-test("5.6 · a page whose bridge offers no feedback sign-in shows Send feedback with no sign-in, and feedback stays open", async () => {
+test("3.23 · a page whose bridge offers no feedback sign-in shows Send feedback with no sign-in, and feedback stays open", async () => {
   const drafts: unknown[] = [];
   const mounted = mountSetupHelp(document.body, helpBridge({ openFeedbackDraft: async draft => { drafts.push(draft); return { status: "opened" }; } }));
   try {
@@ -432,7 +432,7 @@ test("5.6 · a page whose bridge offers no feedback sign-in shows Send feedback 
   } finally { mounted.stop(); }
 });
 
-test("5.5 · unavailable sign-in leaves feedback open and does not expose private errors", async () => {
+test("3.22 · unavailable sign-in leaves feedback open and does not expose private errors", async () => {
   const mounted = mountSetupHelp(document.body, helpBridge({
     feedbackIdentity: {
       status: async () => null,

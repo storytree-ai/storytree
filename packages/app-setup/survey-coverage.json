@@ -95,46 +95,36 @@
   "17": 21
  },
  "src/journey-events/deletion.ts": {
-  "16": 12
+  "13": 12
  },
  "src/journey-events/feedback.ts": {
-  "3": 34,
-  "5": 22
+  "3": 40,
+  "13": 16
  },
  "src/journey-events/index.ts": {
   "1": 16,
-  "13": 64,
-  "14": 96,
-  "15": 130,
-  "16": 26
+  "13": 316
  },
  "src/journey-events/posthog.ts": {
   "1": 10,
-  "13": 10,
-  "14": 90,
-  "15": 30
+  "13": 130
  },
  "src/journey-events/release.ts": {
   "1": 1,
-  "13": 1,
-  "14": 3,
-  "15": 3
+  "13": 7
  },
  "src/journey-events/runtime.ts": {
   "1": 18,
-  "13": 18,
-  "14": 54,
-  "15": 57,
+  "13": 129,
   "19": 1
  },
  "src/journey-events/verbs.ts": {
-  "15": 5,
+  "13": 5,
   "18": 8,
   "19": 1
  },
  "src/journey-events/view.ts": {
-  "15": 110,
-  "16": 22
+  "13": 132
  },
  "src/path-inside.ts": {
   "1": 48,
@@ -272,34 +262,28 @@
   "18": 48
  },
  "src/view/add-project.ts": {
-  "3": 177,
-  "5": 27
+  "3": 204
  },
  "src/view/delete-project.ts": {
-  "3": 284,
-  "5": 45
+  "3": 329
  },
  "src/view/factory.ts": {
   "3": 41
  },
  "src/view/first-run.ts": {
-  "3": 40,
-  "5": 6
+  "3": 46
  },
  "src/view/guide.ts": {
-  "3": 85,
-  "5": 12,
+  "3": 97,
   "19": 1
  },
  "src/view/mount.ts": {
-  "3": 952,
-  "5": 144
+  "3": 1096
  },
  "src/view/project-sentence.ts": {
   "3": 29
  },
  "src/view/remove-project.ts": {
-  "3": 192,
-  "5": 33
+  "3": 225
  }
 }

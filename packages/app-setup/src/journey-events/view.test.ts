@@ -24,7 +24,7 @@ function setup(consent: JourneyState["consent"] = "pending", available = false) 
   return { host, bridge, choices, state: () => state, element: host as unknown as HTMLElement };
 }
 
-test("15.1 first launch has no preselected consent, disables unavailable sharing and persists decline", async () => {
+test("13.10 first launch has no preselected consent, disables unavailable sharing and persists decline", async () => {
   const s = setup();
   const mounted = mountJourneyConsent(s.element, s.bridge);
   await setImmediate();
@@ -41,7 +41,7 @@ test("15.1 first launch has no preselected consent, disables unavailable sharing
   mounted.stop();
 });
 
-test("15.1 available first launch shares only after an explicit choice; settled consent does not prompt", async () => {
+test("13.10 available first launch shares only after an explicit choice; settled consent does not prompt", async () => {
   const s = setup("pending", true);
   const mounted = mountJourneyConsent(s.element, s.bridge);
   await setImmediate();
@@ -56,7 +56,7 @@ test("15.1 available first launch shares only after an explicit choice; settled 
   next.stop();
 });
 
-test("15.2 settings acknowledge off only after the bridge persists it, retain off and report errors", async () => {
+test("13.11 settings acknowledge off only after the bridge persists it, retain off and report errors", async () => {
   const s = setup("on", true);
   let finish!: (state: JourneyState) => void;
   const save = s.bridge.chooseJourney;
@@ -82,7 +82,7 @@ test("15.2 settings acknowledge off only after the bridge persists it, retain of
   mounted.stop();
 });
 
-test("16.1 deletion prepares contact and installation ID after turning off, without claiming deletion", async () => {
+test("13.14 deletion prepares contact and installation ID after turning off, without claiming deletion", async () => {
   const s = setup("on", true);
   const mounted = mountJourneySettings(s.element, s.bridge);
   mounted.open(); await setImmediate();
@@ -101,7 +101,7 @@ test("16.1 deletion prepares contact and installation ID after turning off, with
 });
 
 
-test("15.1–15.2 actual controls persist consent and clear queued events across reopened stores", async (t) => {
+test("13.10–13.11 actual controls persist consent and clear queued events across reopened stores", async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "journey-controls-"));
   const options = { home, appVersion: "0.3.42", configuration: { projectKey: "phc_test_only", retention: "30 days", deletionContact: "privacy@example.test" } };
   const journey = openJourney(options);
@@ -125,7 +125,7 @@ test("15.1–15.2 actual controls persist consent and clear queued events across
   assert.equal(reopened.state().queued, 0);
 });
 
-test("15.4 · the first launch's consent marks itself with the surface id it declares, as an overlay, so feedback sent over it names it; the Sharing tab's panel carries no mark of its own", async () => {
+test("13.13 · the first launch's consent marks itself with the surface id it declares, as an overlay, so feedback sent over it names it; the Sharing tab's panel carries no mark of its own", async () => {
   const first = setup();
   const consent = mountJourneyConsent(first.element, first.bridge);
   const panel = first.element.querySelector<HTMLElement>(".journey-panel")!;

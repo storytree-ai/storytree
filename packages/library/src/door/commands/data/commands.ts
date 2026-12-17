@@ -81,13 +81,13 @@ export const find = verb({
   command: {
     family: "library",
     name: "find",
-    summary: `the records whose title holds every word, any case, ${ANSWER_ROWS} at most, current state only: superseded decisions and records of a kind that keeps history come back, last, with --history; a decision by its number (1103 or ADR-1103)`,
+    summary: `the records whose title holds every word, any case, ${ANSWER_ROWS} at most, current records only, each followed by its state and date: superseded decisions, records of a kind that keeps history, closed arcs and increments, FYIs a newer message replaces and research records come back, last, with --history; a decision by its number (1103 or ADR-1103)`,
     usage: "library find <title words…|decision number> [--history]",
   },
   tool: NOT_A_TOOL,
   inputs: {
     words: { kind: "text", word: 0, many: true, optional: true, blank: true, describe: "the title's words, or a decision's number" },
-    history: { kind: "switch", describe: "list superseded decisions and records of a kind that keeps history too, after current state" },
+    history: { kind: "switch", describe: "list superseded decisions, records of a kind that keeps history, closed arcs and increments, replaced FYIs and research records too, after current records" },
   },
   async act({ words, history }, context: LibraryContext) {
     const given = words.flatMap((word) => word.split(/\s+/)).filter((word) => word !== "");
@@ -96,7 +96,7 @@ export const find = verb({
     const hits = number === undefined ? await context.library.findByTitle(given, { history }) : [await context.library.decisionNumbered(number)].filter((hit): hit is TitleHit => hit !== null);
     const asked = number === undefined ? `titles holding "${given.join(" ")}"` : `decision number ${number}`;
     if (hits.length === 0) return { text: `No ${asked}.` };
-    const lines = hits.map((hit) => `  ${hit.id}  [${hit.type}]  ${cut(hit.title)}`);
+    const lines = hits.map((hit) => `  ${hit.id}  [${hit.type}]  ${cut(hit.title)}  (${hit.mark})`);
     return { text: [`${hits.length === ANSWER_ROWS ? `The first ${ANSWER_ROWS} ` : ""}${asked}:`, ...lines].join("\n"), opened: hits.map((hit) => hit.id), next: [{ command: "library read <id>", why: "read one whole" }] };
   },
 });

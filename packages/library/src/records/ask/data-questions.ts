@@ -28,13 +28,14 @@ export interface TitleHit {
   readonly id: string;
   readonly type: string;
   readonly title: string | null;
+  readonly mark: string;
 }
 
 const TITLE = "coalesce(fields->>'title', fields->>'term')";
 
-function statusOf(): { readonly sql: string; readonly values: string[] } {
+function statusOf(after = 0): { readonly sql: string; readonly values: string[] } {
   const stated = handedNoteKinds().flatMap(({ kind, note }) => (note.state === undefined ? [] : [[kind, note.state.field] as const]));
-  const when = stated.map((_, at) => `WHEN $${2 * at + 1}::text THEN fields->>$${2 * at + 2}::text`).join("\n  ");
+  const when = stated.map((_, at) => `WHEN $${after + 2 * at + 1}::text THEN fields->>$${after + 2 * at + 2}::text`).join("\n  ");
   return {
     sql: `CASE type
   WHEN 'increment' THEN CASE fields->>'status' WHEN 'ready' THEN 'proposal' ELSE fields->>'status' END
@@ -96,35 +97,58 @@ export class DataQuestions {
 
   async findByTitle(words: readonly string[], options: { readonly history?: boolean } = {}): Promise<TitleHit[]> {
     if (words.length === 0) return [];
-    const namedBy = (field: "supersedes" | "partly"): string =>
+    return this.#hits(`${TITLE} ~* ALL($1::text[])`, [patterns(words)], options.history === true);
+  }
+
+  async decisionNumbered(number: number): Promise<TitleHit | null> {
+    if (!Number.isSafeInteger(number) || number < 1) return null;
+    const rows = await this.#hits("type = 'decision' AND fields->'number' = to_jsonb($1::bigint)", [number], true);
+    return rows[0] ?? null;
+  }
+
+  async #hits(where: string, values: unknown[], history: boolean): Promise<TitleHit[]> {
+    const kept = handedNoteKinds().filter(({ note }) => note.history === true).map(({ kind }) => kind);
+    const at = values.length;
+    const status = statusOf(at + 2);
+    const day = (column: string): string => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+    const named = (field: "supersedes" | "partly"): string =>
       `EXISTS (SELECT 1 FROM record other WHERE other.type = 'decision' AND other.fields->>'status' = 'accepted' AND ${
         field === "supersedes"
           ? "other.fields->'supersedes' ? record.id"
           : "(other.fields->'narrows' ? record.id OR other.fields->'supersedesClauses' @> jsonb_build_array(jsonb_build_object('decision', record.id)))"
       })`;
-    const kept = handedNoteKinds().filter(({ note }) => note.history === true).map(({ kind }) => kind);
-    const current = options.history === true ? "" : `AND NOT (type = ANY($2::text[])) AND NOT (type = 'decision' AND ${namedBy("supersedes")})`;
+    const replacers = "FROM record other WHERE other.type IN ('fyi', 'question') AND other.fields->'replaces' ? record.id";
+    const parkedNow = `coalesce(fields->>'parked' = 'true' AND (fields->>'parkedUntil' IS NULL OR fields->>'parkedUntil' > ${day("now()")}), false)`;
+    const members = "FROM record member WHERE member.type = 'increment' AND member.fields->>'arc' = record.id";
+    const closedArc = `(type = 'arc' AND NOT ${parkedNow} AND EXISTS (SELECT 1 ${members}) AND NOT EXISTS (SELECT 1 ${members} AND member.fields->>'status' <> 'closed') AND NOT EXISTS (SELECT 1 FROM record asked WHERE asked.type = 'question' AND asked.fields->>'arc' = record.id AND asked.fields->>'lifecycle' = 'open'))`;
+    const closedIncrement = "(type = 'increment' AND fields->>'status' = 'closed')";
+    const replacedFyi = `(type = 'fyi' AND EXISTS (SELECT 1 ${replacers}))`;
     const { rows } = await this.#pool.query<TitleHit>(
-      `SELECT id, type, ${TITLE} AS title FROM record
-        WHERE type <> 'health' AND ${TITLE} ~* ALL($1::text[]) ${current}
-        ORDER BY CASE
-                   WHEN type = ANY($2::text[]) THEN 2
-                   WHEN type = 'decision' AND ${namedBy("supersedes")} THEN 2
-                   WHEN type = 'decision' AND ${namedBy("partly")} THEN 1
-                   ELSE 0
-                 END, updated_at DESC, id
-        LIMIT ${ANSWER_ROWS}`,
-      [patterns(words), kept],
+      `SELECT id, type, title, mark FROM (
+         SELECT id, type, ${TITLE} AS title, updated_at,
+                CASE
+                  WHEN type = ANY($${at + 1}::text[]) OR type = 'research' OR ${closedArc} OR ${closedIncrement} OR ${replacedFyi} OR (type = 'decision' AND ${named("supersedes")}) THEN 2
+                  WHEN type = 'decision' AND ${named("partly")} THEN 1
+                  ELSE 0
+                END AS rank,
+                CASE
+                  WHEN ${closedArc} THEN 'closed ' || (SELECT max(member.fields->'outcome'->>'date') ${members})
+                  WHEN type = 'arc' THEN CASE WHEN ${parkedNow} THEN 'parked ' ELSE 'active ' END || ${day("updated_at")}
+                  WHEN ${closedIncrement} THEN 'closed ' || (fields->'outcome'->>'disposition') || ' ' || (fields->'outcome'->>'date')
+                  WHEN ${replacedFyi} THEN 'replaced ' || (SELECT ${day("min(other.created_at)")} ${replacers})
+                  WHEN type = 'research' THEN ${day("created_at")}
+                  WHEN type = 'decision' AND ${named("supersedes")} THEN 'superseded ' || ${day("updated_at")}
+                  WHEN type = 'decision' AND ${named("partly")} THEN 'narrowed ' || ${day("updated_at")}
+                  ELSE coalesce(${status.sql} || ' ', '') || ${day("updated_at")}
+                END AS mark
+           FROM record
+          WHERE type <> 'health' AND ${where}
+       ) found
+       WHERE $${at + 2}::boolean OR rank < 2
+       ORDER BY rank, updated_at DESC, id
+       LIMIT ${ANSWER_ROWS}`,
+      [...values, kept, history, ...status.values],
     );
     return rows;
-  }
-
-  async decisionNumbered(number: number): Promise<TitleHit | null> {
-    if (!Number.isSafeInteger(number) || number < 1) return null;
-    const { rows } = await this.#pool.query<TitleHit>(
-      `SELECT id, type, ${TITLE} AS title FROM record WHERE type = 'decision' AND fields->'number' = to_jsonb($1::bigint)`,
-      [number],
-    );
-    return rows[0] ?? null;
   }
 }

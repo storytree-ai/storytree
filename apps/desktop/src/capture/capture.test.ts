@@ -16,7 +16,7 @@ import { buildCapture, buildFolder, captureOutput, fakeBridge, fallbackChromium,
 
 const checkout = path.resolve(import.meta.dirname, "../../../..");
 
-test("2.66 · a capture finds front-facing dots and islands in canvas coordinates, excluding hidden and off-screen targets, with the eye's zoom", async () => {
+test("14.23 · a capture finds front-facing dots and islands in canvas coordinates, excluding hidden and off-screen targets, with the eye's zoom", async () => {
   const { Scene, Group, Object3D, PerspectiveCamera } = createRequire(path.join(checkout, "packages/forest/package.json"))("three");
   const scene = new Scene(), globe = new Group();
   globe.name = "globe";
@@ -58,7 +58,7 @@ test("2.66 · a capture finds front-facing dots and islands in canvas coordinate
   await assert.rejects(visibleGlobeTargets({ evaluate: async (source: string) => runInNewContext(source, { globalThis: {} }) } as unknown as Page), /capture.*globe/i);
 });
 
-test("2.66 · a capture wheels the perspective eye to a target zoom and back, and refuses an unreachable zoom", async () => {
+test("14.23 · a capture wheels the perspective eye to a target zoom and back, and refuses an unreachable zoom", async () => {
   const camera = { isPerspectiveCamera: true, fov: 90, zoom: 1, position: { x: 0, y: 0, z: 3 + 150 } };
   const state = { camera, controls: { target: { x: 0, y: 0, z: 3 }, minDistance: 10, maxDistance: 3000 }, size: { width: 800, height: 600 },
     gl: { domElement: { getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }) } } };
@@ -99,7 +99,7 @@ test("a bridge method the capture left unanswered gets a safe answer, and the fa
   assert.deepEqual(bridge.defaulted, ["readSignIn", "windowReading"]);
 });
 
-test("2.48 · a capture that seeds its lines through linesSince shows them on a first start that asks linesStart", async () => {
+test("14.13 · a capture that seeds its lines through linesSince shows them on a first start that asks linesStart", async () => {
   const claimed = { seq: 1, session: "s1", kind: "claimed" };
   const asked = { seq: 2, session: "s1", kind: "asked" };
   const bridge = fakeBridge({ linesSince: async (_, cursor) => (cursor === 0 ? { lines: [claimed, asked], cursor: 2 } : { lines: [], cursor }) as never });
@@ -108,7 +108,7 @@ test("2.48 · a capture that seeds its lines through linesSince shows them on a 
   assert.deepEqual(await fakeBridge({}).call("linesStart", ["storytree", ["claimed"]]), { lines: [], sessions: [], claims: [], cursor: 0 });
 });
 
-test("2.49 · a capture's stand-in bridge answers a page's ask for a session's deciding lines from the capture's linesSince lines of that session", async () => {
+test("14.14 · a capture's stand-in bridge answers a page's ask for a session's deciding lines from the capture's linesSince lines of that session", async () => {
   const back = { seq: 1, session: "back", kind: "session-named" };
   const other = { seq: 2, session: "other", kind: "asked" };
   const bridge = fakeBridge({ linesSince: async (_, cursor) => (cursor === 0 ? { lines: [back, other], cursor: 2 } : { lines: [], cursor }) as never });
@@ -117,7 +117,7 @@ test("2.49 · a capture's stand-in bridge answers a page's ask for a session's d
   assert.deepEqual(await fakeBridge({}).call("sessionLines", ["storytree", ["back"]]), []);
 });
 
-test("2.60 · a capture can answer as an installed copy whose updater is idle or has a build waiting, every update choice available", async () => {
+test("14.18 · a capture can answer as an installed copy whose updater is idle or has a build waiting, every update choice available", async () => {
   const idle = fakeBridge(installedUpdates("idle"));
   assert.equal((await idle.call("checkForUpdates", ["status"]) as { phase: string }).phase, "idle");
   for (const read of ["readInstallChoice", "readReleaseChannel", "readSignIn"]) assert.equal((await idle.call(read, []) as { available: boolean }).available, true, read);
@@ -148,7 +148,7 @@ test("a capture launches an installed browser channel when one is named, and a C
   assert.equal(named.channel, undefined);
 });
 
-test("2.31 · when the Chromium Playwright pins is missing, a capture launches the newest one its browsers folder holds, unless one is named", t => {
+test("14.10 · when the Chromium Playwright pins is missing, a capture launches the newest one its browsers folder holds, unless one is named", t => {
   const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
   t.after(() => rmSync(browsers, { recursive: true, force: true }));
   const install = (relative: string) => {
@@ -169,7 +169,7 @@ test("2.31 · when the Chromium Playwright pins is missing, a capture launches t
   assert.equal(fallbackChromium(plain, pinned), undefined);
 });
 
-test("2.36 · a launch that finds no Chromium in the pinned one's place fails naming CAPTURE_CHROMIUM and what the browsers folder holds", async t => {
+test("14.11 · a launch that finds no Chromium in the pinned one's place fails naming CAPTURE_CHROMIUM and what the browsers folder holds", async t => {
   const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
   t.after(() => rmSync(browsers, { recursive: true, force: true }));
   const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
@@ -191,7 +191,7 @@ test("2.36 · a launch that finds no Chromium in the pinned one's place fails na
   assert.equal(launchFailure(playwrights, plain, pinned), playwrights);
 });
 
-test("2.76 · a capture's browser launch that dies before any page loads is tried once more, and a second death fails naming the first crash, on the pinned Chromium and on a fallback one", async t => {
+test("14.31 · a capture's browser launch that dies before any page loads is tried once more, and a second death fails naming the first crash, on the pinned Chromium and on a fallback one", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "capture-launch-retry-"));
   t.after(() => removeTemp(folder));
   const stand = (name: string, crashes: number, pinned = "/nowhere/chrome") => {
@@ -250,7 +250,7 @@ test("a capture run to check it writes to a scratch folder, and re-takes into it
   assert.equal(outputFolder(folder, { argv: ["node", "capture.mjs", "--retake"], tmp: "/scratch" }), folder);
 });
 
-test("2.18 · a retaken capture names the evidence upload for its pictures, never a commit, as a check run names --retake", t => {
+test("14.7 · a retaken capture names the evidence upload for its pictures, never a commit, as a check run names --retake", t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-retake-"));
   t.after(() => removeTemp(folder));
   const said: string[] = [];
@@ -263,7 +263,7 @@ test("2.18 · a retaken capture names the evidence upload for its pictures, neve
   assert.match(said.join("\n"), /pnpm evidence:upload --pr <n>/, "and that a retake's pictures are uploaded");
 });
 
-test("2.61 · a capture run to check it starts its scratch folder empty, and keeps what it takes for the rest of the run", t => {
+test("14.19 · a capture run to check it starts its scratch folder empty, and keeps what it takes for the rest of the run", t => {
   const tmp = mkdtempSync(path.join(tmpdir(), "storytree-scratch-"));
   t.after(() => removeTemp(tmp));
   t.mock.method(console, "error", () => {});
@@ -280,7 +280,7 @@ test("2.61 · a capture run to check it starts its scratch folder empty, and kee
   assert.deepEqual(readdirSync(scratch), ["this-run.png"], "a later call in the same run keeps what the run took");
 });
 
-test("2.61 · a capture run named by a prefix or label clears only its own scratch files, so side-by-side runs keep each other's", t => {
+test("14.19 · a capture run named by a prefix or label clears only its own scratch files, so side-by-side runs keep each other's", t => {
   const tmp = mkdtempSync(path.join(tmpdir(), "storytree-scratch-"));
   t.after(() => removeTemp(tmp));
   t.mock.method(console, "error", () => {});
@@ -293,7 +293,7 @@ test("2.61 · a capture run named by a prefix or label clears only its own scrat
   assert.deepEqual(readdirSync(scratch).sort(), ["after-measurements.json", "after-tunnel-1.png", "measurements-after.json"], "the other run's pictures stay, this run's older ones go");
 });
 
-test("2.61 · a retake never empties the evidence folder it writes into", t => {
+test("14.19 · a retake never empties the evidence folder it writes into", t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-retake-"));
   t.after(() => removeTemp(folder));
   t.mock.method(console, "error", () => {});
@@ -302,7 +302,7 @@ test("2.61 · a retake never empties the evidence folder it writes into", t => {
   assert.deepEqual(readdirSync(folder), ["README.md"]);
 });
 
-test("2.18 an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
+test("14.7 an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
   const files = (folder: string) => readdirSync(folder, { recursive: true }).map(String).sort();
   for (const [name, args, build] of [["sessions-list", [], "production"], ["view/pathway-repair", [checkout, "2-18-check"], "2-18-check"]] as const) {
     const folder = path.join(checkout, "packages", "forest", "testing", name);
@@ -319,7 +319,7 @@ test("2.18 an evidence build writes its bundle to the checkout's ignored build f
   assert.notEqual(buildFolder(path.join(checkout, "packages", "forest", "evidence", "a")), buildFolder(path.join(checkout, "packages", "forest-world", "evidence", "a")), "two evidence folders get two build folders");
 });
 
-test("2.19 · the capture kit's build holds every file its page names, the road worker's script included", { timeout: 120_000 }, async t => {
+test("14.8 · the capture kit's build holds every file its page names, the road worker's script included", { timeout: 120_000 }, async t => {
   const dist = mkdtempSync(path.join(tmpdir(), "storytree-capture-build-"));
   t.after(() => rmSync(dist, { recursive: true, force: true }));
   await buildCapture({ dist });
@@ -329,7 +329,7 @@ test("2.19 · the capture kit's build holds every file its page names, the road 
   assert.deepEqual(named.filter(file => !existsSync(path.join(dist, file))), [], "every file the page names is built beside it");
 });
 
-test("2.21 · the capture kit's page runs React's production build, as the shipped app's does", { timeout: 120_000 }, async t => {
+test("14.9 · the capture kit's page runs React's production build, as the shipped app's does", { timeout: 120_000 }, async t => {
   const dist = mkdtempSync(path.join(tmpdir(), "storytree-capture-build-"));
   t.after(() => removeTemp(dist));
   await buildCapture({ dist });

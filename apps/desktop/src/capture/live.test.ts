@@ -30,7 +30,7 @@ async function liveLibrary(t: TestContext): Promise<{ storytree: Storytree; proj
 const territory = (story: string) => `storytree.territories.${story}`;
 const road = (story: string) => `storytree.roads.${story}`;
 
-test("2.70 · a live library's answers carry the layouts file of the project they open, as its entries; a missing or unreadable file gives none", async t => {
+test("14.26 · a live library's answers carry the layouts file of the project they open, as its entries; a missing or unreadable file gives none", async t => {
   const { storytree, project, folder } = await liveLibrary(t);
   const file = path.join(folder, "layouts", `${project}.json`);
   const kept = { [territory("story_a")]: "last-a", [road("story_a")]: "roads-a" };
@@ -48,7 +48,7 @@ test("2.70 · a live library's answers carry the layouts file of the project the
   assert.deepEqual(await open(file), {}, "a file that does not parse opens with none");
 });
 
-test("2.70 · a live library's layouts file defaults to captures/layouts/<project>.json under the storytree home, for the project the answers open", async t => {
+test("14.26 · a live library's layouts file defaults to captures/layouts/<project>.json under the storytree home, for the project the answers open", async t => {
   const { storytree, project, folder } = await liveLibrary(t);
   const earlier = process.env.STORYTREE_HOME;
   process.env.STORYTREE_HOME = folder;
@@ -70,7 +70,7 @@ test("2.70 · a live library's layouts file defaults to captures/layouts/<projec
   assert.deepEqual(unnamed.layouts, { [road("story_first")]: "roads-first" }, "a capture naming none opens with the file of the library's first project, the one it opens on");
 });
 
-test("2.70 · keeping a page's storage writes only its territory and road entries over what the file holds, whole, creating its folder", async t => {
+test("14.26 · keeping a page's storage writes only its territory and road entries over what the file holds, whole, creating its folder", async t => {
   const { storytree, project, folder } = await liveLibrary(t);
   const file = path.join(folder, "not", "yet", `${project}.json`);
   const live = await liveKit.liveAnswers({ storytree, project, layoutsFile: file });
@@ -103,7 +103,7 @@ test("2.70 · keeping a page's storage writes only its territory and road entrie
   assert.deepEqual(readdirSync(path.dirname(file)), [`${project}.json`], "no scratch file is left beside it");
 });
 
-test("2.70 · keeping writes the file whole through a scratch file renamed over it, so a reader beside it never sees half a file", async t => {
+test("14.26 · keeping writes the file whole through a scratch file renamed over it, so a reader beside it never sees half a file", async t => {
   const { storytree, project, folder } = await liveLibrary(t);
   const file = path.join(folder, `${project}.json`);
   const twin = path.join(folder, "reader-holds-the-old-file.json");
@@ -119,7 +119,7 @@ test("2.70 · keeping writes the file whole through a scratch file renamed over 
   assert.ok(existsSync(file));
 });
 
-test("2.38 · a live library's answers read a project's code survey from the checkout this computer's activity log records for it, over the project's plan, and answer none for a project with no checkout here", async t => {
+test("14.12 · a live library's answers read a project's code survey from the checkout this computer's activity log records for it, over the project's plan, and answer none for a project with no checkout here", async t => {
   const { storytree, project, folder } = await liveLibrary(t);
   const library = await storytree.openProject(project);
   const story = await library.addStory({ title: "Shop" });

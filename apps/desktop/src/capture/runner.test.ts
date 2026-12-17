@@ -29,7 +29,7 @@ async function launchChrome(): Promise<Browser> {
   }
 }
 
-test("2.9 · capture settling awaits each requested frame after invalidating the globe", async t => {
+test("14.1 · capture settling awaits each requested frame after invalidating the globe", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -57,7 +57,7 @@ test("2.9 · capture settling awaits each requested frame after invalidating the
     "a page without a globe hook still awaits its frames");
 });
 
-test("2.12 · a capture's stand-in bridge opens the page with the first-run guide already seen, unless the capture pictures the guide", async t => {
+test("14.3 · a capture's stand-in bridge opens the page with the first-run guide already seen, unless the capture pictures the guide", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const guideSeen = async (options?: { guide: "unseen" }) => {
@@ -73,7 +73,7 @@ test("2.12 · a capture's stand-in bridge opens the page with the first-run guid
   assert.equal(await guideSeen({ guide: "unseen" }), null, "a capture of the guide itself opts back in to a first launch");
 });
 
-test("2.16 · a capture's stand-in bridge hides every teaching card the page shows, unless the capture pictures the cards", async t => {
+test("14.6 · a capture's stand-in bridge hides every teaching card the page shows, unless the capture pictures the cards", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const cardsShown = async (options?: { teaching: "shown" }) => {
@@ -91,7 +91,7 @@ test("2.16 · a capture's stand-in bridge hides every teaching card the page sho
   assert.deepEqual(await cardsShown({ teaching: "shown" }), [true, true], "a capture of the cards themselves opts back in to seeing them");
 });
 
-test("2.56 · a capture opens its seed's map with the layouts the seed kept already on the page, and waits for the map to say it has settled", async t => {
+test("14.17 · a capture opens its seed's map with the layouts the seed kept already on the page, and waits for the map to say it has settled", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -141,7 +141,7 @@ test("2.56 · a capture opens its seed's map with the layouts the seed kept alre
   }
 });
 
-test("2.63 · a capture's settling, while the map says it is laying out its islands, waits until the map says it has settled", async t => {
+test("14.20 · a capture's settling, while the map says it is laying out its islands, waits until the map says it has settled", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -159,7 +159,7 @@ test("2.63 · a capture's settling, while the map says it is laying out its isla
   assert.equal(await page.evaluate("frame"), 37, "a page with no layout mark settles over its frames alone");
 });
 
-test("2.64 · a capture's stand-in bridge opens the page with the kept layouts of the shared seed the capture read, unless the capture hands it its own", async t => {
+test("14.21 · a capture's stand-in bridge opens the page with the kept layouts of the shared seed the capture read, unless the capture hands it its own", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const kept = async (options?: { layouts: Record<string, string> }) => {
@@ -193,7 +193,7 @@ function readPage(url: string): Promise<string> {
   });
 }
 
-test("2.61 · a capture named by its prefix or label keeps the other side-by-side run's scratch pictures", async t => {
+test("14.19 · a capture named by its prefix or label keeps the other side-by-side run's scratch pictures", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-named-"));
   const scratch = outputFolder(folder);
   t.after(async () => { await removeTemp(folder); await removeTemp(scratch); });
@@ -245,7 +245,7 @@ test("a seed-and-views capture uses workspace Playwright and quiet bridge reads,
   await assert.rejects(readPage(origin), "a failed view also closes the server");
 });
 
-test("2.54 · a capture whose page never reaches ready fails naming the errors the page logged meanwhile", async t => {
+test("14.16 · a capture whose page never reaches ready fails naming the errors the page logged meanwhile", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-not-ready-"));
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
   writeFileSync(path.join(folder, "index.html"), "<body>never ready</body>");
@@ -306,7 +306,7 @@ async function captureLogging(t: TestContext, log: (handlers: Record<string, (ev
 
 const consoleLine = (type: string, text: string) => ({ type: () => type, text: () => text });
 
-test("2.69 · a capture ignores the page's net::ERR_NO_BUFFER_SPACE console line, and still fails on any other console error or script error", async t => {
+test("14.25 · a capture ignores the page's net::ERR_NO_BUFFER_SPACE console line, and still fails on any other console error or script error", async t => {
   assert.deepEqual(await captureLogging(t, handlers => handlers.console!(consoleLine("error", NO_BUFFER_SPACE))), [undefined],
     "the exact resource-exhaustion line does not fail the capture");
 
@@ -331,7 +331,7 @@ test("2.69 · a capture ignores the page's net::ERR_NO_BUFFER_SPACE console line
   }), /a projectTree read failed/, "an ignored line does not hide the error beside it");
 });
 
-test("2.69 · a script's own page collects its script errors and console errors, except the net::ERR_NO_BUFFER_SPACE line, and no warning", () => {
+test("14.25 · a script's own page collects its script errors and console errors, except the net::ERR_NO_BUFFER_SPACE line, and no warning", () => {
   const handlers: Record<string, (event: unknown) => void> = {};
   const page = { on(event: string, handler: (event: unknown) => void) { handlers[event] = handler; return page; } } as unknown as Page;
   const errors = pageErrors(page);
@@ -352,7 +352,7 @@ test("2.69 · a script's own page collects its script errors and console errors,
   ], "other console errors and script errors are collected in order, in the array handed back");
 });
 
-test("2.38 · a capture on a live library answers the page with the app's own reads, its first activity read bounded to the newest lines and its changes folded and thinned by the page's filter", async t => {
+test("14.12 · a capture on a live library answers the page with the app's own reads, its first activity read bounded to the newest lines and its changes folded and thinned by the page's filter", async t => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined || url === "") throw new Error("STORYTREE_TEST_PG_URL is not set: run the tests via `pnpm test`, which starts a local Postgres.");
   const project = `t-${randomBytes(4).toString("hex")}`;
@@ -424,7 +424,7 @@ test("2.38 · a capture on a live library answers the page with the app's own re
   await assert.rejects(liveAnswers({ storytree, project: "t-absent" }), /no project called "t-absent"/, "a project the library lacks is refused, naming it");
 });
 
-test("2.13 · a capture whose browser disconnects but whose close never returns still ends, its server closed", { timeout: 10_000 }, async t => {
+test("14.4 · a capture whose browser disconnects but whose close never returns still ends, its server closed", { timeout: 10_000 }, async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-hung-close-"));
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
   writeFileSync(path.join(folder, "index.html"), "<body>hung close</body>");
@@ -439,7 +439,7 @@ test("2.13 · a capture whose browser disconnects but whose close never returns 
   await assert.rejects(readPage(origin), "the capture's server is closed too");
 });
 
-test("2.14 · a real capture browser whose close hangs after disconnect is killed, so its pipes no longer hold the run open", async () => {
+test("14.5 · a real capture browser whose close hangs after disconnect is killed, so its pipes no longer hold the run open", async () => {
   const browser = await launchChrome();
   const child = browserProcess(browser);
   assert.ok(child?.pid, "the kit finds the process Playwright launched");
@@ -464,7 +464,7 @@ const READY_PAGE = `<body><script>
   document.body.dataset.state = "ready";
 </script></body>`;
 
-test("2.70 · a capture handed a live library's layouts opens its page with them, unless it names its own, and hands keep the page's storage after each settling", async t => {
+test("14.26 · a capture handed a live library's layouts opens its page with them, unless it names its own, and hands keep the page's storage after each settling", async t => {
   const layouts = { "storytree.territories.story_a": "last-a", "storytree.roads.story_a": "roads-a" };
   const guide = { "storytree:setup:guide-seen:v1": "yes" };
   const opened = async (page: Page) => JSON.parse(await page.evaluate<string>("window.openedWith")) as Record<string, string>;
@@ -511,7 +511,7 @@ const VIRTUAL_CLOCK_PAGE = (stepMs: number, settledAt: number | null) => `<body>
   requestAnimationFrame = callback => setTimeout(() => { frame++; now += ${stepMs}; if (frame === ${settledAt ?? -1}) mark(true); callback(now); }, 0);
 </script></body>`;
 
-test("2.70 · a live capture's settling waits for a map that settles after three minutes, up to an hour, and a timeout still names every unsettled island and its state", async t => {
+test("14.26 · a live capture's settling waits for a map that settles after three minutes, up to an hour, and a timeout still names every unsettled island and its state", async t => {
   const view = { name: "forest", picture: false } as const;
   const live = { layouts: {}, keep: async () => {} };
   const run = (folder: string, withLive: boolean) => runCapture({ folder, dist: folder, answers: {}, ...(withLive ? { live } : {}), views: [view] } as Parameters<typeof runCapture>[0]);
@@ -532,7 +532,7 @@ test("2.70 · a live capture's settling waits for a map that settles after three
   });
 });
 
-test("2.71 · a settle wait prints how many islands have settled and each unsettled island once per interval of page time, and prints nothing when the map settles first", async t => {
+test("14.27 · a settle wait prints how many islands have settled and each unsettled island once per interval of page time, and prints nothing when the map settles first", async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const lines: string[] = [];

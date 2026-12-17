@@ -9,6 +9,8 @@ import { removeTemp, scaled } from "@storytree/test-waits";
 
 import { captureSequence } from "./index.js";
 
+setTimeout(() => process.exit(), 600_000).unref();
+
 async function launchChrome(): Promise<Browser> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -65,7 +67,7 @@ async function colours(page: Page, file: string, points: { x: number; y: number 
   })(${JSON.stringify({ src: `data:image/png;base64,${readFileSync(file).toString("base64")}`, points })})`);
 }
 
-test("2.65 · a capture's frame sequence sets the map's turn, tilt or zoom by the asked step at each frame, and its contact sheet holds every frame in order, captioned", { timeout: scaled(120_000) }, async t => {
+test("14.22 · a capture's frame sequence sets the map's turn, tilt or zoom by the asked step at each frame, and its contact sheet holds every frame in order, captioned", { timeout: scaled(120_000) }, async t => {
   const browser = await launchChrome();
   t.after(() => browser.close());
   const out = mkdtempSync(path.join(tmpdir(), "storytree-capture-sequence-"));

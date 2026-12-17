@@ -14,7 +14,7 @@ function project(dependsOn: Record<string, readonly string[]>): AnnotatedTree {
   ] })) };
 }
 
-test("1.12 on the glass sheet a story's depth runs west to east: the foundations at the west edge, each deeper depth east of every shallower one, and one depth's stories spread north to south, clear of each other", () => {
+test("9.5 on the glass sheet a story's depth runs west to east: the foundations at the west edge, each deeper depth east of every shallower one, and one depth's stories spread north to south, clear of each other", () => {
   const reach: Record<string, number> = { a: 20, b: 35, c: 12, d: 28, e: 20, f: 16 };
   const tree = project({ a: [], b: [], c: [], d: ["a"], e: ["d", "b"], f: ["c"] });
   const placed = sheetPlaces(storyNodes(tree, []).map(({ id, place }) => ({ story: id, place, reach: reach[id]! })));

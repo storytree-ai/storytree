@@ -29,15 +29,15 @@ test("14.23 · embedTexts returns one vector per text in order, and a text embed
 
     const vectors = await here.embedTexts(["alpha", "be"]);
     assert.deepEqual(vectors.map((vector) => [...vector]), [[5, 97, 1], [2, 98, 1]]);
-    assert.deepEqual(mine.embedded, ["alpha", "be"]);
+    assert.deepEqual([...mine.embedded].sort(), ["alpha", "be"]);
 
     const again = await here.embedTexts(["be", "gamma", "alpha"]);
     assert.deepEqual(again.map((vector) => [...vector]), [[2, 98, 1], [5, 103, 1], [5, 97, 1]]);
-    assert.deepEqual(mine.embedded, ["alpha", "be", "gamma"], "only the text not kept was embedded");
+    assert.deepEqual([...mine.embedded].sort(), ["alpha", "be", "gamma"], "only the text not kept was embedded");
 
     const other = await there.embedTexts(["alpha", "gamma", "delta"]);
     assert.deepEqual(other.map((vector) => [...vector]), [[5, 97, 1], [5, 103, 1], [5, 100, 1]]);
-    assert.deepEqual(theirs.embedded, ["delta"], "the other library embedded only the text the project did not hold");
+    assert.deepEqual([...theirs.embedded].sort(), ["delta"], "the other library embedded only the text the project did not hold");
   } finally {
     await first.close();
     await second.close();

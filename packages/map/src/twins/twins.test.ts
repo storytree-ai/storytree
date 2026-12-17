@@ -89,7 +89,7 @@ test("11.4 · functions with the same normalised shape or a near shape are struc
 test("11.4 · two functions with the same name in different files are name twins, but not in one file and not when anonymous", () => {
   const a = fn("shop", "a.ts", "parse");
   const b = fn("shop", "b.ts", "parse");
-  const sameFile = fn("shop", "a.ts", "parse", { line: 40, endLine: 60 });
+  const sameFile = fn("shop", "a.ts", "parse", { line: 40, endLine: 60, shape: Array.from({ length: 50 }, (_, index) => `elsewhere:${index}`) });
   const anonA = fn("shop", "c.ts", "<anon>");
   const anonB = fn("shop", "d.ts", "<anon>");
   const none = vectors({});

@@ -24,11 +24,11 @@ function fn(name: string, code = `body of ${name}`): NodeFunction {
 
 function recording(fail: (batch: number) => boolean = () => false): Describer & { batches: { id: string; code: string }[][] } {
   const batches: { id: string; code: string }[][] = [];
-  const describer = (async (batch) => {
+  const describer = (async (batch: readonly { id: string; code: string }[]) => {
     batches.push(batch.map(({ id, code }) => ({ id, code })));
     if (fail(batches.length)) throw new Error(`the model refused batch ${batches.length}`);
     return new Map(batch.map(({ id, code }) => [id, `does ${code}`]));
-  }) as Describer & { batches: { id: string; code: string }[][] };
+  }) as unknown as Describer & { batches: { id: string; code: string }[][] };
   describer.batches = batches;
   return describer;
 }

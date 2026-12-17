@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { VerbRefusal, type DoorWords, type VerbContext } from "@storytree/library/verbs";
+import { VerbRefusal, type DoorWords, type VerbContext, type VerbValue } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
 import { readNodeFunctions } from "./functions.js";
@@ -86,7 +86,7 @@ async function inFixture(body: (folder: string, library: Library) => Promise<voi
   }
 }
 
-const run = async (folder: string, library: Library, node: string, input: Record<string, unknown> = {}): Promise<string[]> => {
+const run = async (folder: string, library: Library, node: string, input: Record<string, VerbValue> = {}): Promise<string[]> => {
   const context = { folder, project: "p", session: "s", library, server: undefined } as unknown as VerbContext;
   const answer = await bare.act({ [nodeKey]: node, "no-describe": false, json: false, ...input }, context, WORDS);
   return answer.text.split("\n").filter((line) => line.trim() !== "");

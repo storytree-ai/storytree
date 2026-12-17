@@ -68,7 +68,7 @@ function statusOf(lane: Lane, since: number, { machines, questionTitles, heldOn 
       return { state: owner.length === waiting.length ? "Waiting on you" : "Blocked", why };
     }
     const asked = lane.view.questions.filter(({ fields }) => fields.lifecycle === "open").map(({ fields }) => `question "${fields.title}"`);
-    return asked.length > 0 ? { state: "Waiting on you", why: asked.join(", ") } : { state: "Idle", why: "nothing parked" };
+    return asked.length > 0 ? { state: "Waiting on you", why: asked.join(", ") } : { state: "Idle", why: "nothing queued" };
   };
   if (working.length > 0) return { state: "Working", why: `${working.join("; ")}${landed.length > 0 ? `; also landed ${landed.join(", ")}` : ""}` };
   if (landed.length > 0) {

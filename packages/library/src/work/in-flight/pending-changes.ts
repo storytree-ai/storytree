@@ -178,7 +178,7 @@ export async function applyPending(records: SchemaRecords, work: WorkModel, reti
     }, options);
     residue = { increment: parked.id, changes: unapplied };
   }
-  const summary = `${mark}: ${applied.length} applied${unapplied.length === 0 ? "" : `, ${unapplied.length} parked as residue on ${residue!.increment}`}`;
+  const summary = `${mark}: ${applied.length} applied${unapplied.length === 0 ? "" : `, ${unapplied.length} queued as residue on ${residue!.increment}`}`;
   await records.edit(increment.id, { pending: undefined }, { ...options, reason: summary });
   return { applied, ...(residue === undefined ? {} : { residue }) };
 }

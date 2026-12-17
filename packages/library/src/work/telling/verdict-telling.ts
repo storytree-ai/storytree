@@ -196,7 +196,7 @@ export class VerdictTelling {
       title: `Find why "${test}" flakes, and fix the test`,
       objective: `Find why the test "${test}" fails now and then where a passing run of the same code passes it, and fix the test.`,
       body: [
-        `Parked by ${flake.by}: ${flake.found}, a flake. The red stays where it was seen; this is the one investigation of the test, and each later flake of it, wherever it is found, is added to the evidence below.`,
+        `Queued by ${flake.by}: ${flake.found}, a flake. The red stays where it was seen; this is the one investigation of the test, and each later flake of it, wherever it is found, is added to the evidence below.`,
         "",
         `Test: ${test}${story === null ? "" : ` (story: ${story.fields.title})`}${contract === null ? "" : `; contract: ${contract.fields.title}`}.`,
         "",
@@ -206,7 +206,7 @@ export class VerdictTelling {
         evidence,
       ].join("\n"),
       ...(contract === null ? {} : { links: [contract.id] }),
-      noneNeeded: "A flake investigation finds which capability it touches by investigating the test, so none can be predicted when it is parked.",
+      noneNeeded: "A flake investigation finds which capability it touches by investigating the test, so none can be predicted when it is queued.",
     }, write);
     await this.#records.edit(parked.id, { fixesTest: test }, write);
     return parked.id;

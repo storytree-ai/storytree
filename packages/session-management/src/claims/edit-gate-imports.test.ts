@@ -35,7 +35,7 @@ test("5.40 an edit tool aimed at a file in an imported folder is refused before 
 
       const none = await gate("A", "app/stats/page.tsx");
       assert.equal(none?.refused, "imported", "a session holding no increment is refused");
-      assert.match(refusalMessage(none!), /list it on an increment you hold.*ask the user/s, "the way on: an increment listing it, or the user");
+      assert.match(refusalMessage(none!), /list it on an increment you hold \(queue_increment and make_workspace\).*ask the user/s, "the way on: an increment listing it, or the user");
       assert.equal(await editRefusal(as("A"), checkout, [{ path: path.join(viewer, "app/stats/page.tsx") }], declaredInTests), undefined, "with no imports given, nothing outside the checkout is gated");
 
       const mine = await park("stats page", []);
@@ -189,7 +189,7 @@ test("5.73 on code the map reads (ADR-1324), a refused edit to an imported file 
 
       const unheld = await gate("app/routes.ts");
       assert.equal(unheld?.refused === "imported" ? unheld.drawn : unheld, "on-disk", "a file the map reads, already there");
-      assert.match(refusalMessage(unheld!), new RegExp(`import the folder again \\(import_project with folder ${viewer.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\).*list it on an increment you hold`, "s"), "the way on: import again, then list what holds it");
+      assert.match(refusalMessage(unheld!), new RegExp(`import the folder again \\(import_project with folder ${viewer.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\).*list it on an increment you hold \\(queue_increment and make_workspace\\)`, "s"), "the way on: import again, then list what holds it");
       assert.doesNotMatch(refusalMessage(unheld!), refusedSteps);
 
       const mine = (await library.addIncrement({ arc: arc.id, title: "stats", objective: "stats", body: "stats", capabilities: [stats] })).id;

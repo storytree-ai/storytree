@@ -5,7 +5,7 @@ const TOOLS: Readonly<Record<Exclude<Step, "other">, string>> = {
   orient: "check_setup show_plan open read_context focus list_all_runs stale_claims",
   search: "search_notes find_text",
   claim: "claim make_workspace release attach_workspace",
-  write: "plan_story plan_capability plan_contract plan_arc park_increment park park_arc edit_plan write_note correct correct_note "
+  write: "plan_story plan_capability plan_contract plan_arc queue_increment park_increment park park_arc edit_plan write_note correct correct_note "
     + "correct_question record_friction record_resteer raise_question set_wait clear_wait annotate link reinforce retire "
     + "retire_from_plan retire_question supersede settle_question graduate add_remedies name_session mark_built move_increment "
     + "move_question ready_increment report",

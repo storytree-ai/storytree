@@ -23,5 +23,5 @@ export async function smallFixesArc(library: Pick<Library, "name" | "get" | "cre
 }
 
 export function smallFixesSentence(id: string): string {
-  return `Park a small fix, one that adds or changes no contract, as one increment with a one-line objective on this project's standing small-fixes arc "${id}"; anything bigger goes on an arc of its own.`;
+  return `Queue a small fix, one that adds or changes no contract, as one increment with a one-line objective on this project's standing small-fixes arc "${id}"; anything bigger goes on an arc of its own.`;
 }

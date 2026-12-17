@@ -61,6 +61,7 @@ export const TOOLS = [
   "plugin_contract",
   "prep_questions",
   "present_question",
+  "queue_increment",
   "raise_question",
   "read_context",
   "read_measure",

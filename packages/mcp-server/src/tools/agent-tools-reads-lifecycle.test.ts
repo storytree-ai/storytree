@@ -259,7 +259,7 @@ for (const tool of ["park_increment", "move_increment"] as const) {
       assert.equal(committed, true);
       const saved = await library.get(String(answer.data?.id));
       assert.equal(saved?.type, "increment");
-      assert.ok(answer.text.startsWith(tool === "park_increment" ? "Parked " : "Moved "), answer.text);
+      assert.ok(answer.text.startsWith(tool === "park_increment" ? "Queued " : "Moved "), answer.text);
       assert.match(answer.text, /follow-up arc read.*failed.*Arc connection lost/i);
     });
   });

@@ -268,7 +268,7 @@ function refusalReason(refusal: EditRefusal, after: boolean): string {
       ? "No explored capability covers it yet: draw the capability you mean to change (plan_capability, with the folders and files it covers)"
       : `It is in the explored capability "${refusal.covering.title}" (${refusal.covering.capability})`;
     const listing = refusal.increment === undefined
-      ? "and list it on an increment you hold (park_increment and make_workspace)"
+      ? "and list it on an increment you hold (queue_increment and make_workspace)"
       : `and list it on your increment ${refusal.increment} (edit_plan, or \`storytree arc increment edit ${refusal.increment} --capabilities ${refusal.covering?.capability ?? "<capability>"}\` with the ones it lists already)`;
     return `[storytree] Your edit to ${where}, was refused before it happened: imported code is changed only when your increment names its explored capability, and then only on the user's yes (ADR-0993 D4, ADR-1015). ${covered}, ${listing}, then edit again; or ask the user what to do: change it there, bring that part into storytree, retire it, or leave it.`;
   }
@@ -304,7 +304,7 @@ function severalReason(refusal: Extract<EditRefusal, { refused: "held" | "unlist
 function drawnRefusal(refusal: Extract<EditRefusal, { refused: "imported" }>, where: string): string {
   const lead = `[storytree] Your edit to ${where}, was refused before it happened: imported code is changed only when your increment names the explored capability covering it (ADR-0993 D4, ADR-1015), and no capability covers this file yet. Storytree draws this code's capabilities from its imports (ADR-1324), so none is drawn or widened by hand:`;
   const reimport = `import the folder again (import_project with folder ${refusal.folder})`;
-  const listing = refusal.increment === undefined ? "list it on an increment you hold (park_increment and make_workspace)" : `list the capability that holds it on your increment ${refusal.increment} (edit_plan)`;
+  const listing = refusal.increment === undefined ? "list it on an increment you hold (queue_increment and make_workspace)" : `list the capability that holds it on your increment ${refusal.increment} (edit_plan)`;
   if (refusal.drawn === "unread") return `${lead} the map does not read ${refusal.file}'s language, so no drawing takes it in. Make the change in a file a capability covers${suchOf(refusal)}; or ask the user what to do.`;
   if (refusal.drawn === "on-disk") return `${lead} ${reimport} so the drawing takes ${refusal.file} in, then ${listing}, then edit again; or ask the user what to do.`;
   return `${lead} the drawing takes a file in only once it is written. Make the change in a file a capability covers${suchOf(refusal)}; or ask the user to make ${refusal.file}, then ${reimport} so the drawing takes it in, ${listing}, and edit again.`;

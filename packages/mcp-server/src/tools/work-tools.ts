@@ -14,7 +14,7 @@ const note = z.string().min(1).optional().describe("Why it closed: needed when t
 const releasedBy = (releaser: "owner" | "event"): string => (releaser === "owner" ? "the owner" : "an outside event");
 
 export function registerWorkTools(define: Define): void {
-  parkIncrementTool(define);
+  queueIncrementTools(define);
   closeIncrementTool(define);
   moveIncrementTool(define);
   addRemediesTool(define);
@@ -28,60 +28,75 @@ export function registerWorkTools(define: Define): void {
   retireQuestionTool(define);
 }
 
-function parkIncrementTool(define: Define): void {
+const queueIncrementInput = z.object({
+  arc: id("arc"),
+  title: z.string().min(1).describe("What it is called: a short name"),
+  objective: z.string().min(1).describe("What it delivers, in a sentence"),
+  body: z.string().min(1).describe("The increment itself: how the work breaks down"),
+  capabilities: z.array(z.string().min(1)).optional().describe("The ids of the capabilities the queueing session predicts it changes, and nothing else"),
+  none_needed: z.string().min(1).optional().describe("Why the queueing session predicts no capabilities are needed"),
+  links: z.array(z.string().min(1)).optional().describe("The ids of anything else it cites: its stories, notes or decisions, and the contracts it makes true"),
+  remedies: z.array(z.string().min(1)).optional().describe("The ids of the live friction it remedies: it is born as the fix those friction can be routed to (route: tool), with no add_remedies call; friction that is not live is refused"),
+  held_on: z.array(z.string().min(1)).optional().describe("The ids of open questions it is born held on: it waits on the owner's answer until each is settled"),
+  waits_on: z.array(z.object({ increment: id("increment"), reason: z.string().min(1).describe("Why it waits") })).optional().describe("The increments it is born waiting on: it is not ready until each closes as landed"),
+  wait_for_owner: z.string().min(1).optional().describe("What the owner must do before it can start, in a line: it is born waiting for him until the wait is cleared (clear_wait)"),
+  wait_for_owner_why: z.string().min(1).optional().describe("With wait_for_owner, required: what his action protects or unblocks, in a line"),
+  wait_for_owner_rank: z.number().int().min(1).optional().describe("With wait_for_owner: where it ranks among his actions, 1 first"),
+  machine: z.string().min(1).optional().describe("The one machine that can take it, by the short name Machines knows it by, or \"cloud\" for work only a cloud container can prove (no dispatcher takes it); leave it out when any machine can"),
+  estimate_hours: z.number().positive().optional().describe("The hours its claim should be held, a positive number, which the watcher's time limit uses instead of the default; leave it out to keep the default"),
+  pool: z.literal("never").optional().describe("\"never\": the pool never dispatches it, as a drill's scratch increment; leave it out for ordinary work"),
+  outcome: z.object({ disposition, pr, note }).optional().describe("Only for work that already landed without being queued: how it closed"),
+});
+
+type QueueIncrementArgs = z.output<typeof queueIncrementInput>;
+
+const PARK_INCREMENT_OLD_NAME = " park_increment is queue_increment's old name: call queue_increment.";
+
+function queueIncrementTools(define: Define): void {
   define(
-    "park_increment",
-    "Park an increment of work on an arc, as a proposal: what it is, its objective, and its breakdown in the body. In storytree's own project, the parking session gives the increment's text and contracts to the explorer subagent on Sonnet, then supplies the predicted capabilities list or an explicit none-needed reason; other projects keep the list optional. The list is a prediction: the taking session claims what it actually needs, including capabilities discovered mid-work. Cite its stories, notes or decisions as links. To park work that must wait on the owner, raise the question first (raise_question, with no holds) and park the increment held_on it, so it is held from the moment it exists: parking first and holding it after leaves it open to be claimed in between. Likewise, park a later step of a chain waits_on the step before it, so it is never ready for a moment before a wait is set. Work only the owner can do that is not a decision (a sign-in, a spend, an action on his machine) is parked with wait_for_owner, its note, so it is born waiting for him rather than set_wait after. To record work that landed without ever being parked, give its outcome, and it is born closed. Parking work on a closed arc re-opens it.",
-    z.object({
-      arc: id("arc"),
-      title: z.string().min(1).describe("What it is called: a short name"),
-      objective: z.string().min(1).describe("What it delivers, in a sentence"),
-      body: z.string().min(1).describe("The increment itself: how the work breaks down"),
-      capabilities: z.array(z.string().min(1)).optional().describe("The ids of the capabilities the parking session predicts it changes, and nothing else"),
-      none_needed: z.string().min(1).optional().describe("Why the parking session predicts no capabilities are needed"),
-      links: z.array(z.string().min(1)).optional().describe("The ids of anything else it cites: its stories, notes or decisions, and the contracts it makes true"),
-      remedies: z.array(z.string().min(1)).optional().describe("The ids of the live friction it remedies: it is born as the fix those friction can be routed to (route: tool), with no add_remedies call; friction that is not live is refused"),
-      held_on: z.array(z.string().min(1)).optional().describe("The ids of open questions it is born held on: it waits on the owner's answer until each is settled"),
-      waits_on: z.array(z.object({ increment: id("increment"), reason: z.string().min(1).describe("Why it waits") })).optional().describe("The increments it is born waiting on: it is not ready until each closes as landed"),
-      wait_for_owner: z.string().min(1).optional().describe("What the owner must do before it can start, in a line: it is born waiting for him until the wait is cleared (clear_wait)"),
-      wait_for_owner_why: z.string().min(1).optional().describe("With wait_for_owner, required: what his action protects or unblocks, in a line"),
-      wait_for_owner_rank: z.number().int().min(1).optional().describe("With wait_for_owner: where it ranks among his actions, 1 first"),
-      machine: z.string().min(1).optional().describe("The one machine that can take it, by the short name Machines knows it by, or \"cloud\" for work only a cloud container can prove (no dispatcher takes it); leave it out when any machine can"),
-      estimate_hours: z.number().positive().optional().describe("The hours its claim should be held, a positive number, which the watcher's time limit uses instead of the default; leave it out to keep the default"),
-      pool: z.literal("never").optional().describe("\"never\": the pool never dispatches it, as a drill's scratch increment; leave it out for ordinary work"),
-      outcome: z.object({ disposition, pr, note }).optional().describe("Only for work that already landed without being parked: how it closed"),
-    }),
-    async ({ arc, title, objective, body, capabilities, none_needed, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }, { library, storytree, writer }) => {
-      if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
-      const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
-      if ("refused" in named) return named.refused;
-      const before = (await library.arcView(arc))?.state;
-      const increment = await library.addIncrement({
-        arc,
-        title,
-        objective,
-        body,
-        ...(capabilities === undefined ? {} : { capabilities }),
-        ...(none_needed === undefined ? {} : { noneNeeded: none_needed }),
-        ...(links === undefined ? {} : { links }),
-        ...(remedies === undefined ? {} : { remedies }),
-        ...(held_on === undefined ? {} : { heldOn: held_on }),
-        ...(named.machine === undefined ? {} : { machine: named.machine }),
-        ...(estimate_hours === undefined ? {} : { estimateHours: estimate_hours }),
-        ...(pool === undefined ? {} : { pool }),
-        ...(waits_on === undefined ? {} : { waits: waits_on.map(({ increment: on, reason }) => ({ on, reason })) }),
-        ...(wait_for_owner === undefined ? {} : { waitsFor: [{ releaser: "owner" as const, note: wait_for_owner, ...(wait_for_owner_why === undefined ? {} : { why: wait_for_owner_why }), ...(wait_for_owner_rank === undefined ? {} : { rank: wait_for_owner_rank }) }] }),
-        ...(outcome === undefined ? {} : { outcome: defined(outcome) }),
-      }, writer);
-      const said = outcome === undefined ? `Parked ${quoted(title)} (${increment.id}) as a proposal. ${wait_for_owner === undefined ? "Claim it to start it." : `It waits for the owner: ${wait_for_owner}.`}` : `Recorded ${quoted(title)} (${increment.id}), ${outcome.disposition}.`;
-      const saved = { text: said, data: { id: increment.id } };
-      return afterWrite(saved, async () => {
-        const reopened = before === "closed" && (await library.arcView(arc))?.state === "active" ? ` Its arc ${await arcName(library, arc)} re-opens.` : "";
-        return { ...saved, text: `${said}${reopened}` };
-      });
-    },
+    "queue_increment",
+    "Queue an increment of work on an arc, as a proposal: what it is, its objective, and its breakdown in the body. In storytree's own project, the queueing session gives the increment's text and contracts to the explorer subagent on Sonnet, then supplies the predicted capabilities list or an explicit none-needed reason; other projects keep the list optional. The list is a prediction: the taking session claims what it actually needs, including capabilities discovered mid-work. Cite its stories, notes or decisions as links. To queue work that must wait on the owner, raise the question first (raise_question, with no holds) and queue the increment held_on it, so it is held from the moment it exists: queuing first and holding it after leaves it open to be claimed in between. Likewise, queue a later step of a chain waits_on the step before it, so it is never ready for a moment before a wait is set. Work only the owner can do that is not a decision (a sign-in, a spend, an action on his machine) is queued with wait_for_owner, its note, so it is born waiting for him rather than set_wait after. To record work that landed without ever being queued, give its outcome, and it is born closed. Queuing work on a closed arc re-opens it.",
+    queueIncrementInput,
+    (args, call) => queueIncrement(args, call, ""),
     { writes: true },
   );
+  define(
+    "park_increment",
+    "queue_increment's old name, kept working: it takes the same input and does the same act. Use queue_increment.",
+    queueIncrementInput,
+    (args, call) => queueIncrement(args, call, PARK_INCREMENT_OLD_NAME),
+    { writes: true },
+  );
+}
+
+async function queueIncrement({ arc, title, objective, body, capabilities, none_needed, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }: QueueIncrementArgs, { library, storytree, writer }: Call, oldName: string): Promise<Answer> {
+  if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
+  const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
+  if ("refused" in named) return named.refused;
+  const before = (await library.arcView(arc))?.state;
+  const increment = await library.addIncrement({
+    arc,
+    title,
+    objective,
+    body,
+    ...(capabilities === undefined ? {} : { capabilities }),
+    ...(none_needed === undefined ? {} : { noneNeeded: none_needed }),
+    ...(links === undefined ? {} : { links }),
+    ...(remedies === undefined ? {} : { remedies }),
+    ...(held_on === undefined ? {} : { heldOn: held_on }),
+    ...(named.machine === undefined ? {} : { machine: named.machine }),
+    ...(estimate_hours === undefined ? {} : { estimateHours: estimate_hours }),
+    ...(pool === undefined ? {} : { pool }),
+    ...(waits_on === undefined ? {} : { waits: waits_on.map(({ increment: on, reason }) => ({ on, reason })) }),
+    ...(wait_for_owner === undefined ? {} : { waitsFor: [{ releaser: "owner" as const, note: wait_for_owner, ...(wait_for_owner_why === undefined ? {} : { why: wait_for_owner_why }), ...(wait_for_owner_rank === undefined ? {} : { rank: wait_for_owner_rank }) }] }),
+    ...(outcome === undefined ? {} : { outcome: defined(outcome) }),
+  }, writer);
+  const said = outcome === undefined ? `Queued ${quoted(title)} (${increment.id}) as a proposal. ${wait_for_owner === undefined ? "Claim it to start it." : `It waits for the owner: ${wait_for_owner}.`}${oldName}` : `Recorded ${quoted(title)} (${increment.id}), ${outcome.disposition}.${oldName}`;
+  const saved = { text: said, data: { id: increment.id } };
+  return afterWrite(saved, async () => {
+    const reopened = before === "closed" && (await library.arcView(arc))?.state === "active" ? ` Its arc ${await arcName(library, arc)} re-opens.` : "";
+    return { ...saved, text: `${said}${reopened}` };
+  });
 }
 
 function closeIncrementTool(define: Define): void {
@@ -128,7 +143,7 @@ function moveIncrementTool(define: Define): void {
 function addRemediesTool(define: Define): void {
   define(
     "add_remedies",
-    "Add friction to what an already-parked increment remedies, keeping those it had: the increment is then the fix the friction can be routed to (route: tool). Each friction must be live.",
+    "Add friction to what an already-queued increment remedies, keeping those it had: the increment is then the fix the friction can be routed to (route: tool). Each friction must be live.",
     z.object({ increment: id("increment"), frictions: z.array(z.string().min(1)).min(1).describe("The ids of the friction it remedies") }),
     async ({ increment, frictions }, { library, writer }) => {
       const had = (await library.get(increment))?.fields as { remedies?: string[] } | undefined;
@@ -230,7 +245,7 @@ function clearWaitTool(define: Define): void {
 function raiseQuestionTool(define: Define): void {
   define(
     "raise_question",
-    "Raise a question for the owner on an arc, instead of only asking in chat: what is at stake, the question, the context they need to answer it cold, and the options. Link the research and records it cites, so its reader reaches them from the question. Name the increments that cannot go on until they answer: those wait on the owner until it is settled, and your claims on those on this arc, with the capabilities you took for them, are released. For work not yet parked, raise the question first and then park the increment held_on it (park_increment), never park it first and hold it after.",
+    "Raise a question for the owner on an arc, instead of only asking in chat: what is at stake, the question, the context they need to answer it cold, and the options. Link the research and records it cites, so its reader reaches them from the question. Name the increments that cannot go on until they answer: those wait on the owner until it is settled, and your claims on those on this arc, with the capabilities you took for them, are released. For work not yet queued, raise the question first and then queue the increment held_on it (queue_increment), never queue it first and hold it after.",
     z.object({
       arc: id("arc"),
       title: z.string().min(1).describe("A short name for it"),

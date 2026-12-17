@@ -18,6 +18,7 @@
     "./verbs": "./src/verbs.ts",
     "./pin-verbs": "./src/pins/verbs.ts",
     "./pins": "./src/pins/pins.ts",
+    "./twin-verbs": "./src/twins/verbs.ts",
     "./stores": "./src/code-survey/stores.ts"
   },
   "scripts": {
@@ -68,6 +69,10 @@
       {
         "from": "./pin-verbs",
         "export": "PIN_FAMILIES"
+      },
+      {
+        "from": "./twin-verbs",
+        "export": "TWIN_FAMILIES"
       }
     ],
     "storyKinds": [

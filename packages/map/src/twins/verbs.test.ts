@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { VerbRefusal, type DoorWords, type VerbContext, type VerbValue } from "@storytree/library/verbs";
+import { removeTemp } from "@storytree/test-waits";
+
+import { readNodeFunctions } from "./functions.js";
+import { TWIN_FAMILIES } from "./verbs.js";
+
+const WORDS: DoorWords = { door: "command", say: (step) => step.command ?? step.tool! };
+const posixOnly = process.platform === "win32" ? "platform:win32: the stand-in claude is an executable script, which Windows does not run" : false;
+
+const sorter = (name: string): string => `export function ${name}(items, factor) {
+  const out = [];
+  for (const item of items) {
+    out.push(order(item) * factor + item.length - 1);
+  }
+  return out.length > 0 ? out : null;
+}
+`;
+
+const FILES = {
+  "packages/shop/src/a.ts": sorter("sortRowsA"),
+  "packages/shop/src/b.ts": sorter("sortRowsB"),
+  "packages/shop/src/c.ts": `export function sendMail(text, limit) {
+  let count = 0;
+  while (count < limit && text.length > count) {
+    if (text.charCodeAt(count) === 10) { break; }
+    count += 2;
+  }
+  return text.slice(0, count).trim() + "..." + count;
+}
+`,
+  "packages/shop/src/d.ts": `export async function archiveAll(path, options) {
+  try {
+    const data = await readFile(path, "utf8");
+    const parsed = JSON.parse(data);
+    return Object.keys(parsed).filter((key) => options.has(key)).length;
+  } catch (error) {
+    throw new Error("cannot read " + path + ": " + error.message);
+  }
+}
+`,
+};
+
+const SORTS = "Sorts rows by their order";
+const MAIL = "Sends mail from text";
+
+interface Library {
+  functionDescriptions(hashes: readonly string[]): Promise<Map<string, { hash: string; description: string; model: string }>>;
+  recordFunctionDescriptions(descriptions: readonly { hash: string; description: string; model: string }[]): Promise<void>;
+  embedTexts(texts: readonly string[]): Promise<Float32Array[]>;
+}
+
+function standInLibrary(): Library {
+  const kept = new Map<string, { hash: string; description: string; model: string }>();
+  return {
+    async functionDescriptions(hashes) {
+      return new Map(hashes.flatMap((hash) => (kept.has(hash) ? [[hash, kept.get(hash)!] as const] : [])));
+    },
+    async recordFunctionDescriptions(descriptions) {
+      for (const description of descriptions) if (!kept.has(description.hash)) kept.set(description.hash, { ...description });
+    },
+    async embedTexts(texts) {
+      return texts.map((text) => (text === SORTS ? Float32Array.of(1, 0, 0) : text === MAIL ? Float32Array.of(0, 1, 0) : Float32Array.of(0, 0, 1)));
+    },
+  };
+}
+
+const bare = TWIN_FAMILIES.find((family) => family.name === "twins")!.bare!;
+const nodeKey = Object.entries(bare.inputs).find(([, input]) => input.kind === "text" && input.word === 0)![0];
+
+async function inFixture(body: (folder: string, library: Library) => Promise<void>): Promise<void> {
+  const folder = await mkdtemp(path.join(tmpdir(), "twins-verb-"));
+  for (const [name, text] of Object.entries(FILES)) {
+    await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
+    await writeFile(path.join(folder, name), text);
+  }
+  try {
+    await body(folder, standInLibrary());
+  } finally {
+    await removeTemp(folder);
+  }
+}
+
+const run = async (folder: string, library: Library, node: string, input: Record<string, VerbValue> = {}): Promise<string[]> => {
+  const context = { folder, project: "p", session: "s", library, server: undefined } as unknown as VerbContext;
+  const answer = await bare.act({ [nodeKey]: node, "no-describe": false, json: false, ...input }, context, WORDS);
+  return answer.text.split("\n").filter((line) => line.trim() !== "");
+};
+
+test("11.5 · twins is a bare verb, family twins at order 18, taking a node, --no-describe and --json", () => {
+  assert.deepEqual(TWIN_FAMILIES.map(({ name, order }) => [name, order]), [["twins", 18]]);
+  assert.equal(bare.inputs["no-describe"]?.kind, "switch");
+  assert.equal(bare.inputs.json?.kind, "switch");
+});
+
+test("11.5 · an unknown node is refused as a misuse before the library is read", async () => {
+  const unopened = new Proxy({}, { get: (_target, name) => { throw new Error(`the library was read: ${String(name)}`); } });
+  await inFixture(async (folder) => {
+    const context = { folder, project: "p", session: "s", library: unopened, server: unopened } as unknown as VerbContext;
+    const error = await bare.act({ [nodeKey]: "nope", "no-describe": true, json: false }, context, WORDS).then(() => undefined, (thrown: unknown) => thrown);
+    assert.ok(error instanceof VerbRefusal, String(error));
+    assert.equal(error.misuse, true);
+    assert.ok(error.message.includes("nope"), error.message);
+  });
+});
+
+test("11.5 · --no-describe prints the list from what the table holds, naming the functions without a description, and runs no describer", async () => {
+  const previous = process.env.STORYTREE_DESCRIBER_COMMAND;
+  process.env.STORYTREE_DESCRIBER_COMMAND = "/nonexistent/claude";
+  try {
+    await inFixture(async (folder, library) => {
+      const none = await run(folder, library, "shop", { "no-describe": true });
+      assert.equal(none[0], "shop: 4 functions, 0 described, 4 without a description, 1 pairs");
+      assert.equal(none.length, 2);
+      assert.equal(none[1]!.trim().split(/\s+/)[0], "-", "a structural twin has no similarity");
+      assert.ok(none[1]!.includes("src/a.ts:1 sortRowsA") && none[1]!.includes("src/b.ts:1 sortRowsB") && none[1]!.includes("structure"), none[1]);
+
+      const hashes = new Map((await readNodeFunctions(path.join(folder, "packages/shop"), "shop")).map((entry) => [entry.name, entry.hash]));
+      await library.recordFunctionDescriptions([
+        { hash: hashes.get("sortRowsA")!, description: SORTS, model: "seed" },
+        { hash: hashes.get("sortRowsB")!, description: SORTS, model: "seed" },
+        { hash: hashes.get("sendMail")!, description: MAIL, model: "seed" },
+      ]);
+
+      const seeded = await run(folder, library, "shop", { "no-describe": true });
+      assert.equal(seeded[0], "shop: 4 functions, 3 described, 1 without a description, 1 pairs");
+      assert.equal(seeded.length, 2);
+      assert.notEqual(seeded[1]!.trim().split(/\s+/)[0], "-", "a description twin has its similarity first");
+      assert.ok(seeded[1]!.includes("description") && seeded[1]!.includes("src/a.ts:1 sortRowsA") && seeded[1]!.includes("src/b.ts:1 sortRowsB"), seeded[1]);
+    });
+  } finally {
+    if (previous === undefined) delete process.env.STORYTREE_DESCRIBER_COMMAND;
+    else process.env.STORYTREE_DESCRIBER_COMMAND = previous;
+  }
+});
+
+test("11.5 · without --no-describe it describes the undescribed functions first, then prints the list from the table, and a second run asks the describer for none", { skip: posixOnly }, async () => {
+  const scratch = await mkdtemp(path.join(tmpdir(), "twins-describer-"));
+  const command = path.join(scratch, "claude");
+  const calls = path.join(scratch, "calls.log");
+  await writeFile(command, `#!${process.execPath}
+const fs = require("node:fs");
+const stdin = fs.readFileSync(0, "utf8");
+fs.appendFileSync(process.env.RECORD_TO, "called\\n");
+const sections = stdin.split(/^### /m).slice(1);
+const describe = (code) => code.includes("sortRows") ? ${JSON.stringify(SORTS)} : code.includes("sendMail") ? ${JSON.stringify(MAIL)} : "Archives every key";
+process.stdout.write(sections.map((section) => { const [id, ...code] = section.split("\\n"); return JSON.stringify({ id, d: describe(code.join("\\n")) }); }).join("\\n") + "\\n");
+`);
+  await chmod(command, 0o755);
+  const saved = { command: process.env.STORYTREE_DESCRIBER_COMMAND, record: process.env.RECORD_TO, token: process.env.CLAUDE_CODE_OAUTH_TOKEN };
+  Object.assign(process.env, { STORYTREE_DESCRIBER_COMMAND: command, RECORD_TO: calls, CLAUDE_CODE_OAUTH_TOKEN: "lane-token" });
+  try {
+    await inFixture(async (folder, library) => {
+      const first = await run(folder, library, "shop");
+      assert.equal(first[0], "shop: 4 functions, 4 described, 0 without a description, 1 pairs");
+      assert.ok(first[1]!.includes("description") && first[1]!.includes("sortRowsA") && first[1]!.includes("sortRowsB"), first[1]);
+      assert.equal((await readFile(calls, "utf8")).trim().split("\n").length, 1);
+
+      assert.deepEqual(await run(folder, library, "shop"), first);
+      assert.equal((await readFile(calls, "utf8")).trim().split("\n").length, 1, "the second run found every description in the table");
+    });
+  } finally {
+    for (const [key, value] of [["STORYTREE_DESCRIBER_COMMAND", saved.command], ["RECORD_TO", saved.record], ["CLAUDE_CODE_OAUTH_TOKEN", saved.token]] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await removeTemp(scratch);
+  }
+});

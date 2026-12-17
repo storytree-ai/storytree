@@ -149,4 +149,11 @@ export const PROJECT_SCHEMA: readonly string[] = [
 
   `ALTER TABLE record ADD COLUMN IF NOT EXISTS quiet_seq bigint`,
   `CREATE INDEX IF NOT EXISTS record_quiet_seq_idx ON record (quiet_seq) WHERE quiet_seq IS NOT NULL`,
+
+  `CREATE TABLE IF NOT EXISTS function_description (
+    code_hash   text PRIMARY KEY,
+    description text NOT NULL,
+    model       text NOT NULL,
+    written_at  timestamptz NOT NULL DEFAULT now()
+  )`,
 ];

@@ -1,7 +1,7 @@
 import { checkMessageLinks } from "./message-links.js";
 import { couldBeId, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
-export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined };
+export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined };
 
 export interface FyiStore {
   get(id: string): Promise<SchemaRecord | null>;
@@ -94,10 +94,14 @@ function withoutOwnId<T extends { readonly replaces?: readonly string[] | undefi
 
 export function fyiMethods(records: FyiStore): FyiInbox {
   return {
-    async recordFyi({ at, ...fyi }, options = {}) {
+    async recordFyi({ at, arc: given, ...fyi }, options = {}) {
       await checkMessageLinks(records, fyi);
       const about = couldBeId(fyi.about) ? await records.get(fyi.about) : null;
-      const arc = await arcOf(records, about);
+      const named = given === undefined ? undefined : couldBeId(given) ? await records.get(given) : null;
+      if (given !== undefined && named?.type !== "arc") throw new RangeError(`no arc ${given}; nothing was recorded`);
+      const aboutArc = await arcOf(records, about);
+      if (given !== undefined && aboutArc !== undefined && aboutArc !== given) throw new RangeError(`${fyi.about} is on ${aboutArc}, not ${given}; nothing was recorded`);
+      const arc = aboutArc ?? given;
       const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }) };
       if (about?.type === "research" || about?.type === "experiment") {
         const unheard = (await records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);

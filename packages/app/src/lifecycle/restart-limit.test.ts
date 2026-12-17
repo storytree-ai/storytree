@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { background } from "../lifecycle/background.js";
+import { background } from "./background.js";
 import { RESTARTS_IN_A_ROW, restartLimit, RestartsStopped, STABLE_AFTER_MS } from "./restart-limit.js";
 
 const NEWER = { execPath: "/runtime/b/electron", args: ["/runtime/b/app"] };
@@ -26,7 +26,7 @@ async function startAndRestart(file: string): Promise<{ restarted: boolean; stop
   }
 }
 
-test("4.35 after five restarts in a row the app stops restarting itself: the sixth stops nothing and is refused, and a start that stays up resets the count", async (t) => {
+test("1.49 after five restarts in a row the app stops restarting itself: the sixth stops nothing and is refused, and a start that stays up resets the count", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const dir = mkdtempSync(path.join(tmpdir(), "restart-limit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

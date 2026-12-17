@@ -38,7 +38,7 @@ function onRenderer(): Promise<Served> {
   })();
 }
 
-test("2.8 · the left rail and the forest beside it start directly below the 48 px app bar, the rail to the window's bottom and the forest never under it", { timeout: 600_000 }, async () => {
+test("13.1 · the left rail and the forest beside it start directly below the 48 px app bar, the rail to the window's bottom and the forest never under it", { timeout: 600_000 }, async () => {
   const { browser, origin, bridge } = await onRenderer();
   for (const viewport of [{ width: 1440, height: 960 }, { width: 900, height: 700 }]) {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1, colorScheme: "dark" });
@@ -59,7 +59,7 @@ test("2.8 · the left rail and the forest beside it start directly below the 48 
   }
 });
 
-test("2.46 · while the left rail is resized, collapsed or shown again, the map fills exactly the space beside it, with no gap and no overlap", { timeout: 600_000 }, async () => {
+test("13.21 · while the left rail is resized, collapsed or shown again, the map fills exactly the space beside it, with no gap and no overlap", { timeout: 600_000 }, async () => {
   const pictures = process.env.RAIL_PICTURES;
   if (pictures) mkdirSync(pictures, { recursive: true });
   const { browser, origin, bridge } = await onRenderer();

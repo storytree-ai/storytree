@@ -16,7 +16,7 @@ after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 type Box = { top: number; bottom: number; height: number };
 type Laid = { rail: Box; panel: Box; lower: Box; lowerShown: boolean; list: { scrollHeight: number; clientHeight: number } };
 
-test("2.72 · the left rail's lower section sits after its tab panels, takes no height empty, and filled leaves the panels the rest to scroll in; collapsing the rail hides it", async t => {
+test("13.29 · the left rail's lower section sits after its tab panels, takes no height empty, and filled leaves the panels the rest to scroll in; collapsing the rail hides it", async t => {
   const source = await readFile(path.join(import.meta.dirname, "rail.ts"), "utf8");
   const browser = await retryStep(
     { diagnostic: message => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) },

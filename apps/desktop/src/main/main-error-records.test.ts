@@ -146,7 +146,7 @@ test("9.6 while the user's library holds an app error not yet marked submitted, 
   }
 });
 
-test("4.35 when the app stops restarting itself after five restarts in a row, the stop is recorded as an error in the user's own library and asks to be reported, on an install whose records predate it too", async (t) => {
+test("1.49 when the app stops restarting itself after five restarts in a row, the stop is recorded as an error in the user's own library and asks to be reported, on an install whose records predate it too", async (t) => {
   const database = `storytree-app-errors-t-${randomBytes(4).toString("hex")}`;
   const dir = mkdtempSync(path.join(tmpdir(), "restart-limit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

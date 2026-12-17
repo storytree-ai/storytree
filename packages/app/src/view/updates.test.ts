@@ -37,7 +37,7 @@ test("4.4 a restart held by the library's writing says it waits for a snapshot o
   assert.doesNotMatch(detail, /quiet moment/);
 });
 
-test("4.9 a failed update says its reason and that the running app is unchanged", () => {
+test("12.9 a failed update says its reason and that the running app is unchanged", () => {
   const [title, detail] = updateText({ ...at, phase: "failed", reason: "The build stopped at typecheck." });
   assert.notEqual(title, "");
   assert.match(detail, /The build stopped at typecheck\./);
@@ -250,7 +250,7 @@ test("4.34 the Update channel names the stable build and the day it was publishe
   without.stop();
 });
 
-test("4.49 the Updates section names the build running once, under its lead, apart from a build waiting and the channel's", async () => {
+test("12.12 the Updates section names the build running once, under its lead, apart from a build waiting and the channel's", async () => {
   const window = new Window();
   const host = window.document.createElement("div");
   host.innerHTML = renderAppMenu();
@@ -299,7 +299,7 @@ function updatesSection(t: TestContext) {
   return { window, host, logged };
 }
 
-test("4.29 a failed first read shows the Update channel, When updates install and Open at sign-in with the failure, and logs it, instead of hiding them", async (t) => {
+test("12.10 a failed first read shows the Update channel, When updates install and Open at sign-in with the failure, and logs it, instead of hiding them", async (t) => {
   const { host, logged } = updatesSection(t);
   const refused = new Error("the main process did not answer");
   const signIn = mountSignIn(host as unknown as HTMLElement, { read: async () => { throw refused; }, set: async () => { throw new Error("unused"); } });
@@ -318,7 +318,7 @@ test("4.29 a failed first read shows the Update channel, When updates install an
   signIn.stop(); install.stop(); channel.stop();
 });
 
-test("4.29 a refused change in the Updates section and a failed update check are logged as well as shown", async (t) => {
+test("12.10 a refused change in the Updates section and a failed update check are logged as well as shown", async (t) => {
   const { window, host, logged } = updatesSection(t);
   const refused = new Error("the settings file is read-only");
   const signIn = mountSignIn(host as unknown as HTMLElement, { read: async () => ({ available: true, on: false }), set: async () => { throw refused; } });
@@ -345,7 +345,7 @@ test("4.29 a refused change in the Updates section and a failed update check are
   signIn.stop(); install.stop(); channel.stop(); updates.stop();
 });
 
-test("4.29 Open at sign-in and its error line are not displayed while hidden", async (t) => {
+test("12.10 Open at sign-in and its error line are not displayed while hidden", async (t) => {
   const { window, host } = updatesSection(t);
   const style = window.document.createElement("style");
   style.textContent = appMenuStyles;
@@ -360,7 +360,7 @@ test("4.29 Open at sign-in and its error line are not displayed while hidden", a
   signIn.stop();
 });
 
-test("4.47 an update waiting with no build named still reads as an update ready, and nothing waiting reads as nothing", async () => {
+test("12.11 an update waiting with no build named still reads as an update ready, and nothing waiting reads as nothing", async () => {
   const window = new Window();
   const host = window.document.createElement("div");
   host.innerHTML = renderAppMenu();

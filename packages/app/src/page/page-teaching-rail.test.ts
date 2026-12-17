@@ -4,7 +4,7 @@ import type { AnnotatedTree } from "@storytree/library";
 
 import { page, settled, story, tree } from "./testing/page-fixture.js";
 
-test("2.29 · teaching cards hear whether the project on show is the factory and whether its Library is on, and each card is placed beside its target", async (t) => {
+test("13.11 · teaching cards hear whether the project on show is the factory and whether its Library is on, and each card is placed beside its target", async (t) => {
   const islands = [{ story: story.id, x: 10, y: 20, visible: true, box: { left: 0, top: 10, right: 20, bottom: 30 } }, { story: "story_unboxed", x: 1, y: 2, visible: true },
     { story: "story_behind", x: 40, y: 50, visible: false, box: { left: 30, top: 40, right: 50, bottom: 60 } }, { story: "story_near", x: 70, y: 80, visible: true, box: { left: 60, top: 70, right: 80, bottom: 90 } }];
   const on = page(t, {
@@ -72,7 +72,7 @@ test("2.29 · teaching cards hear whether the project on show is the factory and
   assert.deepEqual(reading({ kind: "arc" }).map(box => box.left), [100, 500, 600, 1400], "the bar's gear, which a card never covers");
 });
 
-test("2.29 · a card about the map keeps off the whole rail; a card about the plan keeps off its tabs and what its panel shows, down to the last line drawn", async (t) => {
+test("13.11 · a card about the map keeps off the whole rail; a card about the plan keeps off its tabs and what its panel shows, down to the last line drawn", async (t) => {
   const on = page(t);
   await settled();
   on.land();
@@ -100,7 +100,7 @@ test("2.29 · a card about the map keeps off the whole rail; a card about the pl
   assert.deepEqual(reading({ kind: "arc" }), []);
 });
 
-test("2.30 · each start mark is sent once, and what the forest drew joins the page's census", async (t) => {
+test("13.12 · each start mark is sent once, and what the forest drew joins the page's census", async (t) => {
   const on = page(t);
   await settled();
   on.body.dataset.drew = JSON.stringify({ arcs: ["arc_1"] });
@@ -117,7 +117,7 @@ test("2.30 · each start mark is sent once, and what the forest drew joins the p
   assert.ok(Array.isArray(drew.stories) && drew.stories.includes(story.id));
 });
 
-test("2.39 · the sessions list and the arcs each mount in their tab of one left rail, Arcs on show at first, the tab chosen kept per project, and the Arcs tab badges what waits on the owner", async (t) => {
+test("13.14 · the sessions list and the arcs each mount in their tab of one left rail, Arcs on show at first, the tab chosen kept per project, and the Arcs tab badges what waits on the owner", async (t) => {
   const on = page(t);
   await settled();
   const rail = () => on.content.querySelector<HTMLElement>(".side-rail")!;
@@ -169,7 +169,7 @@ test("2.39 · the sessions list and the arcs each mount in their tab of one left
   assert.ok(on.content.querySelector(".side-rail") === null, "with both off there is no rail");
 });
 
-test("2.41 · the arcs mount once the forest has asked its first tree read, at its first news or its first failed read, so their drawing never holds that read back", async (t) => {
+test("13.16 · the arcs mount once the forest has asked its first tree read, at its first news or its first failed read, so their drawing never holds that read back", async (t) => {
   const on = page(t);
   await settled();
   const project = on.last();
@@ -200,7 +200,7 @@ test("2.41 · the arcs mount once the forest has asked its first tree read, at i
   assert.ok(site.hosts.arcs === undefined, "news reaching a project the user has left mounts no arcs in it");
 });
 
-test("2.47 · the arc opened in the Arcs tab rings its open work on the map, and closing it rings none", async (t) => {
+test("13.22 · the arc opened in the Arcs tab rings its open work on the map, and closing it rings none", async (t) => {
   const on = page(t);
   await settled();
   on.heard();
@@ -212,7 +212,7 @@ test("2.47 · the arc opened in the Arcs tab rings its open work on the map, and
   assert.deepEqual(project.view.circledContracts, [["contract_a"], undefined], "the contracts its open work links, whose edges' gates the map rings");
 });
 
-test("2.57 · a click on an open-work row of the story panel puts the Arcs tab on show and asks the arcs to open that increment", async (t) => {
+test("13.26 · a click on an open-work row of the story panel puts the Arcs tab on show and asks the arcs to open that increment", async (t) => {
   const on = page(t);
   await settled();
   on.heard();
@@ -226,7 +226,7 @@ test("2.57 · a click on an open-work row of the story panel puts the Arcs tab o
   assert.deepEqual(project.increments, ["inc-1"], "and the arcs open the increment");
 });
 
-test("2.55 · while a project's forest is on show the page mounts CI health's figures in the rail's lower section, none over the map, stops them when the project changes, and a teaching card keeps clear of them", async (t) => {
+test("13.25 · while a project's forest is on show the page mounts CI health's figures in the rail's lower section, none over the map, stops them when the project changes, and a teaching card keeps clear of them", async (t) => {
   const on = page(t);
   await settled();
   const site = on.last();
@@ -254,7 +254,7 @@ test("2.55 · while a project's forest is on show the page mounts CI health's fi
   assert.ok(on.last().mounted.includes("ci-times"));
 });
 
-test("2.55 · with neither the sessions nor the arcs surface on there is no rail and the figures are not mounted", async (t) => {
+test("13.25 · with neither the sessions nor the arcs surface on there is no rail and the figures are not mounted", async (t) => {
   const on = page(t, { readSurfaces: async () => ({ ok: true, value: [{ id: "arcs", on: false, settings: [] }, { id: "sessions", on: false, settings: [] }] as never }) });
   await settled();
   const site = on.last();
@@ -264,7 +264,7 @@ test("2.55 · with neither the sessions nor the arcs surface on there is no rail
   assert.equal(on.content.querySelector(".ci-times"), null, "nothing of them over the map either");
 });
 
-test("2.62 · the page draws the shared stores the plan's store links name, and a picked store opens its panel in the story panel's slot, drawn with the plan last read so it says who touches it, whose close deselects it", async (t) => {
+test("13.27 · the page draws the shared stores the plan's store links name, and a picked store opens its panel in the story panel's slot, drawn with the plan last read so it says who touches it, whose close deselects it", async (t) => {
   const on = page(t);
   await settled();
   const shop = { address: "postgres://db/shop" };

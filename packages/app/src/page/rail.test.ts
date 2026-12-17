@@ -31,7 +31,7 @@ function open(storage: Pick<Storage, "getItem" | "setItem"> = memory(), width = 
   };
 }
 
-test("2.42 · the left rail's right edge is a handle that resizes it, by dragging or by the arrow keys, between a minimum its contents stay readable at and a maximum that leaves the map usable", () => {
+test("13.17 · the left rail's right edge is a handle that resizes it, by dragging or by the arrow keys, between a minimum its contents stay readable at and a maximum that leaves the map usable", () => {
   const on = open();
   assert.equal(on.handle.tabIndex, 0, "the handle takes the focus");
   assert.equal(on.handle.getAttribute("aria-orientation"), "vertical");
@@ -68,7 +68,7 @@ test("2.42 · the left rail's right edge is a handle that resizes it, by draggin
   assert.ok(narrow.now() <= Number(narrow.handle.getAttribute("aria-valuemax")), "a narrow window opens it no wider than the map allows");
 });
 
-test("2.43 · dragging the rail's handle left past a threshold below its minimum collapses the rail away, and releasing above the threshold snaps it to at least the minimum", () => {
+test("13.18 · dragging the rail's handle left past a threshold below its minimum collapses the rail away, and releasing above the threshold snaps it to at least the minimum", () => {
   const on = open();
   on.drag(384, 300);
   on.pointer("pointerdown", 300);
@@ -90,7 +90,7 @@ test("2.43 · dragging the rail's handle left past a threshold below its minimum
   assert.equal(on.now(), 450);
 });
 
-test("2.44 · a sidebar toggle in the app bar, and Ctrl+B, show and hide the left rail, and showing it again restores the last width dragged to", () => {
+test("13.19 · a sidebar toggle in the app bar, and Ctrl+B, show and hide the left rail, and showing it again restores the last width dragged to", () => {
   const on = open();
   assert.equal(on.toggle.getAttribute("aria-expanded"), "true");
   assert.equal(on.toggle.getAttribute("aria-controls"), on.side().id);
@@ -130,7 +130,7 @@ test("2.44 · a sidebar toggle in the app bar, and Ctrl+B, show and hide the lef
   assert.equal(on.width(), "", "a stopped rail hears no shortcut");
 });
 
-test("2.45 · the left rail's width and whether it is collapsed are kept in the page's storage across launches, and a storage that is empty or throws falls back to the default width, shown", () => {
+test("13.20 · the left rail's width and whether it is collapsed are kept in the page's storage across launches, and a storage that is empty or throws falls back to the default width, shown", () => {
   const storage = memory();
   const first = open(storage);
   first.drag(384, 480);
@@ -153,7 +153,7 @@ test("2.45 · the left rail's width and whether it is collapsed are kept in the 
   assert.deepEqual([garbled.side().hidden, garbled.now()], [false, 432], "a kept value it cannot read is the default");
 });
 
-test("2.57 · the rail shows a tab asked for from outside, shown again if it was collapsed", () => {
+test("13.26 · the rail shows a tab asked for from outside, shown again if it was collapsed", () => {
   const on = open();
   on.document.querySelector<HTMLButtonElement>('[data-rail-tab="sessions"]')!.click();
   on.toggle.click();

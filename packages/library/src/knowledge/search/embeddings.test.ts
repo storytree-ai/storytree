@@ -119,6 +119,35 @@ test("14.10 · no local place, an inaccessible path or a corrupt cache still rea
   }
 });
 
+test("14.10 · a cached vector that is empty or whose length is not a multiple of 4 bytes is read from Postgres instead", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "storytree-vectors-"));
+  try {
+    await withCountedProject(async ({ pool }, received) => {
+      const file = path.join(folder, "vectors.sqlite");
+      const expected = new Map([
+        ["empty", Float32Array.of(1, 2)],
+        ["misaligned", Float32Array.of(3, 4)],
+        ["sound", Float32Array.of(5, 6)],
+      ]);
+      await new PgVectors(pool, file, domain).put("model", expected);
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(file);
+      try {
+        const plant = db.prepare("UPDATE embedding_v2 SET vector = ? WHERE model = 'model' AND key = ?");
+        assert.equal(Number(plant.run(new Uint8Array(0), "empty").changes), 1);
+        assert.equal(Number(plant.run(new Uint8Array(5), "misaligned").changes), 1);
+      } finally {
+        db.close();
+      }
+      const before = received();
+      assert.deepEqual(await new PgVectors(pool, file, domain).get("model", ["empty", "misaligned", "sound"]), expected);
+      assert.ok(received() > before, "the damaged rows are answered by the server");
+    });
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
 function workerHarness(t: TestContext) {
   const started = performance.now();
   const phase = (message: string) => t.diagnostic(`vectors +${Math.round(performance.now() - started)} ms: ${message}`);

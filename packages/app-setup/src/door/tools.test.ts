@@ -7,7 +7,7 @@ import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { connect } from "@storytree/library";
 
-import { setUpProject } from "./project/making.js";
+import { setUpProject } from "../project/making.js";
 import { setupToolParts } from "./tools.js";
 
 type Tool = (args: Record<string, unknown>, call: never) => Promise<{ text: string; refused?: boolean }>;
@@ -100,7 +100,7 @@ test("12.1 · import_project's reply asks the agent to name and describe the cap
   });
 });
 
-test("12.11 · each App setup tool that writes a library, handed a library other than the folder's project, is refused naming the folder's project, reading and writing nothing (ADR-1348 D3)", async () => {
+test("19.1 · each App setup tool that writes a library, handed a library other than the folder's project, is refused naming the folder's project, reading and writing nothing (ADR-1348 D3)", async () => {
   const tools = setupTools();
   const unread = () => { throw new Error("read"); };
   const call = { library: new Proxy({}, { get: (_library, key) => (key === "name" ? "shops-factory" : unread()) }), storytree: new Proxy({}, { get: unread }), project: "shop", folder: path.resolve("/nowhere-here") } as never;

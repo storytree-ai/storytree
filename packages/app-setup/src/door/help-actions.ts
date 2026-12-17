@@ -11,9 +11,9 @@ import { deliveredCommand, deliveredCommandIfAny } from "../connect/installed.js
 import { CODEX_TRUST_STEP, runSetupCheck } from "../setup/index.js";
 import type { Library, Storytree } from "@storytree/library";
 import { addProject, deleteProject, projectFolder, projectInView, removeProject, whoLoses, type ProjectRecords } from "../project/index.js";
-import { AGENT_SEARCH_SECONDS, type AgentConnection, type ProjectSentence, type SetupHelpBridge } from "./bridge.js";
+import { AGENT_SEARCH_SECONDS, type AgentConnection, type ProjectSentence, type SetupHelpBridge } from "../view/bridge.js";
 import { openFeedbackDraft } from "../journey-events/feedback.js";
-import { readShippedLicense } from "./license.js";
+import { readShippedLicense } from "../help/license.js";
 
 const SENTENCE_ACTOR = "storytree app (Settings → Projects)";
 const NOT_INSTALLED = "Connecting your coding agents is for installed copies: this copy was not delivered by the storytree installer, so it has no tools of its own to connect them to. Install storytree to connect them, or, to try it from a checkout, use a dev home (`pnpm --filter @storytree/app-setup dev-home`, see packages/app-setup/src/connect/README.md).";

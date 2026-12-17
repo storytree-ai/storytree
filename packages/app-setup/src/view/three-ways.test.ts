@@ -8,7 +8,7 @@ import { setUpProject } from "../project/making.js";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { projectsOnThisComputer } from "../project/index.js";
-import { setupHelpActions } from "./actions.js";
+import { setupHelpActions } from "../door/help-actions.js";
 
 test("3.3 a project added from the app and one set up in its folder (by the terminal or the agent) both appear in the running app's list, and either one opens", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-three-ways-")));

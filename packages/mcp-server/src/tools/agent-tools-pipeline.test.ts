@@ -30,7 +30,7 @@ test("app-setup 11.1 on GitHub, wire_pipeline writes storytree's workflow: the p
   });
 });
 
-test("app-setup 12.11 App setup's tools that write a library take the project they write to: wire_pipeline naming none, or its factory, is refused and writes no workflow; naming the folder's own project writes it (ADR-1348 D3)", async () => {
+test("app-setup 19.1 App setup's tools that write a library take the project they write to: wire_pipeline naming none, or its factory, is refused and writes no workflow; naming the folder's own project writes it (ADR-1348 D3)", async () => {
   await withProject(async ({ folder, library }) => {
     const factory = uniqueProjectName();
     const storytree = await connect({ url: testServerUrl() });

@@ -1,4 +1,4 @@
-import type { SetupHelpBridge } from "../help/bridge.js";
+import type { SetupHelpBridge } from "./bridge.js";
 import { sayProjectGone } from "./add-project.js";
 
 type Deletion = { deleted: null } | { deleted: string; snapshot?: string } | { failed: string };

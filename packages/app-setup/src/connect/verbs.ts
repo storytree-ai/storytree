@@ -1,6 +1,20 @@
-import { verb, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import type { Library, Storytree } from "@storytree/library";
+import { verb, VerbRefusal, type Verb, type VerbContext, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 
-import type { SetupVerbContext } from "../verbs.js";
+export interface SetupJourney {
+  projectCreated(): void;
+  agentConnected(): void;
+}
+
+export interface SetupVerbContext extends VerbPlace {
+  readonly script?: string;
+  readonly journey?: () => Promise<SetupJourney>;
+}
+
+export interface ImportVerbContext extends VerbContext, Pick<SetupVerbContext, "script" | "journey"> {
+  readonly library: Library;
+  readonly server: Storytree;
+}
 
 const NO_TOOL = { absent: "an agent is connected, and storytree uninstalled, by the person at this computer from a terminal" };
 const AGENTS = { claude: "claude-code", codex: "codex", cursor: "cursor", pi: "pi", antigravity: "antigravity" } as const;

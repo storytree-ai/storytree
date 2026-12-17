@@ -1,4 +1,4 @@
-import type { AgentOnOffer, FeedbackAccount, SetupHelpBridge } from "../help/bridge.js";
+import type { AgentOnOffer, FeedbackAccount, SetupHelpBridge } from "./bridge.js";
 import type { JourneyBridge } from "../journey-events/bridge.js";
 import { draftSaid, feedbackText } from "../journey-events/feedback.js";
 import type { SetupLine } from "../setup/index.js";

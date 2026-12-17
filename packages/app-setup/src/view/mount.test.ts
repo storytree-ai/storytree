@@ -3,9 +3,9 @@ import { afterEach, beforeEach, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Window } from "happy-dom";
 
-import type { SetupHelpBridge } from "../help/bridge.js";
+import type { SetupHelpBridge } from "./bridge.js";
 import type { JourneyBridge } from "../journey-events/bridge.js";
-import { mountAddProject, mountDeleteProject, mountRemoveProject, mountSetupHelp } from "./index.js";
+import { mountAddProject, mountDeleteProject, mountRemoveProject, mountSetupHelp } from "../door/view.js";
 import { platformOf } from "./guide.js";
 
 let window: Window;

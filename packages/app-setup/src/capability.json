@@ -1,9 +1,8 @@
 {
-  "capability": "3 · First-run guide",
+  "capability": "19 · The front door",
   "exceptions": {
-    "help/license.ts": "4 · Read the license",
-    "pipeline/pipeline.ts": "11 · Pipeline wiring",
-    "tools.ts": "12 · Import an existing project",
-    "verbs.ts": "8 · Setup check"
+    "codex-home.ts": "3 · First-run guide",
+    "path-inside.ts": "3 · First-run guide",
+    "powershell.ts": "3 · First-run guide"
   }
 }

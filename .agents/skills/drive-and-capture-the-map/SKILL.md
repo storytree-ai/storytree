@@ -57,7 +57,7 @@ A camera looking straight down cannot show a thickness. Plate and glass thicknes
 
 Judge a picture only for what it shows against the contract or a named principle (ADR-1328 D1); taste is not a finding.
 
-- **Name labels.** A nameplate or a capability's name shown cut off, clipped, faded, overlapping, wrapped or truncated is never a finding, a failed drive, an "on main" answer, a parked increment or a question to the owner (ADR-1346 D1), even where contract 3.4 or 1.10 once described how names show. In Mick's words: "When we talk about the labels, I don't really care about that much, it's not really impacting me, it's being nitpicky." A false name, or a name whose click opens nothing, stays a fault.
+- **Name labels.** A nameplate or a capability's name shown cut off, clipped, faded, overlapping, wrapped or truncated is never a finding, a failed drive, an "on main" answer, a queued increment or a question to the owner (ADR-1346 D1), even where contract 3.4 or 1.10 once described how names show. In Mick's words: "When we talk about the labels, I don't really care about that much, it's not really impacting me, it's being nitpicky." A false name, or a name whose click opens nothing, stays a fault.
 - **Taste.** Spacing, colour, placement or size where nothing shown is wrong, and anything Mick has not complained of, is never raised and never written into an end state (ADR-1326, ADR-1328).
 - **"Does it look right?"** A built look lands with its pictures; he raises what looks wrong (ADR-0794).
 

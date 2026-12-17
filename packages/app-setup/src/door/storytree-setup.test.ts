@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { removeTemp } from "@storytree/test-waits";
 
 const listing = (dir: string): string[] => readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
 
 test("19.4 · storytree-setup given a word other than install or remove, or none, prints its usage and exits 2, changing nothing", { timeout: 60_000 }, async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-setup-usage-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const entry = fileURLToPath(new URL("./storytree-setup.ts", import.meta.url));
   const home = path.join(dir, "home");
   const bin = path.join(home, "bin");

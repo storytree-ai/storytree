@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { removeTemp } from "@storytree/test-waits";
 
 test("19.3 · With Session management switched off on this computer, the hook command setup registers runs none of its work: it prints and records nothing, where switched on it records its time", { timeout: 60_000 }, async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-hook-off-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const entry = fileURLToPath(new URL("./storytree-hook.ts", import.meta.url));
   const hookIn = async (partsOff: readonly string[]): Promise<{ stdout: string; home: string[] }> => {
     const home = mkdtempSync(path.join(dir, "home-"));

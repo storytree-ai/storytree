@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { VerbRefusal, type DoorWords, type Verb } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
-import { SETUP_FAMILIES, type SetupVerbContext } from "../verbs.js";
+import { SETUP_FAMILIES, type SetupVerbContext } from "../door/verbs.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 

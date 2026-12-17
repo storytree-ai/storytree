@@ -6,8 +6,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
-import { setupHelpActions } from "./actions.js";
-import { saveProjectSentence } from "../view/project-sentence.js";
+import { setupHelpActions } from "../door/help-actions.js";
+import { saveProjectSentence } from "./project-sentence.js";
 
 test("3.9 Settings → Projects reads the selected project's sentence (what it is, who it is for) and saves each half through the library; a half left empty is unsaid, and a project not in the library is refused", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;

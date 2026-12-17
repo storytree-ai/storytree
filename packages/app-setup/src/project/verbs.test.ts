@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { VerbRefusal, type DoorWords, type Verb } from "@storytree/library/verbs";
 
-import { SETUP_FAMILIES, type ImportVerbContext, type SetupVerbContext } from "../verbs.js";
+import { SETUP_FAMILIES, type ImportVerbContext, type SetupVerbContext } from "../door/verbs.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 const refusal = (error: unknown) => error instanceof VerbRefusal && !error.misuse;
@@ -23,7 +23,7 @@ test("12.3 · import of a folder that does not exist is refused, saying there is
   await assert.rejects(importing.act({ folder: gone, project: "shop" } as never, context, WORDS), (error: unknown) => refusal(error) && /does not exist, so there is nothing to import/.test((error as Error).message));
 });
 
-test("12.11 · import names the project it writes to: naming none, or a project other than the folder's, is refused as a misuse naming the folder's, before anything is read (ADR-1348 D3)", async () => {
+test("19.1 · import names the project it writes to: naming none, or a project other than the folder's, is refused as a misuse naming the folder's, before anything is read (ADR-1348 D3)", async () => {
   const importing = SETUP_FAMILIES.find((family) => family.name === "import")!.bare! as Verb<never, ImportVerbContext>;
   const context = { folder: tmpdir(), library: { name: "shop" }, server: {} } as unknown as ImportVerbContext;
   const misuse = (pattern: RegExp) => (error: unknown) => error instanceof VerbRefusal && error.misuse && pattern.test(error.message);

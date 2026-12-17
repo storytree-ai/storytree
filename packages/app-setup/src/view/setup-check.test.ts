@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
-import { setupHelpActions } from "./actions.js";
+import { setupHelpActions } from "../door/help-actions.js";
 
 test("3.2 from the guide, checking a folder whose connection is incomplete shows the setup diagnostics with their recovery fixes; a cancelled pick shows nothing", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-check-"));

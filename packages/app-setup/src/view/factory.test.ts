@@ -3,8 +3,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Window } from "happy-dom";
 
-import type { ChosenFactory, FactoryFolder } from "../help/bridge.js";
-import { mountFactory } from "./index.js";
+import type { ChosenFactory, FactoryFolder } from "./bridge.js";
+import { mountFactory } from "../door/view.js";
 
 let window: Window;
 let original: PropertyDescriptor | undefined;

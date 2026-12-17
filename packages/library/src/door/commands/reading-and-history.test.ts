@@ -499,7 +499,7 @@ test("17.42 · library read <increment> --field waitsFor of an increment with no
   await assert.rejects(readField("increment_000000000000", "waitsFor"), (error: unknown) => error instanceof VerbRefusal && error.message.includes('no record "increment_000000000000"'));
 });
 
-test("17.43 · whole `library read` labels an increment's park-time capability prediction and explicit none apart from unchecked empty and says the taking session claims what it needs including later discoveries; `--field` stays exactly raw", async (t) => {
+test("17.43 · whole `library read` labels an increment's queue-time capability prediction and explicit none apart from unchecked empty and says the taking session claims what it needs including later discoveries; `--field` stays exactly raw", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -524,14 +524,14 @@ test("17.43 · whole `library read` labels an increment's park-time capability p
   const taking = "The taking session claims what it actually needs, including capabilities discovered mid-work.";
 
   const listedText = await readOf(listed.id);
-  assert.match(listedText, /capabilities[^\n]*park-time prediction|park-time prediction[^\n]*capabilities/i);
+  assert.match(listedText, /capabilities[^\n]*queue-time prediction|queue-time prediction[^\n]*capabilities/i);
   assert.ok(listedText.includes(capability.id), listedText);
   assert.ok(listedText.includes(taking), listedText);
   const uncheckedText = await readOf(unchecked.id);
-  assert.match(uncheckedText, /Park-time capability prediction:\s*not checked/i);
+  assert.match(uncheckedText, /Queue-time capability prediction:\s*not checked/i);
   assert.ok(uncheckedText.includes(taking), uncheckedText);
   const explicitText = await readOf(explicit.id);
-  assert.match(explicitText, /Park-time capability prediction:\s*none needed/i);
+  assert.match(explicitText, /Queue-time capability prediction:\s*none needed/i);
   assert.ok(explicitText.includes("noneNeeded: Library research only"), explicitText);
   assert.ok(explicitText.includes(taking), explicitText);
 

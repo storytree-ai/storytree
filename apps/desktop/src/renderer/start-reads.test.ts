@@ -90,7 +90,7 @@ async function startAsksOnlyItsNames(t: TestContext, page: Page, origin: string,
   assert.deepEqual(outside, [], `the start asked the library for reads it does not name before it settled: ${outside.join(", ")}`);
 }
 
-test("2.67 · opening the app asks the library, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async (t) => {
+test("13.28 · opening the app asks the library, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async (t) => {
   const { bridge } = forestBridge();
   await withCapture({ folder: dist, dist }, async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
@@ -100,7 +100,7 @@ test("2.67 · opening the app asks the library, before its start settles, only t
   });
 });
 
-test("2.67 · opening the app again after a start kept its tree, drawing, page reading and session rows asks, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async (t) => {
+test("13.28 · opening the app again after a start kept its tree, drawing, page reading and session rows asks, before its start settles, only the reads the start names, and settles with every other read unanswered", { timeout: 600_000 }, async (t) => {
   const { seed } = captureSeed("forest");
   const project = seed.projects[0]!;
   const lines: Lines = { lines: [{ project, seq: 1, at: new Date().toISOString(), session: "warm-session", harness: "claude-code", source: "hook", kind: "session-started" }], cursor: 1 };
@@ -140,7 +140,7 @@ test("2.67 · opening the app again after a start kept its tree, drawing, page r
   });
 });
 
-test("2.67 · opening the app with a plugin view asks the library, before its start settles, only the reads the start names, and no read twice before the forest's first read", { timeout: 600_000 }, async (t) => {
+test("13.28 · opening the app with a plugin view asks the library, before its start settles, only the reads the start names, and no read twice before the forest's first read", { timeout: 600_000 }, async (t) => {
   const { bridge } = forestBridge();
   await withCapture({ folder: dist, dist }, async ({ browser, origin }) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });

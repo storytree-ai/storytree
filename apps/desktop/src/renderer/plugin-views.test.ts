@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 import { mountPluginViews } from "./plugin-views.js";
 
-test("2.17 the page imports each switched-on stand-in surface's view where the window serves it and mounts it with the project and the bridge, leaves a switched-off one unloaded, says one that cannot be loaded while the rest mount, and stops what it mounted", async (t) => {
+test("13.2 the page imports each switched-on stand-in surface's view where the window serves it and mounts it with the project and the bridge, leaves a switched-off one unloaded, says one that cannot be loaded while the rest mount, and stops what it mounted", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-plugin-views-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = (name: string, text: string): string => {

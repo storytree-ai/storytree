@@ -1,4 +1,4 @@
-import type { AddedFolder, SetupHelpBridge } from "../help/bridge.js";
+import type { AddedFolder, SetupHelpBridge } from "./bridge.js";
 import { unreadableSentence } from "@storytree/map/languages";
 import { ACTIONS } from "@storytree/shown-words";
 

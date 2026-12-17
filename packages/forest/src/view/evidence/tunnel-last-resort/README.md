@@ -59,7 +59,7 @@ the router's own count island by island.
 Keys and The session manager's scheduled runs on the Mint box hold one territory each: nothing to search. Lengths are in The
 library's units (an island searched at The library's size).
 
-## What changed (contract 3.80)
+## What changed (contract 11.1)
 
 - **100 for each tunnel the network draws**, against the mock's 10 a link over a third territory, which stays: at 100 a
   tunnel outweighs 2,000 units of road, more than any island's way round. A tunnel is still drawn where no arrangement

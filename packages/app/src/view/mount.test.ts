@@ -41,7 +41,7 @@ function mountSectionsMenu(stage: Stage, seen: { updates: string[]; help: string
   });
 }
 
-test("2.7 clicking the mounted menu sections switches their content and preserves settings, updates and Help actions", async (t) => {
+test("12.4 clicking the mounted menu sections switches their content and preserves settings, updates and Help actions", async (t) => {
   const stage = stageMenu({
     standingDelegations: async () => "The owner chooses the design.",
     saveSurface: async () => { throw new Error("not changing surfaces in this test"); },
@@ -193,7 +193,7 @@ function mountUpdateDotMenu(stage: Stage) {
   });
 }
 
-test("4.47 the gear's update dot names the build waiting, on its hover and as the menu's first row, which opens Updates and is hidden while Updates is on show", async (t) => {
+test("12.11 the gear's update dot names the build waiting, on its hover and as the menu's first row, which opens Updates and is hidden while Updates is on show", async (t) => {
   const stage = stageMenu({});
   const { host } = stage;
   const menu = mountUpdateDotMenu(stage);
@@ -221,7 +221,7 @@ test("4.47 the gear's update dot names the build waiting, on its hover and as th
   assert.equal(installNext.hidden, false, "with nothing waiting the line under the install choice says the next quiet hours");
 });
 
-test("2.58 the app menu opens on Help when asked from outside the gear, as the empty map's First-run guide button asks", async (t) => {
+test("12.6 the app menu opens on Help when asked from outside the gear, as the empty map's First-run guide button asks", async (t) => {
   const stage = stageMenu({});
   const { host } = stage;
   const help: string[] = [];
@@ -245,7 +245,7 @@ test("2.58 the app menu opens on Help when asked from outside the gear, as the e
   assert.equal(shown, 1, "an open menu is not opened again");
 });
 
-test("2.6 the gear's overlay makes the app behind it inert while it is open, returns focus to the gear when it closes, and opens again on the section it was left on", async (t) => {
+test("12.3 the gear's overlay makes the app behind it inert while it is open, returns focus to the gear when it closes, and opens again on the section it was left on", async (t) => {
   const stage = stageMenu({});
   const { host, background } = stage;
   const seen = { updates: [] as string[], help: [] as string[], sharing: [] as string[] };

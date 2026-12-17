@@ -43,6 +43,7 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
     verbOf("new").act({ arc: drain.id, title: "Route the form again", objective: "Route it", body: "…", capabilities: `${checks.id},${form.id}` }, context, WORDS),
     (error: unknown) => error instanceof VerbRefusal && error.message.includes(first.id) && error.message.includes(arc.id) && error.message.includes(form.id) && Boolean((refusal = error.message)),
   );
+  assert.ok(refusal.includes("queue it waiting on each it follows"), `the refusal says to queue it waiting: ${refusal}`);
   assert.deepEqual(await library.history(), before, "nothing was written");
 
   const second = await library.addIncrement({ arc: drain.id, title: "Route the checks", objective: "Route them", body: "…", capabilities: [checks.id] });

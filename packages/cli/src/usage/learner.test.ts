@@ -75,7 +75,7 @@ test("14.12 · the drain files a want as friction and raises a cut group as a qu
   });
 });
 
-test("14.12 · the drain parks a cut group's increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async () => {
+test("14.12 · the drain parks a cut group's increment carrying a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async () => {
   await inProject(["plan"], async (world, library) => {
     const parks: Parameters<Library["addIncrement"]>[0][] = [];
     const watching: Library = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };

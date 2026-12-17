@@ -104,7 +104,7 @@ test("1.12 · every route but nothing needs an open increment remedying the repo
     for (const to of ["adr", "principle", "guardrail", "process", "definition", "edit-existing"] as const) {
       const report = await friction(library, `Seed refused (${to})`, "claude/other");
       const history = await library.history();
-      await assert.rejects(route(library, report.id, to, "Write it down"), new RegExp(`routing to ${to} needs a live increment whose remedies names ${report.id}`));
+      await assert.rejects(route(library, report.id, to, "Write it down"), new RegExp(`routing to ${to} needs a live increment whose remedies names ${report.id}; queue the fix on its owning arc, or supply dischargedBy`));
       assert.deepEqual(await library.history(), history, `an ${to} route with no remedy writes nothing`);
 
       await library.addIncrement({ arc: arc.id, title: "Write it down", objective: "Record it", body: "Record it", remedies: [report.id] });

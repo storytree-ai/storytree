@@ -1,7 +1,7 @@
 import { LIBRARY_LAND } from "./link-layout.js";
 import type { IslandRoads, RoadGate } from "./island-roads.js";
 import { insideOf, landArea, onLand, type Point, type TerritoryMap } from "./territories.js";
-import { segmentInConvex, toSegment } from "../view/territory-land.js";
+import { segmentInConvex, toSegment } from "./segments.js";
 
 export const RELIEF = {
   height: 1.3,

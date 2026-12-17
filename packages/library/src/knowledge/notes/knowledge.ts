@@ -428,9 +428,15 @@ function openFirst<T>(ranked: readonly T[], isClosed: (item: T) => boolean): T[]
 function closedWork(records: readonly Findable[], questions: readonly SchemaRecord<"question">[]): string[] {
   const increments = records.filter((record): record is SchemaRecord<"increment"> => record.type === "increment");
   const asking = new Set(questions.filter(({ fields }) => fields.lifecycle === "open").map(({ fields }) => fields.arc));
+  const byArc = new Map<string, SchemaRecord<"increment">[]>();
+  for (const increment of increments) {
+    const own = byArc.get(increment.fields.arc);
+    if (own === undefined) byArc.set(increment.fields.arc, [increment]);
+    else own.push(increment);
+  }
   const closedArcs = records.filter(({ id, type }) => {
     if (type !== "arc" || asking.has(id)) return false;
-    const own = increments.filter(({ fields }) => fields.arc === id);
+    const own = byArc.get(id) ?? [];
     return own.length > 0 && own.every(({ fields }) => fields.status === "closed");
   });
   return [...increments.filter(({ fields }) => fields.status === "closed"), ...closedArcs].map(({ id }) => id);

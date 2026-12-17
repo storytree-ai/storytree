@@ -8,8 +8,8 @@ import { connect } from "@storytree/library";
 import { recordRemovedProjects } from "@storytree/project-and-caller";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { projectsOnThisComputer } from "../project/index.js";
-import { setupHelpActions } from "./actions.js";
-import { addedSentence } from "../view/add-project.js";
+import { setupHelpActions } from "../door/help-actions.js";
+import { addedSentence } from "./add-project.js";
 
 test("3.4 Add project: the picked folder becomes a project under its own name (kept apart from an existing one of that name) and is shown; a folder already a project is simply selected, and a removed project's folder brings that project back; cancelling does nothing", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-add-project-")));

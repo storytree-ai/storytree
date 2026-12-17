@@ -1,3 +1,6 @@
 {
-  "capability": "3 · Story node render"
+  "capability": "11 · Lay out territories and roads",
+  "exceptions": {
+    "drawn-islands.ts": "3 · Story node render"
+  }
 }

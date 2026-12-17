@@ -1,6 +1,6 @@
 import { drawnIsland, grownFrom, prepareIsland, seedKind, seedPoints, settle, sharedEdge, startSeeds, type PreparedIsland, type Seeds } from "./link-layout.js";
 import { roadMeasures, type RoadMeasures } from "./island-roads.js";
-import { capabilityPlates } from "../view/nameplates.js";
+import { capabilityPlates } from "./plates.js";
 import { insideOf } from "./territories.js";
 import type { SearchAsk } from "./kept-layout.js";
 

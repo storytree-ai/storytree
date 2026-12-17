@@ -18,7 +18,7 @@ anything else puts the gold out; a road or gate pick changes no selection.
 - The command line: no road there carries a single link, so the click picks a shared trunk carrying 16 links, which
   lights itself alone.
 
-Islands are shown in the start arrangement (3.76), taken before the territory search (3.80) kept one.
+Islands are shown in the start arrangement (3.76), taken before the territory search (11.1) kept one.
 
 Taken with rollout 1's kit: `node docs/design/capability-tree-3d/q-all-islands/tools/build.mjs`, then a scratch
 script that opens `index.html?story=<id>&layout=today&real`, projects the middle of the chosen road to the screen and

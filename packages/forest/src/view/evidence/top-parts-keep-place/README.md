@@ -1,4 +1,4 @@
-# A planned top part keeps the place its capability had (contract 3.94, after 10.7)
+# A planned top part keeps the place its capability had (contract 11.3, after 10.7)
 
 What this shows: after #1608 a planned island whose capabilities nest draws a top part `top:<story>:<capability>` in place of
 `<capability>`. Every install had kept the library island's arrangement under the 23 capability ids, so only the lone

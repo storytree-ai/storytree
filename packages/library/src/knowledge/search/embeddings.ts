@@ -42,11 +42,14 @@ export class PgVectors implements VectorStore {
     const found = new Map<string, Float32Array>();
     if (keys.length === 0) return found;
     await this.#locally((db) => {
-      const select = db.prepare("SELECT vector FROM embedding_v2 WHERE domain = ? AND model = ? AND key = ?");
+      const rows = db.prepare(
+        "SELECT key, vector FROM embedding_v2 WHERE domain = ? AND model = ? AND key IN (SELECT value FROM json_each(?))",
+      ).all(this.#domain!, model, JSON.stringify([...new Set(keys)]));
+      const cached = new Map(rows.map((row) => [row.key as string, row.vector]));
       for (const key of keys) {
-        const row = select.get(this.#domain!, model, key);
-        if (row?.vector instanceof Uint8Array && row.vector.byteLength > 0 && row.vector.byteLength % 4 === 0) {
-          found.set(key, floats(row.vector));
+        const vector = cached.get(key);
+        if (vector instanceof Uint8Array && vector.byteLength > 0 && vector.byteLength % 4 === 0) {
+          found.set(key, floats(vector));
         }
       }
     });
@@ -138,5 +141,5 @@ function busy(error: unknown): boolean {
 }
 
 function floats(bytes: Uint8Array): Float32Array {
-  return new Float32Array(Uint8Array.from(bytes).buffer);
+  return new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
 }

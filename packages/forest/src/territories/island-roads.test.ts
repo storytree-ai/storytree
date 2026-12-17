@@ -255,7 +255,7 @@ const byHand = () => {
   return { router, asked, answers };
 };
 
-test("3.82 selecting an island draws its territories without waiting on its roads: the roads arrive when routed, and are had at once after", async () => {
+test("11.2 selecting an island draws its territories without waiting on its roads: the roads arrive when routed, and are had at once after", async () => {
   const ask = fresh(), { router, asked, answers } = byHand();
   let heard = 0;
   const unsubscribe = subscribeRoads(() => { heard++; });
@@ -272,7 +272,7 @@ test("3.82 selecting an island draws its territories without waiting on its road
   } finally { unsubscribe(); }
 });
 
-test("3.82 an island's routed roads outlive the run on the page's storage: after a restart an unchanged island has them at once, routing nothing; a changed island, another story, a stale entry or an unreadable one routes again", async () => {
+test("11.2 an island's routed roads outlive the run on the page's storage: after a restart an unchanged island has them at once, routing nothing; a changed island, another story, a stale entry or an unreadable one routes again", async () => {
   const stored = new Map<string, string>();
   const storage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) };
   shelveRoadsOn(roadsShelf(storage));
@@ -313,7 +313,7 @@ test("3.82 an island's routed roads outlive the run on the page's storage: after
   } finally { shelveRoadsOn(undefined); }
 });
 
-test("3.82 an island overtaken before its roads arrive keeps none, and says nothing of a routing that failed; one not overtaken says why", async (t) => {
+test("11.2 an island overtaken before its roads arrive keeps none, and says nothing of a routing that failed; one not overtaken says why", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   const { router, answers } = byHand();
   const overtaken = new AbortController(), other = fresh();
@@ -332,7 +332,7 @@ test("3.82 an island overtaken before its roads arrive keeps none, and says noth
   assert.deepEqual(logged.mock.calls.map((c) => (c.arguments[1] as Error).message), ["no coast"], "only the failure of an island still shown is logged");
 });
 
-test("3.82 every island's roads route a few at a time: the rest wait their turn, and an island let go while it waits is never routed", async () => {
+test("11.2 every island's roads route a few at a time: the rest wait their turn, and an island let go while it waits is never routed", async () => {
   const { router, asked, answers } = byHand();
   const islands = Array.from({ length: ROUTING_AT_ONCE + 2 }, () => ({ ask: fresh(), shown: new AbortController() }));
   for (const { ask, shown } of islands) islandRoadsWhenRouted(ask, router, shown.signal);
@@ -347,7 +347,7 @@ test("3.82 every island's roads route a few at a time: the rest wait their turn,
   await quietFor(() => asked.length > ROUTING_AT_ONCE + 1, 100, "an island let go routed");
 });
 
-test("3.82 the territory worker routes the island's roads it is asked for, every link on a road, in a form it can post; a search it is asked is searched", () => {
+test("11.2 the territory worker routes the island's roads it is asked for, every link on a road, in a form it can post; a search it is asked is searched", () => {
   const ask = fresh(), answered = answerAsk({ roads: ask });
   assert.ok("roads" in answered, "it answers roads");
   assert.deepEqual(carried(answered.roads), [...LINKS].sort(), "every link the island has is on a road");
@@ -358,7 +358,7 @@ test("3.82 the territory worker routes the island's roads it is asked for, every
   assert.ok("found" in searched && searched.found !== undefined && Object.keys(searched.found.seeds).length === shares.length, "a search finds seeds for each territory");
 });
 
-test("3.82 the roads route in the territory worker the page names, else on the page; a worker that fails to load leaves them to the page", async () => {
+test("11.2 the roads route in the territory worker the page names, else on the page; a worker that fails to load leaves them to the page", async () => {
   const started: string[] = [], posted: unknown[] = [];
   const was = (globalThis as { Worker?: unknown }).Worker;
   (globalThis as { Worker?: unknown }).Worker = class { constructor(script: string) { started.push(script); } postMessage(m: unknown) { posted.push(m); } terminate() {} };
@@ -373,7 +373,7 @@ test("3.82 the roads route in the territory worker the page names, else on the p
   assert.deepEqual(carried(onPage), [...LINKS].sort(), "a page with no worker routes them itself, after a frame");
 });
 
-test("3.82 a routing in a worker answers what it posts, fails on the error it posts, ends it when overtaken, and falls back to the page when it fails to load", async () => {
+test("11.2 a routing in a worker answers what it posts, fails on the error it posts, ends it when overtaken, and falls back to the page when it fails to load", async () => {
   const ask = fresh(), roads = library.roads;
   const worker = (ended: string[], then: (w: RoadsWorker) => void): RoadsWorker => {
     const w: RoadsWorker = { postMessage() { queueMicrotask(() => then(w)); }, terminate() { ended.push("ended"); }, onmessage: null, onerror: null };

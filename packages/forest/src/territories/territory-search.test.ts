@@ -8,7 +8,7 @@ import { borderLength, networkScore, searchTerritories, TUNNEL } from "./territo
 import * as searching from "./territory-search.js";
 import { islandRoads, roadMeasures } from "./island-roads.js";
 import { answerSearch } from "../door/territory-worker.js";
-import { capabilityPlates } from "../view/nameplates.js";
+import { capabilityPlates } from "./plates.js";
 import { insideOf, landArea, territoryAt, type Coast, type TerritoryMap } from "./territories.js";
 
 const R = Math.sqrt(LIBRARY_LAND / Math.PI);
@@ -22,7 +22,7 @@ const grownFrom = (map: TerritoryMap, seeds: Seeds) => Object.entries(seeds).eve
 
 afterEach(() => shelveOn(undefined));
 
-test("3.80 the search starts from the arrangement the page draws, answers a better one by the network routed over it, and its seeds draw it again", { timeout: 120_000 }, () => {
+test("11.1 the search starts from the arrangement the page draws, answers a better one by the network routed over it, and its seeds draw it again", { timeout: 120_000 }, () => {
   const start = searchTerritories({ ...ask, steps: 0 })!;
   assert.deepEqual(owners(linkLayout(shares, coast, links, docks, start.seeds)), owners(linkLayout(shares, coast, links, docks)), "with no steps it answers what the page draws");
   assert.equal(start.score, start.start);
@@ -36,11 +36,11 @@ test("3.80 the search starts from the arrangement the page draws, answers a bett
   assert.notDeepEqual(owners(drawn), owners(linkLayout(shares, coast, links, docks)), "and the island is not the start");
 });
 
-test("3.80 an island with nothing to arrange answers no search", () => {
+test("11.1 an island with nothing to arrange answers no search", () => {
   assert.equal(searchTerritories({ ...ask, shares: [{ capability: "a", lines: 10 }] }), undefined);
 });
 
-test("3.80 the network's measures: an inside link through a third territory and the borders it crosses, the inside links between neighbours, and the road drawn", () => {
+test("11.1 the network's measures: an inside link through a third territory and the borders it crosses, the inside links between neighbours, and the road drawn", () => {
   const strip: Coast = [[{ x: -200, z: -18 }, { x: 200, z: -18 }, { x: 200, z: 18 }, { x: -200, z: 18 }]];
   const S = Math.sqrt(landArea(strip) / LIBRARY_LAND), thirds = [{ capability: "a", lines: 100 }, { capability: "b", lines: 100 }, { capability: "c", lines: 100 }];
   const seeds = { a: { x: -150 / S, z: 0 }, b: { x: 0, z: 0 }, c: { x: 150 / S, z: 0 } };
@@ -60,7 +60,7 @@ test("3.80 the network's measures: an inside link through a third territory and 
   assert.ok(Math.abs(borderLength(island, held.map((o) => (o === 2 ? 1 : o))) * 2 - border) < 0.25 * border, "b and c as one, half the border");
 });
 
-test("3.80 an interface off the coast costs the arrangement 500, and a link no road reaches refuses it", () => {
+test("11.1 an interface off the coast costs the arrangement 500, and a link no road reaches refuses it", () => {
   const island = prepareIsland(shares, coast, links, docks)!;
   const held = owners(linkLayout(shares, coast, links, docks));
   const none = { overThird: 0, overThirdBorders: 0, roadDrawn: 0, neighbours: 0, unrouted: 0, tunnels: 0 };
@@ -72,7 +72,7 @@ test("3.80 an interface off the coast costs the arrangement 500, and a link no r
   assert.equal(networkScore(island, held, { ...none, unrouted: 1 }), undefined);
 });
 
-test("3.80 a tunnel is a last resort: one road under a third territory costs the arrangement more than a thousand units more road round it", () => {
+test("11.1 a tunnel is a last resort: one road under a third territory costs the arrangement more than a thousand units more road round it", () => {
   const island = prepareIsland(shares, coast, links, docks)!;
   const held = owners(linkLayout(shares, coast, links, docks));
   const none = { overThird: 0, overThirdBorders: 0, roadDrawn: 0, neighbours: 0, unrouted: 0, tunnels: 0 };
@@ -81,7 +81,7 @@ test("3.80 a tunnel is a last resort: one road under a third territory costs the
   assert.ok(round < under, `the way round, ${round}, betters the tunnel, ${under}`);
 });
 
-test("3.80 a territory reaching into its neighbours' land costs the arrangement its longer borders, so the search grows territories outward", () => {
+test("11.1 a territory reaching into its neighbours' land costs the arrangement its longer borders, so the search grows territories outward", () => {
   const island = prepareIsland(shares, coast, links, docks)!;
   const held = owners(linkLayout(shares, coast, links, docks));
   const m = { overThird: 0, overThirdBorders: 0, roadDrawn: 150, neighbours: 2, unrouted: 0, tunnels: 0 };
@@ -94,7 +94,7 @@ test("3.80 a territory reaching into its neighbours' land costs the arrangement 
   assert.ok(networkScore(island, reaching, m)! > networkScore(island, held, m)!, "the compact arrangement scores better on the same network");
 });
 
-test("3.80 the border the search measures is the border drawn: on a lumpy coast, every stretch of land between two territories, a short one at a bay's head included", () => {
+test("11.1 the border the search measures is the border drawn: on a lumpy coast, every stretch of land between two territories, a short one at a bay's head included", () => {
   const ring = Array.from({ length: 120 }, (_, i) => { const t = (i * Math.PI) / 60, r = 1 + 0.25 * Math.sin(3 * t + 1) + 0.1 * Math.sin(5 * t + 4); return { x: r * Math.cos(t), z: r * Math.sin(t) }; });
   const k = Math.sqrt(LIBRARY_LAND / landArea([ring])), lumpy: Coast = [ring.map((p) => ({ x: p.x * k, z: p.z * k }))];
   const dock = [{ local: lumpy[0]![0]!, links: ["z1->a"] }];
@@ -105,7 +105,7 @@ test("3.80 the border the search measures is the border drawn: on a lumpy coast,
   assert.ok(Math.abs(borderLength(island, owners(map)) - drawn) < 1e-6, `measured ${borderLength(island, owners(map))}, drawn ${drawn}`);
 });
 
-test("3.80 a kept arrangement for the island's structure draws from its seeds and asks no search; a change of structure asks one, seeded from what is drawn, and keeps what it finds", async () => {
+test("11.1 a kept arrangement for the island's structure draws from its seeds and asks no search; a change of structure asks one, seeded from what is drawn, and keeps what it finds", async () => {
   shelveOn(undefined);
   const asked: SearchAsk[] = [];
   let answer: (a: SearchAnswer) => void = () => {};
@@ -129,7 +129,7 @@ test("3.80 a kept arrangement for the island's structure draws from its seeds an
   assert.equal(now.key, structureKey(more), "kept under the new structure");
 });
 
-test("3.94 a new link or a lane moved to another dock keeps the island's kept seeds and asks no search; a territory added or dropped is searched with the kept territories fixed", () => {
+test("11.3 a new link or a lane moved to another dock keeps the island's kept seeds and asks no search; a territory added or dropped is searched with the kept territories fixed", () => {
   shelveOn(undefined);
   const asked: SearchAsk[] = [];
   const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise(() => {}); };
@@ -155,7 +155,7 @@ test("3.94 a new link or a lane moved to another dock keeps the island's kept se
   assert.notEqual(keptArrangement("t")?.checked, true, "and not yet checked for it");
 });
 
-test("3.94 a planned island whose capabilities nest keeps its place: a top part with no seed of its own is placed by the kept seed of the capability it is named after, awaits no layout, asks no search, is kept again under the new structure and is drawn from that seed", () => {
+test("11.3 a planned island whose capabilities nest keeps its place: a top part with no seed of its own is placed by the kept seed of the capability it is named after, awaits no layout, asks no search, is kept again under the new structure and is drawn from that seed", () => {
   shelveOn(undefined);
   const asked: SearchAsk[] = [];
   const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise(() => {}); };
@@ -227,7 +227,7 @@ test("3.95 an island whose kept arrangement does not place every territory await
   assert.equal(awaitingLayout("t", shares, searcher("t")), true, "a new shelf forgets the waits ended");
 });
 
-test("3.94 a search with territories fixed moves only the others: the fixed come back where the island is drawn from", { timeout: 120_000 }, () => {
+test("11.3 a search with territories fixed moves only the others: the fixed come back where the island is drawn from", { timeout: 120_000 }, () => {
   const more = [...shares, { capability: "e", lines: 200 }], wider = [...links, { from: "e", to: "a" }];
   const kept = searchTerritories({ ...ask, steps: 0 })!.seeds, fixed = Object.keys(kept);
   const start = searchTerritories({ shares: more, coast, links: wider, docks, kept, steps: 0 })!.seeds;
@@ -239,7 +239,7 @@ test("3.94 a search with territories fixed moves only the others: the fixed come
   assert.deepEqual(all.seeds, start, "with every territory fixed it answers the arrangement it starts from");
 });
 
-test("3.94 a capability added to a kept island takes its land beside the kept territories, from where it starts to what the search finds: each kept territory, the Unclaimed code's included, keeps most of its land and its name stands on it", { timeout: 120_000 }, () => {
+test("11.3 a capability added to a kept island takes its land beside the kept territories, from where it starts to what the search finds: each kept territory, the Unclaimed code's included, keeps most of its land and its name stands on it", { timeout: 120_000 }, () => {
   const more = [...shares, { capability: "e", lines: 200 }], wider = [...links, { from: "e", to: "a" }];
   const kept = searchTerritories({ ...ask, steps: 0 })!.seeds, before = linkLayout(shares, coast, links, docks, kept);
   for (const steps of [0, 2]) {
@@ -253,7 +253,7 @@ test("3.94 a capability added to a kept island takes its land beside the kept te
   }
 });
 
-test("3.80 an arrangement kept before the search's score changed is searched again, once, for the island's structure", () => {
+test("11.1 an arrangement kept before the search's score changed is searched again, once, for the island's structure", () => {
   shelveOn(undefined);
   const asked: SearchAsk[] = [];
   const searcher: TerritorySearcher = (given) => { asked.push(given); return new Promise(() => {}); };
@@ -268,7 +268,7 @@ test("3.80 an arrangement kept before the search's score changed is searched aga
   assert.notEqual(structureKey(shares), before);
 });
 
-test("3.80 a search asked for another island waits its turn behind the one in flight, one at a time; a new structure of the island in flight overtakes it", async () => {
+test("11.1 a search asked for another island waits its turn behind the one in flight, one at a time; a new structure of the island in flight overtakes it", async () => {
   shelveOn(undefined);
   const asked: { shares: number; signal: AbortSignal; answer: (a: SearchAnswer) => void }[] = [];
   const searcher: TerritorySearcher = (given, signal) => new Promise((answer) => asked.push({ shares: given.shares.length, signal, answer }));
@@ -318,7 +318,7 @@ test("3.97 the island on screen is searched next, ahead of those that waited lon
   asked[3]!.answer({ found: undefined });
 });
 
-test("3.80 an island kept for its structure while it waits its turn is passed over, and the island behind it is searched; a new shelf ends the search in flight and forgets those waiting", async () => {
+test("11.1 an island kept for its structure while it waits its turn is passed over, and the island behind it is searched; a new shelf ends the search in flight and forgets those waiting", async () => {
   shelveOn(undefined);
   const asked: { story: string; signal: AbortSignal; answer: (a: SearchAnswer) => void }[] = [];
   const searcher = (story: string): TerritorySearcher => (_, signal) => new Promise((answer) => asked.push({ story, signal, answer }));
@@ -334,7 +334,7 @@ test("3.80 an island kept for its structure while it waits its turn is passed ov
   await quietFor(() => asked.length > 2, 200, "an island forgotten with the old shelf searched");
 });
 
-test("3.80 a kept arrangement outlives the run, on the page's storage; storage it cannot read keeps nothing, storage that refuses a write keeps it for the run, and a page that refuses its storage keeps none", () => {
+test("11.1 a kept arrangement outlives the run, on the page's storage; storage it cannot read keeps nothing, storage that refuses a write keeps it for the run, and a page that refuses its storage keeps none", () => {
   const stored = new Map<string, string>();
   const storage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) };
   shelveOn(storageShelf(storage));
@@ -353,7 +353,7 @@ test("3.80 a kept arrangement outlives the run, on the page's storage; storage i
   try { assert.equal(storageShelf(), undefined, "a page that refuses its storage has no shelf, and still draws"); } finally { delete (globalThis as { localStorage?: unknown }).localStorage; }
 });
 
-test("3.80 the search runs only in the worker the page names: with none the page searches nothing", () => {
+test("11.1 the search runs only in the worker the page names: with none the page searches nothing", () => {
   assert.equal(pageTerritorySearcher({ querySelector: () => null }), undefined);
   assert.equal(pageTerritorySearcher(undefined), undefined);
   const started: string[] = [];
@@ -366,7 +366,7 @@ test("3.80 the search runs only in the worker the page names: with none the page
   } finally { (globalThis as { Worker?: unknown }).Worker = was; }
 });
 
-test("3.80 a search in a worker answers what the worker posts, ends it when overtaken, and answers an error when it fails to load", async () => {
+test("11.1 a search in a worker answers what the worker posts, ends it when overtaken, and answers an error when it fails to load", async () => {
   const ended: string[] = [];
   const worker = (then: (w: SearchWorker) => void): SearchWorker => {
     const w: SearchWorker = { postMessage() { queueMicrotask(() => then(w)); }, terminate() { ended.push("ended"); }, onmessage: null, onerror: null };
@@ -386,7 +386,7 @@ test("3.80 a search in a worker answers what the worker posts, ends it when over
   assert.ok("error" in refused && refused.error.includes("no workers here"));
 });
 
-test("3.80 the territory worker answers the search the page posts, or why it failed", () => {
+test("11.1 the territory worker answers the search the page posts, or why it failed", () => {
   const answered = answerSearch({ ...ask, steps: 1 });
   const seeds = "found" in answered ? answered.found?.seeds : undefined;
   assert.ok(seeds !== undefined && Object.keys(seeds).length === shares.length && grownFrom(linkLayout(shares, coast, links, docks, seeds), seeds), "seeds the island grows from, one in each territory");
@@ -394,7 +394,7 @@ test("3.80 the territory worker answers the search the page posts, or why it fai
   assert.match("error" in failed ? failed.error : "", /null/, "it says what failed");
 });
 
-test("3.94 an arrangement kept before it was checked draws at once and is asked one check, with the seeds kept and no territory fixed; its answer keeps it as checked, and a checked arrangement asks nothing more", async () => {
+test("11.3 an arrangement kept before it was checked draws at once and is asked one check, with the seeds kept and no territory fixed; its answer keeps it as checked, and a checked arrangement asks nothing more", async () => {
   shelveOn(undefined);
   const asked: { ask: SearchAsk; answer: (a: SearchAnswer) => void }[] = [];
   const searcher: TerritorySearcher = (given) => new Promise((answer) => asked.push({ ask: given, answer }));
@@ -420,7 +420,7 @@ test("3.94 an arrangement kept before it was checked draws at once and is asked 
   assert.equal(asked.length, 1, "a new link, a lane moved to another dock and a change of lines ask nothing more of a checked arrangement");
 });
 
-test("3.94 a check that answers nothing, an error or a failure still marks the seeds kept as checked, so the key is not checked again", async () => {
+test("11.3 a check that answers nothing, an error or a failure still marks the seeds kept as checked, so the key is not checked again", async () => {
   shelveOn(undefined);
   const seeds = { a: { x: 60, z: 10 }, b: { x: -60, z: -10 }, c: { x: 0, z: 50 }, d: { x: 0, z: -50 }, "": { x: 20, z: 20 } };
   const outcomes: [string, () => Promise<SearchAnswer>][] = [["nothing", () => Promise.resolve({ found: undefined })], ["error", () => Promise.resolve({ error: "no worker" })], ["failure", () => Promise.reject(new Error("the worker died"))]];
@@ -439,7 +439,7 @@ test("3.94 a check that answers nothing, an error or a failure still marks the s
   }
 });
 
-test("3.94 an arrangement kept from a search's answer, the first search of an island or a capability added with the kept territories fixed, is kept as checked and asks no check", async () => {
+test("11.3 an arrangement kept from a search's answer, the first search of an island or a capability added with the kept territories fixed, is kept as checked and asks no check", async () => {
   shelveOn(undefined);
   const asked: { ask: SearchAsk; answer: (a: SearchAnswer) => void }[] = [];
   const searcher: TerritorySearcher = (given) => new Promise((answer) => asked.push({ ask: given, answer }));
@@ -472,12 +472,12 @@ const scoreOf = (seeds: Seeds) => {
 };
 const swapped = (seeds: Seeds, a: string, b: string): Seeds => ({ ...seeds, [a]: seeds[b]!, [b]: seeds[a]! });
 
-test("3.94 an arrangement is well below a fresh search's when it scores a tunnel's cost worse, and each patch of land a territory takes when searched again from its seeds costs 4", () => {
+test("11.3 an arrangement is well below a fresh search's when it scores a tunnel's cost worse, and each patch of land a territory takes when searched again from its seeds costs 4", () => {
   assert.equal(searching.WELL, TUNNEL);
   assert.equal(searching.MOVE, 4);
 });
 
-test("3.94 a kept arrangement scoring a tunnel's cost or more worse than a fresh search is searched again from its seeds, each patch of land a territory takes costing 4, and the answer is the one that scores better with that cost", { timeout: 120_000 }, () => {
+test("11.3 a kept arrangement scoring a tunnel's cost or more worse than a fresh search is searched again from its seeds, each patch of land a territory takes costing 4, and the answer is the one that scores better with that cost", { timeout: 120_000 }, () => {
   const steps = 8, fresh = searchTerritories({ ...ask, steps })!, kept = swapped(fresh.seeds, "b", "");
   const worse = scoreOf(kept);
   assert.ok(worse - fresh.score >= TUNNEL, `precondition: the kept arrangement, ${worse}, is a tunnel's cost or more worse than a fresh search's ${fresh.score}`);
@@ -492,7 +492,7 @@ test("3.94 a kept arrangement scoring a tunnel's cost or more worse than a fresh
   assert.ok(Math.abs(score - (scoreOf(seeds) + searching.MOVE * taken)) < 1e-6, `the score, ${score}, is the network's ${scoreOf(seeds)} and ${taken} patches at 4`);
 });
 
-test("3.94 a kept arrangement less than a tunnel's cost worse than a fresh search's is answered unchanged: its seeds come back exactly as given, with the score it draws at", { timeout: 120_000 }, () => {
+test("11.3 a kept arrangement less than a tunnel's cost worse than a fresh search's is answered unchanged: its seeds come back exactly as given, with the score it draws at", { timeout: 120_000 }, () => {
   const steps = 8, fresh = searchTerritories({ ...ask, steps })!, kept = swapped(fresh.seeds, "c", "d");
   const worse = scoreOf(kept);
   assert.ok(worse - fresh.score > 0 && worse - fresh.score < TUNNEL, `precondition: the kept arrangement, ${worse}, is worse than a fresh search's ${fresh.score} by less than a tunnel`);

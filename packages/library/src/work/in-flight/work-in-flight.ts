@@ -62,7 +62,7 @@ export class WorkInFlight {
     return this.#serially(async () => {
       const { outcome, fixesTest: _marked, ...fields } = increment as NewIncrement & { fixesTest?: string };
       if (this.#project === "storytree" && outcome === undefined && (fields.capabilities ?? []).length === 0 && fields.noneNeeded === undefined) {
-        throw new RangeError("storytree's own open parking needs a park-time capability prediction: give capabilities, or none_needed (the command line's --none-needed) saying why none is needed");
+        throw new RangeError("queuing open work in storytree's own project needs a queue-time capability prediction: give capabilities, or none_needed (the command line's --none-needed) saying why none is needed");
       }
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
@@ -74,7 +74,7 @@ export class WorkInFlight {
         const shared = (await this.openListing(fields.capabilities ?? [])).filter((other) => !follows.has(other.increment) && !other.capabilities.every((capability) => follows.has(capability)));
         if (shared.length > 0) {
           const claims = shared.flatMap((other) => other.capabilities).map((capability) => `${capability}'s claim`).join(" and ");
-          throw new RangeError(`${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, park it waiting on each it follows, or, if it waits only for a capability, on ${claims}`);
+          throw new RangeError(`${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, queue it waiting on each it follows, or, if it waits only for a capability, on ${claims}`);
         }
       }
       const waitsFor = fields.waitsFor?.map(checkedWaitFor);

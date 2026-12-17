@@ -13,13 +13,13 @@ function recorder(choose: (name: string) => Promise<void>) {
   return { seen, steps };
 }
 
-test("2.1 choosing another project switches to it and closes the overlay", async () => {
+test("12.1 choosing another project switches to it and closes the overlay", async () => {
   const { seen, steps } = recorder(async () => {});
   await switchProject("garden", steps);
   assert.deepEqual(seen, ["list held", "choose garden", "closed", "list free"]);
 });
 
-test("2.1 a failed choice shows its reason inside Projects, stays open, and leaves the list free to retry", async () => {
+test("12.1 a failed choice shows its reason inside Projects, stays open, and leaves the list free to retry", async () => {
   let fail = true;
   const { seen, steps } = recorder(async () => { if (fail) throw new Error("the library is not reachable"); });
   await switchProject("garden", steps);

@@ -99,11 +99,11 @@ already rerun once.${tail ? `\nThe log's last lines:\n\n\`\`\`\n${tail}\n\`\`\``
 Your job is to get releases moving and nothing else. Work from {checkout} and follow its AGENTS.md as the session-orchestrator.
 - First name your row: \`pnpm storytree session name "${name}"\`.
 - Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${RELEASE_ARC} (\`pnpm storytree arc show ${RELEASE_ARC}\`).
-- A fix in the code: park an increment for it on ${RELEASE_ARC}, make its workspace (it claims it), build it to a green \`pnpm gate\`
+- A fix in the code: queue an increment for it on ${RELEASE_ARC}, make its workspace (it claims it), build it to a green \`pnpm gate\`
   in the foreground, open a NON-DRAFT pull request and hand it over: \`node packages/agent-pool/src/watch.mjs hand <pr> <increment>\`.
   Then record it, so no second session starts while it lands: \`node packages/agent-pool/src/watch.mjs release-fix --pr <pr>\`.
   Never force-push, squash or \`gh pr merge\`.
-- A stop no session can move and no one chooses about (an outside outage, such as GitHub Actions or Apple down): park an
+- A stop no session can move and no one chooses about (an outside outage, such as GitHub Actions or Apple down): queue an
   increment for it on ${RELEASE_ARC} and set an event wait on it, not an owner question (ADR-0938 D1):
   \`pnpm storytree arc increment wait <increment> --for event --note "<what it waits on>" --check-back <day>\`. An act only the
   owner can take with no choice in it (a secret only he sets, a sign-in) is an owner wait on it instead (\`--for owner --note … --why …\`).

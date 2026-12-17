@@ -61,7 +61,7 @@ function estimateHoursOf(value: string): number | undefined {
 }
 
 export function poolOnlyOnNew(pool: string | undefined): void {
-  if (pool !== undefined) throw new VerbRefusal("--pool is set when an increment is parked (`arc increment new --pool never`), never changed after", { misuse: true });
+  if (pool !== undefined) throw new VerbRefusal("--pool is set when an increment is queued (`arc increment new --pool never`), never changed after", { misuse: true });
 }
 
 export async function machineGiven(name: string | undefined, context: ArcVerbContext): Promise<{ machine?: string | undefined }> {

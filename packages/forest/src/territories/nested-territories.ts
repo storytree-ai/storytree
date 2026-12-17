@@ -2,7 +2,7 @@ import { LIBRARY_LAND, ontoCoast, prepareIslandSteps, seedPoints, settleSteps, s
 import { finished, landArea, onLand, territoriesInSteps, territoryAt, type Coast, type Point, type TerritoryMap, type TerritoryShare } from "./territories.js";
 import type { IslandRoads, RoadsAsk } from "./island-roads.js";
 import { storageShelf, type ArrangementShelf } from "./kept-layout.js";
-import { capabilityPlates } from "../view/nameplates.js";
+import { capabilityPlates } from "./plates.js";
 
 const TRACE = 120;
 export const PART_SHARE = 1 / 12;

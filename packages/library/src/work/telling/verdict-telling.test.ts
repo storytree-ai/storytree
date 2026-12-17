@@ -351,7 +351,7 @@ for (const backend of BACKENDS) {
     assert.ok(!(await bodyOf(other.id)).body.includes("PR #3 at ccc3333"), "the other arc's increment gets no evidence");
   });
 
-  contract("32.9", "a flake investigation parked in storytree's own project carries a park-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", async ({ work, records }) => {
+  contract("32.9", "a flake investigation parked in storytree's own project carries a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", async ({ work, records }) => {
     const { story } = await smallPlan(work);
     const own = new WorkInFlight(records, work, "storytree");
     const id = await own.investigateFlake({ test: "packages/forms/src/email.test.ts", story: story.id, seen: "PR #1 at aaa1111", evidence: "PR #1 at aaa1111: timed out", found: "The watcher retried it", by: "the watcher" });

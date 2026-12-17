@@ -108,7 +108,7 @@ export const WORK_RECORD_SCHEMAS = {
         problem(["noneNeeded"], 'fields "noneNeeded" and "capabilities" cannot both be set: give a nonempty capabilities prediction or an explicit none-needed reason');
       }
       if (fields.status === "proposal" && fields.parked === undefined) {
-        problem(["parked"], 'a proposal needs field "parked", the time it was parked');
+        problem(["parked"], 'a proposal needs field "parked", the time it was queued');
       }
       if (fields.status === "closed" && fields.outcome === undefined) {
         problem(["outcome"], 'a closed increment needs field "outcome": how it closed');

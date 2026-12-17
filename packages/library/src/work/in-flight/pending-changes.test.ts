@@ -176,6 +176,7 @@ for (const backend of [memory, postgres]) {
     assert.ok(residue.fields.body.includes(link.id) && residue.fields.body.includes(`#${movedLink.seq}`), "names the record and the history entry that moved it");
     assert.ok(residue.fields.body.includes(renumbered.id) && residue.fields.body.includes("1.3"), "names the refused record and why");
     assert.equal(((await records.get(increment.id)) as SchemaRecord<"increment">).fields.pending, undefined, "nothing is left pending");
+    assert.match((await transactions.history({ id: increment.id, newest: 1 }))[0]!.reason ?? "", new RegExp(`: 2 applied, 2 queued as residue on ${result!.residue!.increment}$`), "the landing summary says the refused changes are queued as residue");
 
     const settled = await transactions.history();
     assert.deepEqual(await flight.applyPending(increment.id, "#41"), { applied: [] });

@@ -68,12 +68,12 @@ function textOf(note: Findable): string {
     .join("\n");
 }
 
-function countIn(text: string, words: readonly string[]): { hits: number; held: number } {
+function countIn(text: string, patterns: readonly RegExp[]): { hits: number; held: number } {
   const lower = text.toLowerCase();
   let hits = 0;
   let held = 0;
-  for (const word of words) {
-    const found = lower.split(new RegExp(`\\b${word}\\b`)).length - 1;
+  for (const pattern of patterns) {
+    const found = lower.match(pattern)?.length ?? 0;
     hits += found;
     if (found > 0) held += 1;
   }
@@ -112,16 +112,12 @@ export async function treeSearch(library: TreeLibrary, query: string, options: T
 
   const placed = ranked.hits.map((hit) => ({ ...hit, ...placement(hit.note) }));
   const scoped = under === undefined ? placed : placed.filter((hit) => hit.story === under || hit.capability === under);
-  const branchOf = (hit: { story?: string; capability?: string }): string => hit.capability ?? hit.story ?? UNPLACED;
 
   const words = wordsOf(query);
   const need = Math.min(2, words.length);
-  const branches = new Map<string, typeof scoped>();
-  for (const hit of scoped) branches.set(branchOf(hit), [...(branches.get(branchOf(hit)) ?? []), hit]);
   const counted = new Map<string, { hits: number; held: number }>();
-  await Promise.all([...branches.values()].map(async (branch) => {
-    for (const hit of branch) counted.set(hit.note.id, countIn(textOf(hit.note), words));
-  }));
+  const patterns = words.map((word) => new RegExp(`\\b${word}\\b`, "g"));
+  for (const hit of scoped) counted.set(hit.note.id, countIn(textOf(hit.note), patterns));
   const hitsOf = (id: string): number => counted.get(id)?.hits ?? 0;
 
   const shown: TreeHit[] = scoped.slice(0, options.limit ?? RANK_LIMIT).map((hit) => ({ ...hit, hits: hitsOf(hit.note.id) }));

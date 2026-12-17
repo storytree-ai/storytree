@@ -533,6 +533,7 @@ for (const backend of BACKENDS) {
       await assert.rejects(own.addIncrement(fields), (error: unknown) => {
         assert.ok(error instanceof Error, "refused with an error");
         for (const named of ["capabilities", "none_needed", "--none-needed"]) assert.ok(error.message.includes(named), `names ${named}: ${error.message}`);
+        assert.ok(error.message.startsWith("queuing open work in storytree's own project needs a queue-time capability prediction"), `says it is queuing: ${error.message}`);
         return true;
       });
     }

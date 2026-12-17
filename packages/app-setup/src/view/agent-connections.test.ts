@@ -8,7 +8,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import type { RunHarness } from "../connect/index.js";
 import { registerHooks } from "../setup/index.js";
-import { setupHelpActions } from "../index.js";
+import { setupHelpActions } from "../door/index.js";
 
 test("3.5 the first-run guide says Codex waits for the user to trust storytree's hooks, with the one step, until one has run, then that they run; with no Codex hooks it says nothing of Codex", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-agents-"));

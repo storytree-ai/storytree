@@ -162,7 +162,7 @@ function loopReading({ title, card }: { readonly title: string; readonly card: S
   ].join("\n");
 }
 
-async function parkLoopRises({ project, machine, rows, cards, db, library, short }: {
+async function queueLoopRises({ project, machine, rows, cards, db, library, short }: {
   readonly project: string;
   readonly machine: string;
   readonly rows: readonly MeasureReadingRow[];
@@ -173,7 +173,7 @@ async function parkLoopRises({ project, machine, rows, cards, db, library, short
 }): Promise<string | undefined> {
   const loops = rows.filter(({ measure }) => measure === SIBLING_CYCLES);
   if (loops.length === 0 || library === undefined) return undefined;
-  const parked: string[] = [];
+  const queued: string[] = [];
   for (const { story, value, version } of loops) {
     const { rows: [last] } = await db.query<{ value: number }>(
       `SELECT value FROM measure_readings WHERE project = $1 AND story = $2 AND measure = $3 AND version = $4 AND machine = $5 ORDER BY read_at DESC LIMIT 1`,
@@ -188,7 +188,7 @@ async function parkLoopRises({ project, machine, rows, cards, db, library, short
       try {
         await library.createArc({
           title: `${found.title}'s shape is kept free of new sibling loops`,
-          intent: `Each rise in ${found.title}'s sibling-loop reading on a machine parks one increment here for a lane to judge; a later rise while it is open adds its reading to that increment.`,
+          intent: `Each rise in ${found.title}'s sibling-loop reading on a machine queues one increment here for a lane to judge; a later rise while it is open adds its reading to that increment.`,
           endState: "Every increment on it is closed: landed, or withdrawn with a reason.",
           stories: [story],
         }, { id: arc, onlyIfNew: true });
@@ -200,7 +200,7 @@ async function parkLoopRises({ project, machine, rows, cards, db, library, short
     const open = view?.increments.find(({ fields }) => fields.status !== "closed");
     if (open !== undefined) {
       await library.editIncrement(open.id, { body: `${open.fields.body}\n${reading}` });
-      parked.push(`added the new reading to ${open.id} (${found.title})`);
+      queued.push(`added the new reading to ${open.id} (${found.title})`);
       continue;
     }
     const added = await library.addIncrement({
@@ -208,20 +208,20 @@ async function parkLoopRises({ project, machine, rows, cards, db, library, short
       title: `Judge the new sibling loop in ${found.title}`,
       objective: `Judge the rise in ${found.title}'s sibling-loop reading, and cut the edge it names when the loop should go.`,
       body: [
-        `Parked by the daily measure recording: ${found.title}'s sibling-loop reading rose from its last one on ${machine}.`,
+        `Queued by the daily measure recording: ${found.title}'s sibling-loop reading rose from its last one on ${machine}.`,
         "",
         "What to do: a lane judges it. Never refactor a loop that stood before this rise. A fix that swaps a live part goes back to the owner (ADR-1413 D2, ADR-1354 D4).",
         "",
         "Readings:",
         reading,
       ].join("\n"),
-      noneNeeded: "The lane judges the rise and may change no code, or only code it finds by judging, so no capability can be predicted when it is parked.",
+      noneNeeded: "The lane judges the rise and may change no code, or only code it finds by judging, so no capability can be predicted when it is queued.",
     });
-    parked.push(`parked ${added.id} (${found.title})`);
+    queued.push(`queued ${added.id} (${found.title})`);
   }
-  return parked.length === 0
-    ? `Parked no increment: no story's sibling-loop reading rose from its last one on ${machine}.`
-    : `Parked for rising sibling loops: ${parked.join("; ")}.`;
+  return queued.length === 0
+    ? `Queued no increment: no story's sibling-loop reading rose from its last one on ${machine}.`
+    : `Queued for rising sibling loops: ${queued.join("; ")}.`;
 }
 
 async function recordBase({ folder, project, machine, stories, records, readers, db, commit, short, library }: {
@@ -264,7 +264,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
       });
     }
   }
-  const parked = await parkLoopRises({ project, machine, rows, cards, db, library, short });
+  const queued = await queueLoopRises({ project, machine, rows, cards, db, library, short });
   await writeReadings(db, rows);
   await db.query(
     `INSERT INTO measure_recordings (project, machine, commit, recorded_at) VALUES ($1, $2, $3, now())
@@ -272,7 +272,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
     [project, machine, commit],
   );
   const recorded = `Recorded ${rows.length} reading${s(rows.length)} of ${base.length} base measure${s(base.length)} read on ${machine}, for ${reading.stories.length} stor${reading.stories.length === 1 ? "y" : "ies"} at origin/main ${short} (${reading.committed.slice(0, 10)}).`;
-  return [recorded, unread, parked].filter((line) => line !== undefined).join("\n");
+  return [recorded, unread, queued].filter((line) => line !== undefined).join("\n");
 }
 
 async function recordDedicated({ folder, project, machine, records, readers, db, commit, short, plan, server, load }: {

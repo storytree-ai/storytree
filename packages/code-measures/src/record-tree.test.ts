@@ -167,7 +167,7 @@ async function loopFixture(t: TestContext, looped: boolean, version = 1) {
   return { library, alpha, beta, caps, repo, db, record, nextDay, loops, parked };
 }
 
-const parkLine = (answer: string) => answer.split("\n").find((line) => /\bpark/i.test(line));
+const parkLine = (answer: string) => answer.split("\n").find((line) => /\bqueue/i.test(line));
 
 test("3.8 · recordMeasures parks exactly one open increment on the story's shape arc, the arc linking the story, when its sibling-loop reading rises from its last one on the machine: none at the first reading, its body naming the story, the old and new counts, the loop's members and the edge the inversions reading says to cut; a second run the same day parks none, and a later rise adds its reading to that open increment rather than park a second", async (t) => {
   const { library, alpha, beta, caps, repo, record, nextDay, loops, parked } = await loopFixture(t, false);
@@ -178,6 +178,7 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   const none = parkLine(first);
   assert.ok(none !== undefined, `the answer says whether an increment was parked: ${first}`);
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${first}`);
+  assert.ok(none.startsWith("Queued no increment:"), `and says none was queued: ${first}`);
 
   await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
   const rose = await record();
@@ -189,11 +190,13 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   assert.deepEqual(await parked(beta.id), [], "Beta kit's reading did not rise, so nothing is parked for it");
   const body = one.fields.body;
   assert.ok(body.includes("Alpha tools"), `the body names the story: ${body}`);
+  assert.ok(body.startsWith("Queued by the daily measure recording: Alpha tools's sibling-loop reading rose"), `the body opens by saying it was queued: ${body}`);
+  assert.ok(one.fields.noneNeeded?.endsWith("when it is queued."), `the none-needed reason says when it is queued: ${one.fields.noneNeeded}`);
   assert.match(body, /\b0\b[^\n]*\b1\b/, `the old count, then the new one: ${body}`);
   assert.ok(body.includes(caps.alpha.fields.title) && body.includes(caps.gamma.fields.title), `the loop's members: ${body}`);
   assert.match(body, /1 · Alpha[^\n→]*→[^\n]*2 · Gamma/, `the edge to cut runs from Alpha, imported also by Beta kit, to Gamma: ${body}`);
   assert.doesNotMatch(body, /2 · Gamma[^\n→]*→[^\n]*1 · Alpha/, `never the other way: ${body}`);
-  assert.ok(rose.split("\n").some((line) => /\bpark/i.test(line) && line.includes(one.id)), `the answer names the increment parked: ${rose}`);
+  assert.ok(rose.split("\n").some((line) => line.startsWith("Queued for rising sibling loops: queued " + one.id)), `the answer names the increment queued: ${rose}`);
 
   repo.write("packages/alpha-tools/src/a.ts", "export function a(x: number): number {\n  return x;\n}\n");
   repo.commitAsOrigin("2026-11-11T13:00:00Z");
@@ -227,7 +230,7 @@ test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood a
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${stood}`);
 });
 
-test("3.8 · recordMeasures parks the sibling-loop increment carrying a park-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async (t) => {
+test("3.8 · recordMeasures parks the sibling-loop increment carrying a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async (t) => {
   const { library, record, nextDay } = await loopFixture(t, false);
   const parks: Parameters<RecordLibrary["addIncrement"]>[0][] = [];
   const watching: RecordLibrary = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };

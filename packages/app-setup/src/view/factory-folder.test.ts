@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { setFactory } from "@storytree/project-and-caller";
 
-import { setupHelpActions } from "./actions.js";
+import { setupHelpActions } from "../door/help-actions.js";
 
 test("3.11 The desktop app's first launch asks for no factory folder: setting up the first-run guide makes storytree's own, ~/.storytree/your-factory, when none is chosen, and leaves a chosen one alone", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-factory-folder-")));

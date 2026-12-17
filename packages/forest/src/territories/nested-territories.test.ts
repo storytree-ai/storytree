@@ -84,7 +84,7 @@ test("3.112 · each road crossing the capability's border carries its lanes on t
   for (const crossing of local) assert.ok(inner.segments.some((segment) => [segment.pts[0]!, segment.pts.at(-1)!].some((p) => far(p, crossing.local) < 6)), "a part road starts at the crossing");
 });
 
-test("3.113 · opening a capability lays its parts out on its land as drawn, and moves nothing on the island", () => {
+test("11.4 · opening a capability lays its parts out on its land as drawn, and moves nothing on the island", () => {
   const before = JSON.stringify(island);
   nestedLayout(regionOf(island, A), parts, partLinks, partCrossings(island, roads, "a", lanes, docks));
   assert.equal(JSON.stringify(island), before, "the island's layout is as it was");
@@ -94,7 +94,7 @@ test("3.113 · opening a capability lays its parts out on its land as drawn, and
   assert.equal(again.next().done, true, "asked again, it takes no step: laid out once");
 });
 
-test("3.113 · a part added or dropped is laid out with the others' kept seeds, so each part kept still grows from its own place", () => {
+test("11.4 · a part added or dropped is laid out with the others' kept seeds, so each part kept still grows from its own place", () => {
   const region = regionOf(island, A), crossings = partCrossings(island, roads, "a", lanes, docks);
   const first = nestedLayout(region, parts, partLinks, crossings)!;
   assert.ok(first.seeds !== undefined);
@@ -127,7 +127,7 @@ test("3.115 · an opened capability is laid out in steps, so the frame that open
   assert.ok(taken >= Math.floor(laid.map.cells.length / 32), `${taken} steps for a cut of ${laid.map.cells.length} cells`);
 });
 
-test("3.113 · each opened capability's part seeds are kept on the page's storage, merged, so a later run and a part dropped and back keep their places", () => {
+test("11.4 · each opened capability's part seeds are kept on the page's storage, merged, so a later run and a part dropped and back keep their places", () => {
   const stored = new Map<string, KeptArrangement>();
   const shelf: ArrangementShelf = { read: (key) => stored.get(key), write: (key, kept) => { stored.set(key, kept); } };
   shelvePartsOn(shelf);

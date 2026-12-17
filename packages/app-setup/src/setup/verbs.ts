@@ -1,7 +1,7 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import type { ConnectOptions } from "@storytree/library";
 
-import type { SetupVerbContext } from "../verbs.js";
+import type { SetupVerbContext } from "../connect/verbs.js";
 import type { SetupReport } from "./setup.js";
 
 const NO_TOOL = { absent: "an agent session's setup check is the check_setup tool; this is the person at the terminal's" };

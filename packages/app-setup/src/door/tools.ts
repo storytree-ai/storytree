@@ -5,10 +5,10 @@ import type { Library, Storytree } from "@storytree/library";
 import { MAPPED_CODE_GUIDANCE } from "@storytree/map";
 import { z } from "zod";
 
-import { corepackCommands, ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, rulesetCommand, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "./pipeline/pipeline.js";
-import { moveOntoFactory } from "./project/factory-move.js";
-import { ImportRefusedError, importLines, importProject } from "./project/importing.js";
-import { STARTER_CHECKS, STARTER_ROLES, takeStarterPack } from "./project/starter-pack.js";
+import { corepackCommands, ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, rulesetCommand, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "../pipeline/pipeline.js";
+import { moveOntoFactory } from "../project/factory-move.js";
+import { ImportRefusedError, importLines, importProject } from "../project/importing.js";
+import { STARTER_CHECKS, STARTER_ROLES, takeStarterPack } from "../project/starter-pack.js";
 
 interface ToolCall {
   readonly library: Library;

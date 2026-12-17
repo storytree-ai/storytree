@@ -1,5 +1,5 @@
 import { Box3, Euler, Quaternion, Raycaster, Vector2, Vector3, type Camera, type Object3D } from "three";
-import type { FacingIsland, GlobeTurn } from "../never-hidden/never-hidden.js";
+import type { FacingIsland, GlobeTurn } from "./never-hidden.js";
 import { pickProjectedNote, type ProjectedNote } from "./globe-picking.js";
 import type { Selection } from "./panel-selection.js";
 import type { GlobeOpening } from "./globe-openings.js";

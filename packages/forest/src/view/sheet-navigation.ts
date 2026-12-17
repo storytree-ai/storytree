@@ -1,7 +1,7 @@
 import { Euler, Plane, Quaternion, Raycaster, Vector2, Vector3, type Camera, type Object3D } from "three";
 import { NAMEPLATE_ROOM, sheetPlaces } from "../planet-places/sheet-places.js";
 import { SEA_GAP } from "../planet-places/island-growth.js";
-import { turnToIsland, type FacingIsland, type GlobeTurn } from "../never-hidden/never-hidden.js";
+import { turnToIsland, type FacingIsland, type GlobeTurn } from "./never-hidden.js";
 import type { ForestScene } from "../render/forest-scene.js";
 import { islandCoast, islandCoastReach } from "@storytree/forest-world/geometry";
 import { islandLayout, type LinkDock } from "../territories/link-layout.js";

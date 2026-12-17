@@ -1,6 +1,6 @@
 import type { RootState } from "@react-three/fiber";
 import type { RefObject } from "react";
-import type { GlobeTurn } from "../never-hidden/never-hidden.js";
+import type { GlobeTurn } from "./never-hidden.js";
 import type { createGlobeGuide } from "./globe-guide.js";
 import { drawnNames, nameplateAt } from "./nameplates.js";
 import { answerFeedbackPicks, feedbackPick, globeHover, ignoresClick, isGlobeDrag, oncePerFrame, pickClick, type ForestMode } from "./planet-navigation.js";

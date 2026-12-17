@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { escapeHtml } from "../view/escape.js";
+import { escapeHtml } from "./escape.js";
 import type { SignInState } from "./bridge.js";
 
 export type { SignInState };

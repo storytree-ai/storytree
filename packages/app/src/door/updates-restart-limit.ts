@@ -1,1 +1,1 @@
-export * from "../updates/restart-limit.js";
+export * from "../lifecycle/restart-limit.js";

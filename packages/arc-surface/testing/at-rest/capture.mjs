@@ -2,36 +2,53 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connect } from '@storytree/library';
-import { route } from '../../../project-and-caller/src/routing/index.ts';
-import { buildCapture, buildFolder, captureOutput, runCapture } from '../../../../apps/desktop/src/capture/index.ts';
-import { liveAnswers } from '../../../../apps/desktop/src/capture/live.ts';
+import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } from '../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../src/view/evidence', 'arcs-at-rest');
 const dist = buildFolder(here);
 await buildCapture({ dist });
 
-const routed = route(path.join(here, '../../../..'));
-if (routed.status !== 'routed') throw new Error(`no library to read: ${routed.message ?? routed.status}`);
-const storytree = await connect(routed.library);
-const live = await liveAnswers({ storytree, project: routed.project });
+const seeded = process.argv.includes('--seed');
 const READY = 'arc_seedready0001', at = new Date().toISOString();
-const stamp = (id, type, fields) => ({ id, type, fields, version: 1, createdAt: at, updatedAt: at });
+const stamp = (id, type, fields, created = at) => ({ id, type, fields, version: 1, createdAt: created, updatedAt: created });
 const ready = {
   arc: stamp(READY, 'arc', { title: 'A seeded ranked arc with one increment ready to take', intent: 'Seeded for the capture', endState: 'Its increment lands', priority: 2 }),
   state: 'active', questions: [],
   increments: [stamp('increment_seedready001', 'increment', { arc: READY, title: 'A seeded increment ready to take', objective: 'Seeded', status: 'proposal', parked: at })],
 };
-const seeded = {
-  ...live.answers,
-  boardArcs: async (project, closed) => {
-    const arcs = await live.answers.boardArcs(project, closed);
-    const shown = arcs.filter(({ state }) => state === 'active').sort((a, b) => a.arc.createdAt.localeCompare(b.arc.createdAt));
-    const ranks = new Map([[shown.at(-1)?.arc.id, 1], [shown[0]?.arc.id, 2], [shown[1]?.arc.id, 2]]);
-    return [...arcs.map(view => ranks.has(view.arc.id) ? { ...view, arc: { ...view.arc, fields: { ...view.arc.fields, priority: ranks.get(view.arc.id) } } } : view), ready];
-  },
+const seededArcs = tree => { const claimed = new Set(); return tree.stories.flatMap((story, index) => {
+  const work = new Map();
+  for (const capability of story.capabilities) for (const open of capability.openWork ?? []) if (!claimed.has(open.increment)) work.set(open.increment, { open, capabilities: [...(work.get(open.increment)?.capabilities ?? []), capability.id] });
+  if (work.size === 0) return [];
+  for (const key of work.keys()) claimed.add(key);
+  const id = `arc_seed${story.id.slice(-12)}`, created = new Date(Date.parse(at) - (index + 1) * 60_000).toISOString();
+  return [{
+    arc: stamp(id, 'arc', { title: `${story.title}: open work`, intent: 'Seeded for the capture', endState: 'Its open work lands' }, created),
+    state: 'active', questions: [],
+    increments: [...work.values()].map(({ open, capabilities }) => stamp(open.increment, 'increment', { arc: id, title: open.title, objective: 'Seeded', status: open.active === true ? 'active' : 'proposal', capabilities }, created)),
+  }];
+}); };
+const ranked = arcs => {
+  const shown = arcs.filter(({ state }) => state === 'active').sort((a, b) => a.arc.createdAt.localeCompare(b.arc.createdAt));
+  const ranks = new Map([[shown.at(-1)?.arc.id, 1], [shown[0]?.arc.id, 2], [shown[1]?.arc.id, 2]]);
+  return [...arcs.map(view => ranks.has(view.arc.id) ? { ...view, arc: { ...view.arc, fields: { ...view.arc.fields, priority: ranks.get(view.arc.id) } } } : view), ready];
 };
+let live, storytree, source;
+if (seeded) {
+  const { seed, survey } = captureSeed('code-rows');
+  const arcs = seededArcs(seed.tree);
+  source = { seed, survey, answers: { boardArcs: async () => ranked(arcs) } };
+} else {
+  const { connect } = await import('@storytree/library');
+  const { route } = await import('../../../project-and-caller/src/routing/index.ts');
+  const { liveAnswers } = await import('../../../../apps/desktop/src/capture/live.ts');
+  const routed = route(path.join(here, '../../../..'));
+  if (routed.status !== 'routed') throw new Error(`no library to read: ${routed.message ?? routed.status}`);
+  storytree = await connect(routed.library);
+  live = await liveAnswers({ storytree, project: routed.project });
+  source = { live, answers: { ...live.answers, boardArcs: async (project, closed) => ranked(await live.answers.boardArcs(project, closed)) } };
+}
 
 const atRest = page => page.evaluate(() => {
   const text = el => el?.textContent.replace(/\s+/g, ' ').trim();
@@ -56,7 +73,7 @@ const atRest = page => page.evaluate(() => {
 const results = {};
 try {
   await runCapture({
-    folder: pictures, dist, answers: seeded, live,
+    folder: pictures, dist, ...source,
     prepare: async ({ page, settle }) => {
       await page.waitForFunction(() => document.body.dataset.state === 'ready', undefined, { timeout: 180_000, polling: 200 });
       for (const button of ['Close help', 'Close app menu']) { const b = page.getByRole('button', { name: button, exact: true }); if (await b.isVisible().catch(() => false)) await b.click(); }
@@ -79,8 +96,8 @@ try {
     }],
   });
 } finally {
-  await live.close();
-  await storytree.close();
+  await live?.close();
+  await storytree?.close();
 }
 writeFileSync(path.join(captureOutput(pictures), 'measurements.json'), JSON.stringify(results, null, 1) + '\n');
 console.log(JSON.stringify(results));

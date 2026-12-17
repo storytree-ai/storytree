@@ -77,7 +77,7 @@ test("3.99 the scene carries each capability's own contracts' ids, and none for 
   assert.equal("contracts" in forestScene(tree, history, workStates([])), false, "a plan whose capabilities hold no contract carries none");
 });
 
-test("10.6 each plumbing call the survey marks between two stories is one island-to-island entry per kind, with its files, and is a link like any other", () => {
+test("10.5 each plumbing call the survey marks between two stories is one island-to-island entry per kind, with its files, and is a link like any other", () => {
   const { tree, history } = project();
   const file = (from: string, extra: object = {}) => ({ from, typeOnly: false, ...extra });
   const survey = {

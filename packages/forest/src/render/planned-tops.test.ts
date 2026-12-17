@@ -34,7 +34,7 @@ const survey: Record<string, StorySurvey> = { plan: { files, imports: [] } };
 const scene = forestScene(tree, [], workStates([]), survey);
 const territories = (drawn: ReturnType<typeof forestScene>) => drawn.islands[0]!.land!.territories.map(({ capability, title, status, parked, lines }) => JSON.parse(JSON.stringify({ capability, title, status, parked, lines })) as unknown);
 
-test("10.9 · a planned island draws one territory per top capability, a top capability with capabilities inside it as one top part sized by every line inside with its word rolled up as 3.50's, the unclaimed rest once", () => {
+test("10.7 · a planned island draws one territory per top capability, a top capability with capabilities inside it as one top part sized by every line inside with its word rolled up as 3.50's, the unclaimed rest once", () => {
   assert.deepEqual(territories(scene), [
     { capability: "top:plan:A", title: "A · t", status: "unhealthy", lines: 65 },
     { capability: "B", title: "B · t", status: "untested", lines: 7 },
@@ -44,7 +44,7 @@ test("10.9 · a planned island draws one territory per top capability, a top cap
   ], "A holds A1, A2 and A1a (10+20+5+30), red because A1 is; B has nothing inside and keeps its territory; C is grey, all parked, each counting 1 line at least; D is yellow, its parked red one not counted; the rest once");
 });
 
-test("10.9 · a planned island with nothing nested draws as before: a territory per capability, no parts", () => {
+test("10.7 · a planned island with nothing nested draws as before: a territory per capability, no parts", () => {
   const alone: AnnotatedTree = { arcs: [], stories: [{ ...tree.stories[0]!, capabilities: [planned("A", "healthy"), planned("B", "unhealthy")] }] };
   const drawn = forestScene(alone, [], workStates([]), survey);
   assert.deepEqual(territories(drawn), [
@@ -55,14 +55,14 @@ test("10.9 · a planned island with nothing nested draws as before: a territory 
   assert.equal(drawn.parts, undefined);
 });
 
-test("10.9 · with no survey a planned top part's lines are the count of capabilities inside it, and the island's area is the same as drawn flat", () => {
+test("10.7 · with no survey a planned top part's lines are the count of capabilities inside it, and the island's area is the same as drawn flat", () => {
   const bare = forestScene(tree, [], workStates([]));
   assert.deepEqual(territories(bare).map((territory) => (territory as { capability: string; lines: number })).map(({ capability, lines }) => [capability, lines]), [["top:plan:A", 4], ["B", 1], ["top:plan:C", 3], ["top:plan:D", 4]]);
   assert.equal(bare.islands[0]!.area, forestScene(flatTree, [], workStates([])).islands[0]!.area, "unsurveyed area unchanged by the nesting");
   assert.equal(scene.islands[0]!.area, forestScene(flatTree, [], workStates([]), survey).islands[0]!.area, "surveyed area unchanged by the nesting");
 });
 
-test("10.9 · a planned top part opens into one loose share per file of its root, then one per child, a grandchild's lines counted in the child it sits in, with the roads between the children and the lanes of each rolled-up road", () => {
+test("10.7 · a planned top part opens into one loose share per file of its root, then one per child, a grandchild's lines counted in the child it sits in, with the roads between the children and the lanes of each rolled-up road", () => {
   assert.deepEqual(scene.parts?.find(({ capability }) => capability === "top:plan:A"), {
     story: "plan", capability: "top:plan:A", root: "A",
     shares: [
@@ -80,11 +80,11 @@ test("10.9 · a planned top part opens into one loose share per file of its root
   assert.equal(scene.parts?.some(({ capability }) => capability === "B"), false, "a top capability alone opens into nothing");
 });
 
-test("10.9 · roads of the capabilities inside a planned top part roll onto it, none between two inside it", () => {
+test("10.7 · roads of the capabilities inside a planned top part roll onto it, none between two inside it", () => {
   assert.deepEqual(new Set(scene.links!.map(({ from, to }) => `${from}->${to}`)), new Set(["B->top:plan:A", "top:plan:A->top:plan:C"]), "B->A1 reaches the top part, A2->C1 leaves it, A2->A1 runs inside");
 });
 
-test("10.9 · contract edges of the capabilities inside a planned top part roll onto it, none between two inside it", () => {
+test("10.7 · contract edges of the capabilities inside a planned top part roll onto it, none between two inside it", () => {
   const contract = (id: string) => ({ id, title: id, health });
   const edged: AnnotatedTree = { ...tree, stories: [{ ...tree.stories[0]!, edges: [
     { id: "edge_1", from: "B", to: "A1", contracts: [contract("c1")] },
@@ -97,13 +97,13 @@ test("10.9 · contract edges of the capabilities inside a planned top part roll 
   ]);
 });
 
-test("10.9 · a pin on a capability inside a planned top part is drawn on the top part, and on the capability once it opens; one on a lone capability stays on it", () => {
+test("10.7 · a pin on a capability inside a planned top part is drawn on the top part, and on the capability once it opens; one on a lone capability stays on it", () => {
   const pin = (id: string, capability: string) => ({ pin: { id, type: "pin", fields: { anchor: { capability }, icon: "cache", label: id, evidence: "seen", commit: "abc", at: "2026-11-16T00:00:00.000Z" } } }) as never;
   const pinned = forestScene(tree, [], workStates([]), survey, [pin("pin_1", "A2"), pin("pin_2", "B"), pin("pin_3", "A1a"), pin("pin_4", "A")]);
   assert.deepEqual(pinned.pins!.map(({ pin }) => pin.fields.anchor), [{ capability: "top:plan:A", part: "A2" }, { capability: "B" }, { capability: "top:plan:A", part: "A1" }, { capability: "top:plan:A" }], "a pin on a grandchild names the child share it is counted in, as the opened part draws no share for it; one on the root itself is drawn on the top part with no part, the root having no share");
 });
 
-test("10.9 · a planned top part whose root has no surveyed files opens into one share per child and none for the root; no share is named by the root's id or title", () => {
+test("10.7 · a planned top part whose root has no surveyed files opens into one share per child and none for the root; no share is named by the root's id or title", () => {
   const parts = scene.parts?.find(({ capability }) => capability === "top:plan:D");
   assert.deepEqual(parts?.shares.map(({ capability, title }) => [capability, title]), [["D1", "D1 · t"], ["D2", "D2 · t"], ["D3", "D3 · t"]]);
 });
@@ -116,7 +116,7 @@ const ownSurvey = { plan: { files: [
 ], imports: [] } as StorySurvey };
 const openedA = () => forestScene(nested, [], workStates([]), ownSurvey).parts?.find(({ capability }) => capability === "top:plan:A");
 
-test("10.9 · a planned top part's root files are one share each, named by file name, in path order, in the root's word, ahead of the children", () => {
+test("10.7 · a planned top part's root files are one share each, named by file name, in path order, in the root's word, ahead of the children", () => {
   assert.deepEqual(openedA()?.shares, [
     { capability: "src/a/one.ts", title: "one.ts", lines: 3, status: "healthy" },
     { capability: "src/a/two.ts", title: "two.ts", lines: 7, status: "healthy" },
@@ -124,10 +124,10 @@ test("10.9 · a planned top part's root files are one share each, named by file 
   ]);
 });
 
-test("10.9 · a link between a planned top part's root and one of its children draws no road inside it", () => {
+test("10.7 · a link between a planned top part's root and one of its children draws no road inside it", () => {
   assert.deepEqual(openedA()?.links, []);
 });
 
-test("10.9 · a lane from outside reaching a planned top part's root reaches each of the root's file shares", () => {
+test("10.7 · a lane from outside reaching a planned top part's root reaches each of the root's file shares", () => {
   assert.deepEqual(openedA()?.lanes, { "B->top:plan:A": ["src/a/one.ts", "src/a/two.ts"] });
 });

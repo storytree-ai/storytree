@@ -85,7 +85,7 @@ const increment: News["changes"][number] = {
   },
 };
 
-test("10.11 landing news refreshes the survey from the existing tree, coalesces within ten seconds and ignores unrelated traffic", async (t) => {
+test("10.9 landing news refreshes the survey from the existing tree, coalesces within ten seconds and ignores unrelated traffic", async (t) => {
   let news: News = { changes: [], lines: [] };
   let trees = 0;
   let surveys = 0;
@@ -104,7 +104,7 @@ test("10.11 landing news refreshes the survey from the existing tree, coalesces 
   }, onError: (error) => { throw error; } });
   t.after(() => reading.stop());
   await settle();
-  assert.deepEqual({ trees, surveys }, { trees: 1, surveys: 2 }, "the start's survey, and the one more it asks for at once (10.15)");
+  assert.deepEqual({ trees, surveys }, { trees: 1, surveys: 2 }, "the start's survey, and the one more it asks for at once (10.13)");
 
   for (const landing of [{ changes: [], lines: [merged] }, { changes: [], lines: [closed] }, { changes: [increment], lines: [] }]) {
     current = { "story-shop": { files: [{ path: "src/claim.ts", lines: surveys + 1 }], imports: [] } };
@@ -114,7 +114,7 @@ test("10.11 landing news refreshes the survey from the existing tree, coalesces 
     await timers.tick();
     assert.equal(surveys, before + 1);
     assert.deepEqual(drawn.at(-1), current, "newly landed code is drawn");
-    assert.equal(trees, 1, "landing news preserves 10.10");
+    assert.equal(trees, 1, "landing news preserves 10.8");
   }
 
   const before = surveys;
@@ -150,7 +150,7 @@ test("10.11 landing news refreshes the survey from the existing tree, coalesces 
   assert.deepEqual({ trees, surveys }, { trees: 1, surveys: before + 1 });
 });
 
-test("10.11 landing news during a survey converges one read at a time, retries failures and stops pending redraws", async (t) => {
+test("10.9 landing news during a survey converges one read at a time, retries failures and stops pending redraws", async (t) => {
   let lines: News["lines"] = [];
   let trees = 0;
   let surveys = 0;
@@ -220,7 +220,7 @@ test("10.11 landing news during a survey converges one read at a time, retries f
   assert.equal(surveys, 6, "a stopped reading never services a queued refresh");
 });
 
-test("10.11 stopping during a tree read prevents a later survey and draw", async () => {
+test("10.9 stopping during a tree read prevents a later survey and draw", async () => {
   let finish!: (value: AnnotatedTree) => void;
   let surveys = 0;
   let draws = 0;
@@ -272,7 +272,7 @@ test("the code is surveyed again at most every 10 seconds however often the tree
   const drawn: unknown[] = [];
   const reading = forestReading({ project: "shop", reads, timers, onTree: (_read, _news, read) => drawn.push(read), onError: () => {} });
   await settle();
-  assert.equal(surveys, 2, "the start's survey, and the one more it asks for at once (10.15)");
+  assert.equal(surveys, 2, "the start's survey, and the one more it asks for at once (10.13)");
 
   for (let second = 2; second < 10; second += 2) {
     timers.at = second * 1_000;
@@ -309,7 +309,7 @@ test("the forest draws from the page's one reading, and the surfaces hearing it 
   page.stop();
 });
 
-test("10.12 a health change re-recording the state the tree already shows draws from the tree held; a changed state, an unknown contract or another tree change reads it again", async () => {
+test("10.10 a health change re-recording the state the tree already shows draws from the tree held; a changed state, an unknown contract or another tree change reads it again", async () => {
   let asked = 0;
   const counted = { projectTree: async () => { asked++; return tree; } };
   const column = (state: string) => ({ state, by: "storytree", at: "2026-10-08T00:00:00Z" });
@@ -329,7 +329,7 @@ test("10.12 a health change re-recording the state the tree already shows draws 
   assert.equal(asked, 3, "another change to the tree's records still reads it");
 });
 
-test("10.10 the sessions list and the forest re-read the plan only when their news holds a change to a story, capability, contract, arc or health record, or to an increment that names a capability, links a record or that the tree's open work lists; other news draws from the tree they have, and their first news always reads", async () => {
+test("10.8 the sessions list and the forest re-read the plan only when their news holds a change to a story, capability, contract, arc or health record, or to an increment that names a capability, links a record or that the tree's open work lists; other news draws from the tree they have, and their first news always reads", async () => {
   let asked = 0;
   const counted = { projectTree: async () => { asked++; return tree; } };
   const fieldsOf = (type: string) => (type === "health" ? { node: "contract_1", column: "reported", state: "passing" } : {});
@@ -373,7 +373,7 @@ test("10.10 the sessions list and the forest re-read the plan only when their ne
   reading.stop();
 });
 
-test("10.13 a reading started with the survey kept from the last start draws the tree with it at once, and a fresh survey equal to it draws nothing again", async () => {
+test("10.11 a reading started with the survey kept from the last start draws the tree with it at once, and a fresh survey equal to it draws nothing again", async () => {
   let land: (value: typeof survey) => void = () => {};
   const reads: ForestReads = {
     changesSince: async () => ({ changes: [], cursor: 0 }),
@@ -392,7 +392,7 @@ test("10.13 a reading started with the survey kept from the last start draws the
   reading.stop();
 });
 
-test("10.14 a start is settled once the fresh tree is drawn and the start's first survey is drawn, equal to the kept one, or failed; with no survey reader, once the tree is drawn", async () => {
+test("10.12 a start is settled once the fresh tree is drawn and the start's first survey is drawn, equal to the kept one, or failed; with no survey reader, once the tree is drawn", async () => {
   const start = (codeSurvey: ForestReads["codeSurvey"], kept?: typeof survey) => {
     const seen: string[] = [];
     const reads: ForestReads = {
@@ -431,7 +431,7 @@ test("10.14 a start is settled once the fresh tree is drawn and the start's firs
   unsurveyed.reading.stop();
 });
 
-test("10.15 once the start's first survey lands the page asks once more at once, settling on the first answer, so a newer main fetched meanwhile still arrives", async () => {
+test("10.13 once the start's first survey lands the page asks once more at once, settling on the first answer, so a newer main fetched meanwhile still arrives", async () => {
   const answers: ((value: typeof survey) => void)[] = [];
   const reads: ForestReads = {
     changesSince: async () => ({ changes: [], cursor: 0 }),

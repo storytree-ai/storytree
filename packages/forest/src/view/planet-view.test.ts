@@ -455,7 +455,7 @@ test("3.39 an imported story is one brown island, whole: no territories, file ci
   assert.ok(Math.abs(brown.h - parked.h) > 0.3 && brown.s - parked.s > 0.1, "warm and plainly apart from parked's cool slate grey");
 });
 
-test("10.5 an imported island draws each explored capability as a territory of its own beside one brown territory for the unexplored rest, none over another: green or red by its verified health, yellow with no tests tied; each is picked by its capability", () => {
+test("3.50 an imported island draws each explored capability as a territory of its own beside one brown territory for the unexplored rest, none over another: green or red by its verified health, yellow with no tests tied; each is picked by its capability", () => {
   const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
   const explored = (id: string, title: string, status: CapabilityWord, covers: string[]) => ({ id, title, description: `${title}, explored`, dependsOn: [], proposed: status === "proposed", status, contracts: [], health, covers });
   const tree: AnnotatedTree = { arcs: [], stories: [{ id: "app", title: "app", health, mapped: { from: "/code/app", package: ".", folders: ["."] },

@@ -136,7 +136,7 @@ test("3.115 · an opened capability adds at most five draws however many parts i
   assert.equal(store.get(), undefined);
 });
 
-test("10.8 · an opened top part fills each capability inside it by its own word, and the land there picks that capability within the top part", () => {
+test("3.118 · an opened top part fills each capability inside it by its own word, and the land there picks that capability within the top part", () => {
   const words = new Map([["p", { status: "unhealthy" as const, title: "src/ui/p" }], ["q", { status: "healthy" as const, title: "src/ui/q" }], ["r", { status: "proposed" as const, parked: true as const, title: "src/ui/r" }]]);
   const { layout, marks } = opened(3, words, "top:s:ui");
   assert.equal(drawables(marks), 5, "one mesh fills them all: still within 3.115's five draws");

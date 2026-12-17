@@ -110,7 +110,7 @@ FB frontend-builder, BR blind-reviewer, CI corpus-investigator; c = required rea
 | Merge ceremony (process) | SO c | ADAPT | `pnpm gate`, three-system CI, automerge, the merge queue, the Mint watcher hand-over and the context-mark figures dropped; the project's pipeline and its own merge practice (asked once and recorded) stand in. |
 | Pre-merge librarian pass (process) | SO c, LC c | ADAPT | Guidance regeneration dropped; the friction drain step made explicit. |
 | Library edit ceremony (process) | SO c | ADAPT | `build:guidance`, the command line's `@file` and shell-quoting rules (the habits card names only the tools a user's agent has) and friction ids dropped. |
-| Friction adjudication (process) | LC c | ADAPT | `storytree arc increment new --remedies` becomes park_increment and add_remedies. |
+| Friction adjudication (process) | LC c | ADAPT | `storytree arc increment new --remedies` becomes queue_increment and add_remedies. |
 
 Pack version 5 (increment_e3895e1ac1bf) adds the notes no role of storytree's links, which `factory-contents.md` marks IN (BRING here) or ADAPT, and links each from the role it serves:
 

@@ -85,7 +85,7 @@ once a project reads them from its factory.
 | part | class | reason |
 |---|---|---|
 | Stories, capabilities and contracts | IN | The plan tools already serve them. |
-| Arcs and increments, as a method | IN | `park_arc`, `park_increment`, `make_workspace`, `close_increment`. Storytree's own arcs and increments are memory, OUT. |
+| Arcs and increments, as a method | IN | `park_arc`, `queue_increment`, `make_workspace`, `close_increment`. Storytree's own arcs and increments are memory, OUT. |
 | Questions, friction, re-steers, health, the QA ledger, claims and sessions, as mechanisms | IN | The user's own records of them. Storytree's records of them are memory, OUT. |
 | Decisions, as a mechanism | IN | The user's own decision log. Storytree's is memory, OUT. |
 

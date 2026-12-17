@@ -1,4 +1,5 @@
 import { ANSWER_ROWS, type Library, type TitleHit } from "../../api/index.js";
+import { libraryNamed, PROJECT_INPUT } from "../../../knowledge/index.js";
 import { verb, VerbRefusal, type VerbContext } from "../../../verbs/verb.js";
 
 type LibraryContext = VerbContext<Library>;
@@ -81,19 +82,21 @@ export const find = verb({
   command: {
     family: "library",
     name: "find",
-    summary: `the records whose title holds every word, any case, ${ANSWER_ROWS} at most, current records only, each followed by its state and date: superseded decisions, records of a kind that keeps history, closed arcs and increments, FYIs a newer message replaces and research records come back, last, with --history; a decision by its number (1103 or ADR-1103)`,
-    usage: "library find <title words…|decision number> [--history]",
+    summary: `the records whose title holds every word, any case, ${ANSWER_ROWS} at most, current records only, each followed by its state and date: superseded decisions, records of a kind that keeps history, closed arcs and increments, FYIs a newer message replaces and research records come back, last, with --history; a decision by its number (1103 or ADR-1103); --project looks in its factory's library or a project it builds`,
+    usage: "library find <title words…|decision number> [--history] [--project <project>]",
   },
   tool: NOT_A_TOOL,
   inputs: {
+    project: PROJECT_INPUT,
     words: { kind: "text", word: 0, many: true, optional: true, blank: true, describe: "the title's words, or a decision's number" },
     history: { kind: "switch", describe: "list superseded decisions, records of a kind that keeps history, closed arcs and increments, replaced FYIs and research records too, after current records" },
   },
-  async act({ words, history }, context: LibraryContext) {
+  async act({ words, history, project }, context: LibraryContext) {
     const given = words.flatMap((word) => word.split(/\s+/)).filter((word) => word !== "");
     if (given.length === 0) throw new VerbRefusal("this needs a title's words, or a decision's number", { misuse: true });
     const number = given.length === 1 ? decisionNumber(given[0]!) : undefined;
-    const hits = number === undefined ? await context.library.findByTitle(given, { history }) : [await context.library.decisionNumbered(number)].filter((hit): hit is TitleHit => hit !== null);
+    const library = await libraryNamed(context.library, project);
+    const hits = number === undefined ? await library.findByTitle(given, { history }) : [await library.decisionNumbered(number)].filter((hit): hit is TitleHit => hit !== null);
     const asked = number === undefined ? `titles holding "${given.join(" ")}"` : `decision number ${number}`;
     if (hits.length === 0) return { text: `No ${asked}.` };
     const lines = hits.map((hit) => `  ${hit.id}  [${hit.type}]  ${cut(hit.title)}  (${hit.mark})`);

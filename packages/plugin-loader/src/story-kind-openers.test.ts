@@ -11,7 +11,7 @@ const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
 const ENTRIES: Readonly<Record<string, readonly string[]>> = {
   "apps/desktop": ["src/door/main.ts"],
-  "packages/app-setup": ["src/bins/storytree-hook.ts", "src/bins/storytree-setup.ts"],
+  "packages/app-setup": ["src/door/storytree-hook.ts", "src/door/storytree-setup.ts"],
   "packages/cli": ["src/bins/storytree.ts"],
   "packages/mcp-server": ["src/bins/storytree-mcp.ts"],
 };

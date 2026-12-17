@@ -203,3 +203,37 @@ test("3.55 · arc show lists a question on the arc among its messages as questio
   assert.equal(textBeneath(toSettle.id), "      Which target? (settled): Which target is right? Answer: The second.", messages);
   assert.ok(messages.includes(`      Replies to ${toSettle.id}: Take the second.\nIt is safer.`), `the voice note names the question it replies to:\n${messages}`);
 });
+
+test("3.62 · arc show prints an FYI read with an open question beneath that question's message, as With: its id, title and what happened, never as its own message", async (t) => {
+  const { library, project } = await aProject(t);
+  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+  const next = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+  const fyi = (id: string, title: string, what: string) => ({
+    id,
+    type: "fyi",
+    version: 1,
+    fields: { title, what, about: open.id, by: "watcher", at: "2026-01-01T00:01:00.000Z", arc: arc.id },
+    createdAt: "2026-01-01T00:01:00.000Z",
+    updatedAt: "2026-01-01T00:01:00.000Z",
+  }) as unknown as SchemaRecord;
+  const [one, two] = [fyi("fyi_000000000701", "Prep failed", "the engine died"), fyi("fyi_000000000702", "Prep failed again", "the box was off")];
+  const withMessages = new Proxy(library, {
+    get(target, key) {
+      if (key === "arcMessages") return async (id: string) => id === arc.id ? [{ record: open, project, with: [{ record: one, project }, { record: two, project }] }, { record: next, project }] : [];
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const context: ArcVerbContext = { library: withMessages, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const show = ARC_FAMILIES.find((family) => family.name === "arc")!.verbs.find((one) => "name" in one.command && one.command.name === "show") as Verb<VerbInputs, ArcVerbContext>;
+  const { text } = await show.act({ arc: arc.id }, context, WORDS);
+
+  const lines = text.slice(text.indexOf("Messages (")).split("\n");
+  const at = lines.findIndex((line) => line.startsWith(`  - ${open.id}`));
+  assert.equal(lines[at + 1], "      Which note? (open): Which note comes first?", text);
+  assert.match(lines[at + 2]!, /^ {6,}With: fyi_000000000701  Prep failed: the engine died$/, text);
+  assert.match(lines[at + 3]!, /^ {6,}With: fyi_000000000702  Prep failed again: the box was off$/, text);
+  assert.ok(lines[at + 4]!.startsWith(`  - ${next.id}`), `the next message follows the With lines:\n${text}`);
+  assert.ok(!lines.some((line) => line.startsWith("  - fyi_")), `an FYI read with the question is not its own message:\n${text}`);
+});

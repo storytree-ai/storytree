@@ -376,3 +376,35 @@ test("3.56 · question new takes --replaces a,b and --answers <note> and the rai
   }
   assert.equal((await library.list("question")).length, count, "nothing was raised");
 });
+
+test("3.61 · question show lists, for an open question, the unheard FYIs read with it (12.34) under FYIs with it, not yet heard (n), each in fyi list's line form; a question with none, or a settled one, has no such section", async (t) => {
+  const { library, run } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const open = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const bare = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which region?" });
+  const fyi = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened\nand a second line`, about, by: "session:s", at });
+  const heard = await fyi("Already heard", open.id, "2026-12-01T08:00:00.000Z");
+  await library.markFyisHeard([heard.id]);
+  const second = await fyi("Written second", open.id, "2026-12-01T10:30:00.000Z");
+  const first = await fyi("Written first", open.id, "2026-12-01T09:15:00.000Z");
+  await fyi("About something else", "PR #7", "2026-12-01T09:00:00.000Z");
+  const line = (made: { id: string; fields: { at: string; title: string } }) =>
+    `  ${made.fields.at.slice(0, 16).replace("T", " ")}  ${made.id}  ${made.fields.title}\n      ${made.fields.title} happened (about ${open.id}, by session:s)`;
+
+  const shown = await run("show", { question: open.id });
+  assert.ok(shown.includes(`FYIs with it, not yet heard (2):\n${line(first)}\n${line(second)}`), shown);
+  assert.ok(!shown.includes(heard.id), "a heard FYI is not listed");
+  assert.doesNotMatch(await run("show", { question: bare.id }), /FYIs with it/, "a question with none shows no section");
+  await library.settleQuestion(open.id, { answer: "Mailgun" });
+  assert.doesNotMatch(await run("show", { question: open.id }), /FYIs with it/, "a settled question shows no section");
+});
+
+test("3.61 · question list --ready's prep-failed line ends (storytree question show <question> names them), not pointing at fyi list", async (t) => {
+  const { library, run } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const failed = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const failure = await library.recordFyi({ title: "Question prep failed", what: "prep: the engine died", about: failed.id, by: "question prep launcher" });
+
+  const ready = await run("list", { arc: undefined, ready: true });
+  assert.ok(ready.split("\n").includes(`Prep failed, unheard: ${failure.id} (storytree question show <question> names them).`), ready);
+});

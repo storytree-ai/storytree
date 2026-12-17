@@ -20,7 +20,7 @@ function filesOf(part: SurveyedPart): string[] {
   return [...part.files, ...part.parts.flatMap(filesOf)];
 }
 
-export function sceneParts(surveys: Readonly<Record<string, StorySurvey>>, _titles: ReadonlyMap<string, string> = new Map()): SceneParts[] {
+export function sceneParts(surveys: Readonly<Record<string, StorySurvey>>): SceneParts[] {
   const found: SceneParts[] = [];
   for (const [story, survey] of Object.entries(surveys).sort(([a], [b]) => byText(a, b))) {
     for (const [capability, parts] of Object.entries(survey.parts?.capabilities ?? {}).sort(([a], [b]) => byText(a, b))) {

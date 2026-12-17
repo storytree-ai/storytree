@@ -42,7 +42,7 @@ async function plan() {
   const failingIds = seed.tree.stories.filter(story => FAILING_STORIES.includes(story.title)).map(story => story.id);
   const surveyed = { ...survey, [library.id]: (await readCodeSurvey(checkout, { ...seed.tree, stories: [library] }))[library.id] };
   const titles = new Map(library.capabilities.map(capability => [capability.id, capability.title]));
-  const opening = sceneParts(surveyed, titles).filter(parts => parts.story === library.id).sort((a, b) => b.shares.length - a.shares.length)[0];
+  const opening = sceneParts(surveyed).filter(parts => parts.story === library.id).sort((a, b) => b.shares.length - a.shares.length)[0];
   if (opening === undefined) throw new Error('The library survey opens no capability into parts; the proof needs one');
   return { seed, layouts, library, failingIds, surveyed, titles, opening };
 }

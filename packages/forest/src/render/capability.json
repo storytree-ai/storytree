@@ -1,7 +1,3 @@
 {
-  "capability": "3 · Story node render",
-  "exceptions": {
-    "forest-reading.ts": "7 · Running sessions",
-    "page.ts": "7 · Running sessions"
-  }
+  "capability": "10 · Build the forest scene"
 }

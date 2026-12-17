@@ -1,4 +1,4 @@
-# A planned island's nested capabilities drawn as top parts (contract 3.126)
+# A planned island's nested capabilities drawn as top parts (contract 10.7)
 
 What this draws: a planned island (a story of the plan, not an imported package) draws one territory per top capability.
 A top capability with capabilities nested inside it (each capability's `parent`) is one top part, `top:<story>:<capability>`:

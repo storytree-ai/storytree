@@ -15,7 +15,7 @@ const fresh = await seedHolding(['The library'], { committed: () => ({ seed: { t
 const library = fresh.seed.tree.stories.find(story => story.title === 'The library');
 const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [library] } }, survey = { [library.id]: fresh.survey[library.id] };
 const titles = new Map(library.capabilities.map(c => [c.id, c.title]));
-const [opened] = sceneParts(survey, titles).filter(p => p.story === library.id).sort((a, b) => b.shares.length - a.shares.length);
+const [opened] = sceneParts(survey).filter(p => p.story === library.id).sort((a, b) => b.shares.length - a.shares.length);
 const capability = opened.capability, part = opened.shares.find(share => share.capability.includes('/')).capability;
 const other = library.capabilities.find(c => c.id !== capability).id;
 const gone = `${part.slice(0, part.lastIndexOf('/'))}/gone-from-the-code`;

@@ -21,7 +21,7 @@ const nests = new Set(library.capabilities.flatMap(c => c.parent !== undefined &
 const tops = plannedTops(library.id, library.capabilities, survey[library.id]);
 for (const top of tops) titles.set(top.id, top.folder);
 const clashing = process.argv.includes('--clashes'), clashes = p => Object.keys(p.clashes ?? {}).length;
-const faced = [...sceneParts(survey, titles).filter(p => p.story === library.id && !nests.has(p.capability)), ...tops.map(top => ({ story: library.id, capability: top.id, shares: top.members }))];
+const faced = [...sceneParts(survey).filter(p => p.story === library.id && !nests.has(p.capability)), ...tops.map(top => ({ story: library.id, capability: top.id, shares: top.members }))];
 const opened = faced.filter(p => !clashing || clashes(p) > 0)
   .sort((a, b) => (clashing ? clashes(b) - clashes(a) : 0) || b.shares.length - a.shares.length).slice(0, Number(arg('--capabilities') ?? 3));
 if (clashing) console.error(opened.map(p => `${titles.get(p.capability)}: ${JSON.stringify(p.clashes)}`).join('\n'));

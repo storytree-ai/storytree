@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderAppMenu, renderNoProjects, renderProjectPicker } from "./render.js";
 
-test("2.5: the empty page explains adding a project from the bar's project list or the command line", () => {
+test("12.2: the empty page explains adding a project from the bar's project list or the command line", () => {
   const html = renderNoProjects();
   assert.match(html, /<h1>No projects yet<\/h1>/);
   assert.match(html, /Add a project… in the project list at the top left/);
   assert.match(html, /<code>storytree doctor --set-up &lt;name&gt;<\/code> in the folder/);
 });
 
-test("2.11 · the empty page shows storytree's mark in the page theme's colours, with no tile and no file", () => {
+test("12.5 · the empty page shows storytree's mark in the page theme's colours, with no tile and no file", () => {
   const html = renderNoProjects();
   const mark = html.match(/<svg class="app-mark"[\s\S]*?<\/svg>/)?.[0];
   assert.ok(mark, "the mark is drawn inline, above the heading");
@@ -21,7 +21,7 @@ test("2.11 · the empty page shows storytree's mark in the page theme's colours,
   assert.doesNotMatch(mark, /<rect/, "the page is the canvas");
 });
 
-test("2.6–2.8 the app bar holds the gear, with the project dropdown's place at its left, and opens a sectioned overlay", () => {
+test("12.3–13.1 the app bar holds the gear, with the project dropdown's place at its left, and opens a sectioned overlay", () => {
   const html = renderAppMenu();
   const bar = html.match(/<header class="app-bar">([\s\S]*?)<\/header>/)?.[1];
   assert.ok(bar, "the gear has its own app bar");
@@ -48,7 +48,7 @@ test("2.6–2.8 the app bar holds the gear, with the project dropdown's place at
   assert.match(html, /role="status"[^>]*aria-live="polite"/);
 });
 
-test("2.1 the Projects tab lists every product, the one on show selected, every name escaped, and ends with Add a project…", () => {
+test("12.1 the Projects tab lists every product, the one on show selected, every name escaped, and ends with Add a project…", () => {
   const html = renderProjectPicker(["app", "storytree", '<odd> & "quoted"'], "storytree", "app");
   assert.match(html, /<select[^>]*id="project"[^>]*aria-label="Projects"/);
   assert.match(html, /<option value="storytree" selected>storytree<\/option>/);

@@ -55,7 +55,7 @@ test("3.7 the Story panel is a group holding its own surfaces, and each surface'
   assert.match(row(html, "globe"), /Opening zoom/);
 });
 
-test("3.20 a Surfaces menu that cannot read or save the surfaces says so and writes the failure to the console (app.log)", async (t) => {
+test("12.8 a Surfaces menu that cannot read or save the surfaces says so and writes the failure to the console (app.log)", async (t) => {
   const window = new Window();
   const host = window.document.createElement("div");
   const logged: unknown[][] = [];

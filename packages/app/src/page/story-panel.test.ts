@@ -91,7 +91,7 @@ test("2.51 · a story deselected and selected again is drawn again, though its H
   assert.equal(host.querySelector("h2")?.textContent, "one", "and is what the panel shows");
 });
 
-test("2.57 · a click on an open-work row's button, or on what it holds, opens its increment", () => {
+test("13.26 · a click on an open-work row's button, or on what it holds, opens its increment", () => {
   const { host, view, opened } = setup();
   view.show();
   host.insertAdjacentHTML("beforeend", `<ol><li><button type="button" data-open-increment="inc-1">Build it <span>(in progress)</span></button></li></ol>`);

@@ -1,4 +1,4 @@
-import { RestartsStopped, type RestartLimit } from "../updates/restart-limit.js";
+import { RestartsStopped, type RestartLimit } from "./restart-limit.js";
 
 export interface TrayItem {
   readonly id: "show" | "quit";

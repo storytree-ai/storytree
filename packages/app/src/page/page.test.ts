@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { ProjectSelection } from "../projects/selection.js";
 import { deferred, page, settled, story, tree } from "./testing/page-fixture.js";
 
-test("2.17 · the factory's stand-in views are mounted, each while its surface is on, and none is asked for when the factory offers none", async (t) => {
+test("13.2 · the factory's stand-in views are mounted, each while its surface is on, and none is asked for when the factory offers none", async (t) => {
   const asked: string[][] = [];
   const views = (on: (surface: string) => boolean) => {
     asked.push(["arcs", "standin"].filter(on));
@@ -18,7 +18,7 @@ test("2.17 · the factory's stand-in views are mounted, each while its surface i
   assert.deepEqual(asked, [["arcs"]], "each view mounts while its surface is on");
 });
 
-test("2.22 · a page opened with a problem says the library could not be opened, and why, and reads no projects", async (t) => {
+test("13.4 · a page opened with a problem says the library could not be opened, and why, and reads no projects", async (t) => {
   const on = page(t, { problem: "the database refused the password" });
   await settled();
   assert.equal(on.body.dataset.state, "error");
@@ -27,7 +27,7 @@ test("2.22 · a page opened with a problem says the library could not be opened,
   assert.equal(on.selections, 0);
 });
 
-test("2.53 · a page opened while the app waits for the library says it is waiting, and why, and reads no projects", async (t) => {
+test("13.24 · a page opened while the app waits for the library says it is waiting, and why, and reads no projects", async (t) => {
   const on = page(t, { waiting: "The library cannot be reached yet: the box did not answer" });
   await settled();
   assert.equal(on.body.dataset.state, "waiting");
@@ -36,7 +36,7 @@ test("2.53 · a page opened while the app waits for the library says it is waiti
   assert.equal(on.selections, 0);
 });
 
-test("2.23 · a failed projects read is said only while nothing is on show; a drawn forest or the empty page stays", async (t) => {
+test("13.5 · a failed projects read is said only while nothing is on show; a drawn forest or the empty page stays", async (t) => {
   let fail = true;
   let selection: ProjectSelection = { projects: ["site"], current: "site" };
   const on = page(t, { projectSelection: async () => { if (fail) throw new Error("the library stopped answering"); return selection; } });
@@ -65,7 +65,7 @@ test("2.23 · a failed projects read is said only while nothing is on show; a dr
   assert.equal(on.failures.filter((line) => line.startsWith("the projects could not be read")).length, 3);
 });
 
-test("2.24 · a failed choice is said in place of the project and the projects are read again; a failed surfaces read mounts every surface", async (t) => {
+test("13.6 · a failed choice is said in place of the project and the projects are read again; a failed surfaces read mounts every surface", async (t) => {
   const on = page(t, { readSurfaces: async () => { throw new Error("the main process did not answer"); } });
   await settled();
   on.heard();
@@ -83,7 +83,7 @@ test("2.24 · a failed choice is said in place of the project and the projects a
   assert.equal(on.body.dataset.state, "loading");
 });
 
-test("2.25 · a surface switched in the Surfaces menu draws the project on show again, as the settings now say", async (t) => {
+test("13.7 · a surface switched in the Surfaces menu draws the project on show again, as the settings now say", async (t) => {
   const on = page(t);
   await settled();
   on.heard();
@@ -103,7 +103,7 @@ test("2.25 · a surface switched in the Surfaces menu draws the project on show 
   assert.deepEqual(on.last().details, [false], "the story panel draws without its capability's details");
 });
 
-test("2.26 · what lands after the page left the project's drawing changes nothing on show, and what it mounted is let go", async (t) => {
+test("13.8 · what lands after the page left the project's drawing changes nothing on show, and what it mounted is let go", async (t) => {
   const views: ReturnType<typeof deferred<void>>[] = [];
   const plugins = deferred<{ stop(): void; failed: [] }>();
   let pluginStops = 0;
@@ -148,7 +148,7 @@ test("2.26 · what lands after the page left the project's drawing changes nothi
   assert.equal(on.failures.length, failures);
 });
 
-test("2.37 · a start with a kept forest is marked settled only once the globe has drawn a frame of what is on show after the fresh tree", async (t) => {
+test("13.13 · a start with a kept forest is marked settled only once the globe has drawn a frame of what is on show after the fresh tree", async (t) => {
   const kept = page(t, { kept: tree });
   await settled();
   const project = kept.last();
@@ -168,7 +168,7 @@ test("2.37 · a start with a kept forest is marked settled only once the globe h
   assert.equal(fresh.body.dataset.start, "settled", "a start with nothing kept settles with its reading, as before");
 });
 
-test("2.40 · the arcs read nothing until the page's start is settled, or until the forest's first read fails", async (t) => {
+test("13.15 · the arcs read nothing until the page's start is settled, or until the forest's first read fails", async (t) => {
   const told = (start: PromiseLike<unknown> | undefined) => {
     let heard = false;
     void start?.then(() => { heard = true; });
@@ -199,7 +199,7 @@ test("2.40 · the arcs read nothing until the page's start is settled, or until 
   assert.equal(fails(), true, "a first read that fails lets the arcs read for themselves");
 });
 
-test("2.27 · the kept forest is drawn at once, marked not fresh; a first read that fails says so over it or over the page, and once drawn a failure changes nothing", async (t) => {
+test("13.9 · the kept forest is drawn at once, marked not fresh; a first read that fails says so over it or over the page, and once drawn a failure changes nothing", async (t) => {
   const kept = page(t, { kept: tree });
   await settled();
   const project = kept.last();
@@ -237,7 +237,7 @@ test("2.27 · the kept forest is drawn at once, marked not fresh; a first read t
   assert.equal(none.failures.filter((line) => line.startsWith("the forest of site could not be read")).length, 2);
 });
 
-test("2.28 · a territory click opens its story on that capability and hands the drawn panel to its folds; a redraw keeps the capability and hands them nothing new", async (t) => {
+test("13.10 · a territory click opens its story on that capability and hands the drawn panel to its folds; a redraw keeps the capability and hands them nothing new", async (t) => {
   const on = page(t);
   await settled();
   on.land();
@@ -256,7 +256,7 @@ test("2.28 · a territory click opens its story on that capability and hands the
   assert.deepEqual(project.folded.slice(handed), [], "news that draws the panel the same touches nothing, so nothing is handed to the folds again");
 });
 
-test("2.50 · a gate picked on the map opens its story's panel on the pair it joins, kept on a redraw, and with the contracts the opened arc's open work links; a territory pick after it opens on that capability", async (t) => {
+test("13.23 · a gate picked on the map opens its story's panel on the pair it joins, kept on a redraw, and with the contracts the opened arc's open work links; a territory pick after it opens on that capability", async (t) => {
   const on = page(t);
   await settled();
   on.land();

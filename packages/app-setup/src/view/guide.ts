@@ -3,7 +3,7 @@ import { languageList, SURVEYED_LANGUAGES } from "@storytree/map/languages";
 import { HARNESS_IDS, watchedHarness } from "@storytree/project-and-caller/caller";
 import { ACTIONS, CONCEPTS } from "@storytree/shown-words";
 
-import { AGENT_SEARCH_SECONDS } from "../help/bridge.js";
+import { AGENT_SEARCH_SECONDS } from "./bridge.js";
 
 const AGENT_SEARCH_LABELS = languageList(HARNESS_IDS.map((id) => watchedHarness(id)?.label ?? id));
 

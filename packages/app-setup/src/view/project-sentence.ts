@@ -1,4 +1,4 @@
-import type { ProjectSentence, SetupHelpBridge } from "../help/bridge.js";
+import type { ProjectSentence, SetupHelpBridge } from "./bridge.js";
 
 type SentenceBridge = Pick<SetupHelpBridge, "projectSentence" | "setProjectSentence">;
 

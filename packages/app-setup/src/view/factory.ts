@@ -1,4 +1,4 @@
-import type { FactoryFolder, SetupHelpBridge } from "../help/bridge.js";
+import type { FactoryFolder, SetupHelpBridge } from "./bridge.js";
 
 type FactoryBridge = Pick<SetupHelpBridge, "factoryFolder" | "chooseFactory">;
 

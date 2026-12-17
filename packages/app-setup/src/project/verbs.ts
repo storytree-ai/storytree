@@ -1,6 +1,6 @@
 import { verb, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
-import type { ImportVerbContext, SetupVerbContext } from "../verbs.js";
+import type { ImportVerbContext, SetupVerbContext } from "../connect/verbs.js";
 import type { ProjectRecords } from "./index.js";
 
 interface DeleteContext extends SetupVerbContext {

@@ -393,7 +393,7 @@ async function workTheNextDay(name: string, { arc, contract }: SignUp, theDay: A
 
 test("10.74 · planning guidance requires a Sonnet explorer's predicted capabilities or an explicit none-needed reason in storytree's own project, keeps other projects optional, and leaves actual claiming to the taking session", () => {
   const guidance = planGuidance.join("\n");
-  const required = "In storytree's own project, parking requires the parking session to give the increment's text and contracts to the explorer subagent on Sonnet, then supply its predicted capabilities list or an explicit none-needed reason; other projects keep the list optional.";
+  const required = "In storytree's own project, queueing requires the queueing session to give the increment's text and contracts to the explorer subagent on Sonnet, then supply its predicted capabilities list or an explicit none-needed reason; other projects keep the list optional.";
   const taking = "The list is a prediction: the taking session claims what it actually needs, including capabilities discovered mid-work, and corrects the list with `edit_plan`";
   assert.ok(guidance.includes(required), guidance);
   assert.ok(guidance.includes(taking), guidance);

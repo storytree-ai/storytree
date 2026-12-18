@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
-import { seedHolding } from '../../../../../apps/desktop/src/capture/fresh-seed.ts';
+import { freshFromCheckout } from '../../../../../apps/desktop/src/capture/fresh-seed.ts';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 import { DETAIL_ZOOM } from '../../../src/view/zoom-detail.ts';
 import { sceneParts } from '../../../src/render/scene-parts.ts';
@@ -11,17 +11,20 @@ import { sceneParts } from '../../../src/render/scene-parts.ts';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../../src/view/evidence', 'agent-pins');
 const name = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'after';
-const fresh = await seedHolding(['The library'], { committed: () => ({ seed: { tree: { stories: [] } }, survey: {} }) });
-const library = fresh.seed.tree.stories.find(story => story.title === 'The library');
-const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [library] } }, survey = { [library.id]: fresh.survey[library.id] };
-const titles = new Map(library.capabilities.map(c => [c.id, c.title]));
-const [opened] = sceneParts(survey).filter(p => p.story === library.id).sort((a, b) => b.shares.length - a.shares.length);
+const fresh = await freshFromCheckout();
+const plainParts = story => { const nested = new Set(story.capabilities.flatMap(c => c.parent === undefined || c.parent === null ? [] : [c.id, c.parent])); return sceneParts({ [story.id]: fresh.survey[story.id] }).filter(p => p.story === story.id && !nested.has(p.capability) && p.shares.some(share => share.capability.includes('/'))).map(p => ({ ...p, nested })); };
+const candidates = fresh.seed.tree.stories.filter(s => fresh.survey[s.id] !== undefined).map(story => ({ story, plain: plainParts(story) })).filter(c => c.plain.length > 0 && c.story.capabilities.some(cap => !c.plain[0].nested.has(cap.id) && cap.id !== c.plain[0].capability)).sort((a, b) => a.story.capabilities.length - b.story.capabilities.length || (a.story.title < b.story.title ? -1 : 1));
+assert.ok(candidates.length > 0, 'no story holds a plain capability with surveyed parts and a plain neighbour');
+const { story: island, plain } = candidates[0];
+const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [island] } }, survey = { [island.id]: fresh.survey[island.id] };
+const titles = new Map(island.capabilities.map(c => [c.id, c.title]));
+const [opened] = plain.sort((a, b) => b.shares.length - a.shares.length);
 const capability = opened.capability, part = opened.shares.find(share => share.capability.includes('/')).capability;
-const other = library.capabilities.find(c => c.id !== capability).id;
+const other = island.capabilities.find(c => c.id !== capability && !opened.nested.has(c.id)).id;
 const gone = `${part.slice(0, part.lastIndexOf('/'))}/gone-from-the-code`;
 console.error(`pinning ${titles.get(capability)} (part ${part}) and ${titles.get(other)}`);
 const STORE = 'postgres://db/library';
-library.capabilities.find(c => c.id === other).storeLinks = [{ store: STORE, table: 'records', direction: 'read', cites: ['src/records.ts:1'] }];
+island.capabilities.find(c => c.id === other).storeLinks = [{ store: STORE, table: 'records', direction: 'read', cites: ['src/records.ts:1'] }];
 const at = '2026-11-16T00:00:00.000Z';
 const pin = (n, anchor, icon, label, stale) => ({ pin: { id: `pin_${String(n).padStart(12, '0')}`, type: 'pin', version: 1, createdAt: at, updatedAt: at,
   fields: { anchor, icon, label, evidence: 'read in the code', commit: 'f'.repeat(40), at } }, ...(stale === undefined ? {} : { stale }) });
@@ -68,7 +71,7 @@ await runCapture({
   },
   views: [{
     name: `${name}-far`,
-    prepare: async ({ page, settle }) => { await face(page, { kind: 'story', story: library.id }); await zoomTo(page, settle, DETAIL_ZOOM.near * 0.7); },
+    prepare: async ({ page, settle }) => { await face(page, { kind: 'story', story: island.id }); await zoomTo(page, settle, DETAIL_ZOOM.near * 0.7); },
     measure: async ({ page }) => (results.far = await measure(page)),
     expect: found => {
       assert.deepEqual([found[own]?.level, found[own]?.count, found[own]?.icons, found[own]?.stale], ['far', 3, 'cache config job', 1], 'zoomed out, the part\'s pins roll up to the capability: three icons, three pins, one stale');

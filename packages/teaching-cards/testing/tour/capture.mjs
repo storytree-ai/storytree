@@ -19,10 +19,22 @@ const measure = page => page.evaluate(() => {
   const island = drawn.find(one => one.story === story);
   const switches = [...document.querySelectorAll('.app-factory, .app-gear, .forest-views')].map(one => one.getBoundingClientRect()).filter(one => one.width > 0)
     .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+  const readBoxes = [...document.querySelectorAll('.side-rail, .story-panel:not([hidden]), .planet-nameplate, .app-factory, .app-gear, .forest-views')]
+    .filter(one => !one.classList.contains('planet-nameplate') || one.dataset.storyId === story).map(one => one.getBoundingClientRect()).filter(one => one.width > 0)
+    .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+  const at = island === undefined ? [] : [{ left: island.x - 16, top: island.y - 16, right: island.x + 16, bottom: island.y + 16 }];
+  const width = right - left, height = bottom - top, avoided = [...readBoxes, ...at, ...(island?.box === undefined ? [] : [island.box])];
+  const overlaps = (a, b) => !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+  const fit = (x, y) => { const left = Math.max(12, Math.min(x, innerWidth - width - 12)), top = Math.max(12, Math.min(y, innerHeight - height - 12)); return { left, top, right: left + width, bottom: top + height }; };
+  const around = island?.box;
+  const places = [fit(innerWidth - width - 16, innerHeight - height - 16), fit(16, innerHeight - height - 16), fit(innerWidth - width - 16, 16), fit(16, 16),
+    ...(around === undefined ? [] : [around.left - 12 - width, around.right + 12].flatMap(x => [around.top, (around.top + around.bottom - height) / 2, around.bottom - height].map(y => fit(x, y)))
+      .concat([around.top - 12 - height, around.bottom + 12].flatMap(y => [around.left, (around.left + around.right - width) / 2, around.right - width].map(x => fit(x, y)))))];
+  const clearPlaces = places.filter(place => ![...avoided, ...drawn.map(one => one.box)].some(box => overlaps(place, box))).length;
   const ties = card.querySelectorAll('.teaching-card-ring, .teaching-card-tie').length;
   const shown = card.querySelector('.teaching-card-actions')?.getBoundingClientRect();
   const actions = shown === undefined ? undefined : { left: shown.left, top: shown.top, right: shown.right, bottom: shown.bottom };
-  return { cards: document.querySelectorAll('.teaching-card').length, kind: card.dataset.kind, card: { left, top, right, bottom }, island: island?.box, islands: drawn.map(one => one.box), switches, ties, actions };
+  return { cards: document.querySelectorAll('.teaching-card').length, kind: card.dataset.kind, card: { left, top, right, bottom }, island: island?.box, islands: drawn.map(one => one.box), others: drawn.filter(one => one !== island).map(one => one.box), read: readBoxes, clearPlaces, switches, ties, actions };
 });
 const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
 
@@ -63,7 +75,8 @@ await runCapture({
         assert.deepEqual([found.cards, found.kind], [1, 'story']);
         assert.ok(found.island !== undefined, 'its island is drawn');
         assert.ok(apart(found.card, found.island), 'the story card stays off its island');
-        assert.ok(found.islands.every(box => apart(found.card, box)), 'and off every other island drawn');
+        assert.ok(found.others.every(box => apart(found.card, box)) || found.clearPlaces === 0, 'and off every other island drawn, unless no place beside its island or in a corner is clear of them all, the rail and the switches');
+        assert.ok(found.read.every(box => apart(found.card, box)), 'and off the rail and everything else it reads');
         assert.ok(found.switches.every(one => apart(found.card, one)), 'and off the switches and the gear');
         assert.equal(found.ties, 2, 'tied to its island by a ring and a line');
       },
@@ -80,7 +93,8 @@ await runCapture({
         assert.equal(found.switches.length, 3);
         assert.ok(found.switches.every(one => apart(found.card, one)), 'grown taller, the card still covers no switch and not the gear');
         assert.ok(apart(found.card, found.island), 'taller, the story card still stays off its island');
-        assert.ok(found.islands.every(box => apart(found.card, box)), 'and off every other island drawn');
+        assert.ok(found.others.every(box => apart(found.card, box)) || found.clearPlaces === 0, 'and off every other island drawn, unless no place beside its island or in a corner is clear of them all, the rail and the switches');
+        assert.ok(found.read.every(box => apart(found.card, box)), 'and off the rail and everything else it reads');
         assert.equal(found.ties, 2, 'and is still tied to it');
         assert.ok(found.actions.top >= found.card.top && found.actions.bottom <= found.card.bottom, 'its buttons on show, its text scrolling above them');
       },

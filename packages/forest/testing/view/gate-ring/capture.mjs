@@ -15,11 +15,15 @@ await buildCapture({ dist });
 const started = performance.now();
 const phase = message => console.error(`[gate ring +${Math.round(performance.now() - started)}ms] ${message}`);
 const until = async (page, what, predicate, arg, timeout = 180_000) => { phase(`wait for ${what}`); await page.waitForFunction(predicate, arg, { timeout, polling: 200 }); };
-const library = seed.tree.stories.find(story => story.title === 'The library').id;
+const libraryStory = seed.tree.stories.find(story => story.title === 'The library'), library = libraryStory.id;
+const arcCapability = 'capability_5a80222c88c4';
+const parents = new Map(libraryStory.capabilities.map(c => [c.id, c.parent]));
+const rootOf = id => parents.get(id) === undefined || parents.get(id) === null ? id : rootOf(parents.get(id));
+const arcRing = rootOf(arcCapability) === arcCapability ? arcCapability : `top:${library}:${rootOf(arcCapability)}`;
 const at = '2026-11-07T00:00:00.000Z';
 const record = (id, type, fields) => ({ id, type, fields, version: 1, createdAt: at, updatedAt: at });
 const arcs = [{ arc: record('arc_library', 'arc', { title: 'Library transactions retry', intent: 'Retry safely', endState: 'Retries land' }), state: 'active', questions: [], increments: [
-  record('inc_tx', 'increment', { arc: 'arc_library', title: 'Retry a serialisation failure', objective: 'Retry a serialisation failure', status: 'proposal', parked: at, capabilities: ['capability_5a80222c88c4'] }),
+  record('inc_tx', 'increment', { arc: 'arc_library', title: 'Retry a serialisation failure', objective: 'Retry a serialisation failure', status: 'proposal', parked: at, capabilities: [arcCapability] }),
 ] }];
 const measure = page => page.evaluate(story => {
   const found = { rings: [], picked: [], openWork: [], litRoads: 0, goldFaces: 0 };
@@ -36,12 +40,19 @@ const measure = page => page.evaluate(story => {
 }, library);
 const eye = { radius: SHEET_RADIUS + PLATE_CLEARANCE, fov: SHEET_FOV };
 const zoomTo = async (page, settle, zoom) => {
-  await page.evaluate(({ zoom, radius, fov }) => {
+  const set = () => page.evaluate(({ zoom, radius, fov }) => {
     const { camera, size, invalidate } = window.__globe;
-    camera.position.setLength(radius + Math.max(size.height, 1) / 2 / Math.tan(fov * Math.PI / 360) / zoom);
+    const wanted = radius + Math.max(size.height, 1) / 2 / Math.tan(fov * Math.PI / 360) / zoom;
+    camera.position.setLength(wanted);
     camera.updateMatrixWorld(); invalidate();
+    return wanted;
   }, { zoom, ...eye });
-  await settle(page, 12);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const wanted = await set();
+    await settle(page, 12);
+    if (await page.evaluate(wanted => Math.abs(window.__globe.camera.position.length() - wanted) < wanted * 1e-6, wanted)) return;
+  }
+  throw new Error(`the camera would not hold zoom ${zoom}`);
 };
 const targets = (page, kind) => page.evaluate(({ story, kind }) => {
   const { scene, camera } = window.__globe, box = document.querySelector('canvas').getBoundingClientRect();
@@ -108,7 +119,7 @@ await runCapture({
       results.roadBesideArc = await clickUntil(page, settle, 'road', found => roadClicked(found) && found.openWork.length > 0);
     },
     measure: async ({ page }) => (results.roadClickedBesideArc = await measure(page)),
-    expect: found => { nothingLit(found); assert.equal(found.picked.length, 1); assert.deepEqual(found.openWork, ['capability_5a80222c88c4']); },
+    expect: found => { nothingLit(found); assert.equal(found.picked.length, 1); assert.deepEqual(found.openWork, [arcRing], 'the arc\'s ring stands on the top part its capability rolls onto'); },
   }, {
     name: 'the-library-gate-picked-close',
     prepare: async ({ page, settle }) => {

@@ -40,8 +40,8 @@ test("8.57 · storytree/anchored-github-remote refuses, in a non-test source fil
   lint({
     valid: [
       passes(GITHUB_REMOTE),
-      passes(String.raw`export const isOwn = (remote) => /^(?:https:\/\/github\.com\/|git@github\.com:)storytree-ai\/storytree(?:\.git)?$/.test(remote);`),
-      passes(String.raw`export const anchored = (remote) => new RegExp("^git@github\\.com:([\\w.-]+)\\/([\\w.-]+?)(?:\\.git)?$").exec(remote);`),
+      passes(String.raw`export const isOwn = (remote) => /^(?:https:\/\/github\.com\/|git@github\.com(?:-[\w.-]+)?:)storytree-ai\/storytree(?:\.git)?$/.test(remote);`),
+      passes(String.raw`export const anchored = (remote) => new RegExp("^git@github\\.com(?:-[\\w.-]+)?:([\\w.-]+)\\/([\\w.-]+?)(?:\\.git)?$").exec(remote);`),
       passes(String.raw`export const REDACTION = /(?<![A-Za-z0-9._%+-])(?!git@github\.com)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;`),
       passes(String.raw`export const notEmail = new RegExp("(?<!x@)[a-z]+(?!git@github\\.com)");`),
       passes(String.raw`export const said = (line) => /gitlab\.com/.test(line);`),
@@ -72,7 +72,7 @@ test("8.57 · storytree/anchored-github-remote refuses, in a non-test source fil
   });
 
   lint({
-    valid: [passes(String.raw`export const repositoryOf = (remote: string) => /^git@github\.com:([\w.-]+)\/([\w.-]+)$/.exec(remote);`, "packages/ci-health/src/read-ci/remote.ts")],
+    valid: [passes(String.raw`export const repositoryOf = (remote: string) => /^git@github\.com(?:-[\w.-]+)?:([\w.-]+)\/([\w.-]+)$/.exec(remote);`, "packages/ci-health/src/read-ci/remote.ts")],
     invalid: [refused(String.raw`export const repositoryOf = (remote: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(remote);`, 1, "packages/ci-health/src/read-ci/remote.ts")],
   }, "ts");
 });

@@ -9,7 +9,7 @@ import { renderStorePanel } from "./store-panel.js";
 
 const shop: SharedStore = { address: "postgres://db/shop", medium: "postgres", tables: [{ name: "people" }, { name: "orders" }] };
 
-test("3.110 a click on a store's slab picks the store, and its panel names its medium, its address and its tables", () => {
+test("4.57 a click on a store's slab picks the store, and its panel names its medium, its address and its tables", () => {
   const world = new Group();
   const store = new Group();
   store.name = `store:${shop.address}`;
@@ -34,7 +34,7 @@ test("3.110 a click on a store's slab picks the store, and its panel names its m
   assert.match(html, /class="panel-close"/, "it closes as a story's panel does");
 });
 
-test("3.111 a store's panel lists who touches it: each capability the mapping agent linked to this store, with each table, its direction and the file and line it cites, marked judged; another store's links are not its", () => {
+test("4.58 a store's panel lists who touches it: each capability the mapping agent linked to this store, with each table, its direction and the file and line it cites, marked judged; another store's links are not its", () => {
   const plan = {
     stories: [{
       capabilities: [

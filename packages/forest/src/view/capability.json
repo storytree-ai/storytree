@@ -5,6 +5,7 @@
     "panel-folds.ts": "4 · Drill-down",
     "sessions-list.tsx": "7 · Running sessions",
     "sessions-list.css": "7 · Running sessions",
+    "store-panel.ts": "4 · Drill-down",
     "story-panel.ts": "4 · Drill-down"
   }
 }

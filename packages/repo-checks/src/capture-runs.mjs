@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RUNS = "packages/repo-checks/src/capture-runs.json";
-const SCRIPT = /^(?:capture|build)\.mjs$/;
+const SCRIPT = /^(?:capture|build|proof)\.mjs$/;
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 
 function within(folder, found) {

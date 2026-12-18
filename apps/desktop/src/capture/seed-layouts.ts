@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Page } from "playwright-core";
 
@@ -8,7 +7,7 @@ import { captureSeed, seedLayoutsFile, type CaptureSeedName } from "./seeds.js";
 
 export interface RefreshSeedLayoutsOptions {
   dist: string;
-  folder?: string;
+  folder: string;
   file?: string;
   settle?: (page: Page) => Promise<void>;
 }
@@ -19,7 +18,7 @@ export async function refreshSeedLayouts(name: CaptureSeedName, { dist, folder, 
   const kept = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8")) as Record<string, string>;
   let count = 0;
   await runCapture({
-    folder: folder ?? path.dirname(seedLayoutsFile(name)), dist, seed, ...(survey === undefined ? {} : { survey }), views: [], layouts: kept,
+    folder, dist, seed, ...(survey === undefined ? {} : { survey }), views: [], layouts: kept,
     prepare: async ({ page }) => {
       try {
         await settle(page);

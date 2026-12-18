@@ -7,7 +7,7 @@ import { ACTIONS } from "@storytree/shown-words";
 import { forgetProjectActivity } from "@storytree/session-management";
 import { approveTrunk, findProject, forgetTrunk, inMainCheckout, keepOnThisComputer, machineOf, PROJECT_FILE, ProjectFolderError, recordProjectChoice, registerTrunk, rememberApproval, ROOT_MARKER_FILE, storytreeHome, trunkedProjects, trunksOn, type Trunk } from "@storytree/project-and-caller";
 
-import { isInside } from "../path-inside.js";
+import { isInside } from "../bins/path-inside.js";
 import { smallFixesArc } from "./small-fixes.js";
 import { seedStarterPack } from "./starter-pack.js";
 import { IGNORE_FILE, STORYTREE_FOLDER } from "./storytree-folder.js";

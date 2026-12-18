@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 export const LAUNCHER_PROGRAM = "storytree-launcher.exe";
 
-const SOURCE = fileURLToPath(new URL("../setup/launcher.c", import.meta.url));
+const SOURCE = fileURLToPath(new URL("./launcher.c", import.meta.url));
 const TARGETS = {
   x64: { clang: "x86_64-pc-windows-msvc", dlltool: "i386:x86-64" },
   arm64: { clang: "aarch64-pc-windows-msvc", dlltool: "arm64" },

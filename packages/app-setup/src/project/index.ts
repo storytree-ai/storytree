@@ -7,7 +7,7 @@ import type { Storytree } from "@storytree/library";
 import { folderLanguages } from "@storytree/map/folder-languages";
 import { unreadableOf } from "@storytree/map/languages";
 
-import { runPowerShell } from "../powershell.js";
+import { runPowerShell } from "../deliver/powershell.js";
 import { openStorytree } from "../setup/open-storytree.js";
 import { setUpProject, suggestProjectName, unusedName } from "./making.js";
 

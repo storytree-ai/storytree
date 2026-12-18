@@ -5,7 +5,7 @@ import { unnamedPlugins } from "@storytree/plugin-loader/factory";
 
 import { HARNESS_IDS, watchedHarness, type Harness } from "@storytree/project-and-caller/caller";
 
-import { codexHome } from "../codex-home.js";
+import { codexHome } from "../connect/codex-home.js";
 import { agentsOnThisComputer, connectAgents, type ConnectionOptions } from "../connect/index.js";
 import { deliveredCommand, deliveredCommandIfAny } from "../connect/installed.js";
 import { CODEX_TRUST_STEP, runSetupCheck } from "../setup/index.js";

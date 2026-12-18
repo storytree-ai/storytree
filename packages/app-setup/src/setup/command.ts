@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { isStrictlyInside } from "../path-inside.js";
+import { isStrictlyInside } from "../bins/path-inside.js";
 
 export interface CommandPath {
   readonly path: string;

@@ -76,3 +76,39 @@ test("8.57 · storytree/anchored-github-remote refuses, in a non-test source fil
     invalid: [refused(String.raw`export const repositoryOf = (remote: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(remote);`, 1, "packages/ci-health/src/read-ci/remote.ts")],
   }, "ts");
 });
+
+const aliasBlind = (text, line = 1, filename = SOURCE) => ({ code: text, filename, errors: [{ messageId: "aliasBlind", line }] });
+const lookalike = (text, line = 1, filename = SOURCE) => ({ code: text, filename, errors: [{ messageId: "lookalike", line }] });
+
+test("8.58 · storytree/anchored-github-remote refuses an anchored GitHub-remote pattern that is alias-blind or reads a lookalike host", () => {
+  for (const messageId of ["aliasBlind", "lookalike"]) {
+    const message = rule?.meta?.messages?.[messageId] ?? "";
+    assert.match(message, /escape_0d4a104be820/, `${messageId} names the escape`);
+    assert.match(message, /@storytree\/project-and-caller\/testing\/github-remotes/, `${messageId} names the shared remotes table`);
+  }
+
+  lint({
+    valid: [
+      passes(String.raw`export const SSH_PUSH = /^git@github\.com(-[\w.-]+)?:storytree-ai\/storytree(\.git)?$/;`),
+      passes(GITHUB_REMOTE),
+      passes(String.raw`export const httpsOnly = (remote) => /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote);`),
+      passes(String.raw`export const PULL = /^(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/|([\w.-]+\/[\w.-]+)#|#)?([1-9]\d*)\/?$/;`),
+      passes(String.raw`export const blind = (remote) => /^git@github\.com:([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(remote);`, "packages/ci-health/src/read-ci/remote.test.mjs"),
+    ],
+    invalid: [
+      aliasBlind(String.raw`const GITHUB_ORIGIN = /^(?:(?:https?|ssh):\/\/(?:[^\s@/]+@)?|[^\s@/:]+@)github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/;`, 1, "packages/code-measures/src/read.ts"),
+      aliasBlind(String.raw`export const ssh = (remote) => /^git@github\.com:([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(remote);`),
+      aliasBlind(String.raw`export const ssh = (remote) => /^ssh:\/\/git@github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(remote);`),
+      aliasBlind(String.raw`export const isOwn = (remote) => /^(?:https:\/\/github\.com\/|git@github\.com:)storytree-ai\/storytree(?:\.git)?$/.test(remote);`),
+      aliasBlind(String.raw`export const anchored = (remote) => new RegExp("^git@github\\.com:([\\w.-]+)\\/([\\w.-]+?)(?:\\.git)?$").exec(remote);`),
+      lookalike(String.raw`export const isOwn = (remote) => /^(?:https:\/\/github\.com\/|(?:ssh:\/\/)?git@github\.com[^:/]*[:/])storytree-ai\/storytree/.test(remote);`),
+      lookalike(String.raw`export const https = (remote) => /^https:\/\/github\.com[^/]*\/([\w.-]+)\/([\w.-]+)$/.exec(remote);`),
+      refused(PRE_1856),
+    ],
+  });
+
+  lint({
+    valid: [passes(String.raw`export const repositoryOf = (remote: string) => /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)$/.exec(remote);`, "packages/ci-health/src/read-ci/remote.ts")],
+    invalid: [aliasBlind(String.raw`export const repositoryOf = (remote: string) => /^git@github\.com:([\w.-]+)\/([\w.-]+)$/.exec(remote);`, 1, "packages/ci-health/src/read-ci/remote.ts")],
+  }, "ts");
+});

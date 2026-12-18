@@ -46,7 +46,7 @@ await withCapture({ folder: path.join(here, '../../evidence', 'journey-events'),
   assert.match(await page.locator('[data-journey-deletion]').innerText(), /has not been sent/);
   await capture('deletion-unavailable');
   state = { ...state, consent: 'on', available: true, retention: '30 days (capture example)', deletionContact: 'privacy@example.test' };
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByLabel('App sections').getByRole('button', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Sharing', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#app-sharing [data-journey-status]')?.textContent === 'Sharing is on.');
   await capture('settings-configured-example');

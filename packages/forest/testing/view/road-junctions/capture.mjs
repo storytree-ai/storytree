@@ -16,7 +16,7 @@ const started = performance.now();
 const phase = message => console.error(`[road junctions +${Math.round(performance.now() - started)}ms] ${message}`);
 const until = async (page, what, predicate, arg, timeout = 180_000) => { phase(`wait for ${what}`); await page.waitForFunction(predicate, arg, { timeout, polling: 200 }); };
 const storyOf = title => seed.tree.stories.find(story => story.title === title).id;
-const islands = [['the-library', 'The library'], ['the-agent-link', 'The agent link'], ['the-command-line', 'The command line'], ['the-dev-loop', 'The dev loop']];
+const islands = [['the-library', 'The library'], ['the-agent-link', 'Session management'], ['the-command-line', 'The command line'], ['the-dev-loop', "Mick's dev loop"]];
 const measure = (page, story) => page.evaluate(story => {
   const found = { settlements: 0, territoryJunctions: 0 };
   const shown = object => { for (let o = object; o; o = o.parent) if (!o.visible) return false; return true; };

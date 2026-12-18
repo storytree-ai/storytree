@@ -695,3 +695,34 @@ test("4.1 run as a script, a pull request naming no increment prints its refusal
   assert.equal(skipped.stdout, "not checked: branch cloud/fix-the-till names no increment\n");
   assert.equal(skipped.stderr, "");
 });
+
+const TILL_JSON = "packages/till/src/capability.json";
+const writeDeclaration = (root, declaration) => writeFileSync(path.join(root, TILL_JSON), JSON.stringify(declaration));
+
+test("4.50 a changed capability.json's default line and exceptions naming a capability's number under another title are each stale, with the file, the entry's title and the library's; a title the library's begins, an unknown number, an unchanged file and a file that is no capability.json are not", async (t) => {
+  const root = checkout(t);
+  writeDeclaration(root, { capability: "2 · Receipt slips", exceptions: { "drawer.ts": "1 · Drawers", "receipt.ts": "2 · Receipts and refunds", "helper.ts": "9 · Nothing here" } });
+  assert.deepEqual(await capabilityList.staleTitles(root, [TILL_JSON], tree), [
+    { file: TILL_JSON, title: "2 · Receipt slips", library: "2 · Receipts" },
+    { file: TILL_JSON, title: "1 · Drawers", library: "1 · The drawer" },
+  ]);
+  assert.deepEqual(await capabilityList.staleTitles(root, ["packages/till/src/receipt.ts", "README.md"], tree), [], "a capability.json the branch does not change is not read");
+  writeDeclaration(root, { capability: "2 · Receipts", exceptions: { "drawer.ts": "1 · The drawer" } });
+  assert.deepEqual(await capabilityList.staleTitles(root, [TILL_JSON], tree), [], "titles the library holds are not stale");
+  assert.deepEqual(await capabilityList.staleTitles(root, [TILL_JSON], tree, { readText: () => JSON.stringify({ capability: "1 · Old name" }) }), [{ file: TILL_JSON, title: "1 · Old name", library: "1 · The drawer" }], "the text is read through readText when given");
+});
+
+test("4.50 a branch changing a capability.json whose entry is stale fails with code 1 naming the file, the entry's title and the library's, and one whose entries are current passes without naming it", async (t) => {
+  const env = { GITHUB_HEAD_REF: branchOf(WHOLE_TAKEN) };
+  const root = repo(t);
+  writeDeclaration(root, { capability: "2 · Receipt slips" });
+  const stale = await run(t, { library: fakeLibrary({ id: WHOLE_TAKEN, capabilities: ["cap-drawer", "cap-receipts"] }), env, changed: [TILL_JSON], root });
+  assert.equal(stale.code, 1);
+  const text = textOf(stale.err);
+  assert.ok(text.includes(TILL_JSON) && text.includes("2 · Receipt slips") && text.includes("2 · Receipts"), text);
+
+  writeDeclaration(root, { capability: "2 · Receipts" });
+  const current = await run(t, { library: fakeLibrary({ id: WHOLE_TAKEN, capabilities: ["cap-drawer", "cap-receipts"] }), env, changed: [TILL_JSON], root });
+  assert.equal(current.code, 0, textOf(current.err));
+  assert.ok(!textOf(current.err).includes(TILL_JSON), textOf(current.err));
+});

@@ -9,6 +9,7 @@ import * as evidenceSeed from "./evidence-seed.js";
 import * as doorIndex from "./index.js";
 import * as lagMeasures from "./lag-measures.js";
 import * as page from "./page.js";
+import * as pageReading from "./page-reading.js";
 import * as panelFolds from "./panel-folds.js";
 import * as snapshot from "./snapshot.js";
 import * as surfaces from "./surfaces.js";
@@ -23,6 +24,7 @@ const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/panel-folds.ts": panelFolds,
   "./src/door/code-survey.ts": codeSurvey,
   "./src/door/page.ts": page,
+  "./src/door/page-reading.ts": pageReading,
   "./src/door/snapshot.ts": snapshot,
   "./src/door/evidence-seed.ts": evidenceSeed,
   "./src/door/territory-worker.ts": territoryWorker,
@@ -45,6 +47,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./view/panel-folds": ["panelFolds"],
   "./code-survey": ["forestPageAnswers", "offThreadSurveyReader"],
   "./page": ["FOREST_CHANNELS", "forestPageChannels"],
+  "./page-reading": ["pageReading", "heldReading", "joinedReads", "liveReading", "pageKeptReading", "pageTimers", "ASK_EVERY_MS", "CLOCK_EVERY_MS"],
   "./snapshot": ["saveForestSnapshot"],
   "./evidence-seed": ["WITHHELD_ARCS", "MACHINES", "redact", "sanitiseSeed", "seedProblems", "captureProblems"],
   "./territory-worker": ["answerSearch", "answerAsk"],

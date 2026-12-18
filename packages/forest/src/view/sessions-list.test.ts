@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Window } from "happy-dom";
-import { heldReading, type PageReading } from "@storytree/session-management/page-reading";
+import { heldReading, type PageReading } from "../page-reading/index.js";
 import { waitUntil } from "@storytree/test-waits";
 import { arcsAfter, FAILURES_WINDOW_MS, isSessionRows, mountSessionsList, NEWS_STEP, readContext, refreshFailures, sessionsOutage, SessionsList, StepFailed } from "./sessions-list.js";
 import type { ArcView } from "@storytree/library";

@@ -4,7 +4,7 @@ import { mountAddProject, mountDeleteProject, mountFactory, mountProjectSentence
 import { keptWorkStates } from "@storytree/arc-surface";
 import { mountArcSurface } from "@storytree/arc-surface/view";
 import { pennantOutline, quietColour, sessionColour } from "@storytree/session-management/claim-mark";
-import { joinedReads, pageKeptReading, pageReading } from "@storytree/session-management/page-reading";
+import { joinedReads, pageKeptReading, pageReading } from "@storytree/forest/page-reading";
 import { forestReading, keptDrawing, keptTree } from "@storytree/forest";
 import { mountJourneyConsent, mountJourneySettings } from "@storytree/app-setup/journey-events/view";
 import { journal } from "@storytree/teaching-cards";

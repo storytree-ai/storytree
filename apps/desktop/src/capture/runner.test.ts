@@ -621,3 +621,28 @@ test("14.32 · a layout refresh writes no entry for a story the seed lacks, and 
   assert.deepEqual(keptFile(file), { [territory(first)]: JSON.stringify({ cells: 1, checked: true }) });
   assert.equal(result.value, 1);
 });
+
+test("14.32 · a layout refresh whose capture fails before its settle runs rejects with that failure and leaves the kept file byte for byte as it was", async t => {
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-layouts-not-ready-"));
+  t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
+  writeFileSync(path.join(folder, "index.html"), "<body>never ready</body>");
+  const file = path.join(folder, "layouts.json.gz");
+  const [first] = captureSeed("code-rows").seed.tree.stories.map(story => story.id) as [string];
+  writeFileSync(file, gzipSync(JSON.stringify({ [territory(first)]: JSON.stringify({ cells: 1, checked: true }), [roads(first)]: "roads-first" })));
+  const before = readFileSync(file);
+  const page = {
+    on() { return page; },
+    async exposeFunction() {},
+    async addInitScript() {},
+    async goto() {},
+    async waitForFunction() { throw new Error("page.waitForFunction: Timeout 60000ms exceeded."); },
+    async close() {},
+  } as unknown as Page;
+  const browser = Object.assign(new EventEmitter(), { isConnected: () => true, async newPage() { return page; }, async close() {} }) as unknown as Browser;
+  t.mock.method(chromium, "launch", async () => browser);
+  let settled = false;
+
+  await assert.rejects(capture.refreshSeedLayouts("code-rows", { dist: folder, folder, file, settle: async () => { settled = true; } }), /Timeout 60000ms exceeded/);
+  assert.equal(settled, false, "the capture failed before its settle ran");
+  assert.ok(readFileSync(file).equals(before), "the kept layouts file was not rewritten");
+});

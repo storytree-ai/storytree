@@ -18,7 +18,7 @@ before(() => ensureCluster(dataDir), { timeout: 180_000 });
 after(() => removeTemp(home, 2_000));
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  test(`2.2 a dev home's database answers queries and releases its server on ${signal}`, { timeout: 60_000 }, async (t) => {
+  test(`20.3 a dev home's database answers queries and releases its server on ${signal}`, { timeout: 60_000 }, async (t) => {
     const bootstrap = `
       process.argv[2] = ${JSON.stringify(home)};
       await import(${JSON.stringify(new URL("./dev-database.ts", import.meta.url).href)});

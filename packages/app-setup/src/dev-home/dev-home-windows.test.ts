@@ -14,7 +14,7 @@ const stopBeforeBuild = async () => { throw new Error("stopped before build"); }
 const windowsOnly = { skip: process.platform !== "win32" ? "platform:win32: Windows Authz effective-access proof runs on Windows CI" : false };
 
 for (const permissive of [false, true]) {
-  test(`2.8 · Windows developer-home sign-ins are private at first write under ${permissive ? "permissive" : "default"} parents`, windowsOnly, async (t) => {
+  test(`20.1 · Windows developer-home sign-ins are private at first write under ${permissive ? "permissive" : "default"} parents`, windowsOnly, async (t) => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "storytree-dev-['é] $-"));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     if (permissive) allowUnrelated([root]);
@@ -53,7 +53,7 @@ for (const permissive of [false, true]) {
 }
 
 for (const conflict of [false, true]) {
-  test(`2.8 · Windows repairs legacy homes and protects refreshed hand-back with ${conflict ? "conflicting" : "unchanged"} source sign-in`, windowsOnly, async (t) => {
+  test(`20.1 · Windows repairs legacy homes and protects refreshed hand-back with ${conflict ? "conflicting" : "unchanged"} source sign-in`, windowsOnly, async (t) => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "storytree-dev-refresh-"));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     allowUnrelated([root]);
@@ -106,7 +106,7 @@ for (const conflict of [false, true]) {
 }
 
 for (const operation of ["copy", "hand-back"] as const) {
-  test(`2.8 · Windows permission refusal prevents sign-in ${operation}`, async (t) => {
+  test(`20.1 · Windows permission refusal prevents sign-in ${operation}`, async (t) => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "storytree-dev-acl-refusal-"));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const codex = path.join(root, "source"), dir = path.join(root, "dev");

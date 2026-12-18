@@ -10,7 +10,7 @@ import { buildBins } from "../bins/build.js";
 import { pgCtl } from "@storytree/local-postgres";
 import { probeProcess, type ProcessIdentity } from "@storytree/session-management/processes";
 import { installCommand } from "../deliver/command.js";
-import { connectAgents, installedToolServerCommand, type ConnectionResult, type Harness, type RunHarness } from "./index.js";
+import { connectAgents, installedToolServerCommand, type ConnectionResult, type Harness, type RunHarness } from "../connect/index.js";
 
 const MARK = "storytree-dev-home.json";
 const signInDigest = (contents: string): string => createHash("sha256").update(contents).digest("hex");

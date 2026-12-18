@@ -18,7 +18,7 @@ const conflictingSignIn = '{"refresh":"synthetic-other-sign-in"}';
 const stopBeforeBuild = async () => { throw new Error("stopped before build"); };
 
 for (const mask of [0o022, 0o077]) {
-  test(`2.8 developer-home markers contain no sign-in and sensitive paths are private under umask ${mask.toString(8)}`, async (t) => {
+  test(`20.1 developer-home markers contain no sign-in and sensitive paths are private under umask ${mask.toString(8)}`, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree private dev home "));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const codex = path.join(root, "source");
@@ -45,7 +45,7 @@ for (const mask of [0o022, 0o077]) {
 }
 
 for (const control of ["no Codex", "no sign-in"] as const) {
-  test(`2.8 a developer home retains no sign-in when there is ${control}`, async (t) => {
+  test(`20.1 a developer home retains no sign-in when there is ${control}`, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree unsigned dev home "));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const codex = path.join(root, "source");
@@ -62,7 +62,7 @@ for (const control of ["no Codex", "no sign-in"] as const) {
 
 for (const legacy of [false, true]) {
   for (const change of ["inside", "outside", "both", "source removed"] as const) {
-    test(`2.8 ${legacy ? "legacy" : "digest"} markers preserve sign-ins when changed ${change}`, async (t) => {
+    test(`20.1 ${legacy ? "legacy" : "digest"} markers preserve sign-ins when changed ${change}`, async (t) => {
       const root = mkdtempSync(path.join(tmpdir(), "storytree dev sign-in hand-back "));
       t.after(() => rmSync(root, { recursive: true, force: true }));
       const codex = path.join(root, "source");
@@ -107,7 +107,7 @@ for (const legacy of [false, true]) {
 }
 
 for (const crashed of [false, true]) {
-  test(`2.2 removing a dev home stops its real database and owner (${crashed ? "crashed" : "running"} owner)`, { timeout: 240_000 }, async (t) => {
+  test(`20.2 removing a dev home stops its real database and owner (${crashed ? "crashed" : "running"} owner)`, { timeout: 240_000 }, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree remove dev home "));
     const dir = path.join(root, "dev home");
     const made = await makeDevHome({
@@ -197,7 +197,7 @@ function started(pid: number): string | undefined {
   return found.stdout.trim() || undefined;
 }
 
-test("2.8 a developer home copies the user's Codex sign-in from the folder CODEX_HOME names, and from ~/.codex when it is not set", async (t) => {
+test("20.1 a developer home copies the user's Codex sign-in from the folder CODEX_HOME names, and from ~/.codex when it is not set", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree dev home codex home "));
   const kept = { CODEX_HOME: process.env.CODEX_HOME, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   t.after(async () => {

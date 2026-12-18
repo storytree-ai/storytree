@@ -13,6 +13,7 @@
     "./view/panel-folds": "./src/door/panel-folds.ts",
     "./code-survey": "./src/door/code-survey.ts",
     "./page": "./src/door/page.ts",
+    "./page-reading": "./src/door/page-reading.ts",
     "./snapshot": "./src/door/snapshot.ts",
     "./evidence-seed": "./src/door/evidence-seed.ts",
     "./territory-worker": "./src/door/territory-worker.ts",

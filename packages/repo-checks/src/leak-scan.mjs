@@ -5,7 +5,7 @@ import path from "node:path";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { redactionsIn } from "./evidence-seed.ts";
+import { redactionsIn } from "@storytree/forest/evidence-seed";
 
 import { changedFiles } from "@storytree/base-dev-loop/test-scope";
 

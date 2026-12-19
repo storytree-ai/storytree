@@ -26,7 +26,6 @@
     "@electron/asar": "3.4.1",
     "@electron/fuses": "1.8.0",
     "@storytree/local-postgres": "workspace:*",
-    "@storytree/repo-checks": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@storytree/mark": "workspace:*",
     "@huggingface/transformers": "^4.3.0",

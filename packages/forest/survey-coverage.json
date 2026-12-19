@@ -131,6 +131,9 @@
   "5": 143,
   "7": 685
  },
+ "src/snapshot/evidence-seed.ts": {
+  "14": 188
+ },
  "src/snapshot/forest-snapshot.ts": {
   "14": 3
  },
@@ -156,7 +159,7 @@
  },
  "src/territories/island-route.ts": {
   "3": 7377,
-  "4": 3961,
+  "4": 4060,
   "11": 4348
  },
  "src/territories/kept-layout.ts": {

@@ -1,6 +1,6 @@
 import type { Change, ChangesFilter, Line } from "@storytree/library";
-import type { LinesStart } from "../sessions/index.js";
-import { LogFold, type LogFoldSnapshot, type LogReading } from "../fold/readings.js";
+import type { LinesStart } from "@storytree/session-management";
+import { LogFold, type LogFoldSnapshot, type LogReading } from "@storytree/session-management/readings";
 
 import { ASK_EVERY_MS, liveReading, pageTimers, type LiveReading, type LiveReads, type News, type Timers } from "./live-reading.js";
 

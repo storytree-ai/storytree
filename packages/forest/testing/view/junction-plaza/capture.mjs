@@ -16,7 +16,7 @@ const started = performance.now();
 const phase = message => console.error(`[junction plaza +${Math.round(performance.now() - started)}ms] ${message}`);
 const until = async (page, what, predicate, arg, timeout = 180_000) => { phase(`wait for ${what}`); await page.waitForFunction(predicate, arg, { timeout, polling: 200 }); };
 const storyOf = title => seed.tree.stories.find(story => story.title === title).id;
-const islands = [['the-library', 'The library'], ['the-agent-link', 'The agent link'], ['the-command-line', 'The command line'], ['the-dev-loop', 'The dev loop']];
+const islands = [['the-library', 'The library'], ['the-agent-link', 'Session management'], ['the-command-line', 'The command line'], ['the-dev-loop', "Mick's dev loop"]];
 const measure = (page, story) => page.evaluate(story => {
   const found = { settlements: 0, territoryJunctions: 0, raised: [] };
   const shown = object => { for (let o = object; o; o = o.parent) if (!o.visible) return false; return true; };
@@ -77,7 +77,7 @@ await runCapture({
     ...islands.slice(1).map(([file, title]) => view(`${file}-near`, title, 3)),
     view('the-library-near-tilted', 'The library', 4, true),
     view('the-library-far-tilted', 'The library', 1.2, true),
-    view('the-agent-link-near-tilted', 'The agent link', 3, true),
+    view('the-agent-link-near-tilted', 'Session management', 3, true),
   ],
 });
 writeFileSync(path.join(captureOutput(pictures, { name }), `${name}-measurements.json`), JSON.stringify(results, null, 1) + '\n');

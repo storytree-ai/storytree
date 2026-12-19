@@ -1,16 +1,17 @@
 {
  "src/activity/activity-log.ts": {
   "2": 770,
-  "3": 1963,
-  "4": 1897,
-  "5": 4486,
-  "9": 270,
+  "3": 1999,
+  "4": 1989,
+  "5": 5356,
+  "9": 252,
   "11": 88,
-  "18": 90,
+  "18": 108,
   "20": 264,
   "21": 1,
   "22": 102,
-  "25": 162
+  "25": 162,
+  "26": 18
  },
  "src/activity/append-many.ts": {
   "2": 382,
@@ -20,26 +21,27 @@
  },
  "src/activity/bounded.ts": {
   "2": 105,
-  "3": 229,
-  "4": 246,
-  "5": 274,
-  "9": 60,
-  "18": 20,
+  "3": 233,
+  "4": 258,
+  "5": 617,
+  "9": 56,
+  "18": 24,
   "20": 64,
   "22": 12,
-  "25": 36
+  "25": 36,
+  "26": 4
  },
  "src/activity/branch.ts": {
-  "3": 158,
-  "4": 25,
-  "5": 221,
+  "3": 196,
+  "4": 42,
+  "5": 292,
   "21": 2,
   "22": 9
  },
  "src/activity/due.ts": {
   "3": 114,
   "4": 82,
-  "5": 58,
+  "5": 61,
   "11": 8,
   "22": 6
  },
@@ -47,37 +49,38 @@
   "2": 8,
   "3": 146,
   "4": 22,
-  "5": 28,
+  "5": 32,
   "11": 4,
   "22": 6
  },
  "src/activity/labels.ts": {
   "2": 36,
-  "3": 162,
+  "3": 167,
   "4": 151,
-  "5": 319,
+  "5": 368,
   "7": 4,
-  "9": 41,
+  "9": 40,
   "11": 13,
-  "18": 5,
+  "18": 6,
   "20": 16,
   "21": 1,
   "22": 6,
-  "24": 42,
-  "25": 9
+  "25": 9,
+  "26": 1
  },
  "src/activity/lane-messages.ts": {
   "2": 81,
-  "3": 247,
+  "3": 250,
   "4": 234,
-  "5": 478,
-  "9": 45,
+  "5": 551,
+  "9": 42,
   "11": 12,
-  "18": 15,
+  "18": 18,
   "20": 48,
   "21": 1,
   "22": 9,
-  "25": 27
+  "25": 27,
+  "26": 3
  },
  "src/activity/learned-limits.ts": {
   "2": 41,
@@ -88,16 +91,17 @@
  },
  "src/activity/library-reads.ts": {
   "2": 232,
-  "3": 718,
+  "3": 727,
   "4": 644,
-  "5": 1432,
-  "9": 135,
+  "5": 1649,
+  "9": 126,
   "11": 36,
-  "18": 45,
+  "18": 54,
   "20": 144,
   "21": 1,
   "22": 36,
-  "25": 81
+  "25": 81,
+  "26": 9
  },
  "src/activity/lines-cache.ts": {
   "2": 48
@@ -110,16 +114,17 @@
  },
  "src/activity/session-beats.ts": {
   "2": 85,
-  "3": 282,
+  "3": 287,
   "4": 286,
-  "5": 878,
-  "9": 45,
+  "5": 1003,
+  "9": 42,
   "11": 12,
-  "18": 15,
+  "18": 18,
   "20": 48,
   "21": 1,
   "22": 9,
-  "25": 27
+  "25": 27,
+  "26": 3
  },
  "src/activity/text.ts": {
   "2": 10,
@@ -128,16 +133,17 @@
  },
  "src/activity/transcript-records.ts": {
   "2": 94,
-  "3": 380,
+  "3": 383,
   "4": 230,
-  "5": 500,
-  "9": 66,
+  "5": 573,
+  "9": 57,
   "11": 12,
-  "18": 15,
+  "18": 18,
   "20": 165,
   "21": 1,
   "22": 15,
-  "25": 162
+  "25": 162,
+  "26": 9
  },
  "src/activity/verbs.ts": {
   "2": 23,
@@ -153,44 +159,49 @@
  "src/claims/board-verbs.ts": {
   "5": 22
  },
+ "src/claims/chains.ts": {
+  "3": 59,
+  "4": 144,
+  "5": 1201
+ },
  "src/claims/claim-mark.ts": {
   "5": 24
  },
  "src/claims/claims.ts": {
-  "3": 475,
-  "4": 478,
-  "5": 6502,
-  "21": 4,
-  "22": 6
+  "3": 712,
+  "4": 659,
+  "5": 9004,
+  "21": 5,
+  "22": 12
  },
  "src/claims/edit-gate.ts": {
-  "3": 656,
-  "5": 844
+  "3": 744,
+  "5": 1109
  },
  "src/claims/end-claim.ts": {
-  "3": 27,
-  "4": 74,
-  "5": 482
+  "3": 30,
+  "4": 108,
+  "5": 557
  },
  "src/claims/file-owners.ts": {
   "5": 24
  },
  "src/claims/hold.ts": {
-  "3": 56,
-  "4": 81,
-  "5": 705
+  "3": 60,
+  "4": 115,
+  "5": 773
  },
  "src/claims/landing.ts": {
-  "5": 15
+  "5": 39
  },
  "src/claims/lapses.ts": {
-  "3": 129,
-  "5": 72
+  "3": 142,
+  "5": 111
  },
  "src/claims/merges.ts": {
   "3": 363,
   "4": 200,
-  "5": 1187,
+  "5": 1223,
   "22": 24
  },
  "src/claims/presenting.ts": {
@@ -198,77 +209,32 @@
  },
  "src/claims/refusals.ts": {
   "4": 8,
-  "5": 302
+  "5": 324
  },
  "src/claims/stale-claims.ts": {
-  "5": 130
+  "5": 156
  },
  "src/claims/standing.ts": {
   "2": 4,
-  "3": 57,
+  "3": 58,
   "4": 54,
-  "5": 159,
+  "5": 183,
   "11": 4,
   "22": 3
  },
  "src/claims/verbs.ts": {
   "4": 5,
-  "5": 665
+  "5": 751
  },
  "src/claims/workspace.ts": {
-  "4": 44,
-  "5": 1584,
+  "4": 45,
+  "5": 1737,
   "21": 2
  },
  "src/claims/worktree-setup.ts": {
   "3": 14,
   "4": 188,
-  "5": 605
- },
- "src/session-measurement/context/command.ts": {
-  "2": 5,
-  "3": 7,
-  "4": 1,
-  "5": 75,
-  "9": 127,
-  "20": 16,
-  "21": 1,
-  "25": 9
- },
- "src/session-measurement/context/composition.ts": {
-  "3": 91,
-  "9": 357,
-  "20": 52,
-  "25": 171
- },
- "src/session-measurement/context/context.ts": {
-  "2": 5,
-  "3": 283,
-  "4": 4,
-  "5": 119,
-  "9": 413,
-  "20": 120,
-  "21": 1,
-  "22": 3,
-  "25": 189
- },
- "src/session-measurement/context/guidance.ts": {
-  "3": 7,
-  "9": 27,
-  "25": 9
- },
- "src/session-measurement/context/transcript.ts": {
-  "3": 14,
-  "9": 85,
-  "20": 26,
-  "25": 36
- },
- "src/session-measurement/context/verbs.ts": {
-  "9": 26
- },
- "src/session-measurement/context/window.ts": {
-  "9": 353,
-  "25": 27
+  "5": 637
  },
  "src/door/cold-blind-entry.mjs": {
   "21": 2
@@ -280,7 +246,7 @@
  },
  "src/door/tools.ts": {
   "4": 10,
-  "5": 628,
+  "5": 702,
   "21": 19
  },
  "src/door/verbs.ts": {
@@ -288,32 +254,30 @@
  },
  "src/fold/endings.ts": {
   "2": 12,
-  "3": 102,
+  "3": 104,
   "4": 112,
-  "5": 305,
+  "5": 359,
   "7": 4,
   "9": 1,
   "11": 4,
   "21": 1,
   "22": 3,
-  "24": 42,
   "25": 9
  },
  "src/fold/readings.ts": {
   "2": 36,
-  "3": 738,
-  "4": 1974,
-  "5": 5141,
-  "7": 102,
+  "3": 781,
+  "4": 2016,
+  "5": 6091,
+  "7": 104,
   "9": 1,
   "11": 68,
   "21": 1,
   "22": 6,
-  "24": 861,
   "25": 9
  },
  "src/hooks/antigravity.ts": {
-  "3": 18
+  "3": 16
  },
  "src/hooks/at-once.ts": {
   "3": 116,
@@ -321,10 +285,10 @@
   "22": 6
  },
  "src/hooks/claude-code.ts": {
-  "3": 579,
-  "4": 30,
-  "5": 66,
-  "22": 33
+  "3": 540,
+  "4": 26,
+  "5": 55,
+  "22": 30
  },
  "src/hooks/close-out-reminder.ts": {
   "3": 27
@@ -349,7 +313,7 @@
   "22": 27
  },
  "src/hooks/cold-blind.ts": {
-  "3": 308
+  "3": 301
  },
  "src/hooks/context-nudge.ts": {
   "3": 15
@@ -384,23 +348,24 @@
   "3": 124
  },
  "src/hooks/hooks.ts": {
-  "3": 2633,
+  "3": 2636,
   "4": 149,
   "5": 440,
   "22": 111
  },
  "src/hooks/outside-text.ts": {
-  "3": 186,
+  "3": 192,
   "4": 12,
   "5": 22,
   "22": 9
  },
  "src/hooks/patch-files.ts": {
-  "3": 42,
+  "3": 72,
+  "5": 16,
   "22": 3
  },
  "src/hooks/pi.ts": {
-  "3": 14
+  "3": 30
  },
  "src/hooks/queue.ts": {
   "3": 404,
@@ -427,7 +392,7 @@
  },
  "src/hooks/self-named.ts": {
   "2": 4,
-  "3": 80,
+  "3": 96,
   "4": 3,
   "5": 11,
   "22": 3
@@ -449,20 +414,20 @@
   "3": 174
  },
  "src/hooks/status-line.ts": {
-  "3": 347,
-  "4": 32
+  "3": 355,
+  "4": 33
  },
  "src/hooks/test-guard.ts": {
   "3": 48
  },
  "src/hooks/test-paths.ts": {
-  "3": 172
+  "3": 158
  },
  "src/hooks/timing.ts": {
   "2": 2,
   "3": 671,
   "4": 51,
-  "5": 75,
+  "5": 104,
   "21": 1,
   "22": 39
  },
@@ -496,28 +461,6 @@
  "src/machines/worktree-listing.ts": {
   "11": 32
  },
- "src/session-measurement/lanes/lanes.ts": {
-  "2": 153,
-  "20": 1172
- },
- "src/session-measurement/lanes/prices.ts": {
-  "20": 13
- },
- "src/session-measurement/lanes/pull-files.ts": {
-  "20": 53
- },
- "src/session-measurement/lanes/summary.ts": {
-  "20": 927
- },
- "src/session-measurement/lanes/verbs.ts": {
-  "20": 231
- },
- "src/page-reading/live-reading.ts": {
-  "24": 105
- },
- "src/page-reading/page-reading.ts": {
-  "24": 987
- },
  "src/processes/closing/index.ts": {
   "12": 198
  },
@@ -530,7 +473,7 @@
  "src/processes/ledger/files.ts": {
   "3": 12,
   "4": 80,
-  "5": 204,
+  "5": 216,
   "12": 160,
   "13": 9,
   "15": 80,
@@ -545,14 +488,14 @@
  "src/processes/listing/index.ts": {
   "3": 3,
   "4": 34,
-  "5": 57,
+  "5": 60,
   "12": 178,
   "21": 7
  },
  "src/processes/observation/observe.ts": {
   "3": 3,
   "4": 22,
-  "5": 51,
+  "5": 54,
   "12": 73,
   "13": 6,
   "21": 1
@@ -560,7 +503,7 @@
  "src/processes/process/index.ts": {
   "3": 3,
   "4": 22,
-  "5": 51,
+  "5": 54,
   "12": 41,
   "13": 12,
   "15": 20,
@@ -569,7 +512,7 @@
  "src/processes/process/linux.ts": {
   "3": 6,
   "4": 44,
-  "5": 102,
+  "5": 108,
   "12": 82,
   "13": 24,
   "15": 40,
@@ -595,19 +538,88 @@
   "12": 10
  },
  "src/schedules/due.ts": {
-  "18": 40
+  "18": 48
  },
  "src/schedules/pool-record.ts": {
-  "18": 45
+  "18": 54
  },
  "src/schedules/prechecks.ts": {
-  "18": 105
+  "18": 126
  },
  "src/schedules/verbs.ts": {
-  "18": 120
+  "18": 144
+ },
+ "src/session-measurement/context/command.ts": {
+  "2": 5,
+  "3": 7,
+  "4": 1,
+  "5": 104,
+  "9": 126,
+  "20": 16,
+  "21": 1,
+  "25": 9,
+  "26": 1
+ },
+ "src/session-measurement/context/composition.ts": {
+  "3": 91,
+  "9": 351,
+  "20": 52,
+  "25": 171,
+  "26": 6
+ },
+ "src/session-measurement/context/context.ts": {
+  "2": 5,
+  "3": 286,
+  "4": 4,
+  "5": 152,
+  "9": 403,
+  "20": 120,
+  "21": 1,
+  "22": 3,
+  "25": 189,
+  "26": 10
+ },
+ "src/session-measurement/context/guidance.ts": {
+  "3": 7,
+  "9": 27,
+  "25": 9
+ },
+ "src/session-measurement/context/transcript.ts": {
+  "3": 73,
+  "4": 4,
+  "5": 11,
+  "9": 83,
+  "20": 26,
+  "22": 3,
+  "25": 36,
+  "26": 2
+ },
+ "src/session-measurement/context/verbs.ts": {
+  "9": 26
+ },
+ "src/session-measurement/context/window.ts": {
+  "9": 353,
+  "25": 27
+ },
+ "src/session-measurement/lanes/lanes.ts": {
+  "2": 153,
+  "20": 1185
+ },
+ "src/session-measurement/lanes/prices.ts": {
+  "20": 13
+ },
+ "src/session-measurement/lanes/pull-files.ts": {
+  "20": 53
+ },
+ "src/session-measurement/lanes/summary.ts": {
+  "20": 927
+ },
+ "src/session-measurement/lanes/verbs.ts": {
+  "20": 231
  },
  "src/session-measurement/spent.ts": {
-  "9": 2
+  "20": 13,
+  "26": 4
  },
  "src/sessions/app-records.ts": {
   "3": 591,
@@ -618,7 +630,7 @@
  "src/sessions/ask.ts": {
   "3": 213,
   "4": 146,
-  "5": 371,
+  "5": 395,
   "22": 18
  },
  "src/sessions/branch-states.ts": {
@@ -631,7 +643,7 @@
  "src/sessions/close-out.ts": {
   "3": 11,
   "4": 58,
-  "5": 150
+  "5": 159
  },
  "src/sessions/hook-times.ts": {
   "4": 12
@@ -662,9 +674,9 @@
  },
  "src/sessions/session-lines.ts": {
   "2": 15,
-  "3": 33,
+  "3": 34,
   "4": 117,
-  "5": 202,
+  "5": 226,
   "11": 8
  },
  "src/sessions/sessions.ts": {
@@ -695,11 +707,11 @@
  },
  "src/testing/claims-world.ts": {
   "4": 6,
-  "5": 564
+  "5": 646
  },
  "src/testing/declared.ts": {
-  "3": 72,
-  "5": 15
+  "3": 81,
+  "5": 72
  },
  "src/testing/hook-bin.ts": {
   "3": 54,
@@ -713,7 +725,7 @@
  },
  "src/testing/library.ts": {
   "2": 10,
-  "18": 10
+  "18": 12
  },
  "src/testing/shared-tables.ts": {
   "2": 5,
@@ -725,7 +737,7 @@
  },
  "src/testing/workspace-world.ts": {
   "4": 11,
-  "5": 370
+  "5": 386
  },
  "src/transcripts/scrub.ts": {
   "3": 212,
@@ -747,7 +759,7 @@
   "2": 2,
   "3": 8,
   "4": 1,
-  "5": 75,
+  "5": 104,
   "9": 21,
   "21": 1,
   "25": 189

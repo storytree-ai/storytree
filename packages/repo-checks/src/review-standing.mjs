@@ -23,11 +23,11 @@ export async function handedContracts(library, increment) {
 }
 
 function sliceOf(change) {
-  return change.endsWith("/code") ? "code" : change.endsWith("/test") ? "test" : "whole";
+  return change.endsWith("/code") ? "code" : change.endsWith("/test") ? "test" : change.endsWith("/plan") ? "plan" : "whole";
 }
 
 export async function reviewVerdict(ledger, { project, increment, touched, handed }) {
-  const changes = [increment, `${increment}/code`, `${increment}/test`];
+  const changes = [increment, `${increment}/code`, `${increment}/test`, `${increment}/plan`];
   const { rows: hits } = await ledger.query(
     "SELECT id, change, check_id, file, line, found FROM quality_hits WHERE project = $1 AND change = ANY($2) AND (answer IS NULL OR (answer = 'rejected' AND NOT accepted)) ORDER BY id",
     [project, changes],

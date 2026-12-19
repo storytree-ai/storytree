@@ -351,6 +351,51 @@ test("2.11 · a change in the test harness's import closure, the lockfile, any p
   assert.deepEqual(shape(decide("packages/lib/src/sub.mjs")), { mode: "graph", dirs: ["packages/lib"], select: { "packages/lib": ["packages/lib/src/lib.test.mjs"] } });
 });
 
+test("2.11 · a file the harness reaches only through a literal import() of a relative path is scoped by the graph, not run everything", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/h": {
+        name: "@x/h",
+        files: { "src/test.mjs": 'await import("./lazy.mjs");\n', "src/lazy.mjs": "", "src/h.test.mjs": "" },
+      },
+    },
+  });
+  const lazy = decider(root, "packages/h/src/test.mjs")("packages/h/src/lazy.mjs");
+  assert.equal(lazy.mode, "graph", lazy.reason);
+  assert.deepEqual(lazy.dirs, ["packages/h"]);
+});
+
+test("2.11 · a file the harness reaches only through a literal import() call by package name is scoped by the graph, while a file it reaches by a static import still runs everything naming the harness; a test's own dynamic import still selects it", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/h": {
+        name: "@x/h",
+        deps: ["@x/parts"],
+        files: {
+          "src/test.mjs": 'import "./runner.mjs";\nimport "./static.mjs";\n',
+          "src/runner.mjs": 'const parts = await import("@x/parts");\nconst lazy = await import("./lazy.mjs");\n',
+          "src/static.mjs": "",
+          "src/lazy.mjs": "",
+          "src/h.test.mjs": "",
+        },
+      },
+      "packages/parts": {
+        name: "@x/parts",
+        manifest: { exports: { ".": "./src/index.mjs" } },
+        files: { "src/index.mjs": 'import "./deep.mjs";\n', "src/deep.mjs": "" },
+      },
+      "packages/app": { name: "@x/app", deps: ["@x/parts"], files: { "src/app.test.mjs": 'await import("@x/parts");\n' } },
+    },
+  });
+  const decide = decider(root, "packages/h/src/test.mjs");
+  const reached = decide("packages/parts/src/deep.mjs");
+  assert.equal(reached.mode, "graph", reached.reason);
+  assert.deepEqual(shape(reached), { mode: "graph", dirs: ["packages/app"], select: { "packages/app": ["packages/app/src/app.test.mjs"] } });
+  const fixed = decide("packages/h/src/static.mjs");
+  assert.equal(fixed.mode, "full");
+  assert.match(fixed.reason, /harness/);
+});
+
 test("2.11 · a change under docs/ runs the packages whose code reads that path and nothing when none does, as 2.7 says", (t) => {
   const root = workspace(t, {
     packages: {
@@ -387,6 +432,14 @@ test("2.11 · the real workspace: a session-management test-file-only change sel
   const loop = decide("packages/base-dev-loop/src/unit-run.mjs");
   assert.equal(loop.mode, "full");
   assert.match(loop.reason, /harness/);
+});
+
+test("2.11 · the real workspace: a library file the harness reaches only through gate.mjs's import() calls is scoped by the graph, not run everything", () => {
+  const ws = readWorkspace(repoRoot);
+  const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
+  const decision = api("classifyGraph")(["packages/library/src/work/in-flight/plan-hold.ts"], ws, graph);
+  assert.equal(decision.mode, "graph", decision.reason);
+  assert.doesNotMatch(decision.reason, /harness/);
 });
 
 test("2.12 · --graph and --package each set their flag and together are refused naming both; the usage names --package", () => {

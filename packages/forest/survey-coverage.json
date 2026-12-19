@@ -1,7 +1,4 @@
 {
- "src/actions/catalogue.ts": {
-  "3": 7
- },
  "src/agent-claims/agent-claims.ts": {
   "3": 19,
   "5": 72,
@@ -154,7 +151,7 @@
  },
  "src/territories/island-route.ts": {
   "3": 7377,
-  "4": 3961,
+  "4": 4060,
   "11": 4348
  },
  "src/territories/kept-layout.ts": {

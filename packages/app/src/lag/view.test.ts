@@ -118,3 +118,93 @@ test("5.3 · a trusted Ctrl+drag or right-drag on the map's canvas is recorded a
   recorder.stop();
   assert.equal(on.listeners.size, 0);
 });
+
+function leftPanel(on: ReturnType<typeof page>) {
+  const doc = on.win.document;
+  doc.body.insertAdjacentHTML("beforeend", `<aside id="side-rail" data-surface-id="sessions"><div role="tabpanel" id="rail-sessions"><div class="sessions-list"></div></div><div role="tabpanel" id="rail-arcs" hidden></div></aside>`);
+  const side = doc.querySelector<HTMLElement>("#side-rail")!;
+  const lane = (id: string, pressed: boolean, open: string[]) => `<section class="arc-row" data-arc-id="${id}"><button type="button" class="arc-lane" data-arc-select="${id}" aria-pressed="${pressed}"></button>`
+    + ["question_a", "question_b"].map((question) => `<details class="arc-question-row" data-rail-question="${question}"${open.includes(question) ? " open" : ""}><summary>Why</summary><article class="arc-question">${question}</article></details>`).join("") + `</section>`;
+  return {
+    showTab(tab: "sessions" | "arcs") {
+      side.dataset.surfaceId = tab;
+      for (const panel of side.querySelectorAll<HTMLElement>("[role=tabpanel]")) panel.hidden = panel.id !== `rail-${tab}`;
+    },
+    drawLanes(pressed: string | undefined, open: string[] = []) {
+      doc.querySelector("#rail-arcs")!.innerHTML = `<div class="arc-lanes">${lane("arc_a", pressed === "arc_a", open)}${lane("arc_b", pressed === "arc_b", open)}</div>`;
+    },
+    rings(state: "drawing" | "drawn" | undefined) { if (state === undefined) delete doc.body.dataset.rings; else doc.body.dataset.rings = state; },
+    unfold(question: string) { doc.querySelector(`[data-rail-question=${question}]`)!.setAttribute("open", ""); },
+    hideAnswer(question: string, hidden: boolean) { (doc.querySelector(`[data-rail-question=${question}] .arc-question`) as unknown as HTMLElement).hidden = hidden; },
+  };
+}
+
+function recording() {
+  const sent: LagReading[][] = [];
+  const on = page("");
+  const recorder = mountLagRecorder({ recordLag: async (readings: LagReading[]) => { sent.push(readings); } }, on.win)!;
+  const left = leftPanel(on);
+  const names = () => { on.timers.forEach((flush) => flush()); return sent.flat().map((reading) => [reading.name, reading.settled]); };
+  return { on, recorder, left, names };
+}
+
+test("5.1 · a user's tab click becomes a reading once the tab's list is drawn in its shown panel, and the tab clicked back to is a reading too", () => {
+  const { on, left, names } = recording();
+  on.click(1000);
+  left.showTab("arcs");
+  on.frame(1016);
+  left.drawLanes(undefined);
+  for (const at of [1040, 1056, 1073]) on.frame(at);
+  on.click(5000);
+  left.showTab("sessions");
+  for (const at of [5025, 5041, 5058]) on.frame(at);
+  assert.deepEqual(names(), [["switch-to-arcs", 40], ["switch-to-sessions", 25]]);
+});
+
+test("5.1 · an arc lane its user clicks is a reading once the body says the map's rings are drawn, none for a click that presses no other arc", () => {
+  const { on, left, names } = recording();
+  left.showTab("arcs");
+  left.drawLanes(undefined);
+  on.click(1000);
+  left.drawLanes("arc_a");
+  left.rings("drawing");
+  on.frame(1016);
+  left.rings("drawn");
+  for (const at of [1040, 1056, 1073]) on.frame(at);
+  on.click(5000);
+  left.drawLanes(undefined);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  on.click(9000);
+  left.drawLanes("arc_b");
+  for (const at of [9016, 9033, 9050]) on.frame(at);
+  assert.deepEqual(names(), [["open-arc", 40], ["open-arc", 16]]);
+});
+
+test("5.1 · a question its user unfolds is a reading once its text is shown, named by the question's own id; one already unfolded at the click is none", () => {
+  const { on, left, names } = recording();
+  left.showTab("arcs");
+  left.drawLanes("arc_a", ["question_a"]);
+  left.rings("drawn");
+  on.click(1000);
+  left.unfold("question_b");
+  left.hideAnswer("question_b", true);
+  on.frame(1016);
+  left.hideAnswer("question_b", false);
+  for (const at of [1040, 1056, 1073]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  assert.deepEqual(names(), [["open-arc-question", 40]]);
+});
+
+test("5.1 · a lane click that unfolds a question kept open is read as open-arc, once the rings are drawn", () => {
+  const { on, left, names } = recording();
+  left.showTab("arcs");
+  left.drawLanes(undefined, ["question_a"]);
+  on.click(1000);
+  left.drawLanes("arc_b", ["question_a"]);
+  left.rings("drawing");
+  on.frame(1016);
+  left.rings("drawn");
+  for (const at of [1040, 1056, 1073]) on.frame(at);
+  assert.deepEqual(names(), [["open-arc", 40]]);
+});

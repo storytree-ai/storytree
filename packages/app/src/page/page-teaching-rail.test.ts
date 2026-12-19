@@ -212,6 +212,33 @@ test("13.22 · the arc opened in the Arcs tab rings its open work on the map, an
   assert.deepEqual(project.view.circledContracts, [["contract_a"], undefined], "the contracts its open work links, whose edges' gates the map rings");
 });
 
+test("13.22 · after the arcs tell the page an arc opened, the body's rings read drawing until the map's view has drawn them, then drawn, and a later opening keeps it drawing for the later one", async (t) => {
+  const on = page(t);
+  await settled();
+  on.heard();
+  await settled();
+  const project = on.last();
+  const asked: { resolve(): void; circled: number }[] = [];
+  project.view.drawn = () => new Promise<void>((resolve) => { asked.push({ resolve, circled: project.view.circled.length }); });
+  project.opened!(["cap_a"], ["contract_a"]);
+  assert.equal(on.body.dataset.rings, "drawing");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]!.circled, 1, "the map is asked once the circle is made");
+  asked[0]!.resolve();
+  await settled();
+  assert.equal(on.body.dataset.rings, "drawn");
+
+  project.opened!(["cap_b"], ["contract_b"]);
+  assert.equal(on.body.dataset.rings, "drawing", "a new opening is being drawn");
+  project.opened!(["cap_c"], ["contract_c"]);
+  asked[1]!.resolve();
+  await settled();
+  assert.equal(on.body.dataset.rings, "drawing", "the earlier opening's drawing does not say the later one is drawn");
+  asked[2]!.resolve();
+  await settled();
+  assert.equal(on.body.dataset.rings, "drawn");
+});
+
 test("13.26 · a click on an open-work row of the story panel puts the Arcs tab on show and asks the arcs to open that increment", async (t) => {
   const on = page(t);
   await settled();

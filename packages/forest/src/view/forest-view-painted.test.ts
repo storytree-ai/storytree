@@ -66,6 +66,38 @@ test("3.75 · the globe says when it has painted a frame of the scene on show, i
   assert.equal(await page.evaluate(() => (window as unknown as Page).__painted), 2);
 });
 
+test("3.75 · after a circle with no new show, the globe says it has painted only once a frame has painted after the circle, and a circle that changes nothing says so at once", async t => {
+  const page = await freshPage(t);
+  await page.setContent(`<div id="map" style="position:fixed;inset:0"></div>`);
+  await page.evaluate(() => {
+    const win = window as unknown as { __frames: number };
+    win.__frames = 0;
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => frame(time => { win.__frames++; callback(time); });
+  });
+  await page.addScriptTag({ content: await viewBundle() });
+  await page.waitForFunction(() => (window as unknown as Page).__ready === true, undefined, { timeout: 60_000 });
+  const frame = scaled(20_000);
+  await page.evaluate(ms => { const win = window as unknown as Page; win.__show(); return win.__drawn(ms); }, frame);
+  await page.evaluate(ms => { const win = window as unknown as Page; win.__circle(["one-cap"], ["contract_edge"]); return win.__drawn(ms); }, frame);
+  const first = await page.evaluate(async ms => {
+    const win = window as unknown as Page & { __frames: number };
+    const before = win.__frames;
+    win.__circle(["one-cap", "one-next-cap"], ["contract_edge"]);
+    await win.__drawn(ms);
+    return win.__frames - before;
+  }, frame);
+  assert.ok(first >= 1, `a frame painted after the circle before the globe said so (frames run: ${first})`);
+  const again = await page.evaluate(async ms => {
+    const win = window as unknown as Page & { __frames: number };
+    const before = win.__frames;
+    win.__circle(["one-cap", "one-next-cap"], ["contract_edge"]);
+    await win.__drawn(ms);
+    return win.__frames - before;
+  }, frame);
+  assert.equal(again, 0, "a circle that changes nothing needs no frame");
+});
+
 test("3.92 · the forest view draws an arc's open work on an edge's contracts, and no arc, without a fault", async t => {
   const page = await freshPage(t);
   const faults: string[] = [];

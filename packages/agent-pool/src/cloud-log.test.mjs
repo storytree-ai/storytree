@@ -145,3 +145,51 @@ test("3.59 · pool cloud log is a command-only verb in the pool family's inner f
     assert.match(none.text, /nothing found/i, none.text);
   });
 });
+
+test("3.60 · pool cloud log prints on a lane's text the head it started on, whether its SessionStart hook succeeded (with the error when it did not) and whether the library was reachable (with its error when not)", async () => {
+  await withLog(async (log, project) => {
+    const failed = `${project}-failed`;
+    await log.beats.beat(project, failed, {
+      lane: true,
+      increment: INCREMENT,
+      started: { head: "4f2a9c1d", hook: { ok: false, error: "pnpm install failed (exit 1)" }, library: { reachable: false, error: "storytree settings set library failed (exit 3)" } },
+    });
+    const shown = await cloud.cloudLog(log, project, INCREMENT);
+    assert.match(shown, /started on 4f2a9c1d/, shown);
+    assert.ok(shown.includes("SessionStart hook failed: pnpm install failed (exit 1)"), shown);
+    assert.ok(shown.includes("library not reachable: storytree settings set library failed (exit 3)"), shown);
+    assert.ok(!shown.includes("start facts not recorded") && !shown.includes("SessionStart hook ok") && !shown.includes("library reachable"), shown);
+  });
+  await withLog(async (log, project) => {
+    await log.beats.beat(project, `${project}-ok`, { lane: true, increment: INCREMENT, started: { head: "abc1234", hook: { ok: true }, library: { reachable: true } } });
+    const shown = await cloud.cloudLog(log, project, INCREMENT);
+    assert.match(shown, /started on abc1234/, shown);
+    assert.ok(shown.includes("SessionStart hook ok"), shown);
+    assert.ok(shown.includes("library reachable") && !shown.includes("not reachable"), shown);
+    assert.ok(!shown.includes("hook failed") && !shown.includes("no SessionStart hook outcome recorded") && !shown.includes("library not checked"), shown);
+  });
+  await withLog(async (log, project) => {
+    await log.beats.beat(project, `${project}-bare`, { lane: true, increment: INCREMENT, started: { head: "def5678" } });
+    const shown = await cloud.cloudLog(log, project, INCREMENT);
+    assert.match(shown, /started on def5678/, shown);
+    assert.ok(shown.includes("no SessionStart hook outcome recorded"), shown);
+    assert.ok(shown.includes("library not checked"), shown);
+    assert.ok(!shown.includes("SessionStart hook ok") && !shown.includes("hook failed") && !shown.includes("library reachable"), shown);
+  });
+});
+
+test("3.60 · pool cloud log says start facts not recorded on a lane whose beats carry none, and says so once when another lane's beats carry them", async () => {
+  await withLog(async (log, project) => {
+    const old = `${project}-old`;
+    await log.beats.beat(project, old, { lane: true, increment: INCREMENT });
+    const shown = await cloud.cloudLog(log, project, INCREMENT);
+    assert.ok(shown.includes("start facts not recorded"), shown);
+    assert.ok(!shown.includes("started on") && !shown.includes("SessionStart hook"), shown);
+
+    const fresh = `${project}-fresh`;
+    await log.beats.beat(project, fresh, { lane: true, increment: INCREMENT, started: { head: "abc1234", hook: { ok: true }, library: { reachable: true } } });
+    const both = await cloud.cloudLog(log, project, INCREMENT);
+    assert.equal(both.split("start facts not recorded").length - 1, 1, both);
+    assert.ok(both.includes("SessionStart hook ok"), both);
+  });
+});

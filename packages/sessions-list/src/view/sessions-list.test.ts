@@ -4,12 +4,12 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Window } from "happy-dom";
-import { heldReading, type PageReading } from "../page-reading/index.js";
+import { heldReading, type PageReading } from "@storytree/forest/page-reading";
 import { waitUntil } from "@storytree/test-waits";
 import { arcsAfter, FAILURES_WINDOW_MS, isSessionRows, mountSessionsList, NEWS_STEP, readContext, refreshFailures, sessionsOutage, SessionsList, StepFailed } from "./sessions-list.js";
 import type { ArcView } from "@storytree/library";
 import { LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
-import { sessionColour } from "../agent-claims/agent-claims.js";
+import { sessionColour } from "@storytree/forest/claim-mark";
 import type { SessionRow } from "../sessions-list/sessions-list.js";
 
 const row: SessionRow = { id: "parent", label: "Build <signup>", agent: "Codex", state: "waiting",
@@ -56,7 +56,7 @@ test("7.2 opened, a running parent lists a finished child greyed; a parent worki
   assert.doesNotMatch(opened, /class="session-children"/, "opened, the children show and the count goes");
 });
 
-test("5.5 a row wears its session's colour, the one its outlines wear", () => {
+test("7.37 a row wears its session's colour, the one its outlines wear", () => {
   const html = renderToStaticMarkup(createElement(SessionsList, { rows: [row], onHighlight() {} }));
   assert.ok(html.includes(`class="session-colour" style="background:${sessionColour("parent")}"`), html);
 });

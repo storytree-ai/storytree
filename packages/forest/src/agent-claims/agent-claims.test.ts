@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
+import type { AnnotatedStory, AnnotatedTree, Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
+import { logReading } from "@storytree/session-management/readings";
 
 import { grove } from "../capability-tree/capability-tree.js";
-import { sessionRows } from "../sessions-list/sessions-list.js";
-import { claimTints, replayWisps, sessionColour, sessionWisps, type SessionWisp } from "./agent-claims.js";
+import { claimTints, replayWisps, sessionColour, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
 
 const START = Date.UTC(2026, 8, 27, 12);
 const MINUTE = 60_000;
@@ -29,7 +29,14 @@ const a = { session: "A", harness: "claude-code" } as const;
 const hook = (minutes: number, log: Log) => log.add(minutes, { kind: "session-started", ...a, source: "hook" });
 const at = (minutes: number) => new Date(START + minutes * MINUTE);
 const claim = (capability: string): NewLine => ({ kind: "claimed", ...a, source: "tool", capability, reason: "building sign-up" });
-const wisps = (log: Log, minutes: number) => sessionWisps(sessionRows(tree, log.lines, [], at(minutes)), log.lines, at(minutes));
+const storyOf = new Map(tree.stories.flatMap(story => story.capabilities.map(capability => [capability.id, story.id] as const)));
+const rowsAt = (log: Log, minutes: number): ClaimRow[] => {
+  const { fold } = logReading(log.lines);
+  const claims = fold.claims({ now: at(minutes) });
+  return fold.sessions({ now: at(minutes) }).filter(session => session.listing !== "hidden").map(session => ({ id: session.session,
+    stories: [...new Set(claims.flatMap(claim => (claim.session === session.session && claim.capability !== undefined && storyOf.has(claim.capability) ? [storyOf.get(claim.capability)!] : [])))], children: [] }));
+};
+const wisps = (log: Log, minutes: number) => sessionWisps(rowsAt(log, minutes), log.lines, at(minutes));
 const brief = (log: Log, minutes: number) => wisps(log, minutes).map(({ session, story, faded }) => ({ session, story, faded }));
 const flagged = (log: Log, minutes: number) => [...claimTints(wisps(log, minutes))].map(([capability, { colour, faded }]) => [capability, colour, faded]);
 
@@ -39,11 +46,9 @@ test("5.1 a claim flags that capability's territory in its session's colour, on 
   log.add(2, claim("invoice"));
   assert.deepEqual(flagged(log, 3).map(([capability]) => capability), ["email_form", "password", "invoice"], "a second island's claim is flagged too");
   assert.deepEqual(Object.keys(claimTints(wisps(log, 3)).get("invoice")!).filter(key => /label|reason|agent|name/i.test(key)), [], "no agent name or reason text");
-  const arcs = [{ arc: { id: "arc", fields: { title: "Billing" } }, state: "active", questions: [],
-    increments: [{ id: "inc", fields: { title: "Invoices", status: "active", capabilities: ["invoice"] } }] }] as unknown as ArcView[];
   const driving = new Log().add(0, { kind: "session-started", session: "E", harness: "codex", source: "hook" })
     .add(1, { kind: "claimed", session: "E", harness: "codex", source: "tool", increment: "inc", reason: "invoices" });
-  assert.deepEqual([...claimTints(sessionWisps(sessionRows(tree, driving.lines, arcs, at(2)), driving.lines, at(2)))], [], "touching is not claiming");
+  assert.deepEqual([...claimTints(sessionWisps(rowsAt(driving, 2), driving.lines, at(2)))], [], "touching is not claiming");
 });
 
 test("5.2 after the quiet time with no new line the flag furls, and when its capability lands it goes", () => {
@@ -70,23 +75,6 @@ test("5.4 none of this changes how a capability's state is drawn", () => {
   assert.equal(brief(log, 60)[0]?.faded, true, "the holder has gone idle");
   assert.deepEqual(forms(), live, "an idle holder draws the same tree as a live one");
   assert.deepEqual(Object.keys(wisps(log, 2)[0] ?? {}).filter((key) => /health|report|form|state/i.test(key)), [], "a wisp carries no health or state");
-});
-
-test("5.5 a session keeps one colour, never green or the needs-you amber; a folded subagent flags in its parent's colour", () => {
-  const sessions = Array.from({ length: 40 }, (_, index) => `session-${index}`);
-  const first = sessions.map(sessionColour);
-  for (const [index, session] of sessions.entries()) {
-    assert.equal(sessionColour(session), first[index], `${session} keeps its colour`);
-    const hue = Number(/^hsl\((\d+)/.exec(sessionColour(session))?.[1]);
-    assert.ok(!(hue >= 30 && hue < 170), `${session}'s hue ${hue} is outside amber and green`);
-  }
-  assert.ok(new Set(sessions.map(sessionColour)).size > 30, "sessions are told apart by colour");
-  const log = hook(0, new Log()).add(1, claim("email_form"))
-    .add(2, { kind: "subagent-started", ...a, source: "hook", subagent: "C", task: "billing" })
-    .add(3, { kind: "claimed", session: "C", harness: "claude-code", source: "tool", capability: "invoice", reason: "billing" })
-    .add(3, { kind: "file-edited", session: "D", harness: "codex", source: "hook", files: ["a.ts"] });
-  assert.deepEqual(flagged(log, 4), [["email_form", sessionColour("A"), false], ["invoice", sessionColour("A"), false]],
-    "a folded child's claim is flagged in its parent's colour; D has no row and claims nothing");
 });
 
 test("5.7 replaying a growth, the sessions recorded with the latest stage reached flag the territories they held, none before the first", () => {

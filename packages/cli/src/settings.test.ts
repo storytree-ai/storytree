@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";
 import { forestSurfaces } from "@storytree/forest/surfaces";
+import { sessionsSurfaces } from "@storytree/sessions-list/surfaces";
 import { readSettings } from "@storytree/project-and-caller";
 import { removeTemp } from "@storytree/test-waits";
 import unbundled from "./parts/surfaces.js";
@@ -125,12 +126,12 @@ test("settings: the app's surfaces are listed and switched from the command line
   assert.match(refused.stderr, /always on/);
 });
 
-test("1.20 · `storytree settings show` lists the surfaces its story packages' manifests name, composed into its bundle by the plugin loader, and the same run unbundled: the forest's, then the arc surface's", async (t) => {
+test("1.20 · `storytree settings show` lists the surfaces its story packages' manifests name, composed into its bundle by the plugin loader, and the same run unbundled: the forest's, the sessions list's, then the arc surface's", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-settings-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const shown = await storytree(command.script, ["settings", "show"], { cwd: dir, home: path.join(dir, "home") });
   assert.equal(shown.code, 0, shown.stderr);
-  const expected = [...forestSurfaces, ...arcSurfaces];
+  const expected = [...forestSurfaces, ...sessionsSurfaces, ...arcSurfaces];
   const listed = [...shown.stdout.split("Surfaces of the app")[1]!.matchAll(/^  .+ \(([\w-]+)\): /gm)].map((line) => line[1]);
   assert.deepEqual(listed, expected.map((surface) => surface.id), "the bundle's Surfaces, in the menu's order");
   assert.equal(import.meta.resolve("#parts/surfaces"), new URL("./parts/surfaces.ts", import.meta.url).href, "the command line's #parts/surfaces is its composing module");

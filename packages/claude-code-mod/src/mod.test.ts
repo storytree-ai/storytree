@@ -344,6 +344,9 @@ test("1.5 · After the SessionStart hooks beneath it have run, the mod sends one
     await raise("SessionStart", startEvent);
     assert.deepEqual(started(sent)?.started, { hook: { ok: true } }, "a failed git: no head, and no library the record does not name");
   }
+});
+
+test("1.5 · A fact the mod cannot read (git failing, rejecting or printing nothing; a record missing, not JSON or of the wrong shape) is left out, the beat carries no started when none is readable, a lane's start beat says it is a lane, and a git that never answers does not hold up the start", { timeout: 20_000 }, async () => {
   {
     const { raise, sent, answers, files } = loaded();
     answers.set("git rev-parse HEAD", "reject");

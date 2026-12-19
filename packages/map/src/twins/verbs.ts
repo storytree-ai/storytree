@@ -9,8 +9,8 @@ const inputs = {
   node: { kind: "text", word: 0, describe: "the node to list twins in: a folder under packages/" },
   "no-describe": { kind: "switch", describe: "list from the descriptions the library holds, asking the describer for none" },
   steps: { kind: "switch", describe: "list from the steps pass: pairs of functions sharing a step of rare names and literals, with no describer and no library description" },
-  "min-weight": { kind: "text", describe: "with --steps, the least shared weight a pair lists at (default 20)" },
-  "min-overlap": { kind: "text", describe: "with --steps, the least weighted overlap a pair lists at, 0 to 1 (default 0.7)" },
+  "min-weight": { kind: "text", describe: "with --steps, the least shared weight a pair lists at (default 20)", optional: true },
+  "min-overlap": { kind: "text", describe: "with --steps, the least weighted overlap a pair lists at, 0 to 1 (default 0.7)", optional: true },
   json: { kind: "switch", describe: "answer as JSON" },
 } as const;
 

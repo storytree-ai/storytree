@@ -7,6 +7,7 @@ REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 RUNNER=$HOME/storytree-lanes/stable-acceptance/runner
 UNITS=$HOME/.config/systemd/user
 PNPM=$(command -v pnpm); NODE_DIR=$(dirname "$(command -v node)")
+GH=$(command -v gh || true); GH_DIR=${GH:+$(dirname "$GH"):}
 MAIN=$(dirname "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)")
 MAKE_RUNNER="git -C $MAIN worktree add -q -f -f --detach --lock $RUNNER"
 [[ $(loginctl show-user "$USER" -p Linger) == Linger=yes ]] || { echo "Linger is off: the owner runs sudo loginctl enable-linger $USER"; exit 1; }
@@ -16,7 +17,7 @@ Description=Storytree: the fortnightly stable acceptance run on the old laptop (
 [Service]
 Type=oneshot
 WorkingDirectory=-$RUNNER
-Environment=PATH=$NODE_DIR:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$GH_DIR$NODE_DIR:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStartPre=/bin/sh -c 'test -e $RUNNER/.git || /usr/bin/$MAKE_RUNNER'
 ExecStartPre=/usr/bin/git -C $RUNNER fetch -q origin main
 ExecStartPre=/usr/bin/git -C $RUNNER checkout -q --detach FETCH_HEAD

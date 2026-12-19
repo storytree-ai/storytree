@@ -86,6 +86,12 @@ test("28.29 · The cloud sessions' account opens the project as itself, reads ev
     await vectors.put("a-model", new Map([["a-key", new Float32Array([1, 2])]]));
     assert.deepEqual([...(await vectors.get("a-model", ["a-key"])).get("a-key")!], [1, 2]);
 
+    const refund = await cloudPlan.addCapability({ title: "2 · Refund", story: story.id, dependsOn: [capability.id] });
+    assert.deepEqual(await ownerPlan.dependsOn(refund.id), [capability.id], "the owner reads the link the cloud added");
+    const receipt = await cloudPlan.addCapability({ title: "3 · Receipt", story: story.id });
+    await cloudPlan.editCapability(refund.id, { dependsOn: [receipt.id] });
+    assert.deepEqual(await ownerPlan.dependsOn(refund.id), [receipt.id], "the owner reads the link the cloud changed");
+
     assert.equal((await ownerPlan.projectTree()).stories[0]?.title, "Paying", "the owner reads what the cloud wrote");
     assert.deepEqual((await cloudSql("SELECT DISTINCT recorded_by FROM record_event WHERE record_id = 'arc-overflow'")).rows, [{ recorded_by: role }],
       "each history entry carries the cloud account");

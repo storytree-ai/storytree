@@ -185,12 +185,10 @@ async function output($: Engine, cwd: string, argv: readonly string[]): Promise<
     const done = await $.process.run(argv, { cwd });
     const text = done.stdout.trim();
     return done.exitCode === 0 && text !== "" ? text : undefined;
-  } catch {
-    return undefined;
-  }
+  } catch {}
 }
 
-async function recordedOutcome($: Engine, cwd: string, session: string): Promise<Started> {
+async function recordedOutcome($: Engine, cwd: string, session: string): Promise<Started | undefined> {
   try {
     const file = await output($, cwd, ["git", "rev-parse", "--path-format=absolute", "--git-path", `storytree-session-start/${session}.json`]);
     if (file === undefined) return {};
@@ -199,9 +197,7 @@ async function recordedOutcome($: Engine, cwd: string, session: string): Promise
     if (typeof record.ok === "boolean") facts.hook = { ok: record.ok, ...(typeof record.error === "string" ? { error: record.error } : {}) };
     if (typeof record.library?.reachable === "boolean") facts.library = { reachable: record.library.reachable, ...(typeof record.library.error === "string" ? { error: record.library.error } : {}) };
     return facts;
-  } catch {
-    return {};
-  }
+  } catch {}
 }
 
 async function startBeat($: Engine, e: Input, fired: Fired): Promise<void> {

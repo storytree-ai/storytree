@@ -6,6 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { floorRefusal } from "./node-runtime.mjs";
+import { recordSession } from "./session-outcome.mjs";
 
 if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath ??= "1";
 
@@ -557,35 +558,6 @@ function installMessage(result, root) {
     "TS2307 that name the wrong cause.";
 }
 
-const RECORD_FOLDER = "storytree-session-start";
-const RECORD_KEEP_MS = 24 * 60 * 60 * 1000;
-
-export function recordOutcome({ root = repoRoot, session, outcome }) {
-  if (typeof session !== "string" || session === "" || /[\\/]/.test(session) || session.startsWith(".")) return;
-  const folder = gitIn(root, ["rev-parse", "--path-format=absolute", "--git-path", RECORD_FOLDER]);
-  if (!folder) return;
-  mkdirSync(folder, { recursive: true });
-  const now = Date.now();
-  for (const name of readdirSync(folder)) {
-    const file = path.join(folder, name);
-    try {
-      if (now - statSync(file).mtimeMs > RECORD_KEEP_MS) rmSync(file, { force: true });
-    } catch {
-    }
-  }
-  writeFileSync(path.join(folder, `${session}.json`), JSON.stringify(outcome));
-}
-
-function sessionOf(stdin) {
-  try {
-    if (stdin.isTTY) return undefined;
-    const id = JSON.parse(readFileSync(0, "utf8")).session_id;
-    return typeof id === "string" ? id : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function hookOutput(result, root, notes = []) {
   const install = result.ok ? [] : [installMessage(result, root)];
   const additionalContext = [...install, ...notes].join("\n\n");
@@ -616,26 +588,11 @@ if (isEntry()) {
     cloudMain({ root, log });
     const result = provision({ root, log });
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-    const session = hook ? sessionOf(process.stdin) : undefined;
-    let loaded = {};
-    let joined;
-    if (result.ok) {
-      joined = connectCloud({ root, log });
-      loaded = cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log });
-    }
+    const joined = result.ok ? connectCloud({ root, log }) : undefined;
+    const loaded = result.ok ? cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log }) : {};
     const notes = [node.message, loaded.message, pinnedNode({ root })].filter(Boolean);
     const output = hook ? hookOutput(result, root, notes) : "";
-    if (session !== undefined) {
-      const errors = [result.ok ? undefined : installMessage(result, root), node.message, joined?.why, loaded.message].filter(Boolean);
-      const outcome = { ok: result.ok && errors.length === 0 && loaded.ok !== false };
-      if (errors.length > 0) outcome.error = errors.join("\n");
-      if (joined?.ok && joined.done) outcome.library = { reachable: true };
-      else if (joined?.ok === false) outcome.library = { reachable: false, error: joined.why };
-      try {
-        recordOutcome({ root, session, outcome });
-      } catch {
-      }
-    }
+    if (hook && !process.stdin.isTTY) recordSession({ root, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
     if (output) process.stdout.write(`${output}\n`);
     process.exitCode = hook ? 0 : result.code;
   }

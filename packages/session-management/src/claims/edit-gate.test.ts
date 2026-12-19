@@ -491,3 +491,45 @@ test("5.113 a Codex apply_patch to a capability.json is refused only for the cap
     }
   }
 });
+
+test("5.114 a shell change to a capability.json is refused only for the capabilities its changed entries name, its base the file at HEAD in its git checkout: an added entry asks for its own capability alone, while a capability.json with no HEAD copy names every entry it holds", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (checkout) => {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const as = { log, library, project, session: "A", harness: "claude-code", folder: checkout };
+      const json = path.join(checkout, "packages", "visitor-can-sign-up", "src", "capability.json");
+      const fresh = path.join(checkout, "packages", "visitor-can-sign-up", "docs", "capability.json");
+      const entries = (...lines: string[]) => ["{", '  "exceptions": {', lines.join(",\n"), "  }", "}", ""].join("\n");
+      mkdirSync(path.dirname(json), { recursive: true });
+      writeFileSync(json, entries('    "form.ts": "1 · Email form"', '    "reset.ts": "2 · Password reset"'));
+      git(checkout, "init", "-q");
+      git(checkout, "add", ".");
+      git(checkout, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "seed");
+      assert.equal((await claim(as, mine, "driving the email form")).ok, true);
+
+      writeFileSync(json, entries('    "form.ts": "1 · Email form"', '    "reset.ts": "2 · Password reset"', '    "terms.ts": "3 · Terms"'));
+      const added = await shellEditRefusals(as, checkout, [{ path: json }], declaredInTests);
+      assert.deepEqual(added.map((one) => one.refused === "unlisted" ? one.capability : one.refused), [terms], "only the added entry's capability is asked for, not Password reset");
+      assert.doesNotMatch(refusalMessage(added[0]!), /2 · Password reset/);
+
+      mkdirSync(path.dirname(fresh), { recursive: true });
+      writeFileSync(fresh, entries('    "form.ts": "1 · Email form"', '    "reset.ts": "2 · Password reset"'));
+      const untracked = await shellEditRefusals(as, checkout, [{ path: fresh }], declaredInTests);
+      assert.deepEqual(untracked.map((one) => one.refused === "unlisted" ? one.capability : one.refused), [reset], "a capability.json with no HEAD copy names every entry it holds that the session has not listed");
+    });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});

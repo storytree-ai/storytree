@@ -8,7 +8,9 @@ import { pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { browserProofs, executedFiles, recordBrowserCoverage } from "./coverage-map.mjs";
+import * as coverageMap from "./coverage-map.mjs";
+
+const { browserProofs, executedFiles, recordBrowserCoverage } = coverageMap;
 
 function measure(bundlePath, coverageDir, expected) {
   assert.equal(execFileSync(process.execPath, ["--enable-source-maps", bundlePath], { env: { ...process.env, NODE_V8_COVERAGE: coverageDir }, encoding: "utf8" }).trim(), expected);
@@ -99,6 +101,71 @@ test("6.2 · App's browser proof records the same checkout's Desktop functions a
     const foreign = functions.filter(fn => ["forest", "world", "website", "outside"].includes(fn.functionName));
     assert.throws(() => recordBrowserCoverage({ pkgDir: pkg, proof: "app 2.1 foreign only", passed: true, scripts: [{ ...scripts[0], functions: foreign }] }), /no executed source functions/);
     assert.throws(() => recordBrowserCoverage({ pkgDir: pkg, proof: "website 1.7 wrong story", passed: true, scripts }), /own story/);
+  } finally {
+    await removeTemp(temp);
+  }
+});
+
+function checkout(temp, id, recorded, files) {
+  const pkg = path.join(temp, "packages", id);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(pkg, file)), { recursive: true });
+    writeFileSync(path.join(pkg, file), text);
+  }
+  mkdirSync(pkg, { recursive: true });
+  if (recorded !== undefined) writeFileSync(path.join(pkg, "survey-browser-coverage.json"), JSON.stringify(recorded));
+}
+
+test("6.3 · a recorded browser proof naming a source file that no longer exists is refused, naming the file as a checkout path, quoting its proof and naming the capture script under testing/ that holds the proof key", async () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "coverage-map-stale-"));
+  const proof = "keys 2.1 the click answers";
+  try {
+    checkout(temp, "keys", { [proof]: { "src/gone.ts": { 2: 1 }, "src/view.ts": { 2: 1 } } }, {
+      "src/view.ts": "export {};\n",
+      "testing/view/nav/proof.mjs": `const proofKey = ${JSON.stringify(proof)};\n`,
+      "testing/view/other.mjs": "const proofKey = 'keys 9.9 something else';\n",
+    });
+    const problems = coverageMap.staleBrowserCoverage(temp, ["keys"]);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.ok(problems[0].includes("packages/keys/src/gone.ts"), problems[0]);
+    assert.ok(problems[0].includes(proof), problems[0]);
+    assert.ok(problems[0].includes("packages/keys/testing/view/nav/proof.mjs"), problems[0]);
+    assert.ok(!problems[0].includes("packages/keys/testing/view/other.mjs"), problems[0]);
+    assert.ok(!problems[0].includes("src/view.ts"), problems[0]);
+  } finally {
+    await removeTemp(temp);
+  }
+});
+
+test("6.3 · a recorded browser proof naming a missing source file that no capture under testing/ records says that none records it and that the stale entry is removed", async () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "coverage-map-orphan-"));
+  const proof = "keys 5.1 an orphaned proof";
+  try {
+    checkout(temp, "keys", { [proof]: { "src/gone.ts": { 5: 1 } } }, {
+      "testing/view/other.mjs": "const proofKey = 'keys 9.9 something else';\n",
+    });
+    const problems = coverageMap.staleBrowserCoverage(temp, ["keys"]);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.ok(problems[0].includes("packages/keys/src/gone.ts"), problems[0]);
+    assert.ok(problems[0].includes(proof), problems[0]);
+    assert.match(problems[0], /no capture/i);
+    assert.match(problems[0], /remove/i);
+    assert.ok(!problems[0].includes("testing/view/other.mjs"), problems[0]);
+  } finally {
+    await removeTemp(temp);
+  }
+});
+
+test("6.3 · recorded browser coverage whose files all exist, or a package with no recorded coverage, yields no problem, and a missing file is found in each listed package", async () => {
+  const temp = mkdtempSync(path.join(tmpdir(), "coverage-map-fresh-"));
+  try {
+    checkout(temp, "keys", { "keys 2.1 the click answers": { "src/view.ts": { 2: 1 } } }, { "src/view.ts": "export {};\n" });
+    checkout(temp, "plain", undefined, { "src/a.ts": "export {};\n" });
+    assert.deepEqual(coverageMap.staleBrowserCoverage(temp, ["keys", "plain"]), []);
+    checkout(temp, "lost", { "lost 1.1 a proof": { "src/missing.ts": { 1: 1 } } }, {});
+    const problems = coverageMap.staleBrowserCoverage(temp, ["keys", "plain", "lost"]);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.ok(problems[0].includes("packages/lost/src/missing.ts"), problems[0]);
   } finally {
     await removeTemp(temp);
   }

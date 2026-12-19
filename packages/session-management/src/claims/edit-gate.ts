@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
@@ -334,9 +335,10 @@ async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange
     };
     const readBase = (file: string) => {
       const given = edited.get(file);
-      if (!isCapabilityJsonFile(file) || (given?.text === undefined && given?.replacements === undefined)) return undefined;
+      if (!isCapabilityJsonFile(file)) return undefined;
+      const viaTool = given?.text !== undefined || given?.replacements !== undefined;
       try {
-        return onDisk(file);
+        return viaTool ? onDisk(file) : execFileSync("git", ["show", `HEAD:./${file}`], { cwd: root, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       } catch {
         return undefined;
       }

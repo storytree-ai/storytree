@@ -103,3 +103,45 @@ test("3.15 · sessionOf reads the hook's stdin text for its session_id, and answ
     assert.equal(sessionOf(text), undefined, JSON.stringify(text));
   }
 });
+
+test("3.15 · recordSession records, for the session the hook's input names, the outcome its steps came to, at the git folder's record for that session", async (t) => {
+  const { recordSession } = await seam();
+  const { root } = await repoPair(t);
+  const why = "storytree settings set library failed (exit 3)";
+  const input = (session) => ({ isTTY: undefined, read: () => JSON.stringify({ session_id: session, cwd: root }) });
+  const record = (session) => JSON.parse(readFileSync(path.join(root, ".git", "storytree-session-start", `${session}.json`), "utf8"));
+
+  recordSession({ root, stdin: input("session-bad"), install: "pnpm install failed (exit 1)", node: undefined, joined: { ok: false, done: false, why }, loaded: {} });
+  assert.deepEqual(record("session-bad"), { ok: false, error: `pnpm install failed (exit 1)\n${why}`, library: { reachable: false, error: why } });
+
+  recordSession({ root, stdin: { isTTY: false, read: input("session-good").read }, install: undefined, node: undefined, joined: { ok: true, done: true }, loaded: { ok: true } });
+  assert.deepEqual(record("session-good"), { ok: true, library: { reachable: true } });
+  assert.deepEqual(readdirSync(path.join(root, ".git", "storytree-session-start")).sort(), ["session-bad.json", "session-good.json"]);
+});
+
+test("3.15 · recordSession records nothing, and never reads the input, when the input is a terminal", async (t) => {
+  const { recordSession } = await seam();
+  const { root } = await repoPair(t);
+  let reads = 0;
+  recordSession({ root, stdin: { isTTY: true, read: () => (reads += 1, JSON.stringify({ session_id: "session-tty" })) }, install: undefined, node: undefined, joined: undefined, loaded: {} });
+  assert.equal(reads, 0, "a terminal's input is never read");
+  assert.equal(existsSync(path.join(root, ".git", "storytree-session-start")), false);
+});
+
+test("3.15 · recordSession records nothing, and does not throw, when reading the input throws or the input names no session", async (t) => {
+  const { recordSession } = await seam();
+  const { root } = await repoPair(t);
+  const reads = [
+    () => {
+      throw new Error("EAGAIN: resource temporarily unavailable, read");
+    },
+    () => "",
+    () => "not json",
+    () => JSON.stringify({ cwd: root }),
+    () => JSON.stringify({ session_id: 7 }),
+  ];
+  for (const read of reads) {
+    assert.doesNotThrow(() => recordSession({ root, stdin: { isTTY: false, read }, install: undefined, node: undefined, joined: undefined, loaded: {} }));
+  }
+  assert.equal(existsSync(path.join(root, ".git", "storytree-session-start")), false);
+});

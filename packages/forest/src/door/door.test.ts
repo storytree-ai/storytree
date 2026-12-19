@@ -4,8 +4,8 @@ import test from "node:test";
 
 import * as srcIndex from "../index.js";
 import * as actions from "./actions.js";
+import * as claimMark from "./claim-mark.js";
 import * as codeSurvey from "./code-survey.js";
-import * as evidenceSeed from "./evidence-seed.js";
 import * as doorIndex from "./index.js";
 import * as lagMeasures from "./lag-measures.js";
 import * as page from "./page.js";
@@ -26,7 +26,7 @@ const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/page.ts": page,
   "./src/door/page-reading.ts": pageReading,
   "./src/door/snapshot.ts": snapshot,
-  "./src/door/evidence-seed.ts": evidenceSeed,
+  "./src/door/claim-mark.ts": claimMark,
   "./src/door/territory-worker.ts": territoryWorker,
   "./src/door/lag-measures.ts": lagMeasures,
 };
@@ -49,7 +49,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./page": ["FOREST_CHANNELS", "forestPageChannels"],
   "./page-reading": ["pageReading", "heldReading", "joinedReads", "liveReading", "pageKeptReading", "pageTimers", "ASK_EVERY_MS", "CLOCK_EVERY_MS"],
   "./snapshot": ["saveForestSnapshot"],
-  "./evidence-seed": ["WITHHELD_ARCS", "MACHINES", "redact", "sanitiseSeed", "seedProblems", "captureProblems"],
+  "./claim-mark": ["pennantOutline", "quietColour", "quietHsl", "sessionColour"],
   "./territory-worker": ["answerSearch", "answerAsk"],
   "./lag-measures": ["LAG_MEASURE_READERS"],
 };

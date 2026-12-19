@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { sanitiseSeed } from "@storytree/forest/evidence-seed";
+import { sanitiseSeed } from "./evidence-seed.ts";
 
 import { scrubEvidence, seedFilesFor, seedRecordProblems } from "./seed-records.mjs";
 

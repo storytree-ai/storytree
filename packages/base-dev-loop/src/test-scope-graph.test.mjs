@@ -442,6 +442,21 @@ test("2.11 · the real workspace: a library file the harness reaches only throug
   assert.doesNotMatch(decision.reason, /harness/);
 });
 
+test("2.16 · the real workspace: a change to agent-pool's health.mjs, launch.mjs or interface.mjs names none of the three as a widening, and a health.mjs or launch.mjs change does not run packages/cli", () => {
+  const ws = readWorkspace(repoRoot);
+  const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
+  const files = ["health", "launch", "interface"].map((name) => `packages/agent-pool/src/${name}.mjs`);
+  for (const changed of files) {
+    const decision = api("classifyGraph")([changed], ws, graph);
+    assert.equal(decision.mode, "graph", decision.reason);
+    for (const widening of files) {
+      assert.ok(!decision.reason.includes(widening), `${changed} change names ${widening} as a widening: ${decision.reason}`);
+    }
+    if (changed.endsWith("/interface.mjs")) continue;
+    assert.ok(!decision.dirs.includes("packages/cli"), `${changed} change runs packages/cli: ${decision.dirs.join(", ")}`);
+  }
+});
+
 test("2.12 · --graph and --package each set their flag and together are refused naming both; the usage names --package", () => {
   assert.equal(parseTestArgs(["--graph"]).flags.graph, true);
   assert.equal(parseTestArgs(["--graph"]).refusal, undefined);

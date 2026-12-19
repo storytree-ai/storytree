@@ -14,6 +14,8 @@ const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bde
 const PLUGIN_PATH = /\bplugins\/([\w.-]+)\//g;
 const ROLES = /\bagent roles?\b|\.claude\/agents\b|\bguidance\b|\bhabits card\b/i;
 
+const LOOK_WORK = /\b(?:take|takes|taking|took|compare|compares|comparing)\s+(?:(?:a|an|the|its|their|some|two|three)\s+)?(?:pictures?|screenshots?)\b|\blook checks?\b/i;
+
 export function whyNotCloud(one) {
   if (one.plan) return "a planning lane";
   if (one.project && one.project !== "storytree") return `${one.project}'s work: the cloud task is storytree's`;
@@ -27,6 +29,8 @@ export function whyNotCloud(one) {
   if (box) return `box-only: it names ${box[0]}`;
   const role = text.match(ROLES);
   if (role) return `it may edit agent roles: it names ${role[0]}`;
+  const look = text.match(LOOK_WORK);
+  if (look) return `look work: it names ${look[0]}`;
   return undefined;
 }
 

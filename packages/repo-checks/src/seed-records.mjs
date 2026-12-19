@@ -4,7 +4,7 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { captureProblems, captureText, scrubCapture, seedProblems } from "@storytree/forest/evidence-seed";
+import { captureProblems, captureText, scrubCapture, seedProblems } from "@storytree/evidence-seed";
 
 import { changedFiles } from "@storytree/base-dev-loop/test-scope";
 

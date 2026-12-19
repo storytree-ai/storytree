@@ -4,7 +4,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { readCodeSurvey } from "@storytree/forest/code-survey";
-import { sanitiseSeed } from "@storytree/forest/evidence-seed";
+import { sanitiseSeed } from "@storytree/evidence-seed";
 import { connect, type Change, type Storytree } from "@storytree/library";
 import { openNamedProject, requireApproval, route } from "@storytree/project-and-caller";
 

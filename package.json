@@ -47,6 +47,7 @@
     "@storytree/repo-checks": "workspace:*",
     "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
+    "@storytree/map-renderer": "workspace:*",
     "esbuild": "^0.28.2",
     "pg": "^8.23.0",
     "tsx": "^4.23.15"

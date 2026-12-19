@@ -86,6 +86,22 @@ test("11.6 · a step carries the distinct outside names, property names and lite
   });
 });
 
+test("11.6 · a rest parameter's name and an array rest binding's name are declared inside the function, never tokens of a step", async () => {
+  const rest = [
+    "export function gather(...pieces) {",
+    "  const [first, ...others] = pieces;",
+    "  console.log(pieces.length, others.length, first.label, \"gathered\");",
+    "  return others;",
+    "}",
+    "",
+  ].join("\n");
+  await inNode({ "src/rest.ts": rest }, (steps) => {
+    const logged = steps.steps.find((step) => step.kind === "statement" && step.line === 3)!;
+    for (const outside of ["console", "log", "length", "label"]) assert.ok(logged.tokens.includes(outside), `${outside} in ${logged.tokens.join(" ")}`);
+    for (const inside of ["pieces", "others", "first"]) assert.ok(!logged.tokens.includes(inside), `${inside} is declared inside the function: ${logged.tokens.join(" ")}`);
+  });
+});
+
 test("11.6 · a step belongs to its innermost function only", async () => {
   const nested = [
     "export function outer(rows) {",

@@ -3,7 +3,7 @@ import { mountAppMenu } from "@storytree/app/view";
 import { mountAddProject, mountDeleteProject, mountFactory, mountProjectSentence, mountRemoveProject, mountSetupHelp } from "@storytree/app-setup/view";
 import { keptWorkStates } from "@storytree/arc-surface";
 import { mountArcSurface } from "@storytree/arc-surface/view";
-import { pennantOutline, quietColour, sessionColour } from "@storytree/session-management/claim-mark";
+import { pennantOutline, quietColour, sessionColour } from "@storytree/forest/claim-mark";
 import { joinedReads, pageKeptReading, pageReading } from "@storytree/forest/page-reading";
 import { forestReading, keptDrawing, keptTree } from "@storytree/forest";
 import { mountJourneyConsent, mountJourneySettings } from "@storytree/app-setup/journey-events/view";

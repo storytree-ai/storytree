@@ -6,7 +6,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./readings": "./src/fold/readings.ts",
-    "./claim-mark": "./src/claims/claim-mark.ts",
     "./arc-sessions": "./src/claims/arc-sessions.ts",
     "./machines": "./src/machines/machines.ts",
     "./verbs": "./src/door/verbs.ts",

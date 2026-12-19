@@ -8,6 +8,7 @@
     "check-own-health.mjs": "7 · Own health",
     "coverage-map.mjs": "6 · Code allocation guardrail",
     "evidence-check.mjs": "1 · Leak, secret and push scans",
+    "evidence-seed.ts": "2 · Seed and evidence records check",
     "gate-steps.mjs": "4 · Capability-list check",
     "leak-scan.mjs": "1 · Leak, secret and push scans",
     "library-pilot.mjs": "11 · Rebuild pilot measures",

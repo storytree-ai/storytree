@@ -244,7 +244,7 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
     const cap = await maxLanes();
     let free = cap - await count() - pool.starting.size;
     if (free > 0 && await paced()) free = 0;
-    if (free <= 0) { await spill(); await pause(pollMs); continue; }
+    if (free <= 0) { await spill(); noteRefusals({ pool, dated }); await pause(pollMs); continue; }
     if (await codeChanged()) continue;
     let found;
     try { found = await survey(); }

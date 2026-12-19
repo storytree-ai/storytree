@@ -209,8 +209,10 @@ test("3.50 · a failed lane marked beating has its beat read at each look, and t
 test("3.44 · the counts read waiting lanes apart from live ones, and failed lanes still beating apart from the failed", async () => {
   const lane = (increment, state, extra = {}) => ({ increment, session: `session_${increment}`, at: iso(T0), state, ...extra });
   const lanes = [lane("a", "landed"), lane("b", "failed"), lane("c", "failed", { beating: true }), lane("d", "live"), lane("e", "waiting")];
-  assert.equal(cloudCounts({ lanes, fireErrors: 0 }), "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 1 waiting, 0 with the watcher, 1 failed but still beating; 0 fire errors");
-  assert.equal(cloudCounts({ lanes: [lane("a", "handed"), lane("b", "waiting"), lane("c", "waiting")], fireErrors: 1 }), "cloud lanes: 3 fired, 0 landed, 0 failed, 0 live, 2 waiting, 1 with the watcher, 0 failed but still beating; 1 fire error");
+  assert.equal(cloudCounts({ lanes, fireErrors: 0 }), "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 1 waiting, 0 with the watcher, 1 finished but still beating; 0 fire errors");
+  assert.equal(cloudCounts({ lanes: [lane("a", "handed"), lane("b", "waiting"), lane("c", "waiting")], fireErrors: 1 }), "cloud lanes: 3 fired, 0 landed, 0 failed, 0 live, 2 waiting, 1 with the watcher, 0 finished but still beating; 1 fire error");
+  const finished = [lane("a", "landed", { beating: true }), lane("b", "landed"), lane("c", "handed", { beating: true }), lane("d", "handed"), lane("e", "failed", { beating: true }), lane("f", "failed"), lane("g", "live")];
+  assert.equal(cloudCounts({ lanes: finished, fireErrors: 0 }), "cloud lanes: 7 fired, 2 landed, 2 failed, 1 live, 0 waiting, 2 with the watcher, 3 finished but still beating; 0 fire errors");
 });
 
 test("3.50 · a failed lane marked beating whose beat reader returns nothing keeps the mark within 8 hours of its fire and loses it after", async () => {
@@ -235,4 +237,73 @@ test("3.44 · a lane with the watcher turns landed when its increment closes lan
   assert.deepEqual([withdrawn.state, withdrawn.why], ["failed", "its increment closed withdrawn"]);
   const [open] = judgeLanes(handed, work(["a"]), T0 + HOUR);
   assert.equal(open.state, "handed", "while its increment is open it stays with the watcher");
+});
+
+const closedWork = (disposition) => ({ ...work(["a"]), increments: [{ ...work(["a"]).increments[0], status: "closed", disposition }] });
+const handedWork = () => ({ ...work(["a"]), holds: { waits: {}, heldOn: {}, waitsFor: { a: [{ releaser: "event", holds: true, note: "PR #9 is open and green and handed to the pool's watcher through the library by session session_cloud, and closes this on its merge" }] } } });
+const looked = async (lane, { now, found, beat }) => {
+  const asked = [];
+  const one = overflowOf({ ledger: { text: beatLedger([lane], iso(T0 - MIN)) }, clock: () => now, history: async () => [], body: async () => "", beats: async (asking) => { asked.push(asking.increment); return beat; } });
+  const flying = await one.cloud.live(found);
+  return { flying, asked, lane: JSON.parse(one.ledger.text).lanes[0] };
+};
+
+test("3.50 · a lane leaving live as landed or with the watcher while its latest beat since its fire has not ended carries beating true, and one with an ended beat, no beat or a beat from before its fire does not", async () => {
+  const fresh = { session: "session_cloud", at: iso(T0 + 20 * MIN) };
+  const now = T0 + 20 * MIN + 30_000;
+  for (const [state, found] of [["landed", closedWork("landed")], ["handed", handedWork()]]) {
+    const beating = await judgeOne(liveLane(), { now, found, beat: fresh });
+    assert.deepEqual([beating.lane.state, beating.lane.beating, beating.flying], [state, true, []], `${state} and its beat has not ended`);
+    const ended = await judgeOne(liveLane(), { now, found, beat: { ...fresh, ended: iso(T0 + 20 * MIN) } });
+    assert.deepEqual([ended.lane.state, "beating" in ended.lane], [state, false], `${state}, an ended beat`);
+    const none = await judgeOne(liveLane(), { now, found });
+    assert.deepEqual([none.lane.state, "beating" in none.lane], [state, false], `${state}, no beat`);
+    const before = await judgeOne(liveLane(), { now, found, beat: { session: "session_old", at: iso(T0 - MIN) } });
+    assert.deepEqual([before.lane.state, "beating" in before.lane], [state, false], `${state}, a beat from before the fire`);
+  }
+});
+
+test("3.50 · a waiting lane that lands or is handed over while its beat has not ended is marked beating", async () => {
+  const fresh = { session: "session_cloud", at: iso(T0 + 50 * MIN) };
+  for (const [state, found] of [["landed", closedWork("landed")], ["handed", handedWork()]]) {
+    const turned = await judgeOne(waitingLane(), { now: T0 + 50 * MIN + 30_000, found, beat: fresh });
+    assert.deepEqual([turned.lane.state, turned.lane.beating], [state, true], state);
+  }
+});
+
+test("3.50 · a lane with the watcher is read at each look and marked as soon as it beats, and not marked when its beat has ended or it has none", async () => {
+  const beat = { session: "session_cloud", at: iso(T0 + 20 * MIN) };
+  const now = T0 + 20 * MIN + 30_000;
+  const marked = await looked(liveLane({ state: "handed" }), { now, found: handedWork(), beat });
+  assert.deepEqual([marked.asked, marked.lane.state, marked.lane.beating], [["a"], "handed", true], "its beat is read, and it beats");
+  const ended = await looked(liveLane({ state: "handed" }), { now, found: handedWork(), beat: { ...beat, ended: iso(T0 + 20 * MIN) } });
+  assert.deepEqual([ended.lane.state, "beating" in ended.lane], ["handed", false], "an ended beat");
+  const none = await looked(liveLane({ state: "handed" }), { now, found: handedWork() });
+  assert.deepEqual([none.asked, none.lane.state, "beating" in none.lane], [["a"], "handed", false], "no beat");
+});
+
+test("3.50 · a landed or handed lane marked beating has its beat read at each look, and the mark goes once the beat says ended or 8 hours pass since its latest beat", async () => {
+  const lastBeat = T0 + 20 * MIN;
+  const beat = { session: "session_cloud", at: iso(lastBeat) };
+  for (const [state, found] of [["landed", closedWork("landed")], ["handed", handedWork()]]) {
+    const marked = () => liveLane({ state, beating: true });
+    const still = await looked(marked(), { now: lastBeat + 8 * HOUR - 1, found, beat });
+    assert.deepEqual([still.asked, still.lane.state, still.lane.beating], [["a"], state, true], `${state}: its beat is read again, and it still beats`);
+    const over = await looked(marked(), { now: lastBeat + 8 * HOUR + 1, found, beat });
+    assert.deepEqual([over.asked, over.lane.state, "beating" in over.lane], [["a"], state, false], `${state}: 8 hours with no newer beat`);
+    const ended = await looked(marked(), { now: lastBeat + 5 * MIN, found, beat: { ...beat, ended: iso(lastBeat + MIN) } });
+    assert.deepEqual([ended.lane.state, "beating" in ended.lane], [state, false], `${state}: its beat says ended`);
+    const unread = await looked(marked(), { now: T0 + 8 * HOUR - 1, found });
+    assert.deepEqual([unread.lane.state, unread.lane.beating], [state, true], `${state}: no beat read, within 8 hours of its fire`);
+    const unreadPast = await looked(marked(), { now: T0 + 8 * HOUR + 1, found });
+    assert.deepEqual([unreadPast.lane.state, "beating" in unreadPast.lane], [state, false], `${state}: no beat read, 8 hours from its fire`);
+  }
+});
+
+test("3.50 · a lane with the watcher marked beating whose increment then closes landed turns landed and keeps the mark while its beat has not ended", async () => {
+  const beat = { session: "session_cloud", at: iso(T0 + 20 * MIN) };
+  const landed = await looked(liveLane({ state: "handed", beating: true }), { now: T0 + 20 * MIN + 30_000, found: closedWork("landed"), beat });
+  assert.deepEqual([landed.lane.state, landed.lane.beating], ["landed", true]);
+  const ended = await looked(liveLane({ state: "handed", beating: true }), { now: T0 + 20 * MIN + 30_000, found: closedWork("landed"), beat: { ...beat, ended: iso(T0 + 20 * MIN) } });
+  assert.deepEqual([ended.lane.state, "beating" in ended.lane], ["landed", false]);
 });

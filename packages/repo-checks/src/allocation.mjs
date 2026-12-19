@@ -1,6 +1,7 @@
 import { allocationProblems as problemsOf } from "./rules/allocation-rule/allocation-rule.ts";
+import { staleBrowserCoverage } from "./coverage-map.mjs";
 import { STORIES } from "./package-boundaries.mjs";
 
-export function allocationProblems(root) {
-  return problemsOf(root, STORIES, { undeclaredFails: true });
+export async function allocationProblems(root) {
+  return [...await problemsOf(root, STORIES, { undeclaredFails: true }), ...staleBrowserCoverage(root, STORIES)];
 }

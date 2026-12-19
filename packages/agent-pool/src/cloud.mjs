@@ -73,14 +73,9 @@ export async function claimHistory(log, project, increment, since) {
 
 export function judgeLanes(lanes, found, now, seen = {}, beatsSeen = undefined) {
   const byId = new Map(found.increments.map((one) => [one.id, one]));
-  return lanes.map((lane) => {
+  const judgeOne = (lane) => {
     const beat = seen[lane.increment]?.beat;
-    const stillBeating = beat ? !beat.ended && now - Date.parse(beat.at) <= QUEUE_LIMIT_MS : false;
-    const fail = (extra) => ({ ...lane, ...extra, state: "failed", ...(stillBeating ? { beating: true } : {}) });
-    if (lane.state === "failed" && lane.beating) {
-      const { beating, ...rest } = lane;
-      return (beat ? stillBeating : now - Date.parse(lane.at) <= QUEUE_LIMIT_MS) ? lane : rest;
-    }
+    const fail = (extra) => ({ ...lane, ...extra, state: "failed" });
     if (lane.state === "landed" || lane.state === "failed") return lane;
     const one = byId.get(lane.increment);
     if (!one) return fail({ why: "its increment is no longer in the survey" });
@@ -104,13 +99,22 @@ export function judgeLanes(lanes, found, now, seen = {}, beatsSeen = undefined) 
     if (beat?.ended) return fail({ why: "ended without a claim" });
     if (now - Date.parse(lane.at) > QUEUE_LIMIT_MS) return fail({ why: `no claim within ${QUEUE_LIMIT_MS / 3_600_000} hours of its fire` });
     return lane.state === "waiting" ? lane : { ...lane, state: "waiting" };
+  };
+  return lanes.map((lane) => {
+    const next = judgeOne(lane);
+    if (next.state === "live" || next.state === "waiting") return next;
+    const beat = seen[lane.increment]?.beat;
+    const stillBeating = beat ? !beat.ended && now - Date.parse(beat.at) <= QUEUE_LIMIT_MS : false;
+    const marked = lane.beating && !beat ? now - Date.parse(lane.at) <= QUEUE_LIMIT_MS : stillBeating;
+    const { beating, ...rest } = next;
+    return marked ? { ...next, beating: true } : rest;
   });
 }
 
 export function cloudCounts({ lanes = [], fireErrors = 0 }) {
   const count = (state) => lanes.filter((lane) => lane.state === state).length;
-  const beating = lanes.filter((lane) => lane.state === "failed" && lane.beating).length;
-  return `cloud lanes: ${lanes.length} fired, ${count("landed")} landed, ${count("failed")} failed, ${count("live")} live, ${count("waiting")} waiting, ${count("handed")} with the watcher, ${beating} failed but still beating; ${fireErrors} fire error${fireErrors === 1 ? "" : "s"}`;
+  const beating = lanes.filter((lane) => lane.beating).length;
+  return `cloud lanes: ${lanes.length} fired, ${count("landed")} landed, ${count("failed")} failed, ${count("live")} live, ${count("waiting")} waiting, ${count("handed")} with the watcher, ${beating} finished but still beating; ${fireErrors} fire error${fireErrors === 1 ? "" : "s"}`;
 }
 
 export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")) {
@@ -130,15 +134,16 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   const once = (key, line = key) => { if (!said.has(key)) { said.add(key); say(line); } };
   const recount = () => { const line = cloudCounts(ledger); if (line !== counted) { counted = line; say(line); } };
   const liveOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting");
-  const beatingOnes = () => ledger.lanes.filter((lane) => lane.state === "failed" && lane.beating);
+  const beatingOnes = () => ledger.lanes.filter((lane) => lane.beating);
   const holding = () => liveOnes().length + beatingOnes().length;
+  const readOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting" || lane.state === "handed" || lane.beating);
   const lookBack = async (found) => {
     const seen = {};
     const stands = (lane) => found.claims.some((held) => held.increment === lane.increment && Date.parse(held.since) >= Date.parse(lane.at));
-    for (const lane of [...liveOnes(), ...beatingOnes()]) {
+    for (const lane of readOnes()) {
       const beat = await beats(lane).catch(() => undefined);
       seen[lane.increment] = beat && Date.parse(beat.at) >= Date.parse(lane.at) ? { beat } : {};
-      if (lane.state !== "failed" && !stands(lane)) Object.assign(seen[lane.increment], { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
+      if ((lane.state === "live" || lane.state === "waiting") && !stands(lane)) Object.assign(seen[lane.increment], { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
     }
     if (ledger.beatsSeen === undefined && Object.values(seen).some((one) => one.beat)) { ledger.beatsSeen = at(now()); await save(); }
     return seen;

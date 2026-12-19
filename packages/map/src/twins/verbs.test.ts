@@ -172,3 +172,62 @@ process.stdout.write(sections.map((section) => { const [id, ...code] = section.s
     await removeTemp(scratch);
   }
 });
+
+const STEP_FILES = {
+  "packages/shop/src/a.ts": "export function twinA(p) {\n  run(alpha.beta.gamma.delta(zeta, eta.theta), iota);\n}\n",
+  "packages/shop/src/b.ts": "export function twinB(p) {\n  run(alpha.beta.gamma.delta(zeta, eta.theta), kappa);\n}\n",
+  "packages/shop/src/fills.ts": Array.from({ length: 6 }, (_, index) => `export function fill${index}(p) {\n  sink${index}(p.one${index}, p.two${index}, "x${index}");\n}\n`).join("\n"),
+};
+
+async function stepsRun(input: Record<string, VerbValue>): Promise<string> {
+  const folder = await mkdtemp(path.join(tmpdir(), "twins-steps-verb-"));
+  const previous = process.env.STORYTREE_DESCRIBER_COMMAND;
+  process.env.STORYTREE_DESCRIBER_COMMAND = "/nonexistent/claude";
+  try {
+    for (const [name, text] of Object.entries(STEP_FILES)) {
+      await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
+      await writeFile(path.join(folder, name), text);
+    }
+    const unopened = new Proxy({}, { get: (_target, name) => { throw new Error(`the library was read: ${String(name)}`); } });
+    const context = { folder, project: "p", session: "s", library: unopened, server: unopened } as unknown as VerbContext;
+    return (await bare.act({ [nodeKey]: "shop", "no-describe": false, json: false, steps: true, ...input }, context, WORDS)).text;
+  } finally {
+    if (previous === undefined) delete process.env.STORYTREE_DESCRIBER_COMMAND;
+    else process.env.STORYTREE_DESCRIBER_COMMAND = previous;
+    await removeTemp(folder);
+  }
+}
+
+test("11.8 · --steps is a switch of the twins verb, with --min-weight and --min-overlap beside it", () => {
+  assert.equal(bare.inputs.steps?.kind, "switch");
+  assert.ok(bare.inputs["min-weight"] !== undefined && bare.inputs["min-overlap"] !== undefined);
+});
+
+test("11.8 · --steps lists each pair's two places, its score and its shared step, asking no describer and reading no library description", async () => {
+  const text = await stepsRun({ "min-weight": "10" });
+  const lines = text.split("\n").filter((line) => line.includes("twinA"));
+  assert.equal(lines.length, 1, text);
+  assert.ok(lines[0]!.includes("src/a.ts:1 twinA") && lines[0]!.includes("src/b.ts:1 twinB"), lines[0]);
+  assert.ok(lines[0]!.includes("alpha.beta.gamma.delta"), "the shared step");
+  assert.equal(text.split("\n").filter((line) => line.includes("fill")).length, 0, text);
+});
+
+test("11.8 · --steps --json answers the node and each pair's places, weight, overlap, shared names and both steps", async () => {
+  const answer = JSON.parse(await stepsRun({ "min-weight": "10", json: true })) as { node: string; pairs: { a: string; b: string; weight: number; overlap: number; shared: string[]; stepA: unknown; stepB: unknown }[] };
+  assert.equal(answer.node, "shop");
+  assert.equal(answer.pairs.length, 1);
+  const [pair] = answer.pairs;
+  assert.deepEqual([pair!.a, pair!.b].sort(), ["src/a.ts:1 twinA", "src/b.ts:1 twinB"]);
+  assert.ok(Math.abs(pair!.weight - 16) < 1e-9 && Math.abs(pair!.overlap - 16 / 22) < 1e-9, `${pair!.weight} ${pair!.overlap}`);
+  assert.deepEqual([...pair!.shared].sort(), ["alpha", "beta", "delta", "eta", "gamma", "run", "theta", "zeta"]);
+  assert.ok(JSON.stringify(pair!.stepA).includes("alpha.beta.gamma.delta") && JSON.stringify(pair!.stepB).includes("alpha.beta.gamma.delta"));
+});
+
+test("11.8 · --min-weight and --min-overlap replace the settings 20 and 0.7", async () => {
+  const pairsOf = async (input: Record<string, VerbValue>): Promise<number> => (JSON.parse(await stepsRun({ json: true, ...input })) as { pairs: unknown[] }).pairs.length;
+  assert.equal(await pairsOf({}), 0, "the pair's weight of 16 is under the default 20");
+  assert.equal(await pairsOf({ "min-weight": "10" }), 1);
+  assert.equal(await pairsOf({ "min-weight": "17" }), 0);
+  assert.equal(await pairsOf({ "min-weight": "10", "min-overlap": "0.72" }), 1);
+  assert.equal(await pairsOf({ "min-weight": "10", "min-overlap": "0.73" }), 0);
+});

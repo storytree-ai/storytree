@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { ask, pathEnv } from "@storytree/session-management";
 
-import { codexHome as defaultCodexHome } from "../codex-home.js";
+import { codexHome as defaultCodexHome } from "./codex-home.js";
 
 export const CODEX_TRUST_STEP =
   'In Codex, type /hooks and trust storytree\'s hooks (Codex also asks by itself when it starts, as "Hooks need review"), then start a new Codex session.';

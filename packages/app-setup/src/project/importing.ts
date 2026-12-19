@@ -11,7 +11,7 @@ import { languageList } from "@storytree/map/languages";
 import { packageOf } from "@storytree/map/package-of";
 import { findProject, importsOf, machineOf, recordImport, storytreeHome, trunksOn } from "@storytree/project-and-caller";
 
-import { isInside } from "../path-inside.js";
+import { isInside } from "../bins/path-inside.js";
 
 export interface ImportOptions {
   readonly folder: string;

@@ -142,9 +142,6 @@
   }
  },
  "forest 3.3 a click on a story name opens its panel; 3.11 a failing island past the window edge has a marker whose click pans it in, and Library hides them; 3.32 pointing at a territory names it with its description; 3.52 a drag or a sideways scroll pans the sheet keeping the place grabbed; 3.53 Home returns to the opening; 3.55 Library eases to the tabletop tilt and Stories moves nothing; 3.57 WASD and the arrows pan the way they point; 3.58 Q and E spin a quarter turn; 3.59 a right-drag or Ctrl+drag spins and tilts; 3.60 the compass returns to the opening; 3.61 R and F tilt a step; 3.64 a tilt keeps the heading and the middle; 3.106 the Whole map button returns to the opening; 3.112 an opened capability draws its parts with roads and gates": {
-  "src/actions/catalogue.ts": {
-   "3": 7
-  },
   "src/agent-claims/agent-claims.ts": {
    "3": 3
   },

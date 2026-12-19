@@ -40,7 +40,7 @@ export type ClaimAnswer =
   | { ok: false; refused: "closed"; increment: string }
   | { ok: false; refused: "waiting"; waits: Waiting[] };
 
-export type Held = { ok: false; refused: "held"; holder: Claim; heldFor: string[] };
+export type Held = { ok: false; refused: "held"; holder: Claim; heldFor: string[]; through?: string; listedOn?: string };
 
 export interface Waiting extends Hold {
   readonly increment: string;
@@ -83,8 +83,8 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
     }
     const listing = current?.holder === "live" ? undefined : await listingOf(context, standing.values(), found.part);
     if (listing !== undefined) {
-      await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: listing.session, reason, ...file, ...underOf(standing, context.session, found.part) });
-      return held(standing.values(), listing, listing.increment);
+      await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: listing.holder.session, reason, ...file, ...underOf(standing, context.session, found.part), ...throughOf(listing) });
+      return held(standing.values(), listing.holder, listing);
     }
     await holdFor(context, id, { session: context.session, reason }, liveHold(context, standing, id));
     let line: Line;
@@ -169,16 +169,22 @@ export async function claimRefusal(context: ClaimContext, id: string, reason?: s
   const current = standing.find((claim) => (claim.increment ?? claim.capability) === id);
   const direct = current !== undefined && current.session !== context.session && current.holder === "live" && !takesOver(current, context, heldBy(context.session, standing));
   const listing = direct || current?.holder === "live" ? undefined : await listingOf(context, standing, found.part);
-  const holder = direct ? current : listing;
+  const holder = direct ? current : listing?.holder;
   if (holder === undefined) return undefined;
   if (reason !== undefined) {
     const named = under !== undefined && found.part.capability !== undefined ? { under } : underOf(new Map(standing.map((claim) => [claim.increment ?? claim.capability!, claim])), context.session, found.part);
-    await context.log.append(context.project, { ...who(context), kind: "claim-refused", ...found.part, holder: holder.session, reason, ...named });
+    await context.log.append(context.project, { ...who(context), kind: "claim-refused", ...found.part, holder: holder.session, reason, ...named, ...(listing === undefined ? {} : throughOf(listing)) });
   }
-  return held(standing, holder, listing?.increment);
+  return held(standing, holder, listing);
 }
 
-async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part: Part): Promise<Claim | undefined> {
+type Listing = { readonly holder: Claim; readonly through: string; readonly listedOn?: string };
+
+function throughOf({ through, listedOn }: Listing): { through: string; listedOn?: string } {
+  return listedOn === undefined ? { through } : { through, listedOn };
+}
+
+async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part: Part): Promise<Listing | undefined> {
   if (part.capability === undefined) return undefined;
   const nested = await nestedWith(context.library, part.capability);
   const all = [...standing];
@@ -186,11 +192,12 @@ async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part:
   for (const claim of all) {
     if (claim.session === context.session || claim.holder !== "live" || takesOver(claim, context, mine)) continue;
     if (claim.increment === undefined) {
-      if (claim.capability !== undefined && claim.capability !== part.capability && nested.has(claim.capability)) return claim;
+      if (claim.capability !== undefined && claim.capability !== part.capability && nested.has(claim.capability)) return { holder: claim, through: claim.capability };
       continue;
     }
     const listed = ((await context.library.get(claim.increment))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-    if (listed.some((id) => nested.has(id))) return claim;
+    const through = listed.find((id) => nested.has(id));
+    if (through !== undefined) return { holder: claim, through, listedOn: claim.increment };
   }
   return undefined;
 }
@@ -215,10 +222,11 @@ function takesOver(current: Claim, context: ClaimContext, mine: ReadonlySet<stri
   return pullOf(current.session) !== undefined && context.branch !== undefined && (context.branch === current.branch || context.branch === current.handedOn);
 }
 
-function held(standing: Iterable<Claim>, holder: Claim, listedOn?: string): Held {
+function held(standing: Iterable<Claim>, holder: Claim, listing?: Listing): Held {
+  const listedOn = listing?.listedOn;
   const holds = [...standing].filter((claim) => claim.session === holder.session && claim.increment !== undefined).map((claim) => claim.increment!);
   const heldFor = [...new Set([...(listedOn === undefined ? [] : [listedOn]), ...(holder.under === undefined ? [] : [holder.under]), ...holds])];
-  return { ok: false, refused: "held", holder, heldFor };
+  return { ok: false, refused: "held", holder, heldFor, ...(listing === undefined ? {} : throughOf(listing)) };
 }
 
 async function claimable(context: ClaimContext, id: string, throughOwnerWait = false): Promise<Found | Exclude<ClaimAnswer, { ok: true } | { refused: "held" }>> {

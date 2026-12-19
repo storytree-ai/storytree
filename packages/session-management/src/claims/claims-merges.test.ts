@@ -8,7 +8,7 @@ import { readClaims } from "../index.js";
 import { runHook } from "../hooks/index.js";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, testServerDataDir } from "@storytree/project-and-caller/testing/pg";
-import { claim, holdForPull, release, type MergedPull, type MergeWatch } from "./index.js";
+import { claim, claimRefusal, holdForPull, release, type MergedPull, type MergeWatch } from "./index.js";
 import { allMergedPullsThrough, allOpenPullsThrough, boardClaims, queuedPullsThrough, due, endMergedClaims, mergedPullsThrough, projectTempFile } from "./merges.js";
 import { NOTICEBOARD_BOARD } from "./board-verbs.js";
 import { withWorld, arcOf, clockPastLastLine } from "../testing/claims-world.js";
@@ -124,6 +124,42 @@ test("5.76 a capability claim is refused, naming the holder, while another sessi
     assert.ok((await claim(as("A"), driving, "driving the confirmation link")).ok);
     assert.deepEqual([await holderSeen(emailForm), await holderSeen(expiry)], ["A", "A"], "held through a claimed increment that lists it, its parent and what is inside it are refused");
     assert.equal(await holderSeen(hints), undefined, "and its sibling is claimed");
+  });
+});
+
+test("5.115 · a capability claim refused under 5.76 records the held capability that blocks it as `through`, and the increment whose list holds it as `listedOn` when held through a list, on its claim-refused line and in the Held answer, from claim() and claimRefusal() alike; a refusal on the capability itself, held directly, carries neither", async () => {
+  await withWorld(async ({ library, log, project, emailForm, passwordReset, as }) => {
+    const [story] = (await library.projectTree()).stories;
+    const confirm = (await library.addCapability({ title: "Confirmation link", story: story!.id, parent: emailForm }, { levels: ["packages/signup/src/email-form"] })).id;
+    const { park } = await arcOf(library);
+    const driving = await park("confirmation link", [passwordReset, confirm]);
+    const refusals = async () => (await log.since(project, 0)).lines.filter((line) => line.kind === "claim-refused" && line.session === "B")
+      .map((line) => Object.fromEntries(Object.entries(line).filter(([key]) => ["capability", "holder", "through", "listedOn"].includes(key))));
+    const answered = (answer: { ok: boolean; refused?: string; heldFor?: string[] } | undefined) => {
+      assert.ok(answer !== undefined && !answer.ok && answer.refused === "held", `refused as held, not ${JSON.stringify(answer)}`);
+      const { through, listedOn } = answer as unknown as { through?: string; listedOn?: string };
+      return Object.fromEntries(Object.entries({ through, listedOn }).filter(([, value]) => value !== undefined));
+    };
+
+    assert.ok((await claim(as("A"), driving, "driving the confirmation link")).ok);
+    assert.deepEqual(answered(await claim(as("B"), emailForm, "I need the form")), { through: confirm, listedOn: driving }, "claim(): held through a list, the answer names the listed child and the increment");
+    assert.deepEqual(await refusals(), [{ capability: emailForm, holder: "A", through: confirm, listedOn: driving }], "claim(): the line names them too");
+    assert.deepEqual(answered(await claimRefusal(as("B"), emailForm, "I need the form again")), { through: confirm, listedOn: driving }, "claimRefusal(): the answer names them");
+    assert.deepEqual((await refusals()).at(-1), { capability: emailForm, holder: "A", through: confirm, listedOn: driving }, "claimRefusal(): the line names them");
+    await release(as("A"), driving);
+
+    assert.ok((await claim(as("A"), confirm, "the confirmation link")).ok);
+    assert.deepEqual(answered(await claim(as("B"), emailForm, "I need the form")), { through: confirm }, "claim(): held on the child directly, the child is named and no increment");
+    assert.deepEqual((await refusals()).at(-1), { capability: emailForm, holder: "A", through: confirm }, "claim(): the line names the child only");
+    assert.deepEqual(answered(await claimRefusal(as("B"), emailForm, "I need the form again")), { through: confirm }, "claimRefusal(): the answer names the child only");
+    assert.deepEqual((await refusals()).at(-1), { capability: emailForm, holder: "A", through: confirm }, "claimRefusal(): the line names the child only");
+    await release(as("A"), confirm);
+
+    assert.ok((await claim(as("A"), emailForm, "the whole form")).ok);
+    assert.deepEqual(answered(await claim(as("B"), emailForm, "I need it too")), {}, "claim(): a capability held directly names neither");
+    assert.deepEqual((await refusals()).at(-1), { capability: emailForm, holder: "A" }, "claim(): its line names neither");
+    assert.deepEqual(answered(await claimRefusal(as("B"), emailForm, "I need it again")), {}, "claimRefusal(): the answer names neither");
+    assert.deepEqual((await refusals()).at(-1), { capability: emailForm, holder: "A" }, "claimRefusal(): its line names neither");
   });
 });
 

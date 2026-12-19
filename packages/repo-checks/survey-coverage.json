@@ -1,0 +1,332 @@
+{
+ "src/allocation.mjs": {
+  "6": 1,
+  "8": 7
+ },
+ "src/capability-list.mjs": {
+  "4": 1782,
+  "8": 6
+ },
+ "src/capture-runs.mjs": {
+  "12": 425
+ },
+ "src/check-own-health.mjs": {
+  "1": 35,
+  "7": 21
+ },
+ "src/comment-hatches.mjs": {
+  "8": 20
+ },
+ "src/coverage-map.mjs": {
+  "6": 38
+ },
+ "src/eslint-rules/anchored-github-remote.mjs": {
+  "1": 125,
+  "3": 30,
+  "8": 459
+ },
+ "src/eslint-rules/anchored-process-match.mjs": {
+  "1": 103,
+  "3": 20,
+  "8": 330
+ },
+ "src/eslint-rules/assertions.mjs": {
+  "1": 111,
+  "3": 15,
+  "8": 133
+ },
+ "src/eslint-rules/diff-follows-renames.mjs": {
+  "1": 102,
+  "3": 10,
+  "8": 224
+ },
+ "src/eslint-rules/gh-number-names-repo.mjs": {
+  "1": 185,
+  "3": 15,
+  "8": 327
+ },
+ "src/eslint-rules/git-end-of-options.mjs": {
+  "1": 167,
+  "3": 15,
+  "8": 352
+ },
+ "src/eslint-rules/host-platform-under-given.mjs": {
+  "1": 364,
+  "3": 50,
+  "8": 832
+ },
+ "src/eslint-rules/no-comments.mjs": {
+  "1": 57,
+  "8": 223
+ },
+ "src/eslint-rules/no-file-url-pathname.mjs": {
+  "1": 148,
+  "3": 20,
+  "8": 326
+ },
+ "src/eslint-rules/no-first-only-sanitize.mjs": {
+  "1": 144,
+  "3": 10,
+  "8": 228
+ },
+ "src/eslint-rules/no-happy-dom-equal.mjs": {
+  "1": 280,
+  "3": 20,
+  "8": 328
+ },
+ "src/eslint-rules/no-non-excluding-lock.mjs": {
+  "1": 276,
+  "3": 35,
+  "8": 559
+ },
+ "src/eslint-rules/no-one-character-escape.mjs": {
+  "1": 74,
+  "3": 10,
+  "8": 159
+ },
+ "src/eslint-rules/no-partial-escape.mjs": {
+  "1": 74,
+  "3": 10,
+  "8": 159
+ },
+ "src/eslint-rules/no-partial-regexp-escape.mjs": {
+  "1": 130,
+  "3": 10,
+  "8": 191
+ },
+ "src/eslint-rules/no-polynomial-prefix-regex.mjs": {
+  "1": 228,
+  "3": 40,
+  "8": 493
+ },
+ "src/eslint-rules/no-sentence-readback.mjs": {
+  "1": 103,
+  "3": 25,
+  "8": 487
+ },
+ "src/eslint-rules/no-silent-derived-folder.mjs": {
+  "1": 37,
+  "3": 5,
+  "8": 99
+ },
+ "src/eslint-rules/no-swallowed-assert.mjs": {
+  "1": 74,
+  "3": 25,
+  "8": 159
+ },
+ "src/eslint-rules/no-tag-strip.mjs": {
+  "1": 139,
+  "3": 15,
+  "8": 243
+ },
+ "src/eslint-rules/no-unawaited-release.mjs": {
+  "1": 325,
+  "3": 50,
+  "8": 841
+ },
+ "src/eslint-rules/no-unbounded-sync-kill.mjs": {
+  "1": 269,
+  "3": 25,
+  "8": 598
+ },
+ "src/eslint-rules/no-unguarded-batch-fetch.mjs": {
+  "1": 200,
+  "3": 25,
+  "8": 523
+ },
+ "src/eslint-rules/no-whole-list-process-mock.mjs": {
+  "1": 263,
+  "3": 25,
+  "8": 411
+ },
+ "src/eslint-rules/nodes.mjs": {
+  "1": 471,
+  "3": 50,
+  "8": 1006
+ },
+ "src/eslint-rules/numbered-test-asserts.mjs": {
+  "1": 631,
+  "3": 50,
+  "8": 423
+ },
+ "src/eslint-rules/one-form-command-line.mjs": {
+  "1": 103,
+  "3": 10,
+  "8": 219
+ },
+ "src/eslint-rules/poll-says-outage-once.mjs": {
+  "1": 147,
+  "3": 40,
+  "8": 602
+ },
+ "src/eslint-rules/posix-commands.mjs": {
+  "1": 103,
+  "3": 20,
+  "8": 359
+ },
+ "src/eslint-rules/remote-cache-domain.mjs": {
+  "1": 147,
+  "3": 30,
+  "8": 469
+ },
+ "src/eslint-rules/sketch-bundle-names.mjs": {
+  "1": 37,
+  "3": 5,
+  "8": 92
+ },
+ "src/eslint-rules/write-names-place.mjs": {
+  "1": 449,
+  "3": 45,
+  "8": 1293
+ },
+ "src/evidence-check.mjs": {
+  "1": 60
+ },
+ "src/evidence-seed.ts": {
+  "1": 88,
+  "2": 398
+ },
+ "src/gate-steps.mjs": {
+  "4": 396,
+  "8": 54,
+  "12": 34
+ },
+ "src/gate.mjs": {
+  "8": 15
+ },
+ "src/json-lines-readline.mjs": {
+  "8": 12
+ },
+ "src/kill-wait.mjs": {
+  "8": 24
+ },
+ "src/leak-scan.mjs": {
+  "1": 634,
+  "8": 6
+ },
+ "src/length-rule.mjs": {
+  "8": 236
+ },
+ "src/library-pilot.mjs": {
+  "1": 27,
+  "3": 135,
+  "9": 27,
+  "11": 108
+ },
+ "src/library-reach.mjs": {
+  "4": 6
+ },
+ "src/library-server.mjs": {
+  "7": 24
+ },
+ "src/lint.mjs": {
+  "8": 68
+ },
+ "src/lockfile-additions.mjs": {
+  "3": 11
+ },
+ "src/mounted-parts.mjs": {
+  "4": 66,
+  "8": 45
+ },
+ "src/oxlint.mjs": {
+  "1": 610,
+  "3": 85,
+  "8": 1775
+ },
+ "src/package-boundaries.mjs": {
+  "5": 907,
+  "6": 4,
+  "8": 284
+ },
+ "src/part-await.mjs": {
+  "8": 209
+ },
+ "src/pg-pool-outside-library.mjs": {
+  "8": 12
+ },
+ "src/process-match.mjs": {
+  "8": 8
+ },
+ "src/push-check.mjs": {
+  "1": 504,
+  "8": 36
+ },
+ "src/review-standing.mjs": {
+  "4": 616
+ },
+ "src/rules/allocation-rule/allocation-rule.ts": {
+  "6": 23,
+  "8": 225,
+  "10": 320
+ },
+ "src/rules/package-rule/package-rule.ts": {
+  "5": 1023,
+  "9": 630,
+  "10": 50
+ },
+ "src/seed-records.mjs": {
+  "2": 78
+ },
+ "src/sql-comments.mjs": {
+  "8": 4
+ },
+ "src/test-run/factory-run.mjs": {
+  "1": 70,
+  "7": 70
+ },
+ "src/test-run/job-proofs.mjs": {
+  "1": 15,
+  "2": 4,
+  "3": 3,
+  "4": 2,
+  "7": 80,
+  "9": 1
+ },
+ "src/test-run/main-commit.mjs": {
+  "7": 88
+ },
+ "src/test-run/record-run.mjs": {
+  "1": 265,
+  "2": 72,
+  "3": 54,
+  "4": 36,
+  "7": 625,
+  "9": 18
+ },
+ "src/test-run/test-run.mjs": {
+  "1": 397,
+  "2": 128,
+  "3": 96,
+  "4": 64,
+  "7": 1055,
+  "9": 32
+ },
+ "src/test-run/testing/health-fixtures.mjs": {
+  "1": 10,
+  "2": 4,
+  "3": 3,
+  "4": 2,
+  "7": 30,
+  "9": 1
+ },
+ "src/test.mjs": {
+  "1": 5,
+  "7": 3,
+  "8": 4
+ },
+ "src/testing/review-ledger.mjs": {
+  "4": 308
+ },
+ "src/type-imports.mjs": {
+  "5": 14,
+  "8": 71
+ },
+ "src/workflow-env.mjs": {
+  "8": 972
+ },
+ "src/workspace-manifest.mjs": {
+  "4": 33,
+  "8": 14
+ }
+}

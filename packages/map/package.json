@@ -18,6 +18,7 @@
     "./verbs": "./src/verbs.ts",
     "./pin-verbs": "./src/pins/verbs.ts",
     "./pins": "./src/pins/pins.ts",
+    "./twins": "./src/twins/list.ts",
     "./twin-verbs": "./src/twins/verbs.ts",
     "./stores": "./src/code-survey/stores.ts"
   },

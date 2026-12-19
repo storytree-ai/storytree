@@ -10,7 +10,7 @@ const { connect } = await import(pathToFileURL(require.resolve('@storytree/libra
 const { start } = await import(pathToFileURL(require.resolve('@storytree/local-postgres')));
 const { pageReads } = await import(pathToFileURL(require.resolve('@storytree/app')));
 const { appHome } = await import(pathToFileURL(path.join(root, 'apps/desktop/src/home.ts')));
-const { sanitiseSeed } = await import(pathToFileURL(path.join(here, '../../../src/snapshot/evidence-seed.ts')));
+const { sanitiseSeed } = await import(pathToFileURL(require.resolve('@storytree/evidence-seed')));
 if (!process.env.STORYTREE_HOME) throw new Error('Set STORYTREE_HOME to the isolated capture seed.');
 
 const server = await start({ dataDir: appHome().pgdata, owner: 'forest/library toggle evidence export' });

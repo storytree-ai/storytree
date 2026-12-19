@@ -1,0 +1,31 @@
+{
+  "name": "@storytree/map-renderer",
+  "story": "story_8c1369007e2b",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/door/index.ts",
+    "./actions": "./src/door/actions.ts",
+    "./lag-measures": "./src/door/lag-measures.ts"
+  },
+  "storytree": {
+    "measures": [
+      {
+        "from": "./lag-measures",
+        "export": "LAG_MEASURE_READERS"
+      }
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@storytree/forest": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

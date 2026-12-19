@@ -1,4 +1,4 @@
-import { isSettled, turnFrames, type LagAction, type PageState } from "@storytree/forest/actions";
+import { isSettled, turnFrames, type LagAction, type PageState } from "@storytree/map-renderer/actions";
 
 import type { LagReading } from "./bridge.js";
 

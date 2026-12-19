@@ -9,7 +9,7 @@
   "13": 66
  },
  "src/door/lag-verbs.ts": {
-  "7": 2
+  "5": 2
  },
  "src/door/lifecycle-verbs.ts": {
   "1": 2
@@ -21,20 +21,19 @@
   "4": 9
  },
  "src/lag/index.ts": {
-  "7": 2
+  "5": 2
  },
  "src/lag/readings.ts": {
-  "6": 15,
-  "7": 9
+  "5": 24
  },
  "src/lag/recorder.ts": {
   "5": 221
  },
  "src/lag/report.ts": {
-  "7": 62
+  "5": 62
  },
  "src/lag/runtime.ts": {
-  "6": 4
+  "5": 4
  },
  "src/lag/view.ts": {
   "5": 45
@@ -174,7 +173,7 @@
   "4": 208
  },
  "src/updates/stable-github.ts": {
-  "4": 767
+  "4": 768
  },
  "src/updates/stable-pin.ts": {
   "4": 854

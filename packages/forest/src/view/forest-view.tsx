@@ -13,7 +13,7 @@ import { LAUNCH_FACE, sheetFaces, type SheetFace } from "./globe-switches.js";
 import type { PlacedGlobeControls } from "./globe-guide.js";
 import { globeLocator, type GlobeLocator } from "./globe-locator.js";
 import { drawnNames } from "./nameplates.js";
-import { paintedScenes } from "./painted-scenes.js";
+import { paintedScenes, sameNames } from "./painted-scenes.js";
 import { onScreenIsland } from "./layout-progress.js";
 import { ForestTop } from "./forest-top.js";
 import { openWorkCount } from "./open-work.js";
@@ -108,7 +108,12 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
     libraryBarAfterMs?: number | undefined } = {}): Promise<ForestView> {
   const root = createRoot(container);
   let drawn = initialDrawn();
-  const painted = paintedScenes(drawn.scene);
+  type OnShow = { scene: ForestScene; circled: readonly string[] | undefined; circledContracts: readonly string[] | undefined };
+  let onShow: OnShow | undefined;
+  const onShowOf = (scene: ForestScene, circled: readonly string[] | undefined, circledContracts: readonly string[] | undefined): OnShow =>
+    onShow !== undefined && onShow.scene === scene && sameNames(onShow.circled, circled) && sameNames(onShow.circledContracts, circledContracts) ? onShow : { scene, circled, circledContracts };
+  onShow = onShowOf(drawn.scene, drawn.circled, drawn.circledContracts);
+  const painted = paintedScenes(onShow);
   const onScreen = onScreenIsland();
 
   const render = (next: Partial<Drawn>): void => {
@@ -121,7 +126,7 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
     container.dataset.surfaceId = "globe";
     container.dataset.forestMode = layers.mode;
     container.dataset.globeShown = "true";
-    root.render(forestTree(drawn, layers, { core, opening, openGuide, pick, pickNote, pickStore, onControls, onPainted: painted.painted, onLanesNotice, onLibraryHung: libraryOpens.hung, turn }));
+    root.render(forestTree(drawn, layers, { core, opening, openGuide, pick, pickNote, pickStore, onControls, onPainted: (scene, circled, circledContracts) => painted.painted(onShowOf(scene, circled, circledContracts)), onLanesNotice, onLibraryHung: libraryOpens.hung, turn }));
   };
   const selection = new PanelSelection(next => {
     core.pin(next?.kind === "note" ? next.id : undefined);
@@ -157,7 +162,7 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
       const next = nextScene(drawn, scene, places);
       if (next !== undefined) render({ scene: next, places, read: true });
       else if (!drawn.read) render({ read: true });
-      painted.shown(drawn.scene);
+      painted.shown(onShow = onShowOf(drawn.scene, drawn.circled, drawn.circledContracts));
     },
     drawn: () => painted.drawn(),
     showWisps(wisps) {
@@ -168,6 +173,7 @@ export async function openForestView(container: HTMLElement, onSelect: (selectio
     },
     circle(capabilities, contracts) {
       render({ circled: capabilities, circledContracts: contracts });
+      painted.shown(onShow = onShowOf(drawn.scene, drawn.circled, drawn.circledContracts));
     },
     select(story) {
       selection.story(story);

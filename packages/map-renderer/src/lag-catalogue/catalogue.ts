@@ -28,6 +28,10 @@ export type Settled = {
   still?: true;
   start?: "settled";
   fold?: string;
+  tab?: "arcs" | "sessions";
+  arc?: "pressed" | "none";
+  rings?: "drawn";
+  question?: "open";
 };
 
 export type PageState = {
@@ -40,6 +44,10 @@ export type PageState = {
   progress: boolean;
   startSettled: boolean;
   folds?: readonly string[];
+  tab?: "arcs" | "sessions" | undefined;
+  arc?: string | undefined;
+  rings?: boolean | undefined;
+  questions?: readonly string[] | undefined;
 };
 
 export interface LagAction {
@@ -64,6 +72,9 @@ const INSPECT_ARTIFACT: Owner = { capability: "capability_062b84e5c6b0", contrac
 const RUNNING_SESSIONS: Owner = { capability: "capability_6133809a4139", contract: "contract_b36003348949" };
 const OPENING_THE_APP: Owner = { capability: "capability_8ffc78a4bad2", contract: "contract_67d023b8c77f" };
 const TURNING_THE_MAP: Owner = { capability: "capability_8ffc78a4bad2", contract: "contract_42255f86bb07" };
+const THE_PROJECT_TABS: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_3f6478fe4115" };
+const THE_OPENED_ARC: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_121f0ad943ef" };
+const ARC_QUESTION: Owner = { capability: "capability_d077e76e50d7", contract: "contract_cace364cd075" };
 const THE_CANVAS: Owner = { capability: "capability_cd7ea3b6ca01", contract: "contract_c58268454e54" };
 
 const RESET: Step[] = [{ kind: "key", key: "Escape" }, { kind: "click", selector: "[data-globe-switch=stories][aria-pressed=false]", optional: true },
@@ -77,6 +88,12 @@ const NAMED_OPEN: Step[] = [{ kind: "island", island: { story: NAMED_STORY } }, 
 const NAMED_CAPABILITY: Step[] = [...NAMED_OPEN, { kind: "click", selector: ".story-panel .panel-story-name", optional: true },
   { kind: "wait", until: { selected: "island", panel: "open", still: true } }, { kind: "click", selector: ".story-panel .panel-pick" },
   { kind: "wait", until: { selected: "island", panel: "open", still: true } }];
+const tabClick = (tab: string): Step => ({ kind: "click", selector: `[data-rail-tab=${tab}][aria-selected=false]`, optional: true });
+const ARCS_TAB: Step[] = [...RESET, tabClick("arcs"), { kind: "wait", until: { tab: "arcs" } }];
+const NO_ARC_PRESSED: Step[] = [...ARCS_TAB, { kind: "click", selector: ".arc-lane[aria-pressed=true]", optional: true }, { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }];
+const UNPRESSED_LANE: Step = { kind: "click", selector: ".arc-lane[aria-pressed=false]" };
+const switchTab = (to: "arcs" | "sessions", from: "arcs" | "sessions"): LagAction => ({ name: `switch-to-${to}`, setup: [...RESET, tabClick(from), { kind: "wait", until: { tab: from } }],
+  perform: [{ kind: "click", selector: `[data-rail-tab=${to}]` }], settled: { tab: to }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: `switch-to-${to}`, owner: THE_PROJECT_TABS });
 const CONTRACT = ".story-panel .panel-fold[data-fold=contract] > .panel-handle";
 
 export const CATALOGUE: readonly LagAction[] = [
@@ -111,6 +128,11 @@ export const CATALOGUE: readonly LagAction[] = [
   { name: "open-session-row", setup: [...RESET, { kind: "click", selector: "[data-rail-tab=sessions][aria-selected=false]", optional: true },
     { kind: "click", selector: ".session-row[data-selected]", optional: true }],
     perform: [{ kind: "click", selector: ".session-row" }], settled: { session: "selected" }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-session-row", owner: RUNNING_SESSIONS },
+  switchTab("arcs", "sessions"),
+  switchTab("sessions", "arcs"),
+  { name: "open-arc", setup: NO_ARC_PRESSED, perform: [UNPRESSED_LANE], settled: { arc: "pressed", rings: "drawn", still: true }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-arc", owner: THE_OPENED_ARC },
+  { name: "open-arc-question", setup: [...NO_ARC_PRESSED, UNPRESSED_LANE, { kind: "wait", until: { arc: "pressed", still: true } }, { kind: "click", selector: ".arc-question-row[open] > summary", optional: true }],
+    perform: [{ kind: "click", selector: ".arc-question-row:not([open]) > summary" }], settled: { question: "open" }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-arc-question", owner: ARC_QUESTION },
   { name: "hover-sweep", setup: RESET, perform: [{ kind: "hover-sweep" }], settled: {}, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: STORY_NODE_RENDER },
   { name: "turn-forest", setup: RESET, perform: [{ kind: "turn" }], settled: {}, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "turn-forest", turns: "forest",
     owner: TURNING_THE_MAP },
@@ -135,6 +157,11 @@ export function isSettled(want: Settled, page: PageState, island?: string): bool
   if (want.mode !== undefined && page.mode !== want.mode) return false;
   if (want.session === "selected" && !page.sessionSelected) return false;
   if (want.start === "settled" && !page.startSettled) return false;
+  if (want.tab !== undefined && page.tab !== want.tab) return false;
+  if (want.arc === "pressed" && page.arc === undefined) return false;
+  if (want.arc === "none" && page.arc !== undefined) return false;
+  if (want.rings === "drawn" && page.rings !== true) return false;
+  if (want.question === "open" && (page.questions?.length ?? 0) === 0) return false;
   if (want.fold !== undefined && page.folds?.includes(want.fold) !== true) return false;
   return !want.still || page.still;
 }

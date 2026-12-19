@@ -11,6 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { main, planRules, poolRules, prepareCheckout, PUSH_URL, runPool } from "./launch.mjs";
 import * as launch from "./launch.mjs";
+import { pickPool } from "./feed.mjs";
 import { codeVersion } from "./queue.mjs";
 import { versionsAfterEachEdit } from "./testing/code-repo.mjs";
 import { box, folder, now, poolWork } from "./testing/launch-box.mjs";
@@ -117,6 +118,36 @@ test("3.8 · the dispatcher fills free slots up to the cap and no further, never
   assert.deepEqual(started, ["a", "b", "d", "c"], "c ran once its claim cleared");
   assert.ok(lines.some((line) => /nothing ready for 1 free slot/.test(line)));
   assert.match(lines.at(-1), /stopped by/);
+});
+
+test("3.8 · a refusal the dispatcher observes while no slot is free is said then, with that pass's time, once, and not again at the next free pass", async () => {
+  const lines = [], ends = new Map();
+  let engines = 0, looks = 0, stop = false, claims = [], at = now();
+  const fullPassAt = now() + 5 * 60_000;
+  const seen = [];
+  const code = await runPool({
+    survey: async () => poolWork(["c"], { claims }), maxLanes: async () => 1, count: async () => engines,
+    stopFile: "/lanes/pool-stop", exists: async () => stop, now: () => at, say: (line) => lines.push(line),
+    cloud: { wants: async () => true, live: async () => [], watching: async () => [], overflow: async (found, options) => { pickPool(found, { ...options, max: Infinity }); } },
+    launch: (one, { engineUp }) => new Promise((done) => { engines += 1; engineUp(); ends.set(one.id, done); }),
+    sleep: async () => {
+      looks += 1;
+      await new Promise((go) => setImmediate(go));
+      seen.push([...lines]);
+      if (looks === 1) {
+        engines = 1; ends.get("c")(0);
+        claims = [{ increment: "c", session: "other", holder: "live", since: "2026-10-08T03:00:00Z" }];
+        at = fullPassAt;
+      } else if (looks === 2) {
+        engines = 0;
+        at = fullPassAt + 5 * 60_000;
+      } else stop = true;
+    },
+  });
+  assert.equal(code, 0);
+  const refusal = `refused c: claimed by live session other; retried once that claim clears`;
+  assert.deepEqual(seen[1].filter((line) => line.includes("refused")), [`2026-10-08T04:05:00Z ${refusal}`], "the full pass that read the claim said the refusal, with its own time");
+  assert.deepEqual(lines.filter((line) => line.includes("refused")), [`2026-10-08T04:05:00Z ${refusal}`], "the next free pass did not say it again");
 });
 
 test("3.45 · the survey carries no body: `pool` reads a picked increment's body by id to choose its brief, leaves one whose body is unread for the next survey, and surveys the cloud lanes' increments by id", async (t) => {

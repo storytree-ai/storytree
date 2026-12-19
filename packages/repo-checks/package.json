@@ -8,7 +8,7 @@
     "@storytree/base-dev-loop": "workspace:*",
     "@storytree/ci-health": "workspace:*",
     "@storytree/code-measures": "workspace:*",
-    "@storytree/forest": "workspace:*",
+    "@storytree/evidence-seed": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/map": "workspace:*",

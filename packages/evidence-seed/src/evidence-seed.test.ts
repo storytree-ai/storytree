@@ -48,7 +48,7 @@ function fixture() {
   };
 }
 
-test("14.2 · a dump passed through the seed sanitiser keeps stories, capabilities, contracts, health and knowledge, reduces arcs to id, title and stories, and drops work records, the withheld arc and every record naming it, and every redaction pattern", () => {
+test("1.1 · a dump passed through the seed sanitiser keeps stories, capabilities, contracts, health and knowledge, reduces arcs to id, title and stories, and drops work records, the withheld arc and every record naming it, and every redaction pattern", () => {
   const raw = fixture();
   const clean = sanitiseSeed(raw, WITHHELD_ARCS, machines);
   const kinds = clean.changes.changes.map((one) => one.record.id);
@@ -65,7 +65,7 @@ test("14.2 · a dump passed through the seed sanitiser keeps stories, capabiliti
   assert.deepEqual(raw.changes.changes.length, 13, "the dump it read is left as it was");
 });
 
-test("14.2 · the seed check names each work record kind, the withheld arc and each redaction pattern an unsanitised dump holds, and passes GitHub's SSH address and ordinary package versions", () => {
+test("1.1 · the seed check names each work record kind, the withheld arc and each redaction pattern an unsanitised dump holds, and passes GitHub's SSH address and ordinary package versions", () => {
   const problems = seedProblems("seed.json", JSON.stringify(fixture()), WITHHELD_ARCS, machines);
   for (const kind of ["increment", "question", "wait", "friction", "resteer"]) assert.ok(problems.some((one) => one.includes(` ${kind} record`)), kind);
   assert.ok(problems.some((one) => one.includes(withheld)));
@@ -75,7 +75,7 @@ test("14.2 · the seed check names each work record kind, the withheld arc and e
   assert.deepEqual(seedProblems("seed.json", JSON.stringify({ text: "clone git@github.com:org/repo with actions/checkout@v6 and pnpm@9.15.0" })), []);
 });
 
-test("14.3 · a capture passed through the capture scrubber keeps what the run did, reads UTF-16 as text, and loses home folders, machine names (named by role), session ids, synced plugin paths, claude.ai connectors and links, so the capture check finds nothing", () => {
+test("1.2 · a capture passed through the capture scrubber keeps what the run did, reads UTF-16 as text, and loses home folders, machine names (named by role), session ids, synced plugin paths, claude.ai connectors and links, so the capture check finds nothing", () => {
   const init = {
     type: "system", subtype: "init", cwd: "C:\\Users\\someone\\project", session_id: "4281-8267",
     mcp_servers: [{ name: "storytree", status: "connected" }, { name: "claude.ai Gmail", status: "connected" }],
@@ -116,7 +116,7 @@ test("14.3 · a capture passed through the capture scrubber keeps what the run d
   assert.equal(JSON.parse(scrubCapture(profile, machines)).nodes[0].callFrame.url, "file://<home>/code/a.js");
 });
 
-test("14.2 · the seed sanitiser names each writer by role (owner or agent), drops a harness's session id from who verified a health record, and withholds the published-copies arc and every record naming it, so the seed check that refused the dump passes it", () => {
+test("1.1 · the seed sanitiser names each writer by role (owner or agent), drops a harness's session id from who verified a health record, and withholds the published-copies arc and every record naming it, so the seed check that refused the dump passes it", () => {
   const arc = "arc_824a506f2125";
   const records = [
     { ...record("story_a", "story", { title: "The library" }), scribedBy: "someone" },

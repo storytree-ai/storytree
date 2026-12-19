@@ -35,6 +35,7 @@
     "@storytree/app-setup": "workspace:*",
     "@storytree/arc-surface": "workspace:^",
     "@storytree/forest": "workspace:^",
+    "@storytree/evidence-seed": "workspace:*",
     "@storytree/knowledge-core": "workspace:*",
     "@storytree/teaching-cards": "workspace:*",
     "@storytree/library": "workspace:*",

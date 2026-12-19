@@ -2,9 +2,9 @@ import type { Pool } from "pg";
 
 
 export interface Started {
-  readonly head?: string;
-  readonly hook?: { readonly ok: boolean; readonly error?: string };
-  readonly library?: { readonly reachable: boolean; readonly error?: string };
+  readonly head?: string | undefined;
+  readonly hook?: { readonly ok: boolean; readonly error?: string | undefined } | undefined;
+  readonly library?: { readonly reachable: boolean; readonly error?: string | undefined } | undefined;
 }
 
 export interface Beat {

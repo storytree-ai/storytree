@@ -16,7 +16,7 @@ const CANDIDATE = { text: "Stable candidate: storytree 0.3.2164 (stable is 0.3.1
 
 interface Routine { root: string; home: string; calls: string[]; runs: string[]; previous: string[] }
 
-function routine(candidates: { text: string; status?: number }[], { runLog = "", runStatus = 1, filing = 0 } = {}): Routine {
+function routine(candidates: { text: string; status?: number }[], { runLog = "", runStatus = 1, filing = 0, evidence = {} as Record<string, string> } = {}): Routine {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-routine-"));
   const repo = path.join(root, "repo"), home = path.join(root, "home"), stub = path.join(root, "stub"), bin = path.join(root, "bin");
   for (const dir of [repo, home, stub, bin]) mkdirSync(dir, { recursive: true });
@@ -27,6 +27,10 @@ function routine(candidates: { text: string; status?: number }[], { runLog = "",
     writeFileSync(path.join(stub, `candidate-${i + 1}.status`), String(one.status ?? 0));
   });
   writeFileSync(path.join(stub, "run.log"), runLog);
+  for (const [name, text] of Object.entries(evidence)) {
+    mkdirSync(path.dirname(path.join(stub, "evidence", name)), { recursive: true });
+    writeFileSync(path.join(stub, "evidence", name), text);
+  }
   const script = (file: string, body: string) => { writeFileSync(file, `#!/bin/bash\n${body}\n`); chmodSync(file, 0o755); };
   script(path.join(bin, "pnpm"), `echo "$*" >> "${stub}/calls"
 case "$*" in
@@ -38,7 +42,7 @@ case "$*" in
       *) echo "A write names where it goes (ADR-1348 D3): give project, or the arc or increment it is on." >&2; exit 2 ;;
     esac ;;
 esac`);
-  script(path.join(repo, "run.sh"), `echo "$1" >> "${stub}/runs"; echo "$STABLE_ACCEPTANCE_PREVIOUS" >> "${stub}/previous"; mkdir -p "$2"; cp "${stub}/run.log" "$2/run.log"; exit ${runStatus}`);
+  script(path.join(repo, "run.sh"), `echo "$1" >> "${stub}/runs"; echo "$STABLE_ACCEPTANCE_PREVIOUS" >> "${stub}/previous"; mkdir -p "$2"; cp "${stub}/run.log" "$2/run.log"; [[ ! -d "${stub}/evidence" ]] || cp -r "${stub}/evidence/." "$2/"; exit ${runStatus}`);
   const env = { ...process.env, HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
   const result = spawnSync("bash", [path.join(repo, "fortnight.sh"), "--now"], { encoding: "utf8", env });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -307,6 +311,35 @@ test("1.23 the routine hands the acceptance run the pinned build it measured the
   const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n" + UPGRADED, runStatus: 0 });
   try {
     assert.deepEqual(r.previous, ["0.3.1482"]);
+  } finally { await done(r); }
+});
+
+const INSTALL_TRANSCRIPT = "\uFEFFinstalling storytree 0.3.2164\r\ninstall exit: 0; seconds: 84\r\n";
+const SETUP_TEXT = "\uFEFFsetup exit: 0; seconds: 37\r\n";
+const logLineOf = (r: Routine) => routineLog(r).split("\n").find((line) => line.includes("0.3.2164: VERDICT: PASS")) ?? "";
+
+test("1.24 a passed run whose evidence holds the install's and the update's step lines gives a routine.log line and a pin question's context that each name both seconds", { skip }, async () => {
+  const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n" + UPGRADED, runStatus: 0, evidence: { "ev/install.transcript.txt": INSTALL_TRANSCRIPT, "upgrade/upgrade.txt": SETUP_TEXT } });
+  try {
+    const questions = r.calls.filter((call) => call.includes("question new"));
+    assert.equal(questions.length, 1, r.calls.join("\n"));
+    for (const text of [logLineOf(r), fileOf(questions[0]!, "context")]) {
+      assert.match(text, /install[^;]*\b84\b/, text);
+      assert.match(text, /update[^;]*\b37\b/, text);
+    }
+  } finally { await done(r); }
+});
+
+test("1.24 a passed run whose evidence holds no setup line says in its routine.log line and its pin question's context that the update was not timed, and still names the install's seconds", { skip }, async () => {
+  const r = routine([CANDIDATE], { runLog: "VERDICT: PASS\n" + UPGRADED, runStatus: 0, evidence: { "ev/install.transcript.txt": INSTALL_TRANSCRIPT, "upgrade/upgrade.txt": "download failed\r\n" } });
+  try {
+    const questions = r.calls.filter((call) => call.includes("question new"));
+    assert.equal(questions.length, 1, r.calls.join("\n"));
+    for (const text of [logLineOf(r), fileOf(questions[0]!, "context")]) {
+      assert.match(text, /install[^;]*\b84\b/, text);
+      assert.match(text, /update[^;]*not timed/, text);
+      assert.doesNotMatch(text, /update[^;\d]*\d+ seconds/, text);
+    }
   } finally { await done(r); }
 });
 

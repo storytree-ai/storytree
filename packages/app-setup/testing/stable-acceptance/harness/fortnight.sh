@@ -28,6 +28,11 @@ mkdir -p "$HOME_DIR"
 LOG=$HOME_DIR/routine.log
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$LOG"; }
 st() { (cd "$REPO" && pnpm -s storytree "$@"); }
+step_seconds() { tr -d '\r' < "$3" 2>/dev/null | grep -aE "$1 exit: [^;]*; seconds: [0-9]+" | tail -1 | grep -oE '[0-9]+$'; }
+step_phrase() {
+  local seconds; seconds=$(step_seconds "$1" "$2" "$out/$3")
+  if [[ -n $seconds ]]; then echo "$2 $seconds seconds"; else echo "$2 not timed (no $1 line in $3)"; fi
+}
 
 if [[ ${1:-} != --now ]]; then
   last=$(cat "$HOME_DIR/last-run" 2>/dev/null || echo 0)
@@ -68,10 +73,11 @@ for attempt in 1 2 3; do
   STABLE_ACCEPTANCE_PREVIOUS=$pinned bash "$HERE/run.sh" "$version" "$out"; status=$?
   minutes=$(( ($(date +%s) - start + 59) / 60 ))
   cost=$(node "$HERE/cost.mjs" "$out")
+  took="$(step_phrase install install ev/install.transcript.txt); $(step_phrase setup "update (setup)" upgrade/upgrade.txt)"
   verdict=$(grep '^VERDICT:' "$out/run.log" | tail -1)
   upgrade=$(grep '^UPGRADE:' "$out/run.log" | tail -1)
   precondition=$(grep -m1 '^PRECONDITION:' "$out/run.log" | sed 's/^PRECONDITION: *//')
-  log "$version: ${verdict:-no verdict (run.sh exit $status${precondition:+: $precondition})}; ${upgrade:-no upgrade line}; $minutes minutes; $cost"
+  log "$version: ${verdict:-no verdict (run.sh exit $status${precondition:+: $precondition})}; ${upgrade:-no upgrade line}; $minutes minutes; $cost; $took"
   mkdir -p "$out/library"
   # A run whose own precondition failed (its user's Claude Code not signed in) judged nothing about the build: it is
   # filed about the run, like a missing verdict, and no other build is tried, since the next would meet the same miss.
@@ -110,7 +116,7 @@ TXT
     cat > "$out/library/statement.txt" <<TXT
 $version passed the fortnightly acceptance run on the old laptop: a fresh Windows user installed exactly this build with the stable one-liner, the app opened, Claude Code connected, and a model-driven user built a small project through storytree with its tests passing and left feedback in the app. A separate judge passed every criterion. The upgrade was checked too: $pinned, installed with a seeded library, was upgraded to $version as the app's updater installs a release, and kept its records, its settings and its agent connection. Pin it?
 TXT
-    { echo "The run's evidence (on the Mint box): $out"; echo "Its judge: $verdict"; echo "Its upgrade check: $upgrade"; echo "What it cost: $minutes minutes; $cost."
+    { echo "The run's evidence (on the Mint box): $out"; echo "Its judge: $verdict"; echo "Its upgrade check: $upgrade"; echo "What it cost: $minutes minutes; $cost."; echo "How long it took: $took."
       echo; echo "Why $version is the candidate:"; sed -n '2,/^$/p' <<<"$found"
       echo "What changes since $pinned (the notes the pin would publish):"; sed -n '/^Pin it with:/,$p' <<<"$found" | tail -n +3; } > "$out/library/context.txt"
     cat > "$out/library/options.txt" <<TXT

@@ -9,6 +9,18 @@ export type RecorderWindow = Pick<Window, "addEventListener" | "removeEventListe
 
 type GlobeSeam = { islands(): { story: string; capabilities: number }[]; still(): boolean };
 
+function readLeftPanel(document: Document): Pick<PageState, "tab" | "arc" | "questions"> {
+  const open = (element: Element | null) => element !== null && !(element as HTMLElement).hidden;
+  const tab = document.querySelector<HTMLElement>("#side-rail")?.dataset.surfaceId;
+  const drawn = (tab === "arcs" || tab === "sessions") && open(document.querySelector(`#rail-${tab}`)) && document.querySelector(tab === "arcs" ? "#rail-arcs .arc-lanes" : "#rail-sessions .sessions-list") !== null;
+  const shown = [...document.querySelectorAll<HTMLElement>("details.arc-question-row[open]")].filter((row) => open(row.querySelector(".arc-question")));
+  return {
+    tab: drawn ? tab : undefined,
+    arc: document.querySelector<HTMLElement>(".arc-lane[aria-pressed=true]")?.dataset.arcSelect,
+    questions: shown.map((row) => row.dataset.railQuestion ?? ""),
+  };
+}
+
 function readPage(win: RecorderWindow, withProgress: boolean): PageState {
   const document = win.document;
   const panel = document.querySelector<HTMLElement>(".story-panel");
@@ -19,6 +31,8 @@ function readPage(win: RecorderWindow, withProgress: boolean): PageState {
     sessionSelected: document.querySelector(".session-row[data-selected]") !== null, still: win.storytreeGlobe?.still() ?? true,
     progress: withProgress && [...document.querySelectorAll("[role=progressbar], [aria-busy=true]")].some(shown),
     startSettled: document.body.dataset.start === "settled",
+    rings: document.body.dataset.rings === "drawn",
+    ...readLeftPanel(document),
   };
 }
 

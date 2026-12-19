@@ -20,6 +20,7 @@ import { movingSpots, MOVE_SECONDS, gateAfterSelection, pickGlobe, type ForestMo
 import { memberTops, pickedOnTops, pickResolved, rolledToTops } from "./top-marks.js";
 import type { GlobePose, PlacedGlobeControls } from "./globe-guide.js";
 import { sheetLayout, sheetOpening, withDocks } from "./sheet-navigation.js";
+import { sameNames } from "./painted-scenes.js";
 import { shownSurfaces as surfacesFor, type GlobeSurfaces } from "./globe-surfaces.js";
 import { DetailStore } from "./zoom-detail.js";
 import type { SceneParts } from "../render/scene-parts.js";
@@ -28,7 +29,7 @@ import { openedAt, OpenedStore, opensAt, readsUnder } from "./opened-capability.
 
 export type PlanetViewProps = {
   onControls?: ((controls: PlacedGlobeControls | undefined) => void) | undefined;
-  onPainted?: ((scene: ForestScene) => void) | undefined;
+  onPainted?: ((scene: ForestScene, circled: readonly string[] | undefined, circledContracts: readonly string[] | undefined) => void) | undefined;
   surfaces?: Partial<GlobeSurfaces> | undefined;
   sideOffset?: number | undefined;
   aside?: number | undefined;
@@ -129,7 +130,7 @@ export function PlanetView({ core, scene, places, wisps: live, selected, selecte
     <NameplateCrowd selected={selected} aside={aside} />
     <DetailFeed detail={detail} opened={opened} mode={mode} aside={aside} />
     <CompiledAtLoad under={underSheet} />
-    {onPainted !== undefined && <PaintedReport scene={scene} onPainted={onPainted} />}
+    {onPainted !== undefined && <PaintedReport scene={scene} circled={circledList} circledContracts={circledContracts} onPainted={onPainted} />}
     {growth !== undefined && recordedSessions !== undefined && <ReplaySessions recorded={recordedSessions} onWisps={setReplayed} />}
   </PlanetWorldCanvas>;
 }
@@ -188,14 +189,16 @@ function CompiledAtLoad({ under }: { under: CoreUnderSheet }) {
   return null;
 }
 
-function PaintedReport({ scene, onPainted }: { scene: ForestScene; onPainted: (scene: ForestScene) => void }) {
+function PaintedReport({ scene, circled, circledContracts, onPainted }: { scene: ForestScene; circled: readonly string[] | undefined; circledContracts: readonly string[] | undefined;
+  onPainted: (scene: ForestScene, circled: readonly string[] | undefined, circledContracts: readonly string[] | undefined) => void }) {
   const invalidate = useThree(state => state.invalidate);
-  const reported = useRef<ForestScene>(undefined);
-  useEffect(() => { invalidate(); }, [scene, invalidate]);
+  const reported = useRef<{ scene: ForestScene; circled: readonly string[] | undefined; circledContracts: readonly string[] | undefined }>(undefined);
+  useEffect(() => { invalidate(); }, [scene, circled, circledContracts, invalidate]);
   useFrame(() => {
-    if (reported.current === scene) return;
-    reported.current = scene;
-    queueMicrotask(() => onPainted(scene));
+    const last = reported.current;
+    if (last?.scene === scene && sameNames(last.circled, circled) && sameNames(last.circledContracts, circledContracts)) return;
+    reported.current = { scene, circled, circledContracts };
+    queueMicrotask(() => onPainted(scene, circled, circledContracts));
   });
   return null;
 }

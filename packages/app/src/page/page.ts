@@ -316,12 +316,16 @@ function watchArcs<View extends ForestGlobe>(s: Scope<View>, rail: Rail): void {
   const { c, mine, page } = s;
   let stopWaiting: (() => void) | undefined;
   let mounted = false;
+  let openings = 0;
   const mountArcs = (): void => {
     if (mounted) return;
     mounted = true;
     stopWaiting?.();
     if (c.showing === mine) mine.arcs = s.project.arcs(rail.panel("arcs"), { onFreshDraw: () => startMark(c, "arcs first fresh draw"), onWaiting: (count) => rail.badge(count), onOpened: (capabilities, contracts) => {
       mine.view?.circle(capabilities, contracts);
+      const opening = ++openings;
+      c.document.body.dataset.rings = "drawing";
+      void mine.view?.drawn().then(() => { if (openings === opening) c.document.body.dataset.rings = "drawn"; });
       s.drawn.opened = contracts;
       s.panel.show();
     }, startAfter: s.startAfter });

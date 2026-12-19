@@ -29,7 +29,7 @@ test("13.1 the lag catalogue names each action by what it opens, picks its islan
 
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
   assert.deepEqual([...by.keys()], ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "close-panel",
-    "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
+    "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
   assert.deepEqual(["open-fewest-island", "open-most-island", "open-named-island"].map(name => by.get(name)!.perform),
     [[{ kind: "island", island: "fewest" }], [{ kind: "island", island: "most" }], [{ kind: "island", island: { story: "The library" } }]]);
   assert.deepEqual(by.get("open-named-island")!.settled, { selected: "island", panel: "open", still: true });
@@ -80,4 +80,57 @@ test("13.1 the lag catalogue opens a contract on the panel of the library's firs
   }
   assert.equal(fold.keptThroughNews, undefined);
   assert.equal(contract.keptThroughNews, true, "a contract opened is still open once news has arrived");
+});
+
+test("13.1 the lag catalogue times switching the left panel's tab, opening an arc and opening an arc's question, each settled on what the page shows of it", () => {
+  const page: PageState = { selected: undefined, note: undefined, panelOpen: false, mode: "forest", sessionSelected: false, still: true, progress: false, startSettled: true };
+  assert.equal(isSettled({ tab: "arcs" }, page), false, "no tab is drawn yet");
+  assert.equal(isSettled({ tab: "arcs" }, { ...page, tab: "sessions" }), false, "the other tab is on show");
+  assert.equal(isSettled({ tab: "arcs" }, { ...page, tab: "arcs" }), true);
+  assert.equal(isSettled({ tab: "sessions" }, { ...page, tab: "sessions" }), true);
+  assert.equal(isSettled({ arc: "pressed" }, page), false, "no arc is pressed");
+  assert.equal(isSettled({ arc: "pressed" }, { ...page, arc: "arc_a" }), true);
+  assert.equal(isSettled({ arc: "none" }, { ...page, arc: "arc_a" }), false, "an arc is still pressed");
+  assert.equal(isSettled({ arc: "none" }, page), true);
+  assert.equal(isSettled({ rings: "drawn" }, page), false);
+  assert.equal(isSettled({ rings: "drawn" }, { ...page, rings: false }), false, "the rings are not yet painted");
+  assert.equal(isSettled({ rings: "drawn" }, { ...page, rings: true }), true);
+  assert.equal(isSettled({ question: "open" }, page), false);
+  assert.equal(isSettled({ question: "open" }, { ...page, questions: [] }), false, "none unfolded");
+  assert.equal(isSettled({ question: "open" }, { ...page, questions: ["question_a"] }), true);
+  assert.equal(isSettled({ arc: "pressed", rings: "drawn", still: true }, { ...page, arc: "arc_a", rings: true, still: false }), false, "the glide is not over");
+
+  const by = new Map(CATALOGUE.map(action => [action.name, action]));
+  const reset = by.get("hover-sweep")!.setup;
+  const arcsTab = { kind: "click", selector: "[data-rail-tab=arcs][aria-selected=false]", optional: true };
+  const sessionsTab = { kind: "click", selector: "[data-rail-tab=sessions][aria-selected=false]", optional: true };
+  const owners = { project: "capability_fbf7bd5f7a98", arcSurface: "capability_d077e76e50d7" };
+
+  const toArcs = by.get("switch-to-arcs")!;
+  assert.deepEqual([toArcs.setup, toArcs.perform, toArcs.settled, toArcs.field, toArcs.owner], [
+    [...reset, sessionsTab, { kind: "wait", until: { tab: "sessions" } }], [{ kind: "click", selector: "[data-rail-tab=arcs]" }], { tab: "arcs" }, "switch-to-arcs",
+    { capability: owners.project, contract: "contract_3f6478fe4115" }]);
+  const toSessions = by.get("switch-to-sessions")!;
+  assert.deepEqual([toSessions.setup, toSessions.perform, toSessions.settled, toSessions.field, toSessions.owner], [
+    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }], [{ kind: "click", selector: "[data-rail-tab=sessions]" }], { tab: "sessions" }, "switch-to-sessions",
+    { capability: owners.project, contract: "contract_3f6478fe4115" }]);
+
+  const openArc = by.get("open-arc")!;
+  assert.deepEqual([openArc.setup, openArc.perform, openArc.settled, openArc.field, openArc.owner], [
+    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }, { kind: "click", selector: ".arc-lane[aria-pressed=true]", optional: true },
+      { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }],
+    [{ kind: "click", selector: ".arc-lane[aria-pressed=false]" }], { arc: "pressed", rings: "drawn", still: true }, "open-arc",
+    { capability: owners.project, contract: "contract_121f0ad943ef" }]);
+
+  const openQuestion = by.get("open-arc-question")!;
+  assert.deepEqual([openQuestion.setup, openQuestion.perform, openQuestion.settled, openQuestion.field, openQuestion.owner], [
+    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }, { kind: "click", selector: ".arc-lane[aria-pressed=true]", optional: true },
+      { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }, { kind: "click", selector: ".arc-lane[aria-pressed=false]" },
+      { kind: "wait", until: { arc: "pressed", still: true } }, { kind: "click", selector: ".arc-question-row[open] > summary", optional: true }],
+    [{ kind: "click", selector: ".arc-question-row:not([open]) > summary" }], { question: "open" }, "open-arc-question",
+    { capability: owners.arcSurface, contract: "contract_cace364cd075" }]);
+
+  for (const name of ["switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question"]) {
+    assert.deepEqual([by.get(name)!.budget, by.get(name)!.limitMs], [DEFAULT_BUDGET, 10_000], name);
+  }
 });

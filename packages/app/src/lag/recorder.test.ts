@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CATALOGUE, type PageState } from "@storytree/map-renderer/actions";
+import { CATALOGUE, DEFAULT_BUDGET, type LagAction, type PageState } from "@storytree/map-renderer/actions";
 
 import type { LagReading } from "./bridge.js";
 import { createRecorder } from "./recorder.js";
@@ -172,4 +172,91 @@ test("5.2 · a turn whose let-go never comes holds a flush only until the pointe
   recorder.frame(20_050, closed);
   recorder.flush();
   assert.deepEqual(sent.flat().map((reading) => reading.name), ["close-panel", "close-panel"]);
+});
+
+const arcsTab: PageState = { ...closed, tab: "arcs", arc: undefined, rings: true, questions: [] };
+const names = (sent: LagReading[][]) => sent.flat().map((reading) => [reading.name, reading.settled]);
+function takeAll(recorder: ReturnType<typeof createRecorder>, at: number, page: PageState, frames = 3) {
+  for (let n = 0; n < frames; n++) recorder.frame(at + n * 16, page);
+}
+
+test("5.1 · a user's switch of the left panel's tab becomes one reading named for the tab it went to, and a tab already on show at the click is none", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, { ...closed, tab: "sessions" });
+  recorder.frame(1016, { ...closed });
+  takeAll(recorder, 1040, { ...closed, tab: "arcs" });
+  recorder.input(5000, { ...closed, tab: "arcs" });
+  takeAll(recorder, 5025, { ...closed, tab: "sessions" });
+  recorder.input(9000, { ...closed, tab: "sessions" });
+  takeAll(recorder, 9016, { ...closed, tab: "sessions" });
+  recorder.input(20_000, { ...closed, tab: "sessions" });
+  recorder.frame(20_000 + 10_001, { ...closed, tab: "sessions" });
+  recorder.flush();
+  assert.deepEqual(names(sent), [["switch-to-arcs", 40], ["switch-to-sessions", 25]]);
+});
+
+test("5.1 · an arc lane its user clicks is a reading of open-arc once the map's rings are drawn and the map is still, and only when the arc pressed is not the one pressed at the click", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, arcsTab);
+  recorder.frame(1016, { ...arcsTab, arc: "arc_a", rings: false, still: false });
+  recorder.frame(1100, { ...arcsTab, arc: "arc_a", rings: true, still: false });
+  recorder.frame(1250, { ...arcsTab, arc: "arc_a", rings: true });
+  recorder.frame(1266, { ...arcsTab, arc: "arc_a", rings: true });
+  recorder.frame(1283, { ...arcsTab, arc: "arc_a", rings: true });
+
+  const pressed = { ...arcsTab, arc: "arc_a" };
+  recorder.input(5000, pressed);
+  takeAll(recorder, 5016, { ...pressed, arc: undefined });
+  recorder.input(9000, pressed);
+  takeAll(recorder, 9016, pressed);
+  recorder.input(12_000, pressed);
+  takeAll(recorder, 12_030, { ...pressed, arc: "arc_b" });
+  recorder.input(20_000, arcsTab);
+  recorder.frame(20_000 + 10_001, { ...arcsTab, arc: "arc_c", rings: false });
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-arc", 250], ["open-arc", 30]]);
+});
+
+test("5.1 · a question its user unfolds is a reading of open-arc-question when it was not unfolded at the click and the same arc stays pressed", () => {
+  const { sent, recorder } = recording();
+  const pressed: PageState = { ...arcsTab, arc: "arc_a" };
+  recorder.input(1000, pressed);
+  takeAll(recorder, 1050, { ...pressed, questions: ["question_a"] });
+  recorder.input(5000, { ...pressed, questions: ["question_a"] });
+  takeAll(recorder, 5016, { ...pressed, questions: ["question_a"] });
+  recorder.input(7000, { ...pressed, questions: ["question_a"] });
+  takeAll(recorder, 7016, pressed);
+  recorder.input(9000, { ...pressed, questions: ["question_a"] });
+  takeAll(recorder, 9033, { ...pressed, questions: ["question_a", "question_b"] });
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-arc-question", 50], ["open-arc-question", 33]]);
+});
+
+test("5.1 · a lane click that unfolds a question kept open reads as open-arc once the rings are drawn, never as open-arc-question", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, arcsTab);
+  recorder.frame(1016, { ...arcsTab, arc: "arc_b", questions: ["question_kept"], rings: false });
+  recorder.frame(1032, { ...arcsTab, arc: "arc_b", questions: ["question_kept"], rings: false });
+  takeAll(recorder, 1070, { ...arcsTab, arc: "arc_b", questions: ["question_kept"], rings: true });
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-arc", 70]]);
+});
+
+test("5.1 · a change of tab, of the arc pressed or of the questions unfolded is the page answering, so a second click while the page is still working does not start the reading over", () => {
+  const settledOn = (settled: LagAction["settled"]): LagAction => ({ name: "probe", field: "probe", setup: [], perform: [], settled, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: { capability: "capability_x", contract: "contract_x" } });
+  const cases: [string, PageState, PageState, LagAction["settled"]][] = [
+    ["tab", { ...closed, tab: "sessions" }, { ...closed, tab: "arcs" }, { tab: "arcs", still: true }],
+    ["arc", arcsTab, { ...arcsTab, arc: "arc_a" }, { arc: "pressed", still: true }],
+    ["questions", { ...arcsTab, arc: "arc_a" }, { ...arcsTab, arc: "arc_a", questions: ["question_a"] }, { question: "open", still: true }],
+  ];
+  for (const [what, start, working, settled] of cases) {
+    const sent: LagReading[][] = [];
+    const recorder = createRecorder({ catalogue: [settledOn(settled)], send: async (batch) => { sent.push(batch); } });
+    recorder.input(1000, start);
+    recorder.frame(1016, { ...working, still: false });
+    recorder.input(1020, { ...working, still: false });
+    takeAll(recorder, 1100, working);
+    recorder.flush();
+    assert.deepEqual(names(sent), [["probe", 100]], `a change of ${what} is the page answering`);
+  }
 });

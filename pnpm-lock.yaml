@@ -42,6 +42,9 @@ importers:
       '@storytree/local-postgres':
         specifier: workspace:*
         version: link:packages/local-postgres
+      '@storytree/map-renderer':
+        specifier: workspace:*
+        version: link:packages/map-renderer
       '@storytree/repo-checks':
         specifier: workspace:*
         version: link:packages/repo-checks

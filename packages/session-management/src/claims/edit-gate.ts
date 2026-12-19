@@ -51,7 +51,7 @@ async function refusalOf(context: GateContext, checkout: string, files: readonly
   return (await refusalsOf(context, checkout, files, declared, imports, noting, false, readsCode, isCode, factory))[0];
 }
 
-async function refusalsOf(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities, imports: readonly ImportedFolderPlace[], noting: boolean, every: boolean, readsCode?: ReadsCode, isCode?: ReadsCode, factory?: string): Promise<EditRefusal[]> {
+async function refusalsOf(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities, imports: readonly ImportedFolderPlace[], noting: boolean, every: boolean, readsCode?: ReadsCode, isCode?: ReadsCode, factory?: string, afterShell = false): Promise<EditRefusal[]> {
   const located = files.flatMap((file) => {
     const absolute = path.resolve(checkout, file.path);
     const imported = imports.find(({ folder }) => isWithin(absolute, folder));
@@ -88,7 +88,7 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
   const moves = [...new Set(mine.map((claim) => claim.increment!))].flatMap((increment) => plans.get(increment)!.pending);
   const owners = [
     ...explored.flatMap(({ covering, file }) => (covering === undefined ? [] : [{ ...covering, file }])),
-    ...(placed.length === 0 ? [] : await declaredOwners(tree, moves, placed, declared)),
+    ...(placed.length === 0 ? [] : await declaredOwners(tree, moves, placed, declared, afterShell)),
   ];
   if (owners.length === 0 && explored.length === 0) return [];
 
@@ -193,7 +193,7 @@ export async function unallowedImportEdits(context: GateContext, checkout: strin
 }
 
 export async function shellEditRefusals(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities): Promise<EditRefusal[]> {
-  return refusalsOf(context, checkout, files, declared, [], false, true);
+  return refusalsOf(context, checkout, files, declared, [], false, true, undefined, undefined, undefined, true);
 }
 
 export type AllowAnswer = { readonly ok: true; readonly capabilities: readonly AllowedCapability[] } | { readonly ok: false; readonly reason: string };
@@ -319,7 +319,7 @@ export function allowCommand(increment: string): string {
   return `storytree workspace allow ${increment}`;
 }
 
-async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange[], files: readonly (EditedFile & { root: string; relative: string })[], declared: DeclaredCapabilities): Promise<{ capability: string; title: string; file: string }[]> {
+async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange[], files: readonly (EditedFile & { root: string; relative: string })[], declared: DeclaredCapabilities, afterShell: boolean): Promise<{ capability: string; title: string; file: string }[]> {
   const moved = movedOnly(tree, moves);
   const titles = new Map([...tree.stories, ...(moved?.stories ?? [])].flatMap((story) => story.capabilities.map(({ id, title }) => [id, title] as const)));
   const owners: { capability: string; title: string; file: string }[] = [];
@@ -337,6 +337,7 @@ async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange
       const given = edited.get(file);
       if (!isCapabilityJsonFile(file)) return undefined;
       const viaTool = given?.text !== undefined || given?.replacements !== undefined;
+      if (!viaTool && !afterShell) return undefined;
       try {
         return viaTool ? onDisk(file) : execFileSync("git", ["show", `HEAD:./${file}`], { cwd: root, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       } catch {

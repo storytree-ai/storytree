@@ -1,4 +1,4 @@
-import type { Budget, LagAction } from "@storytree/forest/actions";
+import type { Budget, LagAction } from "@storytree/map-renderer/actions";
 
 import type { KeptReading } from "./readings.js";
 

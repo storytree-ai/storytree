@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CATALOGUE, type PageState } from "@storytree/forest/actions";
+import { CATALOGUE, type PageState } from "@storytree/map-renderer/actions";
 
 import type { LagReading } from "./bridge.js";
 import { createRecorder } from "./recorder.js";

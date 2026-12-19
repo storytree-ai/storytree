@@ -3,12 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import * as srcIndex from "../index.js";
-import * as actions from "./actions.js";
 import * as claimMark from "./claim-mark.js";
 import * as codeSurvey from "./code-survey.js";
 import * as evidenceSeed from "./evidence-seed.js";
 import * as doorIndex from "./index.js";
-import * as lagMeasures from "./lag-measures.js";
+import * as lagCatalogueInputs from "./lag-catalogue-inputs.js";
 import * as page from "./page.js";
 import * as pageReading from "./page-reading.js";
 import * as panelFolds from "./panel-folds.js";
@@ -20,7 +19,6 @@ import * as view from "./view.js";
 const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/index.ts": doorIndex,
   "./src/door/surfaces.ts": surfaces,
-  "./src/door/actions.ts": actions,
   "./src/door/view.ts": view,
   "./src/door/panel-folds.ts": panelFolds,
   "./src/door/code-survey.ts": codeSurvey,
@@ -30,7 +28,7 @@ const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/evidence-seed.ts": evidenceSeed,
   "./src/door/claim-mark.ts": claimMark,
   "./src/door/territory-worker.ts": territoryWorker,
-  "./src/door/lag-measures.ts": lagMeasures,
+  "./src/door/lag-catalogue-inputs.ts": lagCatalogueInputs,
 };
 
 interface Manifest {
@@ -44,7 +42,6 @@ const codeExports = Object.entries(manifest.exports).filter(([, file]) => !file.
 const NAMES: Readonly<Record<string, readonly string[]>> = {
   ".": ["storyNodes", "forestScene", "forestDrawn", "grove", "drillDown", "forestReading", "sessionRoster", "turnToIsland", "linkedStores"],
   "./surfaces": ["forestSurfaces"],
-  "./actions": ["CATALOGUE", "DEFAULT_BUDGET", "chooseIsland", "isSettled", "turnFrames", "sheetDrag"],
   "./view": ["openForestView", "mountLibraryPanel", "renderStoryPanel", "renderStorePanel", "mountSessionsList", "PlanetView", "sheetLayout", "LAUNCH_SWITCHES", "flipSwitch", "globeLayers"],
   "./view/panel-folds": ["panelFolds"],
   "./code-survey": ["forestPageAnswers", "offThreadSurveyReader"],
@@ -54,16 +51,16 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./evidence-seed": ["WITHHELD_ARCS", "MACHINES", "redact", "sanitiseSeed", "seedProblems", "captureProblems"],
   "./claim-mark": ["pennantOutline", "quietColour", "quietHsl", "sessionColour"],
   "./territory-worker": ["answerSearch", "answerAsk"],
-  "./lag-measures": ["LAG_MEASURE_READERS"],
+  "./lag-catalogue-inputs": ["sheetDrag", "KEPT_DRAWING_KEY", "KEPT_TREE_KEY"],
 };
 
-test("8.1 · every code export and every storytree manifest entry of the forest's package.json points into ./src/door/, and each door file exports the names the desktop and other packages use", () => {
+test("8.1 · every code export and every storytree manifest entry of the forest's package.json points into ./src/door/, and each door file exports the names the desktop and other packages use and, until the drawing moves, what the renderer's lag catalogue needs", () => {
   assert.deepEqual(codeExports.map(([name]) => name).sort(), Object.keys(NAMES).sort(), "the package hands out exactly these entries besides its two css files");
   const outside = codeExports.filter(([, file]) => !file.startsWith("./src/door/")).map(([name, file]) => `${name} -> ${file}`);
   assert.deepEqual(outside, [], "every code export lives in the door folder");
 
   const entries = Object.values(manifest.storytree).flat();
-  assert.equal(entries.length, 4, "surfaces, pageChannels, pageAnswers and measures each name one entry");
+  assert.equal(entries.length, 3, "surfaces, pageChannels and pageAnswers each name one entry");
   for (const { from, export: name } of entries) {
     const file = manifest.exports[from];
     assert.ok(file?.startsWith("./src/door/"), `${from} is exported from ./src/door/, not ${file}`);

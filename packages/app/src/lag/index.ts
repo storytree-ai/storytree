@@ -1,4 +1,4 @@
-import { CATALOGUE } from "@storytree/forest/actions";
+import { CATALOGUE } from "@storytree/map-renderer/actions";
 
 import { lagFile, readReadings, storytreeHome } from "./readings.js";
 import { lagReport } from "./report.js";

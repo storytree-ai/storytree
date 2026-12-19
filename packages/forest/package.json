@@ -6,7 +6,6 @@
   "exports": {
     ".": "./src/door/index.ts",
     "./surfaces": "./src/door/surfaces.ts",
-    "./actions": "./src/door/actions.ts",
     "./view": "./src/door/view.ts",
     "./view/styles.css": "./src/view/styles.css",
     "./view/sessions-list.css": "./src/view/sessions-list.css",
@@ -18,7 +17,7 @@
     "./evidence-seed": "./src/door/evidence-seed.ts",
     "./claim-mark": "./src/door/claim-mark.ts",
     "./territory-worker": "./src/door/territory-worker.ts",
-    "./lag-measures": "./src/door/lag-measures.ts"
+    "./lag-catalogue-inputs": "./src/door/lag-catalogue-inputs.ts"
   },
   "storytree": {
     "surfaces": [
@@ -38,12 +37,6 @@
       {
         "from": "./code-survey",
         "export": "forestPageAnswers"
-      }
-    ],
-    "measures": [
-      {
-        "from": "./lag-measures",
-        "export": "LAG_MEASURE_READERS"
       }
     ]
   },

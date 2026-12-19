@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CATALOGUE } from "@storytree/forest/actions";
+import { CATALOGUE } from "@storytree/map-renderer/actions";
 
 import { lagReportText } from "./index.js";
 import type { KeptReading } from "./readings.js";

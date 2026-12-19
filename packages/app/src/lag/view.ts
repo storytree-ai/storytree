@@ -1,4 +1,4 @@
-import { CATALOGUE, sheetDrag, type PageState } from "@storytree/forest/actions";
+import { CATALOGUE, sheetDrag, type PageState } from "@storytree/map-renderer/actions";
 import type { LagBridge } from "./bridge.js";
 import { createRecorder, type Entry } from "./recorder.js";
 

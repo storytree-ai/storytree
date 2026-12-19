@@ -2,9 +2,10 @@ import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { importFile } from "@storytree/plugin-loader";
 import { storytreeHome } from "@storytree/project-and-caller";
 
 import { agentRunnerEntry } from "./interface.mjs";
@@ -185,7 +186,7 @@ function boxDefaults({ home = homedir(), env = process.env } = {}) {
 export async function main(args, box = {}) {
   const entry = agentRunnerEntry("./health", box.storytreeHome ?? storytreeHome());
   if (entry !== fileURLToPath(import.meta.url)) {
-    const plugin = await import(pathToFileURL(entry).href);
+    const plugin = await importFile(entry);
     return await plugin.main(args);
   }
   const b = { ...boxDefaults({ home: box.home, env: box.env }), ...box };

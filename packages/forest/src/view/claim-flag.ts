@@ -1,6 +1,6 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3, type Material, type Object3D } from "three";
 import type { ClaimTint } from "../agent-claims/agent-claims.js";
-import { pennantOutline, quietHsl } from "@storytree/session-management/claim-mark";
+import { pennantOutline, quietHsl } from "../agent-claims/claim-mark.ts";
 import { facing } from "./nameplates.js";
 import { lotDashes, type DrawnLand } from "./territory-land.js";
 

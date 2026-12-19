@@ -1,11 +1,10 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Library, Storytree } from "@storytree/library";
 import { MAPPED_CODE_GUIDANCE } from "@storytree/map";
 import { z } from "zod";
 
-import { corepackCommands, ghProtection, githubRepository, importFetches, protectionCommand, pytestWithoutSummary, rulesetCommand, pythonCommands, pythonSetupOf, storytreeRef, WORKFLOW_FILE, workflowFor, type ImportFetch, type PipelineJob, type ProtectionReader, type System } from "../pipeline/pipeline.js";
+import { ghProtection, wirePipeline, type PipelineJob, type ProtectionReader, type System } from "../pipeline/pipeline.js";
 import { moveOntoFactory } from "../project/factory-move.js";
 import { ImportRefusedError, importLines, importProject } from "../project/importing.js";
 import { STARTER_CHECKS, STARTER_ROLES, takeStarterPack } from "../project/starter-pack.js";
@@ -145,62 +144,11 @@ function defineWirePipeline(define: Define, readProtection: ProtectionReader, jo
       const refused = otherProject(call);
       if (refused !== undefined) return refused;
       const { folder, storytree, library } = call;
-      const ref = storytreeRef();
-      const repository = githubRepository(folder);
-      const imports = await importFetches({ storytree, project: library.name, folder });
-      const fetches = imports.flatMap((imported) => ("commands" in imported ? imported.commands : []));
-      const python = pythonSetupOf([folder, ...imports.flatMap((imported) => ("commands" in imported ? [imported.folder] : []))]);
-      const corepack = corepackCommands(folder);
-      const said = [...importsSaid(imports), ...(pytestWithoutSummary(test) ? [`Its test command runs pytest without -rA, so CI health cannot credit its numbered tests: it reads only pytest's -rA short summary, so call wire_pipeline again with -rA added to the pytest command.`] : [])];
-      const checks = jobs.map((job) => job.name);
-      if (repository === undefined) {
-        const commands = [...corepack, ...pythonCommands(python), ...fetches, ...(install === undefined ? [] : [install]), test, ...jobs.flatMap((job) => job.commands(ref, "<this checkout>"))];
-        const needs = [...(python === "none" ? [] : ["Python 3 and uv for the tests"]), ...(checks.length === 0 ? [] : [`Node 24 for ${checks.join(" and ")}, with a temporary folder in RUNNER_TEMP`])];
-        return {
-          text: [
-            `This project is not on GitHub, so nothing was written. Add these commands to the pipeline you have, run on every change before it merges${needs.length === 0 ? "" : ` (${needs.join("; ")})`}:`,
-            ...commands.map((command) => `  ${command}`),
-            ...said,
-            "Then propose to the user that their host merge only what this pipeline verified: it is a repository setting, theirs to approve.",
-          ].join("\n"),
-          data: { written: false, commands, imports, protection: { approved: false } },
-        };
-      }
-      const file = path.join(folder, WORKFLOW_FILE);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, workflowFor({ install, test, systems, ref, fetches, jobs, python, corepack }));
-      const wrote = [
-        `Wrote storytree's workflow to ${WORKFLOW_FILE}: on every pull request, on push to main and on the merge queue's groups it runs \`${test}\` on ${systems.join(", ")}${checks.length === 0 ? "" : `, and ${checks.join(" and ")} from storytree's source at ${ref}`}. Commit it on a branch and open a pull request: its first run is the proof.`,
-        ...said,
-      ].join("\n");
-      if ((await readProtection(folder, repository)) === "refused by plan") {
-        return {
-          text: [
-            wrote,
-            `This repository cannot have branch protection: GitHub refuses it on this repository's plan (HTTP 403, a private repository on a free account), so propose no protection command, and the merge queue is unavailable there too. Offer the user the honest alternative instead: merge only after every check passes (the tests${checks.map((check) => ` and ${check}`).join("")}), which you keep to by reading \`gh pr checks\` before every merge. Protection itself is the user's call: a paid GitHub plan, or making the repository public, after which call wire_pipeline again.`,
-          ].join("\n"),
-          data: { written: true, file: WORKFLOW_FILE, ref, imports, protection: { approved: false, available: false } },
-        };
-      }
-      const command = rulesetCommand(repository, systems, jobs);
-      const fallback = protectionCommand(repository, systems, jobs);
-      return {
-        text: [
-          wrote,
-          "Then propose a ruleset that routes main through a merge queue, so main takes only what CI verified on the queue's merge group. It is a repository setting: ask the user, and run this only if the user approves. Never run it yourself:",
-          command,
-          "GitHub refuses a ruleset with a merge queue on a private repository on a free plan. Where it refuses, propose classic branch protection instead, again only if the user approves and never run by you:",
-          fallback,
-          "Then propose turning on auto-merge, also a repository setting: ask the user, and run this only if the user approves. Never run it yourself. Agents then merge their pull requests with `gh pr merge --auto`, which waits for the protected checks:",
-          `gh repo edit ${repository.owner}/${repository.name} --enable-auto-merge`,
-        ].join("\n"),
-        data: { written: true, file: WORKFLOW_FILE, ref, imports, protection: { approved: false, command, fallback } },
-      };
+      return wirePipeline({ folder, storytree, project: library.name, test, install, systems, readProtection, jobs });
     },
     WRITES,
   );
 }
-
 
 const RUN_THE_TESTS = "Run `storytree health local` now, in your shell, from this project's folder: it runs the repository's own tests, and their results read red or green on the contracts naming them. Until it runs, its capabilities read yellow, not yet proven. Its reply names the capabilities it leaves red: then plan one arc, an increment fixing each, its capabilities list naming it, and the user's own requests as increments on that arc.";
 
@@ -209,23 +157,5 @@ function namingSaid(added: readonly { title: string; id: string; capabilities: n
   return [
     ...(added.length > unread.length ? ["Name and describe each capability storytree drew with edit_plan (title, description), and plan a contract for each existing test on the capability whose code decides it. Do not merge, split or redraw them: storytree draws them from the code's imports, so the map shows the code as it is."] : []),
     ...(unread.length === 0 ? [] : [`storytree cannot read the code of ${unread.map((story) => `${quoted(story.title)} (${story.id})`).join(", ")}: map ${unread.length === 1 ? "its" : "their"} capabilities by reading it, with plan_capability and the folders and files each covers.`]),
-  ];
-}
-
-function importsSaid(imports: readonly ImportFetch[]): string[] {
-  const fetched = imports.filter((imported) => "commands" in imported);
-  return [
-    ...fetched.map(({ folder, repository, commit }) => `Before the tests it fetches ${folder}, which this project imports, from ${repository} at ${commit.slice(0, 7)}, beside the checkout where the folder sits, and installs its dependencies.`),
-    ...(fetched.length === 0
-      ? []
-      : [
-          "That commit stays until the user moves it: check out the commit wanted in the imported folder, call import_project on it again, then wire_pipeline again.",
-          "If an imported repository is private, CI needs read access to it: propose that to the user (a deploy key or token in this repository's secrets), theirs to grant; never grant it yourself.",
-        ]),
-    ...imports.flatMap((imported) =>
-      "unfetchable" in imported
-        ? [`CI cannot fetch ${imported.folder}: ${imported.unfetchable}. Tests that stand on it will fail in CI until the user pushes it to a repository CI can read and you import it again from that checkout, then call wire_pipeline again; or the user brings that code into this project.`]
-        : [],
-    ),
   ];
 }

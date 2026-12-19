@@ -65,7 +65,7 @@ async function mapped(library: Library): Promise<Record<string, SchemaRecord<"st
   return Object.fromEntries(stories.flatMap((story) => (story.fields.mapped === undefined ? [] : [[story.fields.mapped.package, story.fields]])));
 }
 
-test("12.1 importing a folder records it beside the trunk, with its repository and commit, and maps one story per declared package, named as the package names itself, each with the capabilities and links drawn from its code, titled by their paths; a story whose code the survey cannot read gets none; nothing is written into the folder", async () => {
+test("6.20 importing a folder records it beside the trunk, with its repository and commit, and maps one story per declared package, named as the package names itself, each with the capabilities and links drawn from its code, titled by their paths; a story whose code the survey cannot read gets none; nothing is written into the folder", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const shop = path.join(dir, "shop");
     write(shop, {
@@ -119,7 +119,7 @@ test("12.1 importing a folder records it beside the trunk, with its repository a
   });
 });
 
-test("12.2 importing again adds the packages that are new, retires the stories whose package is gone, and leaves every other imported story as it stands", async () => {
+test("6.21 importing again adds the packages that are new, retires the stories whose package is gone, and leaves every other imported story as it stands", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const shop = path.join(dir, "shop");
     write(shop, { "package.json": { workspaces: { packages: ["packages/*"] } }, "packages/cart/package.json": { name: "cart" }, "packages/pay/package.json": { name: "pay" } });
@@ -139,7 +139,7 @@ test("12.2 importing again adds the packages that are new, retires the stories w
   });
 });
 
-test("12.3 a folder that does not exist, one nested inside the storytree project, and one with no package.json, pyproject.toml, setup.cfg or setup.py are refused, saying why, and nothing is written; the project's own trunk folder is mapped in place, leaving out the packages of the stories built there", async () => {
+test("6.22 a folder that does not exist, one nested inside the storytree project, and one with no package.json, pyproject.toml, setup.cfg or setup.py are refused, saying why, and nothing is written; the project's own trunk folder is mapped in place, leaving out the packages of the stories built there", async () => {
   await withProject(async ({ dir, home, trunk, storytree, library }) => {
     const inside = path.join(trunk, "vendor", "lib");
     write(inside, { "package.json": { name: "lib" } });
@@ -166,7 +166,7 @@ test("12.3 a folder that does not exist, one nested inside the storytree project
   });
 });
 
-test("12.7 · the refusal of a folder with no package to import names the languages the map reads, and, when the folder holds code in others, names those and what still works", async () => {
+test("6.26 · the refusal of a folder with no package to import names the languages the map reads, and, when the folder holds code in others, names those and what still works", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const go = path.join(dir, "go-service");
     write(go, { "cmd/main.go": "package main", "db/schema.sql": "" });
@@ -187,7 +187,7 @@ test("12.7 · the refusal of a folder with no package to import names the langua
   });
 });
 
-test("12.4 importing again says the commit recorded before and now and the files added, changed and removed between them, a file moved unchanged read as removed at its old path and added at its new, and redraws each imported story whose code it reads by the rule, naming each capability added and retired", async () => {
+test("6.23 importing again says the commit recorded before and now and the files added, changed and removed between them, a file moved unchanged read as removed at its old path and added at its new, and redraws each imported story whose code it reads by the rule, naming each capability added and retired", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const shop = path.join(dir, "shop");
     write(shop, { "package.json": { name: "shop" }, "src/a.ts": "export const a = 1;\n", "src/b.ts": "export const b = 1;\n", "src/ui/menu.ts": "export const menu = 1;\n" });
@@ -272,7 +272,7 @@ async function assertHandDrawnRedraw({ dir, home, storytree, library }: Pick<Wor
   assert.deepEqual(redrawn.redrawn.map(({ split }) => split.map(({ from, into }) => [from.id, into.length])), [[[whole.id, 2]]]);
 }
 
-test("12.10 a redraw keeps what was written: an unchanged capability keeps its id, title, description and contracts; a new one inherits the id, title and description of the one it takes the most files from; every contract moves to the capability now holding most of its old one's files, keeping its title; a capability left covering nothing retires; a story drawn by hand is redrawn alike", async () => {
+test("6.29 a redraw keeps what was written: an unchanged capability keeps its id, title, description and contracts; a new one inherits the id, title and description of the one it takes the most files from; every contract moves to the capability now holding most of its old one's files, keeping its title; a capability left covering nothing retires; a story drawn by hand is redrawn alike", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const shop = path.join(dir, "shop");
     write(shop, {
@@ -356,7 +356,7 @@ function pick(capability: SchemaRecord<"capability"> | undefined): Record<string
   return { title, ...(description === undefined ? {} : { description }), covers };
 }
 
-test("12.5 a workspace pattern that climbs out of the folder or runs past the matching limits is refused, saying why, and nothing is written; any '*' pattern is matched in time linear in the folder name", async () => {
+test("6.24 a workspace pattern that climbs out of the folder or runs past the matching limits is refused, saying why, and nothing is written; any '*' pattern is matched in time linear in the folder name", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const slow = path.join(dir, "slow");
     const workspaces = [`packages/${"*a".repeat(12)}*b`, "packages/x*ab*b", "packages/*cc*cc*"];
@@ -399,7 +399,7 @@ test("12.5 a workspace pattern that climbs out of the folder or runs past the ma
   });
 });
 
-test("12.6 a folder with pyproject.toml, setup.cfg or setup.py and no package.json imports as Python packages: a uv workspace's members less its exclude, its root too when it is a project, else the root and its Poetry path dependencies inside the folder, else one package, each named as its manifest names it", async () => {
+test("6.25 a folder with pyproject.toml, setup.cfg or setup.py and no package.json imports as Python packages: a uv workspace's members less its exclude, its root too when it is a project, else the root and its Poetry path dependencies inside the folder, else one package, each named as its manifest names it", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const from = async (folder: string) => (await library.list("story")).map((story) => story.fields).filter((fields) => fields.mapped?.from === folder)
       .map((fields) => [fields.mapped!.package, fields.title, ...(fields.description === undefined ? [] : [fields.description])]).sort();
@@ -443,7 +443,7 @@ test("12.6 a folder with pyproject.toml, setup.cfg or setup.py and no package.js
   });
 });
 
-test("12.1 importing a git folder records the repository of its origin remote, and a folder whose only remote is not called origin records no repository and no commit", async () => {
+test("6.20 importing a git folder records the repository of its origin remote, and a folder whose only remote is not called origin records no repository and no commit", async () => {
   await withProject(async ({ dir, home, storytree, library }) => {
     const machine = machineOf(home);
     const checkout = (name: string, remotes: Record<string, string>) => {

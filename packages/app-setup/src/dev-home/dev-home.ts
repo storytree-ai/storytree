@@ -4,8 +4,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { codexHome } from "../codex-home.js";
-import { runPowerShell } from "../powershell.js";
+import { codexHome } from "../connect/codex-home.js";
+import { runPowerShell } from "../deliver/powershell.js";
 import { buildBins } from "../bins/build.js";
 import { pgCtl } from "@storytree/local-postgres";
 import { probeProcess, type ProcessIdentity } from "@storytree/session-management/processes";

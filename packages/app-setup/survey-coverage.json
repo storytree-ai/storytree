@@ -12,16 +12,25 @@
   "8": 225,
   "18": 195
  },
- "src/codex-home.ts": {
+ "src/bins/path-inside.ts": {
+  "1": 48,
+  "2": 120,
+  "3": 22,
+  "6": 48,
+  "8": 45,
+  "12": 18,
+  "18": 24
+ },
+ "src/connect/codex-agents.ts": {
+  "1": 86,
+  "2": 137
+ },
+ "src/connect/codex-home.ts": {
   "1": 38,
   "2": 47,
   "3": 5,
   "8": 8,
   "20": 5
- },
- "src/connect/codex-agents.ts": {
-  "1": 86,
-  "2": 137
  },
  "src/connect/codex.ts": {
   "1": 80,
@@ -63,6 +72,11 @@
  },
  "src/deliver/payload.ts": {
   "1": 450
+ },
+ "src/deliver/powershell.ts": {
+  "1": 5,
+  "3": 6,
+  "20": 3
  },
  "src/deliver/runtime.ts": {
   "1": 40
@@ -131,24 +145,10 @@
  "src/journey-events/view.ts": {
   "13": 132
  },
- "src/path-inside.ts": {
-  "1": 48,
-  "2": 120,
-  "3": 22,
-  "6": 48,
-  "8": 45,
-  "12": 18,
-  "18": 24
- },
  "src/pipeline/pipeline.ts": {
   "11": 171,
   "12": 3,
   "19": 2
- },
- "src/powershell.ts": {
-  "1": 5,
-  "3": 6,
-  "20": 3
  },
  "src/project/factory-move.ts": {
   "6": 4
@@ -169,9 +169,9 @@
   "3": 180,
   "6": 541,
   "8": 279,
-  "12": 132,
+  "12": 135,
   "18": 8,
-  "19": 11
+  "19": 12
  },
  "src/project/small-fixes.ts": {
   "3": 11,
@@ -186,10 +186,9 @@
   "3": 162,
   "6": 1041,
   "8": 150,
-  "12": 78,
+  "12": 105,
   "18": 48,
-  "19": 18,
-  "20": 66
+  "19": 27
  },
  "src/project/verbs.ts": {
   "3": 8,
@@ -215,8 +214,8 @@
  },
  "src/setup/diagnostics.ts": {
   "2": 1120,
-  "3": 18,
-  "8": 692,
+  "3": 19,
+  "8": 693,
   "18": 216
  },
  "src/setup/hooks-config.ts": {
@@ -248,9 +247,9 @@
   "8": 46
  },
  "src/setup/setup.ts": {
-  "2": 610,
-  "3": 7,
-  "8": 458,
+  "2": 640,
+  "3": 14,
+  "8": 465,
   "18": 120
  },
  "src/setup/testing/note-of.ts": {

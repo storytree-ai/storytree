@@ -1,8 +1,3 @@
 {
-  "capability": "19 · The front door",
-  "exceptions": {
-    "codex-home.ts": "3 · First-run guide",
-    "path-inside.ts": "3 · First-run guide",
-    "powershell.ts": "3 · First-run guide"
-  }
+  "capability": "19 · The front door"
 }

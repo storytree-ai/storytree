@@ -4,8 +4,8 @@ import path from "node:path";
 import { ANTIGRAVITY_HOOKS, codexHookTrust, PI_EXTENSION } from "@storytree/session-management";
 import { HARNESS_IDS, watchedHarness } from "@storytree/project-and-caller/caller";
 
-import { codexHome } from "../codex-home.js";
-import { isStrictlyInside } from "../path-inside.js";
+import { codexHome } from "./codex-home.js";
+import { isStrictlyInside } from "../bins/path-inside.js";
 import { launcherFiles, launcherRuns, removeLauncher } from "../setup/command.js";
 import { connectedHarnesses, disconnectedHarnesses, markDisconnected, registerHooks, removeHooks } from "../setup/hooks-config.js";
 import { CODEX_TRUST_STEP, installedCodexVersion, runsElevated } from "./codex.js";

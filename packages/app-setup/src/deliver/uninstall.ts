@@ -5,7 +5,7 @@ import path from "node:path";
 import { installedToolServerCommand, removeConnections, type InstalledToolServerCommand, type RunHarness } from "../connect/index.js";
 import { factoryFolder, locateApp, storytreeHome } from "@storytree/project-and-caller";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
-import { runPowerShell } from "../powershell.js";
+import { runPowerShell } from "./powershell.js";
 import { toolPaths } from "./payload.js";
 
 export type LibraryChoice = "keep" | "remove";

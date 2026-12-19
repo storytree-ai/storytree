@@ -31,11 +31,13 @@ export async function readSessions(log: ActivityLog, project: string, options: R
     : of === "all" ? await sessionsInView(reads, new Date(0).toISOString())
     : [...new Set([...await sessionsInView(reads, new Date(now.getTime() - Math.max(leaveMs, LONGEST_COMMAND_MS)).toISOString()), ...holders])];
   const standing = LogFold.fromBounded(await foldLines(reads, sessions, new Date(now.getTime() - COMMANDS_MS).toISOString()), claimLines);
-  return standing.sessions({ now, quietMs, leaveMs });
+  const beats = await log.beats.of(project, sessions);
+  return standing.sessions({ now, quietMs, leaveMs, beats });
 }
 
 export async function readSessionStates(log: ActivityLog, project: string, options: SessionOptions = {}): Promise<Pick<Session, "session" | "harness" | "state">[]> {
   const now = options.now ?? new Date();
   const lines = await stateLines(log.reading(project), new Date(now.getTime() - LONGEST_COMMAND_MS).toISOString(), new Date(now.getTime() - COMMANDS_MS).toISOString());
-  return sessionsFrom(lines, { ...options, now, quietMs: options.quietMs ?? idleAfterMs(), leaveMs: options.leaveMs ?? leaveAfterMs() }).map(({ session, harness, state }) => ({ session, ...(harness === undefined ? {} : { harness }), state }));
+  const beats = await log.beats.of(project, [...new Set(lines.map(({ session }) => session))]);
+  return sessionsFrom(lines, { ...options, now, quietMs: options.quietMs ?? idleAfterMs(), leaveMs: options.leaveMs ?? leaveAfterMs(), beats }).map(({ session, harness, state }) => ({ session, ...(harness === undefined ? {} : { harness }), state }));
 }

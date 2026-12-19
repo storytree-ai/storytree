@@ -359,26 +359,26 @@ export class LogFold {
     }
     const judgements = judgedAt;
     return [...this.#sessions.values()].map((own) => {
-      const reads = this.#reads(own);
+      const reads = this.#reads(own, options.beats?.get(own.session));
       const was = judgements.get(own.session);
       if (was !== undefined && was.from <= now && now < was.until && sameReads(was.reads, reads)) return was.session;
-      const { session: judged, until } = this.#judge(own, now, quietMs, leaveMs);
+      const { session: judged, until } = this.#judge(own, now, quietMs, leaveMs, options.beats?.get(own.session));
       judgements.set(own.session, { reads, from: now, until, session: judged });
       return judged;
     });
   }
 
-  #reads(own: SessionFold): unknown[] {
+  #reads(own: SessionFold, beat: Beat | undefined): unknown[] {
     const machine = this.#machines.get(own.session);
     return [own.latest, machine, machine === undefined ? undefined : this.#machineStarts.get(machine),
-      this.#appRecords.get(own.session), this.#appWords.get(own.session),
+      this.#appRecords.get(own.session), this.#appWords.get(own.session), beat?.at,
       ...[...own.branches].map((branch) => this.#branchStates.get(branch))];
   }
 
-  #judge(own: SessionFold, now: number, quietMs: number, leaveMs: number): { session: Session; until: number } {
+  #judge(own: SessionFold, now: number, quietMs: number, leaveMs: number, beat: Beat | undefined): { session: Session; until: number } {
     const { session, harness, latest } = own;
     const folder = own.startedIn ?? own.firstFolder;
-    const died = this.#diedWithMachine(session, latest.at);
+    const died = this.#diedWithMachine(session, latest.at, beat);
     const running = died ? [] : [...own.running.values()].filter(({ until }) => now <= until);
     const quiet = now - Date.parse(latest.at) > quietMs && running.length === 0;
     const person = session.startsWith("person:");

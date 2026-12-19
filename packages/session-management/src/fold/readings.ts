@@ -79,8 +79,13 @@ function stoppedBy(beat: Beat | undefined, lastSeen: string, now: number, runnin
 
 export type QuietBecause = NonNullable<Extract<Line, { kind: "claimed" }>["takenBecause"]>;
 
-function diedIn(restarted: Restart | undefined, machine: string | undefined, lastSeen: string): boolean {
-  return restarted !== undefined && machine === restarted.machine && Date.parse(lastSeen) < restarted.at.getTime();
+function beatAfter(beat: Beat | undefined, restartedAt: number): boolean {
+  return beat !== undefined && Date.parse(beat.at) > restartedAt;
+}
+
+function diedIn(restarted: Restart | undefined, machine: string | undefined, lastSeen: string, beat?: Beat): boolean {
+  return restarted !== undefined && machine === restarted.machine && Date.parse(lastSeen) < restarted.at.getTime()
+    && !beatAfter(beat, restarted.at.getTime());
 }
 
 export function pullHolder(pr: number): string {
@@ -442,9 +447,10 @@ export class LogFold {
       const running = [...(own?.running.values() ?? [])].some(({ until }) => now <= until);
       const background = own?.backgroundUntil !== undefined && now <= own.backgroundUntil;
       const closeOut = sessions.get(holder.session)?.closeOut;
+      const beat = options.beats?.get(holder.session);
       const because: QuietBecause | undefined = closeOut?.verified === true ? "closed-out"
-        : diedIn(options.restarted, this.#machines.get(holder.session), seen) || this.#diedWithMachine(holder.session, seen) ? "restart"
-        : own?.stopped === true || stoppedBy(options.beats?.get(holder.session), seen, now, running) ? "stopped"
+        : diedIn(options.restarted, this.#machines.get(holder.session), seen, beat) || this.#diedWithMachine(holder.session, seen, beat) ? "restart"
+        : own?.stopped === true || stoppedBy(beat, seen, now, running) ? "stopped"
         : now - Date.parse(seen) > quietMs && !running && !background ? (now - Date.parse(seen) > LONGEST_COMMAND_MS ? "gone" : "idle")
         : undefined;
       if (because !== undefined) return { ...holder, holder: "idle", quiet: { since: seen, because } } as Claim;
@@ -455,10 +461,10 @@ export class LogFold {
     });
   }
 
-  #diedWithMachine(session: string, lastSeen: string): boolean {
+  #diedWithMachine(session: string, lastSeen: string, beat?: Beat): boolean {
     const machine = this.#machines.get(session);
     const started = machine === undefined ? undefined : this.#machineStarts.get(machine);
-    return started !== undefined && Date.parse(lastSeen) < Date.parse(started);
+    return started !== undefined && Date.parse(lastSeen) < Date.parse(started) && !beatAfter(beat, Date.parse(started));
   }
 
   machines(): ReadonlyMap<string, string> {

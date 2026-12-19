@@ -9,7 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 import { launcherFile } from "../setup/index.js";
 import { installedToolServerCommand } from "./index.js";
 import { deliveredCommand } from "./installed.js";
-import { makeDevHome, removeDevHome } from "./dev-home.js";
+import { makeDevHome, removeDevHome } from "../dev-home/dev-home.js";
 import { legacy, run } from "./testing/connect-fixture.js";
 
 test("2.1 before finish has recorded the delivery, connect uses the tools installed beside its own helper", (t) => {

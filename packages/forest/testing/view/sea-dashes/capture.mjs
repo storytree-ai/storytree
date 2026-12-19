@@ -26,13 +26,21 @@ const sea = page => page.evaluate(({ radius, fov }) => {
   selection?.traverse(object => { if (object.isMesh) strands.push(object); });
   const zoom = Math.max(size.height, 1) / 2 / Math.tan(fov * Math.PI / 360) / (camera.position.length() - radius);
   const reach = mesh => { const side = mesh.geometry.getAttribute('sideways'); let most = 0; for (let i = 0; i < side.count; i++) most = Math.max(most, Math.hypot(side.getX(i), side.getY(i), side.getZ(i))); return most; };
+  const floorPx = mesh => {
+    mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
+    mesh.updateWorldMatrix(true, false);
+    const centre = mesh.geometry.boundingSphere.center.clone().applyMatrix4(mesh.matrixWorld);
+    const scale = Math.hypot(mesh.matrixWorld.elements[0], mesh.matrixWorld.elements[1], mesh.matrixWorld.elements[2]) || 1;
+    const ground = 2 * centre.distanceTo(camera.position) * Math.tan(camera.fov * Math.PI / 360) / camera.zoom / Math.max(size.height, 1) / scale;
+    return Number((mesh.material.uniforms.uMin.value / ground).toFixed(2));
+  };
   let meshes = 0;
   rest?.traverse(object => { if (object.isMesh) meshes++; });
   return { zoom: Number(zoom.toFixed(3)),
     rest: { stretches: rest?.userData.stretches ?? 0, meshes, dashes: rest?.userData.dashes ?? null, dashMesh: rest?.getObjectByName('lane-dashes') !== undefined,
       scale: line?.material.uniforms.uScale.value ?? 0, opacity: line?.material.uniforms.uOpacity.value ?? 0,
-      widestPx: line ? Number((2 * reach(line) * zoom).toFixed(2)) : 0, floorPx: line ? Number((line.material.uniforms.uMin.value * zoom).toFixed(2)) : 0 },
-    strands: { count: strands.length, scale: strands[0]?.material.uniforms.uScale.value ?? 0, floorPx: strands[0] ? Number((strands[0].material.uniforms.uMin.value * zoom).toFixed(2)) : 0,
+      widestPx: line ? Number((2 * reach(line) * zoom).toFixed(2)) : 0, floorPx: line ? floorPx(line) : 0 },
+    strands: { count: strands.length, scale: strands[0]?.material.uniforms.uScale.value ?? 0, floorPx: strands[0] ? floorPx(strands[0]) : 0,
       colours: [...new Set(strands.map(mesh => mesh.material.uniforms.uColour.value.getHexString()))], links: strands.map(mesh => mesh.userData.links.length).reduce((a, b) => a + b, 0) } };
 }, eye);
 const zoomTo = async (page, settle, zoom) => {
@@ -57,7 +65,7 @@ const atRest = (name, zoom) => ({
   prepare: async ({ page, settle }) => {
     await page.keyboard.press('Escape');
     await until(page, 'nothing selected', () => !document.body.dataset.selected);
-    await face(page, story('The knowledge core'), 'The knowledge core');
+    await face(page, story('Knowledge graph'), 'Knowledge graph');
     await zoomTo(page, settle, zoom);
   },
   measure: async ({ page }) => (results[`rest-${name}`] = await sea(page)),
@@ -107,7 +115,7 @@ await runCapture({
   },
   views: [
     ...Object.entries(ZOOMS).map(([name, zoom]) => atRest(name, zoom)),
-    ...Object.entries(ZOOMS).map(([label, zoom]) => selected('The knowledge core', 'knowledge-core', label, zoom)),
+    ...Object.entries(ZOOMS).map(([label, zoom]) => selected('Knowledge graph', 'knowledge-core', label, zoom)),
     ...Object.entries(ZOOMS).map(([label, zoom]) => selected('The library', 'library', label, zoom)),
   ],
 });

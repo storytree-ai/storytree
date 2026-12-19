@@ -17,13 +17,13 @@ export interface NodeFunction {
   readonly calls: readonly string[];
 }
 
-type Ast = { readonly type: string; readonly start: number; readonly end: number; readonly loc: { readonly start: { readonly line: number }; readonly end: { readonly line: number } }; readonly [key: string]: unknown };
-type Token = { readonly type: unknown; readonly value?: string; readonly start: number; readonly end: number };
+export type Ast = { readonly type: string; readonly start: number; readonly end: number; readonly loc: { readonly start: { readonly line: number }; readonly end: { readonly line: number } }; readonly [key: string]: unknown };
+export type Token = { readonly type: unknown; readonly value?: string; readonly start: number; readonly end: number };
 
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", "dist", "testing", "test", "tests", "__fixtures__", "fixtures"]);
 const SOURCE_FILE = /\.(ts|tsx|mts|mjs|js|cjs)$/;
 const NOT_SOURCE = /\.d\.ts$|\.(test|spec|config)\./;
-const FUNCTION_TYPES: ReadonlySet<string> = new Set(["FunctionDeclaration", "ArrowFunctionExpression", "FunctionExpression", "ClassMethod", "ObjectMethod", "ClassPrivateMethod"]);
+export const FUNCTION_TYPES: ReadonlySet<string> = new Set(["FunctionDeclaration", "ArrowFunctionExpression", "FunctionExpression", "ClassMethod", "ObjectMethod", "ClassPrivateMethod"]);
 const CALL_TYPES: ReadonlySet<string> = new Set(["CallExpression", "OptionalCallExpression", "NewExpression"]);
 const KEYWORD_NAMES: ReadonlySet<string> = new Set(["const", "let", "return", "await", "async", "if", "else", "for", "of", "in", "new", "typeof", "null", "undefined", "true", "false", "throw", "try", "catch", "this", "as", "type", "interface"]);
 const LITERALS: ReadonlySet<string> = new Set(["string", "num", "template", "regexp", "bigint"]);
@@ -33,7 +33,7 @@ export function codeHash(code: string): string {
   return createHash("sha256").update(stripped).digest("hex");
 }
 
-async function sourceFiles(folder: string, within = ""): Promise<string[]> {
+export async function sourceFiles(folder: string, within = ""): Promise<string[]> {
   const found: string[] = [];
   for (const entry of await readdir(path.join(folder, within), { withFileTypes: true })) {
     const relative = within === "" ? entry.name : `${within}/${entry.name}`;
@@ -53,7 +53,7 @@ function normalised(token: Token): string {
   return type.keyword ?? type.label ?? "?";
 }
 
-function nameOf(node: Ast, parent: Ast | undefined): string {
+export function nameOf(node: Ast, parent: Ast | undefined): string {
   const id = node.id as { name?: string } | null | undefined;
   if (id?.name !== undefined) return id.name;
   const key = node.key as { name?: string; value?: string; id?: { name?: string } } | undefined;
@@ -69,17 +69,20 @@ function calledName(node: Ast): string | undefined {
   return undefined;
 }
 
-async function functionsIn(folder: string, node: string, file: string, minTokens: number): Promise<NodeFunction[]> {
-  const source = await readFile(path.join(folder, file), "utf8");
-  let tokens: Token[];
-  let program: Ast;
+export function parseSource(source: string, file: string): { tokens: Token[]; program: Ast } | undefined {
   try {
     const parsed = parse(source, { sourceType: "module", plugins: file.endsWith(".tsx") ? ["typescript", "jsx"] : ["typescript"], tokens: true, errorRecovery: true });
-    tokens = (parsed.tokens as Token[]).filter(({ type }) => typeof type === "object");
-    program = parsed.program as unknown as Ast;
+    return { tokens: (parsed.tokens as Token[]).filter(({ type }) => typeof type === "object"), program: parsed.program as unknown as Ast };
   } catch {
-    return [];
+    return undefined;
   }
+}
+
+async function functionsIn(folder: string, node: string, file: string, minTokens: number): Promise<NodeFunction[]> {
+  const source = await readFile(path.join(folder, file), "utf8");
+  const parsed = parseSource(source, file);
+  if (parsed === undefined) return [];
+  const { tokens, program } = parsed;
   const shaped = tokens.map((token) => ({ start: token.start, end: token.end, shape: normalised(token) }));
   const found: NodeFunction[] = [];
   const visit = (value: Ast, parent: Ast | undefined, enclosing: string[][]): void => {

@@ -16,7 +16,7 @@ test("3.6 · project delete given a name it was not asked to delete is refused, 
   await assert.rejects(deleting.act({ project: "shop", confirm: "shopp", "no-snapshot": true } as never, { folder: tmpdir() }, WORDS), (error: unknown) => refusal(error) && /Type the project’s name, “shop”/.test((error as Error).message));
 });
 
-test("12.3 · import of a folder that does not exist is refused, saying there is nothing to import", async () => {
+test("6.22 · import of a folder that does not exist is refused, saying there is nothing to import", async () => {
   const importing = SETUP_FAMILIES.find((family) => family.name === "import")!.bare! as Verb<never, ImportVerbContext>;
   const context = { folder: tmpdir(), library: { name: "shop" }, server: {} } as unknown as ImportVerbContext;
   const gone = path.join(tmpdir(), "no-such-folder-for-import");

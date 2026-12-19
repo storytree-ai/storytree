@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 import { openActivityLog } from "@storytree/session-management";
-import { pageReading } from "@storytree/session-management/page-reading";
+import { pageReading } from "@storytree/forest/page-reading";
 import { pageReads, readSurfaces, setSurface, surfaceOn } from "@storytree/app";
 import { arcSmokeProblems, boardView, watchBoard, type BoardState } from "@storytree/arc-surface";
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";

@@ -5,7 +5,7 @@ import { unnamedPlugins } from "@storytree/plugin-loader/factory";
 
 import { HARNESS_IDS, watchedHarness, type Harness } from "@storytree/project-and-caller/caller";
 
-import { codexHome } from "../codex-home.js";
+import { codexHome } from "../connect/codex-home.js";
 import { agentsOnThisComputer, connectAgents, type ConnectionOptions } from "../connect/index.js";
 import { deliveredCommand, deliveredCommandIfAny } from "../connect/installed.js";
 import { CODEX_TRUST_STEP, runSetupCheck } from "../setup/index.js";
@@ -16,7 +16,7 @@ import { openFeedbackDraft } from "../journey-events/feedback.js";
 import { readShippedLicense } from "../help/license.js";
 
 const SENTENCE_ACTOR = "storytree app (Settings → Projects)";
-const NOT_INSTALLED = "Connecting your coding agents is for installed copies: this copy was not delivered by the storytree installer, so it has no tools of its own to connect them to. Install storytree to connect them, or, to try it from a checkout, use a dev home (`pnpm --filter @storytree/app-setup dev-home`, see packages/app-setup/src/connect/README.md).";
+const NOT_INSTALLED = "Connecting your coding agents is for installed copies: this copy was not delivered by the storytree installer, so it has no tools of its own to connect them to. Install storytree to connect them, or, to try it from a checkout, use a dev home (`pnpm --filter @storytree/app-setup dev-home`, see packages/app-setup/src/dev-home/README.md).";
 
 async function withProject<T>(storytree: Storytree, name: string, work: (library: Library) => Promise<T>): Promise<T> {
   const library = await storytree.openProject(name, { create: false });

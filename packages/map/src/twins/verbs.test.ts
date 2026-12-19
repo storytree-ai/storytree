@@ -73,9 +73,9 @@ function standInLibrary(): Library {
 const bare = TWIN_FAMILIES.find((family) => family.name === "twins")!.bare!;
 const nodeKey = Object.entries(bare.inputs).find(([, input]) => input.kind === "text" && input.word === 0)![0];
 
-async function inFixture(body: (folder: string, library: Library) => Promise<void>): Promise<void> {
+async function inFixture(body: (folder: string, library: Library) => Promise<void>, files: Readonly<Record<string, string>> = FILES): Promise<void> {
   const folder = await mkdtemp(path.join(tmpdir(), "twins-verb-"));
-  for (const [name, text] of Object.entries(FILES)) {
+  for (const [name, text] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
     await writeFile(path.join(folder, name), text);
   }
@@ -171,4 +171,188 @@ process.stdout.write(sections.map((section) => { const [id, ...code] = section.s
     }
     await removeTemp(scratch);
   }
+});
+
+const STEP_FILES = {
+  "packages/shop/src/a.ts": "export function twinA(p) {\n  run(alpha.beta.gamma.delta(zeta, eta.theta), iota);\n}\n",
+  "packages/shop/src/b.ts": "export function twinB(p) {\n  run(alpha.beta.gamma.delta(zeta, eta.theta), kappa);\n}\n",
+  "packages/shop/src/fills.ts": Array.from({ length: 6 }, (_, index) => `export function fill${index}(p) {\n  sink${index}(p.one${index}, p.two${index}, "x${index}");\n}\n`).join("\n"),
+};
+
+async function stepsRun(input: Record<string, VerbValue>): Promise<string> {
+  const folder = await mkdtemp(path.join(tmpdir(), "twins-steps-verb-"));
+  const previous = process.env.STORYTREE_DESCRIBER_COMMAND;
+  process.env.STORYTREE_DESCRIBER_COMMAND = "/nonexistent/claude";
+  try {
+    for (const [name, text] of Object.entries(STEP_FILES)) {
+      await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
+      await writeFile(path.join(folder, name), text);
+    }
+    const unopened = new Proxy({}, { get: (_target, name) => { throw new Error(`the library was read: ${String(name)}`); } });
+    const context = { folder, project: "p", session: "s", library: unopened, server: unopened } as unknown as VerbContext;
+    return (await bare.act({ [nodeKey]: "shop", "no-describe": false, json: false, steps: true, ...input }, context, WORDS)).text;
+  } finally {
+    if (previous === undefined) delete process.env.STORYTREE_DESCRIBER_COMMAND;
+    else process.env.STORYTREE_DESCRIBER_COMMAND = previous;
+    await removeTemp(folder);
+  }
+}
+
+test("11.8 · --steps is a switch of the twins verb, with --min-weight and --min-overlap beside it", () => {
+  assert.equal(bare.inputs.steps?.kind, "switch");
+  assert.ok(bare.inputs["min-weight"] !== undefined && bare.inputs["min-overlap"] !== undefined);
+});
+
+test("11.8 · --steps lists each pair's two places, its score and its shared step, asking no describer and reading no library description", async () => {
+  const text = await stepsRun({ "min-weight": "10" });
+  const lines = text.split("\n").filter((line) => line.includes("twinA"));
+  assert.equal(lines.length, 1, text);
+  assert.ok(lines[0]!.includes("src/a.ts:1 twinA") && lines[0]!.includes("src/b.ts:1 twinB"), lines[0]);
+  assert.ok(lines[0]!.includes("alpha.beta.gamma.delta"), "the shared step");
+  assert.equal(text.split("\n").filter((line) => line.includes("fill")).length, 0, text);
+});
+
+test("11.8 · --steps --json answers the node and each pair's places, weight, overlap, shared names and both steps", async () => {
+  const answer = JSON.parse(await stepsRun({ "min-weight": "10", json: true })) as { node: string; pairs: { a: string; b: string; weight: number; overlap: number; shared: string[]; stepA: unknown; stepB: unknown }[] };
+  assert.equal(answer.node, "shop");
+  assert.equal(answer.pairs.length, 1);
+  const [pair] = answer.pairs;
+  assert.deepEqual([pair!.a, pair!.b].sort(), ["src/a.ts:1 twinA", "src/b.ts:1 twinB"]);
+  assert.ok(Math.abs(pair!.weight - 16) < 1e-9 && Math.abs(pair!.overlap - 16 / 22) < 1e-9, `${pair!.weight} ${pair!.overlap}`);
+  assert.deepEqual([...pair!.shared].sort(), ["alpha", "beta", "delta", "eta", "gamma", "run", "theta", "zeta"]);
+  assert.ok(JSON.stringify(pair!.stepA).includes("alpha.beta.gamma.delta") && JSON.stringify(pair!.stepB).includes("alpha.beta.gamma.delta"));
+});
+
+test("11.8 · --min-weight and --min-overlap replace the settings 20 and 0.7", async () => {
+  const pairsOf = async (input: Record<string, VerbValue>): Promise<number> => (JSON.parse(await stepsRun({ json: true, ...input })) as { pairs: unknown[] }).pairs.length;
+  assert.equal(await pairsOf({}), 0, "the pair's weight of 16 is under the default 20");
+  assert.equal(await pairsOf({ "min-weight": "10" }), 1);
+  assert.equal(await pairsOf({ "min-weight": "17" }), 0);
+  assert.equal(await pairsOf({ "min-weight": "10", "min-overlap": "0.72" }), 1);
+  assert.equal(await pairsOf({ "min-weight": "10", "min-overlap": "0.73" }), 0);
+});
+
+const LONG_STEP = (who: string): string => `export function ${who === "upsilon" ? "twinC" : "twinD"}(items, limit) {
+${who === "upsilon" ? "" : `  const total = [];
+  for (const item of items) {
+    if (item.size > limit) {
+      total.push(item.size * limit + 7);
+    }
+  }
+`}  exec(
+    ${who},
+    omega.psi.chi.phi(rho, sigma.tau),
+    "a-long-literal-padding-the-shared-statement-well-past-one-hundred-and-twenty-characters-once-its-whitespace-is-collapsed"
+  );
+${who === "upsilon" ? "" : "  return total.length > 0 ? total : null;\n"}}
+`;
+
+const PAD = "[p, p, p, p, p, p, p, p, p, p, p, p]";
+
+const MERGE_FILES = {
+  "packages/shop/src/a.ts": `export function twinA(p) {\n  run(${PAD}, alpha.beta.gamma.delta(zeta, eta.theta), iota);\n}\n`,
+  "packages/shop/src/b.ts": `export function twinB(p) {\n  run(${PAD}, alpha.beta.gamma.delta(zeta, eta.theta), kappa);\n}\n`,
+  "packages/shop/src/e.ts": FILES["packages/shop/src/c.ts"].replace("sendMail", "mailer"),
+  "packages/shop/src/f.ts": FILES["packages/shop/src/d.ts"].replace("archiveAll", "archiver"),
+  "packages/shop/src/c.ts": LONG_STEP("upsilon"),
+  "packages/shop/src/d.ts": LONG_STEP("nu"),
+  "packages/shop/src/fills.ts": Array.from({ length: 10 }, (_, index) => `export function fill${index}(p) {\n  sink${index}(p.one${index}, p.two${index}, "x${index}");\n}\n`).join("\n"),
+};
+
+async function inMerged(body: (folder: string, library: Library) => Promise<void>): Promise<void> {
+  await inFixture(async (folder, library) => {
+    const hashes = new Map((await readNodeFunctions(path.join(folder, "packages/shop"), "shop")).map((entry) => [entry.name, entry.hash]));
+    await library.recordFunctionDescriptions([
+      { hash: hashes.get("twinA")!, description: SORTS, model: "seed" },
+      { hash: hashes.get("twinB")!, description: SORTS, model: "seed" },
+      { hash: hashes.get("mailer")!, description: MAIL, model: "seed" },
+      { hash: hashes.get("archiver")!, description: MAIL, model: "seed" },
+    ]);
+    await body(folder, library);
+  }, MERGE_FILES);
+}
+
+const pairLines = async (folder: string, library: Library, first: string, second: string): Promise<string[]> =>
+  (await run(folder, library, "shop", { "no-describe": true })).slice(1).filter((line) => line.includes(` ${first}`) && line.includes(` ${second}`));
+
+test("11.10 · twins prints a pair both passes find once, with its similarity, label both, finders, both places and the shared step", async () => {
+  await inMerged(async (folder, library) => {
+    const lines = await pairLines(folder, library, "twinA", "twinB");
+    assert.equal(lines.length, 1, lines.join("\n"));
+    const cells = lines[0]!.split(/ {2}/);
+    assert.equal(cells.length, 6, lines[0]);
+    assert.equal(cells[0]!.trim(), "1.000");
+    assert.equal(cells[1], "both");
+    assert.ok(cells[2]!.split("+").includes("description"), cells[2]);
+    assert.equal(cells[3], "src/a.ts:1 twinA");
+    assert.equal(cells[4], "src/b.ts:1 twinB");
+    assert.equal(cells[5]!.replace(/;$/, ""), `run(${PAD}, alpha.beta.gamma.delta(zeta, eta.theta), iota)`, "the first function's step");
+  });
+});
+
+test("11.10 · twins prints a pair only the steps pass finds with label steps, - for similarity and finders, and its shared step whitespace-collapsed and cut at 120", async () => {
+  await inMerged(async (folder, library) => {
+    const lines = await pairLines(folder, library, "twinC", "twinD");
+    assert.equal(lines.length, 1, lines.join("\n"));
+    const cells = lines[0]!.split(/ {2}/);
+    assert.equal(cells.length, 6, lines[0]);
+    assert.equal(cells[0]!.trim(), "-");
+    assert.equal(cells[1], "steps");
+    assert.equal(cells[2], "-");
+    assert.equal(cells[3], "src/c.ts:1 twinC");
+    assert.equal(cells[4], "src/d.ts:1 twinD");
+    assert.equal(cells[5]!.length, 120, cells[5]);
+    assert.ok(cells[5]!.startsWith("exec( upsilon, omega.psi.chi.phi(rho, sigma.tau), \"a-long-literal"), `a's own step, collapsed: ${cells[5]}`);
+  });
+});
+
+test("11.10 · a pair only the description pass finds prints with its pass label, no shared step and nothing after the places", async () => {
+  await inMerged(async (folder, library) => {
+    const lines = await pairLines(folder, library, "mailer", "archiver");
+    assert.equal(lines.length, 1, lines.join("\n"));
+    const cells = lines[0]!.split(/ {2}/);
+    assert.equal(cells.length, 5, lines[0]);
+    assert.equal(cells[0]!.trim(), "1.000");
+    assert.equal(cells[1], "description");
+    assert.equal(cells[2], "description");
+    assert.equal(cells[3], "src/e.ts:1 mailer");
+    assert.equal(cells[4], "src/f.ts:1 archiver");
+  });
+});
+
+interface MergedJson { a: string; b: string; pass: string; similarity?: number | null; found: string[]; weight?: number; overlap?: number; shared?: string[]; stepA?: { code: string }; stepB?: { code: string } }
+
+test("11.10 · --json answers each pair's places, pass, similarity and finders, and the steps pass's weight, overlap, shared names and both steps when it found the pair", async () => {
+  await inMerged(async (folder, library) => {
+    const answer = JSON.parse((await run(folder, library, "shop", { "no-describe": true, json: true })).join("\n")) as { pairs: MergedJson[] };
+    const named = (first: string, second: string): MergedJson[] => answer.pairs.filter(({ a, b }) => a.endsWith(` ${first}`) && b.endsWith(` ${second}`));
+
+    assert.equal(named("twinA", "twinB").length, 1);
+    const both = named("twinA", "twinB")[0]!;
+    assert.equal(both.a, "src/a.ts:1 twinA");
+    assert.equal(both.b, "src/b.ts:1 twinB");
+    assert.equal(both.pass, "both");
+    assert.ok(Math.abs(both.similarity! - 1) < 1e-6, String(both.similarity));
+    assert.ok(both.found.includes("description"));
+    const functions = 17;
+    const weight = 8 * Math.log2(functions / 2);
+    assert.ok(Math.abs(both.weight! - weight) < 1e-9, String(both.weight));
+    assert.ok(Math.abs(both.overlap! - weight / (weight + 2 * Math.log2(functions))) < 1e-9, String(both.overlap));
+    assert.deepEqual([...both.shared!].sort(), ["alpha", "beta", "delta", "eta", "gamma", "run", "theta", "zeta"]);
+    assert.ok(both.stepA!.code.includes("iota") && both.stepB!.code.includes("kappa"), "stepA is the first function's step");
+
+    assert.equal(named("twinC", "twinD").length, 1);
+    const stepsOnly = named("twinC", "twinD")[0]!;
+    assert.equal(stepsOnly.pass, "steps");
+    assert.ok(stepsOnly.similarity === undefined || stepsOnly.similarity === null, String(stepsOnly.similarity));
+    assert.deepEqual(stepsOnly.found, []);
+    assert.ok(stepsOnly.weight! >= 20 && stepsOnly.overlap! >= 0.7, `${stepsOnly.weight} ${stepsOnly.overlap}`);
+    assert.ok(stepsOnly.shared!.includes("omega") && stepsOnly.shared!.includes("tau"));
+    assert.ok(stepsOnly.stepA!.code.includes("upsilon") && stepsOnly.stepB!.code.includes("nu,"));
+
+    const descriptionOnly = named("mailer", "archiver")[0]!;
+    assert.equal(descriptionOnly.pass, "description");
+    assert.equal(descriptionOnly.weight, undefined);
+    assert.equal(descriptionOnly.stepA, undefined);
+  });
 });

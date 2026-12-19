@@ -39,7 +39,7 @@ function fabricateHome(root: string, ownerPid: number, identity: ProcessIdentity
   return { dir, marker, owner };
 }
 
-test("2.27 · removing a dev home whose owner record is stale (its pid names a process of another lifetime) signals nothing and removes the home", async (t) => {
+test("20.2 · removing a dev home whose owner record is stale (its pid names a process of another lifetime) signals nothing and removes the home", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree dev home owner "));
   const stranger = await standIn();
   t.after(async () => { await stop(stranger.identity, stranger.exited); await removeTemp(root); });
@@ -55,7 +55,7 @@ test("2.27 · removing a dev home whose owner record is stale (its pid names a p
 });
 
 for (const unconfirmed of ["no identity recorded", "identity of another pid", "identity unreadable here"] as const) {
-  test(`2.27 · removing a dev home keeps it, signalling nothing, when its live owner pid cannot be confirmed (${unconfirmed})`, async (t) => {
+  test(`20.2 · removing a dev home keeps it, signalling nothing, when its live owner pid cannot be confirmed (${unconfirmed})`, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree dev home owner "));
     const live = await standIn();
     const other = unconfirmed === "identity of another pid" ? await standIn() : undefined;
@@ -83,7 +83,7 @@ for (const unconfirmed of ["no identity recorded", "identity of another pid", "i
   });
 }
 
-test("2.27 · removing a dev home whose owner's recorded identity is confirmed live sends that owner SIGTERM and removes the home", async (t) => {
+test("20.2 · removing a dev home whose owner's recorded identity is confirmed live sends that owner SIGTERM and removes the home", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "storytree dev home owner "));
   const owner = await standIn();
   t.after(async () => { await stop(owner.identity, owner.exited); await removeTemp(root); });

@@ -10,10 +10,18 @@ const label = process.argv[2] ?? 'after';
 const dist = path.resolve(process.env.PATHWAY_CAPTURE_DIST ?? buildFolder(here, label));
 const output = path.resolve(process.env.PATHWAY_CAPTURE_OUT ?? path.join(evidence, label));
 const { seed, survey } = captureSeed('code-rows');
-const selected = seed.tree.stories.find(story => story.title === 'The agent link').id;
+const selected = seed.tree.stories.find(story => story.title === 'Session management').id;
 const owners = Object.fromEntries(seed.tree.stories.flatMap(story => story.capabilities.map(cap => [cap.id, story.id])));
 const links = seed.tree.stories.flatMap(story => story.capabilities.flatMap(cap => cap.dependsOn.map(to => ({ from: cap.id, to }))));
 const relevant = links.filter(link => owners[link.from] !== owners[link.to] && [owners[link.from], owners[link.to]].includes(selected));
+const capabilities = Object.fromEntries(seed.tree.stories.flatMap(story => story.capabilities.map(cap => [cap.id, cap])));
+const parents = new Set(Object.values(capabilities).flatMap(cap => cap.parent ? [cap.parent] : []));
+const drawnAs = id => {
+  let top = capabilities[id];
+  while (top.parent && capabilities[top.parent]) top = capabilities[top.parent];
+  return parents.has(top.id) ? `top:${owners[top.id]}:${top.id}` : top.id;
+};
+const relevantDrawn = [...new Set(relevant.map(link => `${drawnAs(link.from)}->${drawnAs(link.to)}`))];
 
 
 const openPage = async (browser, origin, settle) => {
@@ -64,9 +72,9 @@ const installProbes = page => page.evaluate(() => {
       const geometry = object.geometry, count = geometry.index?.count ?? geometry.attributes.position.count;
       const item = { name: object.name, count, drawn: Math.min(count, geometry.drawRange.count), visible: object.visible, geometry: geometry.uuid };
       if (object.name.startsWith('lane:')) {
-        const [, dir, link] = object.name.split(':'), [from, to] = link.split('->');
+        const [, dir, ...named] = object.name.split(':'), link = named.join(':'), [from, to] = link.split('->');
         const info = group?.userData.lanes?.find(lane => lane.from === from && lane.to === to);
-        item.dir = dir; item.seconds = info?.seconds; item.length = info?.length;
+        item.dir = dir; item.seconds = info?.seconds; item.length = info?.length; item.links = info?.links;
         item.reveal = geometry.userData.pathwayReveal ? { ...geometry.userData.pathwayReveal } : undefined;
         if (item.reveal) item.physicalFraction = item.reveal.drawnLength / item.reveal.totalLength;
         else {
@@ -127,7 +135,8 @@ const recordNormal = async (page, out) => {
   await page.waitForTimeout(3500);
   await cdp.send('Page.stopScreencast');
   const normal = await page.evaluate(() => window.__readPathways());
-  assert.equal(normal.lanes.length, relevant.length, 'the selected story keeps every real cross-story link');
+  const carried = new Set(normal.lanes.flatMap(lane => lane.links ?? []));
+  assert.deepEqual(relevantDrawn.filter(link => !carried.has(link)), [], 'the selected story keeps every real cross-story link');
   await page.screenshot({ path: path.join(out, 'selected.png'), timeout: 180000 });
   console.log(`${label}: normal motion recorded (${screencast.length} compositor frames)`);
   return { normal, screencast, framesDir };
@@ -175,7 +184,7 @@ const readGeometry = page => page.evaluate(owners => {
   const lanes = [], roads = [];
   scene.traverse(object => {
     if (object.name.startsWith('lane:')) {
-      const [, dir, link] = object.name.split(':'), [from, to] = link.split('->');
+      const [, dir, ...named] = object.name.split(':'), link = named.join(':'), [from, to] = link.split('->');
       lanes.push({ name: object.name, dir, link, from, to, points: centres(object) });
     }
     if (object.name.startsWith('pathway:')) roads.push({ name: object.name, links: object.userData.links, points: centres(object) });
@@ -198,9 +207,10 @@ const readGeometry = page => page.evaluate(owners => {
     const separations = up.flatMap(a => down.map(b => closest(a.points, target).distanceTo(closest(b.points, target))));
     return [{ road: road.name, up: up.map(lane => lane.link), down: down.map(lane => lane.link), minimumColourSeparation: Math.min(...separations) }];
   });
+  const ownerOf = id => owners[id] ?? (id.startsWith('top:') ? id.split(':')[1] : id);
   const directions = lanes.map(lane => {
-    const dependency = scene.getObjectByName('planet:' + owners[lane.to]).getWorldPosition(new V());
-    const dependent = scene.getObjectByName('planet:' + owners[lane.from]).getWorldPosition(new V());
+    const dependency = scene.getObjectByName('planet:' + ownerOf(lane.to)).getWorldPosition(new V());
+    const dependent = scene.getObjectByName('planet:' + ownerOf(lane.from)).getWorldPosition(new V());
     return { link: lane.link, startsAtDependency: lane.points[0].distanceTo(dependency) < lane.points[0].distanceTo(dependent),
       endsAtDependent: lane.points.at(-1).distanceTo(dependent) < lane.points.at(-1).distanceTo(dependency) };
   });

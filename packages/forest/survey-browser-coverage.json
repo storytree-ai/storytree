@@ -42,9 +42,6 @@
   "src/view/island-overlays.tsx": {
    "3": 30
   },
-  "src/view/island-progress.ts": {
-   "3": 3
-  },
   "src/view/nameplates.ts": {
    "3": 30
   },
@@ -65,9 +62,6 @@
   },
   "src/view/session-emphasis.tsx": {
    "3": 5
-  },
-  "src/view/session-tints.ts": {
-   "3": 8
   },
   "src/view/territory-land.ts": {
    "3": 63
@@ -101,9 +95,6 @@
   "src/territories/territories.ts": {
    "3": 90
   },
-  "src/view/border-route.ts": {
-   "3": 21
-  },
   "src/view/claim-flag.ts": {
    "3": 40
   },
@@ -124,12 +115,6 @@
   },
   "src/view/island-overlays.tsx": {
    "3": 30
-  },
-  "src/view/island-progress.ts": {
-   "3": 1
-  },
-  "src/view/mini-globe.ts": {
-   "3": 6
   },
   "src/view/nameplates.ts": {
    "3": 20
@@ -404,9 +389,6 @@
   "src/territories/territories.ts": {
    "7": 90
   },
-  "src/view/border-route.ts": {
-   "7": 1
-  },
   "src/view/claim-flag.ts": {
    "7": 37
   },
@@ -424,12 +406,6 @@
   },
   "src/view/island-overlays.tsx": {
    "7": 28
-  },
-  "src/view/island-progress.ts": {
-   "7": 1
-  },
-  "src/view/mini-globe.ts": {
-   "7": 5
   },
   "src/view/nameplates.ts": {
    "7": 10

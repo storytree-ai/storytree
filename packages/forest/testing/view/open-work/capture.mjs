@@ -15,7 +15,7 @@ await buildCapture({ dist });
 const at = '2026-11-05T00:00:00.000Z';
 const record = (id, type, fields) => ({ id, type, fields, version: 1, createdAt: at, updatedAt: at });
 const work = (id, arc, title, status, capabilities) => record(id, 'increment', { arc, title, objective: title, status, parked: at, capabilities });
-const RINGED = ['capability_3c5ed8b3ca70', 'capability_5a80222c88c4', 'capability_6133809a4139', 'capability_8ffc78a4bad2', 'capability_d077e76e50d7'];
+const RINGED = ['capability_3c5ed8b3ca70', 'capability_6133809a4139', 'capability_8ffc78a4bad2', 'capability_d077e76e50d7', 'top:story_754e87e7d531:capability_5936cb9a826c'];
 const tree = record('arc_tree', 'arc', { title: 'Capability tree: a map of capabilities', intent: 'See where work lands', endState: 'The look landed' });
 const retry = record('arc_library', 'arc', { title: 'Library transactions retry', intent: 'Retry safely', endState: 'Retries land' });
 const arcs = [
@@ -46,7 +46,7 @@ const measure = page => page.evaluate(() => {
 });
 const results = { ringedByTheArc: RINGED };
 const storyNamed = title => seed.tree.stories.find(story => story.title === title).id;
-const library = storyNamed('The library'), arcSurface = storyNamed('The arc surface');
+const library = storyNamed('The library'), arcSurface = storyNamed('Work board');
 const eye = { radius: SHEET_RADIUS + PLATE_CLEARANCE, fov: SHEET_FOV };
 const eyeZoom = page => page.evaluate(({ radius, fov }) => {
   const { camera, size } = window.__globe;
@@ -110,7 +110,7 @@ await runCapture({
     name: 'arc-selected-the-library',
     prepare: async ({ page, settle }) => closeUp(page, settle, library),
     measure: async ({ page }) => (results.library = await measure(page)),
-    expect: found => assert.ok(found.rings.includes('capability_5a80222c88c4')),
+    expect: found => assert.ok(found.rings.includes('top:story_754e87e7d531:capability_5936cb9a826c')),
   }, {
     name: 'arc-selected-the-arc-surface',
     prepare: async ({ page, settle }) => closeUp(page, settle, arcSurface),

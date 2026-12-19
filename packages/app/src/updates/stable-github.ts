@@ -75,6 +75,8 @@ interface Release {
   assets: { name: string; browser_download_url: string; id: number; size: number }[];
 }
 
+export const storytreeOrigin = (remote: string): boolean => /^(?:https:\/\/github\.com\/|git@github\.com(?:-[\w.-]+)?:)storytree-ai\/storytree(?:\.git)?$/.test(remote);
+
 export function pinCommits(commits: readonly { sha: string; commit: { message: string } }[]): { sha: string; version: string }[] {
   return commits.flatMap(({ sha, commit }) => {
     const m = /^(?:Pin storytree (0\.3\.[1-9]\d*) as stable|Move stable back to storytree (0\.3\.[1-9]\d*) from )/.exec(commit.message);
@@ -304,7 +306,7 @@ export async function pinRelease(version: string, options: { library: Pick<Libra
       const release = await api(`releases/tags/v${wanted}`) as Release;
       if (release.tag_name !== `v${wanted}` || release.draft || release.prerelease) throw new Error("Pin a published alpha build by its 0.3.<n> version");
       const remote = git("remote", "get-url", "origin");
-      if (!/^(?:https:\/\/github\.com\/|git@github\.com:)storytree-ai\/storytree(?:\.git)?$/.test(remote)) throw new Error("Pin from a storytree checkout whose origin is storytree-ai/storytree");
+      if (!storytreeOrigin(remote)) throw new Error("Pin from a storytree checkout whose origin is storytree-ai/storytree");
       const commit = releaseCommit(git, wanted);
       type Entry = { name: string; sha256: string; sha512: string; size: number };
       const delivery = JSON.parse(download(release, "storytree-delivery.json")) as {

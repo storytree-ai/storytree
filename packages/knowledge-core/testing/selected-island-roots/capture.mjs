@@ -54,8 +54,7 @@ const { results, out } = await withCapture({ folder: evidence, dist }, async ({ 
   await bridge.ready(page);
   await page.waitForFunction(() => {
     const state = window.__globe;
-    if (document.body.dataset.state !== 'ready' || !state || !state.scene.getObjectByName('sheet:glass')) return false;
-    let n = 0; state.scene.getObjectByName('sheet:under')?.traverse(o => { if (o.name.startsWith('knowledge-point:')) n++; }); return n > 0;
+    return document.body.dataset.state === 'ready' && !!state && !!state.scene.getObjectByName('sheet:glass');
   }, undefined, { timeout: 180000 });
   for (const name of ['Close help', 'Close app menu']) { const b = page.getByRole('button', { name, exact: true }); if (await b.isVisible().catch(() => false)) await b.click(); }
   await page.evaluate(() => { for (const menu of document.querySelectorAll('[popover]')) if (menu.matches(':popover-open')) menu.hidePopover(); });
@@ -84,9 +83,12 @@ const { results, out } = await withCapture({ folder: evidence, dist }, async ({ 
     at = deg;
     await page.screenshot({ path: path.join(out, `${label}-${name}.png`), timeout: 180000 });
     const smoked = await measure(page);
+    assert.equal(smoked.dots, 0, `${name}: no notes hang under the glass while Stories is pressed`);
     await press('library');
+    await page.waitForFunction(() => { let n = 0; window.__globe.scene.getObjectByName('sheet:under')?.traverse(o => { if (o.name.startsWith('knowledge-point:')) n++; }); return n > 0; }, undefined, { timeout: 180000 });
     await page.screenshot({ path: path.join(out, `${label}-${name}-library.png`), timeout: 180000 });
     const clear = await measure(page);
+    assert.ok(clear.dots > 0, `${name}: the library's notes hang under the glass once Library is pressed`);
     const zoomBy = times => page.evaluate(times => { const { camera, invalidate } = window.__globe; camera.zoom *= times; camera.updateProjectionMatrix(); invalidate(); }, times);
     await zoomBy(CLOSE); await settle(page, 12);
     await page.screenshot({ path: path.join(out, `${label}-${name}-library-close.png`), timeout: 180000 });

@@ -462,6 +462,38 @@ test("5.17 a holder last seen on this machine before it restarted is taken over 
   });
 });
 
+for (const via of ["a machine-started line", "the restarted option"] as const) {
+  test(`5.17 a holder whose heartbeat was recorded after its machine restarted outlived the restart, whatever its last line: neither a read nor a take frees it, while a holder with no beat since is freed (${via}; regression: one cloud container's start freed every cloud session's claims, 2026-12-17)`, async () => {
+    await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
+      const cloud = await openActivityLog(testServerUrl(), { machine: "vm" });
+      try {
+        assert.equal((await claim(as("A", { log: cloud }), emailForm, "a cloud lane still working")).ok, true);
+        assert.equal((await claim(as("C", { log: cloud }), passwordReset, "a cloud lane that went quiet")).ok, true);
+        await clockPastLastLine(log, project, 20, "the clock to pass the cloud lanes' last lines");
+        const startedAt = new Date();
+        const restarted = { machine: "vm", at: startedAt };
+        if (via === "a machine-started line") {
+          await log.append(project, { session: "other-container", source: "hook", machine: "vm", kind: "machine-started", startedAt: startedAt.toISOString() });
+        }
+        await clockPastLastLine(log, project, 20, "the clock to pass the restart");
+        await log.beats.beat(project, "A");
+        const options = via === "the restarted option" ? { restarted } : {};
+
+        const refused = await claim({ ...as("B"), ...options }, emailForm, "taking A's claim for the restart");
+        assert.ok(!refused.ok && refused.refused === "held", `A's beat outlived the restart: ${JSON.stringify(refused)}`);
+        const lines = (await log.since(project, 0)).lines;
+        assert.deepEqual(lines.filter((line) => line.kind === "released").map((line) => [line.kind === "released" ? line.holder : undefined, line.kind === "released" ? line.capability : undefined]), [["C", passwordReset]], "the refused take freed only the holder with no beat since");
+
+        const standing = await readClaims(log, project, options);
+        assert.deepEqual(standing.map(({ session, holder }) => [session, holder]), [["A", "live"]], "the read leaves A live, and C is gone");
+        assert.equal((await log.since(project, 0)).lines.filter((line) => line.kind === "released").length, 1, "the read released nothing of A's");
+      } finally {
+        await cloud.close();
+      }
+    });
+  });
+}
+
 test("5.16 a reason of any length is claimed and kept whole on the claim", async () => {
   await withWorld(async ({ log, project, emailForm, as }) => {
     const long = "Build the email form and its validation, then wire its errors into the signup page so a bad address is said before submit";

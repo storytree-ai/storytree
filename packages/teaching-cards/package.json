@@ -16,6 +16,7 @@
     "@storytree/shown-words": "workspace:*"
   },
   "devDependencies": {
+    "@storytree/forest": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",

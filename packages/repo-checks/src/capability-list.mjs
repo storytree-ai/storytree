@@ -79,6 +79,38 @@ export async function capabilitiesOf(root, files, tree, options = {}) {
   return new Map([...owners].map(([file, { capability, also = [] }]) => [file, isCapabilityJson(file) ? [capability, ...also] : capability]));
 }
 
+const titleNumber = (title) => {
+  const match = /^\s*(\d+)\s*·/.exec(title);
+  return match === null ? undefined : Number(match[1]);
+};
+
+const bareTitle = (title) => title.replace(/^\s*\d+\s*·\s*/, "").toLowerCase();
+
+export async function staleTitles(root, files, tree, options = {}) {
+  const { capabilityJsonFrom, isCapabilityJson, packagesOf } = await import("@storytree/map/code-survey");
+  const { readText = (file) => readFileSync(path.join(root, file), "utf8"), alsoOwned } = options;
+  const stale = [];
+  for (const raw of files) {
+    const file = raw.replaceAll("\\", "/");
+    if (!isCapabilityJson(file)) continue;
+    const story = tree.stories.find((each) => each.mapped === undefined && packagesOf(each, alsoOwned).some((name) => file.startsWith(`packages/${name}/`)));
+    if (story === undefined) continue;
+    let declared;
+    try {
+      declared = capabilityJsonFrom(readText(file) ?? "");
+    } catch {
+      continue;
+    }
+    if (declared === undefined) continue;
+    const titles = [...(declared.capability === undefined ? [] : [declared.capability]), ...Object.values(declared.exceptions)];
+    for (const title of titles) {
+      const own = story.capabilities.find((each) => titleNumber(each.title) === titleNumber(title));
+      if (own !== undefined && !bareTitle(title).startsWith(bareTitle(own.title))) stale.push({ file, title, library: own.title });
+    }
+  }
+  return stale;
+}
+
 export function unlistedCapabilities(owners, listed, tree) {
   const titles = new Map(tree.stories.flatMap((story) => story.capabilities.map(({ id, title }) => [id, `${story.title} ${title}`])));
   const unlisted = new Map();
@@ -98,7 +130,7 @@ export async function branchVerdict(library, root, branch, changed, options = {}
   const tree = await branchTree(library, branch, env);
   const owners = await capabilitiesOf(root, changed, tree, options);
   const stale = staleProblems(increment, (await library.stalePending(increment)) ?? []);
-  return { unlisted: unlistedCapabilities(owners, record.fields.capabilities ?? [], tree), checked: owners.size, stale };
+  return { unlisted: unlistedCapabilities(owners, record.fields.capabilities ?? [], tree), checked: owners.size, stale, staleTitles: await staleTitles(root, changed, tree, options) };
 }
 
 function workspacePackages(root, rev) {
@@ -232,6 +264,11 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
     err.push(`This branch changes capabilities ${increment} does not list:\n${lines.join("\n")}\nAdd each to its capabilities list if the increment changes it (\`storytree arc increment edit ${increment} --capabilities …\`, or the edit_plan tool), or take the change out of this branch (ADR-1528 D6).`);
     code = 1;
   } else out.push(`every capability this branch changes (${verdict.checked} file${verdict.checked === 1 ? "" : "s"} placed) is on ${increment}'s list`);
+  if (verdict.staleTitles.length > 0) {
+    const lines = verdict.staleTitles.map(({ file, title, library: held }) => `  ${file}: "${title}" is the library's "${held}"`);
+    err.push(`This branch changes capability.json titles the library does not hold:\n${lines.join("\n")}\nWrite each title as the library holds it.`);
+    code = 1;
+  }
   if (verdict.review === undefined) out.push(`not checked: ${increment}'s review standing is checked in CI`);
   else {
     const review = reviewLines(increment, verdict.review);

@@ -1352,6 +1352,9 @@ importers:
         specifier: workspace:*
         version: link:../shown-words
     devDependencies:
+      '@storytree/forest':
+        specifier: workspace:*
+        version: link:../forest
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../session-management

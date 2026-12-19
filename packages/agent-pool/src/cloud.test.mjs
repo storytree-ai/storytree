@@ -281,7 +281,7 @@ test("3.44 · the trial's lanes are counted fired, landed, failed, live and with
   const ledger = { text: JSON.stringify({ lanes, fireErrors: 1 }) };
   const { cloud, lines } = overflowOf({ ledger, clock: () => T0 + 60_000 });
   assert.deepEqual(await cloud.live(found), ["e"]);
-  assert.ok(lines.includes("cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 0 waiting, 1 with the watcher, 0 failed but still beating; 1 fire error"), lines.join("\n"));
+  assert.ok(lines.includes("cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 0 waiting, 1 with the watcher, 0 finished but still beating; 1 fire error"), lines.join("\n"));
   assert.ok(lines.some((line) => /cloud lane for d failed: its holder session_d reads idle/.test(line)));
   const before = lines.length;
   await cloud.live(found);
@@ -293,7 +293,7 @@ test("3.44 · the trial's lanes are counted fired, landed, failed, live and with
   const out = [];
   assert.equal(await main(["cloud"], { lanesDir, cloudConfig: { enabled: true, cap: 2, reviews: true }, out: (line) => out.push(line) }), 0);
   assert.equal(out[0], "cloud overflow on, cap 2");
-  assert.equal(out[1], "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 0 waiting, 1 with the watcher, 0 failed but still beating; 1 fire error");
+  assert.equal(out[1], "cloud lanes: 5 fired, 1 landed, 2 failed, 1 live, 0 waiting, 1 with the watcher, 0 finished but still beating; 1 fire error");
   assert.ok(out.some((line) => /^ {2}a {2}landed/.test(line)));
   assert.equal(JSON.parse(await readFile(join(lanesDir, "pool-cloud.json"), "utf8")).lanes.length, 5, "reading back changes nothing");
 
@@ -664,4 +664,30 @@ test("3.40 · live, waiting and failed-but-beating lanes together take the cap, 
   await one.cloud.overflow(found, {});
   assert.deepEqual(one.fires.map((fire) => fire.text), ["d"], "the beat ended: room for exactly one fire");
   assert.equal("beating" in JSON.parse(one.ledger.text).lanes[2], false, "the mark went");
+});
+
+test("3.40 · landed and with-the-watcher lanes still beating take the cap beside live ones, so no fire is made until their beats end", async () => {
+  const MIN = 60_000;
+  const iso = (ms) => new Date(ms).toISOString();
+  const lane = (increment, state, extra = {}) => ({ increment, session: `session_${increment}`, at: iso(T0), state, ...extra });
+  const lanes = [lane("a", "live"), lane("b", "landed", { beating: true }), lane("c", "handed", { beating: true })];
+  const found = work(["a", "b", "c", "d", "e"], {
+    claims: [{ increment: "a", session: "session_a", holder: "live", since: iso(T0 + MIN) }],
+    waitsFor: { c: [{ releaser: "event", holds: true, note: "PR #9 is open and green and handed to the pool's watcher through the library by session session_c, and closes this on its merge" }] },
+    status: { b: "closed" }, disposition: { b: "landed" },
+  });
+  const ends = { b: undefined, c: undefined };
+  const one = overflowOf({ config: { enabled: true, cap: 3, trigger: "trig_01abc", reviews: true }, ledger: { text: JSON.stringify({ lanes, fireErrors: 0 }) }, clock: () => T0 + 40 * MIN, history: async () => [],
+    beats: async (asking) => (asking.increment in ends ? { session: `session_${asking.increment}`, at: iso(T0 + 39 * MIN), ended: ends[asking.increment] } : undefined) });
+  assert.equal(await one.cloud.wants(), false, "1 live + 1 landed-beating + 1 handed-beating fill a cap of 3");
+  await one.cloud.overflow(found, {});
+  assert.deepEqual(one.fires, [], "nothing fires while the finished lanes' sessions may hold places");
+  assert.deepEqual(JSON.parse(one.ledger.text).lanes.map((each) => [each.state, each.beating]), [["live", undefined], ["landed", true], ["handed", true]]);
+
+  ends.b = iso(T0 + 40 * MIN - 5_000);
+  await one.cloud.overflow(found, {});
+  assert.deepEqual(one.fires.map((fire) => fire.text), ["d"], "the landed lane's beat ended: room for exactly one fire");
+  assert.equal("beating" in JSON.parse(one.ledger.text).lanes[1], false, "its mark went");
+  assert.equal(JSON.parse(one.ledger.text).lanes[2].beating, true, "the handed lane's mark stays");
+  assert.equal(await one.cloud.wants(), false, "the new fire takes the room again");
 });

@@ -573,6 +573,22 @@ function isEntry() {
   }
 }
 
+function collectStdin(limitMs) {
+  if (process.stdin.isTTY) return Promise.resolve("");
+  return new Promise((resolve) => {
+    const chunks = [];
+    const finish = () => {
+      clearTimeout(timer);
+      process.stdin.destroy();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const timer = setTimeout(finish, limitMs);
+    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    process.stdin.on("end", finish);
+    process.stdin.on("error", finish);
+  });
+}
+
 if (isEntry()) {
   const args = process.argv.slice(2);
   const hook = args.includes("--hook");
@@ -592,7 +608,8 @@ if (isEntry()) {
     const loaded = result.ok ? cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log }) : {};
     const notes = [node.message, loaded.message, pinnedNode({ root })].filter(Boolean);
     const output = hook ? hookOutput(result, root, notes) : "";
-    if (hook) recordSession({ root, stdin: { isTTY: process.stdin.isTTY, read: () => readFileSync(0, "utf8") }, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
+    const input = hook ? await collectStdin(2000) : "";
+    if (hook) recordSession({ root, stdin: { isTTY: process.stdin.isTTY, read: () => input }, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
     if (output) process.stdout.write(`${output}\n`);
     process.exitCode = hook ? 0 : result.code;
   }

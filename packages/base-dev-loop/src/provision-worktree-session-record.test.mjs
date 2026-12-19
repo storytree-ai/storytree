@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,7 +8,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { connectCloud } from "./provision-worktree.mjs";
-import { git, repoPair } from "./testing/provision-worktree-fixtures.mjs";
+import { git, repoPair, script } from "./testing/provision-worktree-fixtures.mjs";
 
 const seam = () => import("./session-outcome.mjs");
 
@@ -144,4 +145,20 @@ test("3.15 · recordSession records nothing, and does not throw, when reading th
     assert.doesNotThrow(() => recordSession({ root, stdin: { isTTY: false, read }, install: undefined, node: undefined, joined: undefined, loaded: {} }));
   }
   assert.equal(existsSync(path.join(root, ".git", "storytree-session-start")), false);
+});
+
+test("3.15 · run as the session-start hook on an installed, current worktree, the script records the session its stdin names as ok at the git folder's record, and records nothing when its stdin names none", async (t) => {
+  const { root } = await repoPair(t);
+  const hook = (input) => spawnSync(process.execPath, [script, "--hook", "--root", root], { input, encoding: "utf8", timeout: 60_000, windowsHide: true });
+
+  const named = hook(JSON.stringify({ session_id: "session-from-stdin", cwd: root }));
+  assert.equal(named.status, 0, named.stderr);
+  assert.equal(named.stdout, "");
+  const file = path.join(root, ".git", "storytree-session-start", "session-from-stdin.json");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ok: true });
+
+  const bare = await repoPair(t);
+  const none = spawnSync(process.execPath, [script, "--hook", "--root", bare.root], { input: JSON.stringify({ cwd: bare.root }), encoding: "utf8", timeout: 60_000, windowsHide: true });
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(existsSync(path.join(bare.root, ".git", "storytree-session-start")), false);
 });

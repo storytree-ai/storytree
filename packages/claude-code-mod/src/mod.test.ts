@@ -381,6 +381,15 @@ test("1.5 · After the SessionStart hooks beneath it have run, the mod sends one
     assert.equal(args?.session, "session-1", `${why}: the beat is still sent`);
     assert.equal(Object.hasOwn(args ?? {}, "started"), false, `${why}: no fact readable, so no started at all`);
   }
+  for (const lane of [true, false]) {
+    const { raise, sent, env, answers } = loaded();
+    if (lane) env.set("STORYTREE_LANE_RUN", "lane-1");
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    await raise("SessionStart", startEvent);
+    const args = started(sent);
+    assert.equal(args?.lane, lane ? true : undefined, lane ? "a lane's start beat says it is a lane" : "outside a lane, no lane mark");
+    assert.equal(Object.hasOwn(args ?? {}, "lane"), lane);
+  }
   {
     const { reply, sent, answers } = loaded();
     answers.set("git rev-parse HEAD", "hang");

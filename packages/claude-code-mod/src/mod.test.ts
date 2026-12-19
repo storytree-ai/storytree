@@ -19,7 +19,7 @@ function fakeHost() {
     return text;
   };
   const run = async (argv: readonly string[], init?: { cwd?: string }) => {
-    ran.push({ argv, cwd: init?.cwd });
+    ran.push(init?.cwd === undefined ? { argv } : { argv, cwd: init.cwd });
     const answer = answers.get(argv.join(" "));
     if (answer === "hang") return new Promise<never>(() => undefined);
     return answer ?? { exitCode: 1, stdout: "", stderr: "not a repository" };
@@ -315,7 +315,7 @@ test("1.5 · After the SessionStart hooks beneath it have run, the mod sends one
       hook: { ok: false, error: "pnpm install failed (exit 1)" },
       library: { reachable: false, error: "storytree settings set library failed (exit 3)" },
     });
-    assert.deepEqual(ran.map((one) => [one.argv.join(" "), one.cwd]).sort(), [["git rev-parse HEAD", "/work/site"], [GIT_PATH, "/work/site"]]);
+    assert.deepEqual(ran.map((one) => [one.argv.join(" "), one.cwd]).sort(), [["git rev-parse HEAD", "/work/site"], [GIT_PATH, "/work/site"]].sort());
     assert.deepEqual(happened, ["delivered", "delivered"], "the start event, then the beat");
   }
   {

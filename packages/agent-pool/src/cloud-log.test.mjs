@@ -181,8 +181,10 @@ test("3.60 · pool cloud log prints on a lane's text the head it started on, whe
 test("3.60 · pool cloud log says start facts not recorded on a lane whose beats carry none, and says so once when another lane's beats carry them", async () => {
   await withLog(async (log, project) => {
     const old = `${project}-old`;
+    await log.append(project, { session: old, source: "tool", kind: "claimed", increment: INCREMENT, reason: "cloud lane" }, { at: "2026-12-01T10:00:00.000Z" });
     await log.beats.beat(project, old, { lane: true, increment: INCREMENT });
     const shown = await cloud.cloudLog(log, project, INCREMENT);
+    assert.ok(shown.includes(old), shown);
     assert.ok(shown.includes("start facts not recorded"), shown);
     assert.ok(!shown.includes("started on") && !shown.includes("SessionStart hook"), shown);
 

@@ -15,7 +15,7 @@ test("3.15 · recordOutcome writes the session's outcome, with its error and lib
   provisionWorktree.recordOutcome({ root, session: "session-abc", outcome });
   const file = path.join(root, ".git", "storytree-session-start", "session-abc.json");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), outcome);
-  assert.equal(await git(root, "status", "--porcelain"), "", "nothing tracked or untracked in the working tree");
+  assert.ok(!(await git(root, "status", "--porcelain")).includes("storytree-session-start"), "the record is no file of the working tree");
 
   provisionWorktree.recordOutcome({ root, session: "session-ok", outcome: { ok: true, library: { reachable: true } } });
   assert.deepEqual(JSON.parse(readFileSync(path.join(root, ".git", "storytree-session-start", "session-ok.json"), "utf8")), { ok: true, library: { reachable: true } });

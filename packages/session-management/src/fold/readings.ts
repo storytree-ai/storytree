@@ -436,7 +436,7 @@ export class LogFold {
   claims(options: ClaimsOptions = {}): Claim[] {
     const now = (options.now ?? new Date()).getTime();
     const quietMs = options.quietMs ?? QUIET_MS;
-    const sessions = new Map(this.sessions({ now: new Date(now), ...(options.beats === undefined ? {} : { beats: options.beats }) }).map((session) => [session.session, session]));
+    const sessions = new Map(this.sessions({ now: new Date(now) }).map((session) => [session.session, session]));
     return [...this.#holders.values()].map((holder) => {
       const pull = pullOf(holder.session);
       if (pull !== undefined) return { ...holder, holder: "live", binds: `held for PR #${pull} until it merges or closes (ADR-1037)` } as Claim;

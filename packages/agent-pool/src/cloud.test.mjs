@@ -505,6 +505,63 @@ test("3.56 · an increment whose plugins read empty keeps its other reasons: a m
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop/);
 });
 
+const LOOK_WORK = [
+  ["picture", "Done: take a picture of the map on freshly merged main."],
+  ["screenshot", "Done: compare the screenshot with main's."],
+  ["look check", "Done: its look check passes."],
+  ["pictures", "Done: it takes pictures of the panel."],
+];
+
+const INCIDENTAL_PICTURES = [
+  "Rename the picture helper in the CLI.",
+  "Store the screenshot path field in the record.",
+  "Capture the error in the log.",
+  "The media table holds pictures.",
+];
+
+test("3.41 · an increment whose body says it takes or compares a picture or screenshot, or names a look check, is refused for the cloud as look work, whether its plugins read empty or are unread", async () => {
+  for (const plugins of [[], undefined]) {
+    for (const [marker, body] of LOOK_WORK) {
+      const why = whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins });
+      assert.match(why ?? "", /^look work: it names .*\S/i, `${marker} with plugins ${JSON.stringify(plugins)}: ${why}`);
+      assert.match(why, new RegExp(marker.replace(/s$/, ""), "i"), `the reason names the matched wording for ${marker}: ${why}`);
+    }
+  }
+  const titled = whyNotCloud({ id: "x", capabilities: LISTED, title: "Compare the screenshot with main's", body: "Sort the arc list by priority.", plugins: [] });
+  assert.match(titled ?? "", /^look work: it names .*screenshot/i, "the title is read as well as the body");
+});
+
+test("3.41 · the overflow skips an increment whose body takes a picture and fires the plain build beside it", async () => {
+  const found = work(["look", "plain"]);
+  const bodies = { look: "Done: take a picture of the map on freshly merged main.", plain: "Make the CLI's arc list sort by priority." };
+  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id], plugins: async () => [] });
+  await poolRun({ found, cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["plain"], "the picture Done stays home");
+});
+
+test("3.56 · an increment whose plugins read empty or are unread stays eligible when its text only mentions a picture, a screenshot or a capture in passing", async () => {
+  for (const plugins of [[], undefined]) {
+    for (const body of INCIDENTAL_PICTURES) {
+      assert.equal(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins }), undefined, `${body} with plugins ${JSON.stringify(plugins)} stays eligible`);
+    }
+  }
+});
+
+test("3.56 · an increment whose plugins read empty stays home as look work when its text takes or compares a picture or screenshot or names a look check, and keeps its other reasons first", async () => {
+  for (const [marker, body] of LOOK_WORK) {
+    assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins: [] }) ?? "", new RegExp(`^look work: it names .*${marker.replace(/s$/, "")}`, "i"), `${marker} keeps it home`);
+  }
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "Done: take a picture of the map.", machine: "mint", plugins: [] }), /needs mint/);
+});
+
+test("3.56 · the overflow fires an increment whose text mentions a picture in passing and skips one whose Done takes a picture", async () => {
+  const found = work(["look", "incidental"]);
+  const bodies = { look: "Done: compare the screenshot with main's.", incidental: "Rename the picture helper in the CLI." };
+  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id], plugins: async () => [] });
+  await poolRun({ found, cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["incidental"], "the incidental mention fires, the look work stays home");
+});
+
 const REPORT = "Fault text.\n\nCloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.\nMore detail line.";
 const REPORT_WHY = "ended without a hand-over: Cloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.";
 

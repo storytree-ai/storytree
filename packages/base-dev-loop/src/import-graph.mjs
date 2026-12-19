@@ -55,7 +55,9 @@ function fileResolver(root, workspace, sources) {
   };
 }
 
-function edgeReader(root, workspace, sources) {
+const LITERAL_DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'`])[^"'`\r\n]*\1/g;
+
+function edgeReader(root, workspace, sources, { staticOnly = false } = {}) {
   const resolveFile = fileResolver(root, workspace, sources);
   const manifests = new Map(workspace.map((pkg) => [pkg.dir, readManifest(path.join(root, pkg.dir, "package.json")) ?? {}]));
   const inPackage = (dir, found) => (found === undefined ? [] : resolveFile(path.posix.normalize(path.posix.join(dir, found))));
@@ -72,7 +74,8 @@ function edgeReader(root, workspace, sources) {
     } catch {
       return { nodes: [] };
     }
-    const runs = withoutComments(text).replace(TYPE_ONLY, "");
+    const readable = withoutComments(text).replace(TYPE_ONLY, "");
+    const runs = staticOnly ? readable.replace(LITERAL_DYNAMIC_IMPORT, "") : readable;
     const dir = sources.get(file);
     const from = path.posix.dirname(file);
     const nodes = [...runs.matchAll(RELATIVE_PATH)]
@@ -125,7 +128,7 @@ export function readImportGraph(root, workspace, { harness } = {}) {
   const tests = walk.listed
     .filter((file) => file.startsWith(`${sources.get(file)}/src/`) && /\.test\.(?:ts|mjs)$/.test(file))
     .map((file) => ({ file, dir: sources.get(file), nodes: closureOf(file, walk) }));
-  return { tests, harness: harness === undefined ? undefined : closureOf(harness, walk, { widen: false }) };
+  return { tests, harness: harness === undefined ? undefined : closureOf(harness, { ...walk, edgesOf: edgeReader(root, workspace, sources, { staticOnly: true }) }, { widen: false }) };
 }
 
 function heldVia(nodes, file) {

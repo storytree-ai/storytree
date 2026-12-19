@@ -592,7 +592,7 @@ if (isEntry()) {
     const loaded = result.ok ? cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log }) : {};
     const notes = [node.message, loaded.message, pinnedNode({ root })].filter(Boolean);
     const output = hook ? hookOutput(result, root, notes) : "";
-    if (hook && !process.stdin.isTTY) recordSession({ root, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
+    if (hook) recordSession({ root, stdin: { isTTY: process.stdin.isTTY, read: () => readFileSync(0, "utf8") }, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
     if (output) process.stdout.write(`${output}\n`);
     process.exitCode = hook ? 0 : result.code;
   }

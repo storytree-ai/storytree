@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const RECORD_FOLDER = "storytree-session-start";
@@ -40,9 +40,10 @@ export function outcomeOf({ install, node, joined, loaded }) {
   return outcome;
 }
 
-export function recordSession({ root, install, node, joined, loaded }) {
+export function recordSession({ root, stdin, install, node, joined, loaded }) {
   try {
-    recordOutcome({ root, session: sessionOf(readFileSync(0, "utf8")), outcome: outcomeOf({ install, node, joined, loaded }) });
+    if (stdin.isTTY) return;
+    recordOutcome({ root, session: sessionOf(stdin.read()), outcome: outcomeOf({ install, node, joined, loaded }) });
   } catch {
   }
 }

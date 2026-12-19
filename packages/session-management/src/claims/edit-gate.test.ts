@@ -523,6 +523,11 @@ test("5.114 a shell change to a capability.json is refused only for the capabili
       writeFileSync(fresh, entries('    "form.ts": "1 · Email form"', '    "reset.ts": "2 · Password reset"'));
       const untracked = await shellEditRefusals(as, checkout, [{ path: fresh }], declaredInTests);
       assert.deepEqual(untracked.map((one) => one.refused === "unlisted" ? one.capability : one.refused), [reset], "a capability.json with no HEAD copy names every entry it holds that the session has not listed");
+
+      writeFileSync(json, entries('    "form.ts": "1 · Email form"', '    "reset.ts": "2 · Password reset"'));
+      const bare = await editRefusal(as, checkout, [{ path: json }], declaredInTests);
+      assert.equal(bare?.refused, "unlisted", "the edit tool's bare path on a committed, unchanged capability.json is not placed on no capability");
+      assert.equal(bare?.refused === "unlisted" ? bare.capability : undefined, reset, "the edit tool still names the unlisted capability an entry names, its path unchanged");
     });
   } finally {
     try {

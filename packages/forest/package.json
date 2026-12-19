@@ -16,6 +16,7 @@
     "./page-reading": "./src/door/page-reading.ts",
     "./snapshot": "./src/door/snapshot.ts",
     "./evidence-seed": "./src/door/evidence-seed.ts",
+    "./claim-mark": "./src/door/claim-mark.ts",
     "./territory-worker": "./src/door/territory-worker.ts",
     "./lag-measures": "./src/door/lag-measures.ts"
   },

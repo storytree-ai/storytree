@@ -1,4 +1,4 @@
-import { sessionColour } from "@storytree/session-management/claim-mark";
+import { sessionColour } from "./claim-mark.ts";
 import { logReading, type LogReading } from "@storytree/session-management/readings";
 import type { Line } from "@storytree/library";
 

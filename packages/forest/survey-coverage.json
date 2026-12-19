@@ -1,9 +1,4 @@
 {
- "src/actions/catalogue.ts": {
-  "3": 7,
-  "8": 2,
-  "13": 22
- },
  "src/agent-claims/agent-claims.ts": {
   "3": 19,
   "5": 72,
@@ -28,9 +23,6 @@
  "src/code-survey/read-survey.ts": {
   "3": 6,
   "12": 6
- },
- "src/door/lag-measures.ts": {
-  "8": 4
  },
  "src/door/territory-worker.ts": {
   "3": 24,
@@ -212,10 +204,6 @@
   "3": 286,
   "11": 965
  },
- "src/view/border-route.ts": {
-  "3": 21,
-  "7": 1
- },
  "src/view/build-turns.ts": {
   "3": 49,
   "8": 3
@@ -278,10 +266,6 @@
   "3": 86,
   "7": 28
  },
- "src/view/island-progress.ts": {
-  "3": 4,
-  "7": 1
- },
  "src/view/island-relief.ts": {
   "3": 163
  },
@@ -300,10 +284,6 @@
   "3": 48,
   "4": 3577,
   "8": 1
- },
- "src/view/mini-globe.ts": {
-  "3": 6,
-  "7": 5
  },
  "src/view/nameplates.ts": {
   "1": 9,
@@ -366,9 +346,6 @@
  "src/view/session-emphasis.tsx": {
   "3": 14,
   "7": 9
- },
- "src/view/session-tints.ts": {
-  "3": 8
  },
  "src/view/sessions-list.tsx": {
   "3": 23,

@@ -9,6 +9,8 @@ export { pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } 
 export type { CaptureContext, CapturePage, CaptureSeed, CaptureView, LiveLayouts, SeededCaptureOptions } from "./runner.js";
 export { buildCapture } from "./build.js";
 export { captureSeed, seedFile, seedLayoutsFile } from "./seeds.js";
+export { refreshSeedLayouts } from "./seed-layouts.js";
+export type { RefreshSeedLayoutsOptions } from "./seed-layouts.js";
 export type { CaptureSeedName } from "./seeds.js";
 export { visibleGlobeTargets, zoomGlobe } from "./globe.js";
 export type { GlobeTarget, GlobeTargets } from "./globe.js";

@@ -57,15 +57,11 @@ const twins: Verb<typeof inputs, VerbContext> = {
       throw new VerbRefusal(`${input.node} is not a folder under packages/ here.`, { misuse: true });
     }
     if (input.steps) return stepsAnswer(input.node, nodeFolder, input["min-weight"], input["min-overlap"], input.json);
-    const [{ readNodeFunctions }, { describeFunctions }, { claudeDescriber }, { twinList }, { readNodeSteps, stepTwins }, { mergeTwins }] = await Promise.all([import("./functions.js"), import("./describe.js"), import("./claude-describer.js"), import("./twins.js"), import("./steps.js"), import("./merge.js")]);
+    const [{ readNodeFunctions }, { describeFunctions }, { claudeDescriber }, { listTwins }] = await Promise.all([import("./functions.js"), import("./describe.js"), import("./claude-describer.js"), import("./list.js")]);
     const functions = await readNodeFunctions(nodeFolder, input.node);
     const failures = input["no-describe"] ? [] : (await describeFunctions(context.library, functions, claudeDescriber())).failures;
-    const described = await context.library.functionDescriptions([...new Set(functions.map(({ hash }) => hash))]);
-    const texts = [...new Set([...described.values()].map(({ description }) => description))];
-    const embedded = texts.length === 0 ? [] : await context.library.embedTexts(texts);
-    const vectors = new Map(texts.map((text, index) => [text, embedded[index]!] as const));
-    const pairs = mergeTwins(twinList(functions, ({ hash }) => vectors.get(described.get(hash)?.description ?? "")), stepTwins(await readNodeSteps(nodeFolder, input.node)));
-    const counts = { functions: functions.length, described: functions.filter(({ hash }) => described.has(hash)).length };
+    const { pairs, described } = await listTwins(context.library, nodeFolder, input.node, functions);
+    const counts = { functions: functions.length, described };
     if (input.json) {
       return { text: JSON.stringify({ node: input.node, ...counts, failures, pairs: pairs.map(({ a, b, pass, similarity, found, step }) => ({ a: place(a), b: place(b), pass, similarity, found, ...step })) }, null, 2) };
     }

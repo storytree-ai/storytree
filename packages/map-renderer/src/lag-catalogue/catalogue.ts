@@ -1,6 +1,6 @@
-import { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "../render/kept-keys.js";
+import { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "@storytree/forest/lag-catalogue-inputs";
 
-export { sheetDrag } from "../view/sheet-drag.js";
+export { sheetDrag } from "@storytree/forest/lag-catalogue-inputs";
 
 export type Budget = { responseMs: number; frameMs: number; settledMs: number };
 export const DEFAULT_BUDGET: Budget = { responseMs: 100, frameMs: 50, settledMs: 1000 };

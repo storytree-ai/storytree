@@ -47,7 +47,7 @@ const pruneHistory = verb({
     apply: { kind: "switch", describe: "delete the rows; without it only count them" },
   },
   async act(input, context) {
-    const { CATALOGUE } = await import("@storytree/forest/actions");
+    const { CATALOGUE } = await import("@storytree/map-renderer/actions");
     const keep = [...new Set(CATALOGUE.map(action => action.owner.contract))];
     const { rows, bytes } = await context.library.pruneHealthRepeats({ keep, apply: input.apply });
     return { text: input.apply

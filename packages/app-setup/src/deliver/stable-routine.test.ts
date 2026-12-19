@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +32,11 @@ function routine(candidates: { text: string; status?: number }[], { runLog = "",
 case "$*" in
   *"release candidate"*) n=$(( $(cat "${stub}/n" 2>/dev/null || echo 0) + 1 )); echo $n > "${stub}/n"
     f="${stub}/candidate-$n"; [[ -f $f ]] || f="${stub}/candidate-${candidates.length}"; cat "$f"; exit $(cat "$f.status") ;;
-  *"friction new"*) echo "filed"; exit ${filing} ;;
+  *"friction new"*)
+    case "$*" in
+      *"--project storytree"*|*"--project=storytree"*) [[ ${filing} -eq 0 ]] || echo "friction refused: the library did not answer" >&2; echo "filed"; exit ${filing} ;;
+      *) echo "A write names where it goes (ADR-1348 D3): give project, or the arc or increment it is on." >&2; exit 2 ;;
+    esac ;;
 esac`);
   script(path.join(repo, "run.sh"), `echo "$1" >> "${stub}/runs"; echo "$STABLE_ACCEPTANCE_PREVIOUS" >> "${stub}/previous"; mkdir -p "$2"; cp "${stub}/run.log" "$2/run.log"; exit ${runStatus}`);
   const env = { ...process.env, HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
@@ -47,6 +51,7 @@ const filed = (r: Routine) => r.calls.filter((call) => call.includes("friction n
 const asked = (r: Routine) => r.calls.filter((call) => call.includes("release candidate")).length;
 const fileOf = (call: string, flag: string) => readFileSync(new RegExp(`--${flag} @(\\S+)`).exec(call)![1]!, "utf8");
 const done = (r: Routine) => removeTemp(r.root);
+const routineLog = (r: Routine) => readFileSync(path.join(r.home, "storytree-lanes", "stable-acceptance", "routine.log"), "utf8");
 
 test("1.17 the stable routine approves its own clone as storytree's checkout when `release candidate` refuses it as unapproved, and asks again", { skip }, async () => {
   const r = routine([{ text: UNAPPROVED, status: 1 }, { text: NONE }]);
@@ -118,6 +123,41 @@ test("1.17 when the friction about a refusal cannot be filed, routine.log says s
   } finally { await done(r); }
 });
 
+test("1.17 the friction for a refused `release candidate` names `--project storytree`, so the library accepts it and routine.log reports no unfiled friction", { skip }, async () => {
+  const r = routine([{ text: "the library at mint:5432 does not answer", status: 1 }]);
+  try {
+    assert.equal(filed(r).length, 1, r.calls.join("\n"));
+    assert.match(filed(r)[0]!, /--project storytree(\s|$)/);
+    assert.doesNotMatch(routineLog(r), /not filed/);
+  } finally { await done(r); }
+});
+
+test("1.17 the friction for a run with no verdict names `--project storytree`, so routine.log reports no unfiled friction", { skip }, async () => {
+  const r = routine([CANDIDATE, { text: NONE }], { runLog: "VERDICT: FAIL: the judge gave no verdict  (judge ?, $0.00, 0 s)\n" });
+  try {
+    assert.equal(filed(r).length, 1, r.calls.join("\n"));
+    assert.match(filed(r)[0]!, /--project storytree(\s|$)/);
+    assert.doesNotMatch(routineLog(r), /not filed/);
+  } finally { await done(r); }
+});
+
+test("1.17 the regression friction for a failed build names `--project storytree`, so the routine counts the fortnight, asks for the next candidate and does not stop unfiled", { skip }, async () => {
+  const r = routine([CANDIDATE, { text: NONE }], { runLog: "VERDICT: FAIL: criterion 3, no test passed\n" + UPGRADED });
+  try {
+    assert.match(filed(r)[0]!, /--project storytree(\s|$)/, r.calls.join("\n"));
+    assert.doesNotMatch(routineLog(r), /not filed/);
+    assert.equal(asked(r), 2, "the next candidate is asked for: " + r.calls.join("\n"));
+    assert.equal(lastRun(r), true);
+  } finally { await done(r); }
+});
+
+test("1.17 when the friction about a refusal is refused, routine.log holds the reason the friction command gave", { skip }, async () => {
+  const r = routine([{ text: "the library at mint:5432 does not answer", status: 1 }], { filing: 1 });
+  try {
+    assert.match(routineLog(r), /friction refused: the library did not answer/);
+  } finally { await done(r); }
+});
+
 interface Box { root: string; main: string; lane: string; home: string; runner: string; env: NodeJS.ProcessEnv }
 
 function box(): Box {
@@ -172,6 +212,41 @@ test("1.17 the stable service's pre-start steps make the runner again, as a lock
       assert.equal(x.status, 0, `${step}\n${x.stdout}${x.stderr}`);
     }
     assert.deepEqual(lockedWorktreeOf(b), { common: path.join(b.main, ".git"), locked: true, detached: true });
+  } finally { await removeTemp(b.root); }
+});
+
+function dryRunPath(b: Box, searchPath: string): string {
+  const unit = spawnSync("/bin/bash", [path.join(b.lane, "harness", "install-timer.sh"), "--dry-run"], { encoding: "utf8", env: { ...b.env, PATH: searchPath } });
+  assert.equal(unit.status, 0, unit.stdout + unit.stderr);
+  const line = unit.stdout.split("\n").find((one) => one.startsWith("Environment=PATH="));
+  assert.ok(line, unit.stdout);
+  return line.slice("Environment=PATH=".length);
+}
+
+test("1.17 install-timer.sh's service puts the folder of the `gh` the installing shell finds first on its PATH, so the timer reads GitHub as that shell does", { skip }, async () => {
+  const b = box();
+  try {
+    const ghDir = path.join(b.root, "gh-wrapper");
+    mkdirSync(ghDir);
+    writeFileSync(path.join(ghDir, "gh"), "#!/bin/bash\nexit 0\n");
+    chmodSync(path.join(ghDir, "gh"), 0o755);
+    const searchPath = `${ghDir}${path.delimiter}${b.env.PATH}`;
+    const nodeDir = path.dirname(spawnSync("/bin/sh", ["-c", "command -v node"], { encoding: "utf8", env: { ...b.env, PATH: searchPath } }).stdout.trim());
+    const entries = dryRunPath(b, searchPath).split(":");
+    assert.equal(entries[0], ghDir);
+    assert.ok(entries.includes(nodeDir), `node's folder stays on the service's PATH: ${entries.join(":")}`);
+  } finally { await removeTemp(b.root); }
+});
+
+test("1.17 install-timer.sh's service keeps node's folder first on its PATH when the installing shell finds no `gh`", { skip }, async () => {
+  const b = box();
+  try {
+    const tools = path.join(b.root, "tools");
+    mkdirSync(tools);
+    for (const name of ["git", "node", "dirname"]) symlinkSync(spawnSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim(), path.join(tools, name));
+    const searchPath = `${path.join(b.root, "bin")}${path.delimiter}${tools}`;
+    assert.notEqual(spawnSync("/bin/sh", ["-c", "command -v gh"], { env: { PATH: searchPath } }).status, 0, "no gh on the installing shell's PATH");
+    assert.equal(dryRunPath(b, searchPath), `${tools}:${b.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
   } finally { await removeTemp(b.root); }
 });
 

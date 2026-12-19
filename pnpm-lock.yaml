@@ -212,6 +212,9 @@ importers:
       '@storytree/map':
         specifier: workspace:*
         version: link:../map
+      '@storytree/map-renderer':
+        specifier: workspace:*
+        version: link:../map-renderer
       '@storytree/mark':
         specifier: workspace:*
         version: link:../mark
@@ -968,6 +971,22 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  packages/map-renderer:
+    dependencies:
+      '@storytree/forest':
+        specifier: workspace:*
+        version: link:../forest
+    devDependencies:
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
       tsx:
         specifier: ^4.23.15
         version: 4.23.15

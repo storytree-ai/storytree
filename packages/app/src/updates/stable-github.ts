@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { CATALOGUE } from "@storytree/forest/actions";
+import { CATALOGUE } from "@storytree/map-renderer/actions";
 import type { HealthRun, Library } from "@storytree/library";
 import { frictionRecords } from "@storytree/friction";
 import { STABLE_BRANCH } from "./release-channel.js";

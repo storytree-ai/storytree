@@ -396,6 +396,44 @@ test("4.29 a session last seen on a machine before that machine's recorded start
   });
 });
 
+test("4.29 a session whose heartbeat was recorded after its machine's recorded start outlived it: it reads as its latest line says and keeps its running command, from a fold of the whole log, the list's bounded read and the status line's states, while a session on that machine with no beat since still reads gone (regression: one cloud container's start listed every quiet cloud session gone, 2026-12-18)", async () => {
+  await withProject(async (log, project) => {
+    const write = (line: Record<string, unknown>) => log.append(project, line as NewLine);
+    const beating = { session: "beating", harness: "claude-code", source: "hook", folder: "/w/beating", machine: "vm" } as const;
+    const silent = { session: "silent", harness: "claude-code", source: "hook", folder: "/w/silent", machine: "vm" } as const;
+    const container = { session: "other-container", harness: "claude-code", source: "hook", folder: "/w/container", machine: "vm" } as const;
+    await write({ ...beating, kind: "session-started", how: "startup" });
+    await write({ ...beating, kind: "prompt-submitted" });
+    await write({ ...beating, kind: "command-started", command: "pnpm gate", call: "beating-1" });
+    await write({ ...silent, kind: "session-started", how: "startup" });
+    const lastWords = await write({ ...silent, kind: "prompt-submitted" });
+    await waitUntil(() => Date.now() > Date.parse(lastWords.at) + 20, 1_000, "the clock to pass the cloud lanes' last lines");
+    const startedAt = new Date();
+    await write({ ...container, kind: "machine-started", startedAt: startedAt.toISOString() });
+    await write({ ...container, kind: "session-started", how: "startup" });
+    await waitUntil(() => Date.now() > startedAt.getTime() + 20, 1_000, "the clock to pass the machine's start");
+    await log.beats.beat(project, "beating");
+    await waitUntil(async () => (await log.beats.of(project, ["beating"])).has("beating"), 1_000, "the beat to be recorded");
+    const last = await write({ ...container, kind: "prompt-submitted" });
+
+    const { lines } = await log.since(project, 0);
+    const options = { now: after(last, 1_000), quietMs: QUIET_MS, leaveMs: LEAVE_MS };
+    const beats = await log.beats.of(project, ["beating", "silent"]);
+    assert.ok(Date.parse(beats.get("beating")?.at ?? "") > startedAt.getTime(), "the beat was recorded after the machine's start");
+    const withBeats = { ...options, beats };
+    const states = (sessions: readonly { session: string; state: string }[]) => Object.fromEntries(sessions.map(({ session, state }) => [session, state]));
+    const expected = { beating: "working", silent: "gone", "other-container": "working" };
+    assert.deepEqual(states(sessionsFrom(lines, options)), { beating: "gone", silent: "gone", "other-container": "working" }, "with no beats, the start still lists both gone");
+    assert.deepEqual(states(sessionsFrom(lines, withBeats)), expected, "a fold of the whole log, given the beats");
+    assert.deepEqual(states(await readSessions(log, project, options)), expected, "the sessions list's bounded read");
+    assert.deepEqual(states(await readSessionStates(log, project, options)), expected, "the status line's states");
+    const running = (sessions: readonly { session: string; running: readonly { command: string }[] }[]) => Object.fromEntries(sessions.map(({ session, running }) => [session, running.map(({ command }) => command)]));
+    assert.deepEqual(running(sessionsFrom(lines, withBeats)).beating, ["pnpm gate"], "its command is still running");
+    assert.deepEqual(running(await readSessions(log, project, options)).beating, ["pnpm gate"], "its command is still running in the bounded read");
+    assert.deepEqual(running(await readSessions(log, project, options)).silent, [], "the silent session's commands are gone");
+  });
+});
+
 test("4.38 a failed pool lane's lane-failed line, the lane-reoffered line that offers its increment again and the pool-looked line of a dispatcher look, written on the pool, and a session manager's manager-reported line and question prep's cloud-lane-started line, make no session read live, from the fold or from the bounded read", async () => {
   await withProject(async (log, project) => {
     const failed = await log.append(project, { session: "pool", harness: "pool", source: "tool", kind: "lane-failed", increment: "increment_abc", why: "exit 2 with no report and no push", logs: ["/lanes/a.log"] });

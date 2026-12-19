@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { get } from "node:http";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import { openActivityLog } from "@storytree/session-management";
 import { removeTemp } from "@storytree/test-waits";
 
 import type { CaptureView } from "./runner.js";
+import * as capture from "./index.js";
 import { browserProcess, captureSeed, closeBrowser, fakeBridge, outputFolder, pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } from "./index.js";
 import { liveAnswers } from "./live.js";
 
@@ -562,4 +564,85 @@ test("14.27 · a settle wait prints how many islands have settled and each unset
   await settledMap(page, { frames: 2, progressMs: 100 });
   t.mock.restoreAll();
   assert.equal(written.filter(chunk => /33 of 35 islands settled/.test(chunk)).length, 3, "with no callback given, each line goes to the error stream");
+});
+
+const territory = (story: string): string => `storytree.territories.${story}`;
+const roads = (story: string): string => `storytree.roads.${story}`;
+
+async function refreshingLayouts(t: TestContext, kept: Record<string, string>, settle: (page: Page) => Promise<void>): Promise<{ result: PromiseSettledResult<number>; file: string }> {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "storytree-capture-layouts-")), "layouts.json.gz");
+  t.after(() => removeTemp(path.dirname(file)));
+  writeFileSync(file, gzipSync(JSON.stringify(kept)));
+  let result: PromiseSettledResult<number> | undefined;
+  await liveCapture(t, READY_PAGE, async folder => {
+    result = (await Promise.allSettled([capture.refreshSeedLayouts("code-rows", { dist: folder, folder, file, settle })]))[0];
+  });
+  return { result: result!, file };
+}
+
+const keptFile = (file: string): Record<string, string> => JSON.parse(gunzipSync(readFileSync(file)).toString("utf8")) as Record<string, string>;
+
+test("14.32 · a seed's layout refresh opens its page with the layouts its file keeps and, once the settle resolves, writes the seed's layout entries to that file with territories checked and returns their count", async t => {
+  const [first, second] = captureSeed("code-rows").seed.tree.stories.map(story => story.id) as [string, string];
+  const kept = { [territory(first)]: JSON.stringify({ cells: 1 }), [roads(first)]: "roads-first" };
+  let opened: Record<string, string> = {};
+  const { result, file } = await refreshingLayouts(t, kept, async page => {
+    opened = await pageStorage(page);
+    await page.evaluate(`localStorage.setItem(${JSON.stringify(roads(second))}, "roads-second")`);
+  });
+  assert.equal(result.status, "fulfilled", result.status === "rejected" ? String(result.reason) : "");
+  assert.deepEqual({ [territory(first)]: opened[territory(first)], [roads(first)]: opened[roads(first)] }, kept, "the page opened with the file's kept layouts");
+  assert.deepEqual(keptFile(file), { [territory(first)]: JSON.stringify({ cells: 1, checked: true }), [roads(first)]: "roads-first", [roads(second)]: "roads-second" });
+  assert.equal(result.value, 3, "it returns the entries it wrote");
+});
+
+test("14.32 · a settle that throws after some islands settled still writes their layouts to the file, kept ones included, and the refresh rejects with the settle's error", async t => {
+  const [first, second] = captureSeed("code-rows").seed.tree.stories.map(story => story.id) as [string, string];
+  const kept = { [territory(first)]: JSON.stringify({ cells: 1, checked: true }) };
+  const { result, file } = await refreshingLayouts(t, kept, async page => {
+    await page.evaluate(`localStorage.setItem(${JSON.stringify(territory(second))}, ${JSON.stringify(JSON.stringify({ cells: 2 }))}); localStorage.setItem(${JSON.stringify(roads(second))}, "roads-second")`);
+    throw new Error("the map did not settle in time");
+  });
+  assert.equal(result.status, "rejected");
+  assert.equal((result as PromiseRejectedResult).reason.message, "the map did not settle in time");
+  assert.deepEqual(keptFile(file), {
+    [territory(first)]: JSON.stringify({ cells: 1, checked: true }),
+    [territory(second)]: JSON.stringify({ cells: 2, checked: true }),
+    [roads(second)]: "roads-second",
+  });
+});
+
+test("14.32 · a layout refresh writes no entry for a story the seed lacks, and none for a key that is not a territory or roads layout", async t => {
+  const [first] = captureSeed("code-rows").seed.tree.stories.map(story => story.id) as [string];
+  const { result, file } = await refreshingLayouts(t, {}, async page => {
+    await page.evaluate(`localStorage.setItem(${JSON.stringify(territory(first))}, ${JSON.stringify(JSON.stringify({ cells: 1 }))}); localStorage.setItem("storytree.territories.story_not_in_seed", "{}"); localStorage.setItem("storytree.roads.story_not_in_seed", "x"); localStorage.setItem("storytree.other.${first}", "x"); localStorage.setItem("storytree.territories", "x")`);
+  });
+  assert.equal(result.status, "fulfilled", result.status === "rejected" ? String(result.reason) : "");
+  assert.deepEqual(keptFile(file), { [territory(first)]: JSON.stringify({ cells: 1, checked: true }) });
+  assert.equal(result.value, 1);
+});
+
+test("14.32 · a layout refresh whose capture fails before its settle runs rejects with that failure and leaves the kept file byte for byte as it was", async t => {
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-layouts-not-ready-"));
+  t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
+  writeFileSync(path.join(folder, "index.html"), "<body>never ready</body>");
+  const file = path.join(folder, "layouts.json.gz");
+  const [first] = captureSeed("code-rows").seed.tree.stories.map(story => story.id) as [string];
+  writeFileSync(file, gzipSync(JSON.stringify({ [territory(first)]: JSON.stringify({ cells: 1, checked: true }), [roads(first)]: "roads-first" })));
+  const before = readFileSync(file);
+  const page = {
+    on() { return page; },
+    async exposeFunction() {},
+    async addInitScript() {},
+    async goto() {},
+    async waitForFunction() { throw new Error("page.waitForFunction: Timeout 60000ms exceeded."); },
+    async close() {},
+  } as unknown as Page;
+  const browser = Object.assign(new EventEmitter(), { isConnected: () => true, async newPage() { return page; }, async close() {} }) as unknown as Browser;
+  t.mock.method(chromium, "launch", async () => browser);
+  let settled = false;
+
+  await assert.rejects(capture.refreshSeedLayouts("code-rows", { dist: folder, folder, file, settle: async () => { settled = true; } }), /Timeout 60000ms exceeded/);
+  assert.equal(settled, false, "the capture failed before its settle ran");
+  assert.ok(readFileSync(file).equals(before), "the kept layouts file was not rewritten");
 });

@@ -45,7 +45,7 @@ Every evidence_path names a real source that proves the observed value. When not
 
 **Escalation.** - A judgement, not a state claim: one finding, agrees: false, actual: "question is not a verifiable claim about state"; the caller reframes it or takes it to the owner.
 - State that would corrupt the library (a broken edge, a contradiction between records): report it with severity high, and do not fix it — the caller routes the fix.
-- The library is unreachable (the local Postgres is not running): agrees: false, actual: "could not determine — library unreachable"; never guess from a generated file.
+- The library is unreachable (its Postgres 16 on the Mint box cannot be reached, ADR-1512): agrees: false, actual: "could not determine — library unreachable"; never guess from a generated file.
 - A source the tools cannot reach: agrees: false, actual: "could not access source — <reason>".
 Anything outside this role is handed back to the calling session with the reason.
 

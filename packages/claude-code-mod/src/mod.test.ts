@@ -11,7 +11,7 @@ type Hook = (engine: Engine, e: Input, next: (e: Input) => Promise<unknown>) => 
 
 function fakeHost() {
   const ran: { argv: readonly string[]; cwd?: string }[] = [];
-  const answers = new Map<string, { exitCode: number; stdout: string; stderr: string } | "hang">();
+  const answers = new Map<string, { exitCode: number; stdout: string; stderr: string } | "hang" | "reject">();
   const files = new Map<string, string>();
   const read = async (file: string) => {
     const text = files.get(file);
@@ -22,6 +22,7 @@ function fakeHost() {
     ran.push(init?.cwd === undefined ? { argv } : { argv, cwd: init.cwd });
     const answer = answers.get(argv.join(" "));
     if (answer === "hang") return new Promise<never>(() => undefined);
+    if (answer === "reject") throw new Error("spawn git ENOENT");
     return answer ?? { exitCode: 1, stdout: "", stderr: "not a repository" };
   };
   return { ran, answers, files, fs: { read }, process: { run } };
@@ -116,6 +117,7 @@ test("1.1 · Each recorded classic event reaches the tool server's hook_event to
     ];
     for (const [event, e] of events) assert.deepEqual(await raise(event, e), e, event);
     assert.deepEqual(sent.filter((one) => one.tool === "hook_event").map((one) => (one.args?.input as Input).hook_event_name), events.map(([event]) => event));
+    assert.deepEqual(sent.filter((one) => one.tool !== "hook_event").map((one) => one.tool), ["heartbeat"], "the SessionStart's start-facts beat, and no other call");
   }
   {
     const { raise, sent } = loaded();
@@ -336,11 +338,48 @@ test("1.5 · After the SessionStart hooks beneath it have run, the mod sends one
   }
   {
     const { raise, sent, answers, files } = loaded();
-    answers.set("git rev-parse HEAD", { exitCode: 128, stdout: "", stderr: "fatal: not a git repository" });
+    answers.set("git rev-parse HEAD", { exitCode: 128, stdout: "fatal: not a git repository\n", stderr: "" });
     answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
     files.set(RECORD, JSON.stringify({ ok: true }));
     await raise("SessionStart", startEvent);
     assert.deepEqual(started(sent)?.started, { hook: { ok: true } }, "a failed git: no head, and no library the record does not name");
+  }
+  {
+    const { raise, sent, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", "reject");
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, JSON.stringify({ ok: true, library: { reachable: true } }));
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { hook: { ok: true }, library: { reachable: true } }, "a git that cannot run: no head, the outcome still read");
+  }
+  {
+    const { raise, sent, answers } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    answers.set(GIT_PATH, "reject");
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { head: "abc123" }, "the record's path unreadable: no outcome");
+  }
+  for (const [why, text] of [["not JSON", "{not json"], ["an ok that is no boolean", JSON.stringify({ ok: "yes", library: { reachable: "yes" } })]] as const) {
+    const { raise, sent, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, text);
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { head: "abc123" }, `a record that is ${why}: hook and library left out, never guessed`);
+  }
+  for (const [why, head, path] of [
+    ["both git calls failing", { exitCode: 1, stdout: "", stderr: "x" }, { exitCode: 1, stdout: "", stderr: "x" }],
+    ["both git calls printing nothing", { exitCode: 0, stdout: "\n", stderr: "" }, { exitCode: 0, stdout: "", stderr: "" }],
+    ["both git calls rejecting", "reject", "reject"],
+    ["no record where git points", { exitCode: 1, stdout: "", stderr: "x" }, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" }],
+  ] as const) {
+    const { raise, sent, answers } = loaded();
+    answers.set("git rev-parse HEAD", head);
+    answers.set(GIT_PATH, path);
+    await raise("SessionStart", startEvent);
+    const args = started(sent);
+    assert.equal(args?.session, "session-1", `${why}: the beat is still sent`);
+    assert.equal(Object.hasOwn(args ?? {}, "started"), false, `${why}: no fact readable, so no started at all`);
   }
   {
     const { reply, sent, answers } = loaded();

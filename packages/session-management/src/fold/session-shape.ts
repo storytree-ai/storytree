@@ -1,4 +1,5 @@
 import type { Tier } from "@storytree/project-and-caller/caller";
+import type { Beat } from "../activity/session-beats.js";
 
 export type SessionState = "working" | "waiting" | "ended" | "gone";
 export type Listing = "listed" | "done" | "hidden";
@@ -65,4 +66,5 @@ export interface SessionOptions {
   readonly now?: Date;
   readonly quietMs?: number;
   readonly leaveMs?: number;
+  readonly beats?: ReadonlyMap<string, Beat>;
 }

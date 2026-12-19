@@ -150,6 +150,34 @@ test("3.8 · a refusal the dispatcher observes while no slot is free is said the
   assert.deepEqual(lines.filter((line) => line.includes("refused")), [`2026-10-08T04:05:00Z ${refusal}`], "the next free pass did not say it again");
 });
 
+test("3.8 · a refusal the dispatcher first observes at a free-slot pass, with no full pass before it, is said at that pass with its time, and once", async () => {
+  const lines = [], ends = new Map();
+  let engines = 0, looks = 0, stop = false, claims = [], at = now();
+  const freePassAt = now() + 5 * 60_000;
+  const seen = [];
+  const code = await runPool({
+    survey: async () => poolWork(["c"], { claims }), maxLanes: async () => 1, count: async () => engines,
+    stopFile: "/lanes/pool-stop", exists: async () => stop, now: () => at, say: (line) => lines.push(line),
+    launch: (one, { engineUp }) => new Promise((done) => { engines += 1; engineUp(); ends.set(one.id, done); }),
+    sleep: async () => {
+      looks += 1;
+      await new Promise((go) => setImmediate(go));
+      seen.push([...lines]);
+      if (looks === 1) {
+        engines = 0; ends.get("c")(0);
+        claims = [{ increment: "c", session: "other", holder: "live", since: "2026-10-08T03:00:00Z" }];
+        at = freePassAt;
+      } else if (looks === 2) {
+        at = freePassAt + 5 * 60_000;
+      } else stop = true;
+    },
+  });
+  assert.equal(code, 0);
+  const refusal = `refused c: claimed by live session other; retried once that claim clears`;
+  assert.deepEqual(seen[1].filter((line) => line.includes("refused")), [`2026-10-08T04:05:00Z ${refusal}`], "the free pass that read the claim said the refusal, with its own time");
+  assert.deepEqual(lines.filter((line) => line.includes("refused")), [`2026-10-08T04:05:00Z ${refusal}`], "a later free pass did not say it again");
+});
+
 test("3.45 · the survey carries no body: `pool` reads a picked increment's body by id to choose its brief, leaves one whose body is unread for the next survey, and surveys the cloud lanes' increments by id", async (t) => {
   const asked = [], bodies = [];
   const b = await box(t, {

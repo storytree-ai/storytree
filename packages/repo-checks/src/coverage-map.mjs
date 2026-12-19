@@ -75,6 +75,38 @@ export function browserProofs(pkgDir) {
   }
 }
 
+function captureFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    if (entry.name === "node_modules") return [];
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? captureFiles(full) : [full];
+  });
+}
+
+export function staleBrowserCoverage(root, stories) {
+  const problems = [];
+  for (const story of stories) {
+    const pkgDir = path.join(root, "packages", story);
+    const proofs = browserProofs(pkgDir);
+    const captures = captureFiles(path.join(pkgDir, "testing"));
+    for (const [proof, files] of Object.entries(proofs)) {
+      const missing = Object.keys(files).filter(file => !existsSync(path.join(pkgDir, file)));
+      if (missing.length === 0) continue;
+      const recorders = captures
+        .filter(file => readFileSync(file, "utf8").includes(proof))
+        .map(file => path.relative(root, file).split(path.sep).join("/"));
+      for (const file of missing) {
+        const named = `packages/${story}/${file}`;
+        problems.push(recorders.length > 0
+          ? `${named} is recorded in ${BROWSER_FILE} under "${proof}" but no longer exists: rerun ${recorders.join(", ")} to re-record it`
+          : `${named} is recorded in ${BROWSER_FILE} under "${proof}" but no longer exists, and no capture under packages/${story}/testing/ records that proof: remove the stale entry from ${BROWSER_FILE}`);
+      }
+    }
+  }
+  return problems;
+}
+
 export function sorted(tally) {
   return Object.fromEntries([...tally].sort(([a], [b]) => a.localeCompare(b)).map(([file, counts]) => [file, Object.fromEntries([...counts].sort(([a], [b]) => Number(a) - Number(b)))]));
 }

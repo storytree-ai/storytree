@@ -310,7 +310,7 @@ export function connectCloud({
     }
     if (!result.ok) {
       log(`provision-worktree: storytree ${args.join(" ")} failed (exit ${result.code}); set it by hand (packages/library-host/README.md)`);
-      return { ok: false, done: false };
+      return { ok: false, done: false, why: `storytree ${args.join(" ")} failed (exit ${result.code})` };
     }
   }
   return { ok: true, done: true };
@@ -550,13 +550,44 @@ export function check({ root = repoRoot, install = pnpmInstall, log = () => {} }
   return refusal ? 1 : 0;
 }
 
+function installMessage(result, root) {
+  return result.message ??
+    `This worktree (${root}) ${WHAT_HAPPENED[result.condition]}. Run \`pnpm install\` in ${root} before ` +
+    "any pnpm, tsx or test command: until then they fail with errors such as ERR_MODULE_NOT_FOUND or " +
+    "TS2307 that name the wrong cause.";
+}
+
+const RECORD_FOLDER = "storytree-session-start";
+const RECORD_KEEP_MS = 24 * 60 * 60 * 1000;
+
+export function recordOutcome({ root = repoRoot, session, outcome }) {
+  if (typeof session !== "string" || session === "" || /[\\/]/.test(session) || session.startsWith(".")) return;
+  const folder = gitIn(root, ["rev-parse", "--path-format=absolute", "--git-path", RECORD_FOLDER]);
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  const now = Date.now();
+  for (const name of readdirSync(folder)) {
+    const file = path.join(folder, name);
+    try {
+      if (now - statSync(file).mtimeMs > RECORD_KEEP_MS) rmSync(file, { force: true });
+    } catch {
+    }
+  }
+  writeFileSync(path.join(folder, `${session}.json`), JSON.stringify(outcome));
+}
+
+function sessionOf(stdin) {
+  try {
+    if (stdin.isTTY) return undefined;
+    const id = JSON.parse(readFileSync(0, "utf8")).session_id;
+    return typeof id === "string" ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function hookOutput(result, root, notes = []) {
-  const install = result.ok
-    ? []
-    : [result.message ??
-      `This worktree (${root}) ${WHAT_HAPPENED[result.condition]}. Run \`pnpm install\` in ${root} before ` +
-      "any pnpm, tsx or test command: until then they fail with errors such as ERR_MODULE_NOT_FOUND or " +
-      "TS2307 that name the wrong cause."];
+  const install = result.ok ? [] : [installMessage(result, root)];
   const additionalContext = [...install, ...notes].join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } });
@@ -585,13 +616,26 @@ if (isEntry()) {
     cloudMain({ root, log });
     const result = provision({ root, log });
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+    const session = hook ? sessionOf(process.stdin) : undefined;
     let loaded = {};
+    let joined;
     if (result.ok) {
-      connectCloud({ root, log });
+      joined = connectCloud({ root, log });
       loaded = cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log });
     }
     const notes = [node.message, loaded.message, pinnedNode({ root })].filter(Boolean);
     const output = hook ? hookOutput(result, root, notes) : "";
+    if (session !== undefined) {
+      const errors = [result.ok ? undefined : installMessage(result, root), node.message, joined?.why, loaded.message].filter(Boolean);
+      const outcome = { ok: result.ok && errors.length === 0 && loaded.ok !== false };
+      if (errors.length > 0) outcome.error = errors.join("\n");
+      if (joined?.ok && joined.done) outcome.library = { reachable: true };
+      else if (joined?.ok === false) outcome.library = { reachable: false, error: joined.why };
+      try {
+        recordOutcome({ root, session, outcome });
+      } catch {
+      }
+    }
     if (output) process.stdout.write(`${output}\n`);
     process.exitCode = hook ? 0 : result.code;
   }

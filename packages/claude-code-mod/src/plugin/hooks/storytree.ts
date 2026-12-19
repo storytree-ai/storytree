@@ -3,7 +3,14 @@ export interface Engine {
   readonly session: { id(): Promise<string>; cwd(): Promise<string>; usage(): Promise<Usage> };
   readonly clock: { now(): Promise<number>; after(ms: number, fn: () => void): Timer; every(ms: number, fn: () => void): Timer };
   readonly env: { get(name: string): Promise<string | undefined> };
-  readonly fs: { write(path: string, text: string): Promise<void> };
+  readonly fs: { write(path: string, text: string): Promise<void>; read(path: string): Promise<string> };
+  readonly process: { run(argv: readonly string[], init?: { cwd?: string }): Promise<{ exitCode: number; stdout: string; stderr: string }> };
+}
+
+export interface Started {
+  head?: string;
+  hook?: { ok: boolean; error?: string };
+  library?: { reachable: boolean; error?: string };
 }
 
 export interface Usage {
@@ -70,7 +77,11 @@ export function register(on: On): void {
   const fired: Fired = {};
   // eslint-disable-next-line storytree/no-comments -- a refactor into a loop passes the tests but breaks real Claude Code
   // Each event is named as a literal: the engine reads which events a module hooks from its source.
-  on("classic.SessionStart", ($, e, next) => forward("SessionStart", $, e, next, seen));
+  on("classic.SessionStart", async ($, e, next) => {
+    const result = await forward("SessionStart", $, e, next, seen);
+    void startBeat($, e, fired);
+    return result;
+  });
   on("classic.SessionEnd", ($, e, next) => forward("SessionEnd", $, e, next, seen));
   on("classic.UserPromptSubmit", ($, e, next) => {
     remember(e, fired);
@@ -166,6 +177,45 @@ async function beat($: Engine, fired: Fired): Promise<void> {
   try {
     const [session, cwd, lane] = await Promise.all([$.session.id(), $.session.cwd(), isLane($)]);
     await deliver($, HEARTBEAT, { session, cwd, ...(lane ? { lane: true } : {}), ...(fired.increment === undefined ? {} : { increment: fired.increment }) }, DELIVERY_WAIT_MS);
+  } catch {}
+}
+
+async function output($: Engine, cwd: string, argv: readonly string[]): Promise<string | undefined> {
+  try {
+    const done = await $.process.run(argv, { cwd });
+    const text = done.stdout.trim();
+    return done.exitCode === 0 && text !== "" ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function recordedOutcome($: Engine, cwd: string, session: string): Promise<Started> {
+  try {
+    const file = await output($, cwd, ["git", "rev-parse", "--path-format=absolute", "--git-path", `storytree-session-start/${session}.json`]);
+    if (file === undefined) return {};
+    const record = JSON.parse(await $.fs.read(file)) as { ok?: unknown; error?: unknown; library?: { reachable?: unknown; error?: unknown } };
+    const facts: Started = {};
+    if (typeof record.ok === "boolean") facts.hook = { ok: record.ok, ...(typeof record.error === "string" ? { error: record.error } : {}) };
+    if (typeof record.library?.reachable === "boolean") facts.library = { reachable: record.library.reachable, ...(typeof record.library.error === "string" ? { error: record.library.error } : {}) };
+    return facts;
+  } catch {
+    return {};
+  }
+}
+
+async function startBeat($: Engine, e: Input, fired: Fired): Promise<void> {
+  try {
+    const session = typeof e.session_id === "string" ? e.session_id : await $.session.id();
+    const cwd = typeof e.cwd === "string" ? e.cwd : await $.session.cwd();
+    const [head, recorded, lane] = await Promise.all([output($, cwd, ["git", "rev-parse", "HEAD"]), recordedOutcome($, cwd, session), isLane($)]);
+    const started: Started = { ...(head === undefined ? {} : { head }), ...recorded };
+    await deliver(
+      $,
+      HEARTBEAT,
+      { session, cwd, ...(lane ? { lane: true } : {}), ...(fired.increment === undefined ? {} : { increment: fired.increment }), ...(Object.keys(started).length === 0 ? {} : { started }) },
+      DELIVERY_WAIT_MS,
+    );
   } catch {}
 }
 

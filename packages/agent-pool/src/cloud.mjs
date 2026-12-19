@@ -216,12 +216,22 @@ const firstRecord = (lines) => {
   return {};
 };
 
+function startedText(started) {
+  if (!started) return "start facts not recorded";
+  const { head, hook, library } = started;
+  return [
+    head ? `started on ${head}` : "head not recorded",
+    hook ? (hook.ok ? "SessionStart hook ok" : `SessionStart hook failed${hook.error ? `: ${hook.error}` : ""}`) : "no SessionStart hook outcome recorded",
+    library ? (library.reachable ? "library reachable" : `library not reachable${library.error ? `: ${library.error}` : ""}`) : "library not checked",
+  ].join(", ");
+}
+
 async function laneText(log, project, session, beat, lines) {
   const state = beat ? `last beat ${beat.at}, ${beat.ended ? `ended ${beat.ended}` : "not ended"}` : "no beat";
   const raw = (await log.transcripts.text(project, session))?.split("\n").filter(Boolean) ?? [];
   const first = firstRecord(raw);
   const facts = [first.version ? `version ${first.version}` : undefined, first.gitBranch ? `branch ${first.gitBranch}` : undefined].filter(Boolean);
-  return [`${session}: ${state}`, ...(facts.length ? [`  ${facts.join(", ")}`] : []), ...(lines > 0 ? raw.slice(-lines) : [])].join("\n");
+  return [`${session}: ${state}`, ...(facts.length ? [`  ${facts.join(", ")}`] : []), `  ${startedText(beat?.started)}`, ...(lines > 0 ? raw.slice(-lines) : [])].join("\n");
 }
 
 export async function cloudLog(log, project, increment, { lines = 20 } = {}) {

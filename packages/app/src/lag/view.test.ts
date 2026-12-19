@@ -192,7 +192,7 @@ test("5.1 · a question its user unfolds is a reading once its text is shown, na
   left.hideAnswer("question_b", false);
   for (const at of [1040, 1056, 1073]) on.frame(at);
   on.click(5000);
-  for (const at of [5016, 5033, 5050]) on.frame(at);
+  for (const at of [5016, 5033, 5050, 5000 + 10_001]) on.frame(at);
   assert.deepEqual(names(), [["open-arc-question", 40]]);
 });
 

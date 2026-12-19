@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { Verb, VerbContext, VerbFamily, VerbInputs } from "@storytree/library/verbs";
 
-import type { TwinPair } from "./twins.js";
+import type { MergedTwin } from "./merge.js";
 
 const inputs = {
   node: { kind: "text", word: 0, describe: "the node to list twins in: a folder under packages/" },
@@ -16,7 +16,8 @@ const inputs = {
 
 const place = (fn: { file: string; line: number; name: string }): string => `${fn.file}:${fn.line} ${fn.name}`;
 
-const pairLine = (pair: TwinPair): string => `${pair.similarity === undefined ? "-" : pair.similarity.toFixed(3)}  ${pair.found.join("+")}  ${place(pair.a)}  ${place(pair.b)}`;
+const pairLine = ({ similarity, pass, found, a, b, step }: MergedTwin): string =>
+  [similarity === undefined ? "-" : similarity.toFixed(3), pass, found.length === 0 ? "-" : found.join("+"), place(a), place(b), ...(step ? [step.stepA.code.replace(/\s+/g, " ").slice(0, 120)] : [])].join("  ");
 
 async function setting(name: string, given: string | undefined): Promise<number | undefined> {
   if (given === undefined) return undefined;
@@ -56,17 +57,17 @@ const twins: Verb<typeof inputs, VerbContext> = {
       throw new VerbRefusal(`${input.node} is not a folder under packages/ here.`, { misuse: true });
     }
     if (input.steps) return stepsAnswer(input.node, nodeFolder, input["min-weight"], input["min-overlap"], input.json);
-    const [{ readNodeFunctions }, { describeFunctions }, { claudeDescriber }, { twinList }] = await Promise.all([import("./functions.js"), import("./describe.js"), import("./claude-describer.js"), import("./twins.js")]);
+    const [{ readNodeFunctions }, { describeFunctions }, { claudeDescriber }, { twinList }, { readNodeSteps, stepTwins }, { mergeTwins }] = await Promise.all([import("./functions.js"), import("./describe.js"), import("./claude-describer.js"), import("./twins.js"), import("./steps.js"), import("./merge.js")]);
     const functions = await readNodeFunctions(nodeFolder, input.node);
     const failures = input["no-describe"] ? [] : (await describeFunctions(context.library, functions, claudeDescriber())).failures;
     const described = await context.library.functionDescriptions([...new Set(functions.map(({ hash }) => hash))]);
     const texts = [...new Set([...described.values()].map(({ description }) => description))];
     const embedded = texts.length === 0 ? [] : await context.library.embedTexts(texts);
     const vectors = new Map(texts.map((text, index) => [text, embedded[index]!] as const));
-    const pairs = twinList(functions, ({ hash }) => vectors.get(described.get(hash)?.description ?? ""));
+    const pairs = mergeTwins(twinList(functions, ({ hash }) => vectors.get(described.get(hash)?.description ?? "")), stepTwins(await readNodeSteps(nodeFolder, input.node)));
     const counts = { functions: functions.length, described: functions.filter(({ hash }) => described.has(hash)).length };
     if (input.json) {
-      return { text: JSON.stringify({ node: input.node, ...counts, failures, pairs: pairs.map(({ a, b, similarity, found }) => ({ a: place(a), b: place(b), similarity, found })) }, null, 2) };
+      return { text: JSON.stringify({ node: input.node, ...counts, failures, pairs: pairs.map(({ a, b, pass, similarity, found, step }) => ({ a: place(a), b: place(b), pass, similarity, found, ...step })) }, null, 2) };
     }
     const head = `${input.node}: ${counts.functions} functions, ${counts.described} described, ${counts.functions - counts.described} without a description, ${pairs.length} pairs`;
     return { text: [head, ...failures.map((failure) => `describe failed: ${failure}`), ...pairs.map(pairLine)].join("\n") };

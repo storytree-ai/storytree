@@ -182,6 +182,53 @@ test("3.44 the tool server's heartbeat tool records a session's beat for the pro
   }
 });
 
+test("3.82 · The heartbeat tool takes a session's start facts, and the log keeps the first ones its beats carry: a later beat with none or with others neither clears nor replaces them, and the beats read by session and by increment carry them", async () => {
+  const project = uniqueProjectName();
+  const was = process.env.STORYTREE_HOME;
+  try {
+    await withTempDir(async (dir) => {
+      process.env.STORYTREE_HOME = storytreeHome(dir, true);
+      const folder = await projectFolder(dir, project);
+      const log = await openActivityLog(testServerUrl(), { machine: MACHINE });
+      try {
+        type Started = { head?: string; hook?: { ok: boolean; error?: string }; library?: { reachable: boolean; error?: string } };
+        type Beat = (args: { session: string; cwd: string; increment?: string; started?: Started }, call: { reach: ReachLog; locate: undefined }) => Promise<{ data?: Record<string, unknown> }>;
+        let heartbeat: Beat | undefined;
+        hookTools().registerHarnessTools?.((name, _description, _input, act) => { if (name === "heartbeat") heartbeat = act as unknown as Beat; });
+        const session = `${project}-starting`;
+        const increment = "increment_0123456789ab";
+        const beat = async (args: { increment?: string; started?: Started }) => (await heartbeat!({ session, cwd: folder, ...args }, { reach: async () => log, locate: undefined })).data;
+        const read = async () => (await log.beats.of(project, [session])).get(session);
+
+        assert.deepEqual(await beat({ increment }), { recorded: true });
+        assert.equal((await read())?.started, undefined, "a session whose beats carry none has none");
+
+        const first: Started = { head: "4f2a9c1d", hook: { ok: false, error: "pnpm install failed (exit 1)" }, library: { reachable: false, error: "storytree settings set library failed (exit 3)" } };
+        assert.deepEqual(await beat({ started: first }), { recorded: true });
+        assert.deepEqual((await read())?.started, first);
+        assert.deepEqual((await log.beats.ofIncrements(project, [increment])).get(increment)?.started, first, "read by increment");
+
+        assert.deepEqual(await beat({}), { recorded: true });
+        assert.deepEqual((await read())?.started, first, "a later beat with none keeps them");
+        assert.deepEqual(await beat({ started: { head: "other", hook: { ok: true }, library: { reachable: true } } }), { recorded: true });
+        assert.deepEqual((await read())?.started, first, "a later beat with others keeps the first");
+        assert.deepEqual((await log.beats.ofIncrements(project, [increment])).get(increment)?.started, first);
+
+        const direct = `${project}-direct`;
+        await log.beats.beat(project, direct, { started: { head: "abc123" } });
+        await log.beats.beat(project, direct, { started: { head: "def456", hook: { ok: true } } });
+        assert.deepEqual((await log.beats.of(project, [direct])).get(direct)?.started, { head: "abc123" });
+      } finally {
+        await log.close();
+      }
+    });
+  } finally {
+    if (was === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = was;
+    await dropTestProjects([project]);
+  }
+});
+
 test("3.56 what a hook reads from the library is counted as its event's, and recorded beside the log in its machine's total for the day", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {

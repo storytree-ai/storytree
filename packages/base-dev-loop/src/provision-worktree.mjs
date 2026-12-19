@@ -6,6 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { floorRefusal } from "./node-runtime.mjs";
+import { recordSession } from "./session-outcome.mjs";
 
 if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath ??= "1";
 
@@ -310,7 +311,7 @@ export function connectCloud({
     }
     if (!result.ok) {
       log(`provision-worktree: storytree ${args.join(" ")} failed (exit ${result.code}); set it by hand (packages/library-host/README.md)`);
-      return { ok: false, done: false };
+      return { ok: false, done: false, why: `storytree ${args.join(" ")} failed (exit ${result.code})` };
     }
   }
   return { ok: true, done: true };
@@ -550,13 +551,15 @@ export function check({ root = repoRoot, install = pnpmInstall, log = () => {} }
   return refusal ? 1 : 0;
 }
 
+function installMessage(result, root) {
+  return result.message ??
+    `This worktree (${root}) ${WHAT_HAPPENED[result.condition]}. Run \`pnpm install\` in ${root} before ` +
+    "any pnpm, tsx or test command: until then they fail with errors such as ERR_MODULE_NOT_FOUND or " +
+    "TS2307 that name the wrong cause.";
+}
+
 export function hookOutput(result, root, notes = []) {
-  const install = result.ok
-    ? []
-    : [result.message ??
-      `This worktree (${root}) ${WHAT_HAPPENED[result.condition]}. Run \`pnpm install\` in ${root} before ` +
-      "any pnpm, tsx or test command: until then they fail with errors such as ERR_MODULE_NOT_FOUND or " +
-      "TS2307 that name the wrong cause."];
+  const install = result.ok ? [] : [installMessage(result, root)];
   const additionalContext = [...install, ...notes].join("\n\n");
   if (!additionalContext) return "";
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } });
@@ -568,6 +571,22 @@ function isEntry() {
   } catch {
     return false;
   }
+}
+
+function collectStdin(limitMs) {
+  if (process.stdin.isTTY) return Promise.resolve("");
+  return new Promise((resolve) => {
+    const chunks = [];
+    const finish = () => {
+      clearTimeout(timer);
+      process.stdin.destroy();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const timer = setTimeout(finish, limitMs);
+    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    process.stdin.on("end", finish);
+    process.stdin.on("error", finish);
+  });
 }
 
 if (isEntry()) {
@@ -585,13 +604,12 @@ if (isEntry()) {
     cloudMain({ root, log });
     const result = provision({ root, log });
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-    let loaded = {};
-    if (result.ok) {
-      connectCloud({ root, log });
-      loaded = cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log });
-    }
+    const joined = result.ok ? connectCloud({ root, log }) : undefined;
+    const loaded = result.ok ? cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log }) : {};
     const notes = [node.message, loaded.message, pinnedNode({ root })].filter(Boolean);
     const output = hook ? hookOutput(result, root, notes) : "";
+    const input = hook ? await collectStdin(2000) : "";
+    if (hook) recordSession({ root, stdin: { isTTY: process.stdin.isTTY, read: () => input }, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
     if (output) process.stdout.write(`${output}\n`);
     process.exitCode = hook ? 0 : result.code;
   }

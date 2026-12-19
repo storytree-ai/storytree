@@ -38,11 +38,16 @@ export function hookTools(): ToolExtension {
         ended: z.boolean().optional().describe("The session ended: its last word"),
         lane: z.boolean().optional().describe("The session is a pool lane's engine, which messages may be sent to"),
         increment: z.string().min(1).optional().describe("The increment the session's fire named, kept by later beats that name none"),
-      }), async ({ session, cwd, ended, lane, increment }, { reach, locate }) => {
+        started: z.object({
+          head: z.string().min(1).optional(),
+          hook: z.object({ ok: z.boolean(), error: z.string().optional() }).optional(),
+          library: z.object({ reachable: z.boolean(), error: z.string().optional() }).optional(),
+        }).optional().describe("What the harness found as the session started: the head commit, the SessionStart hook's outcome and whether the library was reachable; the first a session sends is kept"),
+      }), async ({ session, cwd, ended, lane, increment, started }, { reach, locate }) => {
         const where = route(cwd, locate);
         if (where.status !== "routed") return { text: "", data: { recorded: false } };
         try {
-          await (await reach(where)).beats.beat(where.project, session, { ended: ended === true, lane: lane === true, ...(increment === undefined ? {} : { increment }) });
+          await (await reach(where)).beats.beat(where.project, session, { ended: ended === true, lane: lane === true, ...(increment === undefined ? {} : { increment }), ...(started === undefined ? {} : { started }) });
           return { text: "", data: { recorded: true } };
         } catch {
           return { text: "", data: { recorded: false } };

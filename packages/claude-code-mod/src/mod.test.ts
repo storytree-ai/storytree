@@ -9,6 +9,25 @@ import { FUNCTION_HOOKS, PLUGIN_FOLDER, SESSION_FILE } from "./index.mjs";
 
 type Hook = (engine: Engine, e: Input, next: (e: Input) => Promise<unknown>) => Promise<unknown>;
 
+function fakeHost() {
+  const ran: { argv: readonly string[]; cwd?: string }[] = [];
+  const answers = new Map<string, { exitCode: number; stdout: string; stderr: string } | "hang" | "reject">();
+  const files = new Map<string, string>();
+  const read = async (file: string) => {
+    const text = files.get(file);
+    if (text === undefined) throw new Error(`ENOENT: ${file}`);
+    return text;
+  };
+  const run = async (argv: readonly string[], init?: { cwd?: string }) => {
+    ran.push(init?.cwd === undefined ? { argv } : { argv, cwd: init.cwd });
+    const answer = answers.get(argv.join(" "));
+    if (answer === "hang") return new Promise<never>(() => undefined);
+    if (answer === "reject") throw new Error("spawn git ENOENT");
+    return answer ?? { exitCode: 1, stdout: "", stderr: "not a repository" };
+  };
+  return { ran, answers, files, fs: { read }, process: { run } };
+}
+
 function loaded(answer: () => Promise<unknown> = async () => ({ content: [] }), after: Engine["clock"]["after"] = (ms, fn) => {
   const timer = setTimeout(fn, ms);
   return { cancel: () => clearTimeout(timer) };
@@ -20,6 +39,7 @@ function loaded(answer: () => Promise<unknown> = async () => ({ content: [] }), 
   const timers: { ms: number; fn: () => void; cancelled: boolean }[] = [];
   const env = new Map<string, string>();
   const written = new Map<string, string>();
+  const host = fakeHost();
   let id = "session-1";
   let usage: Usage = { startedAt: 1_000, context: { window: 200_000 }, rateLimits: [] };
   let now = 5_000;
@@ -42,7 +62,8 @@ function loaded(answer: () => Promise<unknown> = async () => ({ content: [] }), 
       },
     },
     env: { get: async (name) => env.get(name) },
-    fs: { write: async (file, text) => void written.set(file, text) },
+    fs: { write: async (file, text) => void written.set(file, text), read: host.fs.read },
+    process: host.process,
   };
   const raise = async (event: string, e: Input) => {
     const hook = hooks.get(`classic.${event}`);
@@ -71,7 +92,7 @@ function loaded(answer: () => Promise<unknown> = async () => ({ content: [] }), 
     assert.ok(hook, `the module hooks classic.${event}`);
     return hook(engine, e, async () => beneath);
   };
-  return { raise, reply, own, tick, happened, sent, timers, env, written, become: (next: string) => void (id = next), measure: (next: Usage) => void (usage = next) };
+  return { raise, reply, own, tick, happened, sent, timers, env, written, ran: host.ran, answers: host.answers, files: host.files, become: (next: string) => void (id = next), measure: (next: Usage) => void (usage = next) };
 }
 
 const base = { session_id: "session-1", transcript_path: "/home/dev/.claude/projects/p/session-1.jsonl", cwd: "/work/site", permission_mode: "default" };
@@ -95,7 +116,8 @@ test("1.1 · Each recorded classic event reaches the tool server's hook_event to
       ["SessionEnd", { ...base, hook_event_name: "SessionEnd", reason: "other" }],
     ];
     for (const [event, e] of events) assert.deepEqual(await raise(event, e), e, event);
-    assert.deepEqual(sent.map((one) => (one.args?.input as Input).hook_event_name), events.map(([event]) => event));
+    assert.deepEqual(sent.filter((one) => one.tool === "hook_event").map((one) => (one.args?.input as Input).hook_event_name), events.map(([event]) => event));
+    assert.deepEqual(sent.filter((one) => one.tool !== "hook_event").map((one) => one.tool), ["heartbeat"], "the SessionStart's start-facts beat, and no other call");
   }
   {
     const { raise, sent } = loaded();
@@ -269,6 +291,116 @@ test("1.4 · A prompt carrying a routine fire payload that names an increment ta
 });
 
 const turn = (turnId: string, reason: string, extra: Input = {}): Input => ({ answer: "", durationMs: 10, isAborted: reason === "aborted", turnId, reason, ...extra });
+
+const GIT_PATH = "git rev-parse --path-format=absolute --git-path storytree-session-start/session-1.json";
+const RECORD = "/work/site/.git/storytree-session-start/session-1.json";
+const startEvent = { ...base, hook_event_name: "SessionStart", source: "startup" };
+
+function started(sent: { tool: string; args: Record<string, unknown> | undefined }[]) {
+  const beats = sent.filter((one) => one.tool === "heartbeat");
+  assert.equal(beats.length, 1, "one beat after the SessionStart hooks");
+  return beats[0]?.args;
+}
+
+test("1.5 · After the SessionStart hooks beneath it have run, the mod sends one beat whose started carries the head commit, the hook's recorded outcome and the library's reachability, each left out when it cannot be read; the hook's own result is returned and the start is not held up", { timeout: 20_000 }, async () => {
+  {
+    const { reply, sent, happened, ran, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "4f2a9c1d\n", stderr: "" });
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, JSON.stringify({ ok: false, error: "pnpm install failed (exit 1)", library: { reachable: false, error: "storytree settings set library failed (exit 3)" } }));
+    assert.deepEqual(await reply("SessionStart", startEvent, { hookSpecificOutput: "beneath" }), { hookSpecificOutput: "beneath" }, "the hook's own result");
+    await new Promise((resolve) => setImmediate(resolve));
+    const args = started(sent);
+    assert.equal(args?.session, "session-1");
+    assert.deepEqual(args?.started, {
+      head: "4f2a9c1d",
+      hook: { ok: false, error: "pnpm install failed (exit 1)" },
+      library: { reachable: false, error: "storytree settings set library failed (exit 3)" },
+    });
+    assert.deepEqual(ran.map((one) => [one.argv.join(" "), one.cwd]).sort(), [["git rev-parse HEAD", "/work/site"], [GIT_PATH, "/work/site"]].sort());
+    assert.deepEqual(happened, ["delivered", "delivered"], "the start event, then the beat");
+  }
+  {
+    const { raise, sent, happened, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, JSON.stringify({ ok: true, library: { reachable: true } }));
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { head: "abc123", hook: { ok: true }, library: { reachable: true } });
+    assert.deepEqual(happened, ["delivered", "beneath", "delivered"], "the beat follows the hooks beneath");
+  }
+  {
+    const { raise, sent, answers } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { head: "abc123" }, "no record: hook and library left out");
+  }
+  {
+    const { raise, sent, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 128, stdout: "fatal: not a git repository\n", stderr: "" });
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, JSON.stringify({ ok: true }));
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { hook: { ok: true } }, "a failed git: no head, and no library the record does not name");
+  }
+});
+
+test("1.5 · A fact the mod cannot read (git failing, rejecting or printing nothing; a record missing, not JSON or of the wrong shape) is left out, the beat carries no started when none is readable, a lane's start beat says it is a lane, and a git that never answers does not hold up the start", { timeout: 20_000 }, async () => {
+  {
+    const { raise, sent, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", "reject");
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, JSON.stringify({ ok: true, library: { reachable: true } }));
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { hook: { ok: true }, library: { reachable: true } }, "a git that cannot run: no head, the outcome still read");
+  }
+  {
+    const { raise, sent, answers } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    answers.set(GIT_PATH, "reject");
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { head: "abc123" }, "the record's path unreadable: no outcome");
+  }
+  for (const [why, text] of [["not JSON", "{not json"], ["an ok that is no boolean", JSON.stringify({ ok: "yes", library: { reachable: "yes" } })]] as const) {
+    const { raise, sent, answers, files } = loaded();
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    answers.set(GIT_PATH, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" });
+    files.set(RECORD, text);
+    await raise("SessionStart", startEvent);
+    assert.deepEqual(started(sent)?.started, { head: "abc123" }, `a record that is ${why}: hook and library left out, never guessed`);
+  }
+  for (const [why, head, path] of [
+    ["both git calls failing", { exitCode: 1, stdout: "", stderr: "x" }, { exitCode: 1, stdout: "", stderr: "x" }],
+    ["both git calls printing nothing", { exitCode: 0, stdout: "\n", stderr: "" }, { exitCode: 0, stdout: "", stderr: "" }],
+    ["both git calls rejecting", "reject", "reject"],
+    ["no record where git points", { exitCode: 1, stdout: "", stderr: "x" }, { exitCode: 0, stdout: `${RECORD}\n`, stderr: "" }],
+  ] as const) {
+    const { raise, sent, answers } = loaded();
+    answers.set("git rev-parse HEAD", head);
+    answers.set(GIT_PATH, path);
+    await raise("SessionStart", startEvent);
+    const args = started(sent);
+    assert.equal(args?.session, "session-1", `${why}: the beat is still sent`);
+    assert.equal(Object.hasOwn(args ?? {}, "started"), false, `${why}: no fact readable, so no started at all`);
+  }
+  for (const lane of [true, false]) {
+    const { raise, sent, env, answers } = loaded();
+    if (lane) env.set("STORYTREE_LANE_RUN", "lane-1");
+    answers.set("git rev-parse HEAD", { exitCode: 0, stdout: "abc123\n", stderr: "" });
+    await raise("SessionStart", startEvent);
+    const args = started(sent);
+    assert.equal(args?.lane, lane ? true : undefined, lane ? "a lane's start beat says it is a lane" : "outside a lane, no lane mark");
+    assert.equal(Object.hasOwn(args ?? {}, "lane"), lane);
+  }
+  {
+    const { reply, sent, answers } = loaded();
+    answers.set("git rev-parse HEAD", "hang");
+    answers.set(GIT_PATH, "hang");
+    assert.deepEqual(await reply("SessionStart", startEvent, { hookSpecificOutput: "beneath" }), { hookSpecificOutput: "beneath" });
+    assert.deepEqual(sent.filter((one) => one.tool === "heartbeat"), [], "the start did not wait for its facts");
+  }
+});
 
 test("3.1 · At each main-loop turn's end, and each minute while a turn runs when a figure moved, the session's usage reaches hook_event; an idle or ended session sends none", async () => {
   const { own, tick, sent, timers, measure } = loaded();

@@ -17,7 +17,7 @@ function probe(root) {
   writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
   const provisioner = path.join(root, "packages", "base-dev-loop", "src");
   mkdirSync(provisioner, { recursive: true });
-  for (const file of ["provision-worktree.mjs", "node-runtime.mjs"]) {
+  for (const file of ["provision-worktree.mjs", "node-runtime.mjs", "session-outcome.mjs"]) {
     cpSync(path.join(checkout, "packages", "base-dev-loop", "src", file), path.join(provisioner, file));
   }
 }

@@ -6,10 +6,36 @@ import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedS
 
 let ledger;
 let ids;
+let planIds;
+
+const PLANNED = "increment_7a7a7a7a7a7a";
+const PLAN_BRIEFED = "increment_8b8b8b8b8b8b";
+const PLAN_ONLY_TAKEN = "increment_9c9c9c9c9c9c";
+
+async function planHit(change, fields) {
+  const { rows } = await ledger.owner.query(
+    "INSERT INTO quality_hits (project, change, slice, check_id, file, line, found, answer, accepted) VALUES ('storytree', $1, 'plan', $2, $3, $4, $5, $6, $7) RETURNING id::text AS id",
+    [change, fields.check, fields.file, fields.line, fields.found, fields.answer ?? null, fields.accepted ?? false],
+  );
+  return rows[0].id;
+}
+
+async function planBrief(change, taken) {
+  await ledger.owner.query("INSERT INTO quality_briefs (project, change, iteration, taken_at) VALUES ('storytree', $1, 1, $2)", [change, taken ? new Date("2026-12-01T10:00:00Z") : null]);
+}
 
 before(async () => {
   ledger = await createLedger();
   ids = await seedLedger(ledger.owner);
+  planIds = {
+    unanswered: await planHit(`${PLANNED}/plan`, { check: "plan-architecture", file: "increment.md", line: 3, found: "the plan puts story code in the frame" }),
+    rejected: await planHit(`${PLANNED}/plan`, { check: "plan-scope", file: "increment.md", line: 9, found: "the plan names no capability", answer: "rejected" }),
+    accepted: await planHit(`${PLANNED}/plan`, { check: "plan-scope", file: "increment.md", line: 11, found: "an accepted rejection", answer: "rejected", accepted: true }),
+    fixed: await planHit(`${PLANNED}/plan`, { check: "plan-scope", file: "increment.md", line: 12, found: "a fixed plan finding", answer: "fixed" }),
+    otherIncrement: await planHit(`${PLAN_BRIEFED}/plan`, { check: "plan-scope", file: "increment.md", line: 1, found: "another increment's plan finding" }),
+  };
+  await planBrief(`${PLAN_BRIEFED}/plan`, false);
+  await planBrief(`${PLAN_ONLY_TAKEN}/plan`, true);
 });
 
 after(async () => {
@@ -118,6 +144,43 @@ test("4.49 each unreviewed slice is a problem naming the slice and the command t
   assert.equal(problems.length, 2);
   assert.ok(problems[0].includes(`storytree quality brief ${MINE} --slice code`), problems[0]);
   assert.ok(problems[1].includes(`storytree quality brief ${MINE} --slice test`), problems[1]);
+});
+
+test("4.51 a plan finding unanswered, or rejected and not accepted, stands in the plan slice of its own increment, in id order, with its check, file, line and what was found", async () => {
+  const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment: PLANNED, touched: [], handed: new Set() });
+  assert.deepEqual(standingRows(verdict), [
+    { id: planIds.unanswered, slice: "plan", check: "plan-architecture", file: "increment.md", line: 3, found: "the plan puts story code in the frame" },
+    { id: planIds.rejected, slice: "plan", check: "plan-scope", file: "increment.md", line: 9, found: "the plan names no capability" },
+  ]);
+  assert.deepEqual(verdict.unreviewed, []);
+});
+
+test("4.51 a standing plan finding is a problem naming its id, the plan review and what was found, never the whole change's review", async () => {
+  const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment: PLANNED, touched: [], handed: new Set() });
+  const problems = reviewProblems(PLANNED, verdict);
+  assert.equal(problems.length, 2);
+  for (const [problem, words] of [
+    [problems[0], [planIds.unanswered, "plan review", "plan-architecture", "increment.md:3", "the plan puts story code in the frame"]],
+    [problems[1], [planIds.rejected, "plan review", "plan-scope", "increment.md:9", "the plan names no capability"]],
+  ]) {
+    for (const word of words) assert.ok(problem.includes(word), `${JSON.stringify(problem)} names ${word}`);
+    assert.ok(!problem.includes("whole review"), problem);
+  }
+});
+
+test("4.51 an increment with no plan review taken has no unreviewed plan slice, whatever its slices touched, and a plan brief is never asked about", async () => {
+  assert.deepEqual(touchedSlices(["packages/till/src/drawer.test.mjs", "packages/till/src/drawer.mjs"]), both);
+  for (const increment of [MINE, PLAN_BRIEFED, "increment_999999999999"]) {
+    const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment, touched: both, handed: new Set() });
+    assert.ok(!verdict.unreviewed.includes("plan"), `${increment}: ${JSON.stringify(verdict.unreviewed)}`);
+    assert.deepEqual(reviewProblems(increment, { standing: [], unreviewed: verdict.unreviewed }).filter((problem) => problem.includes("plan")), []);
+  }
+  assert.deepEqual((await reviewVerdict(ledger.owner, { project: "storytree", increment: PLAN_BRIEFED, touched: both, handed: new Set() })).unreviewed, both);
+});
+
+test("4.51 a plan review taken does not stand in for the code or test review of the change", async () => {
+  const verdict = await reviewVerdict(ledger.owner, { project: "storytree", increment: PLAN_ONLY_TAKEN, touched: both, handed: new Set() });
+  assert.deepEqual(verdict, { standing: [], unreviewed: both });
 });
 
 test("4.48 a connection error on a review ledger client is absorbed rather than thrown as an unhandled error event", () => {

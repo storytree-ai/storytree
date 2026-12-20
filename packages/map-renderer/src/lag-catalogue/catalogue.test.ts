@@ -28,8 +28,11 @@ test("13.1 the lag catalogue names each action by what it opens, picks its islan
   assert.equal(isSettled({ start: "settled" }, { ...page, startSettled: false }), false, "the start's survey is still to come");
 
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
-  assert.deepEqual([...by.keys()], ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "close-panel",
+  assert.deepEqual([...by.keys()].filter(name => name !== "switch-to-library" && name !== "switch-to-stories"), ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "close-panel",
     "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
+  const order = [...by.keys()];
+  assert.ok(order.includes("switch-to-library") && order.includes("switch-to-stories"), "the two halves of library-and-back are catalogue actions");
+  assert.ok(order.indexOf("switch-to-library") < order.indexOf("close-panel") && order.indexOf("switch-to-stories") < order.indexOf("close-panel"), "tried before close-panel");
   assert.deepEqual(["open-fewest-island", "open-most-island", "open-named-island"].map(name => by.get(name)!.perform),
     [[{ kind: "island", island: "fewest" }], [{ kind: "island", island: "most" }], [{ kind: "island", island: { story: "The library" } }]]);
   assert.deepEqual(by.get("open-named-island")!.settled, { selected: "island", panel: "open", still: true });
@@ -53,7 +56,7 @@ test("13.1 the lag catalogue names each action by what it opens, picks its islan
   }
   assert.deepEqual(by.get("turn-library")!.setup.at(-1), { kind: "wait", until: { mode: "library", still: true } }, "turned once the Library is on show");
   assert.deepEqual([by.get("whole-map")!.setup.slice(-2), by.get("whole-map")!.perform, by.get("whole-map")!.settled],
-    [[{ kind: "key", key: "ArrowRight" }, { kind: "wait", until: { still: true } }], [{ kind: "click", selector: "button.whole-map" }], { still: true }]);
+    [[{ kind: "key", key: "ArrowRight" }, { kind: "wait", until: { still: true } }], [{ kind: "click", selector: "button.whole-map" }], { away: false, still: true }]);
 
   const times = [0, 16, 33, 50, 66, 150, 166, 183, 200, 216, 233, 250, 266, 283, 300, 316, 333, 350, 366, 383, 400];
   assert.deepEqual(turnFrames(times, 50), { p50: 17, p95: 17, max: 84, over: 1 });
@@ -133,4 +136,57 @@ test("13.1 the lag catalogue times switching the left panel's tab, opening an ar
   for (const name of ["switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question"]) {
     assert.deepEqual([by.get(name)!.budget, by.get(name)!.limitMs], [DEFAULT_BUDGET, 10_000], name);
   }
+});
+
+test("13.1 · the lag catalogue times each half of switching the map's face as its own action, each named in the field and settled on the mode it reaches", () => {
+  const by = new Map(CATALOGUE.map(action => [action.name, action]));
+  const reset = by.get("hover-sweep")!.setup;
+  const libraryOn = { kind: "wait", until: { mode: "library", still: true } };
+  const owner = { capability: "capability_8ffc78a4bad2", contract: "contract_c1a39674d85d" };
+
+  const toLibrary = by.get("switch-to-library");
+  assert.ok(toLibrary !== undefined, "switch-to-library is in the catalogue");
+  assert.deepEqual([toLibrary.setup, toLibrary.perform, toLibrary.settled, toLibrary.field, toLibrary.owner, toLibrary.budget, toLibrary.limitMs], [
+    reset, [{ kind: "click", selector: "[data-globe-switch=library]" }], { mode: "library", still: true }, "switch-to-library", owner, DEFAULT_BUDGET, 10_000]);
+
+  const toStories = by.get("switch-to-stories");
+  assert.ok(toStories !== undefined, "switch-to-stories is in the catalogue");
+  assert.deepEqual([toStories.setup, toStories.perform, toStories.settled, toStories.field, toStories.owner, toStories.budget, toStories.limitMs], [
+    [...reset, { kind: "click", selector: "[data-globe-switch=library]" }, libraryOn], [{ kind: "click", selector: "[data-globe-switch=stories]" }],
+    { mode: "forest", still: true }, "switch-to-stories", owner, DEFAULT_BUDGET, 10_000]);
+
+  const both = by.get("library-and-back")!;
+  assert.equal(both.field, undefined, "the pair is two acts, so the field does not name it");
+  assert.deepEqual(both.settled, { mode: "forest", still: true });
+});
+
+test("13.1 · the lag catalogue names the microscope drill, the fold open and the whole map in the field, settles the drill on a part picked and the whole map on the map's coming back, and leaves the fold click unnamed", () => {
+  const by = new Map(CATALOGUE.map(action => [action.name, action]));
+
+  const drill = by.get("drill-microscope")!;
+  assert.deepEqual([drill.field, drill.settled], ["drill-microscope", { part: "picked", panel: "open", still: true }]);
+  assert.deepEqual(drill.owner, { capability: "capability_f0ffead428df", contract: "contract_f93fcab7b3c3" });
+
+  assert.deepEqual([by.get("open-fold")!.field, by.get("open-contract")!.field], ["open-fold", "open-fold"], "one act: opening a fold");
+  assert.equal(by.get("click-fold")!.field, undefined, "a click on the first fold may close it, so it is not the open act");
+
+  const whole = by.get("whole-map")!;
+  assert.deepEqual([whole.field, whole.settled, whole.owner], ["whole-map", { away: false, still: true }, { capability: "capability_8ffc78a4bad2", contract: "contract_42255f86bb07" }]);
+
+  const order = CATALOGUE.map(action => action.name);
+  assert.ok(order.indexOf("drill-microscope") < order.indexOf("open-fold"), "a part picked with a fold open reads as the drill");
+  assert.ok(order.indexOf("open-fold") < order.indexOf("open-contract"));
+});
+
+test("13.1 · the lag catalogue judges a part picked by the open panel showing a capability, and the map back as it opened by the whole-map button being gone", () => {
+  const page: PageState = { selected: "story_a", note: undefined, panelOpen: true, mode: "forest", sessionSelected: false, still: true, progress: false, startSettled: true };
+  assert.equal(isSettled({ part: "picked" }, page), false, "no part is shown");
+  assert.equal(isSettled({ part: "picked" }, { ...page, part: undefined }), false);
+  assert.equal(isSettled({ part: "picked" }, { ...page, part: "capability_a" }), true);
+  assert.equal(isSettled({ away: false }, page), false, "no reading of the whole-map button is no word that it is gone");
+  assert.equal(isSettled({ away: false }, { ...page, away: true }), false, "the button is still shown");
+  assert.equal(isSettled({ away: false }, { ...page, away: false }), true);
+  assert.equal(isSettled({ away: false, still: true }, { ...page, away: false, still: false }), false, "the glide back is not over");
+  assert.equal(isSettled({}, { ...page, away: true }), true, "an action naming neither is not held by them");
+  assert.equal(isSettled({ panel: "open", still: true }, { ...page, part: undefined }), true);
 });

@@ -208,3 +208,71 @@ test("5.1 · a lane click that unfolds a question kept open is read as open-arc,
   for (const at of [1040, 1056, 1073]) on.frame(at);
   assert.deepEqual(names(), [["open-arc", 40]]);
 });
+
+function storyPanel(on: ReturnType<typeof page>) {
+  const panel = on.win.document.querySelector<HTMLElement>(".story-panel")!;
+  const fold = (kind: string, expanded: boolean) => `<section class="panel-fold" data-fold="${kind}"><button type="button" class="panel-handle" aria-expanded="${expanded}"></button></section>`;
+  return {
+    folds(open: string[]) { panel.innerHTML = ["contract", "open-work"].map((kind) => fold(kind, open.includes(kind))).join(""); },
+    part(capability: string | undefined) {
+      panel.querySelector(".panel-detail")?.remove();
+      if (capability !== undefined) panel.insertAdjacentHTML("beforeend", `<div class="panel-detail" data-capability-id="${capability}"></div>`);
+    },
+    wholeMap(shown: boolean) {
+      on.win.document.querySelector("button.whole-map")?.remove();
+      if (shown) on.win.document.body.insertAdjacentHTML("beforeend", `<button type="button" class="whole-map">Whole map</button>`);
+    },
+  };
+}
+
+function recordingStory() {
+  const sent: LagReading[][] = [];
+  const on = page("");
+  const recorder = mountLagRecorder({ recordLag: async (readings: LagReading[]) => { sent.push(readings); } }, on.win)!;
+  on.openIsland("story_lib");
+  const panel = storyPanel(on);
+  const names = () => { on.timers.forEach((flush) => flush()); return sent.flat().map((reading) => [reading.name, reading.settled]); };
+  return { on, recorder, panel, names };
+}
+
+test("5.1 · a fold its user opens is a reading of open-fold, read from the expanded handles' parents on the story panel, and a fold closed or kept is none", () => {
+  const { on, panel, names } = recordingStory();
+  panel.folds(["contract"]);
+  on.click(1000);
+  panel.folds(["contract", "open-work"]);
+  for (const at of [1030, 1046, 1063]) on.frame(at);
+  on.click(5000);
+  panel.folds(["open-work"]);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  on.click(9000);
+  panel.folds(["open-work"]);
+  for (const at of [9016, 9033, 9050]) on.frame(at);
+  assert.deepEqual(names(), [["open-fold", 30]]);
+});
+
+test("5.1 · a part its user picks is a reading of drill-microscope, read from the story panel's detail capability id, and the part already shown is none", () => {
+  const { on, panel, names } = recordingStory();
+  on.click(1000);
+  panel.part("capability_a");
+  for (const at of [1025, 1041, 1058]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  on.click(9000);
+  panel.part("capability_b");
+  for (const at of [9040, 9056, 9073]) on.frame(at);
+  assert.deepEqual(names(), [["drill-microscope", 25], ["drill-microscope", 40]]);
+});
+
+test("5.1 · the whole-map button's going is a reading of whole-map, and a click made with the button not shown is none", () => {
+  const { on, panel, names } = recordingStory();
+  panel.wholeMap(true);
+  on.click(1000);
+  panel.wholeMap(false);
+  for (const at of [1030, 1046, 1063]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  on.click(9000);
+  panel.wholeMap(true);
+  for (const at of [9016, 9033, 9050, 9000 + 10_001]) on.frame(at);
+  assert.deepEqual(names(), [["whole-map", 30]]);
+});

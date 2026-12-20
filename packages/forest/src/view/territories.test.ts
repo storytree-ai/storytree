@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { territories, territoryAt } from "./territories.js";
+import { territories, territoryAt } from "../territories/territories.js";
 
 const shares = [
   { capability: "cap-a", lines: 600 },

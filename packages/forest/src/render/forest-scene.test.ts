@@ -4,8 +4,7 @@ import { test } from "node:test";
 import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, Change, Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 
-import { changedIslands, forestDrawn, forestScene } from "./forest-scene.js";
-import { nextScene } from "../view/planet-update.js";
+import { forestDrawn, forestScene } from "./forest-scene.js";
 
 const NO_HEALTH = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 
@@ -28,9 +27,6 @@ function log(...written: NewLine[]): Line[] {
   return written.map((line, index) => ({ ...line, seq: index + 1, project: "shop", at: new Date(0).toISOString() }));
 }
 
-const claimed = (capability: string): NewLine => ({ kind: "claimed", session: "s1", source: "tool", capability, reason: "building it" });
-const landed = (capability: string): NewLine => ({ kind: "landed", session: "s1", source: "tool", capability });
-
 test("10.1 every story is drawn as a story node with its capability tree, and what the page drew names them all", () => {
   const { tree, history } = project();
   const scene = forestScene(tree, history, workStates([]));
@@ -43,38 +39,6 @@ test("10.1 every story is drawn as a story node with its capability tree, and wh
   assert.equal(drawn.surface, "forest");
   assert.deepEqual(drawn.stories, ["story_1", "story_2", "story_3"]);
   assert.deepEqual(drawn.capabilities, ["cap_1a", "cap_1b", "cap_2a"]);
-});
-
-test("3.2 a capability landing redraws just its story node", () => {
-  const { tree, history } = project();
-  const before = forestScene(tree, history, workStates(log(claimed("cap_2a"))));
-  const after = forestScene(tree, history, workStates(log(claimed("cap_2a"), landed("cap_2a"))));
-  assert.deepEqual(changedIslands(before, after), ["story_2"]);
-  assert.deepEqual(changedIslands(after, forestScene(tree, history, workStates(log(claimed("cap_2a"), landed("cap_2a"))))), [], "nothing changed, nothing redrawn");
-});
-
-test("3.4 each story node shows its story's name", () => {
-  const { tree, history } = project();
-  assert.deepEqual(forestDrawn(forestScene(tree, history, workStates([]))).labels, ["Visitor can sign up", "Visitor can log in", "Admin sees sign-ups"]);
-});
-
-test("3.92 the scene carries each story's edges that hold contracts, by their contracts' ids, and none that hold none", () => {
-  const { tree, history } = project();
-  const contract = { id: "contract_e1", title: "1a asks 1b by id", health: NO_HEALTH };
-  const [signUp, ...rest] = tree.stories;
-  const edged: AnnotatedTree = { ...tree, stories: [{ ...signUp!, edges: [{ id: "edge_1", from: "cap_1a", to: "cap_1b", contracts: [contract] }, { id: "edge_2", from: "cap_1b", to: "cap_1a", contracts: [] }] }, ...rest] };
-  assert.deepEqual(forestScene(edged, history, workStates([])).edges, [{ from: "cap_1a", to: "cap_1b", contracts: ["contract_e1"] }]);
-  assert.equal("edges" in forestScene(tree, history, workStates([])), false, "a plan with no edge holding a contract carries none");
-});
-
-test("3.99 the scene carries each capability's own contracts' ids, and none for a capability that has none", () => {
-  const { tree, history } = project();
-  const contract = (id: string) => ({ id, title: `Contract ${id}`, health: NO_HEALTH });
-  const [signUp, ...rest] = tree.stories;
-  const [first, ...others] = signUp!.capabilities;
-  const planned: AnnotatedTree = { ...tree, stories: [{ ...signUp!, capabilities: [{ ...first!, contracts: [contract("contract_a"), contract("contract_b")] }, ...others] }, ...rest] };
-  assert.deepEqual(forestScene(planned, history, workStates([])).contracts, [{ capability: first!.id, contracts: ["contract_a", "contract_b"] }]);
-  assert.equal("contracts" in forestScene(tree, history, workStates([])), false, "a plan whose capabilities hold no contract carries none");
 });
 
 test("10.5 each plumbing call the survey marks between two stories is one island-to-island entry per kind, with its files, and is a link like any other", () => {

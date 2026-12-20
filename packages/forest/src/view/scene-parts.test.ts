@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { StorySurvey } from "@storytree/library";
-import { sceneParts } from "./scene-parts.js";
+import { sceneParts } from "../render/scene-parts.js";
 
 const S = "story_s", T = "story_t";
 const survey: StorySurvey = {

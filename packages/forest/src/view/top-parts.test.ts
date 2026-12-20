@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { workStates } from "@storytree/arc-surface";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
-import { forestScene } from "./forest-scene.js";
+import { forestScene } from "../render/forest-scene.js";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const explored = (id: string, status: CapabilityWord, covers: string[], more: { dependsOn?: string[]; parkedOn?: { arc: string; title: string }[] } = {}) =>

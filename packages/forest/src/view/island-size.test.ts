@@ -7,7 +7,7 @@ import { buildPlanetPathways } from "@storytree/forest-world/geometry";
 
 import { forestScene, storyNodes } from "../index.js";
 import { SHEET_RADIUS } from "@storytree/forest-world/planet";
-import { sheetLayout } from "../view/sheet-navigation.js";
+import { sheetLayout } from "./sheet-navigation.js";
 import { islandArea, LAND_PER_LINE, MIN_ISLAND_AREA } from "../planet-places/island-growth.js";
 import type { StorySurvey } from "@storytree/library";
 

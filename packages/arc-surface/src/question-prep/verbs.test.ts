@@ -360,6 +360,47 @@ test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per
   });
 });
 
+test("6.5 · `schedule prep-wake` settling cloud attempts the library reports failed tells a failure FYI whose why is the session's own process-ran note without its attempt mark, and tells none for a question that was retired or settled", async () => {
+  await withRunner(async (context, library) => {
+    await withFakeSystemdRun("exit 0", async () => {
+      const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
+      await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
+      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
+      const [open, retired, settled] = await Promise.all(["Provider", "Region", "Sender"].map(async (title) => (await library.raiseQuestion({ ...ask, title })).id)) as [string, string, string];
+      await library.retireQuestion(retired, "wrong to ask");
+      await library.settleQuestion(settled, { answer: "Mailgun" });
+      const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-cloud-note-"));
+      try {
+        const names = new Map<string, string>();
+        for (const [at, question] of [open, retired, settled].entries()) {
+          const run = `prep-2026-12-04-09-${at + 1}`;
+          names.set(question, run);
+          const file = (extension: string) => path.join(dir, `${run}.${extension}`);
+          const files = { brief: file("brief.md"), log: file("log"), err: file("err"), session: file("session"), report: file("md"), exit: file("exit"), ended: file("ended"), pid: file("pid") };
+          const startedAt = new Date(Date.now() - 60_000).toISOString();
+          await writeFile(files.brief, "prep brief\n");
+          await writeFile(file("questions.json"), JSON.stringify({ questions: [question], startedAt, unit: `question-${run}-0123abcd`, files, route: "cloud", cloud: { session: `session_${at + 1}` } }));
+          await ran.act({ process: PREP_PROCESS, outcome: "failed", note: `${question}: not prepped, its raiser retired it before this attempt read it [attempt=${run}]` }, context, WORDS);
+        }
+
+        const woke = await prepWake.act({ dir }, context, WORDS);
+
+        const fyis = (await library.unheardFyis()).filter(({ fields }) => fields.title === "Question prep failed");
+        assert.deepEqual(fyis.map(({ fields }) => fields.about), [open], `only the open question's failure is told: ${woke.text}`);
+        const what = fyis[0]!.fields.what;
+        assert.ok(what.includes(`why: ${open}: not prepped, its raiser retired it before this attempt read it`), what);
+        assert.equal(what.split("[attempt=").length, 2, `the attempt mark stands once, at the FYI's own end: ${what}`);
+        assert.deepEqual((woke.data?.concerns as { run: string }[]).map(({ run }) => run), [names.get(open)]);
+        assert.deepEqual(woke.data?.standing, []);
+        assert.equal((woke.data?.runs as string[]).length, 1, "only the open question is retried");
+      } finally {
+        await removeTemp(dir);
+      }
+    });
+  });
+});
+
 test("6.3 · `schedule prep-wake docflow:<id>` with a pool record naming docflow starts one attempt per question, the id qualified in its journal and its lease key, its brief grouping it under docflow and docflow's checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {

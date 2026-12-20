@@ -108,6 +108,9 @@ importers:
       '@storytree/map':
         specifier: workspace:*
         version: link:../../packages/map
+      '@storytree/map-renderer':
+        specifier: workspace:*
+        version: link:../../packages/map-renderer
       '@storytree/mark':
         specifier: workspace:*
         version: link:../../packages/mark
@@ -1007,10 +1010,31 @@ importers:
       '@storytree/forest':
         specifier: workspace:*
         version: link:../forest
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
     devDependencies:
+      '@storytree/arc-surface':
+        specifier: workspace:*
+        version: link:../arc-surface
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
       '@types/node':
         specifier: ^24.13.6
         version: 24.13.6
+      '@types/three':
+        specifier: ^0.185.0
+        version: 0.185.4
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.14.5
+      playwright-core:
+        specifier: 1.60.0
+        version: 1.60.0(patch_hash=0c77033b0f352cfba0efd9013761086443ab7aca55cd0d3e22569e473880ce5e)
+      three:
+        specifier: ^0.185.1
+        version: 0.185.1
       tsx:
         specifier: ^4.23.15
         version: 4.23.15

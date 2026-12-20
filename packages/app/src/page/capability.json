@@ -1,6 +1,3 @@
 {
-  "capability": "13 · The project page",
-  "exceptions": {
-    "story-panel.ts": "2 · Storytree projects"
-  }
+  "capability": "13 · The project page"
 }

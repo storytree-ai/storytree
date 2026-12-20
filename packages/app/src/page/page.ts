@@ -7,7 +7,7 @@ import { renderNoProjects } from "../view/render.js";
 import { drawnIslands, locateTarget, readingNear, type Box, type CardTarget, type IslandsAndNotes, type Place } from "./locate.js";
 import { mountRail, type Rail, type RailTab } from "./rail.js";
 import { pageStatus } from "./status.js";
-import { storyPanel, type StoryPanelView } from "./story-panel.js";
+import { storyPanel, type StoryPanelView } from "@storytree/map-renderer/story-panel";
 
 type PageReading = NonNullable<ForestReadingOptions["reading"]>;
 type News = Parameters<ForestReadingOptions["onTree"]>[1];

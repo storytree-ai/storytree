@@ -291,7 +291,7 @@ test("13.25 · with neither the sessions nor the arcs surface on there is no rai
   assert.ok(on.content.querySelector(".side-rail") === null, "no rail");
   assert.equal(site.mounted.includes("ci-times"), false);
   assert.equal(site.hosts.ciTimes, undefined);
-  assert.equal(on.content.querySelector(".ci-times"), null, "nothing of them over the map either");
+  assert.ok(on.content.querySelector(".ci-times") === null, "nothing of them over the map either");
 });
 
 test("13.27 · the page draws the shared stores the plan's store links name, and a picked store opens its panel in the story panel's slot, drawn with the plan last read so it says who touches it, whose close deselects it", async (t) => {

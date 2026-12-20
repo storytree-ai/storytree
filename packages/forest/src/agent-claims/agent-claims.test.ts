@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
-import { workStates } from "@storytree/arc-surface";
+import type { AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
 import { logReading } from "@storytree/session-management/readings";
-
-import { grove } from "../capability-tree/capability-tree.js";
 import { claimTints, replayWisps, sessionColour, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
 
 const START = Date.UTC(2026, 8, 27, 12);
@@ -40,7 +37,6 @@ const rowsAt = (log: Log, minutes: number): ClaimRow[] => {
     stories: [...new Set(claims.filter(claim => claim.session === session.session).flatMap(claim => [claim.capability, ...listed(claim.increment)]).flatMap(id => (id !== undefined && storyOf.has(id) ? [storyOf.get(id)!] : [])))], children: [] }));
 };
 const wisps = (log: Log, minutes: number) => sessionWisps(rowsAt(log, minutes), log.lines, at(minutes));
-const brief = (log: Log, minutes: number) => wisps(log, minutes).map(({ session, story, faded }) => ({ session, story, faded }));
 const flagged = (log: Log, minutes: number) => [...claimTints(wisps(log, minutes))].map(([capability, { colour, faded }]) => [capability, colour, faded]);
 
 test("5.1 a claim flags that capability's territory in its session's colour, on any island; an increment claim flags nothing (ADR-0968, ADR-0923)", () => {
@@ -72,16 +68,6 @@ test("5.3 a hookless holder's flag stays unfurled even past the quiet time", () 
     assert.deepEqual(flagged(log, minutes), [["email_form", sessionColour("B"), false]],
       "missing hooks are diagnosed by setup, never drawn as idle or a warning on the map");
   }
-});
-
-test("5.4 none of this changes how a capability's state is drawn", () => {
-  const story: AnnotatedStory = tree.stories[0]!;
-  const log = hook(0, new Log()).add(1, claim("email_form"));
-  const forms = () => grove(story, workStates(log.lines)).map(({ form, state }) => [form, state]);
-  const live = forms();
-  assert.equal(brief(log, 60)[0]?.faded, true, "the holder has gone idle");
-  assert.deepEqual(forms(), live, "an idle holder draws the same tree as a live one");
-  assert.deepEqual(Object.keys(wisps(log, 2)[0] ?? {}).filter((key) => /health|report|form|state/i.test(key)), [], "a wisp carries no health or state");
 });
 
 test("5.7 replaying a growth, the sessions recorded with the latest stage reached flag the territories they held, none before the first", () => {

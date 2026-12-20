@@ -4,7 +4,7 @@ import { DoubleSide, Mesh, MeshBasicMaterial, Vector3, type Object3D } from 'thr
 import { workStates } from '@storytree/arc-surface';
 import { forestScene, storyNodes } from '../index.js';
 import { SHEET_RADIUS } from '@storytree/forest-world/planet';
-import { sheetLayout } from '../view/sheet-navigation.js';
+import { sheetLayout } from './sheet-navigation.js';
 import { buildPlanetPathways, islandSurface, PLATE_CLEARANCE } from '@storytree/forest-world/geometry';
 
 const health = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };

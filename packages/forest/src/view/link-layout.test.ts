@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { islandLayout, islandLayoutSteps, linkLayout, LIBRARY_LAND } from "./link-layout.js";
-import { islandTerritories, onLand, territoryAt, type Coast, type TerritoryMap } from "./territories.js";
+import { islandLayout, islandLayoutSteps, linkLayout, LIBRARY_LAND } from "../territories/link-layout.js";
+import { islandTerritories, onLand, territoryAt, type Coast, type TerritoryMap } from "../territories/territories.js";
 
 const round = (radius: number): Coast => [Array.from({ length: 96 }, (_, i) => ({ x: radius * Math.cos(i * Math.PI / 48), z: radius * Math.sin(i * Math.PI / 48) }))];
 const LIBRARY_RADIUS = Math.sqrt(LIBRARY_LAND / Math.PI);

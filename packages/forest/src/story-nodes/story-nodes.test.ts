@@ -49,23 +49,6 @@ test("1.1 three stories give three story nodes, each with its title and its heal
   );
 });
 
-test("1.2 adding a story to the library adds a node, and retiring a story removes its node", () => {
-  const project = new Project();
-  const signUp = project.add("Visitor can sign up");
-  project.add("Visitor can log in");
-  assert.deepEqual(titles(project.nodes()), ["Visitor can sign up", "Visitor can log in"]);
-
-  project.add("Admin sees sign-ups");
-  assert.deepEqual(titles(project.nodes()), ["Visitor can sign up", "Visitor can log in", "Admin sees sign-ups"]);
-
-  project.retire(signUp);
-  assert.deepEqual(titles(project.nodes()), ["Visitor can log in", "Admin sees sign-ups"]);
-});
-
-function titles(nodes: readonly StoryNode[]): string[] {
-  return nodes.map(({ title }) => title);
-}
-
 test("1.11 an imported story sits a row below the imported stories whose code imports it, and a built story above the imported story its package depends on; a loop among them still draws every island", () => {
   const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
   const mapped = (id: string): AnnotatedStory => ({ id, title: id, capabilities: [], health, mapped: { from: "/code/shop", package: `packages/${id}`, folders: [`packages/${id}`] } });

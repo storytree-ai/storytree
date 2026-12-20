@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import { forestScene, selectionLanes, sheetPlaces, storyNodes } from '../index.js';
 import { workStates } from '@storytree/arc-surface';
-import { sheetLayout } from '../view/sheet-navigation.js';
+import { sheetLayout } from './sheet-navigation.js';
 import { territories, territoryAt } from '../territories/territories.js';
 import type { InstanceDescriptor } from '@storytree/forest-world';
 import { buildPlanetPathways, growthPlan, islandCoastReach, linkKey, planetPathwayDrawing, clipToCoast, plateTransform, rimLoops, routeTrails, SHIPPED_COAST } from '@storytree/forest-world/geometry';

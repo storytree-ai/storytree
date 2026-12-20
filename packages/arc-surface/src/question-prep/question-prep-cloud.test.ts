@@ -175,22 +175,72 @@ test("6.5 · a cloud attempt the library reports ok becomes a success with nothi
   }, trackedGuard(events));
 });
 
-test("6.5 · a cloud attempt the library reports failed becomes a failure told once for its question, with nothing recorded again", async () => {
+test("6.5 · a cloud attempt the library reports failed becomes a failure told once for its question, saying why in the session's own note (its attempt mark stripped) or, with none, that it recorded no note and its log is its cloud session, with nothing recorded again", async () => {
+  const note = "not prepped: its raiser retired it before this attempt read it";
   await withBox(async (box) => {
     await box.wake([Q[0]], { cloud: { room: 1 } });
     assert.equal(box.fired.length, 1, "the question is fired to the cloud");
     const run = box.fired[0]!.run;
 
-    const woke = await box.wake([], { at: 60, cloud: { room: 1 }, reported: (attempt) => (attempt === run.name ? "failed" : undefined) });
+    const woke = await box.wake([], { at: 60, cloud: { room: 1 }, reported: (attempt) => (attempt === run.name ? "failed" : undefined), noted: (attempt) => (attempt === run.name ? note : undefined) });
 
     assert.equal((await box.journal(run)).outcome?.state, "failed");
     assert.equal(box.told.length, 1);
     assert.deepEqual({ title: box.told[0]!.title, about: box.told[0]!.about, attempt: box.told[0]!.attempt }, { title: "Question prep failed", about: Q[0], attempt: run.name });
+    assert.ok(box.told[0]!.what.includes(`why: ${note}`), box.told[0]!.what);
+    assert.equal(box.told[0]!.what.includes("no note of its own"), false, box.told[0]!.what);
     assert.deepEqual(box.recorded, [], "the cloud session recorded its failure itself");
     assert.equal(woke.concerns?.length, 1);
 
     await box.wake([], { at: 120, cloud: { room: 1 }, reported: () => "failed" });
     assert.equal(box.told.length, 1, "told once");
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    const run = box.fired[0]!.run;
+
+    await box.wake([], { at: 60, cloud: { room: 1 }, reported: (attempt) => (attempt === run.name ? "failed" : undefined) });
+
+    assert.equal(box.told.length, 1);
+    assert.match(box.told[0]!.what, /the run recorded no note of its own; its log is [^;]*session_1/);
+    assert.equal(box.told[0]!.what.includes("why: "), false, box.told[0]!.what);
+  });
+});
+
+test("6.5 · a cloud attempt the library reports failed for a question no longer open tells no FYI, stands in neither Concerns nor Standing, and starts no retry on the box or in the cloud, on that wake or a later one", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 2 } });
+    assert.equal(box.fired.length, 1, "the question is fired to the cloud");
+    const run = box.fired[0]!.run;
+    const failed = { cloud: { room: 2 }, reported: (attempt: string) => (attempt === run.name ? ("failed" as const) : undefined) };
+
+    const woke = await box.wake([], { ...failed, at: 60, stillOpen: () => false });
+
+    assert.equal((await box.journal(run)).outcome?.state, "failed", "the run still settles failed");
+    assert.deepEqual(box.told, []);
+    assert.deepEqual(woke.concerns, []);
+    assert.deepEqual(woke.standing, []);
+    assert.equal(box.launched.length, 0, "no retry on the box");
+    assert.equal(box.fired.length, 1, "no second fire");
+    assert.deepEqual({ state: woke.state, pending: woke.pending }, { state: "idle", pending: [] });
+
+    const later = await box.wake([], { ...failed, at: 120 });
+
+    assert.deepEqual(box.told, [], "no later wake tells it");
+    assert.deepEqual(later.standing, []);
+    assert.equal(box.launched.length, 0);
+    assert.equal(box.fired.length, 1);
+  });
+
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 2 } });
+    const run = box.fired[0]!.run;
+
+    await box.wake([], { at: 60, cloud: { room: 2 }, reported: (attempt) => (attempt === run.name ? "failed" : undefined), stillOpen: () => true });
+
+    assert.equal(box.told.length, 1, "an open question's failure is still told");
+    assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0]]], "and retried on the box");
   });
 });
 

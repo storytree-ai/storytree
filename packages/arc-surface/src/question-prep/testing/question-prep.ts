@@ -101,6 +101,8 @@ export interface Box {
     graceMs?: number;
     cloud?: CloudOptions;
     reported?: (attempt: string) => "ok" | "failed" | undefined;
+    noted?: (attempt: string) => string | undefined;
+    stillOpen?: (question: string) => boolean | Promise<boolean>;
     laneStarted?: (lane: LaneStarted) => Promise<unknown> | void;
   }): Promise<Wake>;
   pending(): Promise<string[]>;
@@ -164,7 +166,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
     fired,
     live,
     units,
-    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported, laneStarted } = {}) =>
+    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported, noted, stillOpen, laneStarted } = {}) =>
       wakeQuestionPrep({
         dir,
         raised,
@@ -193,6 +195,8 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
               },
             }),
         ...(reported === undefined ? {} : { reported }),
+        ...(noted === undefined ? {} : { noted }),
+        ...(stillOpen === undefined ? {} : { stillOpen }),
         laneStarted: laneStarted ?? ((lane) => void laneStarts.push(lane)),
       }),
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),

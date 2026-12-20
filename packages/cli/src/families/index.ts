@@ -61,6 +61,10 @@ export const NO_SUCH_JOB: Readonly<Record<string, { why: string; instead?: strin
   "project list": {
     why: "no command lists projects: the desktop app's Projects tab lists them",
   },
+  "quality show": {
+    why: "quality has no show: `quality standing <increment>` lists the findings standing on an increment, each with its number, file and line",
+    instead: "quality standing",
+  },
 };
 
 const KEPT: readonly Placed[] = [

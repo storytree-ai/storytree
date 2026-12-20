@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { after, before, test } from "node:test";
 
 import pg from "pg";
@@ -142,6 +144,36 @@ test("1.7 `storytree health drain --increment x` is refused, exit 2, naming `sto
     assert.match(ran.stderr, /storytree health worklist/);
     assert.doesNotMatch(ran.stderr, /friction drain/);
     assert.doesNotMatch(ran.stderr, /not a storytree project/);
+    assert.equal(ran.stdout, "");
+  });
+});
+
+test("1.7 `storytree quality show x`, quality being a family a factory plugin adds, is refused, exit 2, naming `storytree quality standing` and not offering `library read`, with nothing on stdout", async () => {
+  await inWorld(command, async (world) => {
+    const plugin = path.join(world.elsewhere, "factory", "plugins", "my-quality");
+    mkdirSync(plugin, { recursive: true });
+    writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-quality", type: "module", exports: { "./verbs": "./verbs.js" }, storytree: { interface: 1, verbs: [{ from: "./verbs", export: "families" }] } }));
+    writeFileSync(path.join(plugin, "verbs.js"), `const standing = {
+  consumers: ["agent", "user"],
+  command: { family: "quality", name: "standing", summary: "the findings standing on an increment" },
+  tool: { name: "my_quality_standing", description: "the findings standing on an increment" },
+  inputs: {},
+  callerless: true,
+  act: async () => ({ text: "nothing stands" }),
+};
+export const families = [{ name: "quality", summary: "my quality", order: 30, verbs: [standing] }];
+`);
+    const invoke = (argv: readonly string[]) => storytree(command.script, argv, { cwd: world.elsewhere, home: world.home });
+    assert.equal((await invoke(["settings", "set", "factory", path.join(world.elsewhere, "factory")])).code, 0);
+    assert.equal((await invoke(["settings", "set", "module", "my-quality", "plugin", "my-quality"])).code, 0);
+    const mounted = await invoke(["quality", "standing"]);
+    assert.equal(mounted.code, 0, mounted.stderr);
+
+    const ran = await invoke(["quality", "show", "x"]);
+
+    assert.equal(ran.code, 2, ran.stderr);
+    assert.match(ran.stderr, /storytree quality standing/);
+    assert.doesNotMatch(ran.stderr, /library read/);
     assert.equal(ran.stdout, "");
   });
 });

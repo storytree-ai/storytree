@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -184,4 +184,20 @@ test("3.66 a hook process that cannot load exits 2 with the reason on stderr for
     assert.ok(through.stderr.includes(missingLibrary.message), `${what}: the failed import is rethrown: ${through.stderr}`);
     assert.doesNotMatch(through.stderr, /test guard could not load/i, what);
   }
+});
+
+test("3.66 a hook process that cannot load, run under --test-guard by-agent with its stdin a pipe left open and nothing written, still exits 1 on the failed import within seconds instead of waiting on the pipe", async () => {
+  const script = `const { refuseUnloaded } = await import(${JSON.stringify(new URL("./at-once.ts", import.meta.url).href)}); await refuseUnloaded(Object.assign(new Error(${JSON.stringify(missingLibrary.message)}), { code: "ERR_MODULE_NOT_FOUND" }));`;
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, "storytree-hook.ts", "claude-code", "--test-guard", "by-agent"], { cwd: path.dirname(fileURLToPath(import.meta.url)), stdio: ["pipe", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => (stderr += chunk));
+  const started = Date.now();
+  const guard = setTimeout(() => child.kill("SIGKILL"), 15_000);
+  const [status, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.on("close", (code, sig) => resolve([code, sig])));
+  clearTimeout(guard);
+  assert.equal(signal, null, `the hook was still waiting on stdin after ${Date.now() - started} ms: ${stderr}`);
+  assert.equal(status, 1, stderr);
+  assert.ok(stderr.includes(missingLibrary.message), stderr);
+  assert.doesNotMatch(stderr, /test guard could not load/i);
 });

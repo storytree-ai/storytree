@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -42,4 +42,19 @@ test("21.1 with no lane increment the entry prints nothing and exits 0 without l
   const lane = runEntry({ ...outside, STORYTREE_LANE_INCREMENT: "increment_pass", STORYTREE_COLD_BLIND_MODULE: missing });
   assert.equal(lane.status, 2, lane.stdout);
   assert.match(lane.stderr, /COLD AND BLIND/);
+});
+
+test("21.1 in a lane whose fence cannot load, an entry whose stdin is a pipe left open with nothing written still refuses with exit 2 and a reason within seconds instead of waiting on the pipe", async () => {
+  const env = { ...process.env, STORYTREE_LANE_INCREMENT: "increment_pass", STORYTREE_COLD_BLIND_MODULE: path.join(DOOR, "no-such-cold-blind.ts") };
+  const child = spawn(process.execPath, [ENTRY, "claude-code"], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => (stderr += chunk));
+  const started = Date.now();
+  const guard = setTimeout(() => child.kill("SIGKILL"), 15_000);
+  const [status, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.on("close", (code, sig) => resolve([code, sig])));
+  clearTimeout(guard);
+  assert.equal(signal, null, `the entry was still waiting on stdin after ${Date.now() - started} ms: ${stderr}`);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /COLD AND BLIND/);
 });

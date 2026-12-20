@@ -10,7 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 import * as boundaries from "./package-boundaries.mjs";
 import { boundaryProblems, STORIES } from "./package-boundaries.mjs";
 
-const root = fileURLToPath(new URL("../../..", import.meta.url));
+const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
 test("5.1 · this repo keeps every story in its own package, behind a thin frame and front door", () => {
   assert.deepEqual(boundaryProblems(root), []);

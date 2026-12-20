@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { runStoryTests } from "./check-own-health.mjs";
 
-const root = fileURLToPath(new URL("../../..", import.meta.url));
+const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
 test("7.12 · `pnpm check:own-health` runs a story's tests through this repo's harness and reads back each one's result from their junit report", async (t) => {
   const folder = mkdtempSync(path.join(tmpdir(), "own-health-run-"));
@@ -67,7 +67,7 @@ test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run loc
   assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under a leased outer run", "passed"]]);
 });
 
-const door = fileURLToPath(new URL("./door/check-own-health.mjs", import.meta.url));
+const door = fileURLToPath(new URL("../door/check-own-health.mjs", import.meta.url));
 const inCi = (address) => ({ ...process.env, GITHUB_ACTIONS: "true", HEALTH_PG_ADDRESS: address });
 
 test("7.12 · `pnpm check:own-health` run as a script in CI with no library address says nothing was recorded and exits 0", () => {

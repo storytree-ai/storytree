@@ -60,7 +60,7 @@ test("3.1 · run as a script from the repository's door, the lockfile report pri
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   writeFileSync(path.join(repo, "pnpm-lock.yaml"), lock("tsx@4.20.0", "left-pad@1.0.0"));
   git("commit", "-qam", "branch");
-  const door = fileURLToPath(new URL("./door/lockfile-additions.mjs", import.meta.url));
+  const door = fileURLToPath(new URL("../door/lockfile-additions.mjs", import.meta.url));
   const run = spawnSync(process.execPath, [door], { encoding: "utf8", env: { ...process.env, GIT_DIR: path.join(repo, ".git"), GITHUB_STEP_SUMMARY: "" } });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stderr, "");

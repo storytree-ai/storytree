@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
-import { gateSteps } from "./door/index.mjs";
+import { gateSteps } from "../door/index.mjs";
 
-const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const loadModule = () => import("./capture-runs.mjs");
 
 const OK = `import { appendFileSync } from "node:fs";\nappendFileSync(process.argv[2], process.argv.slice(3).join(" ") + "\\n");\n`;
@@ -106,13 +106,13 @@ test("12.1 · the check fails naming a proof.mjs under packages/*/testing that n
   assert.equal(passedLog.out.length, 1, "logs the pass");
 });
 
-test("12.1 · readRuns returns the runs array of packages/repo-checks/src/capture-runs.json, steps and timeoutMinutes as written", async (t) => {
+test("12.1 · readRuns returns the runs array of packages/repo-checks/src/capture-runs/capture-runs.json, steps and timeoutMinutes as written", async (t) => {
   const { readRuns } = await loadModule();
   const runs = [
     { steps: [["packages/a/testing/x/build.mjs"], ["packages/a/testing/x/capture.mjs", "--fast"]], timeoutMinutes: 5 },
     { steps: [["packages/b/testing/capture.mjs"]] },
   ];
-  const { root } = checkout(t, { "packages/repo-checks/src/capture-runs.json": JSON.stringify({ runs }) });
+  const { root } = checkout(t, { "packages/repo-checks/src/capture-runs/capture-runs.json": JSON.stringify({ runs }) });
   assert.deepEqual(readRuns(root), runs);
 });
 
@@ -296,7 +296,7 @@ test("12.2 · runCaptures with a shard runs only the runs whose 0-based position
 });
 
 test("12.3 · the captures nightly workflow runs pnpm captures:run on main's head on a schedule and by workflow_dispatch", () => {
-  const file = new URL("../../../.github/workflows/captures-nightly.yml", import.meta.url);
+  const file = new URL("../../../../.github/workflows/captures-nightly.yml", import.meta.url);
   assert.ok(existsSync(file), "the workflow file exists");
   const text = readFileSync(file, "utf8");
   assert.ok(/^[ \t]+schedule:\s*\n(?:[ \t]*#.*\n)*[ \t]+- cron: "[^"\n]+"/m.test(text), "has a schedule");
@@ -306,7 +306,7 @@ test("12.3 · the captures nightly workflow runs pnpm captures:run on main's hea
 });
 
 test("12.3 · ci.yml runs pnpm check:capture-runs, and the gate's steps include a check:capture-runs step that runs capture-runs.mjs", () => {
-  const ci = readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const ci = readFileSync(new URL("../../../../.github/workflows/ci.yml", import.meta.url), "utf8");
   assert.ok(/^[ \t]*- run: pnpm check:capture-runs$/m.test(ci), "ci.yml runs pnpm check:capture-runs");
   const step = gateSteps.find(({ name }) => name === "check:capture-runs");
   assert.ok(step, "the gate has a check:capture-runs step");
@@ -316,7 +316,7 @@ test("12.3 · ci.yml runs pnpm check:capture-runs, and the gate's steps include 
 });
 
 test("12.3 · the root package.json scripts check:capture-runs and captures:run call capture-runs.mjs, the second with --run", () => {
-  const { scripts } = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
+  const { scripts } = JSON.parse(readFileSync(new URL("../../../../package.json", import.meta.url), "utf8"));
   assert.match(scripts["check:capture-runs"] ?? "", /packages\/repo-checks\/src\/door\/capture-runs\.mjs$/);
   assert.match(scripts["captures:run"] ?? "", /packages\/repo-checks\/src\/door\/capture-runs\.mjs --run\b/);
 });

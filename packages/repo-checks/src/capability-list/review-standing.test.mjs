@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { HANDED, MINE, NOT_HANDED, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "./testing/review-ledger.mjs";
+import { HANDED, MINE, NOT_HANDED, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "../testing/review-ledger.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
 
 let ledger;

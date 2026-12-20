@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { allocationProblems } from "./allocation.mjs";
-import { STORIES } from "./package-boundaries.mjs";
+import { STORIES } from "../package-boundaries/package-boundaries.mjs";
 
 const story = STORIES.find(id => id !== "app");
 
@@ -26,7 +26,7 @@ const SOURCE = {
   [`packages/${story}/src/cart.test.ts`]: 'import { test } from "node:test";\nimport { add } from "./cart.js";\ntest("1.1 · adds", () => add(1, 2));\n',
 };
 
-const root = fileURLToPath(new URL("../../..", import.meta.url));
+const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
 test("6.1 · this checkout leaves no source file of a story package unallocated, misdeclared or undeclared", async () => {
   assert.deepEqual(await allocationProblems(root), []);

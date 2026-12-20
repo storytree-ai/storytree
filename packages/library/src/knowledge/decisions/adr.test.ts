@@ -65,7 +65,7 @@ test("31.12 · `adr new --basis brought-across` takes the 0.2 record it points a
   });
   const library = await storytree.openProject(project);
   const create = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "new")!;
-  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" } } as LibraryVerbContext;
+  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [] } as LibraryVerbContext;
   const decision = { title: "Claims are forced", text: "0.2's claim, carried over.", status: "accepted", basis: "brought-across" };
 
   const { cursor } = await library.changesSince(0);
@@ -94,7 +94,7 @@ async function adrWorld(t: TestContext) {
   });
   const library = await storytree.openProject(project);
   const { records } = await lower.openProject(project);
-  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" } } as LibraryVerbContext;
+  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [] } as LibraryVerbContext;
   const verbOf = (name: string) => ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === name)!;
   return { library, records, context, verbOf };
 }

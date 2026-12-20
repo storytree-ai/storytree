@@ -28,11 +28,8 @@ test("13.1 the lag catalogue names each action by what it opens, picks its islan
   assert.equal(isSettled({ start: "settled" }, { ...page, startSettled: false }), false, "the start's survey is still to come");
 
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
-  assert.deepEqual([...by.keys()].filter(name => name !== "switch-to-library" && name !== "switch-to-stories"), ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "close-panel",
+  assert.deepEqual([...by.keys()], ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "switch-to-library", "switch-to-stories", "close-panel",
     "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
-  const order = [...by.keys()];
-  assert.ok(order.includes("switch-to-library") && order.includes("switch-to-stories"), "the two halves of library-and-back are catalogue actions");
-  assert.ok(order.indexOf("switch-to-library") < order.indexOf("close-panel") && order.indexOf("switch-to-stories") < order.indexOf("close-panel"), "tried before close-panel");
   assert.deepEqual(["open-fewest-island", "open-most-island", "open-named-island"].map(name => by.get(name)!.perform),
     [[{ kind: "island", island: "fewest" }], [{ kind: "island", island: "most" }], [{ kind: "island", island: { story: "The library" } }]]);
   assert.deepEqual(by.get("open-named-island")!.settled, { selected: "island", panel: "open", still: true });

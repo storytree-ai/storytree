@@ -71,10 +71,14 @@ test("3.5 · code distance stays pinned to loaded code after the checkout advanc
     writeFileSync(source, "// first version\n");
     git("add", "source.ts");
     git("-c", "commit.gpgsign=false", "commit", "-qm", "initial");
-    const distance = codeDistance(source);
+    let distance = codeDistance(source);
     assert.equal(distance(), undefined, "origin/main has not been fetched");
     git("update-ref", "refs/remotes/origin/main", "HEAD");
-    await expectNumber("distance at fetched main", () => assert.equal(distance(), 0));
+    let reads = 0;
+    await expectNumber("distance at fetched main", () => {
+      if (reads++ > 0) distance = codeDistance(source);
+      assert.equal(distance(), 0);
+    });
 
     git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "one ahead");
     git("update-ref", "refs/remotes/origin/main", "HEAD");

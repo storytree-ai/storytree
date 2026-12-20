@@ -875,6 +875,15 @@ test("2.18 · unreadableImport reads import( and require( text outside literals 
   assert.equal(unreadableImport("const m = import('./x.mjs');", "a.mjs"), false);
 });
 
+test("2.18 · withoutComments keeps a template's final literal part and its closing backtick in plain mode, and keeps only the closing backtick in blank mode", () => {
+  const withoutComments = sourceText.withoutComments;
+  assert.equal(typeof withoutComments, "function", "source-text.mjs must export withoutComments");
+  assert.equal(withoutComments("const at = `./dep.mjs`;"), "const at = `./dep.mjs`;");
+  assert.equal(withoutComments("const at = `./dep.mjs`;", { blankLiterals: true }), "const at = ``;");
+  assert.equal(withoutComments("const at = `a${b}./c.mjs`;"), "const at = `a${b}./c.mjs`;");
+  assert.equal(withoutComments("const at = `a${b}./c.mjs`;", { blankLiterals: true }), "const at = `${b}`;");
+});
+
 test("2.18 · the named outside-workspace calls in apps/desktop's launch.ts and plugin-views.ts widen nothing", (t) => {
   const decision = decider(desktopWorkspace(t, LAUNCH, VIEWS))("apps/desktop/src/other.ts");
   assert.deepEqual(shape(decision), { mode: "graph", dirs: ["apps/desktop"], select: { "apps/desktop": ["apps/desktop/src/other.test.ts"] } }, decision.reason);

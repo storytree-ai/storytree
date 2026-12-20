@@ -1,0 +1,43 @@
+{
+  "name": "@storytree/sessions-list",
+  "story": "story_d3400f1acbb6",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/door/index.ts",
+    "./view": "./src/door/view.ts",
+    "./view/sessions-list.css": "./src/view/sessions-list.css",
+    "./surfaces": "./src/door/surfaces.ts"
+  },
+  "storytree": {
+    "surfaces": [
+      {
+        "from": "./surfaces",
+        "export": "sessionsSurfaces",
+        "order": 1.5
+      }
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@storytree/arc-surface": "workspace:*",
+    "@storytree/forest": "workspace:*",
+    "@storytree/library": "workspace:*",
+    "@storytree/session-management": "workspace:*",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@storytree/test-waits": "workspace:*",
+    "happy-dom": "catalog:",
+    "@types/node": "^24.13.6",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2",
+    "playwright-core": "1.60.0"
+  }
+}

@@ -7,7 +7,6 @@ import { promisify } from "node:util";
 
 const territoryFolder = fileURLToPath(new URL("../../testing/view/territory-health", import.meta.url));
 const pathwaysFolder = fileURLToPath(new URL("../../testing/view/pathway-repair/", import.meta.url));
-const rowDetailFolder = fileURLToPath(new URL("../../testing/row-detail", import.meta.url));
 const libraryLookFolder = fileURLToPath(new URL("../../testing/view/glass-library-look", import.meta.url));
 const checkout = path.resolve(pathwaysFolder, "../../../../..");
 const exec = promisify(execFile);
@@ -18,7 +17,7 @@ const run = (file: string, args: string[], options: ExecFileOptions) => {
   return result;
 };
 
-test("3.20 · 3.14 · 7.10 · in a real browser, each territory is filled by its word, grey only when parked, claims plant their flags (an idle holder's too, though its row is not listed), and no file is drawn on the land", { timeout: captureTimeout + 20_000 }, async () => {
+test("3.20 · 3.14 · in a real browser, each territory is filled by its word, grey only when parked, claims plant their flags (an idle holder's too, though its row is not listed), and no file is drawn on the land", { timeout: captureTimeout + 20_000 }, async () => {
   await run(process.execPath, [path.join(territoryFolder, "build.mjs"), "smoke"], { cwd: checkout, timeout: 60_000 });
   const { stdout } = await run(process.execPath, ["--import", "tsx", path.join(territoryFolder, "capture.mjs"), "--smoke"],
     { cwd: checkout, timeout: captureTimeout, env: { ...process.env, CAPTURE_CHANNEL: process.env.CAPTURE_CHANNEL ?? "chrome" } });
@@ -33,14 +32,7 @@ test("3.20 · 3.14 · 7.10 · in a real browser, each territory is filled by its
     ["story_be32e99ed54f", "capability_9f02379a2e1a", true, true],
     ["story_eb7d623fb9c8", "capability_75abfdd699c0", false, true],
   ]);
-  assert.deepEqual(summary.listed, ["A", "B"], "the quiet session's flag stays, furled, while the sessions list shows only the two at work (7.10)");
-});
-
-test("7.2, 7.8 · in a real browser, a running session's subagent waits behind its \"+N\" while every row's detail starts closed, and its expander shows its worktrees, no Running or Files block, and the subagent beneath it", { timeout: captureTimeout + 20_000 }, async () => {
-  const { stdout } = await run(process.execPath, ["--import", "tsx", path.join(rowDetailFolder, "capture.mjs"), "--smoke"],
-    { cwd: checkout, timeout: captureTimeout, env: { ...process.env, CAPTURE_CHANNEL: process.env.CAPTURE_CHANNEL ?? "chrome" } });
-  const summary = JSON.parse(stdout.trim().split("\n").findLast(line => line.startsWith("{"))!);
-  assert.deepEqual(summary, { closed: 2, folded: 0, children: 1, worktrees: 3, blocks: ["Worktrees"] });
+  assert.deepEqual(summary.listed, ["A", "B"], "the quiet session's flag stays, furled, while the sessions list shows only the two at work");
 });
 
 test("3.55, 3.63 · in a real browser, the sheet opens straight down and pressing Library from there eases in the tabletop tilt, the eye kept, and Stories after it moves nothing, as Library's press does opening an island-less sheet (3.63); from a tilt the user gave, above, side on and below, either press leaves the eye and the sheet exactly where they were; the look follows the button, never the tilt, and only Library hangs the notes", { timeout: captureTimeout + 20_000 }, async () => {

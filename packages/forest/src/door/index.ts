@@ -1,3 +1,4 @@
+import "@storytree/map/kinds";
 export { storyNodes } from "../story-nodes/story-nodes.js";
 export type { Point, StoryNode } from "../story-nodes/story-nodes.js";
 export { NAMEPLATE_ROOM, sheetPlaces, type SheetPlaces } from "../planet-places/sheet-places.js";
@@ -11,7 +12,7 @@ export type { ForestDrawn, ForestScene, Island, PlacedTree, SceneEdge } from "..
 export { drawingOf, keptDrawing, keptTree } from "../render/kept-tree.js";
 export type { KeptDrawing } from "../render/kept-tree.js";
 export { selectionLanes, type SelectionLane } from "../render/selection-lanes.js";
-export { forestReading } from "../render/forest-reading.js";
+export { forestReading, treeAfter } from "../render/forest-reading.js";
 export type { ForestReadingOptions, ForestReads } from "../render/forest-reading.js";
 export { drillDown, NO_DESCRIPTION } from "../drill-down/drill-down.js";
 export type { AcceptanceState, CapabilityLine, ContractLine, CheckReading, EdgeLine, StoryPanel, WhyLine } from "../drill-down/drill-down.js";
@@ -20,4 +21,3 @@ export { claimTints, replayWisps, sessionColour, sessionWisps } from "../agent-c
 export type { ClaimRow, ClaimTint, SessionWisp } from "../agent-claims/agent-claims.js";
 export { turnToIsland, type FacingIsland, type GlobeDirection, type GlobeTurn } from "../view/never-hidden.js";
 
-export { sessionRoster, sessionRows, type SessionRow, type SessionDetails } from "../sessions-list/sessions-list.js";

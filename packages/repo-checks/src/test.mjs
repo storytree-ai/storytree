@@ -6,7 +6,8 @@ import { testCommand } from "@storytree/base-dev-loop/test";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
-export const ALONE = ["packages/forest/src/view/desktop-renderer-smoke.test.ts", "packages/forest-world/src/planet/road-reveal.test.ts",
+export const ALONE = ["packages/forest/src/view/desktop-renderer-smoke.test.ts", "packages/sessions-list/src/view/row-detail-smoke.test.ts",
+  "packages/forest-world/src/planet/road-reveal.test.ts",
   "packages/knowledge-core/src/traversal-smoke.test.ts", "apps/desktop/src/renderer/named-surfaces.test.ts",
   "packages/session-management/src/hooks/hooks-recording.test.ts", "apps/desktop/src/renderer/left-rail.test.ts"];
 

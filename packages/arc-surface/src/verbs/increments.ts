@@ -1,5 +1,6 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { listedNotice } from "@storytree/library";
+import { refuseHeldIncrementEdit } from "@storytree/library/commands";
 
 import { listOf, type ArcVerbContext } from "./context.js";
 import { CLOSE_INPUTS, INCREMENT_USAGE, PLAN_INPUTS, closeOf, incrementOf, machineGiven, poolOnlyOnNew } from "./increment-plan.js";
@@ -120,6 +121,8 @@ export const incrementEdit = verb({
       throw new VerbRefusal(`${id} holds a none-needed reason ("${stored.noneNeeded}"): give --none-needed none in the same edit to clear it before setting capabilities`);
     }
     const had = stored?.capabilities ?? [];
+    const held = refuseHeldIncrementEdit(await context.sessions.claims(context), context.session, id, { body: fields.body, capabilities: fields.capabilities as string[] | undefined }, had);
+    if (held !== undefined) throw new VerbRefusal(held);
     const added =((fields.capabilities as string[] | undefined) ?? []).filter((capability) => !had.includes(capability));
     await refuseShared(id, added, context);
     const edited = await library.editIncrement(id, fields as never, context.writer).catch((error: unknown) => {

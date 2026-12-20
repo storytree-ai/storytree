@@ -330,3 +330,83 @@ test("10.71 · library edit --increment, run by a session holding that increment
   assert.match(free.text, /^Edited capability/, free.text);
   assert.equal(await description(), "Typed live", "a session holding none applies it live");
 });
+
+test("10.82 · Given another live session holds an increment's claim, when a session (not a person) rewrites its body or edits its capabilities list to drop one it lists, then the edit is refused unwritten, naming the holder; an appended body, an added capability and the holder's own edit go through", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const mail = await library.addCapability({ story: story.id, title: "Welcome mail" });
+  const page = await library.addCapability({ story: story.id, title: "Thanks page" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Welcome mail", objective: "Send it", body: "Red then green" });
+  await library.editIncrement(increment.id, { capabilities: [form.id, mail.id] });
+  await library.advanceIncrement(increment.id, "active");
+  const claims: PlanClaim[] = [{ session: "mail-lane", increment: increment.id, since: "2026-12-20T14:00:00.000Z", holder: "live" }];
+  const stored = async (): Promise<{ body?: string; capabilities?: string[] }> => (await library.get(increment.id))?.fields as { body?: string; capabilities?: string[] };
+  const edit = (session: string, fields: Record<string, unknown>, list: PlanClaim[] = claims) =>
+    editPlanRecord(library, list, session, { type: "increment", id: increment.id, fields }, { actor: session.startsWith("person:") ? session : `session:${session}` });
+
+  const rewritten = await edit("other-lane", { body: "Something else entirely" });
+  assert.ok(rewritten !== null && "refused" in rewritten, `another session's rewrite of the body is refused: ${JSON.stringify(rewritten)}`);
+  assert.ok(rewritten.refused.includes("mail-lane") && rewritten.refused.includes(increment.id), rewritten.refused);
+  assert.equal((await stored()).body, "Red then green", "the refused rewrite wrote nothing");
+
+  const dropped = await edit("other-lane", { capabilities: [mail.id] });
+  assert.ok(dropped !== null && "refused" in dropped, `another session's list dropping a capability is refused: ${JSON.stringify(dropped)}`);
+  assert.ok(dropped.refused.includes("mail-lane") && dropped.refused.includes(increment.id), dropped.refused);
+  assert.deepEqual((await stored()).capabilities, [form.id, mail.id], "the refused edit wrote nothing");
+
+  const emptied = await edit("other-lane", { capabilities: [] });
+  assert.ok(emptied !== null && "refused" in emptied, `another session's emptying of the list is refused: ${JSON.stringify(emptied)}`);
+  assert.deepEqual((await stored()).capabilities, [form.id, mail.id]);
+
+  const both = await edit("other-lane", { title: "Renamed", body: "Another body" });
+  assert.ok(both !== null && "refused" in both, "a title edit carrying a body rewrite is refused whole");
+  assert.equal(((await library.get(increment.id))?.fields as { title?: string }).title, "Welcome mail", "the title beside a refused body was not written");
+
+  const added = await edit("other-lane", { capabilities: [mail.id, form.id, page.id] });
+  assert.ok(added !== null && "edited" in added, `a list that keeps every capability and adds one goes through: ${JSON.stringify(added)}`);
+  assert.deepEqual((await stored()).capabilities, [mail.id, form.id, page.id]);
+
+  const appended = await edit("other-lane", { appendBody: "Then a second pass" });
+  assert.ok(appended !== null && "edited" in appended, `an appended body goes through: ${JSON.stringify(appended)}`);
+  assert.equal((await stored()).body?.startsWith("Red then green"), true);
+  assert.ok((await stored()).body?.includes("Then a second pass"));
+
+  const own = await edit("mail-lane", { body: "The holder's rewrite", capabilities: [mail.id] });
+  assert.ok(own !== null && "edited" in own, `the holder's own rewrite and drop go through: ${JSON.stringify(own)}`);
+  assert.equal((await stored()).body, "The holder's rewrite");
+  assert.deepEqual((await stored()).capabilities, [mail.id]);
+
+  const person = await edit("person:owner", { body: "The owner's rewrite", capabilities: [] });
+  assert.ok(person !== null && "edited" in person, "a person's edit goes through");
+  assert.equal((await stored()).body, "The owner's rewrite");
+
+  const idle = await edit("other-lane", { body: "After the holder went idle" }, [{ ...claims[0]!, holder: "idle" }]);
+  assert.ok(idle !== null && "edited" in idle, "an idle session's claim does not hold the increment");
+});
+
+test("10.82 · refuseHeldIncrementEdit names the live holder of the increment, and says nothing for the holder, a person, a title-only edit, an added capability or no holder", () => {
+  const claims: PlanClaim[] = [
+    { session: "mail-lane", increment: "increment_a", since: "2026-12-20T14:00:00.000Z", holder: "live" },
+    { session: "form-lane", capability: "capability_x", since: "2026-12-20T14:00:00.000Z", holder: "live" },
+  ];
+  const had = ["capability_x", "capability_y"];
+  const said = planHold.refuseHeldIncrementEdit(claims, "other-lane", "increment_a", { body: "new" }, had);
+  assert.ok(said !== undefined && said.includes("mail-lane") && said.includes("increment_a"), `${said}`);
+  assert.ok(planHold.refuseHeldIncrementEdit(claims, "other-lane", "increment_a", { capabilities: ["capability_x"] }, had)?.includes("mail-lane"));
+  assert.equal(planHold.refuseHeldIncrementEdit(claims, "other-lane", "increment_a", { capabilities: ["capability_x", "capability_y", "capability_z"] }, had), undefined);
+  assert.equal(planHold.refuseHeldIncrementEdit(claims, "other-lane", "increment_a", {}, had), undefined);
+  assert.equal(planHold.refuseHeldIncrementEdit(claims, "mail-lane", "increment_a", { body: "new", capabilities: [] }, had), undefined);
+  assert.equal(planHold.refuseHeldIncrementEdit(claims, "person:owner", "increment_a", { body: "new", capabilities: [] }, had), undefined);
+  assert.equal(planHold.refuseHeldIncrementEdit(claims, "other-lane", "increment_b", { body: "new" }, had), undefined, "a claim on another increment holds nothing here");
+});

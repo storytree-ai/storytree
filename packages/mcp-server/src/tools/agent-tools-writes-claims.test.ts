@@ -47,6 +47,42 @@ test("6.4 a held claim refusal names the increment its holder holds the work for
   });
 });
 
+test("10.82 · edit_plan on an increment another live session holds refuses a body rewrite and a capabilities list dropping one, naming the holder, with nothing written; append_body, an added capability and the holder's own edit go through", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("holder"), async (holder) => {
+      await withAgent(folder, claudeCode("contender"), async (agent) => {
+        const { arc, story } = await planned(agent);
+        const form = idOf(await agent.call("plan_capability", { story, title: "Form", ...FOUNDED }));
+        const mail = idOf(await agent.call("plan_capability", { story, title: "Welcome mail", ...FOUNDED }));
+        const page = idOf(await agent.call("plan_capability", { story, title: "Thanks page", ...FOUNDED }));
+        const increment = idOf(await agent.call("park_increment", { arc, title: "Welcome mail", objective: "Send it", body: "Red then green", capabilities: [form, mail] }));
+        assert.equal((await holder.call("claim", { increment, reason: "driving the welcome mail" })).isError, false);
+        const fieldsOf = async () => (await library.get(increment))?.fields as { body?: string; capabilities?: string[] };
+
+        const history = await library.history({ id: increment });
+        for (const change of [{ body: "Something else entirely" }, { capabilities: [mail] }, { capabilities: [] }]) {
+          const refused = await agent.call("edit_plan", { id: increment, ...change });
+          assert.equal(refused.isError, true, `${JSON.stringify(change)} is refused: ${refused.text}`);
+          assert.ok(refused.text.includes("holder") && refused.text.includes(increment), refused.text);
+        }
+        assert.deepEqual(await library.history({ id: increment }), history, "nothing was written");
+
+        const added = await agent.call("edit_plan", { id: increment, capabilities: [form, mail, page] });
+        assert.equal(added.isError, false, added.text);
+        assert.deepEqual((await fieldsOf()).capabilities, [form, mail, page]);
+        const appended = await agent.call("edit_plan", { id: increment, append_body: "Then a second pass" });
+        assert.equal(appended.isError, false, appended.text);
+        assert.ok((await fieldsOf()).body!.startsWith("Red then green") && (await fieldsOf()).body!.includes("Then a second pass"));
+
+        const own = await holder.call("edit_plan", { id: increment, body: "The holder's rewrite", capabilities: [mail] });
+        assert.equal(own.isError, false, own.text);
+        assert.equal((await fieldsOf()).body, "The holder's rewrite");
+        assert.deepEqual((await fieldsOf()).capabilities, [mail]);
+      });
+    });
+  });
+});
+
 test("11.5 close_out reports the calling session's released claims, and a repeated call releases none", async () => {
   await withProject(async ({ folder, log, project }) => {
     await withAgent(folder, claudeCode("closing"), async (agent) => {

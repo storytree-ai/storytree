@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test";
 import { connect, type Library, type SchemaRecord } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
-import { stubSessions } from "../testing/sessions.js";
+import { holding, stubSessions } from "../testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -64,6 +64,40 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   const third = await library.addIncrement({ arc: drain.id, title: "Route the label", objective: "Route it", body: "…" });
   const both = (await edit.act({ increment: third.id, capabilities: `${form.id},${label.id}` }, context, WORDS)).text.split("\n");
   assert.ok(both.some((line) => line.includes(first.id) && line.includes(`${form.id}, ${label.id} are also`)), `two capabilities another lists are told together: ${both.join("\n")}`);
+});
+
+test("10.82 · `arc increment edit` of an increment another live session holds refuses --body and a --capabilities list dropping one, naming the holder, with nothing written; --append-body, an added capability and the holder's own edit go through", async (t) => {
+  const { library, project } = await aProject(t);
+  const sessions = stubSessions();
+  const as = (session: string): ArcVerbContext => ({ library, sessions, project, session, folder: "/work", writer: { actor: `session:${session}` } });
+  const story = await library.addStory({ title: "Visitor can sign up" });
+  const form = await library.addCapability({ title: "Form", story: story.id });
+  const mail = await library.addCapability({ title: "Mail", story: story.id });
+  const page = await library.addCapability({ title: "Page", story: story.id });
+  const arc = await library.createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
+  const work = await library.addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "Red then green", capabilities: [form.id, mail.id] });
+  sessions.hold(holding({ session: "holder", label: "driving the form", reason: "driving the form", increment: work.id }));
+  const edit = verbOf("edit");
+  const fieldsOf = async () => (await library.get(work.id))?.fields as { body?: string; capabilities?: string[] };
+
+  const before = await library.history();
+  for (const given of [{ body: "Something else entirely" }, { capabilities: mail.id }, { capabilities: "none" }]) {
+    await assert.rejects(
+      edit.act({ increment: work.id, ...given }, as("caller"), WORDS),
+      (error: unknown) => error instanceof VerbRefusal && error.message.includes("holder") && error.message.includes(work.id),
+      `${JSON.stringify(given)} is refused naming the holder`,
+    );
+  }
+  assert.deepEqual(await library.history(), before, "nothing was written");
+
+  await edit.act({ increment: work.id, capabilities: `${form.id},${mail.id},${page.id}` }, as("caller"), WORDS);
+  assert.deepEqual((await fieldsOf()).capabilities, [form.id, mail.id, page.id], "an added capability goes through");
+  await edit.act({ increment: work.id, "append-body": "Then a second pass" }, as("caller"), WORDS);
+  assert.ok((await fieldsOf()).body!.startsWith("Red then green") && (await fieldsOf()).body!.includes("Then a second pass"), "an appended body goes through");
+
+  await edit.act({ increment: work.id, body: "The holder's rewrite", capabilities: mail.id }, as("holder"), WORDS);
+  assert.equal((await fieldsOf()).body, "The holder's rewrite", "the holder's own rewrite goes through");
+  assert.deepEqual((await fieldsOf()).capabilities, [mail.id]);
 });
 
 test("3.53 · arc show ends with live messages oldest first, each kind, different source project and full text, and prints From note beneath the arc and each listed open or closed increment and open or settled question a message routed to", async (t) => {

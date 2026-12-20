@@ -67,7 +67,6 @@ async function unreplacedFailures(context: PrepContext, about: string) {
 }
 
 async function questionStillOpen(context: PrepContext, question: string): Promise<boolean> {
-  if (question.includes(":")) return true;
   const found = (await context.library.list("question")).find(({ id }) => id === question);
   if (found !== undefined) return found.fields.lifecycle === "open";
   return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;

@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 
 import { cloudQuestion, DEFAULT_CLOUD_DEADLINE_MS, cloudSettlement, liveCloudPreps } from "./question-prep-cloud.js";
+import { outcomeNote, outcomeOf, visibilityOf, withConcern } from "./question-prep-outcome.js";
 
 export { liveCloudPreps };
 export { prepUnitCommand } from "./question-prep-unit-command.js";
@@ -124,12 +125,12 @@ export interface Attempt {
   readonly resolvedAt?: string;
 }
 
-interface NamedAttempt {
+export interface NamedAttempt {
   readonly name: string;
   attempt: Attempt;
 }
 
-interface Settlement {
+export interface Settlement {
   running: Set<string>;
   retried: Set<string>;
   concerns: PrepSummary[];
@@ -267,54 +268,6 @@ function exactAttempt(name: string, attempt: Attempt, files: PrepFiles): boolean
   return own && filesMatch(attempt.files, files);
 }
 
-function outcomeOf(name: string, attempt: Attempt, files: PrepFiles, at: string, code: number | undefined, report: boolean, terminal: boolean, ended: boolean, sessionId?: string, diagnostic?: string, note?: string): AttemptOutcome {
-  let reason: string;
-  let state: "failed" | "succeeded" = "failed";
-  if (code === 0 && report) {
-    state = "succeeded";
-    reason = `run ${name} wrote its report`;
-  } else if (code === 0) {
-    reason = ended ? `run ${name} ended with exit 0 but no report` : `run ${name} is terminal with no end mark and no report`;
-  } else if (!ended && terminal) {
-    reason = `run ${name} is terminal with no end mark${code === undefined ? "" : ` and exit code ${code}`}`;
-  } else if (code === undefined) {
-    reason = `run ${name} ended with no exit status`;
-  } else {
-    reason = `run ${name} ended with exit code ${code}`;
-  }
-  return {
-    state,
-    at,
-    ...(code === undefined ? {} : { code }),
-    reason,
-    ...(note === undefined ? {} : { note }),
-    ...(sessionId === undefined ? {} : { sessionId }),
-    ...(diagnostic === undefined ? {} : { diagnostic }),
-    questions: attempt.questions,
-    files,
-  };
-}
-
-function summaryOf(named: NamedAttempt): PrepSummary {
-  const outcome = named.attempt.outcome!;
-  return {
-    run: named.name,
-    ...(outcome.sessionId === undefined ? {} : { sessionId: outcome.sessionId }),
-    ...(outcome.diagnostic === undefined ? {} : { diagnostic: outcome.diagnostic }),
-    questions: outcome.questions,
-    files: outcome.files,
-  };
-}
-
-function outcomeNote(name: string, outcome: AttemptOutcome): string {
-  return [
-    `${outcome.reason}`,
-    ...(outcome.sessionId === undefined ? [] : [`session ${outcome.sessionId}`]),
-    ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
-    `[attempt=${name}]`,
-  ].join("; ");
-}
-
 const cleanPid = (files: PrepFiles): Promise<void> => rm(files.pid, { force: true });
 
 async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<void> {
@@ -351,30 +304,6 @@ async function resolveEarlierFailures(dir: string, attempts: readonly NamedAttem
       await saveAttempt(dir, failed);
     }
   }
-}
-
-function outcomeLine(named: NamedAttempt): string {
-  const outcome = named.attempt.outcome!;
-  const attempt = named.attempt.launch?.state === "failed" ? `; [attempt=${named.name}]` : "";
-  return `- ${outcome.reason}${attempt}${outcome.sessionId === undefined ? "" : `; session ${outcome.sessionId}`}${outcome.diagnostic === undefined ? "" : `; diagnostic ${outcome.diagnostic}`}`;
-}
-
-function visibilityOf(attempts: readonly NamedAttempt[], current: ReadonlySet<string>): Omit<Settlement, "running" | "retried"> {
-  const unresolved = attempts.filter((named) => named.attempt.outcome?.state === "failed" && named.attempt.resolvedAt === undefined);
-  const concerns = unresolved.filter((named) => current.has(named.name));
-  const standing = unresolved.filter((named) => !current.has(named.name));
-  const lines = [
-    ...(concerns.length === 0 ? [] : ["Concerns:", ...concerns.map(outcomeLine)]),
-    ...(standing.length === 0 ? [] : ["Standing:", ...standing.map(outcomeLine)]),
-  ];
-  return { concerns: concerns.map(summaryOf), standing: standing.map(summaryOf), said: lines.length === 0 ? "" : `\n${lines.join("\n")}` };
-}
-
-function withConcern(settled: Settlement, named: NamedAttempt): Settlement {
-  const said = settled.said.startsWith("\nConcerns:\n")
-    ? settled.said.replace("\nConcerns:\n", `\nConcerns:\n${outcomeLine(named)}\n`)
-    : `\nConcerns:\n${outcomeLine(named)}${settled.said}`;
-  return { ...settled, concerns: [summaryOf(named), ...settled.concerns], said };
 }
 
 async function dropClosedQuestions(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<string[]> {

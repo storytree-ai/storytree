@@ -55,11 +55,11 @@ A camera looking straight down cannot show a thickness. Plate and glass thicknes
 
 ### 6. What never to raise
 
-Judge a picture only for what it shows against the contract or a named principle (ADR-1328 D1); taste is not a finding.
+Judge a picture only for what it shows against the contract or a named principle (ADR-1606 D1); taste is not a finding.
 
-- **Name labels.** A nameplate or a capability's name shown cut off, clipped, faded, overlapping, wrapped or truncated is never a finding, a failed drive, an "on main" answer, a queued increment or a question to the owner (ADR-1346 D1), even where contract 3.4 or 1.10 once described how names show. In Mick's words: "When we talk about the labels, I don't really care about that much, it's not really impacting me, it's being nitpicky." A false name, or a name whose click opens nothing, stays a fault.
-- **Taste.** Spacing, colour, placement or size where nothing shown is wrong, and anything Mick has not complained of, is never raised and never written into an end state (ADR-1326, ADR-1328).
-- **"Does it look right?"** A built look lands with its pictures; he raises what looks wrong (ADR-0794).
+- **Name labels.** A nameplate or a capability's name shown cut off, clipped, faded, overlapping, wrapped or truncated is never a finding, a failed drive, an "on main" answer, a queued increment or a question to the owner (ADR-1606 D3), even where contract 3.4 or 1.10 once described how names show. In Mick's words: "When we talk about the labels, I don't really care about that much, it's not really impacting me, it's being nitpicky." A false name, or a name whose click opens nothing, stays a fault.
+- **Taste.** Spacing, colour, placement or size where nothing shown is wrong, and anything Mick has not complained of, is never raised and never written into an end state (ADR-1606 D2, D5).
+- **"Does it look right?"** A built look lands with its pictures; he raises what looks wrong (ADR-1607 D1).
 
 ### 7. Hand the pictures on
 
@@ -86,6 +86,5 @@ Every picture handed on names its seed and pose, was taken after the map said `d
 Notes in the library; find one by its title with the MCP server's `search_notes`.
 
 - Map UI work: a skill plus the existing frontend-builder, no new judging reviewer, and seeded frame sequences with contact sheets (research, 2026-11-17)
-- Name labels on the map (nameplates, capability names) cut off, clipped, overlapping or truncated are never flagged unless the owner has complained of them (narrows ADR-1328 D1)
-- Every reviewer of the app raises only faults, dead ends and unmet contracts, judges from a picture only what it shows, and never writes taste into an end state (extends ADR-1326, narrows ADR-1295 D2)
+- Every reader of the app raises only faults, real dead ends and unmet contracts: taste and name labels are never raised, a still picture judges only what it shows, and a finding's end state names the fault fixed
 - Read a screen: can you tell it, and where do you look

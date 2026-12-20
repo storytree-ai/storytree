@@ -1,1 +1,1 @@
-export * from "../coverage-map.mjs";
+export * from "../allocation/coverage-map.mjs";

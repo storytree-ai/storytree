@@ -1,9 +1,9 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { baseReader, checkBranch, textReader } from "../capability-list.mjs";
-import { withLibrary } from "../library-reach.mjs";
+import { baseReader, checkBranch, textReader } from "../capability-list/capability-list.mjs";
+import { withLibrary } from "../capability-list/library-reach.mjs";
 
-export * from "../capability-list.mjs";
+export * from "../capability-list/capability-list.mjs";
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = fileURLToPath(new URL("../../../..", import.meta.url));

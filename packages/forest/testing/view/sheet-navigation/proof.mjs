@@ -8,7 +8,7 @@ import { sceneParts } from '../../../src/render/scene-parts.ts';
 import { plannedTops } from '../../../src/render/top-parts.ts';
 import { DETAIL_ZOOM } from '../../../src/view/zoom-detail.ts';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS, SHEET_TILT } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
-import { recordBrowserCoverage } from '../../../../repo-checks/src/coverage-map.mjs';
+import { recordBrowserCoverage } from '../../../../repo-checks/src/allocation/coverage-map.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgDir = path.resolve(here, '../../..');

@@ -2,7 +2,7 @@ name: Captures nightly
 
 # Every capture and build script under packages/*/testing runs once a night on main's head, in six shards (story
 # Storytree's own repository checks, contracts 12.2 and 12.3, friction_52f0af143d09): `pnpm captures:run` runs each run
-# listed in packages/repo-checks/src/capture-runs.json headless in Chrome, pictures going to its scratch folder, and a
+# listed in packages/repo-checks/src/capture-runs/capture-runs.json headless in Chrome, pictures going to its scratch folder, and a
 # run that fails is named with its first error, so a capture a change broke shows as a red scheduled run on main
 # instead of staying broken until someone retakes it. `pnpm check:capture-runs` keeps that list whole in every pull
 # request.

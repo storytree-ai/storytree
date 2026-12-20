@@ -15,8 +15,8 @@ import pg from "pg";
 import * as capabilityList from "./capability-list.mjs";
 import { branchTree, branchVerdict, capabilitiesOf, capabilityListFor, importRewritesOnly, incrementOfBranch, staleProblems, unlistedCapabilities } from "./capability-list.mjs";
 import { runGate } from "@storytree/base-dev-loop";
-import { gateSteps } from "./door/index.mjs";
-import { HANDED, MINE, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "./testing/review-ledger.mjs";
+import { gateSteps } from "../door/index.mjs";
+import { HANDED, MINE, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "../testing/review-ledger.mjs";
 
 function repoWithManifests(t, files) {
   const root = mkdtempSync(path.join(tmpdir(), "capability-list-manifest-"));
@@ -392,7 +392,7 @@ test("4.3 CI's plan-read account, granted exactly packages/library-host/src/plan
     await library.editCapability(drawer.id, { title: "1 · The till drawer" });
 
     await query(admin, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-    const grants = readFileSync(new URL("../../library-host/src/plan-read-grants.sql", import.meta.url), "utf8")
+    const grants = readFileSync(new URL("../../../library-host/src/plan-read-grants.sql", import.meta.url), "utf8")
       .replaceAll("storytree_storytree", database).replaceAll("ci_plan_read", role);
     await query(url, grants, database);
 
@@ -430,7 +430,7 @@ test("4.3 CI's review-read account, granted exactly packages/library-host/src/re
   });
   await seedLedger(ledger.owner);
   await query(ledger.admin, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-  const grants = readFileSync(new URL("../../library-host/src/review-read-grants.sql", import.meta.url), "utf8")
+  const grants = readFileSync(new URL("../../../library-host/src/review-read-grants.sql", import.meta.url), "utf8")
     .replaceAll("storytree-quality", ledger.database).replaceAll("ci_plan_read", role);
   await query(ledger.url, grants, ledger.database);
   asCi = await ledger.as(role, password);
@@ -680,7 +680,7 @@ test("4.1 in CI a pull request whose branch names no increment but whose body do
 });
 
 test("4.1 run as a script, a pull request naming no increment prints its refusal on stderr and nothing on stdout, and exits 1; a local run naming none prints its not-checked line on stdout and exits 0", () => {
-  const script = fileURLToPath(new URL("./door/capability-list.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
   const cwd = path.resolve(path.dirname(script), "../../../..");
   const scripted = (extra) => spawnSync(process.execPath, ["--import", "tsx", script], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: "cloud/fix-the-till", ...extra } });
 

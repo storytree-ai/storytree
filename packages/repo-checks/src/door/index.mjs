@@ -1,4 +1,4 @@
-import { capabilityListFor } from "../capability-list.mjs";
+import { capabilityListFor } from "../capability-list/capability-list.mjs";
 import { mountedPartsFor } from "../mounted-parts/mounted-parts.mjs";
 
 const node = (...args) => ({ command: process.execPath, args: ["--import", "tsx", ...args], shell: false });

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { packageProblems } from "./rules/package-rule/package-rule.ts";
+import { packageProblems } from "../rules/package-rule/package-rule.ts";
 
 const STORY_ID = /^story_[0-9a-f]{12}$/;
 
@@ -146,11 +146,11 @@ export function undiscoveredPartProblems(root) {
   return problems.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.text < b.text ? -1 : a.text > b.text ? 1 : 0)).map((problem) => problem.text);
 }
 
-export const STORIES = markedPackages(fileURLToPath(new URL("../../..", import.meta.url))).map(({ folder }) => folder);
+export const STORIES = markedPackages(fileURLToPath(new URL("../../../..", import.meta.url))).map(({ folder }) => folder);
 
 export const NOT_YET_MOVED = [];
 
-const DECLARED = JSON.parse(readFileSync(new URL("../../../storytree.check.json", import.meta.url), "utf8"));
+const DECLARED = JSON.parse(readFileSync(new URL("../../../../storytree.check.json", import.meta.url), "utf8"));
 export const FRAMES = DECLARED.frames;
 
 export const EDGES = { edges: DECLARED.edges };

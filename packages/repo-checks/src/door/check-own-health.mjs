@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 
 import { factoryFolder } from "@storytree/project-and-caller";
 
-import { main, stop } from "../check-own-health.mjs";
+import { main, stop } from "../test-run/check-own-health.mjs";
 import { factoryArgument } from "../test-run/factory-run.mjs";
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

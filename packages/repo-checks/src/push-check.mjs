@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { CODE_FILE } from "./coverage-map.mjs";
+import { CODE_FILE } from "./allocation/coverage-map.mjs";
 import { textsOf } from "./leak-scan.mjs";
 import { ruleHits } from "./lint/oxlint.mjs";
 

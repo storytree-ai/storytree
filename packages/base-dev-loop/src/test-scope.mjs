@@ -3,7 +3,7 @@ import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:
 import path from "node:path";
 
 import { classifyGraph, readImportGraph } from "./import-graph.mjs";
-import { DOCS, full, isGuidance, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
+import { DOCS, full, isGuidance, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
 
 export { classifyGraph, readImportGraph };
 
@@ -47,7 +47,6 @@ const DESKTOP_ONLY = {
   "apps/desktop/src/renderer/road-worker.ts": { own: "apps/desktop" },
   "apps/desktop/src/renderer/page-build.ts": { own: "apps/desktop" },
   "apps/desktop/src/capture/build.ts": { targets: ["apps/desktop/src/door/page.ts"] },
-  "apps/desktop/src/capture/launch.ts": { readable: true },
 };
 
 function reachingPaths(root, packages) {
@@ -139,8 +138,8 @@ function reachedFiles(root, packages, sources, kept) {
     seen.add(key);
     into.files.add(source.at);
     const ownerDir = packages.find((p) => source.at.startsWith(`${p.dir}/`)).dir;
-    if (own === undefined && !bound?.readable && UNREADABLE_IMPORT.test(source.runs)) into.dirs.add(ownerDir);
-    for (const target of source.targets) if (own === undefined || target.startsWith(`${own}/`)) reach(target, into, seen, own, source.text);
+    if (own === undefined && unreadableImport(source.runs, source.at)) into.dirs.add(ownerDir);
+    for (const target of source.targets) if (own === undefined || target.startsWith(`${own}/`)) reach(target, into, seen, own, source);
     if (own !== undefined) return;
     for (const [, specifier] of source.runs.matchAll(SPECIFIER)) {
       const named = names.find(([name]) => specifier === name || specifier.startsWith(`${name}/`));
@@ -155,7 +154,7 @@ function reachedFiles(root, packages, sources, kept) {
     else if (file) into.files.add(file);
     else if (folder) {
       into.folders.add(`${folder}/`);
-      for (const inside of kept) if (inside.at.startsWith(`${folder}/`) && !readsOnly(root, from, folder, inside.at)) walk(inside, into, seen, own);
+      for (const inside of kept) if (inside.at.startsWith(`${folder}/`) && !readsOnly(root, from.at, from.text, folder, inside.at)) walk(inside, into, seen, own);
     } else {
       const owner = packages.find((p) => target === p.dir || target.startsWith(`${p.dir}/`));
       if (owner) into.dirs.add(owner.dir);
@@ -227,10 +226,10 @@ function runsPage(pkg, sources) {
 const QUOTED = /["'`]([^"'`\r\n]+)["'`]/g;
 const dataFiles = new Map();
 
-function readsOnly(root, text, folder, script) {
+function readsOnly(root, file, text, folder, script) {
   const name = path.posix.basename(script);
   const extension = name.slice(name.lastIndexOf("."));
-  if (text.includes(name) || new RegExp(`["'\`*]${extension.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`).test(text) || UNREADABLE_IMPORT.test(text)) return false;
+  if (text.includes(name) || new RegExp(`["'\`*]${extension.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`).test(text) || unreadableImport(text, file)) return false;
   const at = path.join(root, folder);
   if (!dataFiles.has(at)) {
     const files = globSync("**/*", { cwd: at, withFileTypes: true, exclude: (entry) => entry.name === "node_modules" });
@@ -262,7 +261,7 @@ function reachesOf(pkg, packages, reaching, { reach }) {
       const owner = packages.find((p) => p !== pkg && (target === p.dir || target.startsWith(`${p.dir}/`)));
       if (!owner) continue;
       reaches.add(owner.dir);
-      reach(target, through, seen, undefined, text);
+      reach(target, through, seen, undefined, { at, text });
     }
   }
   through.dirs.delete(pkg.dir);

@@ -29,7 +29,7 @@
     "./capability-list": "./src/door/capability-list.mjs",
     "./coverage-map": "./src/door/coverage-map.mjs",
     "./gate-steps": "./src/door/index.mjs",
-    "./leak-scan": "./src/leak-scan.mjs",
+    "./leak-scan": "./src/door/leak-scan.mjs",
     "./library-reach": "./src/door/library-reach.mjs",
     "./library-server": "./src/door/library-server.mjs",
     "./package-rule": "./src/door/package-rule.ts",

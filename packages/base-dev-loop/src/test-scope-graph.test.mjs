@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import * as sourceText from "./source-text.mjs";
 import * as graphScope from "./test-scope.mjs";
 import { parseTestArgs, planRun, readWorkspace, scopeFor, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
@@ -527,6 +528,25 @@ test("2.16 · the real workspace: a change to agent-pool's health.mjs, launch.mj
   }
 });
 
+test("2.19 · the real workspace: a change to agent-pool's queue.mjs or interface.mjs names none of part-await.mjs, library-pilot.mjs, launch.ts or plugin-views.ts as a widening and does not run packages/forest", () => {
+  const ws = readWorkspace(repoRoot);
+  const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
+  const widenings = [
+    "packages/repo-checks/src/lint/part-await.mjs",
+    "packages/repo-checks/src/library-pilot/library-pilot.mjs",
+    "apps/desktop/src/capture/launch.ts",
+    "apps/desktop/src/renderer/plugin-views.ts",
+  ];
+  for (const changed of ["queue", "interface"].map((name) => `packages/agent-pool/src/${name}.mjs`)) {
+    const decision = api("classifyGraph")([changed], ws, graph);
+    assert.equal(decision.mode, "graph", decision.reason);
+    for (const widening of widenings) {
+      assert.ok(!decision.reason.includes(widening), `${changed} change names ${widening} as a widening: ${decision.reason}`);
+    }
+    assert.ok(!decision.dirs.includes("packages/forest"), `${changed} change runs packages/forest: ${decision.dirs.join(", ")}`);
+  }
+});
+
 test("2.12 · --graph and --package each set their flag and together are refused naming both; the usage names --package", () => {
   assert.equal(parseTestArgs(["--graph"]).flags.graph, true);
   assert.equal(parseTestArgs(["--graph"]).refusal, undefined);
@@ -788,4 +808,104 @@ test("2.15 · a template-string path no import(), require() or new URL() takes w
     select: { "packages/app": ["packages/app/src/app.test.mjs"], "packages/asset": ["packages/asset/src/a1.test.mjs"] },
   });
   assert.ok(scopeLine(url).includes("packages/asset/src/assets.mjs"), scopeLine(url));
+});
+
+function readerWorkspace(t, files) {
+  return workspace(t, {
+    packages: {
+      "packages/reader": {
+        name: "@x/reader",
+        files: {
+          ...files,
+          "src/other.mjs": "",
+          "src/reader.test.mjs": 'import "./reader.mjs";\n',
+          "src/other.test.mjs": 'import "./other.mjs";\n',
+        },
+      },
+    },
+  });
+}
+
+function desktopWorkspace(t, launch, views) {
+  return workspace(t, {
+    packages: {
+      "apps/desktop": {
+        name: "@x/desktop",
+        files: {
+          "src/capture/launch.ts": launch,
+          "src/renderer/plugin-views.ts": views,
+          "src/other.ts": "export const other = 1;\n",
+          "src/launch.test.ts": 'import "./capture/launch.js";\n',
+          "src/views.test.ts": 'import "./renderer/plugin-views.js";\n',
+          "src/other.test.ts": 'import "./other.js";\n',
+        },
+      },
+    },
+  });
+}
+
+const OTHER_ONLY = { mode: "graph", dirs: ["packages/reader"], select: { "packages/reader": ["packages/reader/src/other.test.mjs"] } };
+const LAUNCH = "export const load = (machine) => import(launchPlan(machine).module);\n";
+const VIEWS = "export const load = async (url) => await import(url);\n";
+
+test("2.18 · a file whose only import( text sits inside a quoted string's literal widens nothing, and a real non-literal import(name) beside that string still widens its package", (t) => {
+  const quoted = decider(readerWorkspace(t, { "src/reader.mjs": "export const doc = 'await import(url);';\nexport const other = \"require(path)\";\n" }))("packages/reader/src/other.mjs");
+  assert.deepEqual(shape(quoted), OTHER_ONLY, quoted.reason);
+  assert.ok(!scopeLine(quoted).includes("packages/reader/src/reader.mjs"), scopeLine(quoted));
+  const beside = decider(readerWorkspace(t, { "src/reader.mjs": "export const doc = 'await import(url);';\nexport const load = (name) => import(name);\n" }))("packages/reader/src/other.mjs");
+  assert.deepEqual(beside.select["packages/reader"], ["packages/reader/src/other.test.mjs", "packages/reader/src/reader.test.mjs"]);
+  assert.ok(scopeLine(beside).includes("packages/reader/src/reader.mjs"), scopeLine(beside));
+});
+
+test("2.18 · a file whose only import( text sits in a template literal's literal part, with a ${...} right after it, widens nothing", (t) => {
+  const template = decider(readerWorkspace(t, { "src/reader.mjs": "export const note = (chain) => `reaches it by static import (${chain})`;\n" }))("packages/reader/src/other.mjs");
+  assert.deepEqual(shape(template), OTHER_ONLY, template.reason);
+  assert.ok(!scopeLine(template).includes("packages/reader/src/reader.mjs"), scopeLine(template));
+  const inside = decider(readerWorkspace(t, { "src/reader.mjs": "export const load = (name) => `${import(name)}`;\n" }))("packages/reader/src/other.mjs");
+  assert.deepEqual(inside.select["packages/reader"], ["packages/reader/src/other.test.mjs", "packages/reader/src/reader.test.mjs"]);
+});
+
+test("2.18 · unreadableImport reads import( and require( text outside literals as unreadable and the same text inside a string or template literal as not", () => {
+  const unreadableImport = sourceText.unreadableImport;
+  assert.equal(typeof unreadableImport, "function", "source-text.mjs must export unreadableImport");
+  assert.equal(unreadableImport("const doc = 'await import(url)';", "a.mjs"), false);
+  assert.equal(unreadableImport("const doc = `static import (${chain})`;", "a.mjs"), false);
+  assert.equal(unreadableImport("const m = await import(name);", "a.mjs"), true);
+  assert.equal(unreadableImport("const m = require(name);", "a.cjs"), true);
+  assert.equal(unreadableImport("const m = import('./x.mjs');", "a.mjs"), false);
+});
+
+test("2.18 · withoutComments keeps a template's final literal part and its closing backtick in plain mode, and keeps only the closing backtick in blank mode", () => {
+  const withoutComments = sourceText.withoutComments;
+  assert.equal(typeof withoutComments, "function", "source-text.mjs must export withoutComments");
+  assert.equal(withoutComments("const at = `./dep.mjs`;"), "const at = `./dep.mjs`;");
+  assert.equal(withoutComments("const at = `./dep.mjs`;", { blankLiterals: true }), "const at = ``;");
+  assert.equal(withoutComments("const at = `a${b}./c.mjs`;"), "const at = `a${b}./c.mjs`;");
+  assert.equal(withoutComments("const at = `a${b}./c.mjs`;", { blankLiterals: true }), "const at = `${b}`;");
+});
+
+test("2.18 · the named outside-workspace calls in apps/desktop's launch.ts and plugin-views.ts widen nothing", (t) => {
+  const decision = decider(desktopWorkspace(t, LAUNCH, VIEWS))("apps/desktop/src/other.ts");
+  assert.deepEqual(shape(decision), { mode: "graph", dirs: ["apps/desktop"], select: { "apps/desktop": ["apps/desktop/src/other.test.ts"] } }, decision.reason);
+  assert.ok(!scopeLine(decision).includes("apps/desktop/src/capture/launch.ts"), scopeLine(decision));
+  assert.ok(!scopeLine(decision).includes("apps/desktop/src/renderer/plugin-views.ts"), scopeLine(decision));
+});
+
+test("2.18 · unreadableImport is false for the named call text at its own path and true for the same call at another path or beside a second non-literal import", () => {
+  const unreadableImport = sourceText.unreadableImport;
+  assert.equal(typeof unreadableImport, "function", "source-text.mjs must export unreadableImport");
+  assert.equal(unreadableImport(LAUNCH, "apps/desktop/src/capture/launch.ts"), false);
+  assert.equal(unreadableImport(VIEWS, "apps/desktop/src/renderer/plugin-views.ts"), false);
+  assert.equal(unreadableImport(LAUNCH, "apps/desktop/src/capture/other.ts"), true);
+  assert.equal(unreadableImport(VIEWS, "apps/desktop/src/capture/launch.ts"), true);
+  assert.equal(unreadableImport(`${LAUNCH}export const more = (x) => import(other);\n`, "apps/desktop/src/capture/launch.ts"), true);
+});
+
+test("2.18 · a named outside-workspace call beside a second non-literal import in the same file still widens that file's package", (t) => {
+  const launch = decider(desktopWorkspace(t, `${LAUNCH}export const more = (x) => import(other);\n`, VIEWS))("apps/desktop/src/other.ts");
+  assert.deepEqual(launch.select["apps/desktop"], ["apps/desktop/src/launch.test.ts", "apps/desktop/src/other.test.ts"], launch.reason);
+  assert.ok(scopeLine(launch).includes("apps/desktop/src/capture/launch.ts"), scopeLine(launch));
+  const views = decider(desktopWorkspace(t, LAUNCH, `${VIEWS}export const more = (x) => import(other);\n`))("apps/desktop/src/other.ts");
+  assert.deepEqual(views.select["apps/desktop"], ["apps/desktop/src/other.test.ts", "apps/desktop/src/views.test.ts"], views.reason);
+  assert.ok(scopeLine(views).includes("apps/desktop/src/renderer/plugin-views.ts"), scopeLine(views));
 });

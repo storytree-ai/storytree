@@ -118,9 +118,11 @@ test("1.16 · the commit check judges the staged changes in a checkout whose pac
   git("init", "-q");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
-  const checkFile = path.join(root, "packages/repo-checks/src/evidence-check.mjs");
+  const checkFile = path.join(root, "packages/repo-checks/src/door/evidence-check.mjs");
   mkdirSync(path.dirname(checkFile), { recursive: true });
-  copyFileSync(new URL("./evidence-check.mjs", import.meta.url), checkFile);
+  mkdirSync(path.join(root, "packages/repo-checks/src/scans"), { recursive: true });
+  copyFileSync(new URL("../door/evidence-check.mjs", import.meta.url), checkFile);
+  copyFileSync(new URL("./evidence-check.mjs", import.meta.url), path.join(root, "packages/repo-checks/src/scans/evidence-check.mjs"));
   const runHook = () => spawnSync(process.execPath, [checkFile, "--staged"], { cwd: root, encoding: "utf8" });
 
   write(root, "README.md", "# scratch\n");
@@ -148,9 +150,11 @@ test("1.16 · the commit check judges the staged changes of a checkout reached t
   git("init", "-q");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
-  const checkFile = path.join(linked, "packages/repo-checks/src/evidence-check.mjs");
+  const checkFile = path.join(linked, "packages/repo-checks/src/door/evidence-check.mjs");
   mkdirSync(path.dirname(checkFile), { recursive: true });
-  copyFileSync(new URL("./evidence-check.mjs", import.meta.url), checkFile);
+  mkdirSync(path.join(linked, "packages/repo-checks/src/scans"), { recursive: true });
+  copyFileSync(new URL("../door/evidence-check.mjs", import.meta.url), checkFile);
+  copyFileSync(new URL("./evidence-check.mjs", import.meta.url), path.join(linked, "packages/repo-checks/src/scans/evidence-check.mjs"));
   const runHook = () => spawnSync(process.execPath, [checkFile, "--staged"], { cwd: linked, encoding: "utf8" });
 
   write(linked, "README.md", "# scratch\n");

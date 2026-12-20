@@ -1,7 +1,7 @@
 import { globSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { DOCS, full, HASH_SPECIFIER, isGuidance, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
+import { DOCS, full, HASH_SPECIFIER, isGuidance, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
 
 const CONDITIONS = ["import", "default", "require"];
 
@@ -90,7 +90,7 @@ function edgeReader(root, workspace, sources, { staticOnly = false } = {}) {
       const found = mapped(manifests.get(dir).imports ?? {}, specifier);
       nodes.push(...(found === undefined ? [`${dir}/`] : inPackage(dir, found)));
     }
-    return { nodes, widens: UNREADABLE_IMPORT.test(runs) ? dir : undefined };
+    return { nodes, widens: unreadableImport(runs, file) ? dir : undefined };
   };
   const edges = new Map();
   return (file) => {

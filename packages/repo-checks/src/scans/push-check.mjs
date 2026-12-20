@@ -2,11 +2,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
-import { CODE_FILE } from "./allocation/coverage-map.mjs";
+import { CODE_FILE } from "../allocation/coverage-map.mjs";
 import { textsOf } from "./leak-scan.mjs";
-import { ruleHits } from "./lint/oxlint.mjs";
+import { ruleHits } from "../lint/oxlint.mjs";
 
 const SECRET_KEY = /token|secret|passw|key|credential|auth/i;
 const LINK_PASSWORD = /(?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:/@"'\\]+:([^\s@"'\\/]+)@/gi;
@@ -152,9 +151,4 @@ export function checkPush({ root, remote, stdin, home = homedir(), sources, erro
     );
   }
   return secrets.length + patterns.length === 0 ? 0 : 1;
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-  process.exitCode = checkPush({ root, remote: process.argv[2] ?? "origin", stdin: readFileSync(0, "utf8") });
 }

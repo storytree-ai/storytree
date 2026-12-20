@@ -146,6 +146,44 @@ test("5.31 an edit placed on several capabilities is refused in one message nami
   }
 });
 
+test("5.116 · an edit the gate refuses because another live session's held increment lists the capability records through (the listed capability) and listedOn (that increment) on its claim-refused line, while an edit refused because the capability itself is claimed directly carries neither", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (checkout) => {
+      const library = await storytree.openProject(project);
+      const story = await library.addStory({ title: "Visitor can sign up" });
+      const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
+      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const driving = (await library.addIncrement({ arc: arc.id, title: "password reset", objective: "password reset", body: "password reset", capabilities: [reset] })).id;
+      const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
+      mkdirSync(src, { recursive: true });
+      writeFileSync(path.join(src, "reset.ts"), "/**\n * Capability 2 · Password reset: the link.\n */\nexport const reset = 1;\n");
+      const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: checkout });
+      const gate = (session: string) => editRefusal(as(session), checkout, [{ path: path.join(src, "reset.ts") }], declaredInTests);
+      const fields = async () => (await log.lines(project, { kinds: ["claim-refused"] })).map((line) => Object.fromEntries(Object.entries(line).filter(([key]) => ["session", "capability", "holder", "through", "listedOn"].includes(key))));
+
+      assert.equal((await claim(as("A"), driving, "driving the password reset")).ok, true);
+      assert.equal((await gate("B"))?.refused, "held", "refused because A's increment lists the capability");
+      assert.deepEqual(await fields(), [{ session: "B", capability: reset, holder: "A", through: reset, listedOn: driving }], "the line names the listed capability and the increment that lists it");
+
+      assert.equal((await release(as("A"), driving)).ok, true);
+      assert.equal((await claim(as("A"), reset, "a quick fix to the reset")).ok, true);
+      assert.equal((await gate("B"))?.refused, "held", "refused because A claimed the capability itself");
+      assert.deepEqual((await fields()).at(-1), { session: "B", capability: reset, holder: "A" }, "the line of a directly claimed capability names neither");
+      assert.equal((await fields()).length, 2);
+    });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
 test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory folder or a git worktree of it, declaring a capability of that plugin's story, is refused naming the holder or the way through as 5.31 refuses a storytree file; a session's own listed capability, a plugin file that declares none, and a folder that is no checkout of the factory are never refused", async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });

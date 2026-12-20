@@ -102,6 +102,7 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
       if (noting) await context.log.append(context.project, {
         session: context.session, ...(context.harness === undefined ? {} : { harness: context.harness }), source: "hook", ...(context.folder === undefined ? {} : { folder: context.folder }),
         kind: "claim-refused", capability, holder: holder.session, reason: `edit to ${file} refused before it happened`, ...(driving === undefined ? {} : { under: driving }),
+        ...(held?.on === undefined ? {} : { through: capability, listedOn: held.on }),
       });
       refusals.push({ refused: "held", capability, title, file, holder, ...(listing === undefined ? {} : { on: listing.increment! }) });
       if (every) continue;

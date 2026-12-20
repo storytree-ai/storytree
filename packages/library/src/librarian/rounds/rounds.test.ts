@@ -258,6 +258,38 @@ test("26.10 a plugin's curation guidance is offered only when its own kinds were
   });
 });
 
+test("26.12 the worklist lists, with its count, each accepted decision written or edited since the session started that sits on no shelf, whatever links to it, apart from the unrested-links list", async () => {
+  await withLibrary(async (library) => {
+    const decide = (title: string, more: object = {}) => library.recordDecision({ title, text: `${title}.`, status: "accepted", ...more });
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const old = await decide("Written before the session");
+    const edited = await decide("Edited during the session");
+    const { cursor } = await library.changesSince(0);
+
+    const bare = await decide("Written bare");
+    const linked = await decide("Written and linked to");
+    const resting = await decide("Written resting on another");
+    await library.editNote(resting.id, { links: [linked.id], justifications: { [linked.id]: "Follow it for where the rest sits." } });
+    await decide("Written on a shelf", { frontCoverOf: story.id });
+    await library.recordDecision({ title: "Written but proposed", text: "Not yet accepted.", status: "proposed" });
+    await library.editNote(edited.id, { text: "Edited during the session, again." });
+
+    const byId = (a: string, b: string): number => (a < b ? -1 : 1);
+    const unfiled = [bare, linked, resting, edited];
+    const full = await worklist(library, { since: cursor });
+    assert.deepEqual(full.rest?.unfiled?.map(({ id }) => id).sort(byId), unfiled.map(({ id }) => id).sort(byId));
+    assert.deepEqual(full.rest?.links.map(({ id }) => id).sort(byId), [old.id, edited.id, bare.id, resting.id].sort(byId), "the unrested-links list is as before: linked-to and shelved decisions leave it");
+
+    const view = worklistView(full);
+    assert.deepEqual([...(view.rest?.unfiled ?? [])].sort((a, b) => byId(a.id, b.id)), unfiled.map(({ id, fields }) => ({ id, type: "decision", title: fields.title })).sort((a, b) => byId(a.id, b.id)));
+    assert.equal(view.rest?.counts.unfiled, 4);
+    assert.equal(view.rest?.counts.links, 4);
+
+    const unsure = await worklist(library, {});
+    assert.equal(unsure.rest?.unfiled, undefined, "with no session start the list is left out");
+  });
+});
+
 test("26.5 the librarian's subagent definition names every tool the librarian serves", () => {
   const served: string[] = [];
   librarianTools().registerTools!((name) => { served.push(name); });

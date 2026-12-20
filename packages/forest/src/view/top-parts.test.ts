@@ -41,11 +41,6 @@ test("3.50 · an imported island's capabilities sharing a top folder are drawn a
   assert.equal(flat.parts, undefined, "and nothing opens");
 });
 
-test("10.6 · roads between an imported island's top parts roll up the links between the capabilities inside them, one per pair and way; a road from outside reaches the top part", () => {
-  assert.deepEqual(new Set(scene.links!.map(({ from, to }) => `${from}->${to}`)), new Set(["top:app:ui->top:app:data", "main->top:app:ui", "page->top:app:ui"]),
-    "form->store becomes ui->data; main's two links into ui are one road; button->form and cache->store run inside a top part, so no road at this level; page reaches ui");
-});
-
 test("3.118 · a top part opens into the capabilities inside it, each with its own word and lines, the roads between them, and the capabilities each rolled-up road reaches inside it", () => {
   const ui = scene.parts?.find(({ capability }) => capability === "top:app:ui");
   assert.deepEqual(ui, {

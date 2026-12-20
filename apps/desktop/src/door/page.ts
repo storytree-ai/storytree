@@ -19,7 +19,8 @@ import { mountPluginViews } from "../renderer/plugin-views.js";
 import { createKnowledgeCore } from "@storytree/knowledge-core/view";
 
 import { panelFolds } from "@storytree/forest/view/panel-folds";
-import { openForestView, mountLibraryPanel, renderStorePanel, renderStoryPanel, mountSessionsList, type GlobeLocator, type GlobeOpening } from "@storytree/forest/view";
+import { openForestView, mountLibraryPanel, renderStorePanel, renderStoryPanel, type GlobeLocator, type GlobeOpening } from "@storytree/forest/view";
+import { mountSessionsList } from "@storytree/sessions-list/view";
 
 declare global {
   interface Window {

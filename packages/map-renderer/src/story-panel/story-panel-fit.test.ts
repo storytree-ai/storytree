@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { chromium } from "playwright-core";
 
 import type { CapabilityLine, StoryPanel } from "@storytree/forest";
 
 import { renderStoryPanel } from "./story-panel.js";
+
+const FORCE_EXIT_AFTER_MS = 5000;
+
+after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const short = (id: string, title: string): CapabilityLine["contracts"][number] => ({ id, title, reported: "passing", trail: "green only", gear: { state: "passing" } });
 const capability: CapabilityLine = {

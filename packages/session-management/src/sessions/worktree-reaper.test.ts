@@ -440,7 +440,11 @@ test("4.37 a stop that does not take, as taskkill timing out on a loaded machine
       const folder = path.join(repo, ".claude", "worktrees", "stubborn-stop");
       git(repo, "worktree", "add", "-q", "-b", "claude/stubborn-stop", folder, "main");
       const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-      const exited = new Promise((resolve) => server.once("exit", resolve));
+      let serverGone = false;
+      const exited = new Promise((resolve) => server.once("exit", () => {
+        serverGone = true;
+        resolve(undefined);
+      }));
       try {
         mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
         writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${server.pid}\n`);
@@ -451,15 +455,16 @@ test("4.37 a stop that does not take, as taskkill timing out on a loaded machine
         const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
         let kills = 0;
         const kill = (pid: number) => {
+          if (pid !== server.pid || serverGone) return;
           kills += 1;
-          if (kills > 1) process.kill(pid, "SIGKILL");
+          if (kills > 1) server.kill("SIGKILL");
         };
         const watch = {
           everyMs: 0,
           budgetMs: 60_000,
           protect: [],
           empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
-          nameOf: (pid: number) => `"postgres.exe","${pid}"`,
+          nameOf: (pid: number) => (pid === server.pid && !serverGone ? `"postgres.exe","${pid}"` : `"node.exe","${pid}"`),
           kill,
         };
         assert.deepEqual(await reapWorktrees(observer, watch), [folder]);
@@ -491,7 +496,11 @@ test("4.37 a postmaster that dies while a remnant of its server still holds its 
       const folder = path.join(repo, ".claude", "worktrees", "remnant");
       git(repo, "worktree", "add", "-q", "-b", "claude/remnant", folder, "main");
       const postmaster = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-      const exited = new Promise((resolve) => postmaster.once("exit", resolve));
+      let postmasterGone = false;
+      const exited = new Promise((resolve) => postmaster.once("exit", () => {
+        postmasterGone = true;
+        resolve(undefined);
+      }));
       try {
         const dataDir = path.join(folder, ".pgtest", "data");
         mkdirSync(dataDir, { recursive: true });
@@ -506,8 +515,10 @@ test("4.37 a postmaster that dies while a remnant of its server still holds its 
           budgetMs: 3_000,
           protect: [],
           empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
-          nameOf: (pid: number) => `"postgres.exe","${pid}"`,
-          kill: (pid: number) => process.kill(pid, "SIGKILL"),
+          nameOf: (pid: number) => (pid === postmaster.pid && !postmasterGone ? `"postgres.exe","${pid}"` : `"node.exe","${pid}"`),
+          kill: (pid: number) => {
+            if (pid === postmaster.pid && !postmasterGone) postmaster.kill("SIGKILL");
+          },
         };
         assert.deepEqual(await reapWorktrees(observer, watch), [], "the port still answers, so the pass leaves the folder for a later one");
         await exited;

@@ -412,6 +412,76 @@ test("2.11 · a change under docs/ runs the packages whose code reads that path 
   assert.match(scopeLine(none), /^scope: graph — nothing — /);
 });
 
+const GUIDANCE_UNREAD = ["CLAUDE.md", "AGENTS.md", ".codex/agents/x.toml", ".agents/skills/s/SKILL.md"];
+
+function guidanceWorkspace(t) {
+  const root = workspace(t, {
+    packages: {
+      "packages/reader": {
+        name: "@x/reader",
+        files: {
+          "src/agents.test.ts": `const agent = new URL("${UP}.claude/agents/x.md", import.meta.url);\n`,
+          "src/plain.test.ts": "",
+        },
+      },
+      "packages/other": { name: "@x/other", files: { "src/o.test.ts": "" } },
+    },
+  });
+  write(root, ".claude/agents/x.md", "# x\n");
+  return root;
+}
+
+test("2.17 · import-graph scope: a change to only a .claude/agents file selects just the test file that reads it by a relative path, not its package whole and not everything", (t) => {
+  const decision = decider(guidanceWorkspace(t))(".claude/agents/x.md");
+  assert.notEqual(decision.mode, "full", decision.reason);
+  assert.deepEqual(shape(decision), {
+    mode: "graph",
+    dirs: ["packages/reader"],
+    select: { "packages/reader": ["packages/reader/src/agents.test.ts"] },
+  });
+});
+
+test("2.17 · import-graph scope: a change to only CLAUDE.md, AGENTS.md, a .codex/agents file or an .agents/skills file selects nothing, is not full, and the scope line says no test reads them", (t) => {
+  const decide = decider(guidanceWorkspace(t));
+  for (const file of GUIDANCE_UNREAD) {
+    const decision = decide(file);
+    assert.notEqual(decision.mode, "full", `${file}: ${decision.reason}`);
+    assert.deepEqual(decision.dirs, [], file);
+    assert.deepEqual(decision.select, {}, file);
+    assert.match(decision.reason, /no test reads/, file);
+  }
+  const together = decide(...GUIDANCE_UNREAD);
+  assert.equal(together.mode, "graph", together.reason);
+  assert.deepEqual(together.dirs, []);
+  assert.match(scopeLine(together), /^scope: graph — nothing — .*no test reads/);
+});
+
+test("2.17 · package scope: a guidance-only change selects the package whose code reads it, and one nothing reads selects no package; neither is full", (t) => {
+  const root = guidanceWorkspace(t);
+  const ws = readWorkspace(root);
+  const read = api("classify")([".claude/agents/x.md"], ws);
+  assert.equal(read.mode, "affected", read.reason);
+  assert.deepEqual(read.dirs, ["packages/reader"]);
+  const none = api("classify")(GUIDANCE_UNREAD, ws);
+  assert.equal(none.mode, "affected", none.reason);
+  assert.deepEqual(none.dirs, []);
+  assert.match(scopeLine(none), /^scope: affected — nothing — .*no test reads/);
+});
+
+test("2.17 · the real workspace: guidance changes select only the one test file that reads .claude/agents/librarian-curator.md, and CLAUDE.md alone selects nothing and is not full", () => {
+  const ws = readWorkspace(repoRoot);
+  const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
+  const decide = (...files) => api("classifyGraph")(files, ws, graph);
+  const rounds = "packages/library/src/librarian/rounds/rounds.test.ts";
+  const read = decide(".claude/agents/librarian-curator.md", "CLAUDE.md", "AGENTS.md");
+  assert.equal(read.mode, "graph", read.reason);
+  assert.deepEqual(shape(read), { mode: "graph", dirs: ["packages/library"], select: { "packages/library": [rounds] } });
+  const alone = decide("CLAUDE.md");
+  assert.equal(alone.mode, "graph", alone.reason);
+  assert.deepEqual(alone.dirs, []);
+  assert.deepEqual(alone.select, {});
+});
+
 test("2.11 · the real workspace: a session-management test-file-only change selects just that file; a change to the renderer runs the page-running packages; a change to unit-run.mjs runs everything", () => {
   const ws = readWorkspace(repoRoot);
   const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });

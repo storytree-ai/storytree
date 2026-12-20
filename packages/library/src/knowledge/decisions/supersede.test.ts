@@ -117,7 +117,7 @@ test("31.14 a decision superseded by `adr new --supersedes` leaves `adr list --l
   await withLibrary(async (library) => {
     const { capability, cover } = await shelf(library);
     const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-    const context = { library, project: library.name, session: "s", folder: ".", writer: { actor: "session:s" }, claims: async () => [] } as LibraryVerbContext;
+    const context = { library, project: library.name, session: "s", folder: ".", writer: { actor: "session:s" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
     const adr = (name: string) => ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === name)!;
 
     await adr("new").act({ title: "Send through Postmark", text: "Postmark replaces Mailgun.", status: "accepted", supersedes: cover.id, why: [`${cover.id}=Postmark replaces Mailgun.`], decided: "2026-11-04" }, context, words);
@@ -143,7 +143,7 @@ test("31.14 a decision superseded by `adr new --supersedes` leaves `adr list --l
 test("31.14 a decision superseded through `library new`, `library edit` or `adr push` leaves `adr list --load-bearing`, its successor carrying the mark and the shelf", async () => {
   await withLibrary(async (library) => {
     const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-    const context = { library, project: library.name, session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [] } as LibraryVerbContext;
+    const context = { library, project: library.name, session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
     const verbOf = (family: string, name: string) => LIBRARY_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name)!;
     const superseded = async (doorWrites: (old: string) => Promise<string>) => {
       const { capability, cover } = await shelf(library);
@@ -197,7 +197,7 @@ test("31.14 a supersede that fails part-way leaves neither the successor nor the
 test("31.15 a new decision written proposed, through `adr new` or `library new decision`, is refused pointing to an open question, and nothing is written", async () => {
   await withLibrary(async (library) => {
     const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-    const context = { library, project: library.name, session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [] } as LibraryVerbContext;
+    const context = { library, project: library.name, session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
     const verbOf = (family: string, name: string) => LIBRARY_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name)!;
     const { cursor } = await library.changesSince(0);
 

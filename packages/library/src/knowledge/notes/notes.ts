@@ -2,7 +2,7 @@ import { handedNoteKind, isPluginKind, type NewLine, type SchemaRecord, type Sch
 import type { KnowledgeKind } from "../schema.js";
 import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "../kinds.js";
 import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
-import { justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
+import { heldCapabilities, justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
 import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { narrowedSaid } from "./ranked.js";
 import { treeLines, treeSearch, type TreeHit } from "./tree.js";
@@ -404,7 +404,7 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
     place = { links: [...args.links] };
     placed = `on the shelf of its ${shelf} ${String((fields as Record<string, unknown> | undefined)?.[shelf])}`;
   } else if (links === undefined && args.front_cover_of === undefined) {
-    const holding = await heldCapabilities(context);
+    const holding = heldCapabilities(await context.claims(), context.session);
     if (holding.length > 1) {
       const titled = await Promise.all(holding.map(async (id) => `${quoted(((await context.library.get(id))?.fields as { title?: string } | undefined)?.title ?? id)} (${id})`));
       const which = args.kind === "decision" ? "give front_cover_of with the one this decision belongs to" : "give links with a decision on the shelf of the one it belongs to";
@@ -468,11 +468,6 @@ export async function partsBeside(library: Pick<NotesLibrary, "projectTree">, id
   }
   out.push(`If this decision overtook any of these descriptions or contracts, correct it with ${correct}.`);
   return out.join("\n");
-}
-
-async function heldCapabilities(context: NoteToolContext): Promise<string[]> {
-  const mine = (await context.claims()).filter((held) => held.session === context.session && held.capability !== undefined);
-  return [...new Set(mine.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0)).map((held) => held.capability!))];
 }
 
 async function lastOpened(context: NoteToolContext, shelf: readonly SchemaRecord<"decision">[]): Promise<SchemaRecord<"decision"> | undefined> {

@@ -65,7 +65,7 @@ test("31.12 · `adr new --basis brought-across` takes the 0.2 record it points a
   });
   const library = await storytree.openProject(project);
   const create = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "new")!;
-  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" } } as LibraryVerbContext;
+  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
   const decision = { title: "Claims are forced", text: "0.2's claim, carried over.", status: "accepted", basis: "brought-across" };
 
   const { cursor } = await library.changesSince(0);
@@ -94,7 +94,7 @@ async function adrWorld(t: TestContext) {
   });
   const library = await storytree.openProject(project);
   const { records } = await lower.openProject(project);
-  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" } } as LibraryVerbContext;
+  const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
   const verbOf = (name: string) => ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === name)!;
   return { library, records, context, verbOf };
 }
@@ -572,3 +572,84 @@ test("31.23 · decisionLinkChanges and `adr changes` count, per UTC day and in t
   const empty = (await verbOf("changes").act({ from: "2000-01-01", to: "2000-01-01", by: undefined } as never, context, WORDS)).text;
   assert.ok(empty.includes("No decision link changed") && empty.includes("2000-01-01"), empty);
 });
+
+async function shelfWorld(t: TestContext) {
+  const world = await adrWorld(t);
+  const story = await world.library.addStory({ title: "Record decisions" });
+  const forms = await world.library.addCapability({ story: story.id, title: "Forms" });
+  const shelves = await world.library.addCapability({ story: story.id, title: "Shelves" });
+  const libraryVerb = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => "name" in one.command && one.command.name === "new")!;
+  const holding = (...held: readonly string[]): LibraryVerbContext => ({
+    ...world.context,
+    session: "lane",
+    claims: async () => [
+      { session: "other-lane", capability: shelves.id, since: "2026-12-01T00:00:00.000Z" },
+      { session: "lane", increment: "increment_x", since: "2026-12-01T00:00:00.000Z" },
+      ...held.map((capability, index) => ({ session: "lane", capability, since: `2026-12-02T00:00:0${index}.000Z` })),
+    ],
+  });
+  const authority = JSON.stringify({ basis: "agent-derived", scribedBy: "lane", at: "2026-12-02T12:00:00.000Z" });
+  const doors = [
+    {
+      door: "adr",
+      write: (context: LibraryVerbContext, title: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived" }, context, WORDS),
+      named: (context: LibraryVerbContext, title: string, cover: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived", "front-cover-of": cover }, context, WORDS),
+      none: /--front-cover-of <story\|capability>/,
+    },
+    {
+      door: "library",
+      write: (context: LibraryVerbContext, title: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority } } as never, context, WORDS),
+      named: (context: LibraryVerbContext, title: string, cover: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority, frontCoverOf: cover } } as never, context, WORDS),
+      none: /--front-cover-of <story\|capability>/,
+    },
+  ];
+  const stored = async (title: string) => (await world.library.list("decision")).filter((one) => one.fields.title === title);
+  return { ...world, forms, shelves, holding, doors, stored };
+}
+
+for (const door of ["adr", "library"] as const) {
+  const doorOf = async (t: TestContext) => {
+    const world = await shelfWorld(t);
+    return { ...world, ...world.doors.find((one) => one.door === door)! };
+  };
+
+  test(`31.33 · the \`${door}\` door's new verb, naming no front cover, holding one capability, stores that capability as the decision's frontCoverOf and names it in the reply, ignoring another session's claim and this session's claim on an increment`, async (t) => {
+    const { forms, holding, write, stored } = await doorOf(t);
+    const reply = await write(holding(forms.id), "Held one");
+    const [written] = await stored("Held one");
+    assert.equal((written?.fields as { frontCoverOf?: string } | undefined)?.frontCoverOf, forms.id, "stored frontCoverOf");
+    assert.ok(reply.text.includes(forms.id) && reply.text.includes("Forms") && /shelf/.test(reply.text), `the reply names the capability and its shelf:\n${reply.text}`);
+  });
+
+  test(`31.33 · the \`${door}\` door's new verb, naming no front cover, holding none, writes the decision on no shelf and says so, naming --front-cover-of <story|capability> and that a whole-project decision stays on none (ADR-0631)`, async (t) => {
+    const { holding, write, none, stored } = await doorOf(t);
+    const reply = await write(holding(), "Held none");
+    const [written] = await stored("Held none");
+    assert.ok(written !== undefined, "the decision is written");
+    assert.equal((written.fields as { frontCoverOf?: string }).frontCoverOf, undefined, "stored frontCoverOf");
+    assert.ok(/no shelf/.test(reply.text), `the reply says no shelf:\n${reply.text}`);
+    assert.match(reply.text, none);
+    assert.ok(reply.text.includes("ADR-0631") && /whole project/.test(reply.text), `names the whole-project case:\n${reply.text}`);
+  });
+
+  test(`31.33 · the \`${door}\` door's new verb, naming no front cover, holding several capabilities, is refused naming each by title and id and asking for --front-cover-of, and writes nothing`, async (t) => {
+    const { library, forms, shelves, holding, write, stored } = await doorOf(t);
+    const { cursor } = await library.changesSince(0);
+    await assert.rejects(write(holding(forms.id, shelves.id), "Held two"), (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, "a refusal");
+      for (const [name, id] of [["Forms", forms.id], ["Shelves", shelves.id]] as const) assert.ok(error.message.includes(name) && error.message.includes(id), `names ${name} (${id}):\n${error.message}`);
+      assert.ok(error.message.includes("--front-cover-of"), `asks which:\n${error.message}`);
+      return true;
+    });
+    assert.deepEqual(await stored("Held two"), [], "nothing written");
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
+  });
+
+  test(`31.33 · \`${door}\` given a front cover keeps it whatever capabilities the session holds, and the reply names no default shelf`, async (t) => {
+    const { forms, shelves, holding, stored, named } = await doorOf(t);
+    const reply = await named(holding(forms.id, shelves.id), "Named cover", shelves.id);
+    const [written] = await stored("Named cover");
+    assert.equal((written?.fields as { frontCoverOf?: string } | undefined)?.frontCoverOf, shelves.id);
+    assert.ok(!reply.text.includes("no shelf"), reply.text);
+  });
+}

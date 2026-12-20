@@ -377,6 +377,23 @@ function withConcern(settled: Settlement, named: NamedAttempt): Settlement {
   return { ...settled, concerns: [summaryOf(named), ...settled.concerns], said };
 }
 
+async function dropClosedQuestions(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<string[]> {
+  const outcome = named.attempt.outcome!;
+  const gone: string[] = [];
+  for (const question of outcome.questions.filter((one) => !(named.attempt.surfacedQuestions ?? []).includes(one))) {
+    if (input.stillOpen !== undefined && !await input.stillOpen(question)) gone.push(question);
+  }
+  if (gone.length === 0) return gone;
+  named.attempt = {
+    ...named.attempt,
+    surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), ...gone],
+    surfacedAt: at,
+    ...(gone.length === outcome.questions.length ? { resolvedAt: at } : {}),
+  };
+  await saveAttempt(input.dir, named);
+  return gone;
+}
+
 async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
   const { dir, now } = input;
   const at = now.toISOString();
@@ -438,8 +455,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
       const report = canonicalEvidence && await freshFile(files.report, attempt.startedAt, intentAt, beforeAt);
       const sessionId = canonicalEvidence ? (await freshText(files.session, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
       const diagnostic = canonicalEvidence ? (await freshText(files.err, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
-      const note = canonicalEvidence && report ? (await readText(files.report))?.trim() || undefined : undefined;
-      const base = outcomeOf(name, attempt, files, at, code, report, terminal, ended, sessionId, diagnostic, note);
+      const base = outcomeOf(name, attempt, files, at, code, report, terminal, ended, sessionId, diagnostic, canonicalEvidence && report ? (await readText(files.report))?.trim() || undefined : undefined);
       const reason = !terminal && !ended && code === undefined
         ? `run ${name} ended with no end mark: its pid is not live and ${Math.round(grace / 1000)} seconds have passed`
         : base.reason;
@@ -448,24 +464,8 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
       await saveAttempt(dir, named);
     }
     const outcome = named.attempt.outcome!;
-    if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && input.stillOpen !== undefined) {
-      const gone: string[] = [];
-      for (const question of outcome.questions.filter((one) => !(named.attempt.surfacedQuestions ?? []).includes(one))) {
-        if (!await input.stillOpen(question)) gone.push(question);
-      }
-      if (gone.length > 0) {
-        for (const question of gone) retried.delete(question);
-        named.attempt = {
-          ...named.attempt,
-          surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), ...gone],
-          surfacedAt: at,
-          ...(gone.length === outcome.questions.length ? { resolvedAt: at } : {}),
-        };
-        await saveAttempt(dir, named);
-      }
-    }
-    const surfaced = new Set(named.attempt.surfacedQuestions ?? []);
-    if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !surfaced.has(question))) current.add(name);
+    if (outcome.state === "failed" && named.attempt.resolvedAt === undefined) for (const question of await dropClosedQuestions(input, named, at)) retried.delete(question);
+    if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !(named.attempt.surfacedQuestions ?? []).includes(question))) current.add(name);
     await publishOutcome(input, named, at);
     if (named.attempt.leaseTicket !== undefined) await input.releaseLease(named.attempt.leaseTicket);
     await cleanPid(files);

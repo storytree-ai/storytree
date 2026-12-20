@@ -66,6 +66,13 @@ async function unreplacedFailures(context: PrepContext, about: string) {
   return fyis.filter(({ id, fields }) => fields.title === "Question prep failed" && fields.about === about && !replaced.has(id)).map(({ id }) => id);
 }
 
+async function questionStillOpen(context: PrepContext, question: string): Promise<boolean> {
+  if (question.includes(":")) return true;
+  const found = (await context.library.list("question")).find(({ id }) => id === question);
+  if (found !== undefined) return found.fields.lifecycle === "open";
+  return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -158,12 +165,7 @@ const prepWake = verb({
       },
       reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
       noted: (attempt) => notes.get(attempt),
-      async stillOpen(question) {
-        if (question.includes(":")) return true;
-        const found = (await context.library.list("question")).find(({ id }) => id === question);
-        if (found !== undefined) return found.fields.lifecycle === "open";
-        return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;
-      },
+      stillOpen: (question) => questionStillOpen(context, question),
       async laneStarted({ lane, deadline }) {
         await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
       },

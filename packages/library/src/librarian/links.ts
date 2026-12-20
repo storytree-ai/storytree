@@ -47,6 +47,14 @@ export async function unrestedDecisions(library: LibrarianLibrary, read: Promise
     note.type === "decision" && note.fields.frontCoverOf === undefined && !restedOn.has(note.id) && accepted.has(note.id));
 }
 
+export async function unfiledDecisions(library: LibrarianLibrary, cursor: number, read: Promise<readonly Note[]> | readonly Note[] = allNotes(library)): Promise<SchemaRecord<"decision">[]> {
+  const notes = await read;
+  const written = new Set((await library.history({ since: cursor, types: ["decision"] })).map((change) => change.recordId));
+  const accepted = new Set((await library.decisions()).filter(({ status }) => status === "accepted").map(({ record }) => record.id));
+  return notes.filter((note): note is SchemaRecord<"decision"> =>
+    note.type === "decision" && note.fields.frontCoverOf === undefined && written.has(note.id) && accepted.has(note.id));
+}
+
 export async function relatedUnlinked(library: LibrarianLibrary, cursor: number, read: Promise<readonly Note[]> | readonly Note[] = allNotes(library)): Promise<Related[]> {
   const notes = await read;
   const written = new Set((await library.history({ since: cursor, types: typesOf(notes) })).map((change) => change.recordId));

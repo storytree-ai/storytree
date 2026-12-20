@@ -3,7 +3,7 @@ import type { SchemaRecord } from "../../records/index.js";
 
 import { markedWrites, newNotes, type MarkedWrite, type NewNote } from "../catalogue.js";
 import { memoryWorklist, processGaps, type MemoryItem, type ProcessGaps } from "../graduation.js";
-import { brokenEdges, relatedUnlinked, unrestedDecisions, type BrokenEdge } from "../links.js";
+import { brokenEdges, relatedUnlinked, unfiledDecisions, unrestedDecisions, type BrokenEdge } from "../links.js";
 import { allNotes, type LibrarianLibrary } from "../notes.js";
 
 export const CURATED: readonly string[] = ["decision", "question", "principle", "guardrail", "pattern", "process", "definition", "agent"];
@@ -34,6 +34,7 @@ export interface Worklist {
   readonly graduation: MemoryItem[];
   readonly rest?: {
     readonly links: SchemaRecord<"decision">[];
+    readonly unfiled?: SchemaRecord<"decision">[];
     readonly related?: Related[];
     readonly health: BrokenEdge[];
     readonly catalogue?: NewNote[];
@@ -99,6 +100,7 @@ export async function worklist(library: LibrarianLibrary, options: WorklistOptio
   const notes = await allNotes(library);
   await phase("links");
   const links = await unrestedDecisions(library, notes);
+  const unfiled = since === undefined ? undefined : await unfiledDecisions(library, since, notes);
   if (since !== undefined) await phase("related");
   const related = since === undefined ? undefined : await relatedUnlinked(library, since, notes);
   await phase("health");
@@ -115,8 +117,9 @@ export async function worklist(library: LibrarianLibrary, options: WorklistOptio
     graduation,
     rest: {
       links,
+      ...(unfiled === undefined ? {} : { unfiled }),
       ...(related === undefined || catalogue === undefined
-        ? { unread: "No session start is recorded, so the notes this session wrote are unknown: the catalogue and related lists were not gathered. Search for each note you wrote, and read its related notes, by hand." }
+        ? { unread: "No session start is recorded, so the notes this session wrote are unknown: the catalogue, related and unfiled lists were not gathered. Search for each note you wrote, and read its related notes, by hand." }
         : { related, catalogue, ...(marked === undefined ? {} : { marked }) }),
       health,
       ...(processes === undefined ? {} : { processes }),
@@ -138,6 +141,7 @@ export interface WorklistView {
   readonly graduation: MemoryItem[];
   readonly rest?: {
     readonly links: NoteRef[];
+    readonly unfiled?: NoteRef[];
     readonly related?: { source: string; hits: (NoteRef & { readonly linked: boolean })[] }[];
     readonly health: BrokenEdge[];
     readonly catalogue?: { note: NoteRef; lookalikes: NoteRef[] }[];
@@ -145,7 +149,7 @@ export interface WorklistView {
     readonly unread?: string;
     readonly processes?: { processes: NoteRef[]; tools: string[] };
     readonly questions: NoteRef[];
-    readonly counts: { links: number; related?: number; health: number; catalogue?: number; marked?: number; processes?: number; questions: number };
+    readonly counts: { links: number; unfiled?: number; related?: number; health: number; catalogue?: number; marked?: number; processes?: number; questions: number };
   };
   readonly plugins?: { plugin: string; kinds: readonly string[]; guidance: NoteRef[]; framing: string }[];
 }
@@ -162,6 +166,7 @@ export function worklistView(full: Worklist): WorklistView {
     ...view,
     rest: {
       links: shown(rest.links).map(ref),
+      ...(rest.unfiled === undefined ? {} : { unfiled: shown(rest.unfiled).map(ref) }),
       ...(rest.related === undefined ? {} : { related: shown(rest.related).map(({ source, hits }) => ({ source, hits: shown(hits).map((hit) => ({ id: hit.id, type: hit.type, title: hit.title, linked: hit.linked })) })) }),
       health: shown(rest.health),
       ...(rest.catalogue === undefined ? {} : { catalogue: shown(rest.catalogue).map(({ note, lookalikes }) => ({ note: ref(note), lookalikes: shown(lookalikes).map(ref) })) }),
@@ -172,6 +177,7 @@ export function worklistView(full: Worklist): WorklistView {
       questions: shown(rest.questions).map(ref),
       counts: {
         links: rest.links.length,
+        ...(rest.unfiled === undefined ? {} : { unfiled: rest.unfiled.length }),
         ...(rest.related === undefined ? {} : { related: rest.related.length }),
         health: rest.health.length,
         ...(rest.catalogue === undefined ? {} : { catalogue: rest.catalogue.length }),

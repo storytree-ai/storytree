@@ -13,7 +13,7 @@ import { removeTemp } from "@storytree/test-waits";
 import { installPushHook } from "@storytree/base-dev-loop/provision-worktree";
 import { checkPush, machineSecrets } from "./push-check.mjs";
 
-const script = fileURLToPath(new URL("./push-check.mjs", import.meta.url));
+const script = fileURLToPath(new URL("../door/push-check.mjs", import.meta.url));
 const ZEROS = "0".repeat(40);
 const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
 const pieces = (value) => Array.from({ length: value.length - 5 }, (_, at) => value.slice(at, at + 6));

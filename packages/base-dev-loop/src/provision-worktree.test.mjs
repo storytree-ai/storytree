@@ -28,7 +28,7 @@ test("3.7 a worktree gets the push check as the pre-push hook its repository's w
   const lines = [];
   assert.equal(provision({ root, install: () => ({ ok: true }), log: (line) => lines.push(line) }).ok, true);
   const text = readFileSync(hook, "utf8");
-  assert.ok(text.indexOf("/packages/repo-checks/src/push-check.mjs") !== -1, "the hook runs the pushing checkout's push check, in the repository checks' package");
+  assert.ok(text.indexOf("/packages/repo-checks/src/door/push-check.mjs") !== -1, "the hook runs the pushing checkout's push check, in the repository checks' package");
   assert.ok(lines.some((line) => line.includes("push check installed")), lines.join("\n"));
   const installed = readFileSync(hook, "utf8");
   const said = lines.length;
@@ -85,7 +85,7 @@ test("3.13 · a worktree gets the commit check as the pre-commit hook its reposi
   const installed = provisionWorktree.installCommitHook({ root, fallback });
   assert.match(installed, /installed/);
   const text = readFileSync(hook, "utf8");
-  assert.ok(text.includes("/packages/repo-checks/src/evidence-check.mjs"), "the hook runs the committing checkout's evidence check");
+  assert.ok(text.includes("/packages/repo-checks/src/door/evidence-check.mjs"), "the hook runs the committing checkout's evidence check");
   assert.ok(text.includes(fallback.replaceAll("\\", "/")), "and falls back to the path it was given");
   assert.match(text, /--staged/);
 

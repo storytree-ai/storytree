@@ -267,3 +267,82 @@ test("12.3 the gear's overlay makes the app behind it inert while it is open, re
   assert.equal(gear.getAttribute("aria-expanded"), "false");
   assert.equal(Boolean(background.inert), false, "and not once it closes");
 });
+
+type Held = { settle(): void; fail(message: string): void };
+
+function holdReads(stage: Stage, names: string[]) {
+  const bridge = (stage.window as unknown as { storytree: Record<string, (...args: unknown[]) => Promise<unknown>> }).storytree;
+  const asked = new Map<string, Held[]>();
+  for (const name of names) {
+    const original = bridge[name]!;
+    const calls: Held[] = [];
+    asked.set(name, calls);
+    bridge[name] = (...args: unknown[]) => new Promise((resolve, reject) => {
+      calls.push({ settle: () => { original(...args).then(resolve, reject); }, fail: (message) => { reject(new Error(message)); } });
+    });
+  }
+  return asked;
+}
+
+test("12.13 a gear section whose pane reads over IPC when shown is aria-busy from its first read until every read it asked is answered, a failed read included", async (t) => {
+  const stage = stageMenu({});
+  const { host } = stage;
+  t.mock.method(console, "error", () => {});
+  const asked = holdReads(stage, ["readSettings", "standingDelegations", "readSurfaces"]);
+  const menu = mountSectionsMenu(stage, { updates: [], help: [], sharing: [] });
+  releaseOnEnd(t, stage, menu);
+  menu.update({ projects: ["first"], current: "first" });
+  const busy = (id: string) => host.querySelector(`#app-${id}`)!.getAttribute("aria-busy");
+  const open = async (id: string) => {
+    host.querySelector<HTMLButtonElement>(`[data-app-section="${id}"]`)!.click();
+    await setImmediate();
+  };
+  const calls = (name: string) => asked.get(name)!;
+
+  assert.equal(busy("projects"), null, "a pane that reads nothing is never busy");
+  await open("sessions");
+  assert.deepEqual([calls("readSettings").length, calls("standingDelegations").length], [1, 1], "Sessions asks for its settings and its standing delegations");
+  assert.equal(busy("sessions"), "true", "busy from its first read");
+  assert.equal(busy("library"), null, "only the section asking is busy");
+  calls("readSettings")[0]!.settle();
+  await setImmediate();
+  assert.equal(busy("sessions"), "true", "one read is still to be answered");
+  calls("standingDelegations")[0]!.fail("the delegations are unreadable");
+  await setImmediate();
+  assert.equal(busy("sessions"), null, "a failed read answers it");
+
+  await open("library");
+  assert.equal(calls("readSettings").length, 2, "Library asks for the settings");
+  assert.equal(busy("library"), "true");
+  assert.equal(busy("sessions"), null);
+  calls("readSettings")[1]!.fail("settings.json is unreadable");
+  await setImmediate();
+  assert.equal(busy("library"), null, "a failed read answers it");
+
+  await open("sessions");
+  assert.deepEqual([calls("readSettings").length, calls("standingDelegations").length], [3, 2], "shown again, Sessions reads again");
+  assert.equal(busy("sessions"), "true", "busy again, the earlier failure left nothing owing");
+  calls("standingDelegations")[1]!.settle();
+  await setImmediate();
+  assert.equal(busy("sessions"), "true", "the settings read is still to be answered");
+  calls("readSettings")[2]!.settle();
+  await setImmediate();
+  assert.equal(busy("sessions"), null, "every read answered");
+
+  await open("surfaces");
+  assert.equal(calls("readSurfaces").length, 1);
+  assert.equal(busy("surfaces"), "true");
+  calls("readSurfaces")[0]!.settle();
+  await setImmediate();
+  assert.equal(busy("surfaces"), null);
+  await open("surfaces");
+  assert.equal(busy("surfaces"), "true", "shown again, Surfaces reads again");
+  await open("help");
+  calls("readSurfaces")[1]!.settle();
+  await setImmediate();
+  assert.equal(busy("surfaces"), null, "a read answered after the section was left still clears it");
+  await open("surfaces");
+  calls("readSurfaces")[2]!.fail("surfaces are unreadable");
+  await setImmediate();
+  assert.equal(busy("surfaces"), null, "a failed read answers it");
+});

@@ -91,6 +91,8 @@ export interface PrepWakeInput {
   readonly places?: readonly PrepPlace[];
   readonly cloud?: PrepCloud;
   readonly reported?: (attempt: string) => "ok" | "failed" | undefined;
+  readonly noted?: (attempt: string) => string | undefined;
+  readonly stillOpen?: (question: string) => boolean | Promise<boolean>;
   readonly laneStarted?: (lane: { readonly lane: string; readonly deadline: string }) => Promise<unknown> | void;
 }
 
@@ -99,6 +101,7 @@ export interface AttemptOutcome {
   readonly at: string;
   readonly code?: number;
   readonly reason: string;
+  readonly note?: string;
   readonly sessionId?: string;
   readonly diagnostic?: string;
   readonly questions: readonly string[];
@@ -264,7 +267,7 @@ function exactAttempt(name: string, attempt: Attempt, files: PrepFiles): boolean
   return own && filesMatch(attempt.files, files);
 }
 
-function outcomeOf(name: string, attempt: Attempt, files: PrepFiles, at: string, code: number | undefined, report: boolean, terminal: boolean, ended: boolean, sessionId?: string, diagnostic?: string): AttemptOutcome {
+function outcomeOf(name: string, attempt: Attempt, files: PrepFiles, at: string, code: number | undefined, report: boolean, terminal: boolean, ended: boolean, sessionId?: string, diagnostic?: string, note?: string): AttemptOutcome {
   let reason: string;
   let state: "failed" | "succeeded" = "failed";
   if (code === 0 && report) {
@@ -284,6 +287,7 @@ function outcomeOf(name: string, attempt: Attempt, files: PrepFiles, at: string,
     at,
     ...(code === undefined ? {} : { code }),
     reason,
+    ...(note === undefined ? {} : { note }),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(diagnostic === undefined ? {} : { diagnostic }),
     questions: attempt.questions,
@@ -323,8 +327,11 @@ async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: str
   if (outcome.state !== "failed") return;
   for (const about of outcome.questions) {
     if ((named.attempt.surfacedQuestions ?? []).includes(about)) continue;
+    const launchFailed = named.attempt.launch?.state === "failed";
+    const where = named.attempt.route === "cloud" ? `the cloud session${outcome.sessionId === undefined ? "" : ` ${outcome.sessionId}`}` : outcome.files.log;
     const evidence = [
-      `${named.attempt.launch?.state === "failed" ? "" : "prep: "}${outcome.reason}`,
+      `${launchFailed ? "" : "prep: "}${outcome.reason}`,
+      ...(launchFailed ? [] : [outcome.note === undefined ? `the run recorded no note of its own; its log is ${where}` : `why: ${outcome.note}`]),
       ...(outcome.sessionId === undefined ? [] : [`session ${outcome.sessionId}`]),
       ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
       `[attempt=${named.name}]`,
@@ -431,7 +438,8 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
       const report = canonicalEvidence && await freshFile(files.report, attempt.startedAt, intentAt, beforeAt);
       const sessionId = canonicalEvidence ? (await freshText(files.session, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
       const diagnostic = canonicalEvidence ? (await freshText(files.err, attempt.startedAt, intentAt, beforeAt))?.trim() || undefined : undefined;
-      const base = outcomeOf(name, attempt, files, at, code, report, terminal, ended, sessionId, diagnostic);
+      const note = canonicalEvidence && report ? (await readText(files.report))?.trim() || undefined : undefined;
+      const base = outcomeOf(name, attempt, files, at, code, report, terminal, ended, sessionId, diagnostic, note);
       const reason = !terminal && !ended && code === undefined
         ? `run ${name} ended with no end mark: its pid is not live and ${Math.round(grace / 1000)} seconds have passed`
         : base.reason;
@@ -440,6 +448,22 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
       await saveAttempt(dir, named);
     }
     const outcome = named.attempt.outcome!;
+    if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && input.stillOpen !== undefined) {
+      const gone: string[] = [];
+      for (const question of outcome.questions.filter((one) => !(named.attempt.surfacedQuestions ?? []).includes(one))) {
+        if (!await input.stillOpen(question)) gone.push(question);
+      }
+      if (gone.length > 0) {
+        for (const question of gone) retried.delete(question);
+        named.attempt = {
+          ...named.attempt,
+          surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), ...gone],
+          surfacedAt: at,
+          ...(gone.length === outcome.questions.length ? { resolvedAt: at } : {}),
+        };
+        await saveAttempt(dir, named);
+      }
+    }
     const surfaced = new Set(named.attempt.surfacedQuestions ?? []);
     if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !surfaced.has(question))) current.add(name);
     await publishOutcome(input, named, at);

@@ -42,10 +42,14 @@ function prepWords(given: readonly string[], record: Awaited<ReturnType<typeof p
 
 async function priorAttempts(context: PrepContext) {
   const runs = await context.log.lines(context.project, { kinds: ["process-ran"] });
+  const notes = new Map<string, string>();
   const recorded = new Set(runs.flatMap((line) => {
     if (line.kind !== "process-ran" || line.process !== PREP_PROCESS_ID || line.note === undefined) return [];
     const attempt = ATTEMPT_MARK.exec(line.note)?.[1];
-    return attempt === undefined ? [] : [`${attempt}:${line.outcome}`];
+    if (attempt === undefined) return [];
+    const own = line.note.replace(ATTEMPT_MARK, "").trim();
+    if (own !== "" && !notes.has(attempt)) notes.set(attempt, own);
+    return [`${attempt}:${line.outcome}`];
   }));
   const fyis = await context.library.list("fyi");
   const told = new Set(fyis.flatMap(({ fields }) => {
@@ -53,7 +57,7 @@ async function priorAttempts(context: PrepContext) {
     const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
     return attempt === undefined ? [] : [`${attempt}:${fields.about}`];
   }));
-  return { recorded, told };
+  return { recorded, told, notes };
 }
 
 async function unreplacedFailures(context: PrepContext, about: string) {
@@ -95,7 +99,7 @@ const prepWake = verb({
     const { words, places } = prepWords(given, record, own, context.folder);
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
     const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
-    const { recorded, told } = await priorAttempts(context);
+    const { recorded, told, notes } = await priorAttempts(context);
     const cloud = await cloudRoute(home);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
@@ -153,6 +157,13 @@ const prepWake = verb({
         told.add(key);
       },
       reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
+      noted: (attempt) => notes.get(attempt),
+      async stillOpen(question) {
+        if (question.includes(":")) return true;
+        const found = (await context.library.list("question")).find(({ id }) => id === question);
+        if (found !== undefined) return found.fields.lifecycle === "open";
+        return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;
+      },
       async laneStarted({ lane, deadline }) {
         await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
       },

@@ -1,4 +1,4 @@
-import type { Microscope, ScopeLevel } from "@storytree/forest";
+import type { Microscope, ScopeLevel } from "./panel-shapes.js";
 import { capabilityPlates, clipToConvex, finished, globeName, innerRoadsAsk, islandRoadsWhenRouted, keptPartSeeds, knownIslandRoads, knownNestedLayout, landArea, landTriangles, nestedLayoutSteps, pageIslandRouter, partCrossings, PARKED_FILL, publishedIsland, regionOf, subscribeIslands, subscribeRoads, topCapability, topId, WORD_FILL } from "@storytree/forest/panel-parts";
 import type { Coast, DrawnIsland, NestedLayout, PartCrossing, Point, SceneParts, TerritoryMap } from "@storytree/forest/panel-parts";
 

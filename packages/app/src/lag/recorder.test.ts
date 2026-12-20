@@ -63,15 +63,13 @@ test("5.1 · a catalogue action its user takes becomes one reading of its respon
 test("5.1 · a Library note and a session's row are recognised by what changed, and an action the field cannot tell is never guessed", () => {
   const { sent, recorder } = recording();
   const library: PageState = { ...closed, mode: "library" };
-  recorder.input(20, closed);
-  recorder.frame(36, library);
   recorder.input(100, library);
   recorder.frame(150, { ...library, note: "note_a", panelOpen: true });
   recorder.frame(166, { ...library, note: "note_a", panelOpen: true });
   recorder.frame(183, { ...library, note: "note_a", panelOpen: true });
   recorder.input(1000, closed);
-  recorder.frame(1016, { ...closed, mode: "library" });
-  recorder.frame(1000 + 10_001, { ...closed, mode: "library" });
+  recorder.frame(1016, { ...closed, mode: "library", still: false });
+  recorder.frame(1000 + 10_001, { ...closed, mode: "library", still: false });
   recorder.input(20_000, closed);
   recorder.frame(20_040, { ...closed, sessionSelected: true });
   recorder.frame(20_056, { ...closed, sessionSelected: true });
@@ -276,6 +274,7 @@ test("5.1 · switching the map's face to the Library is one reading of switch-to
   recorder.input(9000, closed);
   takeAll(recorder, 9016, closed);
   recorder.input(12_000, closed);
+  recorder.frame(12_000 + 10_001, closed);
   recorder.flush();
   assert.deepEqual(names(sent), [["switch-to-library", 200], ["switch-to-stories", 300]]);
 });
@@ -323,6 +322,7 @@ test("5.1 · picking a part is one reading of drill-microscope, even when a fold
   takeAll(recorder, 12_016, story({ part: "capability_a" }));
   recorder.input(14_000, story({ part: "capability_a" }));
   takeAll(recorder, 14_016, story({ part: undefined }));
+  recorder.frame(14_000 + 10_001, story({ part: undefined }));
   recorder.flush();
   assert.deepEqual(names(sent), [["drill-microscope", 30], ["drill-microscope", 25], ["drill-microscope", 35]]);
 });
@@ -338,6 +338,7 @@ test("5.1 · an input made while the map is away that brings it back is one read
   takeAll(recorder, 9016, story({ away: true }));
   recorder.input(12_000, story({ away: false }));
   takeAll(recorder, 12_016, story({ away: true }));
+  recorder.frame(12_000 + 10_001, story({ away: true }));
   recorder.flush();
   assert.deepEqual(names(sent), [["whole-map", 200]]);
 });

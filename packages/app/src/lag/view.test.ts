@@ -246,7 +246,7 @@ test("5.1 · a fold its user opens is a reading of open-fold, read from the expa
   for (const at of [5016, 5033, 5050]) on.frame(at);
   on.click(9000);
   panel.folds(["open-work"]);
-  for (const at of [9016, 9033, 9050]) on.frame(at);
+  for (const at of [9016, 9033, 9050, 9000 + 10_001]) on.frame(at);
   assert.deepEqual(names(), [["open-fold", 30]]);
 });
 

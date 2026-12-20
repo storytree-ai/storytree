@@ -241,7 +241,9 @@ export function verdictOf(own: readonly { readonly status: TestResult["status"];
   const named = own.flatMap(({ name, suites }) => (name === undefined ? [] : [[...(suites ?? []), name].join(" › ")]));
   const tests = named.length === 0 ? {} : { tests: named };
   if (failed > 0) {
-    const first = own.find(({ status, message }) => status === "failed" && message?.trim())?.message?.trim().split("\n")[0]?.trim();
+    const lines = own.find(({ status, message }) => status === "failed" && message?.trim())?.message?.trim().split("\n").map((line) => line.trim());
+    const frame = lines?.findIndex((line, at) => at > 0 && line.startsWith("at ")) ?? -1;
+    const first = lines?.[0]?.endsWith(":") ? lines.slice(0, frame < 0 ? undefined : frame).filter((line) => line !== "").join(" ") : lines?.[0];
     return { state: "failing", ...counts, note: first === undefined ? tally : `${tally}; first failure: ${clipped(first)}`, ...tests };
   }
   if (own.length === 0) return { state: "not-checked", ...counts, note: "no test ran" };

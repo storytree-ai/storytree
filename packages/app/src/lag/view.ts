@@ -21,6 +21,19 @@ function readLeftPanel(document: Document): Pick<PageState, "tab" | "arc" | "que
   };
 }
 
+function readOverlays(document: Document): Pick<PageState, "menu" | "menuDrawn" | "journal" | "feedback"> {
+  const menu = document.querySelector<HTMLElement>("#app-menu")?.matches(":popover-open") === true
+    ? document.querySelector<HTMLElement>("#app-menu [data-app-section][aria-pressed=true]")?.dataset.appSection : undefined;
+  const pane = menu === undefined ? null : document.querySelector<HTMLElement>(`#app-${menu}`);
+  const open = (selector: string) => document.querySelector(`.feedback-corner ${selector}:not([hidden])`) !== null;
+  return {
+    menu,
+    menuDrawn: pane !== null && !pane.hidden && !pane.matches("[aria-busy=true]") && pane.querySelector("[aria-busy=true]") === null,
+    journal: document.querySelector(".teaching-journal h3") !== null,
+    feedback: open("[data-corner-picker]") || open("[data-corner-composer]"),
+  };
+}
+
 function readPage(win: RecorderWindow, withProgress: boolean): PageState {
   const document = win.document;
   const panel = document.querySelector<HTMLElement>(".story-panel");
@@ -36,6 +49,7 @@ function readPage(win: RecorderWindow, withProgress: boolean): PageState {
     part: document.querySelector<HTMLElement>(".story-panel .panel-detail[data-capability-id]")?.dataset.capabilityId,
     away: document.querySelector("button.whole-map") !== null,
     ...readLeftPanel(document),
+    ...readOverlays(document),
   };
 }
 

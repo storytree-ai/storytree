@@ -1,14 +1,14 @@
-import { allocationProblems } from "./allocation.mjs";
+import { allocationProblems } from "../allocation.mjs";
 import { killWaitRepoProblems } from "./kill-wait.mjs";
 import { lengthReport, lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
-import { boundaryProblems } from "./package-boundaries.mjs";
+import { boundaryProblems } from "../package-boundaries.mjs";
 import { jsonLinesReadlineRepoProblems } from "./json-lines-readline.mjs";
 import { partAwaitProblems } from "./part-await.mjs";
 import { pgPoolOutsideLibraryRepoProblems } from "./pg-pool-outside-library.mjs";
 import { processMatchProblems } from "./process-match.mjs";
 import { sqlCommentProblems } from "./sql-comments.mjs";
-import { typeImportProblems } from "./type-imports.mjs";
+import { typeImportProblems } from "../type-imports.mjs";
 import { workflowEnvProblems } from "./workflow-env.mjs";
 
 export const RULES = [

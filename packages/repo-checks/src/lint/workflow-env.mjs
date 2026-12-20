@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { parseSync } from "oxc-parser";
 
-import { literal } from "./eslint-rules/nodes.mjs";
+import { literal } from "../eslint-rules/nodes.mjs";
 
 const ESCAPE = "escape_1b3b0da5720a";
 const KEY = /^("[^"]*"|'[^']*'|[^\s"'#][^:]*?):(?:\s(.*))?$/;

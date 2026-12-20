@@ -1,5 +1,5 @@
 {
-  "capability": "8 · Storytree's own test and gate entries",
+  "capability": "13 · The front door",
   "exceptions": {
     "allocation.mjs": "6 · Code allocation guardrail",
     "capability-list.mjs": "4 · Capability-list check",

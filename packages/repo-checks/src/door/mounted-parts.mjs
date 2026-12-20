@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { readPartsOff } from "@storytree/project-and-caller";
 
-import { unmountedParts } from "../mounted-parts.mjs";
+import { unmountedParts } from "../mounted-parts/mounted-parts.mjs";
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL("../../../..", import.meta.url));

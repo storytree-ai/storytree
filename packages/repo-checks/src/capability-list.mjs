@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
-import { parseManifest } from "./workspace-manifest.mjs";
+import { parseManifest } from "./lint/workspace-manifest.mjs";
 
 export function incrementOfBranch(branch) {
   const named = /(?:^|[/_-])increment[-_]([0-9a-f]{12})(?![0-9a-f])/i.exec(branch ?? "");

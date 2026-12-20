@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, AnnotatedTree, Line, NewLine } from "@storytree/library";
+import type { AnnotatedStory, AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import { logReading } from "@storytree/session-management/readings";
 
@@ -30,11 +30,14 @@ const hook = (minutes: number, log: Log) => log.add(minutes, { kind: "session-st
 const at = (minutes: number) => new Date(START + minutes * MINUTE);
 const claim = (capability: string): NewLine => ({ kind: "claimed", ...a, source: "tool", capability, reason: "building sign-up" });
 const storyOf = new Map(tree.stories.flatMap(story => story.capabilities.map(capability => [capability.id, story.id] as const)));
+const arcs = [{ arc: { id: "arc", fields: { title: "Billing" } }, state: "active", questions: [],
+  increments: [{ id: "inc", fields: { title: "Invoices", status: "active", capabilities: ["invoice"] } }] }] as unknown as ArcView[];
 const rowsAt = (log: Log, minutes: number): ClaimRow[] => {
   const { fold } = logReading(log.lines);
   const claims = fold.claims({ now: at(minutes) });
+  const listed = (increment: string | undefined) => arcs.flatMap(arc => arc.increments).filter(inc => inc.id === increment).flatMap(inc => inc.fields.capabilities as string[]);
   return fold.sessions({ now: at(minutes) }).filter(session => session.listing !== "hidden").map(session => ({ id: session.session,
-    stories: [...new Set(claims.flatMap(claim => (claim.session === session.session && claim.capability !== undefined && storyOf.has(claim.capability) ? [storyOf.get(claim.capability)!] : [])))], children: [] }));
+    stories: [...new Set(claims.filter(claim => claim.session === session.session).flatMap(claim => [claim.capability, ...listed(claim.increment)]).flatMap(id => (id !== undefined && storyOf.has(id) ? [storyOf.get(id)!] : [])))], children: [] }));
 };
 const wisps = (log: Log, minutes: number) => sessionWisps(rowsAt(log, minutes), log.lines, at(minutes));
 const brief = (log: Log, minutes: number) => wisps(log, minutes).map(({ session, story, faded }) => ({ session, story, faded }));
@@ -47,8 +50,12 @@ test("5.1 a claim flags that capability's territory in its session's colour, on 
   assert.deepEqual(flagged(log, 3).map(([capability]) => capability), ["email_form", "password", "invoice"], "a second island's claim is flagged too");
   assert.deepEqual(Object.keys(claimTints(wisps(log, 3)).get("invoice")!).filter(key => /label|reason|agent|name/i.test(key)), [], "no agent name or reason text");
   const driving = new Log().add(0, { kind: "session-started", session: "E", harness: "codex", source: "hook" })
-    .add(1, { kind: "claimed", session: "E", harness: "codex", source: "tool", increment: "inc", reason: "invoices" });
-  assert.deepEqual([...claimTints(sessionWisps(rowsAt(driving, 2), driving.lines, at(2)))], [], "touching is not claiming");
+    .add(1, { kind: "claimed", session: "E", harness: "codex", source: "tool", increment: "inc", reason: "invoices" })
+    .add(1, { kind: "file-edited", session: "E", harness: "codex", source: "hook", files: ["invoice.ts"] });
+  const drivingRows = rowsAt(driving, 2);
+  assert.deepEqual(drivingRows.map(({ id, stories }) => [id, stories]), [["E", ["billing"]]], "the session's row sits on the increment's island");
+  assert.deepEqual(sessionWisps(drivingRows, driving.lines, at(2)).map(({ session, story, capabilities }) => [session, story, capabilities]), [["E", "billing", []]]);
+  assert.deepEqual([...claimTints(sessionWisps(drivingRows, driving.lines, at(2)))], [], "touching is not claiming");
 });
 
 test("5.2 after the quiet time with no new line the flag furls, and when its capability lands it goes", () => {

@@ -6,11 +6,15 @@ import * as srcIndex from "../index.js";
 import * as actions from "./actions.js";
 import * as doorIndex from "./index.js";
 import * as lagMeasures from "./lag-measures.js";
+import * as panelFolds from "./panel-folds.js";
+import * as storyPanel from "./story-panel.js";
 
 const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/index.ts": doorIndex,
   "./src/door/actions.ts": actions,
   "./src/door/lag-measures.ts": lagMeasures,
+  "./src/door/story-panel.ts": storyPanel,
+  "./src/door/panel-folds.ts": panelFolds,
 };
 
 interface Manifest {
@@ -27,9 +31,11 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   ".": CATALOGUE_NAMES,
   "./actions": CATALOGUE_NAMES,
   "./lag-measures": ["LAG_MEASURE_READERS"],
+  "./story-panel": ["renderStoryPanel", "renderStorePanel", "storyPanel"],
+  "./panel-folds": ["panelFolds"],
 };
 
-test("1.2 · every code export and every storytree manifest entry of the renderer's package.json points into ./src/door/, and each door file exports its lag catalogue and lag measure readers", () => {
+test("1.2 · every code export and every storytree manifest entry of the renderer's package.json points into ./src/door/, and each door file exports its lag catalogue, lag measure readers, story panel renderers and panel state, and fold keeper", () => {
   assert.deepEqual(codeExports.map(([name]) => name).sort(), Object.keys(NAMES).sort(), "the package hands out exactly these entries");
   const outside = codeExports.filter(([, file]) => !file.startsWith("./src/door/")).map(([name, file]) => `${name} -> ${file}`);
   assert.deepEqual(outside, [], "every code export lives in the door folder");

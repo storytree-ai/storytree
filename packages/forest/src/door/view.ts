@@ -1,8 +1,6 @@
 /// <reference path="../view/assets.d.ts" />
 
 export { openForestView, mountLibraryPanel, type ForestView } from "../view/forest-view.js";
-export { renderStoryPanel } from "../view/story-panel.js";
-export { renderStorePanel } from "../view/store-panel.js";
 export type { GlobeOpening } from "../view/globe-openings.js";
 
 export { PlanetView, type PlanetViewProps } from "../view/planet-view.js";

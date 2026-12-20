@@ -5,14 +5,8 @@ import { waitUntil } from "@storytree/test-waits";
 
 import type { StorySurvey } from "@storytree/library";
 
-import { microscope } from "../drill-down/microscope.js";
-import { publishIsland } from "../territories/drawn-islands.js";
-import { islandRoads, shelveRoadsOn } from "../territories/island-roads.js";
-import { linkLayout, LIBRARY_LAND, type Link } from "../territories/link-layout.js";
-import { regionOf } from "../territories/nested-territories.js";
-import type { Coast, Point } from "../territories/territories.js";
+import { capabilityPlates, islandRoads, LIBRARY_LAND, linkLayout, microscope, publishIsland, regionOf, shelveRoadsOn, type Coast, type Link, type Point } from "@storytree/forest/panel-parts";
 import { panelScope, scopeDrawing, scopeSection } from "./microscope.js";
-import { capabilityPlates } from "./nameplates.js";
 
 const RADIUS = Math.sqrt(LIBRARY_LAND / Math.PI);
 const round = (radius: number): Coast => [Array.from({ length: 96 }, (_, i) => ({ x: radius * Math.cos(i * Math.PI / 48), z: radius * Math.sin(i * Math.PI / 48) }))];

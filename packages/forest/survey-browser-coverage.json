@@ -277,9 +277,6 @@
   "src/view/library-opening.tsx": {
    "3": 5
   },
-  "src/view/microscope.ts": {
-   "3": 85
-  },
   "src/view/nameplates.ts": {
    "3": 44
   },
@@ -297,9 +294,6 @@
   },
   "src/view/painted-scenes.ts": {
    "3": 4
-  },
-  "src/view/panel-folds.ts": {
-   "3": 5
   },
   "src/view/panel-selection.ts": {
    "3": 9
@@ -329,9 +323,6 @@
    "3": 6
   },
   "src/view/sheet-pointer.ts": {
-   "3": 14
-  },
-  "src/view/story-panel.ts": {
    "3": 14
   },
   "src/view/territory-land.ts": {
@@ -368,9 +359,6 @@
   },
   "src/territories/territories.ts": {
    "4": 78
-  },
-  "src/view/story-panel.ts": {
-   "4": 12
   }
  },
  "forest 7.4 the mounted view lights a hovered session's held island, dims the others, and restores them on leaving": {

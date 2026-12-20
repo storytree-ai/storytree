@@ -4,16 +4,8 @@ import { Window } from "happy-dom";
 
 import type { StorySurvey } from "@storytree/library";
 
-import { microscope } from "../drill-down/microscope.js";
-import { sceneParts, type SceneParts } from "../render/scene-parts.js";
-import { topId } from "../render/top-parts.js";
-import { publishIsland } from "../territories/drawn-islands.js";
-import { islandRoads } from "../territories/island-roads.js";
-import { linkLayout, LIBRARY_LAND, type LinkDock } from "../territories/link-layout.js";
-import type { Coast, Point } from "../territories/territories.js";
-import { regionOf } from "../territories/nested-territories.js";
+import { capabilityPlates, islandRoads, LIBRARY_LAND, linkLayout, microscope, publishIsland, regionOf, sceneParts, topId, type Coast, type LinkDock, type Point, type SceneParts } from "@storytree/forest/panel-parts";
 import { scopeDrawing } from "./microscope.js";
-import { capabilityPlates } from "./nameplates.js";
 
 const STORY = "plannedparent";
 const TOP = topId(STORY, "p");

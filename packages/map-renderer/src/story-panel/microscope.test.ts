@@ -7,12 +7,11 @@ import type { AnnotatedCapability, AnnotatedTree } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import type { CapabilityLine, ScopeLevel, StoryPanel } from "@storytree/forest";
 
-import { drillDown } from "../drill-down/drill-down.js";
-import { microscope } from "../drill-down/microscope.js";
+import { drillDown } from "@storytree/forest";
+import { microscope, PARKED_FILL, WORD_FILL } from "@storytree/forest/panel-parts";
 import { namesShown, scopeDrawing, scopeSection } from "./microscope.js";
 import { panelFolds } from "./panel-folds.js";
 import { renderStoryPanel } from "./story-panel.js";
-import { PARKED_FILL, WORD_FILL } from "./territory-land.js";
 
 const capability = (id: string): CapabilityLine => ({ id, title: `The ${id}`, description: `What ${id} does.`, reported: "passing", status: "healthy", contracts: [] });
 

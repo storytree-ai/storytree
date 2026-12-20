@@ -1,12 +1,6 @@
-import type { Microscope, ScopeLevel } from "../drill-down/microscope.js";
-import { publishedIsland, subscribeIslands, type DrawnIsland } from "../territories/drawn-islands.js";
-import { islandRoadsWhenRouted, knownIslandRoads, pageIslandRouter, subscribeRoads } from "../territories/island-roads.js";
-import { innerRoadsAsk, keptPartSeeds, knownNestedLayout, nestedLayoutSteps, partCrossings, regionOf, type NestedLayout, type PartCrossing } from "../territories/nested-territories.js";
-import { finished, landArea, type Coast, type Point, type TerritoryMap } from "../territories/territories.js";
-import type { SceneParts } from "../render/scene-parts.js";
-import { topCapability, topId } from "../render/top-parts.js";
-import { capabilityPlates, globeName } from "./nameplates.js";
-import { clipToConvex, landTriangles, PARKED_FILL, WORD_FILL } from "./territory-land.js";
+import type { Microscope, ScopeLevel } from "./panel-shapes.js";
+import { capabilityPlates, clipToConvex, finished, globeName, innerRoadsAsk, islandRoadsWhenRouted, keptPartSeeds, knownIslandRoads, knownNestedLayout, landArea, landTriangles, nestedLayoutSteps, pageIslandRouter, partCrossings, PARKED_FILL, publishedIsland, regionOf, subscribeIslands, subscribeRoads, topCapability, topId, WORD_FILL } from "@storytree/forest/panel-parts";
+import type { Coast, DrawnIsland, NestedLayout, PartCrossing, Point, SceneParts, TerritoryMap } from "@storytree/forest/panel-parts";
 
 export const SCOPE_RADIUS = 100;
 const SIDES = 64;

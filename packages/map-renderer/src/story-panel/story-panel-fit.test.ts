@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
 import { chromium } from "playwright-core";
 
 import type { CapabilityLine, StoryPanel } from "@storytree/forest";
 
 import { renderStoryPanel } from "./story-panel.js";
+
+const FORCE_EXIT_AFTER_MS = 5000;
+
+after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const short = (id: string, title: string): CapabilityLine["contracts"][number] => ({ id, title, reported: "passing", trail: "green only", gear: { state: "passing" } });
 const capability: CapabilityLine = {
@@ -23,7 +27,7 @@ test("4.53 every contract row's icons end at one right edge, whether its title f
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
-  const css = await readFile(path.join(import.meta.dirname, "styles.css"), "utf8");
+  const css = await readFile(fileURLToPath(import.meta.resolve("@storytree/forest/view/styles.css")), "utf8");
   await page.setContent(`<style>${css}</style><aside class="story-panel">${renderStoryPanel(panel, "cap")}</aside>`);
   const rows = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("li[data-contract-id]")].map(item => {
     const said = item.querySelector(".panel-contract-said")!.getBoundingClientRect();

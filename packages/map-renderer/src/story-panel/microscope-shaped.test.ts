@@ -5,15 +5,8 @@ import { waitUntil } from "@storytree/test-waits";
 
 import type { StorySurvey } from "@storytree/library";
 
-import { microscope } from "../drill-down/microscope.js";
-import { sceneParts } from "../render/scene-parts.js";
-import { publishIsland } from "../territories/drawn-islands.js";
-import { islandRoads, islandRoadsWhenRouted, roadsVersion, shelveRoadsOn } from "../territories/island-roads.js";
-import { linkLayout, LIBRARY_LAND, type Link } from "../territories/link-layout.js";
-import { keptPartSeeds, nestedLayout, partCrossings, regionOf, type NestedLayout } from "../territories/nested-territories.js";
-import type { Coast, Point } from "../territories/territories.js";
+import { capabilityPlates, islandRoads, islandRoadsWhenRouted, keptPartSeeds, LIBRARY_LAND, linkLayout, microscope, nestedLayout, partCrossings, publishIsland, regionOf, roadsVersion, sceneParts, shelveRoadsOn, type Coast, type Link, type NestedLayout, type Point } from "@storytree/forest/panel-parts";
 import { panelScope, scopeDrawing, scopeSection } from "./microscope.js";
-import { capabilityPlates } from "./nameplates.js";
 
 const STORY = "shaped";
 const RADIUS = Math.sqrt(LIBRARY_LAND / Math.PI);

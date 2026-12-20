@@ -9,7 +9,7 @@ import * as doorIndex from "./index.js";
 import * as lagCatalogueInputs from "./lag-catalogue-inputs.js";
 import * as page from "./page.js";
 import * as pageReading from "./page-reading.js";
-import * as panelFolds from "./panel-folds.js";
+import * as panelParts from "./panel-parts.js";
 import * as snapshot from "./snapshot.js";
 import * as surfaces from "./surfaces.js";
 import * as territoryWorker from "./territory-worker.js";
@@ -19,7 +19,7 @@ const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/index.ts": doorIndex,
   "./src/door/surfaces.ts": surfaces,
   "./src/door/view.ts": view,
-  "./src/door/panel-folds.ts": panelFolds,
+  "./src/door/panel-parts.ts": panelParts,
   "./src/door/code-survey.ts": codeSurvey,
   "./src/door/page.ts": page,
   "./src/door/page-reading.ts": pageReading,
@@ -40,8 +40,8 @@ const codeExports = Object.entries(manifest.exports).filter(([, file]) => !file.
 const NAMES: Readonly<Record<string, readonly string[]>> = {
   ".": ["storyNodes", "forestScene", "forestDrawn", "grove", "drillDown", "forestReading", "treeAfter", "turnToIsland", "linkedStores"],
   "./surfaces": ["forestSurfaces"],
-  "./view": ["openForestView", "mountLibraryPanel", "renderStoryPanel", "renderStorePanel", "PlanetView", "sheetLayout", "LAUNCH_SWITCHES", "flipSwitch", "globeLayers"],
-  "./view/panel-folds": ["panelFolds"],
+  "./view": ["openForestView", "mountLibraryPanel", "PlanetView", "sheetLayout", "LAUNCH_SWITCHES", "flipSwitch", "globeLayers"],
+  "./panel-parts": ["microscope", "publishIsland", "publishedIsland", "subscribeIslands", "islandRoads", "islandRoadsWhenRouted", "knownIslandRoads", "pageIslandRouter", "subscribeRoads", "shelveRoadsOn", "roadsVersion", "linkLayout", "LIBRARY_LAND", "innerRoadsAsk", "keptPartSeeds", "knownNestedLayout", "nestedLayout", "nestedLayoutSteps", "partCrossings", "regionOf", "finished", "landArea", "sceneParts", "topCapability", "topId", "capabilityPlates", "globeName", "clipToConvex", "landTriangles", "PARKED_FILL", "WORD_FILL", "PanelSelection", "panelPicks", "pickGlobe"],
   "./code-survey": ["forestPageAnswers", "offThreadSurveyReader"],
   "./page": ["FOREST_CHANNELS", "forestPageChannels"],
   "./page-reading": ["pageReading", "heldReading", "joinedReads", "liveReading", "pageKeptReading", "pageTimers", "ASK_EVERY_MS", "CLOCK_EVERY_MS"],
@@ -51,7 +51,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./lag-catalogue-inputs": ["sheetDrag", "KEPT_DRAWING_KEY", "KEPT_TREE_KEY"],
 };
 
-test("8.1 · every code export and every storytree manifest entry of the forest's package.json points into ./src/door/, and each door file exports the names the desktop and other packages use and, until the drawing moves, what the renderer's lag catalogue needs", () => {
+test("8.1 · every code export and every storytree manifest entry of the forest's package.json points into ./src/door/, and each door file exports the names the desktop and other packages use and, until the drawing moves, what the renderer's lag catalogue and story panel need", () => {
   assert.deepEqual(codeExports.map(([name]) => name).sort(), Object.keys(NAMES).sort(), "the package hands out exactly these entries besides its css file");
   const outside = codeExports.filter(([, file]) => !file.startsWith("./src/door/")).map(([name, file]) => `${name} -> ${file}`);
   assert.deepEqual(outside, [], "every code export lives in the door folder");

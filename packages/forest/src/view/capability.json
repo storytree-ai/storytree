@@ -1,9 +1,3 @@
 {
-  "capability": "3 · Draw the map",
-  "exceptions": {
-    "microscope.ts": "4 · Drill-down",
-    "panel-folds.ts": "4 · Drill-down",
-    "store-panel.ts": "4 · Drill-down",
-    "story-panel.ts": "4 · Drill-down"
-  }
+  "capability": "3 · Draw the map"
 }

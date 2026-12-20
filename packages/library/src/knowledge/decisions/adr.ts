@@ -3,7 +3,32 @@ import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import type { DecisionView } from "./decision-log.js";
 import { editDecision, recordDecision, type DecisionLibrary } from "./supersede.js";
 
-type DecisionContext = VerbContext<DecisionLibrary>;
+export interface HeldPart {
+  readonly session: string;
+  readonly capability?: string | undefined;
+  readonly since: string;
+}
+
+interface DecisionContext extends VerbContext<DecisionLibrary> {
+  claims(): Promise<readonly HeldPart[]>;
+}
+
+export function heldCapabilities(claims: readonly HeldPart[], session: string): string[] {
+  const mine = claims.filter((held) => held.session === session && held.capability !== undefined);
+  return [...new Set([...mine].sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0)).map((held) => held.capability!))];
+}
+
+export async function shelfOfHeld(library: Pick<DecisionLibrary, "get">, claims: readonly HeldPart[], session: string): Promise<{ readonly frontCoverOf?: string; readonly said: string }> {
+  const holding = heldCapabilities(claims, session);
+  const named = async (id: string) => `"${((await library.get(id))?.fields as { title?: string } | undefined)?.title ?? id}" (${id})`;
+  if (holding.length > 1) {
+    const titled = await Promise.all(holding.map(named));
+    throw new VerbRefusal(`You hold ${holding.length} capabilities, ${titled.slice(0, -1).join(", ")} and ${titled.at(-1)}, and named no front cover: give --front-cover-of (--frontCoverOf for library new) with the one this decision belongs to, or hold none for a whole-project decision.`);
+  }
+  const held = holding[0];
+  if (held === undefined) return { said: "on no shelf: you hold no capability. Give --front-cover-of <story|capability> (--frontCoverOf for library new) to file a decision, or `storytree library edit <id> --frontCoverOf …` to file this one; a decision about the whole project stays on none (ADR-0631)" };
+  return { frontCoverOf: held, said: `on the shelf of ${await named(held)}, the capability you hold` };
+}
 
 const EDITABLE = ["status", "decided", "loadBearing", "supersedes", "supersedesClauses", "links", "justifications", "frontCoverOf"] as const;
 const READ_ONLY_MARK = "# read only";
@@ -164,13 +189,15 @@ const create = verb({
       loadBearing: input["load-bearing"] ? true : undefined,
       authority: basis === undefined ? undefined : { basis, scribedBy: await person(), at: new Date().toISOString(), ...(ownerSaid === undefined ? {} : { ownerSaid }), ...(broughtFrom === undefined ? {} : { broughtFrom }) },
     };
+    const shelf = input["front-cover-of"] === undefined ? await shelfOfHeld(context.library, await context.claims(), context.session) : undefined;
+    if (shelf?.frontCoverOf !== undefined) optional.frontCoverOf = shelf.frontCoverOf;
     const fields = { title: input.title, text: input.text, status: input.status, ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
     const decision = await recordDecision(context.library, fields as never, context.writer).catch((error: unknown) => {
       if (error instanceof SchemaError || error instanceof MissingReferenceError) throw new VerbRefusal(error.message, { misuse: true });
       throw error;
     });
     return {
-      text: `Recorded ${adr(decision.fields.number)} (${decision.id}), ${decision.fields.status}.`,
+      text: `Recorded ${adr(decision.fields.number)} (${decision.id}), ${decision.fields.status}${shelf === undefined ? "" : `, ${shelf.said}`}.`,
       next: [{ command: `adr pull ${decision.id} --out ${decision.id}.md`, why: "read or edit it as a file" }],
     };
   },

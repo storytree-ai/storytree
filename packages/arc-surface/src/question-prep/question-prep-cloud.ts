@@ -31,18 +31,20 @@ export async function liveCloudPreps(dir: string): Promise<number> {
   return live;
 }
 
-export function cloudSettlement(name: string, attempt: Attempt, files: PrepFiles, input: Pick<PrepWakeInput, "cloud" | "reported" | "now">, at: string): Attempt | undefined {
+export function cloudSettlement(name: string, attempt: Attempt, files: PrepFiles, input: Pick<PrepWakeInput, "cloud" | "reported" | "noted" | "now">, at: string): Attempt | undefined {
   const reported = input.reported?.(name);
   const deadline = input.cloud?.deadlineMs ?? DEFAULT_CLOUD_DEADLINE_MS;
   const overdue = input.now.getTime() - Date.parse(attempt.startedAt) > deadline;
   if (reported === undefined && !overdue) return undefined;
   const session = attempt.cloud?.session;
+  const note = reported === undefined ? undefined : input.noted?.(name);
   const outcome: AttemptOutcome = {
     state: reported === "ok" ? "succeeded" : "failed",
     at,
     reason: reported === undefined
       ? `run ${name} recorded no outcome in the library within the cloud deadline (${Math.round(deadline / 60_000)} minutes)${session === undefined ? ", and no cloud session was journaled" : `: cloud session ${session}`}`
       : `run ${name} recorded ${reported} in the library`,
+    ...(note === undefined ? {} : { note }),
     ...(session === undefined ? {} : { sessionId: session }),
     questions: attempt.questions,
     files,

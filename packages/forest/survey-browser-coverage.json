@@ -143,16 +143,25 @@
  },
  "forest 3.3 a click on a story name opens its panel; 3.11 a failing island past the window edge has a marker whose click pans it in, and Library hides them; 3.32 pointing at a territory names it with its description; 3.52 a drag or a sideways scroll pans the sheet keeping the place grabbed; 3.53 Home returns to the opening; 3.55 Library eases to the tabletop tilt and Stories moves nothing; 3.57 WASD and the arrows pan the way they point; 3.58 Q and E spin a quarter turn; 3.59 a right-drag or Ctrl+drag spins and tilts; 3.60 the compass returns to the opening; 3.61 R and F tilt a step; 3.64 a tilt keeps the heading and the middle; 3.106 the Whole map button returns to the opening; 3.112 an opened capability draws its parts with roads and gates": {
   "src/agent-claims/agent-claims.ts": {
-   "3": 3
+   "3": 2
   },
   "src/capability-tree/capability-tree.ts": {
    "3": 7
   },
   "src/drill-down/drill-down.ts": {
-   "3": 31
+   "3": 35
   },
   "src/drill-down/microscope.ts": {
-   "3": 55
+   "3": 68
+  },
+  "src/page-reading/kept.ts": {
+   "3": 14
+  },
+  "src/page-reading/live-reading.ts": {
+   "3": 6
+  },
+  "src/page-reading/page-reading.ts": {
+   "3": 27
   },
   "src/planet-places/island-growth.ts": {
    "3": 2
@@ -167,40 +176,49 @@
    "3": 19
   },
   "src/render/forest-scene.ts": {
-   "3": 37
+   "3": 62
   },
   "src/render/kept-tree.ts": {
    "3": 9
   },
   "src/render/scene-parts.ts": {
-   "3": 22
+   "3": 23
   },
   "src/render/selection-lanes.ts": {
-   "3": 4
+   "3": 3
   },
   "src/render/top-parts.ts": {
-   "3": 1
-  },
-  "src/sessions-list/sessions-list.ts": {
-   "3": 5
+   "3": 25
   },
   "src/story-nodes/story-nodes.ts": {
    "3": 31
   },
+  "src/territories/drawn-islands.ts": {
+   "3": 3
+  },
   "src/territories/island-relief.ts": {
-   "3": 28
+   "3": 26
   },
   "src/territories/island-roads.ts": {
-   "3": 32
+   "3": 33
+  },
+  "src/territories/island-route.ts": {
+   "3": 1
   },
   "src/territories/kept-layout.ts": {
    "3": 34
   },
   "src/territories/link-layout.ts": {
-   "3": 96
+   "3": 84
   },
   "src/territories/nested-territories.ts": {
-   "3": 54
+   "3": 59
+  },
+  "src/territories/plates.ts": {
+   "3": 8
+  },
+  "src/territories/segments.ts": {
+   "3": 5
   },
   "src/territories/territories.ts": {
    "3": 68
@@ -209,7 +227,7 @@
    "3": 13
   },
   "src/view/claim-flag.ts": {
-   "3": 9
+   "3": 6
   },
   "src/view/drawn-land.ts": {
    "3": 2
@@ -221,13 +239,13 @@
    "3": 3
   },
   "src/view/forest-view.tsx": {
-   "3": 22
+   "3": 29
   },
   "src/view/globe-aside.ts": {
    "3": 9
   },
   "src/view/globe-guide.ts": {
-   "3": 25
+   "3": 28
   },
   "src/view/globe-locator.ts": {
    "3": 11
@@ -236,22 +254,22 @@
    "3": 1
   },
   "src/view/globe-surfaces.ts": {
-   "3": 28
+   "3": 15
   },
   "src/view/globe-switches.ts": {
    "3": 1
   },
   "src/view/island-land-view.tsx": {
-   "3": 50
+   "3": 48
   },
   "src/view/island-overlays.tsx": {
    "3": 26
   },
   "src/view/island-relief.ts": {
-   "3": 13
+   "3": 16
   },
   "src/view/island-roads.ts": {
-   "3": 46
+   "3": 57
   },
   "src/view/layout-progress.tsx": {
    "3": 16
@@ -260,10 +278,10 @@
    "3": 5
   },
   "src/view/microscope.ts": {
-   "3": 48
+   "3": 85
   },
   "src/view/nameplates.ts": {
-   "3": 49
+   "3": 44
   },
   "src/view/never-hidden.ts": {
    "3": 1
@@ -272,13 +290,13 @@
    "3": 12
   },
   "src/view/opened-capability-view.tsx": {
-   "3": 39
+   "3": 35
   },
   "src/view/opened-capability.ts": {
-   "3": 96
+   "3": 75
   },
   "src/view/painted-scenes.ts": {
-   "3": 3
+   "3": 4
   },
   "src/view/panel-folds.ts": {
    "3": 5
@@ -287,19 +305,16 @@
    "3": 9
   },
   "src/view/planet-navigation.ts": {
-   "3": 17
+   "3": 20
   },
   "src/view/planet-update.ts": {
-   "3": 14
+   "3": 10
   },
   "src/view/planet-view.tsx": {
    "3": 55
   },
   "src/view/session-emphasis.tsx": {
    "3": 4
-  },
-  "src/view/sessions-list.tsx": {
-   "3": 23
   },
   "src/view/sheet-drag.ts": {
    "3": 1
@@ -308,7 +323,7 @@
    "3": 60
   },
   "src/view/sheet-navigation.ts": {
-   "3": 39
+   "3": 37
   },
   "src/view/sheet-overlay.tsx": {
    "3": 6
@@ -320,10 +335,10 @@
    "3": 14
   },
   "src/view/territory-land.ts": {
-   "3": 42
+   "3": 29
   },
   "src/view/top-marks.ts": {
-   "3": 12
+   "3": 17
   },
   "src/view/zoom-detail.ts": {
    "3": 8

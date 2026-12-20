@@ -32,6 +32,11 @@ test("8.2 · apps/desktop/src/renderer/left-rail.test.ts is an ALONE unit", () =
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
 });
 
+test("8.2 · packages/sessions-list/src/view/row-detail-smoke.test.ts is an ALONE unit", () => {
+  const proof = "packages/sessions-list/src/view/row-detail-smoke.test.ts";
+  assert.ok(ALONE.includes(proof), ALONE.join(", "));
+});
+
 test("8.3 storytree's pnpm test takes the run hold a plugin this computer names contributes, past its scope decision, and lets it go once its run has ended", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "test-hold-"));
   t.after(() => removeTemp(dir));

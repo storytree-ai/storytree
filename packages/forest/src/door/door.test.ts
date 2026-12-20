@@ -38,9 +38,9 @@ const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.me
 const codeExports = Object.entries(manifest.exports).filter(([, file]) => !file.endsWith(".css"));
 
 const NAMES: Readonly<Record<string, readonly string[]>> = {
-  ".": ["storyNodes", "forestScene", "forestDrawn", "grove", "drillDown", "forestReading", "sessionRoster", "turnToIsland", "linkedStores"],
+  ".": ["storyNodes", "forestScene", "forestDrawn", "grove", "drillDown", "forestReading", "treeAfter", "turnToIsland", "linkedStores"],
   "./surfaces": ["forestSurfaces"],
-  "./view": ["openForestView", "mountLibraryPanel", "renderStoryPanel", "renderStorePanel", "mountSessionsList", "PlanetView", "sheetLayout", "LAUNCH_SWITCHES", "flipSwitch", "globeLayers"],
+  "./view": ["openForestView", "mountLibraryPanel", "renderStoryPanel", "renderStorePanel", "PlanetView", "sheetLayout", "LAUNCH_SWITCHES", "flipSwitch", "globeLayers"],
   "./view/panel-folds": ["panelFolds"],
   "./code-survey": ["forestPageAnswers", "offThreadSurveyReader"],
   "./page": ["FOREST_CHANNELS", "forestPageChannels"],
@@ -52,7 +52,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
 };
 
 test("8.1 · every code export and every storytree manifest entry of the forest's package.json points into ./src/door/, and each door file exports the names the desktop and other packages use and, until the drawing moves, what the renderer's lag catalogue needs", () => {
-  assert.deepEqual(codeExports.map(([name]) => name).sort(), Object.keys(NAMES).sort(), "the package hands out exactly these entries besides its two css files");
+  assert.deepEqual(codeExports.map(([name]) => name).sort(), Object.keys(NAMES).sort(), "the package hands out exactly these entries besides its css file");
   const outside = codeExports.filter(([, file]) => !file.startsWith("./src/door/")).map(([name, file]) => `${name} -> ${file}`);
   assert.deepEqual(outside, [], "every code export lives in the door folder");
 

@@ -8,7 +8,6 @@
     "./surfaces": "./src/door/surfaces.ts",
     "./view": "./src/door/view.ts",
     "./view/styles.css": "./src/view/styles.css",
-    "./view/sessions-list.css": "./src/view/sessions-list.css",
     "./view/panel-folds": "./src/door/panel-folds.ts",
     "./code-survey": "./src/door/code-survey.ts",
     "./page": "./src/door/page.ts",

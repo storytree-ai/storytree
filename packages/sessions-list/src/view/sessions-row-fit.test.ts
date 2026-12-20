@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { after, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { SessionsList } from "./sessions-list.js";
 import type { SessionRow } from "../sessions-list/sessions-list.js";
@@ -15,13 +16,15 @@ const row: SessionRow = { id: "lane", label: "Session row labels where owner cho
   lastSeenAt: "2026-11-04T12:00:00Z", totalTokens: 120_000, stories: [], worktrees: [], description: [], children: [], machine: "mint" };
 const { machine: _, ...plain } = { ...row, id: "plain" };
 
+const forestStyles = fileURLToPath(import.meta.resolve("@storytree/forest/view/styles.css"));
+
 type Fit = { machineShown: boolean; label: number; plainLabel: number; context: number };
 
 test("7.13 · a row's machine label shows beside its name at every width the rail takes; on a narrow row the name is cut to make room for it, and the context bar keeps its width while the name still has room to give", async t => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  const css = (await Promise.all(["styles.css", "sessions-list.css"].map(file => readFile(path.join(import.meta.dirname, file), "utf8")))).join("\n");
+  const css = (await Promise.all([forestStyles, path.join(import.meta.dirname, "sessions-list.css")].map(file => readFile(file, "utf8")))).join("\n");
   await page.setContent(`<style>${css}</style><div id="rail" style="width:384px;height:400px">${renderToStaticMarkup(createElement(SessionsList, { rows: [row, plain], onHighlight() {} }))}</div>`);
   const fit = (width: number): Promise<Fit & { machineWhole: boolean; machineWidth: number }> => page.evaluate(width => {
     document.querySelector<HTMLElement>("#rail")!.style.width = `${width}px`;
@@ -56,7 +59,7 @@ test("7.36 · a row's model label shows beside its name at every width the rail 
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  const css = (await Promise.all(["styles.css", "sessions-list.css"].map(file => readFile(path.join(import.meta.dirname, file), "utf8")))).join("\n");
+  const css = (await Promise.all([forestStyles, path.join(import.meta.dirname, "sessions-list.css")].map(file => readFile(file, "utf8")))).join("\n");
   await page.setContent(`<style>${css}</style><div id="rail" style="width:384px;height:400px">${renderToStaticMarkup(createElement(SessionsList, { rows: [modelled, { ...bare, id: "plain" }], onHighlight() {} }))}</div>`);
   const fit = (width: number) => page.evaluate(width => {
     document.querySelector<HTMLElement>("#rail")!.style.width = `${width}px`;
@@ -82,7 +85,7 @@ test("7.1, 7.13 a row working in two worktrees counts them by a number beside a 
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  const css = (await Promise.all(["styles.css", "sessions-list.css"].map(file => readFile(path.join(import.meta.dirname, file), "utf8")))).join("\n");
+  const css = (await Promise.all([forestStyles, path.join(import.meta.dirname, "sessions-list.css")].map(file => readFile(file, "utf8")))).join("\n");
   const trees: SessionRow = { ...row, label: "A session row counts its worktrees by a…", machine: "studio-mac", totalTokens: 412_000,
     worktrees: [{ path: "/code/storytree03/.claude/worktrees/one", branches: [] }, { path: "/code/storytree03/.claude/worktrees/two", branches: [] }] };
   await page.setContent(`<style>${css}</style><div style="width:432px;height:400px">${renderToStaticMarkup(createElement(SessionsList, { rows: [trees], onHighlight() {} }))}</div>`);
@@ -103,7 +106,7 @@ test("7.8 a row's expander draws its chevron as a shape, not a glyph, so the fir
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  const css = (await Promise.all(["styles.css", "sessions-list.css"].map(file => readFile(path.join(import.meta.dirname, file), "utf8")))).join("\n");
+  const css = (await Promise.all([forestStyles, path.join(import.meta.dirname, "sessions-list.css")].map(file => readFile(file, "utf8")))).join("\n");
   await page.setContent(`<style>${css}</style><div style="width:432px;height:400px">${renderToStaticMarkup(createElement(SessionsList, { rows: [row], onHighlight() {} }))}</div>`);
   const chevron = () => page.evaluate(() => {
     const drawn = getComputedStyle(document.querySelector(".session-children-toggle")!, "::before");

@@ -92,6 +92,10 @@ test("28.29 · The cloud sessions' account opens the project as itself, reads ev
     await cloudPlan.editCapability(refund.id, { dependsOn: [receipt.id] });
     assert.deepEqual(await ownerPlan.dependsOn(refund.id), [receipt.id], "the owner reads the link the cloud changed");
 
+    const described = { hash: "hash-of-a-function", description: "Charges a card.", model: "a-model" };
+    await ownerPlan.recordFunctionDescriptions([described]);
+    assert.deepEqual([...(await cloudPlan.functionDescriptions([described.hash])).values()], [described], "the cloud reads the description the owner recorded");
+
     assert.equal((await ownerPlan.projectTree()).stories[0]?.title, "Paying", "the owner reads what the cloud wrote");
     assert.deepEqual((await cloudSql("SELECT DISTINCT recorded_by FROM record_event WHERE record_id = 'arc-overflow'")).rows, [{ recorded_by: role }],
       "each history entry carries the cloud account");

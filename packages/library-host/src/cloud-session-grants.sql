@@ -32,6 +32,7 @@
 --     a live record is removed only once its newest history entry is its retirement, which storytree's
 --     retire writes first, so nothing it removes leaves the history;
 --   - it reads and adds to `embedding`, ranked search's cache, which a search fills;
+--   - it reads function_description, the function descriptions the plan review's twin reader asks for;
 --   - it changes and removes no history, and has nothing of history_repair, media or feedback_screenshot;
 --   - it changes no table: it neither owns them nor may act as their owner, so every CREATE, ALTER or
 --     DROP is refused. storytree opens a project without touching its tables when they are current
@@ -72,6 +73,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON record TO :"cloud_role";
 GRANT SELECT, INSERT ON record_event TO :"cloud_role";
 GRANT USAGE ON SEQUENCE record_event_seq_seq TO :"cloud_role";
 GRANT SELECT, INSERT ON embedding TO :"cloud_role";
+GRANT SELECT ON function_description TO :"cloud_role";
 
 ALTER TABLE record ENABLE ROW LEVEL SECURITY;
 ALTER TABLE record_event ENABLE ROW LEVEL SECURITY;
@@ -140,7 +142,8 @@ RESET ROLE;
 SELECT has_database_privilege(:'cloud_role', 'storytree_storytree', 'CONNECT') AS may_connect,
        has_table_privilege(:'cloud_role', 'record', 'SELECT')
          AND has_table_privilege(:'cloud_role', 'record_event', 'SELECT')
-         AND has_table_privilege(:'cloud_role', 'library_meta', 'SELECT') AS reads,
+         AND has_table_privilege(:'cloud_role', 'library_meta', 'SELECT')
+         AND has_table_privilege(:'cloud_role', 'function_description', 'SELECT') AS reads,
        has_table_privilege(:'cloud_role', 'record', 'INSERT, UPDATE, DELETE') AS writes_record,
        has_table_privilege(:'cloud_role', 'record_event', 'INSERT') AS writes_history,
        has_table_privilege(:'cloud_role', 'embedding', 'INSERT') AS fills_search,

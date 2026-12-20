@@ -11,8 +11,10 @@ import * as captureRuns from "./capture-runs.mjs";
 import * as checkOwnHealth from "./check-own-health.mjs";
 import * as commentHatches from "./comment-hatches.mjs";
 import * as coverageMap from "./coverage-map.mjs";
+import * as evidenceCheck from "./evidence-check.mjs";
 import * as gate from "./gate.mjs";
 import * as index from "./index.mjs";
+import * as leakScan from "./leak-scan.mjs";
 import * as libraryPilot from "./library-pilot.mjs";
 import * as libraryReach from "./library-reach.mjs";
 import * as libraryServer from "./library-server.mjs";
@@ -20,14 +22,15 @@ import * as lint from "./lint.mjs";
 import * as lockfileAdditions from "./lockfile-additions.mjs";
 import * as mountedParts from "./mounted-parts.mjs";
 import * as packageRule from "./package-rule.ts";
+import * as pushCheck from "./push-check.mjs";
+import * as seedRecords from "./seed-records.mjs";
 import * as testProgram from "./test.mjs";
 import * as testRun from "./test-run.mjs";
 
-const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "gate.mjs": gate, "index.mjs": index, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "test.mjs": testProgram, "test-run.mjs": testRun };
+const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "test.mjs": testProgram, "test-run.mjs": testRun };
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SRC = "packages/repo-checks/src/";
 const DOOR = `${SRC}door/`;
-const STEP_FOUR = ["leak-scan.mjs", "push-check.mjs", "evidence-check.mjs", "seed-records.mjs"].map((name) => `${SRC}${name}`);
 const NAMED = /packages\/repo-checks\/src\/[\w./-]*\w/g;
 
 const read = (file) => readFileSync(path.join(ROOT, file), "utf8");
@@ -59,11 +62,11 @@ function assertAtTheDoor(named) {
   assert.ok(named.length > 0, "the source names at least one repository check file");
   for (const { by, file } of named) {
     assert.ok(existsSync(path.join(ROOT, file)), `${by} names ${file}, which does not exist`);
-    if (!STEP_FOUR.includes(file)) assert.ok(file.startsWith(DOOR), `${by} names ${file}, which is not under ${DOOR}`);
+    assert.ok(file.startsWith(DOOR), `${by} names ${file}, which is not under ${DOOR}`);
   }
 }
 
-test("13.8 · the package's exports and its gateSteps entry resolve to files that exist under src/door/, ./leak-scan excepted until step 4 moves it", () => {
+test("13.8 · the package's exports and its gateSteps entry resolve to files that exist under src/door/", () => {
   const manifest = readJson("packages/repo-checks/package.json");
   const target = (name) => path.posix.join("packages/repo-checks", manifest.exports[name]);
   const named = Object.keys(manifest.exports).map((name) => ({ by: `export ${name}`, file: target(name) }));
@@ -74,13 +77,13 @@ test("13.8 · the package's exports and its gateSteps entry resolve to files tha
   assertAtTheDoor(named);
 });
 
-test("13.8 · every gate step's command names a door program that exists, the step 4 checks excepted", async () => {
+test("13.8 · every gate step's command names a door program that exists", async () => {
   const { gateSteps } = await import("./index.mjs");
   const named = gateSteps.flatMap((step) => pathsIn(step.command({ root: ROOT }).args.join(" ")).map((file) => ({ by: `gate step ${step.name}`, file })));
   assertAtTheDoor(named);
 });
 
-test("13.8 · every repository check file a root package.json script names is a door program that exists, the step 4 checks excepted", () => {
+test("13.8 · every repository check file a root package.json script names is a door program that exists", () => {
   const { scripts } = readJson("package.json");
   const named = Object.entries(scripts).flatMap(([name, command]) => pathsIn(command).map((file) => ({ by: `script ${name}`, file })));
   assertAtTheDoor(named);
@@ -92,7 +95,7 @@ test("13.8 · every repository check file a CI workflow run line names is a door
   assertAtTheDoor(named);
 });
 
-test("13.8 · the git hooks the dev loop installs run check files that exist, the step 4 ones where they are", () => {
+test("13.8 · the git hooks the dev loop installs run check files that exist", () => {
   const text = read("packages/base-dev-loop/src/provision-worktree.mjs");
   const named = ["PUSH_HOOK", "COMMIT_HOOK"].map((hook) => {
     const script = new RegExp(`const ${hook} = \\{[^}]*script: "([^"]+)"`).exec(text)?.[1];

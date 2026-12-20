@@ -360,7 +360,7 @@ test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per
   });
 });
 
-test("6.5 · `schedule prep-wake` settling cloud attempts the library reports failed tells a failure FYI whose why is the session's own process-ran note without its attempt mark, and tells none for a question that was retired or settled", async () => {
+test("6.5 · `schedule prep-wake` settling cloud attempts the library reports failed tells a failure FYI whose why is the session's own process-ran note without its attempt mark, and tells none for a question that was retired or settled", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     await withFakeSystemdRun("exit 0", async () => {
       const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };

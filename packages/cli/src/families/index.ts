@@ -30,6 +30,7 @@ export const POINTERS: Readonly<Record<string, string>> = {
   "session claims": "noticeboard",
   "workspace claims": "noticeboard",
   "file-owners": "workspace owners",
+  "library owners": "workspace owners",
   "friction list": "library list friction",
   "library open": "library read",
   "capability show": "library read",

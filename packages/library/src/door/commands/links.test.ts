@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 
-import { connect } from "../../index.js";
+import { connect, useStoryKinds } from "../../index.js";
 import { connect as connectProject } from "../../project/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { mounted, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "./index.js";
 
@@ -205,4 +206,28 @@ test("17.35 · The open tool shows each decision a decision links to with its ju
   assert.ok(queueLine?.endsWith(" — Follow it for where a retry waits."), `the justification beside its target:\n${opened.text}`);
   const linksTo = (opened.data as { linksTo: { id: string; justification?: string }[] }).linksTo;
   assert.deepEqual(linksTo.map(({ id: target, justification }) => [target, justification]), [[queue.id, "Follow it for where a retry waits."], [term.id, undefined]]);
+});
+
+test("17.46 · library links of a story or capability lists the decisions on its shelf (its front covers) under a \"Shelf:\" label beside the records linking to it, and still prints the shelf when nothing links to it; a record with no shelf prints no Shelf label", async (t) => {
+  t.after(useStoryKinds([slip]));
+  const { library, verbOf, context } = await justifiedWorld(t);
+  const story = await library.addStory({ title: "Mail" });
+  const capability = await library.addCapability({ story: story.id, title: "Send" });
+  const storyCover = await library.recordDecision({ status: "accepted", title: "Mail leaves by queue", text: "Queue it.", frontCoverOf: story.id });
+  const capabilityCover = await library.recordDecision({ status: "accepted", title: "Send through Mailgun", text: "Simplest API.", frontCoverOf: capability.id });
+  const bare = await library.recordDecision({ status: "accepted", title: "Mail is logged", text: "Log it." });
+  const note = await fileSlip(library, "Mail sent inline", { state: "done", settledBy: story.id });
+  const links = async (id: string) => (await verbOf("links").act({ artifact: id }, context, WORDS)).text.split("\n");
+
+  const storyLines = await links(story.id);
+  const coverLine = `  ${storyCover.id}  [decision]  Mail leaves by queue`;
+  const noteLine = storyLines.find((line) => line.startsWith(`  ${note.id}  [slip]  `));
+  assert.ok(storyLines.includes("Shelf:"), `a Shelf: label:\n${storyLines.join("\n")}`);
+  assert.deepEqual(storyLines.slice(storyLines.indexOf("Shelf:") + 1).filter((line) => line.includes(storyCover.id)), [coverLine], "the front cover on the shelf, in the linking lines' form");
+  assert.ok(storyLines.indexOf(coverLine) > storyLines.indexOf("Shelf:"), "the decision is after the label");
+  assert.ok(storyLines.includes("1 artifact links to " + story.id + ":"), `the linking block:\n${storyLines.join("\n")}`);
+  assert.ok(noteLine !== undefined && storyLines.indexOf(noteLine) > storyLines.indexOf("1 artifact links to " + story.id + ":"), `the note under the linking block:\n${storyLines.join("\n")}`);
+
+  assert.deepEqual(await links(capability.id), ["Shelf:", `  ${capabilityCover.id}  [decision]  Send through Mailgun`, `No artifact links to ${capability.id}.`]);
+  assert.deepEqual(await links(bare.id), [`No artifact links to ${bare.id}.`]);
 });

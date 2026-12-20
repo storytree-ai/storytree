@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type NewLine } from "@storytree/library";
+import { waitUntil } from "@storytree/test-waits";
 import { openActivityLog, type LockedLog } from "../activity/index.js";
 import { lineText, readClaims } from "../index.js";
 import { claimsFrom, LONGEST_COMMAND_MS, STOPPED_MS } from "../fold/readings.js";
@@ -475,7 +476,7 @@ for (const via of ["a machine-started line", "the restarted option"] as const) {
         if (via === "a machine-started line") {
           await log.append(project, { session: "other-container", source: "hook", machine: "vm", kind: "machine-started", startedAt: startedAt.toISOString() });
         }
-        await clockPastLastLine(log, project, 20, "the clock to pass the restart");
+        await waitUntil(async () => (await log.locked(project, (locked) => locked.now())).getTime() > startedAt.getTime() + 20, 1_000, "the server clock to pass the restart");
         await log.beats.beat(project, "A");
         const options = via === "the restarted option" ? { restarted } : {};
 

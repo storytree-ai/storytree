@@ -32,7 +32,6 @@
 --     a live record is removed only once its newest history entry is its retirement, which storytree's
 --     retire writes first, so nothing it removes leaves the history;
 --   - it reads and adds to `embedding`, ranked search's cache, which a search fills;
---   - it reads function_description, the function descriptions the plan review's twin reader asks for;
 --   - it changes and removes no history, and has nothing of history_repair, media or feedback_screenshot;
 --   - it changes no table: it neither owns them nor may act as their owner, so every CREATE, ALTER or
 --     DROP is refused. storytree opens a project without touching its tables when they are current

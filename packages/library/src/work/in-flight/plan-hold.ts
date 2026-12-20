@@ -16,6 +16,8 @@ export interface PlanClaim {
   readonly since: string;
   readonly branch?: string | undefined;
   readonly holder?: string | undefined;
+  readonly label?: string | undefined;
+  readonly reason?: string | undefined;
 }
 
 const MAIN_BRANCHES: ReadonlySet<string> = new Set(["main", "master"]);
@@ -78,6 +80,18 @@ export async function refuseHeldPlanWrite(library: Pick<SchemaRecords, "get">, c
   return `Refused, nothing written: ${id} is on capability ${capability}, and live session ${holder.session} ${where}, so another session does not add, edit or retire its contracts. Back off (ADR-0944 D3): wait on that capability's claim (the set_wait tool with on: ${capability}, or \`storytree arc increment wait <increment> --on ${capability} --reason …\`), which clears when ${holder.session} releases it, and take other work.`;
 }
 
+export function refuseHeldIncrementEdit(claims: readonly PlanClaim[], session: string, increment: string, { body, capabilities }: { readonly body?: unknown; readonly capabilities?: readonly string[] | undefined }, had: readonly string[]): string | undefined {
+  if (session.startsWith("person:")) return undefined;
+  const holder = claims.find((claim) => claim.increment === increment && claim.session !== session && claim.holder === "live");
+  if (holder === undefined) return undefined;
+  const dropped = capabilities === undefined ? [] : had.filter((capability) => !capabilities.includes(capability));
+  if (body === undefined && dropped.length === 0) return undefined;
+  const who = [holder.label, "session", holder.session].filter((word) => word !== undefined).join(" ");
+  const why = holder.reason === undefined ? "" : ` (${holder.reason})`;
+  const change = body !== undefined ? "rewrite its body" : `drop ${dropped.join(", ")} from its capabilities list`;
+  return `Refused, nothing written: ${increment} is held by ${who}${why}, so another session does not ${change}: the lane builds to the text and the list it took. Append instead (append-body, \`--append-body\`), add capabilities and keep the ones listed, or take other work.`;
+}
+
 export async function holdPlanChange(library: PlanEditors, claims: readonly PlanClaim[], session: string, change: PlanChange, writer: WriteOptions, named?: string): Promise<string | undefined> {
   const increment = named ?? heldIncrement(claims, session);
   if (increment === undefined) return undefined;
@@ -132,6 +146,11 @@ export async function editPlanRecord(
       const refused = await refuseHeldPlanWrite(library, claims, session, target);
       if (refused !== undefined) return { refused };
     }
+  }
+  if (type === "increment") {
+    const had = await listedOn(library, id);
+    const refused = refuseHeldIncrementEdit(claims, session, id, { body: fields["body"], capabilities: fields["capabilities"] as readonly string[] | undefined }, had);
+    if (refused !== undefined) return { refused };
   }
   if (nests && !live) {
     const refused = await refuseSplitNest(library, claims, session, id, fields);

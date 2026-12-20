@@ -4,4 +4,5 @@ export { annotate, correct } from "./corrections.js";
 export type { Annotation, Correction } from "./corrections.js";
 export { DecisionRefusal, editDecision, justificationSaid, recordDecision, supersede, supersededLines } from "./supersede.js";
 export type { DecisionLibrary, Successor } from "./supersede.js";
-export { ADR_FAMILY } from "./adr.js";
+export { ADR_FAMILY, heldCapabilities, shelfOfHeld } from "./adr.js";
+export type { HeldPart } from "./adr.js";

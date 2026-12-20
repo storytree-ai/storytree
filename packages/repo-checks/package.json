@@ -25,15 +25,15 @@
     "oxlint": "1.94.0"
   },
   "exports": {
-    "./allocation-rule": "./src/rules/allocation-rule/allocation-rule.ts",
-    "./capability-list": "./src/capability-list.mjs",
-    "./coverage-map": "./src/coverage-map.mjs",
-    "./gate-steps": "./src/gate-steps.mjs",
+    "./allocation-rule": "./src/door/allocation-rule.ts",
+    "./capability-list": "./src/door/capability-list.mjs",
+    "./coverage-map": "./src/door/coverage-map.mjs",
+    "./gate-steps": "./src/door/index.mjs",
     "./leak-scan": "./src/leak-scan.mjs",
-    "./library-reach": "./src/library-reach.mjs",
-    "./library-server": "./src/library-server.mjs",
-    "./package-rule": "./src/rules/package-rule/package-rule.ts",
-    "./test-run": "./src/test-run/test-run.mjs"
+    "./library-reach": "./src/door/library-reach.mjs",
+    "./library-server": "./src/door/library-server.mjs",
+    "./package-rule": "./src/door/package-rule.ts",
+    "./test-run": "./src/door/test-run.mjs"
   },
   "storytree": {
     "gateSteps": [

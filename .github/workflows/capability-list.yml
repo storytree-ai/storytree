@@ -2,7 +2,7 @@ name: Capability list
 
 # On every pull request into main, and in the merge queue, run the capability-list check (ADR-0949 D3):
 # a branch that changes a capability its increment does not list fails it, naming each one
-# (`node --import tsx packages/repo-checks/src/capability-list.mjs`). The check reads the pull request's
+# (`node --import tsx packages/repo-checks/src/door/capability-list.mjs`). The check reads the pull request's
 # branch from GITHUB_HEAD_REF, and for one that names no increment reads the pull request's body
 # (the event payload at GITHUB_EVENT_PATH) for the first increment_<12 hex> it names; it says "not
 # checked" only when neither names one, which a merge queue's branch never does. A pull request that
@@ -107,4 +107,4 @@ jobs:
           export STORYTREE_HOME="$RUNNER_TEMP/storytree-home"
           mkdir -p "$STORYTREE_HOME"
           echo "{\"library\":{\"location\":\"postgres\",\"address\":\"postgres://ci_plan_read@$BOX:5432/postgres?sslrootcert=$GITHUB_WORKSPACE/packages/library-host/src/mint-library.crt\"}}" > "$STORYTREE_HOME/settings.json"
-          node --import tsx packages/repo-checks/src/capability-list.mjs
+          node --import tsx packages/repo-checks/src/door/capability-list.mjs

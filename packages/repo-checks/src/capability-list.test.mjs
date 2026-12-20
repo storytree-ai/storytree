@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -15,7 +15,7 @@ import pg from "pg";
 import * as capabilityList from "./capability-list.mjs";
 import { branchTree, branchVerdict, capabilitiesOf, capabilityListFor, importRewritesOnly, incrementOfBranch, staleProblems, unlistedCapabilities } from "./capability-list.mjs";
 import { runGate } from "@storytree/base-dev-loop";
-import { gateSteps } from "./gate-steps.mjs";
+import { gateSteps } from "./door/index.mjs";
 import { HANDED, MINE, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "./testing/review-ledger.mjs";
 
 function repoWithManifests(t, files) {
@@ -680,8 +680,8 @@ test("4.1 in CI a pull request whose branch names no increment but whose body do
 });
 
 test("4.1 run as a script, a pull request naming no increment prints its refusal on stderr and nothing on stdout, and exits 1; a local run naming none prints its not-checked line on stdout and exits 0", () => {
-  const script = fileURLToPath(new URL("./capability-list.mjs", import.meta.url));
-  const cwd = path.resolve(path.dirname(script), "../../..");
+  const script = fileURLToPath(new URL("./door/capability-list.mjs", import.meta.url));
+  const cwd = path.resolve(path.dirname(script), "../../../..");
   const scripted = (extra) => spawnSync(process.execPath, ["--import", "tsx", script], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: "cloud/fix-the-till", ...extra } });
 
   const refused = scripted({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request" });
@@ -698,6 +698,17 @@ test("4.1 run as a script, a pull request naming no increment prints its refusal
 
 const TILL_JSON = "packages/till/src/capability.json";
 const writeDeclaration = (root, declaration) => writeFileSync(path.join(root, TILL_JSON), JSON.stringify(declaration));
+
+test("4.1 the door's text reader gives a file as the working tree holds it, or as the merge base held it once the branch deleted it, and its base reader gives the merge base's text, or undefined for a file the merge base never held", (t) => {
+  const root = repoWithManifests(t, { base: { "packages/till/kept.json": "kept at base", "packages/till/gone.json": "gone at base" }, branch: { "packages/till/kept.json": "kept on branch" } });
+  rmSync(path.join(root, "packages/till/gone.json"));
+  const text = capabilityList.textReader(root);
+  assert.equal(text("packages/till/kept.json"), "kept on branch");
+  assert.equal(text("packages/till/gone.json"), "gone at base");
+  const base = capabilityList.baseReader(root);
+  assert.equal(base("packages/till/kept.json"), "kept at base");
+  assert.equal(base("packages/till/new.json"), undefined);
+});
 
 test("4.50 a changed capability.json's default line and exceptions naming a capability's number under another title are each stale, with the file, the entry's title and the library's; a title the library's begins, an unknown number, an unchanged file and a file that is no capability.json are not", async (t) => {
   const root = checkout(t);

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
-import { gateSteps } from "./gate-steps.mjs";
+import { gateSteps } from "./door/index.mjs";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const loadModule = () => import("./capture-runs.mjs");
@@ -311,14 +311,14 @@ test("12.3 · ci.yml runs pnpm check:capture-runs, and the gate's steps include 
   const step = gateSteps.find(({ name }) => name === "check:capture-runs");
   assert.ok(step, "the gate has a check:capture-runs step");
   const { args } = step.command({ root: REPO });
-  assert.ok(args.includes("packages/repo-checks/src/capture-runs.mjs"), `runs capture-runs.mjs: ${args}`);
+  assert.ok(args.includes("packages/repo-checks/src/door/capture-runs.mjs"), `runs capture-runs.mjs: ${args}`);
   assert.ok(!args.includes("--run"), "checks rather than runs the captures");
 });
 
 test("12.3 · the root package.json scripts check:capture-runs and captures:run call capture-runs.mjs, the second with --run", () => {
   const { scripts } = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
-  assert.match(scripts["check:capture-runs"] ?? "", /packages\/repo-checks\/src\/capture-runs\.mjs$/);
-  assert.match(scripts["captures:run"] ?? "", /packages\/repo-checks\/src\/capture-runs\.mjs --run\b/);
+  assert.match(scripts["check:capture-runs"] ?? "", /packages\/repo-checks\/src\/door\/capture-runs\.mjs$/);
+  assert.match(scripts["captures:run"] ?? "", /packages\/repo-checks\/src\/door\/capture-runs\.mjs --run\b/);
 });
 
 const GRANDCHILD = `import { appendFileSync } from "node:fs";
@@ -355,7 +355,7 @@ test("12.2 · a timed-out step is killed with the processes it started, so the r
 });
 
 test("12.1 · run as a script, capture-runs.mjs checks the checkout and exits 0 saying every script is a step of a run; imported by another script, it runs nothing", (t) => {
-  const direct = spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/capture-runs.mjs"], { cwd: REPO, encoding: "utf8" });
+  const direct = spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/door/capture-runs.mjs"], { cwd: REPO, encoding: "utf8" });
   assert.equal(direct.status, 0, direct.stderr);
   assert.match(direct.stdout, /^\d+ capture and build scripts, each a step of a run\n$/);
 

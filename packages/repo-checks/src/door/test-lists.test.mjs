@@ -10,34 +10,34 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { ALONE } from "./test.mjs";
 
-const root = fileURLToPath(new URL("../../..", import.meta.url));
+const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
-test("8.2 storytree's pnpm test runs its browser proofs alone", (t) => {
+test("13.2 storytree's pnpm test runs its browser proofs alone", (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "test-lists-"));
   t.after(() => removeTemp(home));
-  const run = spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/test.mjs", "--only=forest", "--scope"], { cwd: root, env: { ...process.env, STORYTREE_HOME: home }, encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/door/test.mjs", "--only=forest", "--scope"], { cwd: root, env: { ...process.env, STORYTREE_HOME: home }, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   const proof = "packages/forest/src/view/desktop-renderer-smoke.test.ts";
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
   assert.ok(run.stdout.split("\n").includes(`units: packages/forest, ${proof}`), run.stdout);
 });
 
-test("8.2 · packages/session-management/src/hooks/hooks-recording.test.ts is an ALONE unit", () => {
+test("13.2 · packages/session-management/src/hooks/hooks-recording.test.ts is an ALONE unit", () => {
   const proof = "packages/session-management/src/hooks/hooks-recording.test.ts";
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
 });
 
-test("8.2 · apps/desktop/src/renderer/left-rail.test.ts is an ALONE unit", () => {
+test("13.2 · apps/desktop/src/renderer/left-rail.test.ts is an ALONE unit", () => {
   const proof = "apps/desktop/src/renderer/left-rail.test.ts";
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
 });
 
-test("8.2 · packages/sessions-list/src/view/row-detail-smoke.test.ts is an ALONE unit", () => {
+test("13.2 · packages/sessions-list/src/view/row-detail-smoke.test.ts is an ALONE unit", () => {
   const proof = "packages/sessions-list/src/view/row-detail-smoke.test.ts";
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
 });
 
-test("8.3 storytree's pnpm test takes the run hold a plugin this computer names contributes, past its scope decision, and lets it go once its run has ended", (t) => {
+test("13.3 storytree's pnpm test takes the run hold a plugin this computer names contributes, past its scope decision, and lets it go once its run has ended", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "test-hold-"));
   t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
@@ -55,7 +55,7 @@ exports.runHolds = [{ name: "my lock", take: async ({ what }) => (appendFileSync
 test("runs under the hold", () => appendFileSync(${JSON.stringify(events)}, "test\\n"));`);
   const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused" };
   delete env.STORYTREE_HEAVY_LOCK_HOLDER;
-  const run = (...args) => spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/test.mjs", ...args], { cwd: root, env, encoding: "utf8" });
+  const run = (...args) => spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/door/test.mjs", ...args], { cwd: root, env, encoding: "utf8" });
 
   const asked = run("--help");
   assert.equal(asked.status, 0, asked.stderr);

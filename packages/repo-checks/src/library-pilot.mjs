@@ -112,7 +112,7 @@ export async function readRuntime({ checkout, url, runs = 5 }) {
   };
 }
 
-async function main([verb, ...rest]) {
+export async function main([verb, ...rest]) {
   if (verb === "oracle") return listOracle(path.resolve(rest[0]));
   if (verb === "compare") return compareOracle(JSON.parse(readFileSync(rest[0], "utf8")), await listOracle(path.resolve(rest[1])));
   if (verb === "runtime") {
@@ -120,11 +120,4 @@ async function main([verb, ...rest]) {
     return readRuntime({ checkout: path.resolve(rest[0]), url: option("--url"), ...(rest.includes("--runs") ? { runs: Number(option("--runs")) } : {}) });
   }
   return { usage: "library-pilot.mjs oracle <checkout> | compare <frozen.json> <checkout> | runtime <checkout> --url <postgres url> [--runs N]" };
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  import("tsx/esm/api").then(({ register }) => register()).then(() => main(process.argv.slice(2))).then(
-    (result) => console.log(JSON.stringify(result, null, 2)),
-    (error) => console.log(JSON.stringify({ error: String(error?.message ?? error) })),
-  );
 }

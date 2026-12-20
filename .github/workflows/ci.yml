@@ -217,7 +217,7 @@ jobs:
       # Every capture.mjs and build.mjs under packages/*/testing is a step of a run in capture-runs.json, which the
       # nightly captures workflow runs (capture-runs.mjs, contract 12.1).
       - run: pnpm check:capture-runs
-      # packages/repo-checks/src/test.mjs starts a throwaway Postgres from this machine's @embedded-postgres package
+      # packages/repo-checks/src/door/test.mjs starts a throwaway Postgres from this machine's @embedded-postgres package
       # (linux-x64, darwin-arm64 or windows-x64). Its first line is the `scope:` decision
       # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes) and its last the
       # PASS / FAIL table per package.
@@ -295,7 +295,7 @@ jobs:
       - name: Repeat the tests this pull request adds
         if: github.event_name == 'pull_request' && matrix.shard != 2
         timeout-minutes: 15
-        run: node packages/base-dev-loop/src/repeat-new-tests.mjs packages/repo-checks/src/test.mjs
+        run: node packages/base-dev-loop/src/repeat-new-tests.mjs packages/repo-checks/src/door/test.mjs
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000
       # Only main's own runs carry their times forward, a failed or cut one too: its kills grow the
@@ -471,7 +471,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .node-version
-      - run: node packages/repo-checks/src/lockfile-additions.mjs
+      - run: node packages/repo-checks/src/door/lockfile-additions.mjs
 
   # No file the branch adds or changes gains a credential's shape, even inside gzip, archive or UTF-16 evidence
   # (`pnpm check:secrets`, leak-scan.mjs): shapes only, so no secret value is ever given to this job, and a hit names

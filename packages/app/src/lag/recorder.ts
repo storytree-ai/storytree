@@ -15,14 +15,20 @@ function fieldActions(catalogue: readonly LagAction[]): (LagAction & { field: st
 
 const unfoldedSince = (start: PageState, page: PageState) => (page.questions ?? []).some((question) => start.questions?.includes(question) !== true);
 
+const foldOpened = (start: PageState, page: PageState) => (page.folds ?? []).some((kind) => start.folds?.includes(kind) !== true);
+
 export function settledFrom(action: LagAction, start: PageState, page: PageState): { island?: string } | false {
   const island = action.settled.selected === "island" ? page.selected : undefined;
   if (action.settled.selected === "island" && (island === undefined || island === start.selected)) return false;
   if (action.settled.note === "any" && page.note === start.note) return false;
   if (action.settled.arc === "pressed" && page.arc === start.arc) return false;
   if (action.settled.question === "open" && (page.arc !== start.arc || !unfoldedSince(start, page))) return false;
-  if (!isSettled(action.settled, page, island)) return false;
-  const differs = action.settled.arc === "pressed" || action.settled.question === "open";
+  if (action.settled.mode === undefined && page.mode !== start.mode) return false;
+  if (action.settled.fold !== undefined && !foldOpened(start, page)) return false;
+  if (action.settled.part === "picked" && page.part === start.part) return false;
+  const { fold: _fold, ...rest } = action.settled;
+  if (!isSettled(rest, page, island)) return false;
+  const differs = action.settled.arc === "pressed" || action.settled.question === "open" || action.settled.fold !== undefined || action.settled.part === "picked";
   if (island === undefined && action.settled.note === undefined && !differs && isSettled(action.settled, start)) return false;
   return island === undefined ? {} : { island };
 }
@@ -44,7 +50,8 @@ type Pending = {
 
 const answered = (start: PageState, page: PageState) => page.progress || page.selected !== start.selected || page.note !== start.note
   || page.panelOpen !== start.panelOpen || page.mode !== start.mode || page.sessionSelected !== start.sessionSelected
-  || page.tab !== start.tab || page.arc !== start.arc || (page.questions ?? []).join() !== (start.questions ?? []).join();
+  || page.tab !== start.tab || page.arc !== start.arc || (page.questions ?? []).join() !== (start.questions ?? []).join()
+  || (page.folds ?? []).join() !== (start.folds ?? []).join() || page.part !== start.part || page.away !== start.away;
 
 type Turning = { at: number; view: "forest" | "library"; moved: boolean; frames: number[]; movedAt: number; stirred: boolean; ended?: { at: number; frames: number } };
 

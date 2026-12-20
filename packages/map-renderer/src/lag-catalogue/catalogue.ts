@@ -28,6 +28,8 @@ export type Settled = {
   still?: true;
   start?: "settled";
   fold?: string;
+  part?: "picked";
+  away?: false;
   tab?: "arcs" | "sessions";
   arc?: "pressed" | "none";
   rings?: "drawn";
@@ -44,6 +46,8 @@ export type PageState = {
   progress: boolean;
   startSettled: boolean;
   folds?: readonly string[];
+  part?: string | undefined;
+  away?: boolean | undefined;
   tab?: "arcs" | "sessions" | undefined;
   arc?: string | undefined;
   rings?: boolean | undefined;
@@ -107,19 +111,24 @@ export const CATALOGUE: readonly LagAction[] = [
   { name: "open-app-kept", setup: [], perform: [{ kind: "start", forget: [] }], settled: { start: "settled" }, budget: DEFAULT_BUDGET, limitMs: 60_000, owner: OPENING_THE_APP },
   { name: "open-app-fresh", setup: [], perform: [{ kind: "start", forget: [KEPT_TREE_KEY, KEPT_DRAWING_KEY] }], settled: { start: "settled" }, budget: DEFAULT_BUDGET,
     limitMs: 60_000, owner: OPENING_THE_APP },
+  { name: "switch-to-library", setup: RESET, perform: [{ kind: "click", selector: "[data-globe-switch=library]" }], settled: { mode: "library", still: true },
+    budget: DEFAULT_BUDGET, limitMs: 10_000, field: "switch-to-library", owner: STORY_NODE_RENDER },
+  { name: "switch-to-stories", setup: [...RESET, { kind: "click", selector: "[data-globe-switch=library]" }, { kind: "wait", until: { mode: "library", still: true } }],
+    perform: [{ kind: "click", selector: "[data-globe-switch=stories]" }], settled: { mode: "forest", still: true },
+    budget: DEFAULT_BUDGET, limitMs: 10_000, field: "switch-to-stories", owner: STORY_NODE_RENDER },
   { name: "close-panel", setup: [...RESET, { kind: "island", island: "most" }, { kind: "wait", until: { selected: "island", panel: "open", still: true } }],
     perform: [{ kind: "click", selector: ".story-panel .panel-close" }], settled: { selected: "none", panel: "closed" }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "close-panel", owner: DRILL_DOWN },
   { name: "click-fold", setup: [...RESET, ...NAMED_CAPABILITY],
     perform: [{ kind: "click", selector: ".story-panel [data-fold] > .panel-handle" }], settled: { panel: "open" }, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: DRILL_DOWN },
   { name: "drill-microscope", setup: [...RESET, ...NAMED_OPEN, { kind: "click", selector: ".story-panel .panel-story-name", optional: true },
     { kind: "wait", until: { selected: "island", panel: "open", still: true } }, { kind: "idle", ms: 5000 }],
-    perform: [{ kind: "click", selector: ".story-panel .panel-microscope [data-pick-capability]" }], settled: { panel: "open", still: true },
-    budget: DEFAULT_BUDGET, limitMs: 10_000, owner: DRILL_DOWN },
+    perform: [{ kind: "click", selector: ".story-panel .panel-microscope [data-pick-capability]" }], settled: { part: "picked", panel: "open", still: true },
+    budget: DEFAULT_BUDGET, limitMs: 10_000, field: "drill-microscope", owner: DRILL_DOWN },
   { name: "open-fold", setup: [...RESET, ...NAMED_CAPABILITY],
-    perform: [{ kind: "click", selector: CONTRACT }], settled: { fold: "contract" }, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: PANEL_FOLDS },
+    perform: [{ kind: "click", selector: CONTRACT }], settled: { fold: "contract" }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-fold", owner: PANEL_FOLDS },
   { name: "open-contract", setup: [...RESET, ...NAMED_CAPABILITY],
     perform: [{ kind: "click", selector: CONTRACT }], settled: { fold: "contract" }, budget: DEFAULT_BUDGET,
-    limitMs: 10_000, keptThroughNews: true, owner: PANEL_FOLDS },
+    limitMs: 10_000, field: "open-fold", keptThroughNews: true, owner: PANEL_FOLDS },
   { name: "library-and-back", setup: RESET,
     perform: [{ kind: "click", selector: "[data-globe-switch=library]" }, { kind: "wait", until: { mode: "library" } }, { kind: "click", selector: "[data-globe-switch=stories]" }],
     settled: { mode: "forest", still: true }, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: STORY_NODE_RENDER },
@@ -139,7 +148,7 @@ export const CATALOGUE: readonly LagAction[] = [
   { name: "turn-library", setup: [...RESET, { kind: "click", selector: "[data-globe-switch=library]" }, { kind: "wait", until: { mode: "library", still: true } }],
     perform: [{ kind: "turn" }], settled: {}, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "turn-library", turns: "library", owner: TURNING_THE_MAP },
   { name: "whole-map", setup: [...RESET, { kind: "key", key: "ArrowRight" }, { kind: "wait", until: { still: true } }],
-    perform: [{ kind: "click", selector: "button.whole-map" }], settled: { still: true }, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: TURNING_THE_MAP },
+    perform: [{ kind: "click", selector: "button.whole-map" }], settled: { away: false, still: true }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "whole-map", owner: TURNING_THE_MAP },
   { name: "idle", setup: RESET, perform: [{ kind: "idle", ms: 10_000 }], settled: {}, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: THE_CANVAS },
 ];
 
@@ -161,6 +170,8 @@ export function isSettled(want: Settled, page: PageState, island?: string): bool
   if (want.arc === "pressed" && page.arc === undefined) return false;
   if (want.arc === "none" && page.arc !== undefined) return false;
   if (want.rings === "drawn" && page.rings !== true) return false;
+  if (want.part === "picked" && page.part === undefined) return false;
+  if (want.away === false && page.away !== false) return false;
   if (want.question === "open" && (page.questions?.length ?? 0) === 0) return false;
   if (want.fold !== undefined && page.folds?.includes(want.fold) !== true) return false;
   return !want.still || page.still;

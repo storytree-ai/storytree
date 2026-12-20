@@ -276,3 +276,121 @@ test("5.1 · the whole-map button's going is a reading of whole-map, and a click
   for (const at of [9016, 9033, 9050, 9000 + 10_001]) on.frame(at);
   assert.deepEqual(names(), [["whole-map", 30]]);
 });
+
+const SECTIONS = ["projects", "sessions", "sharing", "library", "surfaces", "updates", "help"];
+
+function appMenu(on: ReturnType<typeof page>) {
+  const doc = on.win.document;
+  doc.body.insertAdjacentHTML("beforeend", `<header><button type="button" class="app-gear" aria-expanded="false"></button></header>
+    <div id="app-menu"><nav>${SECTIONS.map((id) => `<button type="button" data-app-section="${id}" aria-pressed="${id === "projects"}"></button>`).join("")}</nav>
+    <div class="app-menu-content">${SECTIONS.map((id) => `<section id="app-${id}"${id === "projects" ? "" : " hidden"}><div data-read></div></section>`).join("")}</div></div>`);
+  const menu = doc.querySelector<HTMLElement>("#app-menu")!;
+  const gear = doc.querySelector<HTMLElement>(".app-gear")!;
+  const matches = menu.matches.bind(menu);
+  let shown = false;
+  Object.assign(menu, { matches: (selector: string) => selector === ":popover-open" ? shown : matches(selector) });
+  const pane = (id: string) => doc.querySelector<HTMLElement>(`#app-${id}`)!;
+  return {
+    open() { shown = true; gear.setAttribute("aria-expanded", "true"); },
+    close() { shown = false; gear.setAttribute("aria-expanded", "false"); },
+    press(section: string) {
+      for (const button of doc.querySelectorAll<HTMLElement>("[data-app-section]")) button.setAttribute("aria-pressed", String(button.dataset.appSection === section));
+      for (const id of SECTIONS) pane(id).hidden = id !== section;
+    },
+    busy(section: string, on: boolean, within = false) {
+      const target = within ? pane(section).querySelector<HTMLElement>("[data-read]")! : pane(section);
+      if (on) target.setAttribute("aria-busy", "true"); else target.removeAttribute("aria-busy");
+    },
+  };
+}
+
+function overlays(on: ReturnType<typeof page>) {
+  const doc = on.win.document;
+  doc.body.insertAdjacentHTML("beforeend", `<section class="teaching-journal"></section>
+    <div class="feedback-corner"><section data-corner-composer hidden></section><div data-corner-picker hidden></div><button type="button" data-corner-button></button></div>`);
+  const journal = doc.querySelector<HTMLElement>(".teaching-journal")!;
+  const hide = (selector: string, hidden: boolean) => { doc.querySelector<HTMLElement>(selector)!.hidden = hidden; };
+  return {
+    journal(shown: boolean) { journal.innerHTML = shown ? `<h3>What you've learned</h3><p>Cards appear here.</p>` : ""; },
+    bare() { journal.innerHTML = `<p>Cards appear here.</p>`; },
+    composer(shown: boolean) { hide("[data-corner-composer]", !shown); },
+    picker(shown: boolean) { hide("[data-corner-picker]", !shown); },
+  };
+}
+
+function recordingMenu() {
+  const { on, recorder, names } = recording();
+  return { on, recorder, names, menu: appMenu(on), overlay: overlays(on) };
+}
+
+test("5.1 · the gear opened is a reading of open-app-menu once the pressed section's pane holds no busy read, and a menu closed or a pressed section read while it is closed is none", () => {
+  const { on, menu, names } = recordingMenu();
+  on.click(1000);
+  menu.open();
+  menu.busy("projects", true);
+  on.frame(1016);
+  menu.busy("projects", false);
+  for (const at of [1040, 1056, 1073]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  menu.close();
+  menu.press("projects");
+  on.click(9000);
+  menu.press("sessions");
+  for (const at of [9016, 9033, 9050, 9000 + 10_001]) on.frame(at);
+  assert.deepEqual(names(), [["open-app-menu", 40]]);
+});
+
+test("5.1 · a section pressed in the open menu is a reading of open-menu-section once its pane, and anything read inside it, holds no aria-busy, and the section already pressed is none", () => {
+  const { on, menu, names } = recordingMenu();
+  menu.open();
+  on.click(1000);
+  menu.press("sessions");
+  menu.busy("sessions", true);
+  on.frame(1016);
+  menu.busy("sessions", false);
+  for (const at of [1090, 1106, 1123]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  on.click(9000);
+  menu.press("library");
+  menu.busy("library", true, true);
+  on.frame(9016);
+  menu.busy("library", false, true);
+  for (const at of [9060, 9076, 9093]) on.frame(at);
+  assert.deepEqual(names(), [["open-menu-section", 90], ["open-menu-section", 60]]);
+});
+
+test("5.1 · a Help click that draws the teaching journal's heading is a reading of open-teaching-journal, never of open-menu-section; a shelf with no heading, or a journal already shown at the click, is none", () => {
+  const { on, menu, overlay, names } = recordingMenu();
+  menu.open();
+  overlay.journal(false);
+  on.click(1000);
+  menu.press("help");
+  overlay.journal(true);
+  for (const at of [1040, 1056, 1073]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050]) on.frame(at);
+  menu.close();
+  overlay.journal(false);
+  on.click(9000);
+  overlay.bare();
+  for (const at of [9016, 9033, 9050]) on.frame(at);
+  overlay.journal(true);
+  for (const at of [9100, 9116, 9133]) on.frame(at);
+  assert.deepEqual(names(), [["open-teaching-journal", 40], ["open-teaching-journal", 100]]);
+});
+
+test("5.1 · the feedback corner's picker or composer shown after a click is a reading of open-feedback, and one already shown at the click is none", () => {
+  const { on, overlay, names } = recordingMenu();
+  on.click(1000);
+  overlay.composer(true);
+  for (const at of [1030, 1046, 1063]) on.frame(at);
+  overlay.composer(false);
+  on.click(5000);
+  overlay.picker(true);
+  for (const at of [5025, 5041, 5058]) on.frame(at);
+  on.click(9000);
+  for (const at of [9016, 9033, 9050, 9000 + 10_001]) on.frame(at);
+  assert.deepEqual(names(), [["open-feedback", 30], ["open-feedback", 25]]);
+});

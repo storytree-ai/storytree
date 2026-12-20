@@ -8,7 +8,12 @@ export const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 export const RELATIVE_PATH = /["'`](\.{1,2}\/[^"'`$\r\n]*)["'`]/g;
 export const ROOTED = /\b(?:join|resolve)\(\s*[\w.]+(?:\(\))?\s*,\s*((?:["'`][^"'`$\r\n]*["'`]\s*,\s*)*["'`][^"'`$\r\n]*["'`])/g;
 export const LITERAL = /["'`]([^"'`$\r\n]*)["'`]/g;
-export const UNREADABLE_IMPORT = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*[,)])[^)\s]|\bnew\s+URL\s*\(\s*`\.{1,2}\/[^`]*\$\{/;
+const UNREADABLE_CALL = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*[,)])[^)\s]/;
+const UNREADABLE_URL = /\bnew\s+URL\s*\(\s*`\.{1,2}\/[^`]*\$\{/;
+export const OUTSIDE_WORKSPACE_IMPORTS = {
+  "apps/desktop/src/capture/launch.ts": ["import(launchPlan(machine).module)"],
+  "apps/desktop/src/renderer/plugin-views.ts": ["import(url)"],
+};
 export const SPECIFIER = /["'`](@?[\w.-]+(?:\/[\w.-]+)*)["'`]/g;
 export const HASH_SPECIFIER = /["'`](#[\w.-]+(?:\/[\w.-]+)*)["'`]/g;
 export const TYPE_ONLY = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s+from\s*(["'])[^"'\r\n]*\1/g;
@@ -36,11 +41,20 @@ export function rootReads(root, runs) {
 
 export const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await))$/;
 
-export function withoutComments(text) {
+export function withoutComments(text, { blankLiterals = false } = {}) {
   let out = "";
   let i = 0;
   const braces = [];
   const copyFrom = (start) => (out += text.slice(start, i));
+  const copyString = (start) => {
+    const quote = text[start];
+    const closed = i - start > 1 && text[i - 1] === quote;
+    out += blankLiterals ? quote + (closed ? quote : "") : text.slice(start, i);
+  };
+  const copyTemplate = (start) => {
+    const piece = text.slice(start, i);
+    out += blankLiterals ? (piece.endsWith("${") ? "${" : piece.endsWith("`") ? "`" : "") : piece;
+  };
   const templateRest = () => {
     const start = i;
     while (i < text.length && text[i] !== "`") {
@@ -48,11 +62,11 @@ export function withoutComments(text) {
       else if (text[i] === "$" && text[i + 1] === "{") {
         i += 2;
         braces.push(0);
-        return copyFrom(start);
+        return copyTemplate(start);
       } else i++;
     }
     i++;
-    copyFrom(start);
+    copyTemplate(start);
   };
   while (i < text.length) {
     const c = text[i];
@@ -66,7 +80,7 @@ export function withoutComments(text) {
     } else if (c === '"' || c === "'") {
       for (i++; i < text.length && text[i] !== c && text[i] !== "\n"; i++) if (text[i] === "\\") i++;
       i++;
-      copyFrom(start);
+      copyString(start);
     } else if (c === "`") {
       out += c;
       i++;
@@ -92,6 +106,11 @@ export function withoutComments(text) {
     }
   }
   return out;
+}
+
+export function unreadableImport(text, file) {
+  const stripped = (OUTSIDE_WORKSPACE_IMPORTS[file] ?? []).reduce((rest, call) => rest.replaceAll(call, ""), text);
+  return UNREADABLE_CALL.test(withoutComments(stripped, { blankLiterals: true })) || UNREADABLE_URL.test(withoutComments(stripped));
 }
 
 export function full(reason) {

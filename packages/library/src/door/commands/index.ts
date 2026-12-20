@@ -124,8 +124,10 @@ const links = verb({
   async act({ artifact }, context: LibraryVerbContext) {
     const id = needed(artifact, "the artifact's id");
     const linking = await context.library.linkingIn(id);
-    if (linking.length === 0) return { text: `No artifact links to ${id}.` };
-    return { text: [`${linking.length} artifact${linking.length === 1 ? "" : "s"} link${linking.length === 1 ? "s" : ""} to ${id}:`, ...linkingLines(linking, id)].join("\n") };
+    const covers = await context.library.frontCovers(id);
+    const shelf = covers.length === 0 ? [] : ["Shelf:", ...linkingLines(covers, id)];
+    if (linking.length === 0) return { text: [...shelf, `No artifact links to ${id}.`].join("\n") };
+    return { text: [...shelf, `${linking.length} artifact${linking.length === 1 ? "" : "s"} link${linking.length === 1 ? "s" : ""} to ${id}:`, ...linkingLines(linking, id)].join("\n") };
   },
 });
 

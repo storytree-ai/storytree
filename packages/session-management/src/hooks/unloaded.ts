@@ -17,13 +17,27 @@ export function unloadedRefusal(argv: readonly string[], input: string, error: u
 export async function refuseUnloaded(error: unknown): Promise<never> {
   const argv = process.argv.slice(2);
   if (!argv.includes("--test-guard")) throw error;
-  let input = "";
-  process.stdin.setEncoding("utf8");
-  for await (const chunk of process.stdin) input += chunk;
+  const input = await collectStdin(2000);
   const reason = unloadedRefusal(argv, input, error);
   if (reason === undefined) throw error;
   process.stderr.write(`${reason}\n`, () => process.exit(2));
   return new Promise<never>(() => undefined);
+}
+
+function collectStdin(limitMs: number): Promise<string> {
+  if (process.stdin.isTTY) return Promise.resolve("");
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    const finish = (): void => {
+      clearTimeout(timer);
+      process.stdin.destroy();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const timer = setTimeout(finish, limitMs);
+    process.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
+    process.stdin.on("end", finish);
+    process.stdin.on("error", finish);
+  });
 }
 
 function letThrough(harness: string | undefined, call: Record<string, unknown>): boolean {

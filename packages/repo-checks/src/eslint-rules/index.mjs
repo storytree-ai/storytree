@@ -17,6 +17,7 @@ import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
+import noUnboundedStdinRead from "./no-unbounded-stdin-read.mjs";
 import noUnboundedSyncKill from "./no-unbounded-sync-kill.mjs";
 import noUnawaitedRelease from "./no-unawaited-release.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
@@ -56,6 +57,7 @@ export default {
     "gh-number-names-repo": ghNumberNamesRepo,
     "diff-follows-renames": diffFollowsRenames,
     "no-sentence-readback": noSentenceReadback,
+    "no-unbounded-stdin-read": noUnboundedStdinRead,
     "no-unbounded-sync-kill": noUnboundedSyncKill,
     "no-unawaited-release": noUnawaitedRelease,
     "no-whole-list-process-mock": noWholeListProcessMock,

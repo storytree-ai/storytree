@@ -188,6 +188,7 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     const waited = await world.run(["wait", "--help"]);
     const shown = await world.run(["adr", "show", "--help"]);
     const owned = await world.run(["file-owners", "README.md"]);
+    const libraryOwned = await world.run(["library", "owners", "README.md"]);
     const story = await world.run(["story", "show", "--help"]);
     const stories = await world.run(["story", "list", "--help"]);
     const resteers = await world.run(["resteer", "list", "--help"]);
@@ -204,6 +205,9 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     assert.equal(owned.code, 0, owned.stderr);
     assert.match(owned.stdout, /storytree file-owners is storytree workspace owners\n/);
     assert.match(owned.stdout, /README\.md: in no story's package/);
+    assert.equal(libraryOwned.code, 0, libraryOwned.stderr);
+    assert.match(libraryOwned.stdout, /storytree library owners is storytree workspace owners\n/);
+    assert.match(libraryOwned.stdout, /README\.md: in no story's package/);
     assert.equal(story.code, 0, story.stderr);
     assert.match(story.stdout, /storytree story show is storytree tree\n/);
     assert.equal(stories.code, 0, stories.stderr);

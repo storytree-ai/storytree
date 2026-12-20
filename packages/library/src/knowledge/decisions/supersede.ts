@@ -51,7 +51,7 @@ export function supersede(library: Superseding, olds: readonly string[], success
 export async function recordDecision(library: Superseding, fields: NewDecision, writer?: WriteOptions): Promise<SchemaRecord<"decision">> {
   const { status, supersedes, ...successor } = fields;
   if (status === "proposed") {
-    throw new DecisionRefusal("A decision is no longer born proposed (ADR-1232 D1): record it accepted only when the owner directed it, and raise what needs his call as an open question on its arc (storytree question new, or the raise_question tool), with the drafted decision in its context");
+    throw new DecisionRefusal("A decision is no longer born proposed (ADR-1607 D3): record it accepted only when the owner directed it, and raise what needs his call as an open question on its arc (storytree question new, or the raise_question tool), with the drafted decision in its context");
   }
   return status === "accepted" && Array.isArray(supersedes) && supersedes.length > 0
     ? supersede(library, supersedes, successor, writer)

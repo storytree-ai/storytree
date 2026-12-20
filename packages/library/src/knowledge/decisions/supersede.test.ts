@@ -201,8 +201,8 @@ test("31.15 a new decision written proposed, through `adr new` or `library new d
     const verbOf = (family: string, name: string) => LIBRARY_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name)!;
     const { cursor } = await library.changesSince(0);
 
-    await assert.rejects(verbOf("adr", "new").act({ title: "Ship on Tuesdays", text: "Quietest day.", status: "proposed" }, context, words), /ADR-1232[\s\S]*question new/);
-    await assert.rejects(verbOf("library", "new").act({ "<kind>": "decision", "<fields>": { title: "Ship on Tuesdays", text: "Quietest day.", status: "proposed" } }, context, words), /ADR-1232[\s\S]*question new/);
+    await assert.rejects(verbOf("adr", "new").act({ title: "Ship on Tuesdays", text: "Quietest day.", status: "proposed" }, context, words), /ADR-1607 D3[\s\S]*question new/);
+    await assert.rejects(verbOf("library", "new").act({ "<kind>": "decision", "<fields>": { title: "Ship on Tuesdays", text: "Quietest day.", status: "proposed" } }, context, words), /ADR-1607 D3[\s\S]*question new/);
 
     assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
   });

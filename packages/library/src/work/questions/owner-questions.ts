@@ -111,7 +111,7 @@ export async function raiseQuestion(
   const arc = await liveRecord(records, question.arc, ["arc"]);
   if (arc !== null && parked(arc)) {
     throw new RangeError(
-      `arc ${JSON.stringify(question.arc)} is parked, so it raises no questions (ADR-0835): write what you would ask into the arc's residue, its owning increment's body, to be raised when the arc is unparked`,
+      `arc ${JSON.stringify(question.arc)} is parked, so it raises no questions (ADR-1607 D2): write what you would ask into the arc's residue, its owning increment's body, to be raised when the arc is unparked`,
     );
   }
   const links = [...new Set([...(question.links ?? []), ...(await namedEvidence(records, question))])];

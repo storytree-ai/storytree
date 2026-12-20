@@ -258,7 +258,7 @@ test("26.10 a plugin's curation guidance is offered only when its own kinds were
   });
 });
 
-test("26.12 the worklist lists, with its count, each accepted decision written or edited since the session started that sits on no shelf, whatever links to it, apart from the unrested-links list", async () => {
+test("26.13 the worklist lists, with its count, each accepted decision written or edited since the session started that sits on no shelf, whatever links to it, apart from the unrested-links list", async () => {
   await withLibrary(async (library) => {
     const decide = (title: string, more: object = {}) => library.recordDecision({ title, text: `${title}.`, status: "accepted", ...more });
     const story = await library.addStory({ title: "Visitor can sign up" });

@@ -262,12 +262,21 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
   }
 }
 
+const RULE_FILES = {
+  "pool-brief.md": new URL("./pool-brief.md", import.meta.url),
+  "pool-brief-plan.md": new URL("./pool-brief-plan.md", import.meta.url),
+  "pool-brief-project.md": new URL("./pool-brief-project.md", import.meta.url),
+  "pool-brief-project-plan.md": new URL("./pool-brief-project-plan.md", import.meta.url),
+  "pool-brief-project-read-only.md": new URL("./pool-brief-project-read-only.md", import.meta.url),
+  "pool-brief-read-only.md": new URL("./pool-brief-read-only.md", import.meta.url),
+};
+
 async function rulesFile(name, briefsDir) {
   if (briefsDir) {
     const own = await readFile(join(briefsDir, name), "utf8").catch((error) => { if (error.code === "ENOENT") return undefined; throw error; });
     if (own !== undefined) return own;
   }
-  return readFile(new URL(`./${name}`, import.meta.url), "utf8");
+  return readFile(RULE_FILES[name], "utf8");
 }
 
 export async function planRules(briefsDir) {

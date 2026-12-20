@@ -20,7 +20,7 @@ function about(line: Line, full: boolean): string {
     case "claimed":
       return ` ${line.increment ?? line.capability}${line.file === undefined ? "" : `, editing ${line.file}`}${line.takenOverFrom === undefined ? "" : `, taken over from ${line.takenOverFrom}${quiet(line)}`}`;
     case "claim-refused":
-      return ` ${line.increment ?? line.capability} held by ${line.holder}${line.file === undefined ? "" : `, editing ${line.file}`}: ${line.reason}`;
+      return ` ${line.increment ?? line.capability} held by ${line.holder}${line.through === undefined ? "" : ` through ${line.through}${line.listedOn === undefined ? "" : ` on ${line.listedOn}'s list`}`}${line.file === undefined ? "" : `, editing ${line.file}`}: ${line.reason}`;
     case "released":
       return ` ${line.increment ?? line.capability}${line.holder === undefined ? "" : ` for ${line.holder}${line.reason === undefined ? "" : `: ${line.reason}`}`}`;
     case "landed":

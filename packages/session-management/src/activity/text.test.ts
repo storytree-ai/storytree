@@ -26,6 +26,10 @@ test("2.10 · a claim-refused line names the part, its holder, the file and the 
   const refused: Line = { ...common, kind: "claim-refused", capability: "capability_1", holder: "session-A", reason: "fix the board" };
   assert.equal(activity.lineText(refused), `${prefix}  claim-refused capability_1 held by session-A: fix the board  · cause not recorded`);
   assert.equal(activity.lineText({ ...refused, file: "src/board.ts" }), `${prefix}  claim-refused capability_1 held by session-A, editing src/board.ts: fix the board  · cause not recorded`);
+  const nested = { ...refused, through: "capability_2", listedOn: "increment_9" } as Line;
+  assert.equal(activity.lineText(nested), `${prefix}  claim-refused capability_1 held by session-A through capability_2 on increment_9's list: fix the board  · cause not recorded`);
+  assert.equal(activity.lineText({ ...nested, file: "src/board.ts" } as Line), `${prefix}  claim-refused capability_1 held by session-A through capability_2 on increment_9's list, editing src/board.ts: fix the board  · cause not recorded`);
+  assert.equal(activity.lineText({ ...refused, through: "capability_2" } as Line), `${prefix}  claim-refused capability_1 held by session-A through capability_2: fix the board  · cause not recorded`);
   const claimed: Line = { ...common, kind: "claimed", increment: "increment_1", reason: "build it" };
   assert.equal(activity.lineText(claimed), `${prefix}  claimed increment_1  · cause not recorded`);
   assert.equal(activity.lineText({ ...claimed, file: "src/board.ts", takenOverFrom: "session-A" }), `${prefix}  claimed increment_1, editing src/board.ts, taken over from session-A  · cause not recorded`);

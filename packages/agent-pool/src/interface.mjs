@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-import { pluginExport } from "@storytree/plugin-loader";
+import { importFile, pluginExport } from "@storytree/plugin-loader";
 import { readPartsOff, readStandIns, storytreeHome } from "@storytree/project-and-caller";
 
 export const PART = "agent-pool";
@@ -21,5 +21,5 @@ export function agentRunnerEntry(from, home = storytreeHome()) {
 }
 
 export async function agentRunnerWatcher(home = storytreeHome()) {
-  return import(pathToFileURL(agentRunnerEntry("./watch", home)).href);
+  return importFile(agentRunnerEntry("./watch", home));
 }

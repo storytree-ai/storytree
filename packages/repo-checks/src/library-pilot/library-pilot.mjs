@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { pathToFileURL } from "node:url";
 
 import { parseSync } from "oxc-parser";
 
@@ -81,7 +80,8 @@ function summarise(values) {
 }
 
 export async function readRuntime({ checkout, url, runs = 5 }) {
-  const { connect } = await import(pathToFileURL(path.join(checkout, LIBRARY, "src", "index.ts")).href);
+  const { importFile } = await import("@storytree/plugin-loader");
+  const { connect } = await importFile(path.join(checkout, "packages", "library", "src", "index.ts"));
   const storytree = await connect({ url });
   const readings = [];
   try {

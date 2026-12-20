@@ -3,6 +3,7 @@ import path from "node:path";
 
 export const WORKSPACE_ROOTS = ["packages", "apps"];
 export const DOCS = "docs/";
+export const GUIDANCE = ["CLAUDE.md", "AGENTS.md", ".claude/agents/", ".codex/agents/", ".agents/skills/"];
 export const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 export const RELATIVE_PATH = /["'`](\.{1,2}\/[^"'`$\r\n]*)["'`]/g;
 export const ROOTED = /\b(?:join|resolve)\(\s*[\w.]+(?:\(\))?\s*,\s*((?:["'`][^"'`$\r\n]*["'`]\s*,\s*)*["'`][^"'`$\r\n]*["'`])/g;
@@ -104,4 +105,16 @@ export function normalized(files) {
 export function reads(pkg, file) {
   const { files = [], folders = [] } = pkg.through ?? {};
   return files.includes(file) || folders.some((folder) => file.startsWith(folder));
+}
+
+export function isGuidance(file) {
+  return GUIDANCE.some((entry) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry));
+}
+
+export function measuredRoot(file) {
+  return file.startsWith(DOCS) || isGuidance(file);
+}
+
+export function readersOf(pkg, file) {
+  return (pkg.readers ?? []).filter(({ target, at }) => (file === target || file.startsWith(`${target.replace(/\/$/, "")}/`))).map(({ at }) => at);
 }

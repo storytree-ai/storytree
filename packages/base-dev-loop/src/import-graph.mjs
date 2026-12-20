@@ -1,7 +1,7 @@
 import { globSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { DOCS, full, HASH_SPECIFIER, normalized, readManifest, reads, RELATIVE_PATH, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
+import { DOCS, full, HASH_SPECIFIER, isGuidance, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
 
 const CONDITIONS = ["import", "default", "require"];
 
@@ -144,13 +144,14 @@ export function classifyGraph(files, workspace, graph) {
   const changed = normalized(files);
   if (changed.length === 0) return { mode: "graph", dirs: [], select: {}, reason: "no change against origin/main was found, so no test can reach one" };
   const docs = changed.filter((file) => file.startsWith(DOCS));
+  const guidance = changed.filter(isGuidance);
   const select = new Map();
   const whole = new Set();
   const unheld = [];
   const widened = new Set();
   let renders = false;
   for (const file of changed) {
-    if (file.startsWith(DOCS)) continue;
+    if (measuredRoot(file)) continue;
     if (file === "pnpm-lock.yaml") return full(`${file} changed: the lockfile can change what every package runs`);
     if (path.posix.basename(file) === "package.json") {
       return full(`${file} changed: package manifests are the dependency graph this scope is read from`);
@@ -178,6 +179,19 @@ export function classifyGraph(files, workspace, graph) {
   }
   const readers = workspace.filter((pkg) => docs.some((file) => reads(pkg, file))).map((pkg) => pkg.dir);
   for (const dir of readers) whole.add(dir);
+  const guidanceReaders = new Set();
+  for (const pkg of workspace) {
+    for (const file of guidance) {
+      if (!reads(pkg, file)) continue;
+      guidanceReaders.add(pkg.dir);
+      const sources = readersOf(pkg, file);
+      if (sources.length === 0 || sources.some((at) => !TEST_FILE.test(at))) whole.add(pkg.dir);
+      for (const at of sources.filter((at) => TEST_FILE.test(at))) {
+        if (!select.has(pkg.dir)) select.set(pkg.dir, new Set());
+        select.get(pkg.dir).add(at);
+      }
+    }
+  }
   const runners = renders ? workspace.filter((pkg) => pkg.runsPage && !whole.has(pkg.dir)).map((pkg) => pkg.dir) : [];
   for (const dir of runners) whole.add(dir);
   const chosen = {};
@@ -189,6 +203,7 @@ export function classifyGraph(files, workspace, graph) {
   if (unheld.length) parts.push(`${unheld.join(", ")} held by no test's imports, so ${[...new Set(unheld.map((file) => workspace.find((p) => file.startsWith(`${p.dir}/`)).dir))].sort().join(", ")} run whole`);
   if (widened.size) parts.push(`${[...widened].sort().join(", ")} imports by a name the graph cannot read, so tests reaching it depend on its whole package`);
   if (docs.length) parts.push(`${docs.length} under docs/, ${readers.length ? `read by ${readers.sort().join(", ")}` : "which no test reads"}`);
+  if (guidance.length) parts.push(`${guidance.length} generated guidance files, ${guidanceReaders.size ? `read by ${[...guidanceReaders].sort().join(", ")}` : "which no test reads"}`);
   if (runners.length) parts.push(`running the page the renderer bundles: ${runners.sort().join(", ")}`);
   return { mode: "graph", dirs, select: chosen, reason: `import graph: ${parts.join("; ") || "no test reaches the change"}` };
 }

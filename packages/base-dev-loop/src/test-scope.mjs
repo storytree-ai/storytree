@@ -3,7 +3,7 @@ import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:
 import path from "node:path";
 
 import { classifyGraph, readImportGraph } from "./import-graph.mjs";
-import { DOCS, full, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
+import { DOCS, full, isGuidance, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, UNREADABLE_IMPORT, WORKSPACE_ROOTS, withoutComments, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
 
 export { classifyGraph, readImportGraph };
 
@@ -242,6 +242,7 @@ function readsOnly(root, text, folder, script) {
 function reachesOf(pkg, packages, reaching, { reach }) {
   const reaches = new Set();
   const through = { files: new Set(), folders: new Set(), dirs: new Set() };
+  const readers = [];
   const seen = new Set();
   for (const { at, targets, reads, text } of reaching) {
     if (!at.startsWith(`${pkg.dir}/`)) continue;
@@ -252,7 +253,8 @@ function reachesOf(pkg, packages, reaching, { reach }) {
       through.files.add(file);
     }
     for (const target of targets) {
-      if (target.startsWith(DOCS)) {
+      if (measuredRoot(target)) {
+        readers.push({ target, at });
         through.files.add(target);
         through.folders.add(`${target.replace(/\/$/, "")}/`);
         continue;
@@ -265,7 +267,7 @@ function reachesOf(pkg, packages, reaching, { reach }) {
   }
   through.dirs.delete(pkg.dir);
   const sorted = (set) => [...set].sort();
-  return { reaches: sorted(reaches), through: { files: sorted(through.files), folders: sorted(through.folders), dirs: sorted(through.dirs) } };
+  return { reaches: sorted(reaches), readers, through: { files: sorted(through.files), folders: sorted(through.folders), dirs: sorted(through.dirs) } };
 }
 
 export function classify(files, workspace) {
@@ -273,8 +275,9 @@ export function classify(files, workspace) {
   if (changed.length === 0) return { mode: "affected", dirs: [], reason: "no change against origin/main was found, so no test can reach one" };
   const touched = new Set();
   const docs = changed.filter((file) => file.startsWith(DOCS));
+  const guidance = changed.filter(isGuidance);
   for (const file of changed) {
-    if (file.startsWith(DOCS)) continue;
+    if (measuredRoot(file)) continue;
     if (file === "pnpm-lock.yaml") return full(`${file} changed: the lockfile can change what every package runs`);
     if (path.posix.basename(file) === "package.json") {
       return full(`${file} changed: package manifests are the dependency graph this scope is read from`);
@@ -291,9 +294,11 @@ export function classify(files, workspace) {
   }
   const selected = new Set(touched);
   const readers = new Set();
+  const guidanceReaders = new Set();
   for (const pkg of workspace) {
     if (changed.some((file) => reads(pkg, file))) selected.add(pkg.dir);
     if (docs.some((file) => reads(pkg, file)) && !touched.has(pkg.dir)) readers.add(pkg.dir);
+    if (guidance.some((file) => reads(pkg, file)) && !touched.has(pkg.dir)) guidanceReaders.add(pkg.dir);
   }
   for (let grew = true; grew; ) {
     grew = false;
@@ -310,10 +315,11 @@ export function classify(files, workspace) {
   const runners = renders ? workspace.filter((p) => p.runsPage && !selected.has(p.dir)).map((p) => p.dir) : [];
   for (const dir of runners) selected.add(dir);
   const dirs = [...selected].sort();
-  const dependents = dirs.filter((dir) => !touched.has(dir) && !readers.has(dir) && !runners.includes(dir));
+  const dependents = dirs.filter((dir) => !touched.has(dir) && !readers.has(dir) && !guidanceReaders.has(dir) && !runners.includes(dir));
   const parts = [];
   if (touched.size) parts.push(`changed: ${[...touched].sort().join(", ")}`);
   if (docs.length) parts.push(`${docs.length} under docs/, ${readers.size ? `read by ${[...readers].sort().join(", ")}` : "which no test reads"}`);
+  if (guidance.length) parts.push(`${guidance.length} generated guidance files, ${guidanceReaders.size ? `read by ${[...guidanceReaders].sort().join(", ")}` : "which no test reads"}`);
   if (dependents.length) parts.push(`their dependents: ${dependents.join(", ")}`);
   if (runners.length) parts.push(`running the page the renderer bundles: ${runners.sort().join(", ")}`);
   const reason = parts.join("; ");

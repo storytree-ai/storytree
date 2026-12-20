@@ -32,6 +32,9 @@ function readPage(win: RecorderWindow, withProgress: boolean): PageState {
     progress: withProgress && [...document.querySelectorAll("[role=progressbar], [aria-busy=true]")].some(shown),
     startSettled: document.body.dataset.start === "settled",
     rings: document.body.dataset.rings === "drawn",
+    folds: [...document.querySelectorAll<HTMLElement>(".story-panel .panel-fold > .panel-handle[aria-expanded=true]")].flatMap((handle) => handle.parentElement?.dataset.fold ?? []),
+    part: document.querySelector<HTMLElement>(".story-panel .panel-detail[data-capability-id]")?.dataset.capabilityId,
+    away: document.querySelector("button.whole-map") !== null,
     ...readLeftPanel(document),
   };
 }

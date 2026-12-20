@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync, inflateRawSync } from "node:zlib";
-import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { redactionsIn } from "@storytree/evidence-seed";
 
@@ -294,10 +293,4 @@ export async function checkLeaks({ root, tree, readWords = libraryWords, log = c
   }
   log(`${files.length} changed file${files.length === 1 ? "" : "s"}, none adding a leak`);
   return 0;
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2).filter((arg) => arg !== "--");
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  process.exitCode = args[0] === "--secrets" ? checkSecrets({ root }) : await checkLeaks({ root, tree: args[0] === "--tree" ? path.resolve(args[1] ?? root) : undefined });
 }

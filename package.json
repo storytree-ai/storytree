@@ -31,13 +31,13 @@
     "build:guidance": "pnpm -s storytree guidance build",
     "check:guidance": "pnpm -s storytree guidance check",
     "property:nightly": "node --import tsx packages/property-checks/src/nightly.ts",
-    "check:seed-records": "node --import tsx packages/repo-checks/src/seed-records.mjs",
-    "check:leaks": "node --import tsx packages/repo-checks/src/leak-scan.mjs",
-    "check:secrets": "node --import tsx packages/repo-checks/src/leak-scan.mjs --secrets",
-    "check:evidence": "node --import tsx packages/repo-checks/src/evidence-check.mjs",
+    "check:seed-records": "node --import tsx packages/repo-checks/src/door/seed-records.mjs",
+    "check:leaks": "node --import tsx packages/repo-checks/src/door/leak-scan.mjs",
+    "check:secrets": "node --import tsx packages/repo-checks/src/door/leak-scan.mjs --secrets",
+    "check:evidence": "node --import tsx packages/repo-checks/src/door/evidence-check.mjs",
     "check:capture-runs": "node --import tsx packages/repo-checks/src/door/capture-runs.mjs",
     "captures:run": "node --import tsx packages/repo-checks/src/door/capture-runs.mjs --run",
-    "scrub:evidence": "node --import tsx packages/repo-checks/src/seed-records.mjs --scrub"
+    "scrub:evidence": "node --import tsx packages/repo-checks/src/door/seed-records.mjs --scrub"
   },
   "devDependencies": {
     "@storytree/base-dev-loop": "workspace:*",

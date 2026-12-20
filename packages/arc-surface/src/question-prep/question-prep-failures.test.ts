@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -7,7 +7,7 @@ import { withLibrary } from "@storytree/library/testing/pg";
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptJournal } from "./testing/question-prep.js";
 
-test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for its question naming the run and the code, once, leaving another question's running attempt untouched, and a question raised meanwhile started its own attempt at once", async () => {
+test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for its question naming the run and the code and saying why (its fresh report's text, or that it recorded no note and where its log is), once, leaving another question's running attempt untouched, and a question raised meanwhile started its own attempt at once", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0], Q[1]]);
     assert.deepEqual(box.launched.map(({ questions }) => questions), [[Q[0]], [Q[1]]]);
@@ -19,6 +19,7 @@ test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for
     await writeFile(sessionOf(failing), "session-nonzero\n");
     await writeFile(failing.files.err, "engine exited 3\n");
     await box.unitEnds(failing, 3);
+    await writeFile(reportOf(failing), "the engine lost its library connection\n");
 
     await box.wake([], { at: 120 });
     assert.deepEqual(box.told.map(({ about }) => about), [Q[0]], "one FYI for the failed run's question, none for the others");
@@ -26,6 +27,8 @@ test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for
       assert.equal(fyi.title, "Question prep failed");
       assert.equal(fyi.by, "question prep launcher");
       assert.match(fyi.what, new RegExp(`^prep: .*${failing.name}.*\\b3\\b`));
+      assert.ok(fyi.what.includes("why: the engine lost its library connection"), fyi.what);
+      assert.equal(fyi.what.includes("no note of its own"), false, fyi.what);
     }
     assert.ok(await box.exists(path.join(box.dir, `${failing.name}.handled`)), "the run is marked handled");
     const failed = await box.journal(failing);
@@ -51,6 +54,8 @@ test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for
     await box.wake([], { at: 240 });
     assert.deepEqual(box.told.slice(1).map(({ about, title, by }) => ({ about, title, by })), [{ about: Q[2], title: "Question prep failed", by: "question prep launcher" }]);
     assert.match(box.told[1]!.what, new RegExp(`^prep: .*${third.name}`));
+    assert.ok(box.told[1]!.what.includes(`the run recorded no note of its own; its log is ${third.files.log}`), box.told[1]!.what);
+    assert.equal(box.told[1]!.what.includes("why: "), false, box.told[1]!.what);
   });
 });
 
@@ -160,7 +165,7 @@ test("6.1 · a launch that rejects is told the same way, for each question's own
 });
 
 
-test("6.1 · exit 0 without its attempt report is durably failed with session and diagnostic evidence, recorded and told before its markers, with the outcome persisted before only its own pid is cleaned", async () => {
+test("6.1 · exit 0 without its attempt report is durably failed with session and diagnostic evidence, recorded and told before its markers (saying it recorded no note of its own, and where its log is, when only an earlier attempt's report stands), with the outcome persisted before only its own pid is cleaned", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]]);
     const run = box.launched[0]!;
@@ -169,6 +174,9 @@ test("6.1 · exit 0 without its attempt report is durably failed with session an
     await writeFile(run.files.err, "claude-code: unrecognized_model\n");
     await writeFile(run.files.log, "engine returned successfully without the report\n");
     await box.unitEnds(run, 0, { report: false });
+    await writeFile(reportOf(run), "an earlier attempt's note\n");
+    const earlier = new Date(T0.getTime() - 3 * 24 * 3_600 * SECOND);
+    await utimes(reportOf(run), earlier, earlier);
     const at = new Date(T0.getTime() + 60 * SECOND).toISOString();
 
     const woke = await box.wake([], {
@@ -205,6 +213,8 @@ test("6.1 · exit 0 without its attempt report is durably failed with session an
     assert.equal(box.recorded[0]?.note, `run ${run.name} ended with exit 0 but no report; session session-zero-no-report; diagnostic claude-code: unrecognized_model; [attempt=${run.name}]`);
     assert.deepEqual(box.told.map(({ title, about, by }) => ({ title, about, by })), [Q[0]].map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })));
     assert.match(box.told[0]!.what, /session-zero-no-report[\s\S]*unrecognized_model|unrecognized_model[\s\S]*session-zero-no-report/);
+    assert.ok(box.told[0]!.what.includes(`the run recorded no note of its own; its log is ${run.files.log}`), "a stale report is no note of this attempt: " + box.told[0]!.what);
+    assert.equal(box.told[0]!.what.includes("earlier attempt's note"), false, box.told[0]!.what);
     assert.deepEqual(woke.concerns?.map(({ run: name, sessionId, diagnostic, questions }) => ({ run: name, sessionId, diagnostic, questions })), [{ run: run.name, sessionId: "session-zero-no-report", diagnostic: "claude-code: unrecognized_model", questions: [Q[0]] }]);
     assert.deepEqual(woke.standing, []);
     assert.match(woke.said, new RegExp(`Concerns[\\s\\S]*${run.name}`));
@@ -215,3 +225,29 @@ test("6.1 · exit 0 without its attempt report is durably failed with session an
   });
 });
 
+test("6.1 · a failed run whose question is no longer open when its run settles tells no FYI, is neither Concerns nor Standing on that wake or a later one, while a failed run of a still open question is told as before", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0], Q[1]]);
+    const [retired, open] = box.launched as [PrepRun, PrepRun];
+    for (const [at, run] of [retired, open].entries()) {
+      await box.unitStarts(run, 4200 + at);
+      await writeFile(sessionOf(run), `session-${at}\n`);
+      await box.unitEnds(run, 3);
+    }
+
+    const woke = await box.wake([], { at: 120, stillOpen: async (question) => question === Q[1] });
+
+    assert.deepEqual(box.told.map(({ about }) => about), [Q[1]], "only the still open question's failure is told");
+    assert.deepEqual(woke.concerns.map(({ run }) => run), [open.name]);
+    assert.deepEqual(woke.standing, []);
+    assert.equal(woke.said.includes(retired.name), false, woke.said);
+    assert.equal(box.launched.length, 2, "nothing is retried");
+
+    const later = await box.wake([], { at: 180 });
+
+    assert.deepEqual(box.told.map(({ about }) => about), [Q[1]], "no later wake tells the retired question's failure");
+    assert.deepEqual(later.concerns, []);
+    assert.deepEqual(later.standing.map(({ run }) => run), [open.name]);
+    assert.equal(later.said.includes(retired.name), false, later.said);
+  });
+});

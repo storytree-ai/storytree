@@ -1,4 +1,4 @@
-export { brokenEdges, link, relatedUnlinked, unrestedDecisions } from "./links.js";
+export { brokenEdges, link, relatedUnlinked, unfiledDecisions, unrestedDecisions } from "./links.js";
 export type { BrokenEdge } from "./links.js";
 export { annotate, correct, supersede } from "../knowledge/index.js";
 export type { Annotation, Correction, Successor } from "../knowledge/index.js";

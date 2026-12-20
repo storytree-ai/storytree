@@ -158,7 +158,7 @@ const create = verb({
   inputs: {
     title: { kind: "text", optional: true, describe: "the decision's title" },
     text: { kind: "text", optional: true, describe: "its text" },
-    status: { kind: "text", optional: true, describe: "accepted; a new decision written proposed is refused (ADR-1232 D1)" },
+    status: { kind: "text", optional: true, describe: "accepted; a new decision written proposed is refused (ADR-1607 D3)" },
     number: { kind: "text", optional: true, describe: "its number, when not the next" },
     decided: { kind: "text", optional: true, describe: "the day it was decided, YYYY-MM-DD" },
     basis: { kind: "text", optional: true, describe: "who decided it: owner-directed, owner-ratified, agent-derived, agent-flipped or brought-across" },

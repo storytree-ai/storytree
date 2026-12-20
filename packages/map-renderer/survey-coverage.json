@@ -3,7 +3,23 @@
   "1": 4
  },
  "src/lag-catalogue/catalogue.ts": {
-  "1": 2,
-  "13": 22
+  "1": 6,
+  "13": 39
+ },
+ "src/story-panel/microscope.ts": {
+  "1": 1,
+  "4": 3577
+ },
+ "src/story-panel/panel-folds.ts": {
+  "4": 90
+ },
+ "src/story-panel/panel-state.ts": {
+  "4": 28
+ },
+ "src/story-panel/store-panel.ts": {
+  "4": 18
+ },
+ "src/story-panel/story-panel.ts": {
+  "4": 2173
  }
 }

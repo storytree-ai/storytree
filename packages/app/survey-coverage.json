@@ -6,7 +6,7 @@
  "../../apps/desktop/src/capture/seeds.ts": {
   "2": 1,
   "12": 4,
-  "13": 66
+  "13": 72
  },
  "src/door/lag-verbs.ts": {
   "5": 2
@@ -27,7 +27,7 @@
   "5": 24
  },
  "src/lag/recorder.ts": {
-  "5": 221
+  "5": 498
  },
  "src/lag/report.ts": {
   "5": 62
@@ -36,7 +36,7 @@
   "5": 4
  },
  "src/lag/view.ts": {
-  "5": 45
+  "5": 133
  },
  "src/lifecycle/background.ts": {
   "1": 102,
@@ -77,34 +77,30 @@
   "1": 16
  },
  "src/page/locate.ts": {
-  "13": 160
+  "13": 192
  },
  "src/page/page.ts": {
-  "13": 1016
+  "13": 1116
  },
  "src/page/rail.ts": {
-  "13": 735
+  "13": 795
  },
  "src/page/status.ts": {
-  "13": 168
- },
- "src/page/story-panel.ts": {
-  "2": 32,
-  "13": 140
+  "13": 180
  },
  "src/page/testing/page-fixture.ts": {
-  "13": 1288
+  "13": 1416
  },
  "src/projects/follow.ts": {
   "1": 40,
   "2": 14,
-  "13": 122
+  "13": 132
  },
  "src/projects/selection.ts": {
   "2": 60
  },
  "src/surfaces/bridge.ts": {
-  "13": 88
+  "13": 96
  },
  "src/surfaces/named.ts": {
   "2": 3,
@@ -112,7 +108,7 @@
   "4": 11,
   "11": 1,
   "12": 14,
-  "13": 22
+  "13": 24
  },
  "src/surfaces/reads.ts": {
   "3": 748

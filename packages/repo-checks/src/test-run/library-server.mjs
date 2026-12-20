@@ -59,7 +59,7 @@ export async function appLibraryServer(command, { writes, log = (line) => consol
   const [{ start }, { locateStorytree }, { APP_OWNER, appHome }] = await Promise.all([
     import("@storytree/local-postgres"),
     import("@storytree/project-and-caller"),
-    import("../../../apps/desktop/src/home.ts"),
+    import("../../../../apps/desktop/src/home.ts"),
   ]);
   const server = await libraryServer({
     dataDir: appHome().pgdata,
@@ -91,7 +91,7 @@ export async function settingLibraryServer(command, { setting, writes, log = (li
     log(`the library at ${setting.address}`);
     return { where: { address: setting.address }, stop: async () => {} };
   }
-  const { appHome } = await import("../../../apps/desktop/src/home.ts");
+  const { appHome } = await import("../../../../apps/desktop/src/home.ts");
   log(`the app's library: ${appHome().pgdata}`);
   const server = await appLibraryServer(command, { writes, log });
   return { where: { url: server.url }, stop: server.stop };

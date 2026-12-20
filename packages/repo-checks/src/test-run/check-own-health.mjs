@@ -7,17 +7,17 @@ import { fileURLToPath } from "node:url";
 import { readLibrary } from "@storytree/project-and-caller";
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
-import { recordFactory } from "./test-run/factory-run.mjs";
-import { jobProofsFrom } from "./test-run/job-proofs.mjs";
-import { checkStory } from "./test-run/record-run.mjs";
-import { markPending, parseJunit, readCiEvidence, recordingTarget } from "./test-run/test-run.mjs";
+import { recordFactory } from "./factory-run.mjs";
+import { jobProofsFrom } from "./job-proofs.mjs";
+import { checkStory } from "./record-run.mjs";
+import { markPending, parseJunit, readCiEvidence, recordingTarget } from "./test-run.mjs";
 
-import { appHome } from "../../../apps/desktop/src/home.ts";
+import { appHome } from "../../../../apps/desktop/src/home.ts";
 import { appLibraryServer } from "./library-server.mjs";
 
 useStoryKinds(pinKinds);
 
-const root = fileURLToPath(new URL("../../..", import.meta.url));
+const root = fileURLToPath(new URL("../../../..", import.meta.url));
 const PROJECT = "storytree";
 const COMMAND = "pnpm check:own-health";
 

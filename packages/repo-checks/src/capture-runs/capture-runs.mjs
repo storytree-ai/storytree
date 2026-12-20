@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const RUNS = "packages/repo-checks/src/capture-runs.json";
+const RUNS = "packages/repo-checks/src/capture-runs/capture-runs.json";
 const SCRIPT = /^(?:capture|build|proof)\.mjs$/;
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 

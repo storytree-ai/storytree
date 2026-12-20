@@ -6,7 +6,7 @@ import { pinKinds } from "@storytree/map/kinds";
 import { DataDirInUseError, start } from "@storytree/local-postgres";
 import { openActivityLog } from "@storytree/session-management";
 
-import { appHome } from "../../../apps/desktop/src/home.ts";
+import { appHome } from "../../../../apps/desktop/src/home.ts";
 
 useStoryKinds(pinKinds);
 

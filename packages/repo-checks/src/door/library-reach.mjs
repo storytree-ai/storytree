@@ -1,1 +1,1 @@
-export * from "../library-reach.mjs";
+export * from "../capability-list/library-reach.mjs";

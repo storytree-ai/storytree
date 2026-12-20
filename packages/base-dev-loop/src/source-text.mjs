@@ -48,7 +48,7 @@ export function withoutComments(text, { blankLiterals = false } = {}) {
   const copyFrom = (start) => (out += text.slice(start, i));
   const copyString = (start) => {
     const quote = text[start];
-    const closed = i - start > 1 && text[i - 1] === quote;
+    const closed = text[i - 1] === quote;
     out += blankLiterals ? quote + (closed ? quote : "") : text.slice(start, i);
   };
   const copyTemplate = (start) => {

@@ -1,5 +1,3 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
-
 import { allocationProblems } from "./allocation.mjs";
 import { killWaitRepoProblems } from "./kill-wait.mjs";
 import { lengthReport, lengthWarnings } from "./length-rule.mjs";
@@ -50,8 +48,4 @@ export async function lint({ root, argv = [], rules = RULES, log = console.log }
   const names = rules.map(({ name }) => name).join(", ");
   log(count === 0 ? `lint: clean (${names})` : `lint: ${count} problem${count === 1 ? "" : "s"} (${names})`);
   return count === 0 ? 0 : 1;
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await lint({ root: fileURLToPath(new URL("../../..", import.meta.url)), argv: process.argv.slice(2) });
 }

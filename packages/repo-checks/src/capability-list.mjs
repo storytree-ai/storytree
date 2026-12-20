@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
@@ -187,7 +186,7 @@ export function importRewritesOnly(root, files, base = "origin/main") {
   return rewrites;
 }
 
-function textReader(root) {
+export function textReader(root) {
   let base;
   return (file) => {
     try {
@@ -199,7 +198,7 @@ function textReader(root) {
   };
 }
 
-function baseReader(root) {
+export function baseReader(root) {
   let base;
   return (file) => {
     try {
@@ -221,7 +220,7 @@ function reviewLines(increment, problems) {
   return { out: [], err: [`${increment}'s review does not stand clear:\n${problems.map((problem) => `  ${problem}`).join("\n")}`], code: 1 };
 }
 
-const COMMAND = "node --import tsx packages/repo-checks/src/capability-list.mjs";
+const COMMAND = "node --import tsx packages/repo-checks/src/door/capability-list.mjs";
 
 export async function checkBranch({ root, env, reach, changedFiles, options }) {
   const inCi = env.GITHUB_ACTIONS === "true";
@@ -277,15 +276,4 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
     if (review.code === 1) code = 1;
   }
   return { code, out, err };
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  import("@storytree/base-dev-loop/test-scope")
-    .then(({ changedFiles }) => checkBranch({ root, env: process.env, reach: withLibrary, changedFiles, options: { readText: textReader(root), readBase: baseReader(root) } }))
-    .then(({ code, out, err }) => {
-      for (const line of out) console.log(line);
-      for (const line of err) console.error(line);
-      process.exitCode = code;
-    });
 }

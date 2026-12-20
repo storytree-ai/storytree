@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { gateSteps as repoSteps } from "./gate-steps.mjs";
+import { gateSteps as repoSteps } from "./index.mjs";
 
 import { runGate } from "./gate.mjs";
 
@@ -19,7 +19,7 @@ function checkout(t) {
   return { root };
 }
 
-test("8.1 the gate installs an uninstalled worktree before its first check, and one it cannot install leaves every check NOT RUN", async (t) => {
+test("13.1 the gate installs an uninstalled worktree before its first check, and one it cannot install leaves every check NOT RUN", async (t) => {
   const { root } = checkout(t);
   const calls = [];
   const code = await gate({ root, provision: () => (calls.push("install"), 0), run: async (step) => (calls.push(step), 0), log: () => {} });
@@ -35,7 +35,7 @@ test("8.1 the gate installs an uninstalled worktree before its first check, and 
   assert.match(output.at(-1), /NOT RUN\s+test.*worktree not installed/);
 });
 
-test("8.3 the gate takes its hold once installed, before its first check, and waits for its asynchronous release after its table; a worktree it cannot install takes none", async (t) => {
+test("13.3 the gate takes its hold once installed, before its first check, and waits for its asynchronous release after its table; a worktree it cannot install takes none", async (t) => {
   const { root } = checkout(t);
   const calls = [];
   let releaseStarted;
@@ -59,7 +59,7 @@ test("8.3 the gate takes its hold once installed, before its first check, and wa
   assert.deepEqual(calls, []);
 });
 
-test("8.4 the gate hands its steps --guidance only when given it", async (t) => {
+test("13.4 the gate hands its steps --guidance only when given it", async (t) => {
   const { root } = checkout(t);
   const seen = [];
   const step = { name: "check:reads-guidance", when: ({ guidance }) => (seen.push(guidance), { run: false, reason: "only read" }), command: () => ({ command: process.execPath, args: [], shell: false }) };

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { contributedHold } from "@storytree/base-dev-loop";
 import { testCommand } from "@storytree/base-dev-loop/test";
 
-const root = fileURLToPath(new URL("../../..", import.meta.url));
+const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
 export const ALONE = ["packages/forest/src/view/desktop-renderer-smoke.test.ts", "packages/sessions-list/src/view/row-detail-smoke.test.ts",
   "packages/forest-world/src/planet/road-reveal.test.ts",

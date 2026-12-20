@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { gateSteps } from "./gate-steps.mjs";
+import { gateSteps } from "./door/index.mjs";
 import { lint, RULES } from "./lint.mjs";
 
 test("8.5 pnpm lint runs its rules and fails naming each rule and file that breaks; it passes when none does", async (t) => {
@@ -71,7 +71,7 @@ test("8.5 the gate runs pnpm lint as one of its steps, in place of the type-impo
   assert.ok(names.includes("lint"), names.join(", "));
   assert.ok(!names.includes("check:type-imports"), names.join(", "));
   const { args } = gateSteps.find(({ name }) => name === "lint").command();
-  assert.equal(args.at(-1), "packages/repo-checks/src/lint.mjs");
+  assert.equal(args.at(-1), "packages/repo-checks/src/door/lint.mjs");
 });
 
 const lengthSteps = (count) => Array.from({ length: count - 2 }, (_, i) => `  step${i}();`);

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { check } from "@storytree/base-dev-loop/provision-worktree";
 
-const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 
 export async function runGate({ root = repoRoot, guidance = false, provision = () => 0, hold, stopped = () => false, log = console.log, ...options } = {}) {
   const unready = provision(log) === 0 ? null : "worktree not installed: see the line above";

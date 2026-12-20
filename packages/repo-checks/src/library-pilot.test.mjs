@@ -221,7 +221,7 @@ test("11.4 · run from the command line, the runtime reading prints the reading 
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
   const { root, opened } = wrappedLibrary(t);
-  const script = path.join(import.meta.dirname, "library-pilot.mjs");
+  const script = path.join(import.meta.dirname, "door", "library-pilot.mjs");
   const run = promisify(execFile);
 
   const { stdout } = await run(process.execPath, [script, "runtime", root, "--url", url, "--runs", "2"], { cwd: repository });

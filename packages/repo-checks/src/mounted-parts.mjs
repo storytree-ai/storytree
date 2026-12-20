@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { partsGraphOf, switchedOff } from "@storytree/plugin-loader";
 import { readPartsOff } from "@storytree/project-and-caller";
@@ -66,12 +65,4 @@ function newEdge(main, branch, off, part, because) {
   const way = [because];
   while (before.get(way[0]) !== undefined) way.unshift(before.get(way[0]));
   return way.slice(1).map((to, index) => [way[index], to]).find(([from, to]) => !(main[from] ?? []).includes(to));
-}
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  const problems = unmountedParts(root, readPartsOff());
-  for (const problem of problems) console.error(`check:mounted-parts: ${problem}`);
-  if (problems.length === 0) console.log("check:mounted-parts: every part mounted on origin/main mounts on this branch");
-  process.exitCode = problems.length === 0 ? 0 : 1;
 }

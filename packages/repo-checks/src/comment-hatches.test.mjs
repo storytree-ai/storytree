@@ -8,7 +8,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import * as hatchesScript from "./comment-hatches.mjs";
 import { tellHatches } from "./comment-hatches.mjs";
-import { gateSteps } from "./gate-steps.mjs";
+import { gateSteps } from "./door/index.mjs";
 
 const OLD = { file: "packages/a/src/old.mjs", line: 5, comment: "matches the tail first", reason: "the regex reads backwards without it" };
 const NEW = { file: "packages/b/src/new.ts", line: 3, comment: "keep: block", reason: "a tool reads this block" };
@@ -37,11 +37,11 @@ function library(fyis) {
   return { calls, storytree };
 }
 
-test("8.22 · the gate's step fyi:comment-hatches runs packages/repo-checks/src/comment-hatches.mjs, every time", () => {
+test("8.22 · the gate's step fyi:comment-hatches runs packages/repo-checks/src/door/comment-hatches.mjs, every time", () => {
   const step = gateSteps.find(({ name }) => name === "fyi:comment-hatches");
   assert.ok(step, gateSteps.map(({ name }) => name).join(", "));
   assert.equal(step.when, undefined);
-  assert.equal(step.command().args.at(-1), "packages/repo-checks/src/comment-hatches.mjs");
+  assert.equal(step.command().args.at(-1), "packages/repo-checks/src/door/comment-hatches.mjs");
 });
 
 test("8.22 · tellHatches records one FYI per hatch the branch adds through storytree fyi new, its what naming file, line, comment and reason, about the file, in the project; a hatch an FYI already tells, heard or not, by library list fyi on its about and what, is not told again, so a second run tells nothing more", async () => {

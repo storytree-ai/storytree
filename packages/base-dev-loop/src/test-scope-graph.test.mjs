@@ -12,7 +12,7 @@ import * as graphScope from "./test-scope.mjs";
 import { parseTestArgs, planRun, readWorkspace, scopeFor, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
 
-const HARNESS = "packages/repo-checks/src/test.mjs";
+const HARNESS = "packages/repo-checks/src/door/test.mjs";
 const UP = "../../" + "../";
 
 function api(name) {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -63,4 +65,28 @@ test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run loc
   const run = await runStoryTests([file], root);
   assert.equal(run.code, 0, "the inner run passes");
   assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under a leased outer run", "passed"]]);
+});
+
+const door = fileURLToPath(new URL("./door/check-own-health.mjs", import.meta.url));
+const inCi = (address) => ({ ...process.env, GITHUB_ACTIONS: "true", HEALTH_PG_ADDRESS: address });
+
+test("7.12 · `pnpm check:own-health` run as a script in CI with no library address says nothing was recorded and exits 0", () => {
+  const run = spawnSync(process.execPath, ["--import", "tsx", door], { cwd: root, encoding: "utf8", env: inCi("") });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^CI has no library to record health in: the repository variable HEALTH_PG_ADDRESS is unset/);
+});
+
+test("7.12 · `pnpm check:own-health` interrupted while it waits on the library says it is stopping Postgres and exits 130", { skip: process.platform === "win32" && "platform:posix: Windows has no SIGINT to deliver to a child" }, async (t) => {
+  const silent = net.createServer(() => {});
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  t.after(() => silent.close());
+  const child = spawn(process.execPath, ["--import", "tsx", door], { cwd: root, env: inCi(`postgres://storytree@127.0.0.1:${silent.address().port}/postgres`), stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => child.kill("SIGKILL"));
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  const closed = new Promise((resolve) => child.on("close", (code, signal) => resolve({ code, signal })));
+  await new Promise((resolve) => child.stdout.on("data", (chunk) => String(chunk).includes("the library at") && resolve()));
+  child.kill("SIGINT");
+  assert.deepEqual(await closed, { code: 130, signal: null }, stderr);
+  assert.match(stderr, /check: interrupted; stopping Postgres/);
 });

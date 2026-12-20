@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function lockPackages(text) {
   const keys = new Set();
@@ -60,8 +59,4 @@ export async function reportLockfileAdditions({ root = process.cwd(), base = "or
   }));
   for (const line of lines) log(line);
   if (summary) appendFileSync(summary, lines.join("\n") + "\n");
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await reportLockfileAdditions({ root: fileURLToPath(new URL("../../..", import.meta.url)) });
 }

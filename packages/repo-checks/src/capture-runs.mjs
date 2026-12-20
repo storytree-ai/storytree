@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const RUNS = "packages/repo-checks/src/capture-runs.json";
 const SCRIPT = /^(?:capture|build|proof)\.mjs$/;
@@ -93,14 +92,4 @@ export async function runCaptures({ root, runs, shard, timeoutMs = DEFAULT_TIMEO
     return 1;
   }
   return 0;
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  const given = process.argv.find((arg) => arg.startsWith("--shard="));
-  const [index, total] = given === undefined ? [] : given.slice("--shard=".length).split("/").map(Number);
-  const shard = given === undefined ? undefined : { index, total };
-  process.exitCode = process.argv.includes("--run")
-    ? await runCaptures({ root, runs: readRuns(root), shard })
-    : checkCaptureRuns({ root, runs: readRuns(root) });
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const WORKFLOWS = new URL("../../../.github/workflows/", import.meta.url);
+const WORKFLOWS = new URL("../../../../.github/workflows/", import.meta.url);
 
 function textOf(file) {
   return readFileSync(new URL(file, WORKFLOWS), "utf8");
@@ -32,7 +32,7 @@ const uploads = readdirSync(WORKFLOWS).sort().flatMap((file) => stepsOf(file)
   .filter((step) => /^[ \t]*(?:- )?uses: actions\/upload-artifact@/m.test(step))
   .map((step) => ({ file, name: step.match(/^[ \t]+name: (.+)$/m)?.[1], retention: Number(field(step, "retention-days")), condition: field(step, "if") })));
 
-test("8.49 · diagnostic, acceptance and update evidence uploads retain one day, every main timing-history upload two, and the staging installer uploads for one day only on dispatch while pull requests still build and install-check it", () => {
+test("13.7 · diagnostic, acceptance and update evidence uploads retain one day, every main timing-history upload two, and the staging installer uploads for one day only on dispatch while pull requests still build and install-check it", () => {
   const oneDay = [
     ["ci.yml", "windows-test-evidence-${{ github.run_attempt }}-shard-${{ matrix.shard }}"],
     ["ci.yml", "test-postgres-log-${{ runner.os }}-${{ github.run_attempt }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}"],

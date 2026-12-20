@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
-const checkout = fileURLToPath(new URL("../../..", import.meta.url));
+const checkout = fileURLToPath(new URL("../../../..", import.meta.url));
 
 function probe(root) {
   const { packageManager, scripts } = JSON.parse(readFileSync(path.join(checkout, "package.json"), "utf8"));
@@ -22,7 +22,7 @@ function probe(root) {
   }
 }
 
-test("8.7 pnpm -s typecheck prints a failing package's type errors and exits nonzero", (t) => {
+test("13.5 pnpm -s typecheck prints a failing package's type errors and exits nonzero", (t) => {
   const pnpm = process.env.npm_execpath;
   assert.ok(pnpm !== undefined, "run these tests through pnpm (pnpm test), which names itself in npm_execpath");
   const root = mkdtempSync(path.join(tmpdir(), "storytree-8-7-"));
@@ -42,7 +42,7 @@ test("8.7 pnpm -s typecheck prints a failing package's type errors and exits non
   assert.match(`${ran.stdout}${ran.stderr}`, /src\/broken\.ts\(1,14\): error TS2322: probe-8-7/);
 });
 
-test("8.8 pnpm typecheck in a fresh worktree installs it before typechecking, as pnpm test does", (t) => {
+test("13.6 pnpm typecheck in a fresh worktree installs it before typechecking, as pnpm test does", (t) => {
   const pnpm = process.env.npm_execpath;
   assert.ok(pnpm !== undefined, "run these tests through pnpm (pnpm test), which names itself in npm_execpath");
   const root = mkdtempSync(path.join(tmpdir(), "storytree-8-8-"));

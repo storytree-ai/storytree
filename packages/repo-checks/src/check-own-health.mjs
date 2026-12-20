@@ -2,12 +2,12 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-import { factoryFolder, readLibrary } from "@storytree/project-and-caller";
+import { readLibrary } from "@storytree/project-and-caller";
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
-import { factoryArgument, recordFactory } from "./test-run/factory-run.mjs";
+import { recordFactory } from "./test-run/factory-run.mjs";
 import { jobProofsFrom } from "./test-run/job-proofs.mjs";
 import { checkStory } from "./test-run/record-run.mjs";
 import { markPending, parseJunit, readCiEvidence, recordingTarget } from "./test-run/test-run.mjs";
@@ -23,23 +23,9 @@ const COMMAND = "pnpm check:own-health";
 
 let server;
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.once("SIGINT", () => {
-    console.error("\ncheck: interrupted; stopping Postgres");
-    void (server?.stop() ?? Promise.resolve()).finally(() => process.exit(130));
-  });
-  main({ factory: factoryArgument(process.argv.slice(2), () => factoryFolder().folder) }).then(
-    (code) => {
-      process.exitCode = code;
-    },
-    (error) => {
-      console.error(`\ncheck: ${error.stack ?? error.message}`);
-      process.exitCode = 1;
-    },
-  );
-}
+export const stop = () => server?.stop() ?? Promise.resolve();
 
-async function main({ factory } = {}) {
+export async function main({ factory } = {}) {
   const home = appHome();
   const target = recordingTarget({ env: process.env, setting: readLibrary(home.dir) });
   if (!target.record) {
@@ -99,7 +85,7 @@ export async function runStoryTests(globs, root) {
     const code = await new Promise((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        ["--import", "tsx", path.join(root, "packages", "repo-checks", "src", "test.mjs"), "--test-reporter=junit", `--test-reporter-destination=${report}`, ...globs],
+        ["--import", "tsx", path.join(root, "packages", "repo-checks", "src", "door", "test.mjs"), "--test-reporter=junit", `--test-reporter-destination=${report}`, ...globs],
         { cwd: root, stdio: "inherit", env: withoutHeavyLockHolder(withoutLibrarySignIn(process.env)) },
       );
       child.on("error", reject);

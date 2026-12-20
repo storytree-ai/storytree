@@ -3,8 +3,7 @@ import { test } from "node:test";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, OrthographicCamera } from "three";
 import type { SharedStore } from "@storytree/library";
 
-import { PanelSelection, type Selection } from "./panel-selection.js";
-import { pickGlobe } from "./planet-navigation.js";
+import { PanelSelection, pickGlobe, type Selection } from "@storytree/forest/panel-parts";
 import { renderStorePanel } from "./store-panel.js";
 
 const shop: SharedStore = { address: "postgres://db/shop", medium: "postgres", tables: [{ name: "people" }, { name: "orders" }] };

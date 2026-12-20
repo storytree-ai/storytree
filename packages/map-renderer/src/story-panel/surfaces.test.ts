@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { forestSurfaces } from "./surfaces.js";
+import { forestSurfaces } from "@storytree/forest/surfaces";
 
 test("4.6 · the story panel's capability details switch on and off on their own, following no other surface", () => {
   const details = forestSurfaces.find(({ id }) => id === "capability-details");

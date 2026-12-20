@@ -2,13 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 
-import { microscope, type ScopeSurvey } from "../drill-down/microscope.js";
-import { publishIsland } from "../territories/drawn-islands.js";
-import { islandRoads } from "../territories/island-roads.js";
-import { linkLayout, LIBRARY_LAND, type Link, type LinkDock } from "../territories/link-layout.js";
-import type { Coast, Point } from "../territories/territories.js";
+import { capabilityPlates, islandRoads, LIBRARY_LAND, linkLayout, microscope, publishIsland, type Coast, type Link, type LinkDock, type Point, type ScopeSurvey } from "@storytree/forest/panel-parts";
 import { scopeDrawing } from "./microscope.js";
-import { capabilityPlates } from "./nameplates.js";
 
 const STORY = "storyroot";
 const RADIUS = Math.sqrt(LIBRARY_LAND / Math.PI);

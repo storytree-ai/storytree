@@ -4,7 +4,7 @@ import { Window } from "happy-dom";
 
 import type { StoryPanel } from "@storytree/forest";
 
-import { storyPanel } from "./story-panel.js";
+import { storyPanel } from "./panel-state.js";
 
 function setup() {
   const window = new Window();
@@ -37,7 +37,7 @@ function setup() {
   return { host, body, view, writes, opened, change: (next: string) => { title = next; } };
 }
 
-test("2.51 · news that leaves the panel's content unchanged rebuilds nothing", () => {
+test("4.59 · news that leaves the panel's content unchanged rebuilds nothing", () => {
   const { view, writes, host } = setup();
   view.show();
   const first = host.querySelector(".panel-handle");
@@ -46,7 +46,7 @@ test("2.51 · news that leaves the panel's content unchanged rebuilds nothing", 
   assert.ok(host.querySelector(".panel-handle") === first, "the same elements stay on the panel");
 });
 
-test("2.51 · a change on the story keeps the open folds, a contract's own fold, the handle in focus and the scroll", () => {
+test("4.59 · a change on the story keeps the open folds, a contract's own fold, the handle in focus and the scroll", () => {
   const { view, writes, host, change } = setup();
   view.show();
   const handles = () => [...host.querySelectorAll<HTMLButtonElement>(".panel-handle")];
@@ -66,7 +66,7 @@ test("2.51 · a change on the story keeps the open folds, a contract's own fold,
   assert.equal(host.scrollTop, 40, "and the scroll holds");
 });
 
-test("2.51 · a story left for a library note is drawn again on return, though its HTML is unchanged", () => {
+test("4.59 · a story left for a library note is drawn again on return, though its HTML is unchanged", () => {
   const { view, writes, host, body } = setup();
   view.show();
   body.dataset.note = "note_1";
@@ -78,7 +78,7 @@ test("2.51 · a story left for a library note is drawn again on return, though i
   assert.equal(host.querySelector("h2")?.textContent, "one", "and is what the panel shows");
 });
 
-test("2.51 · a story deselected and selected again is drawn again, though its HTML is unchanged", () => {
+test("4.59 · a story deselected and selected again is drawn again, though its HTML is unchanged", () => {
   const { view, writes, host, body } = setup();
   view.show();
   delete body.dataset.selected;
@@ -89,13 +89,4 @@ test("2.51 · a story deselected and selected again is drawn again, though its H
   assert.equal(writes.length, 2, "the story is drawn again");
   assert.equal(host.hidden, false);
   assert.equal(host.querySelector("h2")?.textContent, "one", "and is what the panel shows");
-});
-
-test("13.26 · a click on an open-work row's button, or on what it holds, opens its increment", () => {
-  const { host, view, opened } = setup();
-  view.show();
-  host.insertAdjacentHTML("beforeend", `<ol><li><button type="button" data-open-increment="inc-1">Build it <span>(in progress)</span></button></li></ol>`);
-  host.querySelector<HTMLElement>("[data-open-increment] span")!.click();
-  host.querySelector<HTMLElement>("h2")!.click();
-  assert.deepEqual(opened, ["inc-1"], "only the row's button opens anything");
 });

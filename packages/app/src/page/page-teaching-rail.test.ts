@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Window } from "happy-dom";
+import type { StoryPanel } from "@storytree/forest";
 import type { AnnotatedTree } from "@storytree/library";
+import { storyPanel } from "@storytree/map-renderer/story-panel";
 
 import { page, settled, story, tree } from "./testing/page-fixture.js";
 
@@ -314,4 +317,44 @@ test("13.27 · the page draws the shared stores the plan's store links name, and
   assert.deepEqual(project.view.selected.slice(before), [undefined], "its close deselects");
   project.view.onSelect(undefined);
   assert.equal(panel.hidden, true);
+});
+
+function panelSetup() {
+  const window = new Window();
+  const document = window.document;
+  const host = document.createElement("aside") as unknown as HTMLElement;
+  const body = document.createElement("div") as unknown as HTMLElement;
+  document.body.appendChild(host as never);
+  body.dataset.selected = "s";
+  let title = "one";
+  const writes: string[] = [];
+  const opened: string[] = [];
+  let proto: object | null = host;
+  let set: PropertyDescriptor | undefined;
+  while (set === undefined && proto !== null) { set = Object.getOwnPropertyDescriptor(proto, "innerHTML"); proto = Object.getPrototypeOf(proto); }
+  assert.ok(set);
+  Object.defineProperty(host, "innerHTML", { get: () => set!.get!.call(host), set: (v: string) => { writes.push(v); set!.set!.call(host, v); } });
+  const fold = (kind: string, inner: string) => `<div class="panel-fold" data-fold="${kind}"><button class="panel-handle" aria-expanded="false">${kind}</button><div class="panel-fold-body" hidden>${inner}</div></div>`;
+  const view = storyPanel(host, {
+    body,
+    drill: () => ({ story: "s", title, description: "", capabilities: [] }) as unknown as StoryPanel,
+    store: () => undefined,
+    render: () => `<h2>${title}</h2>${fold("contracts", `<ul><li data-contract-id="k1">${fold("contract", "k1 body")}</li></ul>`)}`,
+    folds: (panel) => {
+      for (const handle of panel.querySelectorAll<HTMLElement>('[data-fold="contracts"] > .panel-handle')) { handle.setAttribute("aria-expanded", "true"); (handle.nextElementSibling as HTMLElement).hidden = false; }
+    },
+    libraryCard: (panel) => { panel.replaceChildren(); panel.append(document.createElement("article") as never); return () => {}; },
+    deselect: () => {},
+    openIncrement: (id) => { opened.push(id); },
+  });
+  return { host, body, view, writes, opened, change: (next: string) => { title = next; } };
+}
+
+test("13.26 · a click on an open-work row's button, or on what it holds, opens its increment", () => {
+  const { host, view, opened } = panelSetup();
+  view.show();
+  host.insertAdjacentHTML("beforeend", `<ol><li><button type="button" data-open-increment="inc-1">Build it <span>(in progress)</span></button></li></ol>`);
+  host.querySelector<HTMLElement>("[data-open-increment] span")!.click();
+  host.querySelector<HTMLElement>("h2")!.click();
+  assert.deepEqual(opened, ["inc-1"], "only the row's button opens anything");
 });

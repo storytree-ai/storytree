@@ -120,7 +120,7 @@ test("2.4 a result no test holds by its exact title counts for contract N.M of t
   assert.deepEqual(unmatched.map(({ name }) => name), ["1.1 [memory] a wait is cleared as its blocker lands", "1.20 [memory] a wait is cleared as its blocker lands", "1.2 [memory] another title"]);
 });
 
-test("2.5 a failing verdict's note carries, after its tally, the first line of the first message its failed tests carry, cut to 200 characters; a failure with no message leaves the tally alone", () => {
+test("2.5 a failing verdict's note carries, after its tally, the first message its failed tests carry: its first line, and when that line is a header ending in \":\", the lines after it up to the first stack frame, joined on one line, the whole cut to 200 characters; a failure with no message leaves the tally alone", () => {
   const enoent = "ENOENT: no such file or directory, open '/tmp/t/torn-down.txt'\n    at Object.openSync (node:fs:573:18)";
   const failing = verdictOf([
     { status: "passed" },
@@ -135,6 +135,27 @@ test("2.5 a failing verdict's note carries, after its tally, the first line of t
   const long = verdictOf([{ status: "failed", message: `Expected values to be strictly equal: ${"x".repeat(400)}` }]).note!;
   assert.ok(long.length <= "0/1 tests passed; first failure: ".length + 200, "a long message is cut to fit a note");
   assert.match(long, /…$/);
+  const caught = (check: () => void): string => {
+    try {
+      check();
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error("the check did not fail");
+  };
+  const deep = verdictOf([{ status: "failed", message: caught(() => assert.deepStrictEqual({ answer: 41 }, { answer: 42 })) }]).note!;
+  assert.match(deep, /^0\/1 tests passed; first failure: Expected values to be strictly deep-equal:/);
+  assert.match(deep, /41/, "the actual value is in the note");
+  assert.match(deep, /42/, "the expected value is in the note");
+  assert.ok(!deep.includes("\n"), "the note is one line");
+  assert.ok(deep.length <= "0/1 tests passed; first failure: ".length + 200);
+  assert.match(verdictOf([{ status: "failed", message: caught(() => assert.strictEqual(1, 2)) }]).note!, /first failure: Expected values to be strictly equal: 1 !== 2$/);
+  const framed = "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ 41\n- 42\n    at Object.<anonymous> (/tmp/t/case.js:3:8)\n    at later (/tmp/t/case.js:9:1)";
+  assert.equal(
+    verdictOf([{ status: "failed", message: framed }]).note,
+    "0/1 tests passed; first failure: Expected values to be strictly deep-equal: + actual - expected + 41 - 42",
+    "the header and the lines up to the first stack frame, on one line",
+  );
 });
 
 const CART_PYTEST = [

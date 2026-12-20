@@ -414,8 +414,8 @@ function fetchElectron(root, log) {
   }
 }
 
-const PUSH_HOOK = { name: "pre-push", check: "push check", script: "push-check.mjs", args: '"$@"', does: "refuses a push that adds a credential held on this machine." };
-const COMMIT_HOOK = { name: "pre-commit", check: "commit check", script: "evidence-check.mjs", args: "--staged", does: "refuses a commit that stages evidence media." };
+const PUSH_HOOK = { name: "pre-push", check: "push check", script: "door/push-check.mjs", args: '"$@"', does: "refuses a push that adds a credential held on this machine." };
+const COMMIT_HOOK = { name: "pre-commit", check: "commit check", script: "door/evidence-check.mjs", args: "--staged", does: "refuses a commit that stages evidence media." };
 
 function hookText({ check, script, args, does }, fallback) {
   const slashed = fallback.replaceAll("\\", "/");

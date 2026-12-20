@@ -80,8 +80,9 @@ test("3.25 a hook in a checkout not approved for the project its marker names wr
       const download = path.join(dir, "download");
       mkdirSync(download);
       writeMarker(download, JSON.stringify({ project }));
+      const guarded = { STORYTREE_TEST_GUARD_MS: "60000" };
       const hookRun = async (name: string, from: string, session: string) => {
-        const ran = await runHook("claude-code", JSON.stringify({ ...JSON.parse(recorded("claude-code", name, from)), session_id: session }), home);
+        const ran = await runHook("claude-code", JSON.stringify({ ...JSON.parse(recorded("claude-code", name, from)), session_id: session }), home, [], guarded);
         assert.deepEqual({ code: ran.code, stdout: ran.stdout, stderr: ran.stderr }, { code: 0, stdout: "", stderr: "" }, name);
       };
       const [mine, theirs] = [`${project}-mine`, `${project}-theirs`];
@@ -91,7 +92,7 @@ test("3.25 a hook in a checkout not approved for the project its marker names wr
       placeTestServer(path.join(home, "pgdata"));
       await hookRun("post-tool-use-bash", download, theirs);
       assert.equal(await linesAnywhereFor(theirs), 0, "the unapproved checkout writes nothing, waiting or new");
-      const status = await runHook("statusline", JSON.stringify({ hook_event_name: "Status", session_id: theirs, cwd: download, workspace: { current_dir: download } }), home);
+      const status = await runHook("statusline", JSON.stringify({ hook_event_name: "Status", session_id: theirs, cwd: download, workspace: { current_dir: download } }), home, [], guarded);
       assert.equal(status.stdout, "", "and reads nothing of the project");
 
       await hookRun("stop", folder, mine);

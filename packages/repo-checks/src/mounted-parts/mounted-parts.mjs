@@ -5,7 +5,7 @@ import path from "node:path";
 import { partsGraphOf, switchedOff } from "@storytree/plugin-loader";
 import { readPartsOff } from "@storytree/project-and-caller";
 
-import { parseManifest } from "./workspace-manifest.mjs";
+import { parseManifest } from "../lint/workspace-manifest.mjs";
 
 const FOLDERS = ["packages", "apps"];
 const gitOut = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

@@ -8,7 +8,7 @@ import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
 import { locateLibrary, withConnectTimeout } from "@storytree/project-and-caller";
 
-import { appHome } from "../../../apps/desktop/src/home.ts";
+import { appHome } from "../../../../apps/desktop/src/home.ts";
 
 useStoryKinds(pinKinds);
 

@@ -39,7 +39,7 @@ const WITHOUT_INTERFACE = [
   `for (const line of text.split("\\n")) events.push(JSON.parse(line));`,
 ];
 
-test("8.46 · pnpm lint's json-lines-readline rule refuses each JSON.parse line in a file that calls createInterface with the exact file, line, U+2028 and U+2029 consequence, split-on-newline remedy and escape_3860c1453406; createInterface without JSON.parse and JSON.parse without createInterface pass", () => {
+test("14.15 · pnpm lint's json-lines-readline rule refuses each JSON.parse line in a file that calls createInterface with the exact file, line, U+2028 and U+2029 consequence, split-on-newline remedy and escape_3860c1453406; createInterface without JSON.parse and JSON.parse without createInterface pass", () => {
   const names = RULES.map(({ name }) => name);
   assert.ok(names.includes("json-lines-readline"), names.join(", "));
   assert.equal(names[names.indexOf("pg-pool-outside-library") + 1], "json-lines-readline");
@@ -50,7 +50,7 @@ test("8.46 · pnpm lint's json-lines-readline rule refuses each JSON.parse line 
   assert.deepEqual(messages(WITHOUT_INTERFACE), []);
 });
 
-test("8.46 · jsonLinesReadlineRepoProblems reads only tracked non-test .js, .mjs, .ts and .tsx files under packages/ and apps/: each tracked JSON.parse line beside createInterface is one exact problem, while an untracked source, test and spec files, a non-source file and a source outside those roots are none", async (t) => {
+test("14.15 · jsonLinesReadlineRepoProblems reads only tracked non-test .js, .mjs, .ts and .tsx files under packages/ and apps/: each tracked JSON.parse line beside createInterface is one exact problem, while an untracked source, test and spec files, a non-source file and a source outside those roots are none", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "json-lines-readline-"));
   t.after(() => removeTemp(root));
   const offending = (before) => `${"const before = true;\n".repeat(before)}const lines = createInterface({ input });\nconst event = JSON.parse(line);\n`;
@@ -82,7 +82,7 @@ test("8.46 · jsonLinesReadlineRepoProblems reads only tracked non-test .js, .mj
   ]);
 });
 
-test("8.46 · this repository's tracked sources split JSON lines without readline's createInterface: pnpm lint's json-lines-readline rule finds no problem in them", async () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+test("14.15 · this repository's tracked sources split JSON lines without readline's createInterface: pnpm lint's json-lines-readline rule finds no problem in them", async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   assert.deepEqual(await jsonLinesReadlineRepoProblems(root), []);
 });

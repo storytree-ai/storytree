@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { CODE_FILE } from "./coverage-map.mjs";
 import { textsOf } from "./leak-scan.mjs";
-import { ruleHits } from "./oxlint.mjs";
+import { ruleHits } from "./lint/oxlint.mjs";
 
 const SECRET_KEY = /token|secret|passw|key|credential|auth/i;
 const LINK_PASSWORD = /(?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:/@"'\\]+:([^\s@"'\\/]+)@/gi;

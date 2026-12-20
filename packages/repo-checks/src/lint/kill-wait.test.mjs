@@ -40,7 +40,7 @@ const DRIVE_AFTER = [
   `    }`,
 ];
 
-test("8.43 · pnpm lint's kill-wait rule refuses a SIGKILL sent within 6 lines after a SIGTERM whose following wait reuses the timeout-shaped name that bounded the wait between them, naming the file, the SIGKILL line, that name and escape_e96183accd07; the forced kill with its own bound, a type union, a SIGKILL far from the SIGTERM, a reuse only before or only beyond two lines after, and a reused name that is no timeout pass", () => {
+test("14.13 · pnpm lint's kill-wait rule refuses a SIGKILL sent within 6 lines after a SIGTERM whose following wait reuses the timeout-shaped name that bounded the wait between them, naming the file, the SIGKILL line, that name and escape_e96183accd07; the forced kill with its own bound, a type union, a SIGKILL far from the SIGTERM, a reuse only before or only beyond two lines after, and a reused name that is no timeout pass", () => {
   const names = RULES.map(({ name }) => name);
   assert.ok(names.includes("kill-wait"), names.join(", "));
   assert.equal(names[names.indexOf("process-match") + 1], "kill-wait");
@@ -60,7 +60,7 @@ test("8.43 · pnpm lint's kill-wait rule refuses a SIGKILL sent within 6 lines a
   assert.deepEqual(messages([`child.kill("SIGTERM");`, `await until(pids);`, `child.kill("SIGKILL");`, `await until(pids);`]), []);
 });
 
-test("8.43 · killWaitRepoProblems reads only tracked non-test .js, .mjs, .ts and .tsx files under packages/ and apps/: a tracked source's reused wait is one problem at its file and line, and an untracked source, a tracked test file and a tracked non-source holding the same lines are none", async (t) => {
+test("14.13 · killWaitRepoProblems reads only tracked non-test .js, .mjs, .ts and .tsx files under packages/ and apps/: a tracked source's reused wait is one problem at its file and line, and an untracked source, a tracked test file and a tracked non-source holding the same lines are none", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "kill-wait-"));
   t.after(() => removeTemp(root));
   const offending = `${DRIVE_BEFORE.join("\n")}\n`;
@@ -82,7 +82,7 @@ test("8.43 · killWaitRepoProblems reads only tracked non-test .js, .mjs, .ts an
   ]);
 });
 
-test("8.43 · this repository's tracked sources give every forced kill its own wait: pnpm lint's kill-wait rule finds no problem in them", async () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+test("14.13 · this repository's tracked sources give every forced kill its own wait: pnpm lint's kill-wait rule finds no problem in them", async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   assert.deepEqual(await killWaitRepoProblems(root), []);
 });

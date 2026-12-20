@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import * as oxlint from "../oxlint.mjs";
+import * as oxlint from "../lint/oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["host-platform-under-given"];

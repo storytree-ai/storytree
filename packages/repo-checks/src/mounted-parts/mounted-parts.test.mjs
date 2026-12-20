@@ -32,7 +32,7 @@ function workspace(t) {
   return root;
 }
 
-test("8.15 · pnpm gate fails a branch under which a part mounted on origin/main's parts graph is switched off by this computer's switched-off parts, naming the part and the new edge that took it off", (t) => {
+test("15.1 · pnpm gate fails a branch under which a part mounted on origin/main's parts graph is switched off by this computer's switched-off parts, naming the part and the new edge that took it off", (t) => {
   const root = workspace(t);
   assert.deepEqual(mountedPartsFor({ root }, () => []), { run: false, reason: "this computer switches no part off" });
   assert.deepEqual(mountedPartsFor({ root }, () => ["agent-pool"]), { run: true, reason: "this computer switches off agent-pool" });
@@ -55,14 +55,14 @@ test("8.15 · pnpm gate fails a branch under which a part mounted on origin/main
   ], "a part reaching the switched-off one through a part it already stood on is named with the edge one hop further on");
 });
 
-test("8.15 · a workspace package.json in the branch's working tree that is not valid JSON fails the check with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
+test("15.1 · a workspace package.json in the branch's working tree that is not valid JSON fails the check with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
   const root = workspace(t);
   mkdirSync(path.join(root, "packages", "broken"), { recursive: true });
   writeFileSync(path.join(root, "packages", "broken", "package.json"), "{ \"name\": \"@storytree/broken\", ");
   assert.throws(() => unmountedParts(root, ["agent-pool"]), (error) => error instanceof Error && !(error instanceof SyntaxError) && /packages\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
 });
 
-test("8.15 · a workspace package.json in origin/main's revision that is not valid JSON fails the check with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
+test("15.1 · a workspace package.json in origin/main's revision that is not valid JSON fails the check with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
   const root = workspace(t);
   mkdirSync(path.join(root, "apps", "broken"), { recursive: true });
   writeFileSync(path.join(root, "apps", "broken", "package.json"), "{ not json");

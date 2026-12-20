@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp, retryStep } from "@storytree/test-waits";
 
-import storytreePlugin from "./eslint-rules/index.mjs";
+import storytreePlugin from "../eslint-rules/index.mjs";
 import { lint, RULES } from "./lint.mjs";
 import * as oxlint from "./oxlint.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
@@ -33,7 +33,7 @@ function checkout(t, files, track = Object.keys(files)) {
 
 const lines = (...each) => `${each.join("\n")}\n`;
 
-test("8.32 · oxlintProblems runs storytree's rules and regexp/no-super-linear-move over tracked and untracked-not-ignored .mjs and .ts files, one line each naming file, line, rule and its message; a git-ignored file, a *.min.js, a .md file and a hatched comment give none; its one log line names 4 files and the peak memory in MB", async (t) => {
+test("14.7 · oxlintProblems runs storytree's rules and regexp/no-super-linear-move over tracked and untracked-not-ignored .mjs and .ts files, one line each naming file, line, rule and its message; a git-ignored file, a *.min.js, a .md file and a hatched comment give none; its one log line names 4 files and the peak memory in MB", async (t) => {
   const root = checkout(
     t,
     {
@@ -72,7 +72,7 @@ test("8.32 · oxlintProblems runs storytree's rules and regexp/no-super-linear-m
   assert.match(logged[0], PEAK);
 });
 
-test("8.32 · under oxlintProblems storytree/write-names-place reads storytree's writes: a tracked .mjs whose argv array spells arc new with no --project, --arc or --increment is one problem naming its file, line, the rule and its message", async (t) => {
+test("14.7 · under oxlintProblems storytree/write-names-place reads storytree's writes: a tracked .mjs whose argv array spells arc new with no --project, --arc or --increment is one problem naming its file, line, the rule and its message", async (t) => {
   const root = checkout(t, {
     "packages/a/src/park.mjs": lines("export const kept = 1;", `export const parked = (t) => ["arc", "new", "--title", t];`),
   });
@@ -82,7 +82,7 @@ test("8.32 · under oxlintProblems storytree/write-names-place reads storytree's
   ]);
 });
 
-test("8.32 · when Oxlint does not finish its report, oxlintProblems fails with one problem saying so, how it ended and the last of Oxlint's own error output: a process that writes an error and exits 3 names exit status 3 and that error, and a root that does not exist names the spawn error and no output", async (t) => {
+test("14.7 · when Oxlint does not finish its report, oxlintProblems fails with one problem saying so, how it ended and the last of Oxlint's own error output: a process that writes an error and exits 3 names exit status 3 and that error, and a root that does not exist names the spawn error and no output", async (t) => {
   const root = checkout(t, {
     "crash.cjs": lines(`process.stderr.write("\\nOxlint cannot start here\\n");`, "process.exit(3);"),
     "packages/a/src/clean.mjs": lines("export const fine = 1;"),
@@ -117,7 +117,7 @@ async function withCrashingOxlint(root, run) {
 const CRASH = lines(`process.stderr.write("\\nOxlint cannot start here\\n");`, "process.exit(3);");
 const UNFINISHED = "Oxlint did not finish (exit status 3): Oxlint cannot start here";
 
-test("8.32 · when Oxlint does not finish its batch run, ruleHits throws saying so, how it ended and the last of Oxlint's own error output, rather than returning entries with no hits", async (t) => {
+test("14.7 · when Oxlint does not finish its batch run, ruleHits throws saying so, how it ended and the last of Oxlint's own error output, rather than returning entries with no hits", async (t) => {
   const root = checkout(t, { "crash.cjs": CRASH });
   await assert.rejects(() => withCrashingOxlint(root, () => oxlint.ruleHits([{ file: "packages/a/src/view.ts", text: lines(`export const plain = (html: string): string => html.replace(/<[^>]+>/g, "");`) }])), { message: UNFINISHED });
 });
@@ -130,7 +130,7 @@ test("8.21 · when Oxlint does not finish its run, commentHatches rejects saying
   await assert.rejects(withCrashingOxlint(root, () => oxlint.commentHatches(root)), { message: UNFINISHED });
 });
 
-test("8.32 · a tree with no source file gives no problem from oxlintProblems, and its one log line names 0 files and the peak memory in MB", async (t) => {
+test("14.7 · a tree with no source file gives no problem from oxlintProblems, and its one log line names 0 files and the peak memory in MB", async (t) => {
   const root = checkout(t, { "docs/notes.md": lines("# Notes") });
 
   const logged = [];
@@ -143,7 +143,7 @@ test("8.32 · a tree with no source file gives no problem from oxlintProblems, a
 
 const UNREADABLE_SKIP = process.platform === "win32" ? "posix-only: chmod cannot deny reading a file on Windows" : process.getuid?.() === 0 ? "posix-only: root reads a mode-000 file" : false;
 
-test("8.32 · a source file Oxlint cannot open, a diagnostic with no file name and no labels, is one problem holding Oxlint's own message, and oxlintProblems does not throw", { skip: UNREADABLE_SKIP }, async (t) => {
+test("14.7 · a source file Oxlint cannot open, a diagnostic with no file name and no labels, is one problem holding Oxlint's own message, and oxlintProblems does not throw", { skip: UNREADABLE_SKIP }, async (t) => {
   const root = checkout(t, { "packages/a/src/locked.mjs": lines("export const locked = 1;") });
   const locked = path.join(root, "packages", "a", "src", "locked.mjs");
   chmodSync(locked, 0o000);
@@ -158,7 +158,7 @@ test("8.32 · a source file Oxlint cannot open, a diagnostic with no file name a
   assert.match(problems[0], /Permission denied/);
 });
 
-test("8.32 · pnpm lint has a rule named oxlint that runs oxlintProblems; on a tree no rule breaks it gives no problem, lint exits 0, and its summary line naming 2 files and the peak memory in MB reaches lint's log", async (t) => {
+test("14.7 · pnpm lint has a rule named oxlint that runs oxlintProblems; on a tree no rule breaks it gives no problem, lint exits 0, and its summary line naming 2 files and the peak memory in MB reaches lint's log", async (t) => {
   const rule = RULES.find(({ name }) => name === "oxlint");
   assert.ok(rule, RULES.map(({ name }) => name).join(", "));
   assert.equal(rule.problems, oxlintProblems);
@@ -180,7 +180,7 @@ test("8.32 · pnpm lint has a rule named oxlint that runs oxlintProblems; on a t
 
 const refusedIn = (...locations) => locations.map((location) => `${location} storytree/no-comments: ${REFUSED}`).sort();
 
-test("8.19 · each problem in a tracked .js, .mjs, .cjs, .ts, .tsx, .mts or .cts file is one line naming file, line, storytree/<rule> and the rule's message, read with TypeScript and JSX syntax where the kind has it; a .md file is not read", async (t) => {
+test("14.3 · each problem in a tracked .js, .mjs, .cjs, .ts, .tsx, .mts or .cts file is one line naming file, line, storytree/<rule> and the rule's message, read with TypeScript and JSX syntax where the kind has it; a .md file is not read", async (t) => {
   const root = checkout(t, {
     "packages/a/src/bad.mjs": lines("export const ok = 1;", "", "// one"),
     "packages/a/src/two.js": lines("// two"),
@@ -204,7 +204,7 @@ test("8.19 · each problem in a tracked .js, .mjs, .cjs, .ts, .tsx, .mts or .cts
   ));
 });
 
-test("8.19 · an untracked, not ignored file is read alongside the tracked one; a git-ignored file and a tracked or untracked *.min.js are not read", async (t) => {
+test("14.3 · an untracked, not ignored file is read alongside the tracked one; a git-ignored file and a tracked or untracked *.min.js are not read", async (t) => {
   const root = checkout(
     t,
     {
@@ -221,7 +221,7 @@ test("8.19 · an untracked, not ignored file is read alongside the tracked one; 
   assert.deepEqual([...(await oxlintProblems(root))].sort(), refusedIn("packages/a/src/bad.mjs:1", "packages/a/src/loose.mjs:2"));
 });
 
-test("8.19 · TypeScript syntax in .ts, .tsx, .mts and .cts parses with no problem, and a .mjs or .ts file that cannot parse is one problem naming its file, line and rule parse", async (t) => {
+test("14.3 · TypeScript syntax in .ts, .tsx, .mts and .cts parses with no problem, and a .mjs or .ts file that cannot parse is one problem naming its file, line and rule parse", async (t) => {
   const root = checkout(t, {
     "packages/b/src/types.ts": lines(
       "export interface Point { x: number; y: number }",
@@ -243,7 +243,7 @@ test("8.19 · TypeScript syntax in .ts, .tsx, .mts and .cts parses with no probl
   assert.match(problems[1], /^packages\/b\/src\/broken\.ts:3 parse: \S/);
 });
 
-test("8.19 · the local plugin in packages/repo-checks/src/eslint-rules is a plugin named storytree, every rule it exports is on with regexp's two beside them, and a tree no rule breaks gives no problem", async (t) => {
+test("14.3 · the local plugin in packages/repo-checks/src/eslint-rules is a plugin named storytree, every rule it exports is on with regexp's two beside them, and a tree no rule breaks gives no problem", async (t) => {
   assert.equal(storytreePlugin.meta.name, "storytree");
   const ruleCount = Object.keys(storytreePlugin.rules).length;
 
@@ -257,19 +257,19 @@ test("8.19 · the local plugin in packages/repo-checks/src/eslint-rules is a plu
   assert.match(logged[0], new RegExp(`\\b${ruleCount + 2} rules\\b`));
 });
 
-test("8.19 · storytree's lint carries no ESLint: packages/repo-checks depends on none of eslint, typescript-eslint and typescript, no file under packages/repo-checks/src imports them, and the root pnpm-lock.yaml locks no eslint, typescript-eslint, @typescript-eslint/* or TypeScript but 7.x", () => {
-  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+test("14.3 · storytree's lint carries no ESLint: packages/repo-checks depends on none of eslint, typescript-eslint and typescript, no file under packages/repo-checks/src imports them, and the root pnpm-lock.yaml locks no eslint, typescript-eslint, @typescript-eslint/* or TypeScript but 7.x", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const depended = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"].flatMap((field) => Object.keys(manifest[field] ?? {}));
   assert.deepEqual(depended.filter((name) => ["eslint", "typescript-eslint", "typescript"].includes(name) || name.startsWith("@typescript-eslint/")), []);
 
-  const source = fileURLToPath(new URL(".", import.meta.url));
+  const source = fileURLToPath(new URL("..", import.meta.url));
   const files = readdirSync(source, { recursive: true }).map(String).filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
   assert.ok(files.length > 50, `${files.length} files`);
   const IMPORTS = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\(\s*)["'](eslint|typescript-eslint|typescript|@typescript-eslint\/[^"']+)["']/g;
   const importing = files.flatMap((file) => [...readFileSync(path.join(source, file), "utf8").matchAll(IMPORTS)].map((found) => `${file.split(path.sep).join("/")} imports ${found[1]}`));
   assert.deepEqual(importing, []);
 
-  const lock = readFileSync(new URL("../../../pnpm-lock.yaml", import.meta.url), "utf8");
+  const lock = readFileSync(new URL("../../../../pnpm-lock.yaml", import.meta.url), "utf8");
   const LOCKED = /^ {2}'?((?:eslint|typescript-eslint|@typescript-eslint\/[^@\s]+|typescript)@(?!7\.)[^:'\s]*)'?:/gm;
   assert.deepEqual([...lock.matchAll(LOCKED)].map((found) => found[1]), []);
 });
@@ -549,7 +549,7 @@ test("8.21 · a next-line disable of storytree/no-comments with no -- <reason> i
 const BACKTRACKING = "regexp/no-super-linear-backtracking";
 const SAYS = { [BACKTRACKING]: /can exchange characters with/, "regexp/no-super-linear-move": /quadratic runtime/ };
 
-test("8.18 · pnpm lint's Oxlint step refuses PR #989's regexes /^(.*)\\{(.*) => (.*)\\}(.*)$/ and /^\\s*(\\d+)\\s*([dw]?)\\s*$/i by regexp/no-super-linear-backtracking and a trailing trim /\\s+$/ by regexp/no-super-linear-move, in a source or a test file, each one line naming file, line, the rule and its message; /^([^{]*)\\{([^}]*)\\}$/, .trimEnd(), a tracked *.min.js and a next-line disable naming the rule with a reason give no problem", async (t) => {
+test("14.2 · pnpm lint's Oxlint step refuses PR #989's regexes /^(.*)\\{(.*) => (.*)\\}(.*)$/ and /^\\s*(\\d+)\\s*([dw]?)\\s*$/i by regexp/no-super-linear-backtracking and a trailing trim /\\s+$/ by regexp/no-super-linear-move, in a source or a test file, each one line naming file, line, the rule and its message; /^([^{]*)\\{([^}]*)\\}$/, .trimEnd(), a tracked *.min.js and a next-line disable naming the rule with a reason give no problem", async (t) => {
   const root = checkout(t, {
     "packages/a/src/churn.ts": lines(
       String.raw`export const renamed = (path: string) => /^(.*)\{(.*) => (.*)\}(.*)$/.exec(path);`,

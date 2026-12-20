@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import * as oxlint from "../oxlint.mjs";
+import * as oxlint from "../lint/oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["numbered-test-asserts"];

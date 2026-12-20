@@ -5,9 +5,9 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import storytreePlugin from "./eslint-rules/index.mjs";
-import { RECORD } from "./eslint-rules/no-comments.mjs";
-import { MINIFIED_NAME } from "./eslint-rules/sketch-bundle-names.mjs";
+import storytreePlugin from "../eslint-rules/index.mjs";
+import { RECORD } from "../eslint-rules/no-comments.mjs";
+import { MINIFIED_NAME } from "../eslint-rules/sketch-bundle-names.mjs";
 
 const PEAK_MARK = "storytree-oxlint-peak-kb=";
 const PRELOAD = `data:text/javascript,${encodeURIComponent(`process.on("exit", () => process.stderr.write("\\n${PEAK_MARK}" + process.resourceUsage().maxRSS + "\\n"));`)}`;
@@ -25,7 +25,7 @@ const storytreeRules = (keep = () => true) => Object.fromEntries(Object.keys(sto
 
 function config() {
   return {
-    jsPlugins: [fileURLToPath(new URL("./eslint-rules/index.mjs", import.meta.url)), fileURLToPath(import.meta.resolve("eslint-plugin-regexp"))],
+    jsPlugins: [fileURLToPath(new URL("../eslint-rules/index.mjs", import.meta.url)), fileURLToPath(import.meta.resolve("eslint-plugin-regexp"))],
     categories: { correctness: "off" },
     plugins: [],
     ignorePatterns: ["**/*.min.js"],

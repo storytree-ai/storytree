@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import * as oxlint from "../oxlint.mjs";
+import * as oxlint from "../lint/oxlint.mjs";
 import plugin from "./index.mjs";
 
 const rule = plugin.rules["no-unguarded-batch-fetch"];

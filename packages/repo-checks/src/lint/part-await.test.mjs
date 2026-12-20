@@ -31,7 +31,7 @@ function workspace(t, files, { exports = { "./verbs": "./src/policy-verbs.mjs" }
   return root;
 }
 
-test("8.55 · pnpm lint's part-await rule sits right after json-lines-readline, and refuses a top-level await inside a module-scope if that a verbs part reaches through two relative imports, with the exact module, line, part, import chain, escape_52f3a00865d7 and way out", async (t) => {
+test("14.17 · pnpm lint's part-await rule sits right after json-lines-readline, and refuses a top-level await inside a module-scope if that a verbs part reaches through two relative imports, with the exact module, line, part, import chain, escape_52f3a00865d7 and way out", async (t) => {
   const names = RULES.map(({ name }) => name);
   assert.equal(names[names.indexOf("json-lines-readline") + 1], "part-await");
   assert.equal(RULES.find(({ name }) => name === "part-await").problems, partAwaitProblems);
@@ -46,7 +46,7 @@ test("8.55 · pnpm lint's part-await rule sits right after json-lines-readline, 
   ]);
 });
 
-test("8.55 · a for await at module scope in the part's own file is refused with the chain holding just that module", async (t) => {
+test("14.17 · a for await at module scope in the part's own file is refused with the chain holding just that module", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `export const FAMILIES = [];\nfor await (const line of source()) {\n  FAMILIES.push(line);\n}\nfunction source() { return []; }\n`,
   });
@@ -55,7 +55,7 @@ test("8.55 · a for await at module scope in the part's own file is refused with
   ]);
 });
 
-test("8.55 · an export … from re-export is followed, so a part re-exporting a module holding a top-level await is refused with the re-exported module as the chain's last step", async (t) => {
+test("14.17 · an export … from re-export is followed, so a part re-exporting a module holding a top-level await is refused with the re-exported module as the chain's last step", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `export { main as FAMILIES } from "./feed.mjs";\n`,
     [`${POOL}/src/feed.mjs`]: GUARDED,
@@ -65,7 +65,7 @@ test("8.55 · an export … from re-export is followed, so a part re-exporting a
   ]);
 });
 
-test("8.55 · an @storytree/<package>/<subpath> import is followed through that package's exports map into its file, named by its root-relative path in the chain", async (t) => {
+test("14.17 · an @storytree/<package>/<subpath> import is followed through that package's exports map into its file, named by its root-relative path in the chain", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `import { main } from "@storytree/other/sub";\nexport const FAMILIES = [main];\n`,
     "packages/other/package.json": JSON.stringify({ name: "@storytree/other", exports: { "./sub": "./lib/entry.mjs" } }),
@@ -76,7 +76,7 @@ test("8.55 · an @storytree/<package>/<subpath> import is followed through that 
   ]);
 });
 
-test("8.55 · a relative .js specifier with no such file resolves to its sibling .ts, and an extensionless one to .ts, .mjs, .js or /index.ts", async (t) => {
+test("14.17 · a relative .js specifier with no such file resolves to its sibling .ts, and an extensionless one to .ts, .mjs, .js or /index.ts", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: [`import "./a.js";`, `import "./b";`, `import "./c";`, `import "./d";`, `import "./e";`].join("\n") + "\n",
     [`${POOL}/src/a.ts`]: `await 1;\n`,
@@ -95,7 +95,7 @@ test("8.55 · a relative .js specifier with no such file resolves to its sibling
   ]);
 });
 
-test("8.55 · an await site reached by two parts is reported once, for the first part by manifest key order, with its shortest import chain", async (t) => {
+test("14.17 · an await site reached by two parts is reported once, for the first part by manifest key order, with its shortest import chain", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `import "./long.mjs";\nimport "./feed.mjs";\n`,
     [`${POOL}/src/long.mjs`]: `import "./feed.mjs";\n`,
@@ -110,7 +110,7 @@ test("8.55 · an await site reached by two parts is reported once, for the first
   ]);
 });
 
-test("8.55 · an await inside a function, arrow, class method or async generator passes, whether the module is reached by a part or is the part's own file", async (t) => {
+test("14.17 · an await inside a function, arrow, class method or async generator passes, whether the module is reached by a part or is the part's own file", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `import "./fns.mjs";\nexport const FAMILIES = [];\nexport async function run() { return await 1; }\n`,
     [`${POOL}/src/fns.mjs`]: [
@@ -124,7 +124,7 @@ test("8.55 · an await inside a function, arrow, class method or async generator
   assert.deepEqual(await partAwaitProblems(root), []);
 });
 
-test("8.55 · a module reached only by a dynamic import(), whether inside a function or at module scope, passes even when it holds a top-level await", async (t) => {
+test("14.17 · a module reached only by a dynamic import(), whether inside a function or at module scope, passes even when it holds a top-level await", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `export const FAMILIES = [];\nexport async function load() { return await import("./feed.mjs"); }\nexport const lazy = () => import("./other.mjs");\n`,
     [`${POOL}/src/feed.mjs`]: GUARDED,
@@ -133,7 +133,7 @@ test("8.55 · a module reached only by a dynamic import(), whether inside a func
   assert.deepEqual(await partAwaitProblems(root), []);
 });
 
-test("8.55 · the .then guard form of a script entry passes, as does a module no part reaches and a package outside the workspace", async (t) => {
+test("14.17 · the .then guard form of a script entry passes, as does a module no part reaches and a package outside the workspace", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `import { main } from "./feed.mjs";\nimport "left-pad";\nexport const FAMILIES = [main];\n`,
     [`${POOL}/src/feed.mjs`]: [
@@ -149,7 +149,7 @@ test("8.55 · the .then guard form of a script entry passes, as does a module no
   assert.deepEqual(await partAwaitProblems(root), []);
 });
 
-test("8.55 · a # specifier is followed through the importing module's own package's imports map into its file, so a part reaching a top-level await through a #alias is refused, and a # specifier the map does not name resolves to nothing (escape_52f3a00865d7, drill_f7f8f0b4d9b1)", async (t) => {
+test("14.17 · a # specifier is followed through the importing module's own package's imports map into its file, so a part reaching a top-level await through a #alias is refused, and a # specifier the map does not name resolves to nothing (escape_52f3a00865d7, drill_f7f8f0b4d9b1)", async (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `import { RELEASE } from "#journey/release";\nimport "#journey/unmapped";\nexport const FAMILIES = [RELEASE];\n`,
     [`${POOL}/src/release.ts`]: `export const RELEASE = await Promise.resolve("x");\n`,
@@ -159,7 +159,7 @@ test("8.55 · a # specifier is followed through the importing module's own packa
   ]);
 });
 
-test("8.55 · a workspace package.json that is not valid JSON fails the rule with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
+test("14.17 · a workspace package.json that is not valid JSON fails the rule with an error naming its repo-relative path and saying it is not valid JSON", (t) => {
   const root = workspace(t, {
     [`${POOL}/src/policy-verbs.mjs`]: `export const FAMILIES = [];\n`,
     "packages/broken/package.json": "{ \"name\": \"@storytree/broken\", ",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import * as oxlint from "../oxlint.mjs";
+import * as oxlint from "../lint/oxlint.mjs";
 
 const RULE = "storytree/no-non-excluding-lock";
 const DIAGNOSTIC = "a lock stand-in that calls its function without waiting on an earlier caller never makes a second caller wait, so concurrent callers interleave whenever a step under it awaits (escape_a68ab6d46f4a): chain each caller on the previous one, or run one caller at a time";

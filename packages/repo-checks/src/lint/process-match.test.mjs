@@ -20,7 +20,7 @@ const lines = (problems) => problems.map((problem) => {
 });
 const unique = (numbers) => [...new Set(numbers)];
 
-test("8.28 · pnpm lint's process-match rule refuses, in a tracked shell script, pkill -f, or pgrep -f with no listing flag (a or l), whose pattern does not start with ^, naming the file, the line and escape_24ab852d292f; an anchored pattern, pgrep -fa or -fl listing into evidence, and pgrep or pkill without -f pass", () => {
+test("14.5 · pnpm lint's process-match rule refuses, in a tracked shell script, pkill -f, or pgrep -f with no listing flag (a or l), whose pattern does not start with ^, naming the file, the line and escape_24ab852d292f; an anchored pattern, pgrep -fa or -fl listing into evidence, and pgrep or pkill without -f pass", () => {
   const rule = RULES.find(({ name }) => name === "process-match");
   assert.ok(rule, RULES.map(({ name }) => name).join(", "));
   assert.equal(rule.problems, processMatchProblems);
@@ -51,7 +51,7 @@ test("8.28 · pnpm lint's process-match rule refuses, in a tracked shell script,
   assert.deepEqual(shellProblems(FILE, passing), []);
 });
 
-test("8.28 · processMatchProblems reads only tracked .sh files: a tracked script's unanchored pgrep -f is one problem at its file and line, and an untracked script and a tracked non-script holding the same line are none", async (t) => {
+test("14.5 · processMatchProblems reads only tracked .sh files: a tracked script's unanchored pgrep -f is one problem at its file and line, and an untracked script and a tracked non-script holding the same line are none", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "process-match-"));
   t.after(() => removeTemp(root));
   const offending = `#!/bin/sh\necho start\npgrep -f "$st_exe" >/dev/null || exit 0\n`;

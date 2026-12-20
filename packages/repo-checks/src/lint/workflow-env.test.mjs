@@ -89,13 +89,13 @@ function websiteYml({ workflowEnv = "", buildEnv = "", beforeBuild = "", buildSt
 
 const BUILD_AT = "packages/website/src/build.ts:5";
 
-test(`8.30 · workflowEnvProblems refuses the shape of ${ESCAPE}: website.yml's build job runs pnpm --filter @storytree/website build, whose package.json script runs src/build.ts, which binds commit from process.env.WEBSITE_SHA and falls back with commit ||, while only the publish job sets WEBSITE_SHA; exactly one problem names website.yml, job build, packages/website/src/build.ts:5, WEBSITE_SHA and the escape`, async (t) => {
+test(`14.6 · workflowEnvProblems refuses the shape of ${ESCAPE}: website.yml's build job runs pnpm --filter @storytree/website build, whose package.json script runs src/build.ts, which binds commit from process.env.WEBSITE_SHA and falls back with commit ||, while only the publish job sets WEBSITE_SHA; exactly one problem names website.yml, job build, packages/website/src/build.ts:5, WEBSITE_SHA and the escape`, async (t) => {
   const problems = await problemsOf(t, { ...WEBSITE_FILES, ".github/workflows/website.yml": websiteYml() });
   assert.equal(problems.length, 1, problems.join("\n"));
   assertNames(problems[0], { workflow: "website.yml", job: "build", at: BUILD_AT, variable: "WEBSITE_SHA" });
 });
 
-test(`8.30 · workflowEnvProblems refuses ${ESCAPE}'s own instance: inside buildWebsite(output, options), const commit is bound from "commit" in options ? options.commit : process.env.WEBSITE_SHA and falls back with commit || "unpublished local build"; with only the publish job setting WEBSITE_SHA, exactly one problem names website.yml, job build, packages/website/src/build.ts:8 and WEBSITE_SHA`, async (t) => {
+test(`14.6 · workflowEnvProblems refuses ${ESCAPE}'s own instance: inside buildWebsite(output, options), const commit is bound from "commit" in options ? options.commit : process.env.WEBSITE_SHA and falls back with commit || "unpublished local build"; with only the publish job setting WEBSITE_SHA, exactly one problem names website.yml, job build, packages/website/src/build.ts:8 and WEBSITE_SHA`, async (t) => {
   const instance = [
     `import path from "node:path";`,
     ``,
@@ -116,7 +116,7 @@ test(`8.30 · workflowEnvProblems refuses ${ESCAPE}'s own instance: inside build
   assertNames(problems[0], { workflow: "website.yml", job: "build", at: "packages/website/src/build.ts:8", variable: "WEBSITE_SHA" });
 });
 
-test(`8.30 · workflowEnvProblems refuses the build job of ${ESCAPE}'s shape when its step runs pnpm --filter @storytree/website build from a multi-line run: | block: one problem names website.yml, job build, packages/website/src/build.ts:5 and WEBSITE_SHA`, async (t) => {
+test(`14.6 · workflowEnvProblems refuses the build job of ${ESCAPE}'s shape when its step runs pnpm --filter @storytree/website build from a multi-line run: | block: one problem names website.yml, job build, packages/website/src/build.ts:5 and WEBSITE_SHA`, async (t) => {
   const workflow = [
     `name: Publish website\n`,
     `on:\n  push:\n    branches: [main]\n`,
@@ -133,7 +133,7 @@ test(`8.30 · workflowEnvProblems refuses the build job of ${ESCAPE}'s shape whe
   assertNames(problems[0], { workflow: "website.yml", job: "build", at: BUILD_AT, variable: "WEBSITE_SHA" });
 });
 
-test(`8.30 · workflowEnvProblems refuses a fallback read of process.env.RELEASE_TAG nested inside an if whose condition is not on process.argv, when the job running node scripts/stamp.mjs lacks RELEASE_TAG and another job sets it: one problem at the read's line (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems refuses a fallback read of process.env.RELEASE_TAG nested inside an if whose condition is not on process.argv, when the job running node scripts/stamp.mjs lacks RELEASE_TAG and another job sets it: one problem at the read's line (${ESCAPE})`, async (t) => {
   const stamp = [
     `const verbose = process.argv.length > 3;`,
     `if (verbose) {`,
@@ -154,7 +154,7 @@ test(`8.30 · workflowEnvProblems refuses a fallback read of process.env.RELEASE
   assertNames(problems[0], { workflow: "release.yml", job: "direct", at: "scripts/stamp.mjs:3", variable: "RELEASE_TAG" });
 });
 
-test(`8.30 · workflowEnvProblems refuses a job running node <file> or pnpm run <script> from the root package.json, whose script reads process.env.X ?? or process.env.Y || directly, when another job sets X and Y and this one does not: one problem per job and variable, at the read's line (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems refuses a job running node <file> or pnpm run <script> from the root package.json, whose script reads process.env.X ?? or process.env.Y || directly, when another job sets X and Y and this one does not: one problem per job and variable, at the read's line (${ESCAPE})`, async (t) => {
   const stamp = [
     `import { writeFileSync } from "node:fs";`,
     ``,
@@ -186,7 +186,7 @@ test(`8.30 · workflowEnvProblems refuses a job running node <file> or pnpm run 
   assert.ok(problems.every((problem) => !/\bjob ship\b/.test(problem)), problems.join("\n"));
 });
 
-test(`8.30 · workflowEnvProblems follows a const bound from process.env.RELEASE_TAG by its own binding: the outer tag's tag ?? "dev" is the one problem, at its line, while a parameter tag and a block's let tag read with ?? or || in their own scopes are no read of RELEASE_TAG (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems follows a const bound from process.env.RELEASE_TAG by its own binding: the outer tag's tag ?? "dev" is the one problem, at its line, while a parameter tag and a block's let tag read with ?? or || in their own scopes are no read of RELEASE_TAG (${ESCAPE})`, async (t) => {
   const stamp = [
     `const tag = process.env.RELEASE_TAG;`,
     `function label(tag) {`,
@@ -211,7 +211,7 @@ test(`8.30 · workflowEnvProblems follows a const bound from process.env.RELEASE
   assertNames(problems[0], { workflow: "release.yml", job: "direct", at: "scripts/stamp.mjs:9", variable: "RELEASE_TAG" });
 });
 
-test(`8.30 · workflowEnvProblems passes the build job once it has WEBSITE_SHA in its job env, its build step's env, the workflow's env, or a WEBSITE_SHA=… line appended to $GITHUB_ENV by an earlier step (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems passes the build job once it has WEBSITE_SHA in its job env, its build step's env, the workflow's env, or a WEBSITE_SHA=… line appended to $GITHUB_ENV by an earlier step (${ESCAPE})`, async (t) => {
   const variants = {
     "job env": websiteYml({ buildEnv: "    env:\n      WEBSITE_SHA: ${{ github.sha }}\n" }),
     "step env": websiteYml({ buildStepEnv: "        env:\n          WEBSITE_SHA: ${{ github.sha }}\n" }),
@@ -223,7 +223,7 @@ test(`8.30 · workflowEnvProblems passes the build job once it has WEBSITE_SHA i
   }
 });
 
-test(`8.30 · workflowEnvProblems still refuses the build job when WEBSITE_SHA is set only on another step of it, or appended to $GITHUB_ENV only after the build step (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems still refuses the build job when WEBSITE_SHA is set only on another step of it, or appended to $GITHUB_ENV only after the build step (${ESCAPE})`, async (t) => {
   const variants = {
     "another step's env": websiteYml({ beforeBuild: "      - run: pnpm typecheck\n        env:\n          WEBSITE_SHA: ${{ github.sha }}\n" }),
     "later GITHUB_ENV": websiteYml({ afterBuild: "      - run: echo \"WEBSITE_SHA=${{ github.sha }}\" >> \"$GITHUB_ENV\"\n" }),
@@ -235,7 +235,7 @@ test(`8.30 · workflowEnvProblems still refuses the build job when WEBSITE_SHA i
   }
 });
 
-test(`8.30 · workflowEnvProblems passes a fallback read of a variable no job of the workflow sets, and of one set only in another workflow file (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems passes a fallback read of a variable no job of the workflow sets, and of one set only in another workflow file (${ESCAPE})`, async (t) => {
   assert.deepEqual(await problemsOf(t, { ...WEBSITE_FILES, ".github/workflows/website.yml": websiteYml({ publishEnv: "" }) }), [], "no job sets it");
 
   const other = `name: Rehearse\non: [workflow_dispatch]\njobs:\n  rehearse:\n    runs-on: ubuntu-latest\n    env:\n      WEBSITE_SHA: \${{ github.sha }}\n    steps:\n      - run: node scripts/publish.mjs\n`;
@@ -246,7 +246,7 @@ test(`8.30 · workflowEnvProblems passes a fallback read of a variable no job of
   }), [], "set only in another workflow");
 });
 
-test(`8.30 · workflowEnvProblems passes a fallback read inside if (process.argv[2] === "rehearse") when the job runs node scripts/publish-ci.mjs source, and refuses it, at the read's line, when the job runs node scripts/publish-ci.mjs rehearse (${ESCAPE})`, async (t) => {
+test(`14.6 · workflowEnvProblems passes a fallback read inside if (process.argv[2] === "rehearse") when the job runs node scripts/publish-ci.mjs source, and refuses it, at the read's line, when the job runs node scripts/publish-ci.mjs rehearse (${ESCAPE})`, async (t) => {
   const script = [
     `if (process.argv[2] === "rehearse") {`,
     `  const sha = process.env.WEBSITE_SHA ?? "rehearsal";`,
@@ -271,14 +271,14 @@ test(`8.30 · workflowEnvProblems passes a fallback read inside if (process.argv
   assertNames(problems[0], { workflow: "website.yml", job: "source", at: "scripts/publish-ci.mjs:2", variable: "WEBSITE_SHA" });
 });
 
-test(`8.30 · pnpm lint's RULES include a rule named workflow-env whose problems are workflowEnvProblems (${ESCAPE})`, () => {
+test(`14.6 · pnpm lint's RULES include a rule named workflow-env whose problems are workflowEnvProblems (${ESCAPE})`, () => {
   const rule = RULES.find(({ name }) => name === "workflow-env");
   assert.ok(rule, RULES.map(({ name }) => name).join(", "));
   assert.equal(rule.problems, workflowEnvProblems);
 });
 
-test(`8.30 · workflowEnvProblems finds no problem in this checkout's own .github/workflows (${ESCAPE})`, async () => {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
+test(`14.6 · workflowEnvProblems finds no problem in this checkout's own .github/workflows (${ESCAPE})`, async () => {
+  const root = fileURLToPath(new URL("../../../..", import.meta.url));
   assert.deepEqual(await workflowEnvProblems(root), []);
 });
 
@@ -338,11 +338,11 @@ function assertInstallMac(problems, at = PACKAGED_AT) {
   assert.ok(problems[0].includes(INSTALL_ENTRY), `names the entry ${INSTALL_ENTRY}: ${problems[0]}`);
 }
 
-test(`8.34 · workflowEnvProblems follows ${INSTALL_ENTRY}'s import { releaseVersion } from "./packaged-app.mjs" to its process.env.STORYTREE_RELEASE_VERSION || read: with only the package job setting it, exactly one problem names release-package.yml, job install-mac, the entry, ${PACKAGED_AT}, STORYTREE_RELEASE_VERSION and ${ESCAPE}`, async (t) => {
+test(`14.8 · workflowEnvProblems follows ${INSTALL_ENTRY}'s import { releaseVersion } from "./packaged-app.mjs" to its process.env.STORYTREE_RELEASE_VERSION || read: with only the package job setting it, exactly one problem names release-package.yml, job install-mac, the entry, ${PACKAGED_AT}, STORYTREE_RELEASE_VERSION and ${ESCAPE}`, async (t) => {
   assertInstallMac(await problemsOf(t, { ...DESKTOP_FILES, ".github/workflows/release-package.yml": releasePackageYml() }));
 });
 
-test(`8.34 · workflowEnvProblems follows relative imports transitively, each file once: the entry imports ./install-version.mjs, which reaches packaged-app.mjs by import … from "./packaged-app.mjs", by export { releaseVersion } from "./packaged-app.mjs" or by export * from "./packaged-app.mjs", while packaged-app.mjs imports ./install-version.mjs back; each gives exactly one problem at packaged-app.mjs's read (${ESCAPE})`, async (t) => {
+test(`14.8 · workflowEnvProblems follows relative imports transitively, each file once: the entry imports ./install-version.mjs, which reaches packaged-app.mjs by import … from "./packaged-app.mjs", by export { releaseVersion } from "./packaged-app.mjs" or by export * from "./packaged-app.mjs", while packaged-app.mjs imports ./install-version.mjs back; each gives exactly one problem at packaged-app.mjs's read (${ESCAPE})`, async (t) => {
   const cyclic = `import "./install-version.mjs";\n${PACKAGED_APP}`;
   const variants = {
     "import then export": `import { releaseVersion } from "./packaged-app.mjs";\n\nexport { releaseVersion };\n`,
@@ -362,7 +362,7 @@ test(`8.34 · workflowEnvProblems follows relative imports transitively, each fi
   }
 });
 
-test(`8.34 · workflowEnvProblems does not follow a bare package import: the entry's import { channel } from "@storytree/release-channel", whose packages/release-channel/index.mjs reads process.env.RELEASE_CHANNEL ?? "beta" that the package job sets, adds no problem beside the one at ${PACKAGED_AT} (${ESCAPE})`, async (t) => {
+test(`14.8 · workflowEnvProblems does not follow a bare package import: the entry's import { channel } from "@storytree/release-channel", whose packages/release-channel/index.mjs reads process.env.RELEASE_CHANNEL ?? "beta" that the package job sets, adds no problem beside the one at ${PACKAGED_AT} (${ESCAPE})`, async (t) => {
   const entry = `import { channel } from "@storytree/release-channel";\n${CHECK_INSTALL_MAC("./packaged-app.mjs")}console.log(channel);\n`;
   const workflow = releasePackageYml().replace("      STORYTREE_RELEASE_VERSION:", "      RELEASE_CHANNEL: stable\n      STORYTREE_RELEASE_VERSION:");
   const problems = await problemsOf(t, {
@@ -378,7 +378,7 @@ test(`8.34 · workflowEnvProblems does not follow a bare package import: the ent
   assert.ok(problems.every((problem) => !/\bRELEASE_CHANNEL\b/.test(problem)), problems.join("\n"));
 });
 
-test(`8.34 · workflowEnvProblems passes the install-mac job once it sets STORYTREE_RELEASE_VERSION in its job env or its step's env, and refuses it at ${PACKAGED_AT} without (${ESCAPE})`, async (t) => {
+test(`14.8 · workflowEnvProblems passes the install-mac job once it sets STORYTREE_RELEASE_VERSION in its job env or its step's env, and refuses it at ${PACKAGED_AT} without (${ESCAPE})`, async (t) => {
   const variants = {
     "job env": releasePackageYml({ installEnv: "    env:\n      STORYTREE_RELEASE_VERSION: ${{ github.ref_name }}\n" }),
     "step env": releasePackageYml({ installStepEnv: "        env:\n          STORYTREE_RELEASE_VERSION: ${{ github.ref_name }}\n" }),
@@ -389,7 +389,7 @@ test(`8.34 · workflowEnvProblems passes the install-mac job once it sets STORYT
   assertInstallMac(await problemsOf(t, { ...DESKTOP_FILES, ".github/workflows/release-package.yml": releasePackageYml() }));
 });
 
-test(`8.34 · workflowEnvProblems follows an extensionless relative import: the entry's import { releaseVersion } from "./packaged-app" reaches packaged-app.mjs, giving exactly one problem at ${PACKAGED_AT} (${ESCAPE})`, async (t) => {
+test(`14.8 · workflowEnvProblems follows an extensionless relative import: the entry's import { releaseVersion } from "./packaged-app" reaches packaged-app.mjs, giving exactly one problem at ${PACKAGED_AT} (${ESCAPE})`, async (t) => {
   assertInstallMac(await problemsOf(t, {
     ...DESKTOP_FILES,
     [INSTALL_ENTRY]: CHECK_INSTALL_MAC("./packaged-app"),
@@ -397,7 +397,7 @@ test(`8.34 · workflowEnvProblems follows an extensionless relative import: the 
   }));
 });
 
-test(`8.34 · workflowEnvProblems lints an entry whose relative imports name a missing ./generated/build-info.mjs and a ./release.json data file without throwing, reporting only the one problem at ${PACKAGED_AT} (${ESCAPE})`, async (t) => {
+test(`14.8 · workflowEnvProblems lints an entry whose relative imports name a missing ./generated/build-info.mjs and a ./release.json data file without throwing, reporting only the one problem at ${PACKAGED_AT} (${ESCAPE})`, async (t) => {
   const entry = `import "./generated/build-info.mjs";\nimport notes from "./release.json" with { type: "json" };\n${CHECK_INSTALL_MAC("./packaged-app.mjs")}console.log(notes);\n`;
   assertInstallMac(await problemsOf(t, {
     ...DESKTOP_FILES,

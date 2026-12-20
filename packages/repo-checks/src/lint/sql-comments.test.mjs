@@ -12,7 +12,7 @@ import { RULES } from "./lint.mjs";
 import { sqlCommentProblems } from "./sql-comments.mjs";
 
 const GRANTS_PATH = "packages/library-host/src/cloud-session-leases-grants.sql";
-const GRANTS = readFileSync(fileURLToPath(new URL(`../../../${GRANTS_PATH}`, import.meta.url)), "utf8");
+const GRANTS = readFileSync(fileURLToPath(new URL(`../../../../${GRANTS_PATH}`, import.meta.url)), "utf8");
 
 function git(root, ...args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -41,7 +41,7 @@ async function problemsOf(t, { base, branch }) {
   return sqlCommentProblems(root);
 }
 
-test("8.53 · a -- line comment and a /* … */ block comment on added lines of a .sql file are refused, each naming its file and line", async (t) => {
+test("14.16 · a -- line comment and a /* … */ block comment on added lines of a .sql file are refused, each naming its file and line", async (t) => {
   const grant = GRANTS.split("\n").findIndex((line) => line.startsWith("GRANT USAGE ON SCHEMA"));
   const lines = GRANTS.split("\n");
   lines[grant] += " -- trailing note";
@@ -58,7 +58,7 @@ test("8.53 · a -- line comment and a /* … */ block comment on added lines of 
   assert.ok(problems[2].includes(`${GRANTS_PATH}:${grant + 4}`), problems[2]);
 });
 
-test("8.53 · text inside '…' strings and \"…\" identifiers on added lines is not a comment", async (t) => {
+test("14.16 · text inside '…' strings and \"…\" identifiers on added lines is not a comment", async (t) => {
   const text = [
     "SELECT 'a -- b' AS dashes, 'x /* y */ z' AS block;",
     "SELECT 'it''s -- not a comment' AS escaped;",
@@ -70,7 +70,7 @@ test("8.53 · text inside '…' strings and \"…\" identifiers on added lines i
   assert.deepEqual(problems, []);
 });
 
-test("8.53 · a comment already on origin/main passes while one the branch adds to the same .sql file is refused", async (t) => {
+test("14.16 · a comment already on origin/main passes while one the branch adds to the same .sql file is refused", async (t) => {
   const file = "packages/library-host/src/old.sql";
   const base = "-- old note\nSELECT 1;\n/* old block */\nSELECT 2;\n";
   const branch = `${base}SELECT 3; -- new note\n`;
@@ -81,7 +81,7 @@ test("8.53 · a comment already on origin/main passes while one the branch adds 
   assert.deepEqual(untouched, []);
 });
 
-test("8.53 · pnpm lint registers the rule as sql-comments with sqlCommentProblems", () => {
+test("14.16 · pnpm lint registers the rule as sql-comments with sqlCommentProblems", () => {
   const rule = RULES.find(({ name }) => name === "sql-comments");
   assert.ok(rule, `RULES names: ${RULES.map(({ name }) => name).join(", ")}`);
   assert.equal(rule.problems, sqlCommentProblems);

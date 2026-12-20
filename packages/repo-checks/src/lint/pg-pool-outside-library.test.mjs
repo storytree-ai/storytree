@@ -31,7 +31,7 @@ const ACCEPTED = [
   `const unconstructed = Pool(config);`,
 ];
 
-test("8.44 · pnpm lint's pg-pool-outside-library rule refuses new pg.Pool(, new Pool( and new <name>.Pool( with the exact file, line, newPool remedy, missing slot wait, queue-timeout consequence and escape_3d243a739589; slotWaiting construction, other constructors and pool mentions without construction pass", () => {
+test("14.14 · pnpm lint's pg-pool-outside-library rule refuses new pg.Pool(, new Pool( and new <name>.Pool( with the exact file, line, newPool remedy, missing slot wait, queue-timeout consequence and escape_3d243a739589; slotWaiting construction, other constructors and pool mentions without construction pass", () => {
   const names = RULES.map(({ name }) => name);
   assert.ok(names.includes("pg-pool-outside-library"), names.join(", "));
   assert.equal(names[names.indexOf("kill-wait") + 1], "pg-pool-outside-library");
@@ -45,7 +45,7 @@ test("8.44 · pnpm lint's pg-pool-outside-library rule refuses new pg.Pool(, new
   assert.deepEqual(messages(ACCEPTED), []);
 });
 
-test("8.44 · pgPoolOutsideLibraryRepoProblems reads only tracked non-test .js, .mjs, .ts and .tsx files under packages/ and apps/: each tracked source construction is one exact problem, while an untracked source, test and spec files, a non-source file and a source outside those roots are none", async (t) => {
+test("14.14 · pgPoolOutsideLibraryRepoProblems reads only tracked non-test .js, .mjs, .ts and .tsx files under packages/ and apps/: each tracked source construction is one exact problem, while an untracked source, test and spec files, a non-source file and a source outside those roots are none", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "pg-pool-outside-library-"));
   t.after(() => removeTemp(root));
   const files = {
@@ -74,7 +74,7 @@ test("8.44 · pgPoolOutsideLibraryRepoProblems reads only tracked non-test .js, 
   ]);
 });
 
-test("8.44 · this repository's tracked sources construct pg pools only through the library's slot-waiting newPool: pnpm lint's pg-pool-outside-library rule finds no problem in them", async () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+test("14.14 · this repository's tracked sources construct pg pools only through the library's slot-waiting newPool: pnpm lint's pg-pool-outside-library rule finds no problem in them", async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   assert.deepEqual(await pgPoolOutsideLibraryRepoProblems(root), []);
 });

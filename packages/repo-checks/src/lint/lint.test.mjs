@@ -6,10 +6,10 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { gateSteps } from "./door/index.mjs";
+import { gateSteps } from "../door/index.mjs";
 import { lint, RULES } from "./lint.mjs";
 
-test("8.5 pnpm lint runs its rules and fails naming each rule and file that breaks; it passes when none does", async (t) => {
+test("14.1 pnpm lint runs its rules and fails naming each rule and file that breaks; it passes when none does", async (t) => {
   assert.deepEqual(RULES.map(({ name }) => name), ["type-imports", "package-boundaries", "allocation", "process-match", "kill-wait", "pg-pool-outside-library", "json-lines-readline", "part-await", "workflow-env", "sql-comments", "oxlint", "length"]);
 
   const root = mkdtempSync(path.join(tmpdir(), "lint-"));
@@ -32,7 +32,7 @@ test("8.5 pnpm lint runs its rules and fails naming each rule and file that brea
   assert.match(lines.at(-1), /clean/);
 });
 
-test("8.39 · pnpm lint prints each length warning as a warning and counts none as a problem: a run whose only findings are warnings exits 0 and says clean", async () => {
+test("14.9 · pnpm lint prints each length warning as a warning and counts none as a problem: a run whose only findings are warnings exits 0 and says clean", async () => {
   const root = tmpdir();
   const lines = [];
   const length = { name: "length", warnings: async () => ["src/a.mjs:1 big is 81 lines, past 80", "src/b.mjs is 601 lines, past 600"] };
@@ -48,7 +48,7 @@ test("8.39 · pnpm lint prints each length warning as a warning and counts none 
   assert.deepEqual(RULES.filter(({ name }) => name === "length").map(({ warnings }) => warnings), [lengthWarnings]);
 });
 
-test("8.39 · a warnings rule that throws, by rejecting or synchronously, fails nothing: lint logs each as '<name> (warning): ' with the error's message, runs the rules after it, and exits 0", async () => {
+test("14.9 · a warnings rule that throws, by rejecting or synchronously, fails nothing: lint logs each as '<name> (warning): ' with the error's message, runs the rules after it, and exits 0", async () => {
   const lines = [];
   const rules = [
     { name: "length", warnings: async () => { throw new Error("git merge-base found no origin/main"); } },
@@ -66,7 +66,7 @@ test("8.39 · a warnings rule that throws, by rejecting or synchronously, fails 
   assert.match(lines.at(-1), /^lint: 1 problem /);
 });
 
-test("8.5 the gate runs pnpm lint as one of its steps, in place of the type-import check on its own", () => {
+test("14.1 the gate runs pnpm lint as one of its steps, in place of the type-import check on its own", () => {
   const names = gateSteps.map(({ name }) => name);
   assert.ok(names.includes("lint"), names.join(", "));
   assert.ok(!names.includes("check:type-imports"), names.join(", "));
@@ -94,7 +94,7 @@ async function lengthRun(root, paths, rules = []) {
   return { code, lines };
 }
 
-test("8.42 · pnpm lint --length prints each named file's counted lines against 600 and each function's lines against 80, saying 'past' only for the one over", async (t) => {
+test("14.12 · pnpm lint --length prints each named file's counted lines against 600 and each function's lines against 80, saying 'past' only for the one over", async (t) => {
   const root = lengthTree(t, {
     "packages/x/src/over.mjs": [...lengthFn("bigOne", 81), "", "", "", ...lengthFn("tinyTwo", 10), ...Array(30).fill(""), ...lengthConsts(510)],
     "packages/x/src/full.mjs": [...lengthFn("exactEighty", 80), ...Array(20).fill(""), ...lengthConsts(520)],
@@ -139,7 +139,7 @@ test("8.42 · pnpm lint --length prints each named file's counted lines against 
   assert.ok(lines.indexOf(overFile[0]) < lines.indexOf(big[0]) && lines.indexOf(big[0]) < lines.indexOf(tiny[0]) && lines.indexOf(tiny[0]) < lines.indexOf(fullFile[0]), text);
 });
 
-test("8.42 · pnpm lint --length names a missing path, and a file code measures does not read, each on one line saying 'not measured', and still measures the paths beside them", async (t) => {
+test("14.12 · pnpm lint --length names a missing path, and a file code measures does not read, each on one line saying 'not measured', and still measures the paths beside them", async (t) => {
   const root = lengthTree(t, {
     "packages/x/src/over.mjs": [...lengthFn("bigOne", 81), ...lengthConsts(520)],
     "docs/notes.md": Array.from({ length: 700 }, (_, i) => `line ${i}`),
@@ -157,7 +157,7 @@ test("8.42 · pnpm lint --length names a missing path, and a file code measures 
   assert.equal(lines.filter((line) => /not measured/.test(line)).length, 2, text);
 });
 
-test("8.42 · pnpm lint --length runs none of lint's rules and exits 0 however long the files, in a directory with no git", async (t) => {
+test("14.12 · pnpm lint --length runs none of lint's rules and exits 0 however long the files, in a directory with no git", async (t) => {
   const root = lengthTree(t, { "packages/x/src/over.mjs": [...lengthFn("bigOne", 200), ...lengthConsts(700)] });
   const called = [];
   const rules = [

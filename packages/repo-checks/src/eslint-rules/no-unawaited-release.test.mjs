@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import * as oxlint from "../oxlint.mjs";
+import * as oxlint from "../lint/oxlint.mjs";
 
 const RULE = "storytree/no-unawaited-release";
 const DIAGNOSTIC = "an asynchronous release called without await lets the work finish while the resource is still held (escape_60677c3729bd): await or return it";

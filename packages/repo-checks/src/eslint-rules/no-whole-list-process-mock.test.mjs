@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import * as oxlint from "../oxlint.mjs";
+import * as oxlint from "../lint/oxlint.mjs";
 
 const RULE = "storytree/no-whole-list-process-mock";
 const DIAGNOSTIC = "mocks a shared module function process-wide and asserts the whole list it records on every call, so any other caller in the process lands in it (escape_268e1e92f415): record only the command or file under test and pass every other call to the original";

@@ -74,7 +74,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await transactions.get(saved.id))?.fields.allowedTools, tools, "reads back as given");
 
     const edited = await knowledge.editNote(saved.id, { allowedTools: ["Glob", "Bash"] } as never);
-    assert.deepEqual(edited?.fields.allowedTools, ["Glob", "Bash"], "edited as given");
+    assert.deepEqual((edited?.fields as Record<string, unknown> | undefined)?.allowedTools, ["Glob", "Bash"], "edited as given");
 
     const removed = await knowledge.editNote(saved.id, { allowedTools: undefined } as never);
     assert.equal("allowedTools" in (removed?.fields ?? {}), false, "removed when unset");

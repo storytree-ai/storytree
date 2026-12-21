@@ -3,6 +3,7 @@ name: test-reviewer
 description: "Quality control on the test slice of one green change before the gate: a fresh-context reviewer that answers the test checks, the out-of-kind check and, for every contract, whether the change touches it and the test covering it, judges the red runs, weakened tests and mutation survivors, and records what it finds in the QA ledger.\n"
 model: sonnet
 effort: medium
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "test-reviewer" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

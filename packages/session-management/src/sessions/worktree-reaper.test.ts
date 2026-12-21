@@ -20,6 +20,86 @@ import { setUpWorktree } from "../claims/worktree-setup.js";
 import { EMPTY_TRASH } from "./worktree-reaper.js";
 import { gitWithin } from "./worktree-leftovers.js";
 
+type ProcessFacts = { name: string; startedAt: number; command: string };
+
+const freePort = () => new Promise<number>((resolve, reject) => {
+  const probe = createServer();
+  probe.once("error", reject);
+  probe.listen(0, "127.0.0.1", () => {
+    const { port } = probe.address() as AddressInfo;
+    probe.close(() => resolve(port));
+  });
+});
+
+const postmasterPid = (dataDir: string, pid: number | undefined, startedSec: number, port: number) =>
+  [pid, dataDir, startedSec, port, path.dirname(dataDir), "127.0.0.1", "  1234 5678", "ready", ""].join("\n");
+
+const postgresOf = (dataDir: string, startedSec: number, skewMs = 0): ProcessFacts => ({ name: "postgres", startedAt: startedSec * 1000 + skewMs, command: `postgres -D ${dataDir}` });
+
+type StandIn = {
+  readonly agoSec?: number | undefined;
+  readonly stubborn?: boolean;
+  readonly lines?: (own: { pid: number; dataDir: string; startedSec: number; port: number }) => string;
+  readonly facts: (own: { dataDir: string; startedSec: number; signals: number }) => ProcessFacts;
+};
+
+async function reapAgainstStandIn(stand: StandIn) {
+  const log = await openActivityLog(testServerUrl());
+  const project = uniqueProjectName();
+  const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const pid = server.pid!;
+  try {
+    return await withTempDir(async (dir) => {
+      const repo = path.join(dir, "site");
+      git(dir, "init", "-q", "-b", "main", repo);
+      writeFileSync(path.join(repo, ".gitignore"), ".pgtest/\n");
+      git(repo, "add", ".gitignore");
+      git(repo, "commit", "-q", "-m", "first");
+      const folder = path.join(repo, ".claude", "worktrees", "stand-in");
+      git(repo, "worktree", "add", "-q", "-b", "claude/stand-in", folder, "main");
+      const dataDir = path.join(folder, ".pgtest", "data");
+      mkdirSync(dataDir, { recursive: true });
+      const startedSec = Math.floor(Date.now() / 1000) - (stand.agoSec ?? 0);
+      const own = { pid, dataDir, startedSec, port: await freePort() };
+      writeFileSync(path.join(dataDir, "postmaster.pid"), stand.lines === undefined ? postmasterPid(dataDir, pid, startedSec, own.port) : stand.lines(own));
+      const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
+      await log.append(project, { ...here, session: "s-stand-in", folder, branch: "claude/stand-in", kind: "file-edited", files: ["x.ts"] });
+      await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/stand-in", open: false, how: "not-ahead" });
+      await log.append(project, { ...here, session: "s-stand-in", folder, branch: "claude/stand-in", kind: "closed-out", safe: true, why: "merged", running: 0 });
+      const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
+      let signals = 0;
+      let asked = 0;
+      const reaped = await reapWorktrees(observer, {
+        everyMs: 0,
+        budgetMs: 60_000,
+        protect: [],
+        empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
+        processOf: (asking: number) => {
+          if (asking === pid) asked += 1;
+          return stand.facts({ dataDir, startedSec, signals });
+        },
+        kill: (killing: number) => {
+          if (killing !== pid) return;
+          signals += 1;
+          if (stand.stubborn !== true) server.kill("SIGKILL");
+        },
+      });
+      const alive = (() => {
+        try {
+          process.kill(pid, 0);
+          return server.exitCode === null && server.signalCode === null;
+        } catch {
+          return false;
+        }
+      })();
+      return { reaped, folder, exists: existsSync(folder), signals, asked, alive };
+    });
+  } finally {
+    server.kill("SIGKILL");
+    await log.close();
+  }
+}
+
 test("4.12, 4.18 a new admitted claim reopens a closed-out session and keeps its fresh worktree before any edit; a later close-out permits reaping", async () => {
   const storytree = await connect({ url: testServerUrl() });
   const log = await openActivityLog(testServerUrl());
@@ -396,7 +476,9 @@ test("4.37 a live process on a worktree's postmaster.pid whose name cannot be re
       const exited = new Promise((resolve) => server.once("exit", resolve));
       try {
         mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
-        writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${server.pid}\n`);
+        const dataDir = path.join(folder, ".pgtest", "data");
+        const startedSec = Math.floor(Date.now() / 1000) - 30;
+        writeFileSync(path.join(dataDir, "postmaster.pid"), postmasterPid(dataDir, server.pid, startedSec, await freePort()));
         const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
         await log.append(project, { ...here, session: "s-slow", folder, branch: "claude/slow-tasklist", kind: "file-edited", files: ["x.ts"] });
         await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/slow-tasklist", open: false, how: "not-ahead" });
@@ -404,18 +486,18 @@ test("4.37 a live process on a worktree's postmaster.pid whose name cannot be re
         const observer = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
         const empty = (trash: string) => rmSync(trash, { recursive: true, force: true });
         let asked = 0;
-        const timedOut = () => {
+        const timedOut = (): ProcessFacts => {
           asked += 1;
           throw new Error("spawnSync tasklist ETIMEDOUT");
         };
-        assert.deepEqual(await reapWorktrees(observer, { everyMs: 0, budgetMs: 5_000, protect: [], empty, nameOf: timedOut }), []);
+        assert.deepEqual(await reapWorktrees(observer, { everyMs: 0, budgetMs: 5_000, protect: [], empty, processOf: timedOut }), []);
         assert.ok(asked > 0, "the pass reached the process and asked its name");
         assert.equal(existsSync(folder), true, "a process of unknown name keeps its folder");
         assert.doesNotThrow(() => process.kill(server.pid!, 0), "and is never signalled");
 
         let tries = 0;
-        const slowThenPostgres = (pid: number) => (++tries < 3 ? timedOut() : `"postgres.exe","${pid}"`);
-        assert.deepEqual(await reapWorktrees(observer, { everyMs: 0, budgetMs: 60_000, protect: [], empty, nameOf: slowThenPostgres }), [folder]);
+        const slowThenPostgres = () => (++tries < 3 ? timedOut() : postgresOf(dataDir, startedSec));
+        assert.deepEqual(await reapWorktrees(observer, { everyMs: 0, budgetMs: 60_000, protect: [], empty, processOf: slowThenPostgres }), [folder]);
         assert.equal(existsSync(folder), false);
         await exited;
       } finally {
@@ -447,7 +529,9 @@ test("4.37 a stop that does not take, as taskkill timing out on a loaded machine
       }));
       try {
         mkdirSync(path.join(folder, ".pgtest", "data"), { recursive: true });
-        writeFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), `${server.pid}\n`);
+        const dataDir = path.join(folder, ".pgtest", "data");
+        const startedSec = Math.floor(Date.now() / 1000) - 30;
+        writeFileSync(path.join(dataDir, "postmaster.pid"), postmasterPid(dataDir, server.pid, startedSec, await freePort()));
         const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
         await log.append(project, { ...here, session: "s-stubborn", folder, branch: "claude/stubborn-stop", kind: "file-edited", files: ["x.ts"] });
         await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/stubborn-stop", open: false, how: "not-ahead" });
@@ -464,7 +548,7 @@ test("4.37 a stop that does not take, as taskkill timing out on a loaded machine
           budgetMs: 60_000,
           protect: [],
           empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
-          nameOf: (pid: number) => (pid === server.pid && !serverGone ? `"postgres.exe","${pid}"` : `"node.exe","${pid}"`),
+          processOf: (pid: number) => (pid === server.pid && !serverGone ? postgresOf(dataDir, startedSec) : { name: "node", startedAt: Date.now(), command: "node" }),
           kill,
         };
         assert.deepEqual(await reapWorktrees(observer, watch), [folder]);
@@ -504,7 +588,8 @@ test("4.37 a postmaster that dies while a remnant of its server still holds its 
       try {
         const dataDir = path.join(folder, ".pgtest", "data");
         mkdirSync(dataDir, { recursive: true });
-        writeFileSync(path.join(dataDir, "postmaster.pid"), [postmaster.pid, dataDir, Math.floor(Date.now() / 1000), port, dir, "127.0.0.1", "  1234 5678", "ready", ""].join("\n"));
+        const startedSec = Math.floor(Date.now() / 1000) - 30;
+        writeFileSync(path.join(dataDir, "postmaster.pid"), postmasterPid(dataDir, postmaster.pid, startedSec, port));
         const here = { harness: "claude-code", source: "hook", machine: "here" } as const;
         await log.append(project, { ...here, session: "s-remnant", folder, branch: "claude/remnant", kind: "file-edited", files: ["x.ts"] });
         await log.append(project, { ...here, session: "observer", folder: repo, kind: "branch-state", of: "claude/remnant", open: false, how: "not-ahead" });
@@ -515,7 +600,7 @@ test("4.37 a postmaster that dies while a remnant of its server still holds its 
           budgetMs: 3_000,
           protect: [],
           empty: (trash: string) => rmSync(trash, { recursive: true, force: true }),
-          nameOf: (pid: number) => (pid === postmaster.pid && !postmasterGone ? `"postgres.exe","${pid}"` : `"node.exe","${pid}"`),
+          processOf: (pid: number) => (pid === postmaster.pid && !postmasterGone ? postgresOf(dataDir, startedSec) : { name: "node", startedAt: Date.now(), command: "node" }),
           kill: (pid: number) => {
             if (pid === postmaster.pid && !postmasterGone) postmaster.kill("SIGKILL");
           },
@@ -533,6 +618,73 @@ test("4.37 a postmaster that dies while a remnant of its server still holds its 
   } finally {
     remnant.close();
     await log.close();
+  }
+});
+
+const POSTGRES_NAMED_BUT_NOT_THIS_SERVER: ReadonlyArray<{ label: string; agoSec?: number | undefined; facts: StandIn["facts"] }> = [
+  { label: "started two hours after the file's start time", agoSec: 7_200, facts: ({ dataDir }) => ({ name: "postgres", startedAt: Date.now(), command: `postgres -D ${dataDir}` }) },
+  { label: "started ten seconds after the file's start time", facts: ({ dataDir, startedSec }) => postgresOf(dataDir, startedSec, 10_000) },
+  { label: "started five minutes before the file's start time", facts: ({ dataDir, startedSec }) => postgresOf(dataDir, startedSec, -300_000) },
+  { label: "its command line names another data directory", facts: ({ dataDir, startedSec }) => ({ name: "postgres", startedAt: startedSec * 1000, command: `postgres -D ${dataDir}-other` }) },
+  { label: "its command line names no data directory", facts: ({ startedSec }) => ({ name: "postgres", startedAt: startedSec * 1000, command: "postgres: checkpointer" }) },
+  { label: "its name is not Postgres", facts: ({ dataDir, startedSec }) => ({ name: "node", startedAt: startedSec * 1000, command: `postgres -D ${dataDir}` }) },
+];
+
+test("4.37 a live Postgres-named process on a stale postmaster.pid's pid that started well after the file's start time, or whose command line names another data directory, is never signalled, and the folder is removed", async () => {
+  for (const one of POSTGRES_NAMED_BUT_NOT_THIS_SERVER) {
+    const outcome = await reapAgainstStandIn({ agoSec: one.agoSec, facts: one.facts });
+    assert.ok(outcome.asked > 0, `${one.label}: the pass reached the process and asked its facts`);
+    assert.equal(outcome.signals, 0, `${one.label}: it is never signalled`);
+    assert.equal(outcome.alive, true, `${one.label}: it is still running`);
+    assert.deepEqual(outcome.reaped, [outcome.folder], `${one.label}: the folder is reaped`);
+    assert.equal(outcome.exists, false, `${one.label}: the folder is gone`);
+  }
+});
+
+test("4.37 a live process that is Postgres, started when the postmaster.pid says within a second or a minute's clock difference, and whose command line names the data directory, with slashes either way, is stopped and the folder removed", async () => {
+  const confirmed: ReadonlyArray<{ label: string; facts: StandIn["facts"] }> = [
+    { label: "started the very second", facts: ({ dataDir, startedSec }) => postgresOf(dataDir, startedSec) },
+    { label: "started 1.9 s after the file's second", facts: ({ dataDir, startedSec }) => postgresOf(dataDir, startedSec, 1_900) },
+    { label: "started 59 s before the file's second", facts: ({ dataDir, startedSec }) => postgresOf(dataDir, startedSec, -59_000) },
+    { label: "its command line writes the directory with backslashes", facts: ({ dataDir, startedSec }) => ({ ...postgresOf(dataDir, startedSec), command: `postgres -D ${dataDir.split("/").join("\\")}` }) },
+  ];
+  for (const one of confirmed) {
+    const outcome = await reapAgainstStandIn({ agoSec: 7_200, facts: one.facts });
+    assert.equal(outcome.signals, 1, `${one.label}: it is signalled once`);
+    assert.deepEqual(outcome.reaped, [outcome.folder], `${one.label}: the folder is reaped`);
+    assert.equal(outcome.exists, false, `${one.label}: the folder is gone`);
+  }
+});
+
+test("4.37 a postmaster.pid missing its data directory line or its start time line cannot confirm its process, so none is signalled and the folder is removed, where the complete file's process is stopped", async () => {
+  const facts: StandIn["facts"] = ({ dataDir, startedSec }) => postgresOf(dataDir, startedSec);
+  const complete = await reapAgainstStandIn({ facts });
+  assert.equal(complete.signals, 1, "the complete file's process is stopped");
+  assert.deepEqual(complete.reaped, [complete.folder]);
+  const truncated: ReadonlyArray<{ label: string; lines: NonNullable<StandIn["lines"]> }> = [
+    { label: "only the pid", lines: ({ pid }) => `${pid}\n` },
+    { label: "the pid and the data directory", lines: ({ pid, dataDir }) => `${pid}\n${dataDir}\n` },
+  ];
+  for (const one of truncated) {
+    const outcome = await reapAgainstStandIn({ facts, lines: one.lines });
+    assert.equal(outcome.signals, 0, `${one.label}: never signalled`);
+    assert.equal(outcome.alive, true, `${one.label}: still running`);
+    assert.deepEqual(outcome.reaped, [outcome.folder], `${one.label}: the folder is reaped`);
+    assert.equal(outcome.exists, false, `${one.label}: the folder is gone`);
+  }
+});
+
+test("4.37 a confirmed postmaster whose first stop does not take, and whose pid then belongs to another server's Postgres process, is not signalled again, and the folder is removed", async () => {
+  const takenOver: ReadonlyArray<{ label: string; facts: StandIn["facts"] }> = [
+    { label: "the pid's command line now names another data directory", facts: ({ dataDir, startedSec, signals }) => (signals === 0 ? postgresOf(dataDir, startedSec) : { name: "postgres", startedAt: startedSec * 1000, command: `postgres -D ${dataDir}-other` }) },
+    { label: "the pid's process now started later", facts: ({ dataDir, startedSec, signals }) => (signals === 0 ? postgresOf(dataDir, startedSec) : postgresOf(dataDir, startedSec, 60_000)) },
+  ];
+  for (const one of takenOver) {
+    const outcome = await reapAgainstStandIn({ stubborn: true, facts: one.facts });
+    assert.equal(outcome.signals, 1, `${one.label}: signalled once, for the confirmed postmaster, and never again`);
+    assert.equal(outcome.alive, true, `${one.label}: the other process is still running`);
+    assert.deepEqual(outcome.reaped, [outcome.folder], `${one.label}: the folder is reaped`);
+    assert.equal(outcome.exists, false, `${one.label}: the folder is gone`);
   }
 });
 

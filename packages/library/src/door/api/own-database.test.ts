@@ -55,7 +55,7 @@ test("7.7 once its tables are there, a new connection's set-up runs no DDL, so i
     opening = second.ownDatabase(name, { tables }).finally(() => (settled = true));
     const outcome = await waitUntil(async () => {
       if (settled) return "finished";
-      const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+      const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND backend_type = 'client backend'");
       return rows.length > 0 && "waited";
     }, 10_000, "the second connection's set-up to finish or wait on a lock");
     assert.equal(outcome, "finished", "the second connection's set-up waited on the writer's lock");

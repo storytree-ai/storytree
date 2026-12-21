@@ -214,7 +214,7 @@ async function endedWhileWaiting(
       );
       const pid = await waitUntil(async () =>
         (await admin.query<{ pid: number }>(
-          "SELECT pid FROM pg_stat_activity WHERE usename = $1 AND state = 'idle' AND query LIKE 'DROP DATABASE%' AND query NOT LIKE '%FORCE%'",
+          "SELECT pid FROM pg_stat_activity WHERE usename = $1 AND state = 'idle' AND query LIKE 'DROP DATABASE%' AND query NOT LIKE '%FORCE%' AND backend_type = 'client backend'",
           [role],
         )).rows[0]?.pid, 30_000, "the drop to wait before asking again for the database the holder still holds", {
         clock: { now: () => performance.now(), sleep: async () => {} },

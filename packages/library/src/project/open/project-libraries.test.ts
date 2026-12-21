@@ -209,7 +209,7 @@ test("1.13 closing waits for an opening project and concurrent closers, then rel
       await withTestClient(async (observer) => {
         await waitUntil(async () => {
           const { rows } = await observer.query<{ n: number }>(
-            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1", [databaseOf(name)],
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend'", [databaseOf(name)],
           );
           return rows[0]?.n === 0;
         }, 5_000, "no project connection to be left on Postgres");

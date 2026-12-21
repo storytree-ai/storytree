@@ -37,7 +37,6 @@ const named = [
   "contract_16c0349a3abd",
   "contract_3f6478fe4115",
   "contract_42255f86bb07",
-  "contract_434965e140b6",
   "contract_67d023b8c77f",
   "contract_7c6061e3f4cf",
   "contract_7fe3a26af563",
@@ -49,6 +48,7 @@ const named = [
   "contract_cace364cd075",
   "contract_e2f4b79c7350",
   "contract_f93fcab7b3c3",
+  "contract_f97f8284b6f8",
 ];
 
 test("4.53 · `release prune-history` without --apply asks the library for a dry run, keeping every contract the action catalogue names as an action's owner, and prints the rows and bytes it would delete without saying it deleted them", async () => {

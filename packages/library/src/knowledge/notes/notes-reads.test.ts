@@ -97,7 +97,7 @@ test("6.62 · write_note files a decision on each id of front_cover_of, one id s
 
   const one = await write.act({ ...note("On one shelf"), front_cover_of: packets.id } as never, context, WORDS);
   assert.deepEqual((await stored("On one shelf"))[0]?.fields.frontCoverOf, [packets.id], "one id is stored as a one-id list");
-  const several = await write.act({ ...note("On two shelves"), front_cover_of: [api.id, packets.id] } as never, context, WORDS);
+  const several = await write.act({ ...note("On two shelves"), front_cover_of: `${api.id},${packets.id}` } as never, context, WORDS);
   assert.deepEqual((await stored("On two shelves"))[0]?.fields.frontCoverOf, [api.id, packets.id], "several ids are stored in the order given");
 
   const idOf = (answer: { data?: unknown }) => (answer.data as { id: string }).id;

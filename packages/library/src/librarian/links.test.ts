@@ -167,8 +167,11 @@ test("35.6 the health report names one broken edge per retired or missing id of 
     const whole = await library.recordDecision({ title: "Everything is tested", text: "Every change carries a test.", status: "accepted", wholeProject: true });
     assert.deepEqual(await brokenEdges(library), [], "every id of the list is live");
 
+    const recorded = (await library.history({ id: listed.id }))[0]!.seq;
+    await library.editNote(listed.id, { frontCoverOf: live.id });
     await library.retire(goneStory.id, "wrongly recorded");
     await library.retire(goneCapability.id, "wrongly recorded");
+    await library.revert(listed.id, recorded, (await library.history({ id: listed.id })).at(-1)!.seq);
     assert.deepEqual(await brokenEdges(library), [
       { from: listed.id, field: "frontCoverOf", to: goneStory.id },
       { from: listed.id, field: "frontCoverOf", to: goneCapability.id },

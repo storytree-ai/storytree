@@ -45,6 +45,18 @@ for (const backend of BACKENDS) {
     assert.equal((await work.addCapability({ title: "Password form", story: elsewhere.id })).fields.title, "1 · Password form", "each story numbers its own");
     const movedOut = [{ record: fresh.id, type: "capability" as const, base: 0, before: { story: story.id }, after: { story: elsewhere.id } }];
     assert.equal((await work.addCapability({ title: "Rate limits", story: story.id }, { pending: movedOut })).fields.title, "6 · Rate limits", "read as a pending move would leave the story, the number it frees is next");
+
+    const gapped = await work.addStory({ title: "Factory host" });
+    const held = [...Array.from({ length: 10 }, (_, index) => index + 1), 12];
+    const heldTitles: string[] = [];
+    for (const number of held) {
+      heldTitles.push((await work.addCapability({ title: `${number} · Part ${number}`, story: gapped.id })).fields.title);
+    }
+    assert.deepEqual(heldTitles, held.map((number) => `${number} · Part ${number}`), "each number given is kept");
+    assert.equal((await work.addCapability({ title: "11 · X", story: gapped.id })).fields.title, "11 · X", "a free number in a gap is kept, not moved past the highest");
+    assert.equal((await work.addCapability({ title: "Y", story: gapped.id })).fields.title, "13 · Y", "the next number given none follows the highest");
+    const titles = (await work.projectTree()).stories.find((story) => story.id === gapped.id)!.capabilities.map((capability) => capability.title).sort();
+    assert.deepEqual(titles, [...held.map((number) => `${number} · Part ${number}`), "11 · X", "13 · Y"].sort(), "no other capability was renumbered");
   });
 
   contract("4.10", "a contract planned without a number skips the numbers the capability's tests already carry; a number given is kept", async ({ work }) => {

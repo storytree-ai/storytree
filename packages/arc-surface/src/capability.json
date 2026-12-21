@@ -1,1 +1,4 @@
-{ "capability": "3 · Arc surface" }
+{
+  "capability": "3 · Arc surface",
+  "exceptions": { "index.ts": "8 · The board" }
+}

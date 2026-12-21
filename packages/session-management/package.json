@@ -29,6 +29,7 @@
     "./measures/verbs": "./src/session-measurement/lanes/verbs.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

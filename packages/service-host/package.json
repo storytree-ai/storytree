@@ -8,6 +8,7 @@
     "./verbs": "./src/listing/verbs.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

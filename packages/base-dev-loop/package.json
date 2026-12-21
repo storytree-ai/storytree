@@ -33,5 +33,8 @@
         "export": "WHOLE_RUN_MEASURE_READERS"
       }
     ]
+  },
+  "scripts": {
+    "test": "pnpm -w test"
   }
 }

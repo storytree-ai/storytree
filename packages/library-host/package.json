@@ -15,5 +15,8 @@
   "devDependencies": {
     "@storytree/test-waits": "workspace:*",
     "tsx": "^4.23.15"
+  },
+  "scripts": {
+    "test": "pnpm -w test"
   }
 }

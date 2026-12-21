@@ -32,6 +32,7 @@
     "./testing/shop/record-library": "./testing/shop/record-library.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p .",
     "dev-home": "node --import tsx src/door/dev-home.ts",
     "build": "tsx src/door/build-bins.ts"

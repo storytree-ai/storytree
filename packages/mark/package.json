@@ -8,6 +8,7 @@
     "./drawing": "./src/drawing.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p .",
     "icons": "node --import tsx --eval \"import('./src/icons.ts').then((m) => m.writeIcons().forEach((file) => console.log(file)))\""
   },

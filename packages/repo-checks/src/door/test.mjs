@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 import { contributedHold } from "@storytree/base-dev-loop";
 import { testCommand } from "@storytree/base-dev-loop/test";
 
+import { fromFolder } from "../package-folder/from-folder.mjs";
+
 const root = fileURLToPath(new URL("../../../..", import.meta.url));
+
+export { fromFolder };
 
 export const ALONE = ["packages/forest/src/view/desktop-renderer-smoke.test.ts", "packages/sessions-list/src/view/row-detail-smoke.test.ts",
   "packages/forest-world/src/planet/road-reveal.test.ts",
@@ -12,7 +16,7 @@ export const ALONE = ["packages/forest/src/view/desktop-renderer-smoke.test.ts",
   "packages/session-management/src/hooks/hooks-recording.test.ts", "apps/desktop/src/renderer/left-rail.test.ts"];
 
 export function storytreeTest(argv = process.argv.slice(2)) {
-  testCommand({ argv, root, hold: contributedHold({ root }), alone: ALONE });
+  testCommand({ argv: fromFolder(argv, { root, cwd: process.env.INIT_CWD ?? process.cwd() }), root, hold: contributedHold({ root }), alone: ALONE });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) storytreeTest();

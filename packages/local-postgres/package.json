@@ -8,6 +8,7 @@
     "./testing": "./src/testing/drop.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

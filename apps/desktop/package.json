@@ -15,6 +15,7 @@
     "#parts/storyKinds": "./src/main/parts/story-kinds.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "build": "node --import tsx build.mjs",
     "start": "node --import tsx build.mjs && electron .",
     "smoke": "node --import tsx build.mjs && electron . --smoke --screenshot smoke.png",

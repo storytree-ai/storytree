@@ -109,7 +109,7 @@ test("library 26.4 the shared server lists and calls every librarian verb, attri
     await write("annotate", { target: first.id, by: narrowing.id, note: "Shelf placement narrows this", date: "2026-09-27", why: "Shelf placement narrows where the copy lives." });
     assert.match(String((await fields(library, first.id)).text), /Shelf placement narrows this/);
     await write("correct", { id: first.id, fields: { loadBearing: true } });
-    const successor = await write("supersede", { olds: [first.id], successor: { title: "One live copy", text: "The library is authoritative" }, justifications: { [first.id]: "One live copy replaces one copy." } });
+    const successor = await write("supersede", { olds: [first.id], successor: { title: "One live copy", text: "The library is authoritative", wholeProject: true }, justifications: { [first.id]: "One live copy replaces one copy." } });
     assert.equal((await library.decision(first.id))?.status, "superseded");
     assert.equal((await fields(library, successor.id as string)).loadBearing, true);
     assert.equal((await fields(library, first.id)).loadBearing, undefined);

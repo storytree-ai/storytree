@@ -351,7 +351,7 @@ const DEEP_MODULES_EXPORTS = new Map<string, readonly string[]>(([
   ["v/api.ts", ["make", "Value", "version", "label"]], ["v/impl.ts", ["make", "Value", "secret", "default"]], ["v/index.ts", ["version"]], ["n/plain.ts", ["plain"]], ["u.ts", ["loose"]],
 ] as [string, string[]][]).map(([file, names]) => [at(file), names]));
 
-test("5.17 · every node, imported or not, reads its entry (a proposed node's entry, else its shallowest index file, else none), that entry's exported names and code lines, and the code lines of every other file under it, its nested nodes' files included", () => {
+test("5.17 · every node, imported or not, reads its entry (a proposed node's entry, else its outermost index file: one no other index file under it imports, the shallowest first, then by name; else none), that entry's exported names and code lines, and the code lines of every other file under it, its nested nodes' files included", () => {
   const read = deepModulesOf({ tree: DEEP_MODULES_TREE, units: [], imports: [], exports: DEEP_MODULES_EXPORTS, lines: DEEP_MODULES_LINES });
   assert.ok(read !== undefined, "a deep modules reading");
   assert.deepEqual(read.nodes, [
@@ -360,6 +360,29 @@ test("5.17 · every node, imported or not, reads its entry (a proposed node's en
     { id: "V", entry: at("v/api.ts"), exported: 4, entryLines: 9, behindLines: 213 },
     { id: "N", entry: null, exported: 0, entryLines: 0, behindLines: 45 },
   ], "Store's entry is the shallowest index under it (k/index.ts over the deeper k/deep/index.ts, and over v/index.ts by name) with every other file of its children behind it: 30 + 120 + 7 + 9 + 210 + 3 + 45; Values' declared api.ts wins over its index.ts; Names has no index and reads none");
+});
+
+test("5.17 · a node with no declared entry reads as its entry the index file no other index file under it imports, though a shallower or earlier-named one exists", () => {
+  const tree: Tree = {
+    nodes: [
+      { id: "D", title: "Deep" },
+      { id: "N", title: "Named" },
+    ],
+    ownerOf: Object.fromEntries(([
+      ["d/index.ts", "D"], ["d/inner/index.ts", "D"], ["d/own.ts", "D"], ["n/a/index.ts", "N"], ["n/b/index.ts", "N"],
+    ] as [string, string][]).map(([file, id]) => [at(file), id])),
+    unplaced: [],
+  };
+  const lines: Lines = new Map(([["d/index.ts", 5], ["d/inner/index.ts", 3], ["d/own.ts", 40], ["n/a/index.ts", 6], ["n/b/index.ts", 2]] as [string, number][]).map(([file, count]) => [at(file), count]));
+  const exports = new Map<string, readonly string[]>(([
+    ["d/index.ts", ["base"]], ["d/inner/index.ts", ["base", "extra"]], ["n/a/index.ts", ["first"]], ["n/b/index.ts", ["first", "second"]],
+  ] as [string, string[]][]).map(([file, names]) => [at(file), names]));
+  const read = deepModulesOf({ tree, units: [], imports: edges([["d/inner/index.ts", "d/index.ts"], ["n/b/index.ts", "n/a/index.ts"]]), exports, lines });
+  assert.ok(read !== undefined, "a deep modules reading");
+  assert.deepEqual(read.nodes, [
+    { id: "D", entry: at("d/inner/index.ts"), exported: 2, entryLines: 3, behindLines: 45 },
+    { id: "N", entry: at("n/b/index.ts"), exported: 2, entryLines: 2, behindLines: 6 },
+  ], "d/inner/index.ts re-exports the shallower d/index.ts and n/b/index.ts the earlier n/a/index.ts, so each is its node's entry, the other files of the node behind it");
 });
 
 test("5.17 · the tree's summary counts the nodes with an entry, and each distinct entry file's exported names and code lines once, against the code lines of every placed file that is no node's entry, unplaced files left out", () => {

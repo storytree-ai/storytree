@@ -5,7 +5,9 @@ import { waitUntil } from "@storytree/test-waits";
 
 import type { StorySurvey } from "@storytree/library";
 
-import { capabilityPlates, islandRoads, islandRoadsWhenRouted, keptPartSeeds, LIBRARY_LAND, linkLayout, microscope, nestedLayout, partCrossings, publishIsland, regionOf, roadsVersion, sceneParts, shelveRoadsOn, type Coast, type Link, type NestedLayout, type Point } from "@storytree/forest/panel-parts";
+import { microscope, sceneParts } from "@storytree/forest";
+import { capabilityPlates, type Coast, islandRoads, islandRoadsWhenRouted, keptPartSeeds, LIBRARY_LAND, type Link, linkLayout, nestedLayout, type NestedLayout, partCrossings, type Point, regionOf, roadsVersion, shelveRoadsOn } from "@storytree/forest/territories";
+import { publishIsland } from "../map/drawn-islands.js";
 import { panelScope, scopeDrawing, scopeSection } from "./microscope.js";
 
 const STORY = "shaped";

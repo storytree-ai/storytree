@@ -5,10 +5,9 @@ import { waitUntil } from "@storytree/test-waits";
 
 import type { AnnotatedCapability, AnnotatedTree } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
-import type { CapabilityLine, ScopeLevel, StoryPanel } from "@storytree/forest";
+import { type CapabilityLine, drillDown, microscope, type ScopeLevel, type StoryPanel } from "@storytree/forest";
 
-import { drillDown } from "@storytree/forest";
-import { microscope, PARKED_FILL, WORD_FILL } from "@storytree/forest/panel-parts";
+import { PARKED_FILL, WORD_FILL } from "../map/territory-land.js";
 import { namesShown, scopeDrawing, scopeSection } from "./microscope.js";
 import { panelFolds } from "./panel-folds.js";
 import { renderStoryPanel } from "./story-panel.js";

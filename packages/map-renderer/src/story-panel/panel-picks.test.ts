@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PanelSelection, panelPicks, type Selection } from "@storytree/forest/panel-parts";
+import { panelPicks, PanelSelection, type Selection } from "../map/panel-selection.js";
 
 test("4.8 a capability's name clicked on the story's panel picks that capability of the story on show, as its territory's click would, and the story's name picks it alone", async () => {
   const { Window } = await import("happy-dom");

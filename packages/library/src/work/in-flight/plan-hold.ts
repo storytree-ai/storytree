@@ -5,7 +5,7 @@ import type { WorkModel } from "../../map/index.js";
 
 export type PlanEditors = Pick<SchemaRecords, "get" | "history">
   & Pick<WorkModel, "editStory" | "editCapability" | "editContract" | "editEdge">
-  & Pick<WorkInFlight, "editArc" | "editIncrement" | "pendChange">;
+  & Pick<WorkInFlight, "editArc" | "editIncrement" | "pendChange" | "trimPending">;
 
 export const PLAN_TYPES: ReadonlySet<string> = new Set(["story", "capability", "contract", "edge"]);
 
@@ -175,5 +175,9 @@ export async function editPlanRecord(
             : type === "arc"
             ? await library.editArc(id, edit, writer)
             : await library.editIncrement(id, edit, writer);
+  if (edited !== null && PLAN_TYPES.has(type) && live && !session.startsWith("person:")) {
+    const held = namedHold(claims, session, increment).pend ?? heldIncrement(claims, session);
+    if (held !== undefined) await library.trimPending(held, id, Object.keys(fields), writer);
+  }
   return edited === null ? null : { edited };
 }

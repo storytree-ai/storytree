@@ -195,6 +195,23 @@ export async function dropPending(records: SchemaRecords, id: string, record: st
   return (await records.edit(id, { pending: rest.length === 0 ? undefined : rest }, { ...options, reason: why })) as SchemaRecord<"increment"> | null;
 }
 
+export async function trimPending(records: SchemaRecords, id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+  const increment = await liveRecord(records, id, ["increment"]);
+  if (increment === null || increment.fields.status === "closed") return null;
+  const pending = increment.fields.pending ?? [];
+  const change = pending.find((entry) => entry.record === record);
+  if (change === undefined || "retire" in change) return null;
+  const taken = Object.keys(change.after).filter((field) => fields.includes(field));
+  if (taken.length === 0) return null;
+  const without = (values: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([field]) => !taken.includes(field)));
+  const after = without(change.after);
+  const rest = Object.keys(after).length === 0
+    ? pending.filter((entry) => entry !== change)
+    : pending.map((entry) => (entry === change ? { ...change, before: without(change.before), after } : entry));
+  const why = `took ${taken.join(", ")} off the pending change to ${change.type} ${record}: the same edit was applied live`;
+  return (await records.edit(id, { pending: rest.length === 0 ? undefined : rest as PendingChange[] }, { ...options, reason: why })) as SchemaRecord<"increment"> | null;
+}
+
 export async function settleClosedPending(records: SchemaRecords, work: WorkModel, retire: Retire, options?: WriteOptions): Promise<SettledPending[]> {
   const closed = (await records.select("increment", ["pending", "outcome"], { where: { status: "closed" } }))
     .filter((increment) => (increment.fields.pending ?? []).length > 0)

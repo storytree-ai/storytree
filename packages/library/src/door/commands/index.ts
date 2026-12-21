@@ -382,9 +382,8 @@ const edit = verb({
     if (done === null) throw new VerbRefusal(`no live ${record.type} "${id}" in this project`);
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
-      const drop = `arc increment drop-pending ${done.held} ${id} --reason <why>`;
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run ${drop}, then this edit again with --live.`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run this edit again with --live: it takes these fields off that pending change.`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }

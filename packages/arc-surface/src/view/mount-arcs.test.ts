@@ -6,7 +6,7 @@ import type { BoardReads } from "../board/reads.js";
 import { stubMarks } from "../testing/marks.js";
 import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
-import { mountArcSurface } from "./index.js";
+import { mountArcSurface } from "./mount.js";
 
 test("9.1 · the arcs fill the rail's tab and keep reading; an arc's row click selects it and opens its expansion under the row, the selected row's click closes it, and nothing opens over the map", async (t) => {
   const page = new Window({ url: "https://storytree.test" });

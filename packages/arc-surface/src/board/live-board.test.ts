@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 
 import type { DayWindow, Line } from "@storytree/library";
-import { readBoard, watchBoard } from "../index.js";
+import { readBoard } from "./reads.js";
+import { watchBoard } from "./live-board.js";
 import type { BoardSnapshot } from "./board.js";
 import type { BoardState } from "./live-board.js";
 import type { BoardReads } from "./reads.js";

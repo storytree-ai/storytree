@@ -366,6 +366,7 @@ const edit = verb({
     }
     const fields: Fields = { ...values, ...Object.fromEntries(remove.map((field) => [field, undefined])) };
     if (Object.keys(fields).length === 0) return { text: `No fields given: ${id} is unchanged.` };
+    if (record.type === "decision" && typeof fields.frontCoverOf === "string") fields.frontCoverOf = idList(fields.frontCoverOf, "frontCoverOf");
     const writer = context.writer!;
     if (!isPlanRecordType(record.type)) await refuseStaleEdit(library, id, writer, readGiven);
     const nesting = record.type === "capability" && typeof fields.parent === "string";

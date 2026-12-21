@@ -488,3 +488,56 @@ test("12.35 · fyi new's --about says to name the question when the FYI is about
   const create = family.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
   assert.match((create.inputs.about as { describe: string }).describe, /question/);
 });
+
+test("12.38 · fyi list --project <project|all> lists the unheard FYIs of each named library (all: this folder's and every one it reaches), each section headed `project <name>:` and each in fyi list's own form; a library it cannot open is said under its name; with no --project it lists this folder's as before", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      for (const name of [productName, factoryName, outsideName]) await storytree.dropProject(name).catch(() => undefined);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  const product = await storytree.openProject(productName);
+  await product.recordFactory(factoryName);
+  const outside = await storytree.openProject(outsideName);
+  await factory.recordFyi({ title: "The runner was upgraded", what: "Node 24 now", about: "PR #40", at: "2026-12-01T09:00:00.000Z", by: "session:lane" });
+  await product.recordFyi({ title: "The domain was bought", what: "ricky.example is live", about: "PR #41", at: "2026-12-02T09:00:00.000Z", by: "session:lane" });
+  const told = await product.recordFyi({ title: "The logo changed", what: "A new mark", about: "PR #42", at: "2026-12-03T09:00:00.000Z", by: "session:lane" });
+  await product.markFyisHeard([told.id]);
+  await outside.recordFyi({ title: "Somebody else's news", what: "Not ours", about: "PR #43", at: "2026-12-04T09:00:00.000Z", by: "session:lane" });
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!;
+  const list = family.verbs.find((one) => mounted(one.command) && one.command.name === "list")!;
+  const contextOf = (library: typeof factory): LibraryVerbContext => ({
+    library, project: library.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => [],
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+  const run = async (library: typeof factory, project: string[] | undefined): Promise<string> => (await list.act({ increment: undefined, project } as never, contextOf(library), WORDS)).text;
+
+  const factoryOwn = await run(factory, undefined);
+  const productOwn = await run(product, undefined);
+  assert.match(factoryOwn, /^FYIs waiting to be heard, oldest first \(1\):\n[^\n]*The runner was upgraded/, "with no --project it lists this folder's as before");
+  assert.doesNotMatch(factoryOwn, /The domain was bought/);
+
+  assert.equal(await run(factory, [productName]), `project ${productName}:\n${productOwn}`, "a named project's unheard FYIs, in fyi list's own form");
+  assert.doesNotMatch(productOwn, /The logo changed/, "a heard FYI is not listed");
+
+  assert.equal(await run(factory, ["all"]), `project ${factoryName}:\n${factoryOwn}\n\nproject ${productName}:\n${productOwn}`, "this folder's first, then each reached library, none outside the circle");
+  assert.doesNotMatch(await run(factory, ["all"]), /Somebody else's news/);
+
+  const unreadable = new Proxy(factory, {
+    get: (target, key) => {
+      if (key === "reachAll") return async () => [{ project: "elsewhere", unopened: "permission denied for table record" }];
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const shut = contextOf(unreadable);
+  const said = (await list.act({ increment: undefined, project: ["all"] } as never, shut, WORDS)).text;
+  assert.match(said, /project elsewhere: not read: it could not be opened from this computer: permission denied for table record/);
+  assert.match(said, new RegExp(`^project ${factoryName}:\\n`), "the folder's own is still read");
+});

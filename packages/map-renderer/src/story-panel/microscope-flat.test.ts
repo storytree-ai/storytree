@@ -5,7 +5,9 @@ import { waitUntil } from "@storytree/test-waits";
 
 import type { StorySurvey } from "@storytree/library";
 
-import { capabilityPlates, islandRoads, LIBRARY_LAND, linkLayout, microscope, publishIsland, regionOf, shelveRoadsOn, type Coast, type Link, type Point } from "@storytree/forest/panel-parts";
+import { microscope } from "@storytree/forest";
+import { capabilityPlates, type Coast, islandRoads, LIBRARY_LAND, type Link, linkLayout, type Point, regionOf, shelveRoadsOn } from "@storytree/forest/territories";
+import { publishIsland } from "../map/drawn-islands.js";
 import { panelScope, scopeDrawing, scopeSection } from "./microscope.js";
 
 const RADIUS = Math.sqrt(LIBRARY_LAND / Math.PI);

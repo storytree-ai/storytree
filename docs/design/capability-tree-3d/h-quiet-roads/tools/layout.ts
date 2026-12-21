@@ -3,7 +3,7 @@ import { forestScene, selectionLanes } from "../../../../../packages/forest/src/
 import { workStates } from "../../../../../packages/arc-surface/src/index.ts";
 import { islandCoast } from "../../../../../packages/forest-world/src/door/geometry.ts";
 import { islandTerritories, onLand, territories, territoryAt, type TerritoryMap } from "../../../../../packages/forest/src/territories/territories.ts";
-import { capabilityPlates } from "../../../../../packages/forest/src/view/nameplates.ts";
+import { capabilityPlates } from "../../../../../packages/map-renderer/src/map/nameplates.ts";
 import { relayout, cellEdges, CUT, OPEN, type P } from "./layout-core.ts";
 import { network, type BorderSeg, type NetLink } from "./network.ts";
 

@@ -19,5 +19,7 @@ export type { AcceptanceState, CapabilityLine, ContractLine, CheckReading, EdgeL
 export type { Microscope, ScopeChild, ScopeGate, ScopeLevel } from "../drill-down/microscope.js";
 export { claimTints, replayWisps, sessionColour, sessionWisps } from "../agent-claims/agent-claims.js";
 export type { ClaimRow, ClaimTint, SessionWisp } from "../agent-claims/agent-claims.js";
-export { turnToIsland, type FacingIsland, type GlobeDirection, type GlobeTurn } from "../view/never-hidden.js";
-
+export { sceneParts, type SceneParts } from "../render/scene-parts.js";
+export { isTopPart, plannedTops, topCapability, topId } from "../render/top-parts.js";
+export { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "../render/kept-keys.js";
+export { microscope, type ScopeSurvey } from "../drill-down/microscope.js";

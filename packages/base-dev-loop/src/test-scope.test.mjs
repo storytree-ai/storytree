@@ -353,7 +353,7 @@ test("2.1 the real workspace: a story whose captures reach desktop's capture kit
   for (const file of ["apps/desktop/src/capture/index.ts", "packages/forest/testing/view/code-rows/seed.json.gz"]) {
     for (const dir of users) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
-  assert.deepEqual(scope("apps/desktop/src/bridge.ts"), ["apps/desktop", "packages/forest", "packages/forest-world", "packages/knowledge-core"]);
+  assert.deepEqual(scope("apps/desktop/src/bridge.ts"), ["apps/desktop", "packages/forest-world", "packages/knowledge-core", "packages/map-renderer"]);
   for (const dir of users) assert.ok(scope("apps/desktop/src/renderer/road-worker.ts").includes(dir), dir);
 });
 
@@ -361,9 +361,12 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
   const ws = readWorkspace(repoRoot);
   const scope = (file) => classify([file], ws).dirs;
   const runners = ["packages/knowledge-core", "packages/forest-world"];
-  for (const file of ["packages/forest/src/view/forest-view.ts", "apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
+  for (const file of ["apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
+  const drawn = classify(["packages/map-renderer/src/map/forest-view.tsx"], ws);
+  assert.equal(drawn.mode, "full", "a change to the drawn map runs everything, the browser smokes included");
+  assert.match(drawn.reason, /@storytree\/map-renderer/);
   assert.ok(scope("packages/ci-health/src/index.ts").includes("packages/app-setup"), "the MCP server's CI harvest composition makes app-setup a dependent");
   assert.ok(!scope("packages/ci-health/src/index.ts").includes("packages/surface-feedback"), "packages/surface-feedback");
   for (const dir of runners) assert.ok(!scope("packages/agent-pool/src/watch.mjs").includes(dir), dir);

@@ -4,7 +4,9 @@ import { Window } from "happy-dom";
 
 import type { StorySurvey } from "@storytree/library";
 
-import { capabilityPlates, islandRoads, LIBRARY_LAND, linkLayout, microscope, publishIsland, regionOf, sceneParts, topId, type Coast, type LinkDock, type Point, type SceneParts } from "@storytree/forest/panel-parts";
+import { microscope, sceneParts, type SceneParts, topId } from "@storytree/forest";
+import { capabilityPlates, type Coast, islandRoads, LIBRARY_LAND, type LinkDock, linkLayout, type Point, regionOf } from "@storytree/forest/territories";
+import { publishIsland } from "../map/drawn-islands.js";
 import { scopeDrawing } from "./microscope.js";
 
 const STORY = "plannedparent";

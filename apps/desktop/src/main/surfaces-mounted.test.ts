@@ -13,7 +13,7 @@ import { pageReading } from "@storytree/forest/page-reading";
 import { pageReads, readSurfaces, setSurface, surfaceOn } from "@storytree/app";
 import { arcSmokeProblems, boardView, watchBoard, type BoardState } from "@storytree/arc-surface";
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";
-import { forestSurfaces } from "@storytree/forest/surfaces";
+import { forestSurfaces } from "@storytree/map-renderer/surfaces";
 import { sessionsSurfaces } from "@storytree/sessions-list/surfaces";
 import { connect, type DayWindow } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";

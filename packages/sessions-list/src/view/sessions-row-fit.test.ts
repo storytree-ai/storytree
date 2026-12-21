@@ -16,7 +16,7 @@ const row: SessionRow = { id: "lane", label: "Session row labels where owner cho
   lastSeenAt: "2026-11-04T12:00:00Z", totalTokens: 120_000, stories: [], worktrees: [], description: [], children: [], machine: "mint" };
 const { machine: _, ...plain } = { ...row, id: "plain" };
 
-const forestStyles = fileURLToPath(import.meta.resolve("@storytree/forest/view/styles.css"));
+const forestStyles = fileURLToPath(import.meta.resolve("@storytree/map-renderer/styles.css"));
 
 type Fit = { machineShown: boolean; label: number; plainLabel: number; context: number };
 

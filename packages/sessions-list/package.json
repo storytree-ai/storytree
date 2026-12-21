@@ -32,6 +32,7 @@
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@storytree/map-renderer": "workspace:*",
     "@storytree/test-waits": "workspace:*",
     "happy-dom": "catalog:",
     "@types/node": "^24.13.6",

@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 
-import { capabilityPlates, islandRoads, LIBRARY_LAND, linkLayout, microscope, publishIsland, topId, WORD_FILL, type Coast, type Link, type LinkDock, type Point, type ScopeSurvey } from "@storytree/forest/panel-parts";
+import { microscope, type ScopeSurvey, topId } from "@storytree/forest";
+import { capabilityPlates, type Coast, islandRoads, LIBRARY_LAND, type Link, type LinkDock, linkLayout, type Point } from "@storytree/forest/territories";
+import { publishIsland } from "../map/drawn-islands.js";
+import { WORD_FILL } from "../map/territory-land.js";
 import { scopeDrawing } from "./microscope.js";
 
 const STORY = "nestroot";

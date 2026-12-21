@@ -3,8 +3,12 @@ import { foldFyis } from "./fyi-inbox.js";
 import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 import { idList } from "../../knowledge/decisions/adr.js";
+import { librariesNamed, PROJECTS_INPUT, unopenedSaid, type Reach } from "../../knowledge/notes/elsewhere.js";
 
 interface FyiLibrary {
+  readonly name: string;
+  reach(project: string): Promise<FyiLibrary>;
+  reachAll(): Promise<readonly Reach<FyiLibrary>[]>;
   recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
@@ -73,21 +77,38 @@ const create = verb({
   },
 });
 
+async function listed(library: FyiLibrary, increment: string | undefined): Promise<string> {
+  if (increment !== undefined) {
+    const touching = await library.fyisTouching(increment);
+    if (touching.length === 0) return `No FYIs about what ${increment} touches.`;
+    return [`FYIs about what ${increment} touches, newest first (${touching.length}):`, ...touching.map((fyi) => fyiLine(fyi, true))].join("\n");
+  }
+  const folded = foldFyis(await library.offeredFyis());
+  const unheard = await liveRouting(library, folded.map(({ fyi }) => fyi));
+  if (unheard.length === 0) return "No FYIs waiting to be heard.";
+  return [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi, at) => fyiLine(fyi, false, folded[at]!.folds))].join("\n");
+}
+
 const list = verb({
   baseSet: "process_19b0741af17c · Open questions",
-  command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first, or with --increment the FYIs about what that increment touches", usage: "fyi list [--increment <id>]" },
+  command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first, or with --increment the FYIs about what that increment touches", usage: "fyi list [--increment <id>] [--project <project|all>]" },
   tool: NO_TOOL,
-  inputs: { increment: { kind: "text", optional: true, describe: "an increment's id: list, newest first, the FYIs about its capabilities and their contracts, wherever each is placed" } },
-  async act({ increment }, context: FyiContext) {
-    if (increment !== undefined) {
-      const touching = await context.library.fyisTouching(increment);
-      if (touching.length === 0) return { text: `No FYIs about what ${increment} touches.` };
-      return { text: [`FYIs about what ${increment} touches, newest first (${touching.length}):`, ...touching.map((fyi) => fyiLine(fyi, true))].join("\n") };
+  inputs: {
+    increment: { kind: "text", optional: true, describe: "an increment's id: list, newest first, the FYIs about its capabilities and their contracts, wherever each is placed" },
+    project: PROJECTS_INPUT,
+  },
+  async act({ increment, project }, context: FyiContext) {
+    const named = project === undefined || project.length === 0 ? undefined : project;
+    const sections: string[] = [];
+    for (const reached of await librariesNamed(context.library, named)) {
+      if (reached.opened === undefined) {
+        sections.push(unopenedSaid(reached.project, reached.unopened));
+        continue;
+      }
+      const body = await listed(reached.opened, increment);
+      sections.push(named === undefined ? body : `project ${reached.project}:\n${body}`);
     }
-    const folded = foldFyis(await context.library.offeredFyis());
-    const unheard = await liveRouting(context.library, folded.map(({ fyi }) => fyi));
-    if (unheard.length === 0) return { text: "No FYIs waiting to be heard." };
-    return { text: [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi, at) => fyiLine(fyi, false, folded[at]!.folds))].join("\n") };
+    return { text: sections.join("\n\n") };
   },
 });
 

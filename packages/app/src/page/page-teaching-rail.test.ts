@@ -302,6 +302,7 @@ test("13.30 · a store picked on the map is marked as the page's selection and o
   const linked: AnnotatedTree = { ...tree, stories: [{ ...first!, capabilities: first!.capabilities.map((capability, k) => k === 0 ? { ...capability, storeLinks: [{ store: shop.address, table: "orders", direction: "read" as const, cites: ["src/orders.ts:3"] }] } : capability) }, ...rest] };
   on.land(undefined, linked);
   const project = on.last();
+  assert.deepEqual((project.view.scene as { stores?: { address: string }[] }).stores?.map(({ address }) => address), [shop.address], "the store is drawn");
 
   project.view.onSelect({ kind: "store", id: shop.address });
   const panel = on.content.querySelector<HTMLElement>(".story-panel")!;

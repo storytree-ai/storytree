@@ -1,1 +1,1 @@
-export * from "../layout/scene.js";
+export { PLACE_WIDTH, islandOwn, type CapabilityWord, type ForestScene, type Island, type IslandLand, type PlacedTree, type Plumbing, type PlumbingKind, type Store, type TreeForm } from "../layout/index.js";

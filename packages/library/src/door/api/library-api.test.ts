@@ -72,6 +72,7 @@ const LIBRARY_API = [
   "stalePending",
   "applyPending",
   "dropPending",
+  "trimPending",
   "settleClosedPending",
   "openListing",
   "parkArc",

@@ -69,7 +69,7 @@ test("6.2 · each full-code-survey reader answers its quantity's median as value
 test("6.2 · the drawing engine's manifest exports ./measures from the readers and names only LAYOUT_MEASURE_READERS under storytree.measures, the same three measures at the same versions that layoutMeasureReaders makes, with no retired lag reader", () => {
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { exports: Record<string, string>; storytree?: { measures?: { from: string; export: string }[] } };
   assert.deepEqual(manifest.storytree?.measures, [{ from: "./measures", export: "LAYOUT_MEASURE_READERS" }]);
-  assert.equal(manifest.exports["./measures"], "./src/layout-measures/readers.ts");
+  assert.equal(manifest.exports["./measures"], "./src/door/measures.ts");
   assert.equal(manifest.exports["./lag-measures"], undefined, "the retired lag reader has no manifest export");
   assert.deepEqual(named(LAYOUT_MEASURE_READERS), MEASURES);
   const versions = (list: readonly Reader[]) => list.map(({ measure, version }) => `${measure} ${version}`).sort();

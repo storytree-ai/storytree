@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ForestScene, Island } from '../scene.js';
-import { buildPlanetPathways, crossingLength, growthMoment, growthNow, growthPlan, growthProgress, laneRoutes, plateGrowth, type GrowthWindow } from '../geometry.js';
+import { crossingLength, growthMoment, growthNow, growthPlan, growthProgress, plateGrowth, type GrowthWindow } from './growth.js';
+import { laneRoutes } from './lanes.js';
+import { buildPlanetPathways } from './pathways.js';
 
 const island = (story: string, capabilities: string[], files: string[] = []): Island => ({
   story, title: story, x: 0, z: 0, key: story,

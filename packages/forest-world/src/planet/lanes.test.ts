@@ -4,10 +4,9 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Vector3 } from 'three';
 import type { ForestScene, Island } from '../scene.js';
-import { buildPlanetPathways, laneDrawSeconds, laneProgress, laneRoutes, SEA_LANE } from '../geometry.js';
-import { advanceLaneClock, LANE_MIN_PX, laneScale, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_FILL, type LaneRoute, type LitLink } from './lanes.js';
+import { advanceLaneClock, laneDrawSeconds, laneProgress, laneRoutes, LANE_MIN_PX, laneScale, SEA_LANE, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_FILL, type LaneRoute, type LitLink } from './lanes.js';
 import * as rules from './lanes.js';
-import { clearOfLand, gentleCurve, type PlanetLanes, type PlanetPathways } from './pathways.js';
+import { buildPlanetPathways, clearOfLand, gentleCurve, type PlanetLanes, type PlanetPathways } from './pathways.js';
 import { plateTransform } from './planet.js';
 
 const R = 218;

@@ -67,6 +67,7 @@ export const KNOWLEDGE_RECORD_SCHEMAS = {
       model: z.enum(["inherit", "sonnet", "opus"]).optional(),
       effort: z.enum(["low", "medium", "high", "xhigh"]).optional(),
       aliases: z.array(nonEmpty).optional(),
+      allowedTools: z.array(nonEmpty).min(1).optional(),
     })
     .strict(),
   techstack: z

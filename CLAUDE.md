@@ -103,7 +103,7 @@ Text holding a `$` followed by a name, or a line break, goes to the command line
    - While a finding stands, fix it and review again.
    - Then `pnpm gate` must pass, with nothing red or unfinished in the diff.
    - The loop, how hits are routed and what to do when a fourth brief is refused are in `build-and-review`. Test scope is in "Affected-only test scope".
-5. **Retro.** File friction, and record every owner redirection as a resteer (Merge ceremony). When he stops an increment, hold or close it in the same turn (`escalate`).
+5. **Retro.** File friction, including any guidance you or your subagents used that the code, CI or your own change showed stale or conflicting, and record every owner redirection as a resteer (Merge ceremony). When he stops an increment, hold or close it in the same turn (`escalate`).
 6. **Librarian pass.** Before the pull request opens, read "Pre-merge librarian pass".
 7. **Land.** Open a non-draft pull request that CI merges, and hand it to the Mint box's watcher. Never squash, never `gh pr merge`, never carry a fork's pull request and never bypass push protection ("Merge ceremony").
 8. **Close out** after the hand-over or the merge: close the increment, release claims, leave the worktree clean with no run of yours, close out, then debrief ("Merge ceremony").

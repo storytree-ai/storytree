@@ -1,5 +1,5 @@
 import type { Line } from "@storytree/library";
-import type { BoardClaim, BoardLog, BoardPull, BoardSession } from "../board/board-log.js";
+import type { BoardClaim, BoardLog, BoardPull, BoardSession } from "../agents/board-log.js";
 
 export interface BoardData {
   readonly claims?: readonly BoardClaim[];

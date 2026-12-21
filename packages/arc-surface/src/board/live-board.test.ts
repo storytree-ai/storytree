@@ -15,7 +15,7 @@ function until(check: () => boolean): Promise<boolean> {
   return waitUntil(check, 10_000, `the board to reach ${check}`);
 }
 
-test("3.5 the public watched board ages a holder at the user's idle-after setting without new lines", async () => {
+test("8.3 the public watched board ages a holder at the user's idle-after setting without new lines", async () => {
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   const increment = record("inc_1", "increment", { arc: "arc_1", title: "Draw lanes", objective: "Draw", body: "Draw", status: "active" });
   const start = Date.parse("2026-09-29T10:00:00Z");
@@ -48,7 +48,7 @@ test("3.5 the public watched board ages a holder at the user's idle-after settin
   }
 });
 
-test("3.9 the open board re-reads the work only when its news holds an arc, increment or question change: lines alone, or other records, redraw it from what it has; the board reads the work itself at once, and again for news past what the page held when it opened", async () => {
+test("8.4 the open board re-reads the work only when its news holds an arc, increment or question change: lines alone, or other records, redraw it from what it has; the board reads the work itself at once, and again for news past what the page held when it opened", async () => {
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   const increment = record("inc_1", "increment", { arc: "arc_1", title: "Draw lanes", objective: "Draw", body: "Draw", status: "active" });
   const start = Date.parse("2026-09-29T10:00:00Z");
@@ -98,7 +98,7 @@ test("3.9 the open board re-reads the work only when its news holds an arc, incr
   }
 });
 
-test("3.9 the board draws fresh from its own read of the work at once, without waiting on the page reading's first read of the whole history", async () => {
+test("8.4 the board draws fresh from its own read of the work at once, without waiting on the page reading's first read of the whole history", async () => {
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   const reading = scriptedReading();
   const asked = { boardArcs: 0 };
@@ -121,7 +121,7 @@ test("3.9 the board draws fresh from its own read of the work at once, without w
   }
 });
 
-test("3.9 a board told to start after the page's start reads nothing until then, drawing the kept board as refreshing, and then reads the work once, past all the page held by then", async () => {
+test("8.4 a board told to start after the page's start reads nothing until then, drawing the kept board as refreshing, and then reads the work once, past all the page held by then", async () => {
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   const view = { arc, increments: [], questions: [], state: "active" as const };
   const asked = { boardArcs: 0, holds: 0 };
@@ -153,7 +153,7 @@ test("3.9 a board told to start after the page's start reads nothing until then,
   }
 });
 
-test("3.9 news the page reading already held when the board opened reads no work beyond the board's own read", async () => {
+test("8.4 news the page reading already held when the board opened reads no work beyond the board's own read", async () => {
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   const asked = { boardArcs: 0 };
   const reads: BoardReads = {
@@ -176,7 +176,7 @@ test("3.9 news the page reading already held when the board opened reads no work
   }
 });
 
-test("3.12 the board reads live arcs and those closed yesterday and today; the Closed tab's Today and Yesterday draw from that, and 7 days or a From–to asks the library for its window when it changes, the kept board holding only the routine read", async () => {
+test("8.5 the board reads live arcs and those closed yesterday and today; the Closed tab's Today and Yesterday draw from that, and 7 days or a From–to asks the library for its window when it changes, the kept board holding only the routine read", async () => {
   const closedOn = (id: string, day: string) => ({ arc: record(id, "arc", { title: id, intent: "See the work", endState: "Shipped" }), increments: [], questions: [], state: "closed" as const, closed: day });
   const live = { arc: record("arc_live", "arc", { title: "live", intent: "See the work", endState: "Shipped" }), increments: [], questions: [], state: "active" as const };
   const asked: { board: DayWindow[]; closed: DayWindow[] } = { board: [], closed: [] };
@@ -221,7 +221,7 @@ test("3.12 the board reads live arcs and those closed yesterday and today; the C
   }
 });
 
-test("3.9 the board carries the library's waits for the owner or an event into its snapshot, and none is an empty reading (ADR-0938)", async () => {
+test("8.4 the board carries the library's waits for the owner or an event into its snapshot, and none is an empty reading (ADR-0938)", async () => {
   const reads = (waitsFor?: Record<string, { releaser: "owner"; note: string; holds: boolean }[]>) => ({
     changesSince: async () => ({ changes: [], cursor: 1 }), linesSince: async () => ({ lines: [], cursor: 0 }),
     projectTree: async () => ({ stories: [], arcs: [] }) as never, boardArcs: async () => [], closedArcs: async () => [],
@@ -232,7 +232,7 @@ test("3.9 the board carries the library's waits for the owner or an event into i
   assert.deepEqual((await readBoard("p", reads())).waitsFor, {}, "a library built before waits with a note gives none");
 });
 
-test("3.9 the board carries the library's repository cut-over into its snapshot, and a reads without one, or with none recorded, gives none", async () => {
+test("8.4 the board carries the library's repository cut-over into its snapshot, and a reads without one, or with none recorded, gives none", async () => {
   const reads = {
     changesSince: async () => ({ changes: [], cursor: 1 }), linesSince: async () => ({ lines: [], cursor: 0 }),
     projectTree: async () => ({ stories: [], arcs: [] }) as never, boardArcs: async () => [], closedArcs: async () => [],
@@ -248,7 +248,7 @@ test("3.9 the board carries the library's repository cut-over into its snapshot,
 
 const refusal = "record increment_x (increment) was written on schema version 4, which is newer than version 3.";
 
-test("3.1 a board whose first read is refused says so and keeps saying so when news that holds no work change reaches it while that read is on its way", async () => {
+test("9.1 a board whose first read is refused says so and keeps saying so when news that holds no work change reaches it while that read is on its way", async () => {
   let refuse!: (cause: Error) => void;
   let release!: (ms: number) => void;
   const gate = new Promise<number>((resolve) => { release = resolve; });
@@ -276,7 +276,7 @@ test("3.1 a board whose first read is refused says so and keeps saying so when n
   }
 });
 
-test("3.1 a board whose re-read for news that holds a work change is refused says so, keeping the board it last drew", async () => {
+test("9.1 a board whose re-read for news that holds a work change is refused says so, keeping the board it last drew", async () => {
   const arc = record("arc_1", "arc", { title: "Ship the board", intent: "See the work", endState: "Board shipped" });
   let calls = 0;
   const reads: BoardReads = {

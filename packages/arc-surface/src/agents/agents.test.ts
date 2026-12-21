@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boardLog } from "../testing/board-log.js";
-import type { BoardClaim, BoardSession } from "../board/board-log.js";
+import type { BoardClaim, BoardSession } from "../agents/board-log.js";
 import { agentsOnBoard } from "./agents.js";
 
 const start = Date.parse("2026-09-27T00:00:00Z");

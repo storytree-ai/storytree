@@ -1,4 +1,4 @@
-import type { BoardClaim, BoardSession } from "../board/board-log.js";
+import type { BoardClaim, BoardSession } from "../agents/board-log.js";
 import { boardLog } from "./board-log.js";
 import type { ArcSessions } from "../verbs/sessions.js";
 

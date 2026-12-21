@@ -61,7 +61,7 @@ test("21.1 in a lane whose fence cannot load, an entry whose stdin is a pipe lef
 
 test("21.1 in a lane whose fence cannot load, an entry whose stdin is written and then closed refuses with exit 2 at once, not after the 2 s read limit", async () => {
   const env = { ...process.env, STORYTREE_LANE_INCREMENT: "increment_pass", STORYTREE_COLD_BLIND_MODULE: path.join(DOOR, "no-such-cold-blind.ts") };
-  const timing = `import { writeSync } from "node:fs"; const began = Date.now(); process.on("exit", () => writeSync(2, "ELAPSED " + (Date.now() - began) + "\\n"));`;
+  const timing = `import { writeSync } from "node:fs"; let limitFired = false; const realSetTimeout = globalThis.setTimeout; globalThis.setTimeout = (callback, delay, ...rest) => realSetTimeout((...given) => { if (delay === 2000) limitFired = true; return callback(...given); }, delay, ...rest); process.on("exit", () => writeSync(2, "LIMIT_TIMER_FIRED " + limitFired + "\\n"));`;
   const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(timing)}`, ENTRY, "claude-code"], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
   let stderr = "";
   child.stderr.setEncoding("utf8");
@@ -73,6 +73,5 @@ test("21.1 in a lane whose fence cannot load, an entry whose stdin is written an
   assert.equal(signal, null, stderr);
   assert.equal(status, 2, stderr);
   assert.match(stderr, /COLD AND BLIND/);
-  const elapsed = Number(/ELAPSED (\d+)/.exec(stderr)?.[1]);
-  assert.ok(elapsed < 1900, `the closed stdin was read to its end, so the refusal waits for no time limit, but it took ${elapsed} ms: ${stderr}`);
+  assert.match(stderr, /LIMIT_TIMER_FIRED false/, `the closed stdin was read to its end, so the 2 s read limit never fires: ${stderr}`);
 });

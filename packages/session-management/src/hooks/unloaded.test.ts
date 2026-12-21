@@ -203,7 +203,7 @@ test("3.66 a hook process that cannot load, run under --test-guard by-agent with
 });
 
 function closedStdinRun(tail: string, input: string): Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
-  const script = `import { writeSync } from "node:fs"; const { refuseUnloaded } = await import(${JSON.stringify(new URL("./at-once.ts", import.meta.url).href)}); const began = Date.now(); process.on("exit", () => writeSync(2, "ELAPSED " + (Date.now() - began) + "\\n")); ${tail}`;
+  const script = `import { writeSync } from "node:fs"; const { refuseUnloaded } = await import(${JSON.stringify(new URL("./at-once.ts", import.meta.url).href)}); let limitFired = false; const realSetTimeout = globalThis.setTimeout; globalThis.setTimeout = (callback, delay, ...rest) => realSetTimeout((...given) => { if (delay === 2000) limitFired = true; return callback(...given); }, delay, ...rest); process.on("exit", () => writeSync(2, "LIMIT_TIMER_FIRED " + limitFired + "\\n")); ${tail}`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, "storytree-hook.ts", "claude-code", "--test-guard", "by-agent"], { cwd: path.dirname(fileURLToPath(import.meta.url)), stdio: ["pipe", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
@@ -223,8 +223,7 @@ test("3.66 a hook process that cannot load, whose stdin is written and then clos
   assert.equal(run.signal, null, run.stderr);
   assert.equal(run.status, 2, run.stderr);
   assert.ok(run.stderr.includes(missingLibrary.message), run.stderr);
-  const elapsed = Number(/ELAPSED (\d+)/.exec(run.stderr)?.[1]);
-  assert.ok(elapsed < 1500, `the closed stdin was read to its end, so the refusal waits for no time limit, but it took ${elapsed} ms: ${run.stderr}`);
+  assert.match(run.stderr, /LIMIT_TIMER_FIRED false/, `the closed stdin was read to its end, so the 2 s read limit never fires: ${run.stderr}`);
 });
 
 test("3.66 a hook process that cannot load leaves no time-limit timer pending once it has read its stdin", async () => {

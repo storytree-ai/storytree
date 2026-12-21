@@ -11,6 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 import * as unitRun from "./unit-run.mjs";
 import { clearUnitLimit, DEADLINE_GRACE_MS, recentPassTimes, recordTimings, runUnit, setUnitLimit, TEST_LIMIT_MS, testLimit, TIMING_ROWS_KEPT, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_FLOOR_MS, UNIT_LIMIT_MS, unitLimit, unitReason, unitTestLimit, withMacRetry } from "./unit-run.mjs";
 import { captured, fixture } from "./testing/unit-run-fixtures.mjs";
+import { git, repoRoot, write } from "./testing/test-scope-fixtures.mjs";
 
 test("each unit's time is added to the machine's timing history, outside the checkout", async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "unit-run-home-"));
@@ -306,6 +307,147 @@ test("4.24 · a unit whose test timed out at a learned limit names the test, the
   const reason = unitReason({ ms: 160_000, timedOut: false, unitLimitMs: 360_000, limitSource: "learned", testLimitMs: 150_000, testLimitSource: `learned for ${real} › 1.1 › answers`, tests: [{ file: real, name: "1.1 › answers", result: "fail", ms: 150_010, timedOut: true }] }, "/");
   assert.equal(reason, `160.0 s (limit 360 s, learned); timed out at the per-test limit of 150 s (learned for ${real} › 1.1 › answers): ${real} › 1.1 › answers`);
   assert.equal(unitReason({ ms: 61_000, timedOut: false, unitLimitMs: 180_000, testLimitMs: 60_000, testLimitSource: "default", tests: [{ file: real, name: "x", result: "fail", ms: 60_001, timedOut: true }] }, "/"), `61.0 s; timed out at the per-test limit of 60 s (default): ${real} › x`);
+});
+
+const suite = (what) => Array.from({ length: 8 }, (_, i) => `test("${what} ${i}", () => {});\n`).join("");
+
+function testRepository(t, files) {
+  const root = fixture(t, files);
+  const commit = () => {
+    git(root, "add", "-A");
+    git(root, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "step");
+  };
+  git(root, "init", "-q", "-b", "main");
+  commit();
+  const move = (from, to, added = "") => {
+    write(root, to, `${readFileSync(path.join(root, from), "utf8")}${added}`);
+    rmSync(path.join(root, from));
+  };
+  return { root, commit, move };
+}
+
+const before = "packages/forest/src/view/edge-marker.test.ts";
+const after = "packages/map-renderer/src/map/edge-marker.test.ts";
+
+test("4.43 · a test whose file was moved, once or several times, keeps the limit its passes and timeouts under the old paths earned, in a unit run and for files named on the command line", (t) => {
+  const [first, second, last] = ["packages/voice/src/a.test.ts", "packages/voice/src/b.test.ts", "packages/cli/src/c.test.ts"];
+  const { root, commit, move } = testRepository(t, { [before]: suite("marker"), [first]: suite("chain") });
+  move(before, after, `test("added with the move", () => {});\n`);
+  commit();
+  move(first, second);
+  commit();
+  move(second, last);
+  commit();
+  const home = testHistory(t, [
+    ...testPasses(before, "marked", 50_000, 50_000, 50_000, 50_000), ...testPasses(after, "marked", 40_000),
+    ...testPasses(first, "chained", 30_000, 30_000), ...testPasses(second, "chained", 45_000, 30_000), ...testPasses(last, "chained", 20_000),
+    ...testPasses(first, "slowed", 50_000, 50_000, 50_000, 50_000, 50_000), [last, "slowed", "fail", 150_000, true],
+  ]);
+  const moves = unitRun.movedTestFiles?.(root, { home });
+  const moved = { home, ...machine, moves };
+  assert.deepEqual(testLimit(after, "marked", moved), { ms: 150_000, source: "learned" });
+  assert.deepEqual(testLimit(last, "chained", moved), { ms: 135_000, source: "learned" });
+  assert.deepEqual(testLimit(last, "slowed", moved), { ms: 300_000, source: "learned, grown after 1 timeout" });
+  assert.deepEqual(unitTestLimit("packages/map-renderer", moved), { ms: 150_000, source: `learned for ${after} › marked` });
+  assert.deepEqual(unitTestLimit("packages/cli", moved), { ms: 300_000, source: `learned, grown after 1 timeout for ${last} › slowed` });
+  assert.deepEqual(unitRun.namedFilesLimit([after], moved).test, { ms: 150_000, source: `learned for ${after} › marked` });
+  assert.deepEqual(moves, new Map([[before, after], [first, last], [second, last]]));
+});
+
+test("4.43 · a run of a moved test at its new path is recorded as a run of a test already held", (t) => {
+  const { root, commit, move } = testRepository(t, { [before]: suite("marker") });
+  move(before, after);
+  commit();
+  const home = fixture(t, {});
+  const run = (file, name, ms) => ({ file, name, result: "pass", ms, timedOut: false });
+  recordTimings({}, { home, tests: [run(before, "held", 36_000)] });
+  recordTimings({}, { home, tests: [run(after, "held", 400), run(after, "never held", 400)], moves: unitRun.movedTestFiles?.(root, { home }) });
+  const rows = readFileSync(path.join(home, "test-timings.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(rows.map(({ file, test: name, ms }) => [file, name, ms]), [[before, "held", 36_000], [after, "held", 400]]);
+});
+
+test("4.43 · a path that is in the checkout again keeps its own rows", (t) => {
+  const [reused, elsewhere] = ["packages/voice/src/reused.test.ts", "packages/cli/src/elsewhere.test.ts"];
+  const [returned, away] = ["packages/voice/src/returned.test.ts", "packages/voice/src/away.test.ts"];
+  const { root, commit, move } = testRepository(t, { [reused]: suite("reused"), [returned]: suite("returned") });
+  move(reused, elsewhere);
+  move(returned, away);
+  commit();
+  move(away, returned);
+  commit();
+  write(root, reused, suite("a new file at the old path"));
+  const home = testHistory(t, [
+    ...testPasses(reused, "stays", 50_000, 50_000, 50_000, 50_000, 50_000),
+    ...testPasses(returned, "came back", 30_000, 30_000), ...testPasses(away, "came back", 45_000, 30_000, 30_000),
+  ]);
+  const moves = unitRun.movedTestFiles?.(root, { home });
+  const moved = { home, ...machine, moves };
+  assert.deepEqual(testLimit(returned, "came back", moved), { ms: 135_000, source: "learned" });
+  assert.deepEqual(testLimit(reused, "stays", moved), { ms: 150_000, source: "learned" });
+  assert.deepEqual(testLimit(elsewhere, "stays", moved), { ms: TEST_LIMIT_MS, source: "default" });
+  assert.deepEqual(moves, new Map([[away, returned]]));
+});
+
+test("4.43 · with no git, no repository or no rename recorded, a test's rows stay under the path they were kept at and the test at the new path has 60 s", (t) => {
+  const rows = testPasses(before, "marked", 50_000, 50_000, 50_000, 50_000, 50_000);
+  const stays = (root, why) => {
+    const home = testHistory(t, rows);
+    const moves = unitRun.movedTestFiles?.(root, { home });
+    assert.deepEqual(moves, new Map(), why);
+    assert.deepEqual(testLimit(after, "marked", { home, ...machine, moves }), { ms: TEST_LIMIT_MS, source: "default" }, why);
+    assert.deepEqual(testLimit(before, "marked", { home, ...machine, moves }), { ms: 150_000, source: "learned" }, why);
+  };
+  stays(fixture(t, { [after]: suite("marker") }), "no repository");
+
+  const unrecorded = testRepository(t, { [before]: suite("marker") });
+  rmSync(path.join(unrecorded.root, before));
+  write(unrecorded.root, after, suite("another file"));
+  unrecorded.commit();
+  stays(unrecorded.root, "no rename recorded");
+
+  const renamed = testRepository(t, { [before]: suite("marker") });
+  renamed.move(before, after);
+  renamed.commit();
+  assert.deepEqual(unitRun.movedTestFiles?.(renamed.root, { home: testHistory(t, rows) }), new Map([[before, after]]), "with git, this rename is found");
+  const searched = process.env.PATH;
+  process.env.PATH = fixture(t, {});
+  try {
+    stays(renamed.root, "no git");
+  } finally {
+    process.env.PATH = searched;
+  }
+});
+
+test("4.43 · pnpm test runs a moved test under the limit its passes under the old path earned, in its unit and named on the command line, and records its unit's run as one of a test already held", (t) => {
+  const from = "packages/old/src/moved.test.mjs";
+  const to = "packages/new/src/moved.test.mjs";
+  const { root, commit, move } = testRepository(t, {
+    "package.json": JSON.stringify({ name: "fixture", private: true }),
+    ".gitignore": ".pgtest/\n",
+    "packages/new/package.json": JSON.stringify({ name: "@x/new" }),
+    [from]: `import { test } from "node:test";\ntest("9.1 · moved", () => console.log("given " + process.execArgv.findLast((arg) => arg.startsWith("--test-timeout="))));\n`,
+  });
+  move(from, to);
+  commit();
+  const home = fixture(t, {});
+  const timings = path.join(home, "test-timings.jsonl");
+  const passed = { at: "2026-10-24T00:00:00.000Z", platform: process.platform, arch: process.arch, file: from, test: "9.1 · moved", result: "pass", ms: 50_000, timedOut: false };
+  writeFileSync(timings, `${JSON.stringify(passed)}\n`.repeat(5));
+  const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused" };
+  for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "STORYTREE_TEST_DEADLINE", "NODE_TEST_CONTEXT"]) delete env[name];
+  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const pnpmTest = (argv) => {
+    const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(root)} });`;
+    const run = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env, encoding: "utf8", timeout: 40_000 });
+    const output = `${run.stdout}${run.stderr}`;
+    assert.equal(run.status, 0, output);
+    return output;
+  };
+
+  assert.match(pnpmTest([to]), /given --test-timeout=150000\b/, "named on the command line");
+  assert.match(pnpmTest(["--full"]), /given --test-timeout=150000\b/, "in its unit");
+  const held = readFileSync(timings, "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((row) => row.file === to);
+  assert.deepEqual(held.map(({ test: name, result }) => [name, result]), [["9.1 · moved", "pass"]]);
 });
 
 test("4.1 a run of named files past its deadline says it was killed, naming the test still running", async (t) => {

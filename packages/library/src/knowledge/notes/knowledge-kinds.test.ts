@@ -101,6 +101,53 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await transactions.history(), before, "nothing was written");
   });
 
+  contract("33.6", "an agent role's skills list and omit-CLAUDE.md flag are saved and edited as given, removed when unset, and refused when the list is empty or not a list of non-empty names or the flag is not true or false", async ({ knowledge, transactions }) => {
+    const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
+    const agent = fullKinds(reading.id).agent!;
+    const skills = ["drive-and-capture-the-map", "plan-work"];
+
+    const saved = await knowledge.writeKnowledge("agent", { ...agent, skills, omitClaudeMd: true } as never);
+    assert.deepEqual(saved.fields.skills, skills, "skills saved as given");
+    assert.equal(saved.fields.omitClaudeMd, true, "the flag is saved as given");
+    const read = (await transactions.get(saved.id))?.fields;
+    assert.deepEqual(read?.skills, skills, "skills read back as given");
+    assert.equal(read?.omitClaudeMd, true, "the flag reads back as given");
+
+    const edited = (await knowledge.editNote(saved.id, { skills: ["escalate"], omitClaudeMd: false } as never))?.fields as Record<string, unknown> | undefined;
+    assert.deepEqual(edited?.skills, ["escalate"], "skills edited as given");
+    assert.equal(edited?.omitClaudeMd, false, "a flag edited to false stays false");
+
+    const removed = await knowledge.editNote(saved.id, { skills: undefined, omitClaudeMd: undefined } as never);
+    const stored = (await transactions.get(saved.id))?.fields ?? {};
+    assert.equal("skills" in (removed?.fields ?? {}), false, "skills removed when unset");
+    assert.equal("omitClaudeMd" in (removed?.fields ?? {}), false, "the flag removed when unset");
+    assert.equal("skills" in stored, false, "skills stay removed on reading back");
+    assert.equal("omitClaudeMd" in stored, false, "the flag stays removed on reading back");
+
+    const before = await transactions.history();
+    for (const [field, wrong, why] of [
+      ["skills", [], "an empty list"],
+      ["skills", "plan-work", "a name that is not in a list"],
+      ["skills", ["plan-work", ""], "an empty name"],
+      ["skills", [1], "a name that is not text"],
+      ["omitClaudeMd", "true", "text instead of true or false"],
+      ["omitClaudeMd", 1, "a number instead of true or false"],
+      ["omitClaudeMd", null, "null instead of true or false"],
+    ] as const) {
+      await assert.rejects(
+        knowledge.writeKnowledge("agent", { ...agent, [field]: wrong } as never),
+        (error: unknown) => error instanceof SchemaError && error.fields.includes(field),
+        `a new role with ${field} as ${why} is refused, naming the field`,
+      );
+      await assert.rejects(
+        knowledge.editNote(saved.id, { [field]: wrong } as never),
+        (error: unknown) => error instanceof SchemaError && error.fields.includes(field),
+        `an edit of ${field} to ${why} is refused, naming the field`,
+      );
+    }
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+  });
+
   contract("6.12", "a quality control check is saved with its question, the principles or guardrails it enforces and what graduated, each part with the day its trial started or it was struck and the arc a leak parks on, and refused without its question or enforcing none or anything else", async ({ knowledge, transactions }) => {
     const { principle, guardrail } = fullKinds("unused");
     const rule = await knowledge.writeKnowledge("principle", principle as never);

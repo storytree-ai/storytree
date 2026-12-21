@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { forestScene } from "../../../../../packages/forest/src/index.ts";
 import { workStates } from "../../../../../packages/arc-surface/src/index.ts";
-import { islandCoast } from "../../../../../packages/forest-world/src/geometry.ts";
+import { islandCoast } from "../../../../../packages/forest-world/src/door/geometry.ts";
 import { onLand, territories, territoryAt, type TerritoryMap } from "../../../../../packages/forest/src/territories/territories.ts";
 import { capabilityPlates } from "../../../../../packages/forest/src/view/nameplates.ts";
 import { relayout, cellEdges, islandScale, scaleCoast, scaleMap, withCodeless, CUT, OPEN, UNCLAIMED, type P } from "./layout-core.ts";

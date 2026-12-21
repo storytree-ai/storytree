@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { forestScene, selectionLanes } from "../../../../../packages/forest/src/index.ts";
 import { workStates } from "../../../../../packages/arc-surface/src/index.ts";
-import { islandCoast } from "../../../../../packages/forest-world/src/geometry.ts";
+import { islandCoast } from "../../../../../packages/forest-world/src/door/geometry.ts";
 import { territories } from "../../../../../packages/forest/src/territories/territories.ts";
 import { CUT } from "./layout-core.ts";
 

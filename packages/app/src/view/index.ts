@@ -49,6 +49,7 @@ interface Menu {
   waiting: string | undefined;
   switcherDrawn: string;
   tabs: Record<string, Tab>;
+  owing: Record<string, number>;
 }
 
 interface Switcher {
@@ -81,6 +82,7 @@ function createMenu(host: HTMLElement, options: MenuOptions): Menu {
     waiting: undefined,
     switcherDrawn: "",
     tabs: {},
+    owing: {},
   };
 }
 
@@ -96,6 +98,21 @@ function selectSection(m: Menu, next: string): void {
   m.tabs[next]?.open();
 }
 
+function trackReads<Args extends unknown[], Answer>(m: Menu, section: string, read: (...args: Args) => Promise<Answer>): (...args: Args) => Promise<Answer> {
+  return (...args) => {
+    const pane = m.menu.querySelector<HTMLElement>(`#app-${section}`)!;
+    const tracked = read(...args);
+    m.owing[section] = (m.owing[section] ?? 0) + 1;
+    pane.setAttribute("aria-busy", "true");
+    const answered = () => {
+      m.owing[section] = m.owing[section]! - 1;
+      if (m.owing[section] === 0) pane.removeAttribute("aria-busy");
+    };
+    tracked.then(answered, answered);
+    return tracked;
+  };
+}
+
 const close = (m: Menu): void => { m.menu.hidePopover(); };
 
 function mountSettingsParts(m: Menu) {
@@ -104,19 +121,21 @@ function mountSettingsParts(m: Menu) {
     readSettings: () => m.desktop!.storytree.readSettings(),
     saveSetting: (name, values) => m.desktop!.storytree.saveSetting(name, values),
   };
-  const sessionSettings = mountSettings(menu.querySelector<HTMLElement>('[data-app-settings="sessions"]')!, bridge, { returnFocus: gear, embedded: true, group: "sessions" });
+  const readIn = (section: string): SettingsBridge => ({ ...bridge, readSettings: trackReads(m, section, bridge.readSettings) });
+  const readDelegations = trackReads(m, "sessions", (name: string) => m.desktop!.storytree.standingDelegations(name));
+  const sessionSettings = mountSettings(menu.querySelector<HTMLElement>('[data-app-settings="sessions"]')!, readIn("sessions"), { returnFocus: gear, embedded: true, group: "sessions" });
   const decisionRights = mountDecisionRights(menu.querySelector<HTMLElement>("[data-app-decision-rights]")!,
-    async () => m.shown === undefined ? undefined : m.desktop!.storytree.standingDelegations(m.shown));
+    async () => m.shown === undefined ? undefined : readDelegations(m.shown));
   const sessions = {
     open(): void { sessionSettings.open(); decisionRights.open(); },
     close(): void { sessionSettings.close(); decisionRights.close(); },
     stop(): void { sessionSettings.stop(); decisionRights.stop(); },
   };
-  const library = mountSettings(menu.querySelector<HTMLElement>('[data-app-settings="library"]')!, bridge, { returnFocus: gear, embedded: true, group: "library" });
+  const library = mountSettings(menu.querySelector<HTMLElement>('[data-app-settings="library"]')!, readIn("library"), { returnFocus: gear, embedded: true, group: "library" });
   const journey = options.mountJourney?.(menu.querySelector<HTMLElement>("[data-app-journey]")!);
   if (journey === undefined) menu.querySelector<HTMLElement>('[data-app-section="sharing"]')!.hidden = true;
   const surfaces = mountSurfaces(menu.querySelector<HTMLElement>("[data-app-surfaces]")!, {
-    readSurfaces: () => m.desktop!.storytree.readSurfaces(),
+    readSurfaces: trackReads(m, "surfaces", () => m.desktop!.storytree.readSurfaces()),
     saveSurface: (words) => m.desktop!.storytree.saveSurface(words),
   }, options.onSurfacesChanged);
   return { sessions, library, journey, surfaces };

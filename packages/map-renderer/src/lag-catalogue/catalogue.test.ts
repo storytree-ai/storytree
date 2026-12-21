@@ -29,7 +29,7 @@ test("13.1 the lag catalogue names each action by what it opens, picks its islan
 
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
   assert.deepEqual([...by.keys()], ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "switch-to-library", "switch-to-stories", "close-panel",
-    "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
+    "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question", "open-app-menu", "open-teaching-journal", "open-menu-section", "open-feedback", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
   assert.deepEqual(["open-fewest-island", "open-most-island", "open-named-island"].map(name => by.get(name)!.perform),
     [[{ kind: "island", island: "fewest" }], [{ kind: "island", island: "most" }], [{ kind: "island", island: { story: "The library" } }]]);
   assert.deepEqual(by.get("open-named-island")!.settled, { selected: "island", panel: "open", still: true });
@@ -186,4 +186,65 @@ test("13.1 · the lag catalogue judges a part picked by the open panel showing a
   assert.equal(isSettled({ away: false, still: true }, { ...page, away: false, still: false }), false, "the glide back is not over");
   assert.equal(isSettled({}, { ...page, away: true }), true, "an action naming neither is not held by them");
   assert.equal(isSettled({ panel: "open", still: true }, { ...page, part: undefined }), true);
+});
+
+test("13.1 · the lag catalogue times opening the app menu, the teaching journal, a menu section and the feedback corner, each named in the field and owned by the contract that draws it", () => {
+  const by = new Map(CATALOGUE.map(action => [action.name, action]));
+  const reset = by.get("hover-sweep")!.setup;
+  const menuDrawn = { kind: "wait", until: { menu: "drawn" } };
+  const owners = {
+    "open-app-menu": { capability: "capability_dbafdca3d022", contract: "contract_7fe3a26af563" },
+    "open-teaching-journal": { capability: "capability_197728799767", contract: "contract_16c0349a3abd" },
+    "open-menu-section": { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" },
+    "open-feedback": { capability: "capability_5316acb58631", contract: "contract_434965e140b6" },
+  };
+  const performs = {
+    "open-app-menu": [{ kind: "click", selector: ".app-gear" }],
+    "open-teaching-journal": [{ kind: "click", selector: "[data-app-section=help]" }],
+    "open-menu-section": [{ kind: "click", selector: "[data-app-section=sessions]" }],
+    "open-feedback": [{ kind: "click", selector: ".feedback-corner [data-corner-button]" }],
+  };
+  const settled = { "open-app-menu": { menu: "drawn" }, "open-teaching-journal": { journal: "shown" }, "open-menu-section": { section: "sessions" }, "open-feedback": { feedback: "shown" } };
+  for (const name of ["open-app-menu", "open-teaching-journal", "open-menu-section", "open-feedback"] as const) {
+    const action = by.get(name);
+    assert.ok(action !== undefined, `${name} is in the catalogue`);
+    assert.deepEqual([action.perform, action.settled, action.field, action.owner, action.budget, action.limitMs],
+      [performs[name], settled[name], name, owners[name], DEFAULT_BUDGET, 10_000], name);
+  }
+  assert.deepEqual(by.get("open-app-menu")!.setup, reset);
+  assert.deepEqual(by.get("open-feedback")!.setup, reset);
+  for (const name of ["open-teaching-journal", "open-menu-section"]) {
+    const setup = by.get(name)!.setup;
+    assert.deepEqual(setup.slice(0, reset.length), reset, `${name} starts from the reset`);
+    assert.ok(setup.some(step => step.kind === "click" && step.selector === ".app-gear"), `${name} opens the menu first`);
+    assert.deepEqual(setup.at(-1), menuDrawn, `${name} waits for the menu's section to be drawn`);
+  }
+  const order = CATALOGUE.map(action => action.name);
+  assert.deepEqual(order.slice(order.indexOf("open-arc-question") + 1, order.indexOf("hover-sweep")), ["open-app-menu", "open-teaching-journal", "open-menu-section", "open-feedback"]);
+});
+
+test("13.1 · the lag catalogue judges the menu opened by a section drawn, a section opened by that section drawn, and the journal and the feedback corner by being shown", () => {
+  const page: PageState = { selected: undefined, note: undefined, panelOpen: false, mode: "forest", sessionSelected: false, still: true, progress: false, startSettled: true };
+  assert.equal(isSettled({ menu: "drawn" }, page), false, "no menu is open");
+  assert.equal(isSettled({ menu: "drawn" }, { ...page, menu: "projects" }), false, "the section's pane is not drawn");
+  assert.equal(isSettled({ menu: "drawn" }, { ...page, menu: "projects", menuDrawn: false }), false, "its reads are still pending");
+  assert.equal(isSettled({ menu: "drawn" }, { ...page, menuDrawn: true }), false, "a pane drawn in a menu that is closed");
+  assert.equal(isSettled({ menu: "drawn" }, { ...page, menu: "projects", menuDrawn: true }), true);
+
+  assert.equal(isSettled({ section: "sessions" }, page), false);
+  assert.equal(isSettled({ section: "sessions" }, { ...page, menu: "projects", menuDrawn: true }), false, "another section is on show");
+  assert.equal(isSettled({ section: "sessions" }, { ...page, menu: "sessions", menuDrawn: false }), false, "the section's reads are pending");
+  assert.equal(isSettled({ section: "sessions" }, { ...page, menu: "sessions" }), false, "no word that it is drawn");
+  assert.equal(isSettled({ section: "sessions" }, { ...page, menu: "sessions", menuDrawn: true }), true);
+  assert.equal(isSettled({ section: "library" }, { ...page, menu: "sessions", menuDrawn: true }), false, "the section named is the one that counts");
+
+  assert.equal(isSettled({ journal: "shown" }, page), false);
+  assert.equal(isSettled({ journal: "shown" }, { ...page, journal: false }), false);
+  assert.equal(isSettled({ journal: "shown" }, { ...page, journal: true }), true);
+  assert.equal(isSettled({ feedback: "shown" }, page), false);
+  assert.equal(isSettled({ feedback: "shown" }, { ...page, feedback: false }), false);
+  assert.equal(isSettled({ feedback: "shown" }, { ...page, feedback: true }), true);
+
+  assert.equal(isSettled({}, { ...page, menu: "sessions", menuDrawn: false, journal: false, feedback: false }), true, "an action naming none of them is not held by them");
+  assert.equal(isSettled({ journal: "shown", still: true }, { ...page, journal: true, still: false }), false, "the glide is not over");
 });

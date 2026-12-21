@@ -34,10 +34,14 @@ function fakeLibrary() {
 
 const named = [
   "contract_121f0ad943ef",
+  "contract_16c0349a3abd",
   "contract_3f6478fe4115",
   "contract_42255f86bb07",
+  "contract_434965e140b6",
   "contract_67d023b8c77f",
   "contract_7c6061e3f4cf",
+  "contract_7fe3a26af563",
+  "contract_896cc49b26c7",
   "contract_b36003348949",
   "contract_c1a39674d85d",
   "contract_c58268454e54",

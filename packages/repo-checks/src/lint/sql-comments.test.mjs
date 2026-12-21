@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 import { sqlCommentProblems } from "./sql-comments.mjs";
 
 const GRANTS_PATH = "packages/library-host/src/cloud-session-leases-grants.sql";

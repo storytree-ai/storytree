@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp, retryStep } from "@storytree/test-waits";
 
 import storytreePlugin from "../eslint-rules/index.mjs";
-import { lint, RULES } from "./lint.mjs";
+import { lint, RULES } from "./index.mjs";
 import * as oxlint from "./oxlint.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
 

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 const words = 'Some lanes could not be drawn. Island health and selection are still available.';
 const outcome = (stdout: string): unknown => JSON.parse(stdout.trim().split('\n').at(-1)!);
 
-test('4.35, 4.45 · in a real browser, a sheet opened, closed and opened again shows its lanes notice, and React reports no root unmounted mid-render; a host that shows the notice itself is told it and gets none laid over the sheet', { timeout: 150_000 }, async () => {
+test('3.22, 3.26 · in a real browser, a sheet opened, closed and opened again shows its lanes notice, and React reports no root unmounted mid-render; a host that shows the notice itself is told it and gets none laid over the sheet', { timeout: 150_000 }, async () => {
   const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'packages/forest-world/testing/sheet-overlays/reopen.mjs', '--smoke'], {
     cwd: fileURLToPath(new URL('../../../..', import.meta.url)), timeout: 140_000,
     env: { ...process.env, CAPTURE_CHANNEL: process.env.CAPTURE_CHANNEL ?? 'chrome' },
@@ -15,7 +15,7 @@ test('4.35, 4.45 · in a real browser, a sheet opened, closed and opened again s
   assert.deepEqual(outcome(stdout), { notices: [words], laid: [], reported: [{ text: words, issue: true }], errors: 0 });
 });
 
-test('4.47 · in a real browser, a host that turns the big sphere through its group keeps the pose it set last: a render the canvas commits after that turn never puts back the pose the render read', { timeout: 150_000 }, async () => {
+test('3.28 · in a real browser, a host that turns the big sphere through its group keeps the pose it set last: a render the canvas commits after that turn never puts back the pose the render read', { timeout: 150_000 }, async () => {
   const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'packages/forest-world/testing/sheet-overlays/turning.mjs'], {
     cwd: fileURLToPath(new URL('../../../..', import.meta.url)), timeout: 140_000,
     env: { ...process.env, CAPTURE_CHANNEL: process.env.CAPTURE_CHANNEL ?? 'chrome' },

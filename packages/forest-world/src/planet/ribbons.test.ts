@@ -35,7 +35,7 @@ const covers = (geometry: BufferGeometry, x: number, z: number) => {
   return false;
 };
 
-test('4.44 · the line at rest is one solid ribbon over each stretch, as wide across the route as the stretch is at the lane scale, with rounded ends', () => {
+test('3.25 · the line at rest is one solid ribbon over each stretch, as wide across the route as the stretch is at the lane scale, with rounded ends', () => {
   for (const scale of [1, 2]) {
     const geometry = ribbons.laneRest(stretches, scale);
     for (const { points, width } of stretches) {
@@ -55,7 +55,7 @@ test('4.44 · the line at rest is one solid ribbon over each stretch, as wide ac
   assert.equal(ribbons.laneRest(stretches).getAttribute('position').count, ribbons.laneRest(stretches, 1).getAttribute('position').count, 'scale 1 is the default');
 });
 
-test('4.44 · on a bent, unevenly sampled stretch the ribbon covers the whole route, its bend included, and stops at the stretch\'s width either side of it', () => {
+test('3.25 · on a bent, unevenly sampled stretch the ribbon covers the whole route, its bend included, and stops at the stretch\'s width either side of it', () => {
   const spots: [number, number][] = [[0, 0], [0.3, 0], [2, 0], [2, 0.6], [2, 3]];
   const points = spots.map(([x, z]) => new Vector3(x, 100, z));
   const bent: RestStretch = { id: 'bent', pairs: 2, width: 0.2, points, along: [0, 0.3, 2, 2.6, 5], length: 5, islands: [['a', 'b'] as const] };
@@ -67,7 +67,7 @@ test('4.44 · on a bent, unevenly sampled stretch the ribbon covers the whole ro
   geometry.dispose();
 });
 
-test('4.44 · the resting line is in the lane blue at 0.78, dimmed to 0.38 while a story is selected and hidden, stretch by stretch, while its islands rise', () => {
+test('3.25 · the resting line is in the lane blue at 0.78, dimmed to 0.38 while a story is selected and hidden, stretch by stretch, while its islands rise', () => {
   const geometry = ribbons.laneRest(stretches, 2), material = ribbons.laneRestMaterial();
   const shown = geometry.getAttribute('shown');
   assert.equal(`#${material.uniforms.uColour!.value.getHexString()}`, SEA_LANE);
@@ -88,7 +88,7 @@ test('4.44 · the resting line is in the lane blue at 0.78, dimmed to 0.38 while
   material.dispose();
 });
 
-test('4.44 · zoomed out, the fills scale with the lane scale and the map\'s pixel reading is the drawing\'s own units a pixel across', () => {
+test('3.25 · zoomed out, the fills scale with the lane scale and the map\'s pixel reading is the drawing\'s own units a pixel across', () => {
   const geometry = ribbons.laneRest(stretches, 2);
   const lane = laneMaterial(SEA_LANE, 1);
   drawLane(lane, 1, 0, 10, 8);
@@ -113,7 +113,7 @@ test('4.44 · zoomed out, the fills scale with the lane scale and the map\'s pix
   lane.dispose();
 });
 
-test('4.44 · neither the resting line nor a strand draws under 1.2 px: each material carries the least width, 1.2 pixels of ground, set by what the draw is told of the zoom and none when it is told nothing', () => {
+test('3.25 · neither the resting line nor a strand draws under 1.2 px: each material carries the least width, 1.2 pixels of ground, set by what the draw is told of the zoom and none when it is told nothing', () => {
   const lane = laneMaterial(SEA_LANE, 1);
   assert.equal(lane.uniforms.uMin!.value, 0, 'no floor before it is told the zoom');
   drawLane(lane, 1, 0, 10, 2, 0.5);

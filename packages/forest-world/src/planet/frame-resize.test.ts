@@ -21,7 +21,7 @@ async function canvasBundle(): Promise<string> {
 
 type Step = { canvas: number; frame: number; drawn: number; before: { left: number; right: number }; after: { left: number; right: number } };
 
-test('4.43 · the sidebar beside the map hidden or shown, or the map narrowed from its right, the canvas is at its frame\'s new size and drawn, the island kept from the edge that did not move, before the frame is painted', { timeout: 120_000 }, async t => {
+test('3.24 · the sidebar beside the map hidden or shown, or the map narrowed from its right, the canvas is at its frame\'s new size and drawn, the island kept from the edge that did not move, before the frame is painted', { timeout: 120_000 }, async t => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 }, deviceScaleFactor: 1 });

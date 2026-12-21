@@ -41,7 +41,7 @@ export function rootReads(root, runs) {
 
 export const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await))$/;
 
-export function withoutComments(text, { blankLiterals = false } = {}) {
+export function withoutComments(text, { blankLiterals = false, blankStrings = false } = {}) {
   let out = "";
   let i = 0;
   const braces = [];
@@ -49,7 +49,7 @@ export function withoutComments(text, { blankLiterals = false } = {}) {
   const copyString = (start) => {
     const quote = text[start];
     const closed = text[i - 1] === quote;
-    out += blankLiterals ? quote + (closed ? quote : "") : text.slice(start, i);
+    out += blankLiterals || blankStrings ? quote + (closed ? quote : "") : text.slice(start, i);
   };
   const copyTemplate = (start) => {
     const piece = text.slice(start, i);
@@ -110,7 +110,7 @@ export function withoutComments(text, { blankLiterals = false } = {}) {
 
 export function unreadableImport(text, file) {
   const stripped = (OUTSIDE_WORKSPACE_IMPORTS[file] ?? []).reduce((rest, call) => rest.replaceAll(call, ""), text);
-  return UNREADABLE_CALL.test(withoutComments(stripped, { blankLiterals: true })) || UNREADABLE_URL.test(withoutComments(stripped));
+  return UNREADABLE_CALL.test(withoutComments(stripped, { blankLiterals: true })) || UNREADABLE_URL.test(withoutComments(stripped, { blankStrings: true }));
 }
 
 export function full(reason) {

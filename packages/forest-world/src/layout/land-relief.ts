@@ -1,4 +1,4 @@
-import { LAND_SCALE } from './land-per-capability.js';
+import { LAND_SCALE } from './ground/index.js';
 
 const WAVE_WEIGHTS: readonly number[] = [1.0, 0.6, 0.32];
 

@@ -7,10 +7,10 @@ import {
   outsetLoop,
   type BoundarySeg,
   type Pt,
-} from './core/index.js';
+} from '../core/index.js';
 
-import { LAND_SCALE } from './land-per-capability.js';
-import type { InstanceDescriptor, Transform3D } from './descriptors.js';
+import { LAND_SCALE } from './ground/index.js';
+import type { InstanceDescriptor, Transform3D } from './ground/index.js';
 
 export interface CoastPoint {
   x: number;

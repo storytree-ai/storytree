@@ -1,10 +1,5 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
-import type { CoastPoint } from '../coast-clip.js';
-import { islandOwn, type ForestScene } from '../scene.js';
-import { onIslandSurface } from './island-surface.js';
-import { laneRoutes, type LaneRoute, type LitLink } from './lanes.js';
-import type { PlanetPathways } from './pathways.js';
-import { plateTransform, type PlanetSpot } from './planet.js';
+import { type CoastPoint, islandOwn, type ForestScene, onIslandSurface, laneRoutes, type LaneRoute, type LitLink, type PlanetPathways, plateTransform, type PlanetSpot } from '../layout/index.js';
 
 type P = { x: number; z: number };
 

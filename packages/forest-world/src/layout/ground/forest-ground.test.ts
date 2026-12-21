@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ForestScene, PlacedTree, TreeForm } from "../scene.js";
-import { forestDescriptors } from "./forest-ground.js";
+import { forestDescriptors } from "./index.js";
 
 const tree = (capability: string | undefined, form: TreeForm): PlacedTree => ({ capability, form, contracts: 0 });
 

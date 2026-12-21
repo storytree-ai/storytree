@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FrontSide, Mesh, MeshBasicMaterial, Raycaster, Vector3, type Intersection, type Object3D } from 'three';
-import type { InstanceDescriptor } from '../descriptors.js';
-import { clipToCoast, rimLoops, SHIPPED_COAST } from '../coast-clip.js';
-import { forestDescriptors } from '../forest-ground/forest-ground.js';
+import type { InstanceDescriptor } from './ground/descriptors.js';
+import { clipToCoast, rimLoops, SHIPPED_COAST } from './coast-clip.js';
+import { forestDescriptors } from './ground/forest-ground.js';
 import { ISLAND_DEPTH_INSET, islandSurface, onIslandSurface } from './island-surface.js';
 import { PLATE_CLEARANCE } from './planet.js';
 

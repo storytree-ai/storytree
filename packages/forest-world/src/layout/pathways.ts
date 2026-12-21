@@ -1,9 +1,9 @@
-import { islandOwn, type ForestScene, type Island } from '../scene.js';
+import { islandOwn, type ForestScene, type Island } from './scene.js';
 import { Quaternion, Vector3 } from 'three';
-import { clipToCoast, rimLoops, SHIPPED_COAST, type CoastPoint } from '../coast-clip.js';
-import { routeTrails, type TrailEdgeIn, type TrailEdgeOut, type TrailIsland, type TrailNetwork, type TrailSegment, type TrailTuning } from '../core/routing.js';
-import { forestDescriptors } from '../forest-ground/forest-ground.js';
-import type { Descriptor3D, InstanceDescriptor } from '../descriptors.js';
+import { clipToCoast, rimLoops, SHIPPED_COAST, type CoastPoint } from './coast-clip.js';
+import { routeTrails, type TrailEdgeIn, type TrailEdgeOut, type TrailIsland, type TrailNetwork, type TrailSegment, type TrailTuning } from '../core/index.js';
+import { forestDescriptors } from './ground/index.js';
+import type { Descriptor3D, InstanceDescriptor } from './ground/index.js';
 import { onIslandSurface } from './island-surface.js';
 import { plateTransform, type PlanetSpot } from './planet.js';
 import { SEA_LANE_CAP } from './lanes.js';

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { landHeightRange } from '../land-relief.js';
-import { SHORE_DIP } from '../shore-fall.js';
+import { landHeightRange } from './land-relief.js';
+import { SHORE_DIP } from './shore-fall.js';
 import { plateTransform } from './planet.js';
 
 const up = new Vector3(0, 1, 0);

@@ -1,1 +1,1 @@
-export * from "../scene.js";
+export * from "../layout/scene.js";

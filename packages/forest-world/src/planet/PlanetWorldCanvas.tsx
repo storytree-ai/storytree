@@ -3,18 +3,12 @@ import { Canvas, flushSync as flushRoot, useFrame, useStore, useThree, type Root
 import { flushSync } from 'react-dom';
 import { Html, OrbitControls } from '@react-three/drei';
 import { Vector3, type Group, type PerspectiveCamera } from 'three';
-import type { ForestScene, Island, Store } from '../scene.js';
+import { type ForestScene, type Island, type Store, type PathwayDrawing, type PlanetPathwayPlate, drawnAtOnce, islandDocks, pageRoadRouter, roadsWhenRouted, type IslandDock, restLanes, type LitLink, type Descriptor3D, plateTransform, type PlanetSpot, disposeIslandSurface, hollowIsland, islandSurface, PLATE_CLEARANCE } from '../layout/index.js';
 import { storeLayout, tableNameSizes } from './store.js';
-import type { PathwayDrawing, PlanetPathwayPlate } from './pathways.js';
-import { drawnAtOnce, islandDocks, pageRoadRouter, roadsWhenRouted, type IslandDock } from './road-routing.js';
 import { RestLanes, SelectionLanes } from './PlanetTrailRibbons.js';
-import { restLanes, type LitLink } from './lanes.js';
 import { litIsland, portMarks, seaLanes, type SeaPort } from './ports.js';
-import type { Descriptor3D } from '../descriptors.js';
 import { EXACT_COLOUR_CANVAS_PROPS } from '../exact-colour.js';
 import { SHIPPED_ELEVATION_DEG } from './camera.js';
-import { plateTransform, type PlanetSpot } from './planet.js';
-import { disposeIslandSurface, hollowIsland, islandSurface } from './island-surface.js';
 import { applyPlanetSideOffset, orthographicZoomFor, wheelFloor, type FramingViewport } from './camera.js';
 import { GrowthProvider, usePlanetGrowth, type PlanetGrowth } from './PlanetGrowth.js';
 import { plateGrowth } from './growth.js';
@@ -22,14 +16,13 @@ import { paintWhileSeen, startingFrameloop, viewportWatch, type ViewportWatch } 
 import { redrawOnRestore } from './redraw-on-restore.js';
 import { globeExterior, type PlanetSurfaceVisibility } from './exterior.js';
 import { applySheetEye, SHEET_FOV, sheetKeptOnResize, SHEET_LAND_LIFT, SHEET_LAND_THICKNESS, SHEET_RADIUS, sheetDepthRange, SheetGlass, SheetLights, type SheetExtent } from './sheet.js';
-import { PLATE_CLEARANCE } from './planet.js';
 
-export type { PlanetSpot } from './planet.js';
-export { plateTransform, PLATE_CLEARANCE } from './planet.js';
-export { islandNormal, onIslandSurface } from './island-surface.js';
+export type { PlanetSpot } from '../layout/index.js';
+export { plateTransform, PLATE_CLEARANCE } from '../layout/index.js';
+export { islandNormal, onIslandSurface } from '../layout/index.js';
 export { applyPlanetSideOffset } from './camera.js';
 export { SHIPPED_ELEVATION_DEG } from './camera.js';
-export type { IslandDock } from './road-routing.js';
+export type { IslandDock } from '../layout/index.js';
 export { usePlanetGrowth, type GrowthReader, type PlanetGrowth } from './PlanetGrowth.js';
 export { crossingLength, growthMoment, growthPlan, type GrowthOptions, type GrowthPlan, type GrowthStage } from './growth.js';
 

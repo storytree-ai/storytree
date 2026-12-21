@@ -3,6 +3,7 @@ name: code-reviewer
 description: "Quality control on the code slice of one green change before the gate: a fresh-context reviewer that answers the code slice's checks, the out-of-kind check and each contract its brief requires and any other it finds the change bears on (met or not) from its slice's brief alone, and records what it finds in the QA ledger; it drives no guardrail.\n"
 model: sonnet
 effort: medium
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "code-reviewer" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

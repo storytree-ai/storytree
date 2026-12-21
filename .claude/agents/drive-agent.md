@@ -3,6 +3,8 @@ name: drive-agent
 description: "Drives and judges every app guardrail one review lists, from a fresh context: briefed from the increment and the drives' checks, it brings the real app to the state each check names, captures it and writes each verdict itself against the check's fixed criteria.\n"
 model: sonnet
 effort: medium
+skills: drive-and-capture-the-map
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "drive-agent" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

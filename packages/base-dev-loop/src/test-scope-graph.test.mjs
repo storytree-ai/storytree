@@ -875,6 +875,26 @@ test("2.18 · unreadableImport reads import( and require( text outside literals 
   assert.equal(unreadableImport("const m = import('./x.mjs');", "a.mjs"), false);
 });
 
+test("2.18 · a file whose only new URL(`./${x}` text sits inside a double- or single-quoted string widens nothing", (t) => {
+  const quoted = decider(readerWorkspace(t, { "src/reader.mjs": "export const a = \"new URL(`./${x}`, import.meta.url)\";\nexport const b = 'new URL(`./${x}`, import.meta.url)';\n" }))("packages/reader/src/other.mjs");
+  assert.deepEqual(shape(quoted), OTHER_ONLY, quoted.reason);
+  assert.ok(!scopeLine(quoted).includes("packages/reader/src/reader.mjs"), scopeLine(quoted));
+});
+
+test("2.10 · a real new URL(`./${x}`, import.meta.url) beside a quoted string holding the same text still widens its package", (t) => {
+  const beside = decider(readerWorkspace(t, { "src/reader.mjs": "export const doc = 'new URL(`./${x}`, import.meta.url)';\nexport const find = (x) => new URL(`./${x}`, import.meta.url);\n" }))("packages/reader/src/other.mjs");
+  assert.deepEqual(beside.select["packages/reader"], ["packages/reader/src/other.test.mjs", "packages/reader/src/reader.test.mjs"], beside.reason);
+  assert.ok(scopeLine(beside).includes("packages/reader/src/reader.mjs"), scopeLine(beside));
+});
+
+test("2.18 · unreadableImport is false for new URL(`./${x}` text held in a double- or single-quoted string and true for the same text as code", () => {
+  const unreadableImport = sourceText.unreadableImport;
+  assert.equal(typeof unreadableImport, "function", "source-text.mjs must export unreadableImport");
+  assert.equal(unreadableImport("const a = \"new URL(`./${x}`, import.meta.url)\";", "a.mjs"), false);
+  assert.equal(unreadableImport("const a = 'new URL(`./${x}`, import.meta.url)';", "a.mjs"), false);
+  assert.equal(unreadableImport("const a = new URL(`./${x}`, import.meta.url);", "a.mjs"), true);
+});
+
 test("2.18 · withoutComments keeps a template's final literal part and its closing backtick in plain mode, and keeps only the closing backtick in blank mode", () => {
   const withoutComments = sourceText.withoutComments;
   assert.equal(typeof withoutComments, "function", "source-text.mjs must export withoutComments");

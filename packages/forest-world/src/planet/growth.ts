@@ -1,6 +1,4 @@
-import { islandOwn, type ForestScene } from '../scene.js';
-import { roadDrawSeconds } from './lanes.js';
-import type { PlanetPathways } from './pathways.js';
+import { islandOwn, type ForestScene, roadDrawSeconds, type PlanetPathways } from '../layout/index.js';
 
 export interface GrowthWindow { start: number; seconds: number }
 

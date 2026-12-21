@@ -5,9 +5,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
-import type { ForestScene } from "../scene.js";
-import type { PlanetSpot } from "../planet/planet.js";
-import { pathwayRouting, routePlanet } from "../planet/pathways.js";
+import { type ForestScene, type PlanetSpot, pathwayRouting, routePlanet } from "../layout/index.js";
 
 export type LayoutSeed = "five-story-row" | "code-survey";
 

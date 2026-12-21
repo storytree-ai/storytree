@@ -1,9 +1,9 @@
-export { parcelCellsFrom } from "../parcel-cells.js";
-export { clipToCoast, rimLoops, SHIPPED_COAST } from "../coast-clip.js";
-export { plateTransform, PLATE_CLEARANCE } from "../planet/planet.js";
-export { islandSurface } from "../planet/island-surface.js";
-export { buildPlanetPathways, islandCoast, islandCoastReach, planetPathwayDrawing } from "../planet/pathways.js";
-export { routeTrails, trailFillWidth } from "../core/routing.js";
-export { laneDrawSeconds, laneProgress, laneRoutes, laneShown, SEA_LANE, SEA_LANE_FILL, type LaneRoute, type LitLink } from "../planet/lanes.js";
+export { parcelCellsFrom } from "../layout/index.js";
+export { clipToCoast, rimLoops, SHIPPED_COAST } from "../layout/index.js";
+export { plateTransform, PLATE_CLEARANCE } from "../layout/index.js";
+export { islandSurface } from "../layout/index.js";
+export { buildPlanetPathways, islandCoast, islandCoastReach, planetPathwayDrawing } from "../layout/index.js";
+export { routeTrails, trailFillWidth } from "../layout/index.js";
+export { laneDrawSeconds, laneProgress, laneRoutes, laneShown, SEA_LANE, SEA_LANE_FILL, type LaneRoute, type LitLink } from "../layout/index.js";
 export { RIBBON_GROUND_SCALE } from "../trail-ribbon-width.js";
 export { crossingLength, growthMoment, growthNow, growthPlan, growthProgress, linkKey, plateGrowth, type GrowthOptions, type GrowthPlan, type GrowthStage, type GrowthWindow } from "../planet/growth.js";

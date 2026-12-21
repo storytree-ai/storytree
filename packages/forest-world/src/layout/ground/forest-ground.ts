@@ -18,9 +18,9 @@ import {
   type Pt,
   type RelaxedCell,
   type SceneStatus,
-} from "../core/index.js";
-import type { Descriptor3D, InstanceDescriptor, Transform3D } from "../descriptors.js";
-import { LAND_AREA_PER_CAPABILITY, sizeIslandsByCapability } from "../land-per-capability.js";
+} from "../../core/index.js";
+import type { Descriptor3D, InstanceDescriptor, Transform3D } from "./descriptors.js";
+import { LAND_AREA_PER_CAPABILITY, sizeIslandsByCapability } from "./land-per-capability.js";
 
 export const GROUND_PER_PLACE = 110;
 

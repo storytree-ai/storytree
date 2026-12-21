@@ -1,5 +1,5 @@
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, FrontSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, ShapeUtils, Vector2, Vector3 } from 'three';
-import type { CoastPoint } from '../coast-clip.js';
+import type { CoastPoint } from './coast-clip.js';
 import { PLATE_CLEARANCE } from './planet.js';
 
 export const ISLAND_GROUND_COLOUR = '#edf3f5';

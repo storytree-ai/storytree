@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ForestScene, Island } from '../scene.js';
+import type { ForestScene, Island } from './scene.js';
 import { planetPathwayDrawing, routePlanet, type CrossRouting, type PathwayDrawing, type PlanetNetworks } from './pathways.js';
 import { drawnAtOnce, islandDocks, roadsWhenRouted, routedDrawing, routeInWorker, type RoadRouter, type RoadWorker } from './road-routing.js';
-import { SHEET_RADIUS, sheetSpot } from './sheet.js';
+import { SHEET_RADIUS, sheetSpot } from '../planet/sheet.js';
 import { plateTransform, type PlanetSpot } from './planet.js';
 import { answerRouting } from './road-worker.js';
 

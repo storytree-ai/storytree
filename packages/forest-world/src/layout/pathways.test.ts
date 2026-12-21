@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import type { ForestScene, Island } from '../scene.js';
-import { buildPlanetPathways, planetPathwayDrawing } from './pathways.js';
-import { plateTransform, PLATE_CLEARANCE } from './planet.js';
-import { onIslandSurface } from './island-surface.js';
+import type { ForestScene, Island } from './scene.js';
+import { buildPlanetPathways, onIslandSurface, planetPathwayDrawing, plateTransform, PLATE_CLEARANCE } from './index.js';
 
 const R = 218;
 const island = (story: string, capabilities: string[]): Island => ({

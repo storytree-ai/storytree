@@ -9,13 +9,19 @@ import { startTeardown, teardownState } from "../claims/worktree-setup.js";
 import { readSessions } from "./sessions.js";
 import { changedAt, foldersInUse, gitWithin, headMovedAt, holdsUnknownContent, inside, linkedWorktrees, mainCheckout, reachableObjects, unlistedFolders, type Git, type Worktree } from "./worktree-leftovers.js";
 
+export interface ProcessFacts {
+  readonly name: string;
+  readonly startedAt: number;
+  readonly command: string;
+}
+
 export interface ReapWatch {
   readonly everyMs?: number;
   readonly protect?: readonly string[];
   readonly empty?: (trash: string) => void;
   readonly budgetMs?: number;
   readonly idleMs?: number;
-  readonly nameOf?: (pid: number, timeoutMs: number) => string;
+  readonly processOf?: (pid: number, timeoutMs: number) => ProcessFacts;
   readonly kill?: (pid: number) => void;
   readonly inUse?: () => readonly string[] | undefined;
 }
@@ -72,7 +78,7 @@ export async function reapWorktrees(context: MergeContext, watch: ReapWatch = {}
       if (!inMain(tree.folder, main, git) && !(idleLongEnough(tree.folder, listGit) && onOrigin(tree.folder, asked, listGit))) continue;
       if (torn === "due") startTeardown(tree.folder);
       if (torn === "due" || torn === "running") continue;
-      const server = await stopTestServer(tree.folder, deadline, watch.nameOf ?? processName, watch.kill ?? killProcess);
+      const server = await stopTestServer(tree.folder, deadline, watch.processOf ?? processFacts, watch.kill ?? killProcess);
       if (server === "running") continue;
       mkdirSync(trash, { recursive: true });
       await renameReleased(tree.folder, trash, server === "stopped" ? Date.now() + RELEASE_MS : Math.min(Date.now() + RELEASE_MS, deadline));
@@ -182,35 +188,34 @@ async function renameReleased(folder: string, trash: string, until: number): Pro
   }
 }
 
-async function stopTestServer(folder: string, deadline: number, nameOf: (pid: number, timeoutMs: number) => string, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
-  let pid: number;
-  let port: number;
+async function stopTestServer(folder: string, deadline: number, processOf: (pid: number, timeoutMs: number) => ProcessFacts, kill: (pid: number) => void): Promise<"none" | "stopped" | "running"> {
+  let lines: string[];
   try {
-    const lines = readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/);
-    pid = Number(lines[0]);
-    port = Number(lines[3]);
+    lines = readFileSync(path.join(folder, ".pgtest", "data", "postmaster.pid"), "utf8").split(/\r?\n/);
   } catch {
     return "none";
   }
-  let postgres = isPostgres(pid, deadline, nameOf);
-  while (postgres === "unknown") {
-    if (Date.now() > deadline) return "running";
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    postgres = isPostgres(pid, deadline, nameOf);
-  }
-  if (!postgres) return "none";
+  const pid = Number(lines[0]);
+  const port = Number(lines[3]);
+  let signalled = false;
   let tried = 0;
   while (isAlive(pid)) {
     if (Date.now() > deadline) return "running";
     if (Date.now() - tried >= RETRY_STOP_MS) {
-      try {
-        kill(pid);
-      } catch {
+      const own = isOwnPostmaster(pid, lines, deadline, processOf);
+      if (own === false) break;
+      if (own === true) {
+        signalled = true;
+        try {
+          kill(pid);
+        } catch {
+        }
+        tried = Date.now();
       }
-      tried = Date.now();
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  if (!signalled) return "none";
   while (Number.isInteger(port) && port > 0 && !(await refuses(port, Math.min(PROBE_MS, Math.max(1, deadline - Date.now()))))) {
     if (Date.now() > deadline) return "running";
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -236,20 +241,53 @@ function killProcess(pid: number): void {
   else process.kill(pid, "SIGQUIT");
 }
 
-function isPostgres(pid: number, deadline: number, nameOf: (pid: number, timeoutMs: number) => string): boolean | "unknown" {
+const START_EARLY_MS = 60_000;
+const START_LATE_MS = 2_000;
+
+function isOwnPostmaster(pid: number, lines: readonly string[], deadline: number, processOf: (pid: number, timeoutMs: number) => ProcessFacts): boolean | "unknown" {
   if (!isAlive(pid)) return false;
+  const dataDir = lines[1];
+  const startedSec = Number(lines[2]);
+  if (dataDir === undefined || dataDir === "" || lines[2] === undefined || lines[2].trim() === "" || !Number.isFinite(startedSec)) return false;
+  let facts: ProcessFacts;
   try {
-    return /postgres/i.test(nameOf(pid, Math.max(1, deadline - Date.now())));
+    facts = processOf(pid, Math.max(1, deadline - Date.now()));
   } catch {
     return isAlive(pid) ? "unknown" : false;
   }
+  if (!/postgres/i.test(facts.name)) return false;
+  if (facts.startedAt < startedSec * 1000 - START_EARLY_MS || facts.startedAt > startedSec * 1000 + START_LATE_MS) return false;
+  const fold = (text: string) => {
+    const slashed = text.replaceAll("\\", "/");
+    return process.platform === "win32" ? slashed.toLowerCase() : slashed;
+  };
+  const named = new RegExp(`(?<![^\\s"'=])${fold(dataDir).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s"'])`);
+  return named.test(fold(facts.command));
 }
 
-function processName(pid: number, timeoutMs: number): string {
-  if (process.platform === "linux") return readFileSync(`/proc/${pid}/comm`, "utf8");
+function processFacts(pid: number, timeoutMs: number): ProcessFacts {
+  if (process.platform === "linux") {
+    const name = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+    const command = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const ticks = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+    const booted = Number(/^btime (\d+)$/m.exec(readFileSync("/proc/stat", "utf8"))?.[1]);
+    if (!Number.isFinite(ticks) || !Number.isFinite(booted)) throw new Error(`no start time for ${pid}`);
+    return { name, command, startedAt: (booted + ticks / 100) * 1000 };
+  }
   const run = (command: string, args: string[]) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: timeoutMs, windowsHide: true });
-  if (process.platform === "win32") return run("tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"]);
-  return run("ps", ["-p", String(pid), "-o", "comm="]);
+  if (process.platform === "win32") {
+    const script = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; $p.Name; $p.CreationDate.ToUniversalTime().ToString('o'); $p.CommandLine`;
+    const [name = "", created = "", command = ""] = run("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]).split(/\r?\n/);
+    const startedAt = Date.parse(created);
+    if (name.trim() === "" || Number.isNaN(startedAt)) throw new Error(`no facts for ${pid}`);
+    return { name: name.trim(), startedAt, command: command.trim() };
+  }
+  const row = /^\s*(?:(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+))\s+(\S.*)$/.exec(run("ps", ["-p", String(pid), "-o", "etime=", "-o", "args="]).split(/\r?\n/)[0] ?? "");
+  if (row === null) throw new Error(`no facts for ${pid}`);
+  const [, days, hours, minutes, seconds, command = ""] = row;
+  const elapsed = ((Number(days ?? 0) * 24 + Number(hours ?? 0)) * 60 + Number(minutes)) * 60 + Number(seconds);
+  return { name: path.basename(command.split(" ")[0] ?? ""), startedAt: Date.now() - elapsed * 1000, command };
 }
 
 function isAlive(pid: number): boolean {

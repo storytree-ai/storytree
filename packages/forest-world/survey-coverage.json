@@ -1,132 +1,176 @@
 {
- "src/coast-clip.ts": {
-  "4": 1170,
-  "5": 429
- },
  "src/core/camera.ts": {
   "1": 4,
-  "4": 60,
-  "5": 22
+  "4": 102,
+  "5": 24,
+  "6": 10
  },
  "src/core/coast.ts": {
   "1": 24,
-  "4": 360,
-  "5": 132
+  "4": 612,
+  "5": 144,
+  "6": 60
  },
  "src/core/hex.ts": {
   "1": 12,
   "3": 4,
-  "4": 193,
-  "5": 66
+  "4": 328,
+  "5": 72,
+  "6": 33
  },
  "src/core/rng.ts": {
-  "1": 8,
-  "4": 60,
-  "5": 22
+  "1": 4,
+  "4": 106,
+  "5": 24,
+  "6": 10
  },
  "src/core/routing.ts": {
-  "1": 122,
-  "3": 7,
-  "4": 1325,
-  "5": 484
+  "4": 1194,
+  "5": 252,
+  "6": 120
  },
  "src/core/sizing.ts": {
   "1": 4,
-  "4": 60,
-  "5": 22
+  "4": 102,
+  "5": 24,
+  "6": 10
  },
  "src/core/substrate.ts": {
-  "1": 44,
-  "4": 660,
-  "5": 242
+  "1": 58,
+  "4": 1479,
+  "5": 348,
+  "6": 145
+ },
+ "src/core/trail-grid.ts": {
+  "1": 2,
+  "3": 4,
+  "4": 823,
+  "5": 156,
+  "6": 88
+ },
+ "src/core/trail-rim.ts": {
+  "4": 204,
+  "5": 48,
+  "6": 20
+ },
+ "src/core/trail-segments.ts": {
+  "3": 3,
+  "4": 1152,
+  "5": 204,
+  "6": 125
+ },
+ "src/core/trail-spline.ts": {
+  "4": 340,
+  "5": 72,
+  "6": 35
  },
  "src/exact-colour.ts": {
   "2": 4
  },
- "src/forest-ground/forest-ground.ts": {
+ "src/layout-measures/benchmark.ts": {
+  "6": 75
+ },
+ "src/layout-measures/readers.ts": {
+  "6": 12
+ },
+ "src/layout/coast-clip.ts": {
+  "4": 1989,
+  "5": 468,
+  "6": 195
+ },
+ "src/layout/ground/forest-ground.ts": {
   "1": 74,
-  "4": 1070,
-  "5": 385
+  "4": 1799,
+  "5": 420,
+  "6": 175
  },
- "src/land-per-capability.ts": {
+ "src/layout/ground/land-per-capability.ts": {
   "1": 10,
-  "4": 150,
-  "5": 55
+  "4": 255,
+  "5": 60,
+  "6": 25
  },
- "src/land-relief.ts": {
+ "src/layout/ground/true-footprint.ts": {
+  "1": 10,
+  "4": 255,
+  "5": 60,
+  "6": 25
+ },
+ "src/layout/island-surface.ts": {
+  "3": 26,
+  "4": 368,
+  "5": 24,
+  "6": 10
+ },
+ "src/layout/junction-headings.ts": {
+  "3": 1,
+  "4": 1708,
+  "5": 96,
+  "6": 8
+ },
+ "src/layout/land-relief.ts": {
   "3": 2,
-  "4": 86,
-  "5": 22
+  "4": 146,
+  "5": 24,
+  "6": 16
+ },
+ "src/layout/lanes.ts": {
+  "4": 3339,
+  "5": 192
+ },
+ "src/layout/pathways.ts": {
+  "3": 1,
+  "4": 3823,
+  "5": 828,
+  "6": 148
+ },
+ "src/layout/planet.ts": {
+  "3": 1,
+  "4": 65,
+  "5": 12,
+  "6": 5
+ },
+ "src/layout/road-routing.ts": {
+  "4": 150
+ },
+ "src/layout/road-worker.ts": {
+  "4": 10
+ },
+ "src/layout/scene.ts": {
+  "4": 158,
+  "5": 36,
+  "6": 15
  },
  "src/planet/camera.ts": {
   "3": 1,
-  "4": 15
+  "4": 9
  },
  "src/planet/exterior.ts": {
-  "4": 3
- },
- "src/planet/growth.ts": {
-  "4": 10,
-  "5": 429
- },
- "src/planet/island-surface.ts": {
-  "3": 26,
-  "4": 366,
-  "5": 22
- },
- "src/planet/lanes.ts": {
-  "4": 302,
-  "5": 110
- },
- "src/planet/live-roads.ts": {
   "4": 1
  },
+ "src/planet/growth.ts": {
+  "5": 468
+ },
  "src/planet/paint-while-seen.ts": {
-  "4": 42
- },
- "src/planet/pathways.ts": {
-  "4": 1738,
-  "5": 572
- },
- "src/planet/planet.ts": {
-  "3": 1,
-  "4": 47,
-  "5": 11
- },
- "src/planet/PlanetGrowth.tsx": {
-  "4": 20
+  "4": 28
  },
  "src/planet/PlanetTrailRibbons.tsx": {
-  "4": 47
- },
- "src/planet/PlanetWorldCanvas.tsx": {
-  "4": 54
+  "4": 60
  },
  "src/planet/ports.ts": {
-  "4": 204
+  "4": 371
  },
  "src/planet/redraw-on-restore.ts": {
-  "4": 7
- },
- "src/planet/road-routing.ts": {
-  "4": 150
- },
- "src/planet/road-worker.ts": {
-  "4": 10
+  "4": 3
  },
  "src/planet/sheet.tsx": {
   "3": 25,
   "4": 210
  },
- "src/shade-ladder.ts": {
-  "4": 2
+ "src/planet/store.ts": {
+  "4": 44
  },
  "src/trail-ribbon-width.ts": {
   "3": 12
- },
- "src/true-footprint.ts": {
-  "1": 10,
-  "4": 150,
-  "5": 55
  }
 }

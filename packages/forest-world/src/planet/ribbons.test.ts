@@ -3,7 +3,7 @@ import test from 'node:test';
 import { BufferGeometry, Mesh, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { drawLane, laneMaterial, laneRibbon, worldPerPixel } from './PlanetTrailRibbons.js';
 import * as ribbons from './PlanetTrailRibbons.js';
-import { laneScale, SEA_LANE, type RestStretch } from './lanes.js';
+import { laneScale, SEA_LANE, type RestStretch } from '../layout/index.js';
 
 test('4.9 · The rendered lane front crosses unevenly sampled road sections by physical distance, including between samples', () => {
   const geometry = laneRibbon({ points: [0, 1, 2, 10].map(x => new Vector3(x, 100, 0)), widths: [0.5, 0.5, 0.5, 0.5] });

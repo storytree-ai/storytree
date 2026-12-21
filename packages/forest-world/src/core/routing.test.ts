@@ -77,7 +77,7 @@ function foreignIslandsOf(net: TrailNetwork, segId: string, islands: readonly Tr
   return islands.filter((i) => !endpoints.has(i.id));
 }
 
-test('1.2 rc-trail-router-deterministic-network: routeTrails is deterministic: same input, deep-equal network + byte-identical d', () => {
+test('4.52 rc-trail-router-deterministic-network: routeTrails is deterministic: same input, deep-equal network + byte-identical d', () => {
   const islands = [isle('A', 0, 0, 40), isle('B', 520, 0, 40), isle('O', 260, 10, 55)];
   const edges: TrailEdgeIn[] = [
     { from: 'A', to: 'B', title: 'a to b' },
@@ -95,7 +95,7 @@ test('1.2 rc-trail-router-deterministic-network: routeTrails is deterministic: s
   for (const s of n1.segments) assert.match(s.d, /^M -?\d/);
 });
 
-test('1.2 visible trails avoid foreign islands and the meander never enters one', () => {
+test('4.52 visible trails avoid foreign islands and the meander never enters one', () => {
   const islands = [isle('A', 0, 0, 40), isle('B', 520, 0, 40), isle('O', 260, 0, 55)];
   const net = routeTrails(islands, [{ from: 'A', to: 'B' }], 'seed-2');
   assert.equal(net.caves.length, 0, 'no cave when a route around exists');

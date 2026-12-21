@@ -198,8 +198,64 @@ for (const backend of [memory, postgres]) {
 
     await transactions.save({ id: "decision-old", type: "decision", version: 1, fields: { title: "Old", text: "Decided before status" } });
     const upgraded = await records.get("decision-old");
-    assert.equal(upgraded?.version, 2);
+    assert.equal(upgraded?.version, 3);
     assert.equal(upgraded?.type === "decision" && upgraded.fields.status, "accepted", "what was recorded as decided reads accepted");
+  });
+
+  contract("31.34", "a decision's front cover is a list: one id or several is stored as a list, a version 2 decision with one id reads back as a one-id list, and frontCovers returns a two-shelf decision on each shelf", async ({ knowledge, records, transactions }) => {
+    const story = await records.create("story", { title: "Visitor can sign up" });
+    const form = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
+    const login = await records.create("capability", { title: "Login", story: story.id, proposed: true });
+
+    const single = await knowledge.recordDecision({ ...DECIDE, frontCoverOf: form.id });
+    assert.deepEqual(single.fields.frontCoverOf, [form.id], "one id is stored as a one-id list");
+    const both = await knowledge.recordDecision({ ...DECIDE, title: "Send through SES", frontCoverOf: [login.id, form.id] });
+    assert.deepEqual(both.fields.frontCoverOf, [login.id, form.id], "several ids are stored as a list, in the order given");
+    assert.deepEqual((await transactions.get(both.id))?.fields.frontCoverOf, [login.id, form.id], "as stored");
+    assert.equal((await transactions.get(both.id))?.version, 3);
+
+    await transactions.save({ id: "decision-v2", type: "decision", version: 2, fields: { title: "Stored at two", text: "One id, as version 2 kept it.", status: "accepted", frontCoverOf: story.id } });
+    const upgraded = await records.get("decision-v2");
+    assert.equal(upgraded?.version, 3);
+    assert.deepEqual(upgraded?.type === "decision" && upgraded.fields.frontCoverOf, [story.id], "a stored single id reads as a one-id list");
+
+    assert.deepEqual((await knowledge.frontCovers(form.id)).map(({ id }) => id), [single, both].sort(byCreation).map(({ id }) => id), "the two-shelf decision is a cover of the capability it names second");
+    assert.deepEqual((await knowledge.frontCovers(login.id)).map(({ id }) => id), [both.id], "and of the one it names first");
+    assert.deepEqual((await knowledge.frontCovers(story.id)).map(({ id }) => id), ["decision-v2"], "a version 2 decision is a cover of its one shelf");
+
+    const moved = await knowledge.editNote(single.id, { frontCoverOf: [login.id, story.id] });
+    assert.deepEqual(moved?.fields.frontCoverOf, [login.id, story.id]);
+    assert.deepEqual((await knowledge.frontCovers(form.id)).map(({ id }) => id), [both.id]);
+    assert.deepEqual((await knowledge.frontCovers(login.id)).map(({ id }) => id), [single, both].sort(byCreation).map(({ id }) => id));
+  });
+
+  contract("31.35", "a decision may carry the whole-project mark, and one carrying both a front cover and the mark is refused, nothing written", async ({ knowledge, records, transactions }) => {
+    const story = await records.create("story", { title: "Visitor can sign up" });
+    const marked = await knowledge.recordDecision({ ...DECIDE, title: "Everything is tested", wholeProject: true });
+    assert.equal(marked.fields.wholeProject, true);
+    assert.equal(marked.fields.frontCoverOf, undefined, "a whole-project decision is on no shelf");
+    assert.deepEqual((await transactions.get(marked.id))?.fields.wholeProject, true, "stored");
+    assert.deepEqual((await knowledge.frontCovers(story.id)), [], "it is on no story's shelf");
+
+    const shelved = await knowledge.recordDecision({ ...DECIDE, title: "Signup is one page", frontCoverOf: story.id });
+    const before = await transactions.history();
+    const refused = (error: unknown): true => {
+      assert.ok(error instanceof SchemaError, `expected a SchemaError, got: ${String(error)}`);
+      assert.ok(error.fields.some((field) => field === "frontCoverOf" || field === "wholeProject"), `names a field at fault: ${error.message}`);
+      return true;
+    };
+    await assert.rejects(knowledge.recordDecision({ ...DECIDE, title: "Both", frontCoverOf: story.id, wholeProject: true }), refused);
+    await assert.rejects(knowledge.recordDecision({ ...DECIDE, title: "Both listed", frontCoverOf: [story.id], wholeProject: true }), refused);
+    await assert.rejects(knowledge.editNote(shelved.id, { wholeProject: true }), refused, "marking a shelved decision");
+    await assert.rejects(knowledge.editNote(marked.id, { frontCoverOf: story.id }), refused, "shelving a marked decision");
+    assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
+    assert.deepEqual(await transactions.get(shelved.id), shelved, "the shelved decision is unchanged");
+    assert.deepEqual(await transactions.get(marked.id), marked, "the marked decision is unchanged");
+
+    const moved = await knowledge.editNote(shelved.id, { wholeProject: true, frontCoverOf: undefined });
+    assert.equal(moved?.fields.wholeProject, true);
+    assert.equal(moved?.fields.frontCoverOf, undefined, "taking the mark leaves the shelf");
+    assert.deepEqual(await knowledge.frontCovers(story.id), []);
   });
 
   contract("31.5", "a decision may carry one composed statement, read as stale once the decision's text changed after it, and the full text is always readable", async ({ knowledge }) => {

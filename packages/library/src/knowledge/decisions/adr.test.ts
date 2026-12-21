@@ -66,7 +66,7 @@ test("31.12 · `adr new --basis brought-across` takes the 0.2 record it points a
   const library = await storytree.openProject(project);
   const create = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "new")!;
   const context = { library, project: "p", session: "s", folder: process.cwd(), writer: { actor: "session:s" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
-  const decision = { title: "Claims are forced", text: "0.2's claim, carried over.", status: "accepted", basis: "brought-across" };
+  const decision = { title: "Claims are forced", text: "0.2's claim, carried over.", status: "accepted", basis: "brought-across", "whole-project": true };
 
   const { cursor } = await library.changesSince(0);
   await assert.rejects(create.act(decision, context, WORDS), /brought-across[\s\S]*broughtFrom/);
@@ -276,7 +276,7 @@ test("31.27 · `adr new --why <target>=<text>` writes each decision link's and s
   const { library, context, verbOf } = await adrWorld(t);
   const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
   const hand = await library.recordDecision({ status: "accepted", title: "Mail by hand", text: "By hand." });
-  const decision = { title: "Retries are twice", text: "Retry twice.", status: "accepted", basis: "agent-derived" };
+  const decision = { title: "Retries are twice", text: "Retry twice.", status: "accepted", basis: "agent-derived", "whole-project": true };
 
   const { cursor } = await library.changesSince(0);
   await assert.rejects(verbOf("new").act({ ...decision, links: queue.id }, context, WORDS), (error: Error) => error.message.includes("justification") && error.message.includes(queue.id), "a link with no --why");
@@ -310,11 +310,47 @@ test("31.28 · `adr pull` shows a decision's justifications as an editable front
   assert.deepEqual(((await library.decision(linking.id))?.record.fields as { justifications?: unknown }).justifications, { [queue.id]: "Follow it for the queue a retry waits in." });
 });
 
+test("31.28 · `adr pull` shows a decision's shelves as a front-cover list and its whole-project mark as editable front-matter lines, and `adr push` writes an edited list or mark back", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const folder = mkdtempSync(path.join(tmpdir(), "library-adr-shelves-"));
+  t.after(() => removeTemp(folder));
+  const story = await library.addStory({ title: "Mail" });
+  const forms = await library.addCapability({ story: story.id, title: "Forms" });
+  const shelved = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it.", frontCoverOf: [story.id, forms.id] });
+  const marked = await library.recordDecision({ status: "accepted", title: "Everything is logged", text: "Log it.", wholeProject: true });
+  const here = { ...context, folder };
+
+  await verbOf("pull").act({ decision: shelved.id, out: "shelved.md" }, here, WORDS);
+  const file = readFileSync(path.join(folder, "shelved.md"), "utf8");
+  const editable = file.slice(0, file.indexOf("# read only")).split("\n");
+  assert.ok(editable.includes(`frontCoverOf: ${JSON.stringify([story.id, forms.id])}`), `the shelves as a list in the editable front matter:\n${file}`);
+  assert.ok(!editable.some((line) => line.startsWith("wholeProject")), `no mark on a shelved decision:\n${file}`);
+  const { cursor } = await library.changesSince(0);
+  assert.match((await verbOf("push").act({ decision: shelved.id, file: "shelved.md" }, here, WORDS)).text, /^No change/);
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "a list pushed back unedited writes nothing");
+
+  writeFileSync(path.join(folder, "shelved.md"), file.replace(JSON.stringify([story.id, forms.id]), JSON.stringify([forms.id])));
+  assert.equal((await verbOf("push").act({ decision: shelved.id, file: "shelved.md" }, here, WORDS)).text, `Pushed ${shelved.id}: frontCoverOf.`);
+  assert.deepEqual((await library.decision(shelved.id))?.record.fields.frontCoverOf, [forms.id]);
+
+  await verbOf("pull").act({ decision: marked.id, out: "marked.md" }, here, WORDS);
+  const markedFile = readFileSync(path.join(folder, "marked.md"), "utf8");
+  assert.ok(markedFile.slice(0, markedFile.indexOf("# read only")).split("\n").includes("wholeProject: true"), `the mark in the editable front matter:\n${markedFile}`);
+  assert.match((await verbOf("push").act({ decision: marked.id, file: "marked.md" }, here, WORDS)).text, /^No change/);
+
+  writeFileSync(path.join(folder, "marked.md"), markedFile.replace("wholeProject: true", `frontCoverOf: ${JSON.stringify([story.id])}`));
+  const repushed = (await verbOf("push").act({ decision: marked.id, file: "marked.md" }, here, WORDS)).text;
+  assert.ok(repushed.startsWith(`Pushed ${marked.id}: `) && repushed.includes("wholeProject") && repushed.includes("frontCoverOf"), repushed);
+  const moved = (await library.decision(marked.id))?.record.fields;
+  assert.deepEqual(moved?.frontCoverOf, [story.id]);
+  assert.equal(moved?.wholeProject, undefined, "the mark is gone once the decision is on a shelf");
+});
+
 test("31.32 · `adr new --supersedes-clauses` records each { decision, clauses? } entry, the edge it writes satisfies `adr pairs` once the in-place note names it, and a malformed clause map is refused with nothing written", async (t) => {
   const { library, context, verbOf } = await adrWorld(t);
   const scoped = await library.recordDecision({ status: "accepted", title: "Mail retries", text: "D1. Retry. D2. Thrice." });
   const whole = await library.recordDecision({ status: "accepted", title: "Mail footers", text: "D1. A footer." });
-  const decision = { title: "Retries are twice", text: "D1. Twice.", status: "accepted", basis: "agent-derived", why: [`${scoped.id}=Twice replaces its D2.`, `${whole.id}=Short footers replace part of it.`] };
+  const decision = { title: "Retries are twice", text: "D1. Twice.", status: "accepted", basis: "agent-derived", "whole-project": true, why: [`${scoped.id}=Twice replaces its D2.`, `${whole.id}=Short footers replace part of it.`] };
 
   const { cursor } = await library.changesSince(0);
   const malformed: Record<string, string> = {
@@ -594,13 +630,17 @@ async function shelfWorld(t: TestContext) {
       door: "adr",
       write: (context: LibraryVerbContext, title: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived" }, context, WORDS),
       named: (context: LibraryVerbContext, title: string, cover: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived", "front-cover-of": cover }, context, WORDS),
-      none: /--front-cover-of <story\|capability>/,
+      whole: (context: LibraryVerbContext, title: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived", "whole-project": true } as never, context, WORDS),
+      both: (context: LibraryVerbContext, title: string, cover: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived", "front-cover-of": cover, "whole-project": true } as never, context, WORDS),
+      flags: ["--front-cover-of", "--whole-project"],
     },
     {
       door: "library",
       write: (context: LibraryVerbContext, title: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority } } as never, context, WORDS),
       named: (context: LibraryVerbContext, title: string, cover: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority, frontCoverOf: cover } } as never, context, WORDS),
-      none: /--front-cover-of <story\|capability>/,
+      whole: (context: LibraryVerbContext, title: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority, wholeProject: "true" } } as never, context, WORDS),
+      both: (context: LibraryVerbContext, title: string, cover: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority, frontCoverOf: cover, wholeProject: "true" } } as never, context, WORDS),
+      flags: ["--frontCoverOf", "--wholeProject"],
     },
   ];
   const stored = async (title: string) => (await world.library.list("decision")).filter((one) => one.fields.title === title);
@@ -613,23 +653,24 @@ for (const door of ["adr", "library"] as const) {
     return { ...world, ...world.doors.find((one) => one.door === door)! };
   };
 
-  test(`31.33 · the \`${door}\` door's new verb, naming no front cover, holding one capability, stores that capability as the decision's frontCoverOf and names it in the reply, ignoring another session's claim and this session's claim on an increment`, async (t) => {
+  test(`31.33 · the \`${door}\` door's new verb, naming no front cover and no whole-project mark, holding one capability, stores that capability as a one-id frontCoverOf and names it in the reply, ignoring another session's claim and this session's claim on an increment`, async (t) => {
     const { forms, holding, write, stored } = await doorOf(t);
     const reply = await write(holding(forms.id), "Held one");
     const [written] = await stored("Held one");
-    assert.equal((written?.fields as { frontCoverOf?: string } | undefined)?.frontCoverOf, forms.id, "stored frontCoverOf");
+    assert.deepEqual((written?.fields as { frontCoverOf?: string[] } | undefined)?.frontCoverOf, [forms.id], "stored frontCoverOf");
     assert.ok(reply.text.includes(forms.id) && reply.text.includes("Forms") && /shelf/.test(reply.text), `the reply names the capability and its shelf:\n${reply.text}`);
   });
 
-  test(`31.33 · the \`${door}\` door's new verb, naming no front cover, holding none, writes the decision on no shelf and says so, naming --front-cover-of <story|capability> and that a whole-project decision stays on none (ADR-0631)`, async (t) => {
-    const { holding, write, none, stored } = await doorOf(t);
-    const reply = await write(holding(), "Held none");
-    const [written] = await stored("Held none");
-    assert.ok(written !== undefined, "the decision is written");
-    assert.equal((written.fields as { frontCoverOf?: string }).frontCoverOf, undefined, "stored frontCoverOf");
-    assert.ok(/no shelf/.test(reply.text), `the reply says no shelf:\n${reply.text}`);
-    assert.match(reply.text, none);
-    assert.ok(reply.text.includes("ADR-0631") && /whole project/.test(reply.text), `names the whole-project case:\n${reply.text}`);
+  test(`31.33 · the \`${door}\` door's new verb, naming no front cover and no whole-project mark, holding none, is refused naming both flags, and writes nothing`, async (t) => {
+    const { library, holding, write, flags, stored } = await doorOf(t);
+    const { cursor } = await library.changesSince(0);
+    await assert.rejects(write(holding(), "Held none"), (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, `a refusal, got: ${String(error)}`);
+      for (const flag of flags) assert.ok(error.message.includes(flag), `names ${flag}:\n${error.message}`);
+      return true;
+    });
+    assert.deepEqual(await stored("Held none"), [], "nothing written");
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
   });
 
   test(`31.33 · the \`${door}\` door's new verb, naming no front cover, holding several capabilities, is refused naming each by title and id and asking for --front-cover-of, and writes nothing`, async (t) => {
@@ -649,7 +690,35 @@ for (const door of ["adr", "library"] as const) {
     const { forms, shelves, holding, stored, named } = await doorOf(t);
     const reply = await named(holding(forms.id, shelves.id), "Named cover", shelves.id);
     const [written] = await stored("Named cover");
-    assert.equal((written?.fields as { frontCoverOf?: string } | undefined)?.frontCoverOf, shelves.id);
+    assert.deepEqual((written?.fields as { frontCoverOf?: string[] } | undefined)?.frontCoverOf, [shelves.id]);
     assert.ok(!reply.text.includes("no shelf"), reply.text);
+  });
+
+  test(`31.33 · \`${door}\` given a comma list of front covers files the decision on each shelf, in the order given, whatever capabilities the session holds`, async (t) => {
+    const { forms, shelves, holding, stored, named } = await doorOf(t);
+    await named(holding(forms.id), "Two covers", `${shelves.id},${forms.id}`);
+    const [written] = await stored("Two covers");
+    assert.deepEqual((written?.fields as { frontCoverOf?: string[] } | undefined)?.frontCoverOf, [shelves.id, forms.id]);
+  });
+
+  test(`31.33 · \`${door}\` given the whole-project mark writes it, with no front cover, whatever capabilities the session holds`, async (t) => {
+    const { forms, shelves, holding, stored, whole } = await doorOf(t);
+    for (const [title, held] of [["Whole, holding none", []], ["Whole, holding one", [forms.id]], ["Whole, holding two", [forms.id, shelves.id]]] as const) {
+      await whole(holding(...held), title);
+      const [written] = await stored(title);
+      const fields = written?.fields as { frontCoverOf?: string[]; wholeProject?: boolean } | undefined;
+      assert.equal(fields?.wholeProject, true, `${title}: stored wholeProject`);
+      assert.equal(fields?.frontCoverOf, undefined, `${title}: stored frontCoverOf`);
+    }
+  });
+
+  test(`31.35 · \`${door}\` given a front cover and the whole-project mark is refused, and writes nothing`, async (t) => {
+    const { library, forms, holding, stored, both, whole } = await doorOf(t);
+    await whole(holding(), "Mark alone");
+    assert.equal(((await stored("Mark alone"))[0]?.fields as { wholeProject?: boolean } | undefined)?.wholeProject, true, "the mark alone is written");
+    const { cursor } = await library.changesSince(0);
+    await assert.rejects(both(holding(), "Both given", forms.id));
+    assert.deepEqual(await stored("Both given"), [], "nothing written");
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
   });
 }

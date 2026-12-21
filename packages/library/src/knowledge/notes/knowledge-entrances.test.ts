@@ -79,7 +79,7 @@ for (const backend of [memory, postgres]) {
       knowledge.recordDecision({ status: "accepted", title: titles[n % titles.length] ?? "Another cover", text: "Chosen for the email form", frontCoverOf: form.id }),
     );
     const founding = at(shelf, 0);
-    await assertCreated(transactions, founding, "decision", { title: titles[0], text: "Chosen for the email form", frontCoverOf: form.id });
+    await assertCreated(transactions, founding, "decision", { title: titles[0], text: "Chosen for the email form", frontCoverOf: [form.id] });
 
     const storyCover = await knowledge.recordDecision({ status: "accepted", title: "Signup is one page", text: "Nothing to click through", frontCoverOf: story.id });
     const loginCover = await knowledge.recordDecision({ status: "accepted", title: "Magic links, no passwords", text: "Nothing to forget", frontCoverOf: login.id });
@@ -119,7 +119,7 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await knowledge.relatedNotes(founding.id), [inside, replacement]);
   });
 
-  contract("31.22", "a front cover naming anything but a live story or capability is refused, and nothing is written", async ({ knowledge, records, transactions }) => {
+  contract("31.22", "a front cover any of whose ids names anything but a live story or capability is refused, and nothing is written", async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const capability = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
     const arc = await records.create("arc", { title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
@@ -148,9 +148,13 @@ for (const backend of [memory, postgres]) {
       await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Use Postmark", text: "Better delivery", frontCoverOf: id }), missingCover(id, found));
       await assert.rejects(knowledge.editNote(decision.id, { text: "Reconsidered", frontCoverOf: id }), missingCover(id, found));
     }
-    const both = [story.id, capability.id] as unknown as string;
-    await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Use Postmark", text: "Better delivery", frontCoverOf: both }), schemaError("decision", ["frontCoverOf"]));
-    await assert.rejects(knowledge.editNote(decision.id, { frontCoverOf: both }), schemaError("decision", ["frontCoverOf"]));
+    for (const [id, found] of refused) {
+      await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Use Postmark", text: "Better delivery", frontCoverOf: [story.id, id] }), missingCover(id, found), `a list ending in ${JSON.stringify(id)}`);
+      await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Use Postmark", text: "Better delivery", frontCoverOf: [id, capability.id] }), missingCover(id, found), `a list starting with ${JSON.stringify(id)}`);
+      await assert.rejects(knowledge.editNote(decision.id, { text: "Reconsidered", frontCoverOf: [capability.id, id] }), missingCover(id, found), `an edit to a list ending in ${JSON.stringify(id)}`);
+    }
+    await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Use Postmark", text: "Better delivery", frontCoverOf: [] }), schemaError("decision", ["frontCoverOf"]));
+    await assert.rejects(knowledge.editNote(decision.id, { frontCoverOf: [] }), schemaError("decision", ["frontCoverOf"]));
     await assert.rejects(
       knowledge.defineTerm({ term: "Delivery", meaning: "Wants to be a cover", frontCoverOf: story.id } as unknown as NewDefinition),
       schemaError("definition", ["frontCoverOf"]),
@@ -162,14 +166,15 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(knowledge.editNote(note.id, { frontCoverOf: story.id }), schemaError("definition", ["frontCoverOf"]));
     for (const bad of UNSTORABLE) {
       await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Odd", text: "Cover", frontCoverOf: bad }), schemaError("decision", ["frontCoverOf"]));
+      await assert.rejects(knowledge.recordDecision({ status: "accepted", title: "Odd", text: "Cover", frontCoverOf: [story.id, bad] }), schemaError("decision", ["frontCoverOf"]));
     }
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
     assert.deepEqual(await transactions.get(decision.id), decision, "the edited decision is unchanged");
 
     const storyCover = await knowledge.recordDecision({ status: "accepted", title: "Signup is one page", text: "Nothing to click through", frontCoverOf: story.id });
-    await assertCreated(transactions, storyCover, "decision", { title: "Signup is one page", text: "Nothing to click through", frontCoverOf: story.id });
+    await assertCreated(transactions, storyCover, "decision", { title: "Signup is one page", text: "Nothing to click through", frontCoverOf: [story.id] });
     const covered = await knowledge.editNote(decision.id, { frontCoverOf: capability.id });
-    assert.deepEqual(covered?.fields, { ...decision.fields, frontCoverOf: capability.id });
+    assert.deepEqual(covered?.fields, { ...decision.fields, frontCoverOf: [capability.id] });
   });
 
   contract("6.31", "a note linking to a story, capability, contract, arc or health entry is refused, and nothing is written", async ({ knowledge, records, transactions }) => {
@@ -202,7 +207,7 @@ for (const backend of [memory, postgres]) {
     const linked = await knowledge.defineTerm({ term: "Delivery", meaning: "Links to every kind", links: notes });
     await assertCreated(transactions, linked, "definition", { term: "Delivery", meaning: "Links to every kind", links: notes });
     const decided = await knowledge.recordDecision({ status: "accepted", title: "Keep it linked", text: "Behind the cover", frontCoverOf: story.id, links: notes, justifications: { [decision.id]: "Linked in this test." } });
-    await assertCreated(transactions, decided, "decision", { title: "Keep it linked", text: "Behind the cover", frontCoverOf: story.id, links: notes, justifications: { [decision.id]: "Linked in this test." } });
+    await assertCreated(transactions, decided, "decision", { title: "Keep it linked", text: "Behind the cover", frontCoverOf: [story.id], links: notes, justifications: { [decision.id]: "Linked in this test." } });
     const defined = await knowledge.defineTerm({ term: "Everything", meaning: "All of it", links: notes });
     await assertCreated(transactions, defined, "definition", { term: "Everything", meaning: "All of it", links: notes });
     const relinked = await knowledge.editNote(note.id, { links: [decision.id, definition.id] });

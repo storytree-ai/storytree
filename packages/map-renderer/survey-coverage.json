@@ -4,22 +4,162 @@
  },
  "src/lag-catalogue/catalogue.ts": {
   "1": 6,
-  "13": 39
+  "3": 9,
+  "13": 130
+ },
+ "src/map/build-turns.ts": {
+  "1": 3,
+  "3": 49
+ },
+ "src/map/claim-flag.ts": {
+  "1": 1,
+  "3": 1103
+ },
+ "src/map/drawn-islands.ts": {
+  "3": 3,
+  "4": 114
+ },
+ "src/map/drawn-land.ts": {
+  "3": 2
+ },
+ "src/map/empty-map.tsx": {
+  "3": 2
+ },
+ "src/map/end-chrome.ts": {
+  "3": 23
+ },
+ "src/map/forest-top.tsx": {
+  "3": 9
+ },
+ "src/map/forest-view.tsx": {
+  "3": 29
+ },
+ "src/map/globe-aside.ts": {
+  "3": 171
+ },
+ "src/map/globe-guide.ts": {
+  "3": 1022,
+  "4": 2
+ },
+ "src/map/globe-locator.ts": {
+  "3": 180
+ },
+ "src/map/globe-picking.ts": {
+  "3": 73,
+  "4": 2
+ },
+ "src/map/globe-surfaces.ts": {
+  "1": 1,
+  "3": 249
+ },
+ "src/map/globe-switches.ts": {
+  "3": 15
+ },
+ "src/map/island-land-view.tsx": {
+  "3": 48
+ },
+ "src/map/island-overlays.tsx": {
+  "3": 26
+ },
+ "src/map/island-relief.ts": {
+  "3": 166
+ },
+ "src/map/island-roads.ts": {
+  "3": 1792
+ },
+ "src/map/layout-progress.tsx": {
+  "3": 96
+ },
+ "src/map/library-opening.tsx": {
+  "3": 10
+ },
+ "src/map/nameplates.ts": {
+  "3": 561
+ },
+ "src/map/never-hidden.ts": {
+  "3": 67
+ },
+ "src/map/open-work.ts": {
+  "1": 1,
+  "3": 689,
+  "4": 78
+ },
+ "src/map/opened-capability-view.tsx": {
+  "3": 35
+ },
+ "src/map/opened-capability.ts": {
+  "1": 1,
+  "3": 1043
+ },
+ "src/map/painted-scenes.ts": {
+  "3": 9
+ },
+ "src/map/panel-selection.ts": {
+  "1": 1,
+  "3": 61,
+  "4": 20
+ },
+ "src/map/pin-marks.ts": {
+  "3": 56
+ },
+ "src/map/planet-navigation.ts": {
+  "3": 1082,
+  "4": 6
+ },
+ "src/map/planet-update.ts": {
+  "3": 106
+ },
+ "src/map/planet-view.tsx": {
+  "3": 55
+ },
+ "src/map/session-emphasis.tsx": {
+  "3": 4
+ },
+ "src/map/sheet-drag.ts": {
+  "3": 42
+ },
+ "src/map/sheet-navigation-view.tsx": {
+  "3": 60
+ },
+ "src/map/sheet-navigation.ts": {
+  "3": 1479
+ },
+ "src/map/sheet-overlay.tsx": {
+  "3": 6
+ },
+ "src/map/sheet-pointer.ts": {
+  "3": 147
+ },
+ "src/map/territory-land.ts": {
+  "3": 2354,
+  "4": 150
+ },
+ "src/map/top-marks.ts": {
+  "1": 1,
+  "3": 149
+ },
+ "src/map/zoom-detail.ts": {
+  "1": 1,
+  "3": 115
  },
  "src/story-panel/microscope.ts": {
   "1": 1,
+  "3": 85,
   "4": 3577
  },
  "src/story-panel/panel-folds.ts": {
+  "3": 5,
   "4": 90
  },
  "src/story-panel/panel-state.ts": {
+  "3": 5,
   "4": 28
  },
  "src/story-panel/store-panel.ts": {
   "4": 18
  },
  "src/story-panel/story-panel.ts": {
+  "3": 14,
   "4": 2173
  }
 }

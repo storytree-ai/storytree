@@ -1,6 +1,10 @@
 import type { Microscope, ScopeLevel } from "./panel-shapes.js";
-import { capabilityPlates, clipToConvex, finished, globeName, innerRoadsAsk, islandRoadsWhenRouted, keptPartSeeds, knownIslandRoads, knownNestedLayout, landArea, landTriangles, nestedLayoutSteps, pageIslandRouter, partCrossings, PARKED_FILL, publishedIsland, regionOf, subscribeIslands, subscribeRoads, topCapability, topId, WORD_FILL } from "@storytree/forest/panel-parts";
-import type { Coast, DrawnIsland, NestedLayout, PartCrossing, Point, SceneParts, TerritoryMap } from "@storytree/forest/panel-parts";
+import { finished, innerRoadsAsk, islandRoadsWhenRouted, keptPartSeeds, knownIslandRoads, knownNestedLayout, landArea, nestedLayoutSteps, pageIslandRouter, partCrossings, regionOf, subscribeRoads } from "@storytree/forest/territories";
+import { topCapability, topId, type SceneParts } from "@storytree/forest";
+import { publishedIsland, subscribeIslands, type DrawnIsland } from "../map/drawn-islands.js";
+import { capabilityPlates, globeName } from "../map/nameplates.js";
+import { clipToConvex, landTriangles, PARKED_FILL, WORD_FILL } from "../map/territory-land.js";
+import type { Coast, NestedLayout, PartCrossing, Point, TerritoryMap } from "@storytree/forest/territories";
 
 export const SCOPE_RADIUS = 100;
 const SIDES = 64;

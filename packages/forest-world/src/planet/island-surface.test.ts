@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FrontSide, Mesh, MeshBasicMaterial, Raycaster, Vector3, type Intersection, type Object3D } from 'three';
 import type { InstanceDescriptor } from '../descriptors.js';
-import { forestDescriptors } from '../index.js';
-import { clipToCoast, islandSurface, PLATE_CLEARANCE, rimLoops, SHIPPED_COAST } from '../geometry.js';
-import { ISLAND_DEPTH_INSET, onIslandSurface } from './island-surface.js';
+import { clipToCoast, rimLoops, SHIPPED_COAST } from '../coast-clip.js';
+import { forestDescriptors } from '../forest-ground/forest-ground.js';
+import { ISLAND_DEPTH_INSET, islandSurface, onIslandSurface } from './island-surface.js';
+import { PLATE_CLEARANCE } from './planet.js';
 
 const R = 218;
 const trees = ['c1', 'c2', 'c3'].map((capability, i) => ({ capability, form: 'green' as const, contracts: 1, x: i, z: 0, scale: 1, turn: 0 }));

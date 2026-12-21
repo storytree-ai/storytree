@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
 import type { ForestScene, Island } from '../scene.js';
-import { buildPlanetPathways, planetPathwayDrawing, plateTransform, PLATE_CLEARANCE } from '../geometry.js';
+import { buildPlanetPathways, planetPathwayDrawing } from './pathways.js';
+import { plateTransform, PLATE_CLEARANCE } from './planet.js';
 import { onIslandSurface } from './island-surface.js';
 
 const R = 218;

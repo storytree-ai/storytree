@@ -7,7 +7,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "scripts": { "typecheck": "tsc -p ." },
+  "scripts": { "typecheck": "tsc -p .", "test": "pnpm -w test" },
   "devDependencies": {
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",

@@ -48,6 +48,7 @@ function readPage(win: RecorderWindow, withProgress: boolean): PageState {
     folds: [...document.querySelectorAll<HTMLElement>(".story-panel .panel-fold > .panel-handle[aria-expanded=true]")].flatMap((handle) => handle.parentElement?.dataset.fold ?? []),
     part: document.querySelector<HTMLElement>(".story-panel .panel-detail[data-capability-id]")?.dataset.capabilityId,
     away: document.querySelector("button.whole-map") !== null,
+    project: document.body.dataset.project,
     ...readLeftPanel(document),
     ...readOverlays(document),
   };

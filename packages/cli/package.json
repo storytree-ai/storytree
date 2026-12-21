@@ -17,6 +17,7 @@
     "storytree": "./dist/storytree.mjs"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p .",
     "build": "tsx src/bins/build.ts"
   },

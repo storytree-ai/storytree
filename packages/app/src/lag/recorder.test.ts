@@ -438,3 +438,50 @@ test("5.1 · a change of the menu, of its section, of the journal or of the feed
     assert.deepEqual(names(sent), [["probe", 100]], `a change of ${what} is the page answering`);
   }
 });
+
+const at = (project: string, extra: Partial<PageState> = {}): PageState => ({ ...closed, project, ...extra });
+
+test("5.1 · a user's change of project is one reading of switch-project once the new project's start is settled and the map is still, never earlier, and a project already on show at the click is none", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, at("home"));
+  recorder.frame(1016, at("other", { startSettled: false }));
+  recorder.frame(1033, at("other", { startSettled: false, still: false }));
+  recorder.frame(1050, at("other", { startSettled: true, still: false }));
+  recorder.frame(1066, at("other", { startSettled: false }));
+  takeAll(recorder, 1200, at("other"));
+  recorder.input(5000, at("other"));
+  takeAll(recorder, 5016, at("other"));
+  recorder.input(9000, at("other"));
+  recorder.frame(9016, at("other", { startSettled: false }));
+  recorder.frame(9000 + 10_001, at("other", { startSettled: false }));
+  recorder.flush();
+  assert.deepEqual(names(sent), [["switch-project", 200]]);
+});
+
+test("5.1 · while the project on show differs from the click's, a closed panel, a remounted tab or a changed mode is no reading of close-panel, switch-to-arcs or switch-to-stories, only the switch is", () => {
+  const cases: [string, PageState, PageState][] = [
+    ["close-panel", open("story_lib", { project: "home" }), at("other", { startSettled: false })],
+    ["switch-to-arcs", at("home", { tab: "sessions" }), at("other", { startSettled: false, tab: "arcs" })],
+    ["switch-to-stories", at("home", { mode: "library" }), at("other", { startSettled: false, mode: "forest" })],
+  ];
+  for (const [what, start, working] of cases) {
+    const { sent, recorder } = recording();
+    recorder.input(1000, start);
+    takeAll(recorder, 1016, working);
+    takeAll(recorder, 1100, { ...working, startSettled: true });
+    recorder.flush();
+    assert.deepEqual(names(sent), [["switch-project", 100]], `${what} is not read for a project switch`);
+  }
+});
+
+test("5.1 · a change of project is the page answering, so a second click while the new project is still loading does not start the reading over", () => {
+  const settledOn: LagAction = { name: "probe", field: "probe", setup: [], perform: [], settled: { project: "switched", still: true }, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: { capability: "capability_x", contract: "contract_x" } };
+  const sent: LagReading[][] = [];
+  const recorder = createRecorder({ catalogue: [settledOn], send: async (batch) => { sent.push(batch); } });
+  recorder.input(1000, at("home"));
+  recorder.frame(1016, at("other", { still: false }));
+  recorder.input(1020, at("other", { still: false }));
+  takeAll(recorder, 1100, at("other"));
+  recorder.flush();
+  assert.deepEqual(names(sent), [["probe", 100]]);
+});

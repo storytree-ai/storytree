@@ -16,6 +16,7 @@
     "./kimi-usage": "./src/ci-times/kimi-usage.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

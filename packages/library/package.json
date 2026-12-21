@@ -19,6 +19,7 @@
     "./testing/pg": "./src/testing/pg.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

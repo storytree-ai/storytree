@@ -23,6 +23,7 @@
     "./stores": "./src/code-survey/stores.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

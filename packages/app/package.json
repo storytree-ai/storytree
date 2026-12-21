@@ -31,6 +31,7 @@
     "./surfaces/named": "./src/door/surfaces-named.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

@@ -18,6 +18,7 @@
     "#parts/storyKinds": "./src/parts/story-kinds.ts"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

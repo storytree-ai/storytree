@@ -7,7 +7,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "scripts": { "typecheck": "tsc -p ." },
+  "scripts": { "typecheck": "tsc -p .", "test": "pnpm -w test" },
   "devDependencies": {
     "@types/node": "^24.13.6",
     "tsx": "^4.23.15",

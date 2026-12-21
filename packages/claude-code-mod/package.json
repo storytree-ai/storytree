@@ -8,6 +8,7 @@
     ".": "./src/index.mjs"
   },
   "scripts": {
+    "test": "pnpm -w test",
     "typecheck": "tsc -p ."
   },
   "devDependencies": {

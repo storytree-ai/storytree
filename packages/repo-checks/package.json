@@ -42,5 +42,8 @@
         "export": "gateSteps"
       }
     ]
+  },
+  "scripts": {
+    "test": "pnpm -w test"
   }
 }

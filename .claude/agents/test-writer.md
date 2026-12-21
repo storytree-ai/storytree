@@ -3,6 +3,7 @@ name: test-writer
 description: "Writes the failing tests for one increment of storytree's own development, sees each red, commits them and returns a test-to-contract table; a hook lets it edit test code and nothing else."
 model: sonnet
 effort: high
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "test-writer" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

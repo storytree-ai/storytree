@@ -246,6 +246,10 @@ export class WorkInFlight {
     return this.#serially(() => pending.dropPending(this.#records, id, record, reason, options));
   }
 
+  trimPending(id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+    return this.#serially(() => pending.trimPending(this.#records, id, record, fields, options));
+  }
+
   settleClosedPending(options?: WriteOptions): Promise<SettledPending[]> {
     return this.#serially(() => pending.settleClosedPending(this.#records, this.#work, this.#retireOne, options));
   }

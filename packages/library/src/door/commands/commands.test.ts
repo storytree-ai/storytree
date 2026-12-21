@@ -509,3 +509,30 @@ test("17.40 · library edit given --increment as the write's naming writes a fro
   assert.equal(stored.body, body, "the increment's body was written");
   assert.equal(Object.hasOwn(stored, "increment"), false, "the increment stores no increment field");
 });
+
+test("31.34 · library edit --frontCoverOf given one id stores a one-id list and given a comma list stores each id in order; a decision's shelves move with the edit", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")! as Verb<VerbInputs, LibraryVerbContext>;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const link = await library.addCapability({ story: story.id, title: "Confirmation link" });
+  const decision = await library.recordDecision({ title: "One mailer", text: "Mailgun.", status: "accepted", frontCoverOf: story.id });
+  const shelves = async () => ((await library.get(decision.id))?.fields as { frontCoverOf?: unknown }).frontCoverOf;
+
+  await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: form.id } }, context, WORDS);
+  assert.deepEqual(await shelves(), [form.id], "one id stored as a one-id list");
+  await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: `${link.id},${form.id}` } }, context, WORDS);
+  assert.deepEqual(await shelves(), [link.id, form.id], "a comma list stored in the order given");
+  assert.deepEqual((await library.frontCovers(link.id)).map(({ id }) => id), [decision.id]);
+  assert.deepEqual((await library.frontCovers(form.id)).map(({ id }) => id), [decision.id]);
+});
